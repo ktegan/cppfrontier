@@ -3,7 +3,5 @@ text
 13
 14
 violation: 'as' dynamic casting is disabled with -fno-rtti
-1
-violation: 'as' dynamic casting is disabled with -fno-rtti
 0
 violation: exceptions are disabled with -fno-exceptions

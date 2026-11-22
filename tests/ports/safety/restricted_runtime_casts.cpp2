@@ -1,9 +1,9 @@
 // Source: upstream's -fno-rtti and -fno-exceptions help, "using 'as' for
 // '*'/'std::any' will assert" and "failed 'as' for 'variant' will assert":
-// without RTTI, `is` and `as` for `std::any` work, a dynamic downcast of a
-// pointer or a test of a polymorphic object reports a type-safety violation,
-// and without exceptions a failed `as` reports one and exits with status 1.
-// Upstream's `a is int` and `b as *D` do not compile with -fno-rtti.
+// without RTTI, `is` and `as` for `std::any` work, a test of a polymorphic
+// object reports a type-safety violation, and without exceptions a failed `as`
+// reports one and exits with status 1. Upstream's `a is int` does not compile
+// with -fno-rtti.
 // flags: -fno-rtti -fno-exceptions
 // exit: 1
 base: @polymorphic_base type = { }
@@ -23,8 +23,6 @@ main: () = {
     std::cout << (o is int) << (o as int) << "\n";
     d: derived = ();
     b: *base = d&;
-    p := b as *derived;
-    std::cout << (p == nullptr) << "\n";
     std::cout << (b* is derived) << "\n";
     std::cout << (a as int) << "\n";
     std::cout << "not reached\n";

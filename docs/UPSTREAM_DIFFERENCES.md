@@ -84,7 +84,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   whose length is not one.
 - Another member function's pack of an enclosing class template's pack,
   `call: (virtual this, args...: Args)` in `<R, Args...> type` or a type
-  nested in it, is `Args const& ...args`, so it can be virtual. Upstream emits
+  nested in it, is `cpp2::impl::in<Args> ...args`, so it can be virtual, and
+  an override that names the elements, `call: (override this, a: int)`, has
+  its signature. Upstream emits
   `auto const& ...args`, a member template, which cannot.
 - A typed pack whose type names a template parameter that is not a pack,
   `f: <T> (x: T, xs...: T)`, or a pack only inside an expansion,
@@ -490,6 +492,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `c = (x);`, in a constructor or its default initializer. Upstream
   initializes its helper base as an aggregate from the value, which is too
   many initializers or no conversion.
+- A type template may declare a data member before a base: its helper base
+  is a template of the type's parameters. Upstream declares the helper
+  outside the template, where the member's type cannot name them.
 - A `@union` alternative, a typed temporary `:T = (x)` and a `-> forward`
   return may have any Cpp2 type, such as `*const char` or a function
   pointer. Upstream's `@union` cannot parse its `sizeof(*const char)`, its
@@ -585,7 +590,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   returns `cpp2_default`, which is not declared.
 - In a `@cpp1_rule_of_zero` type without a constructor, a base initializer
   other than `()`, `this: B = (7);`, is `rule-of-zero-base-initializer`,
-  since Cpp1's default constructor never runs it. Upstream drops it.
+  since Cpp1's default constructor never runs it. Upstream drops it. So is
+  the initializer of a data member declared before a base that names
+  another member of the type, `b: int = a + 1;`, since the member's helper
+  base holds it, where the type's members are not in scope.
 - A parameter of an `operator=` named as a name that a default initializer
   it evaluates uses, `y: int = k;` with `operator=: (out this, k: int)`, is
   `parameter-hides-default`. Upstream's generated assignment then assigns the
@@ -1691,7 +1699,9 @@ these differences.
   does, so `5 as S` compiles as `x as S` does (`as_literal_class` port); and
   `pb as *D` for a pointer to a polymorphic base of `D` is
   `dynamic_cast<D*>(pb)`, which upstream's runtime rejects as an unsafe
-  pointer conversion (`as_pointer_downcast` port); and `p is *const int`
+  pointer conversion (`as_pointer_downcast` port), and with `-fno-rtti` a
+  downcast, `pa* as D` or `pa as *D`, is a static assertion that `as` cannot
+  check it, where upstream's `pa* as D` does not compile; and `p is *const int`
   is true for a non-null `*int`, where upstream's is false
   (`is_pointer_pointee` port); and `start ..< 5` for an `i64 start`
   compiles, where upstream's `range` constructor delegates to itself

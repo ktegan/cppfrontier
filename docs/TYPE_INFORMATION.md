@@ -254,7 +254,10 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
 - **Typed `forward` parameters and typed packs** emit a
   `std::is_convertible_v` constraint. A pack whose type expands a template
   parameter pack, of the function or, outside `forward` and assignments, of
-  an enclosing class, is a Cpp1 pack expansion instead, `Ts const& ...xs`. A deduced `move` parameter gets
+  an enclosing class, is a Cpp1 pack expansion instead, `Ts const& ...xs`
+  (an `in` pack of an enclosing class's pack in a member function other than
+  a constructor is `cpp2::impl::in<Ts> ...xs`, as a single `in` parameter
+  is). A deduced `move` parameter gets
   `requires (!std::is_lvalue_reference_v<decltype(x)>)`. A deduced default
   is a defaulted template argument `std::remove_cvref_t<decltype(value)>`.
 - **Constrained parameters** are `C auto` for `in`, `copy` and `inout`, so

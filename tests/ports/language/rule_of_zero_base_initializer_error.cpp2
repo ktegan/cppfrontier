@@ -2,8 +2,11 @@
 // a type without a constructor is constructed by Cpp1's default
 // constructor, which value-initializes its bases and never runs a base's
 // initializer. Upstream drops the initializer silently. A written
-// constructor uses it, and `()` is what Cpp1 does.
-// expect-error: (14,5): error: a @cpp1_rule_of_zero type without a constructor leaves its bases to Cpp1's default constructor, which ignores the initializer of 'this: base'
+// constructor uses it, and `()` is what Cpp1 does. A data member declared
+// before a base is then initialized by its own helper base, whose initializer
+// cannot name another member of the type.
+// expect-error: (17,5): error: a @cpp1_rule_of_zero type without a constructor leaves its bases to Cpp1's default constructor, which ignores the initializer of 'this: base'
+// expect-error: (26,5): error: a @cpp1_rule_of_zero type without a constructor initializes 'b', declared before a base, in a base of its own, whose initializer cannot name 'a' of the type
 base: @struct type = {
     v: int = 5;
 }
@@ -16,6 +19,18 @@ ignored: @cpp1_rule_of_zero type = {
 }
 used: @cpp1_rule_of_zero type = {
     this: base = (7);
+    operator=: (out this) = { }
+}
+helper: @cpp1_rule_of_zero type = {
+    public a: int = 1;
+    public b: int = a + 1;
+    public c: int = base().v;
+    this: base = ();
+}
+helper_used: @cpp1_rule_of_zero type = {
+    public a: int = 1;
+    public b: int = a + 1;
+    this: base = ();
     operator=: (out this) = { }
 }
 main: () = { }

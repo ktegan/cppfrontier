@@ -1276,15 +1276,17 @@ auto analyze_moves(const parsed_expression& text, source_span statement_span,
         if (!state.locals.at(entry).tracks_moves || local_uses.empty()) continue;
         auto& local = state.locals.edit(entry);
         const auto linear = local.linear_type != nullptr;
-        const auto first = std::ranges::min_element(local_uses, {}, &local_use::token);
-        const auto at = token_span(text, first->token, statement_span);
+        const auto span_of = [&](const local_use& use) {
+            return use.where().value_or(token_span(text, use.token, statement_span));
+        };
+        const auto at = span_of(*std::ranges::min_element(local_uses, {}, &local_use::token));
         const auto moving = std::ranges::find_if(local_uses, [&](const local_use& use) {
             auto access = move_access{};
             add_use(access, use, linear, contract);
             return access.moves > 0;
         });
         const auto moved_at = moving == local_uses.end()
-            ? at : token_span(text, moving->token, statement_span);
+            ? at : span_of(*moving);
         if (std::any_of(local_uses.begin(), local_uses.end(),
                         [](const local_use& use) { return use.unmoved; }) &&
             context.first_report(*entry, "linear-not-consumed", at)) {
