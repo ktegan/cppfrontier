@@ -588,7 +588,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   returns `cpp2_default`, which is not declared.
 - In a `@cpp1_rule_of_zero` type without a constructor, a base initializer
   other than `()`, `this: B = (7);`, is `rule-of-zero-base-initializer`,
-  since Cpp1's default constructor never runs it. Upstream drops it.
+  since Cpp1's default constructor never runs it. Upstream drops it. So is
+  the initializer of a data member declared before a base that names
+  another member of the type, `b: int = a + 1;`, since the member's helper
+  base holds it, where the type's members are not in scope.
 - A parameter of an `operator=` named as a name that a default initializer
   it evaluates uses, `y: int = k;` with `operator=: (out this, k: int)`, is
   `parameter-hides-default`. Upstream's generated assignment then assigns the
