@@ -2258,14 +2258,17 @@ constexpr auto is( X const& x, auto&& value ) -> bool
 template< typename C, specialization_of_template<std::variant> X >
     requires (!std::is_same_v<C, std::remove_cvref_t<X>>
               && (can_hold_as<C, std::remove_cvref_t<X>> || !requires (X&& x) { C{CPP2_FORWARD(x)}; }))
-auto as(X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(auto)
+constexpr auto as(X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(auto)
 {
+    //  Found separately from `ptr`, since GCC cannot compare the address of a
+    //  temporary's alternative with null in a constant initializer
     constness_like_t<C, decltype(x)>* ptr = nullptr;
+    auto found = false;
     type_find_if(CPP2_FORWARD(x), [&]<typename It>(It const&) -> bool {
-        if constexpr (std::is_same_v< typename It::type, std::remove_cv_t<C> >) { if (CPP2_FORWARD(x).index() ==  It::index) { ptr = &std::get<It::index>(x); return true; } }; 
+        if constexpr (std::is_same_v< typename It::type, std::remove_cv_t<C> >) { if (CPP2_FORWARD(x).index() ==  It::index) { ptr = &std::get<It::index>(x); found = true; return true; } }; 
         return false;
     });
-    if (!ptr) { Throw( std::bad_variant_access(), "'as' cast failed for 'variant'" CPP2_SOURCE_LOCATION_ARG_AS); }
+    if (!found) { Throw( std::bad_variant_access(), "'as' cast failed for 'variant'" CPP2_SOURCE_LOCATION_ARG_AS); }
     return cpp2::forward_like<decltype(x)>(*ptr);
 }
 
@@ -2429,13 +2432,16 @@ constexpr auto as( X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltyp
         return static_cast<T>(*x);
     }
     else {
+        //  Found separately from `ptr`, as for `std::variant`
         constness_like_t<T, X>* ptr = nullptr;
+        auto found = false;
         if constexpr (can_hold_as<T, std::remove_cvref_t<X>>) {
             if (x.has_value()) {
                 ptr = &static_cast<constness_like_t<T, X>&>(*x);
+                found = true;
             }
         }
-        if (!ptr) { Throw( std::bad_optional_access(), "'as' cast failed for 'std::optional'" CPP2_SOURCE_LOCATION_ARG_AS); }
+        if (!found) { Throw( std::bad_optional_access(), "'as' cast failed for 'std::optional'" CPP2_SOURCE_LOCATION_ARG_AS); }
         return cpp2::forward_like<X>(*ptr);
     }
 }

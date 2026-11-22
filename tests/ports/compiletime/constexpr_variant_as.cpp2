@@ -1,0 +1,22 @@
+// Source: types.md "is and as" and functions.md "==" functions: `v as T` of a
+// `std::variant` reads the alternative in a constant evaluation, as `v is T`
+// tests it, and so does `o as T` of a `std::optional`, also from a temporary
+// in the initializer of a namespace-scope constant.
+#include <iostream>
+#include <optional>
+#include <variant>
+num: type == std::variant<int, double>;
+half: (v: num) -> double == {
+    if v is int { return (v as int) / 2; }
+    return v as double / 2.0;
+}
+k: double == half(num(7)) + half(num(3.0));
+held: (o: std::optional<int>) -> int == o as int;
+j: int == held(std::optional<int>(4));
+main: () = {
+    static_assert(k == 4.5);
+    static_assert(j == 4);
+    static_assert((num(2.5) as double) == 2.5);
+    x: num = 2.5;
+    std::cout << k << " " << j << " " << half(x) << "\n";
+}

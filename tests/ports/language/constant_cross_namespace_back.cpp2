@@ -1,0 +1,23 @@
+// Source: declarations.md: Cpp2 declarations may be in any order. A constant
+// that names a constant or constexpr function of a later namespace, which
+// names a constant of the first one (or a function of it, from a constant),
+// is defined after both: `A::k`, `A::T::m` and `C::k` through `D::g`, and
+// `E::k` through `F::v` and `F::u`, which also reads the function `E::w`,
+// and `G::k` through the constexpr function `G::f` that reads `H::v`.
+#include <iostream>
+A: namespace = {
+    w: int == 3;
+    k: int == B::v + 1;
+    T: type = { public m: int == B::v * 10; }
+}
+B: namespace = { v: int == A::w * 2; }
+C: namespace = { w: int == 4; k: int == D::g() + 1; }
+D: namespace = { g: () -> int == C::w * 2; }
+E: namespace = { w: () -> int == 5; k: int == F::v + 1; }
+F: namespace = { v: int == u + 1; u: int == E::w() * 2; }
+G: namespace = { w: int == 2; f: () -> int == H::v + 1; k: int == f(); }
+H: namespace = { v: int == G::w * 3; }
+main: () = {
+    static_assert(A::k == 7 && A::T::m == 60 && C::k == 9 && E::k == 12 && G::k == 7);
+    std::cout << A::k << " " << A::T::m << " " << C::k << " " << E::k << " " << G::k << "\n";
+}
