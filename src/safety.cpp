@@ -2066,9 +2066,12 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             close_scope(state, then_state, context);
             const auto else_state = analyze_branch(branch->else_body, otherwise, context,
                                                    loop_depth);
-            check_branch_initialization(state, then_state.leaves ? else_state : then_state,
-                                        else_state.leaves ? then_state : else_state,
-                                        statement.span, context.diagnostics);
+            // Branches that both leave meet at no join.
+            if (!then_state.leaves || !else_state.leaves) {
+                check_branch_initialization(state, then_state.leaves ? else_state : then_state,
+                                            else_state.leaves ? then_state : else_state,
+                                            statement.span, context.diagnostics);
+            }
             state = join(state, {&then_state, &else_state});
         }
         else if (statement.kind == statement_kind::expression ||

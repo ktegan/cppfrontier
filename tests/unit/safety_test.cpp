@@ -1435,6 +1435,27 @@ TEST_CASE("a call of a Cpp2 declaration named like a function that does not retu
                    "    if c { x = 1; } else { exit(2); }\n    std::cout << x;\n}\n").empty());
 }
 
+TEST_CASE("an if whose branches both leave, one by throw and one by return, joins nothing",
+          "[safety][initializers][hunt]") {
+    const auto messages = [](const std::string& body) {
+        auto result = std::string{};
+        for (const auto& issue : cppfrontier::translator{}.translate_source(
+                 "f: (c: int) -> int = { x: int; " + body + " }\n").diagnostics) {
+            result += issue.message + "; ";
+        }
+        return result;
+    };
+    CHECK(messages("if c > 0 { x = 1; } else { if c < -5 { throw(1); } else { return -1; } } "
+                   "x = 2; return x;").empty());
+    CHECK(messages("if c > 0 { x = 1; } else { { if c < -5 { return -2; } else { throw(2); } } } "
+                   "return x;").empty());
+    CHECK(messages("if c > 0 { x = 1; } else if c == 0 { return 0; } else { throw(1); } "
+                   "return x;").empty());
+    CHECK(messages("if c > 0 { x = 1; } else { if c < -5 { throw(1); } else { } } return x;") ==
+          "local variable x must be initialized on both branches or neither branch; "
+          "\"if\" initializes x on one branch but not the other; ");
+}
+
 TEST_CASE("a handler starts from the states in which a nested statement of its try block throws",
           "[safety][initializers][hunt]") {
     const auto messages = [](const std::string& body) {
