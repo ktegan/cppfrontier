@@ -802,6 +802,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   different signedness is reported as `mixed-sign-comparison` during translation.
   Upstream also rejects it, but only through the `static_assert` in
   `cpp2::impl::cmp_*` when the Cpp1 is compiled.
+- A fold over `<`, `<=`, `>` or `>=`, as `(xs < ...)`, is `comparison-fold`,
+  since it compares the `bool` result of one comparison with the next
+  element; upstream emits `cmp_less(xs,...)`, which does not compile.
 - A division's zero check takes the type of everything before the operator,
   so `x / i / 0` with a `double x` divides a `double` and is not checked.
   Upstream takes the type of the operand just before it, `i`, and reports a

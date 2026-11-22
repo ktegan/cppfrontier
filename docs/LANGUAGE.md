@@ -1543,6 +1543,10 @@ leaves open.
   or a type, which is a constant or unevaluated, it repeats `b` instead, as
   `cmp_less(a,b) && cmp_less_eq(b,c)`, so that each declaration of a
   template has the same signature.
+  A fold over `<`, `<=`, `>` or `>=`, as `(xs < ...)`, compares the `bool`
+  result of one comparison with the next element, which `cmp_*` would
+  reject but a fold cannot call, so it is `comparison-fold`; a fold of a
+  test of each element, `(... && (xs < n))`, is not.
 - **Null pointers.** A pointer initialized or assigned from `nullptr`, an
   integer or `()`, also in grouping parentheses, is rejected, whether it is
   an object, a constant (`p: *int == nullptr;`), a parameter, a template

@@ -4910,6 +4910,24 @@ private:
                     message});
             }
         }
+        // `(xs < ...)` compares the `bool` result of one comparison with the
+        // next element, which `cpp2::impl::cmp_*` would reject, but a fold
+        // cannot call it.
+        if (check_signedness_ && node.kind == expression_kind::fold && !node.children.empty()) {
+            const auto left = node.op == node.first + 1;
+            const auto at = left ? node.op + 1 : node.children.front().last;
+            auto op = std::string{};
+            for (auto index = at; index < (left ? node.children.front().first : node.op); ++index) {
+                op += text.tokens[index].text;
+            }
+            if (const auto kind = comparison_kind(op); kind == 'l' || kind == 'g') {
+                diagnostics_.push_back({"comparison-fold", diagnostic_severity::error,
+                    span_of(at, span),
+                    "a fold over '" + op + "' compares the bool result of one comparison with "
+                    "the next element, which is unsafe - fold a test of each element, as "
+                    "'(... && (xs " + op + " n))'"});
+            }
+        }
         if (node.kind == expression_kind::is_as && text.tokens[node.op].text == "as") {
             check_distinct_conversion(text, node, span, point);
             check_type_operand_of_as(text, node.children[0], span, point);
