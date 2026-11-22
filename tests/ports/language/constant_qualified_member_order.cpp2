@@ -1,0 +1,20 @@
+// Source: declarations.md: Cpp2 declarations may be in any order. A constant
+// named `C::w`, qualified by the name of a namespace that holds it, is not
+// the `w` of another namespace, so a using-declaration, an object or a type
+// named `w` in `A`, between `A::k` and the `B::v` it reads, does not keep
+// `B::v` after `A::k`.
+#include <iostream>
+A: namespace = {
+    k: int == B::v + 1;
+    using C::w;
+    j: int == w * 2;
+    w2: int = 3;
+    t: type = { }
+}
+B: namespace = { v: int == C::w + G::t::n; }
+C: namespace = { w: int == 5; }
+G: namespace = { t: type = { public n: int == 100; } }
+main: () = {
+    static_assert(A::k == 106 && A::j == 10);
+    std::cout << A::k << " " << A::j << " " << A::w2 << "\n";
+}

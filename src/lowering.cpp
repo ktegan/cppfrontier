@@ -6995,6 +6995,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         std::vector<named_object> directives;
         // For a reopened namespace, the block of each declaration.
         std::map<const ir_declaration*, const std::vector<ir_declaration>*> blocks;
+        // The namespace that holds each declaration below the member list.
+        std::map<const ir_declaration*, const ir_declaration*> spaces;
     };
     // The Cpp1 text of each declaration that may move, and the declarations of
     // its member list that the text names.
@@ -7172,6 +7174,53 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
         return false;
     };
+    // The names of namespaces that name nothing else and nominate no other
+    // namespace, which qualify a name only as a member of a namespace of that
+    // name.
+    auto namespace_only_names = std::set<std::string, std::less<>>{};
+    {
+        auto other_names = std::set<std::string, std::less<>>{};
+        ir_detail::visit_declarations(input.declarations, [&](const ir_declaration& value) {
+            (is_namespace(value) ? namespace_only_names : other_names).insert(value.name);
+            if (!is_namespace(value)) return;
+            for (const auto& member : value.members) {
+                if ((member.kind == declaration_kind::using_declaration &&
+                     using_declared_name(member) == "_") ||
+                    (is_namespace(member) && member.name == "_")) {
+                    other_names.insert(value.name);
+                }
+            }
+        });
+        for (const auto& name : other_names) namespace_only_names.erase(name);
+        for (const auto& name : cpp1_declared_names(source)) namespace_only_names.erase(name);
+    }
+    // Whether `rendered` may name `name` as declared in `space`, the namespace
+    // that holds it below the member list, if any: unless each mention of it is
+    // qualified by the name of another namespace.
+    const auto may_name_in = [&](const line_text& rendered, std::string_view name,
+                                 const ir_declaration* space) {
+        auto mentioned = false;
+        for (const auto& piece : rendered.pieces()) {
+            const auto& text = piece.text;
+            for (auto at = text.find(name); at != std::string::npos; at = text.find(name, at + 1)) {
+                const auto end = at + name.size();
+                if ((at > 0 && detail::is_identifier_continue(text[at - 1])) ||
+                    (end < text.size() && detail::is_identifier_continue(text[end]))) {
+                    continue;
+                }
+                mentioned = true;
+                if (at < 2 || text.compare(at - 2, 2, "::") != 0) return true;
+                auto begin = at - 2;
+                while (begin > 0 && detail::is_identifier_continue(text[begin - 1])) --begin;
+                const auto qualifier = std::string_view{text}.substr(begin, at - 2 - begin);
+                if (!namespace_only_names.contains(qualifier) ||
+                    (space != nullptr && space->name == qualifier)) {
+                    return true;
+                }
+            }
+        }
+        return !mentioned;
+    };
     // The declarations of `members` and of the other blocks of its namespace.
     const auto index_of = [&](const std::vector<ir_declaration>& members) -> const member_index& {
         const auto first = first_block.find(&members);
@@ -7186,6 +7235,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     member.kind == declaration_kind::using_declaration
                         ? using_declared_name(member) : member.name,
                     &member);
+                if (!path.empty()) found->second.spaces.emplace(&member, path.back());
                 if (is_namespace(member)) {
                     path.push_back(&member);
                     self(self, member.members);
@@ -7369,6 +7419,11 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                          ++other) {
                         // A hoisted function is declared ahead of every type definition.
                         if (is_hoisted_function(*other->second) || other->second == object) continue;
+                        const auto space = entries.spaces.find(other->second);
+                        if (!may_name_in(value.text, name,
+                                         space == entries.spaces.end() ? nullptr : space->second)) {
+                            continue;
+                        }
                         const auto [first, end] = entries.objects.equal_range(name);
                         value.declared.push_back({other->second, std::any_of(first, end,
                             [&](const auto& item) { return item.second.object == other->second; })});
