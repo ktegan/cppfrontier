@@ -128,7 +128,11 @@ vector it is iterating over.
   disjoint. So
   `(inout q := p.a) { add(q, p.a); }` and `for v do (e) { app(v, e); }`
   conflict, and `(inout q := p) { add(q.a, p.b); }` and
-  `for v do (inout e) { add(e.a, e.b); }` do not. A use of a name that an
+  `for v do (inout e) { add(e.a, e.b); }` do not. A local or statement
+  parameter that a for-comprehension ([`comprehension`](comprehension.md))
+  initializes is likewise an element of its range, so in
+  `r := for v do (x) yield x + 1;`, `for r do (e) { app(v, e); }`
+  conflicts. A use of a name that an
   inspect alternative binds ([`patterns`](patterns.md)) is a use of the
   inspect's subject: `inspect v -> int { is int as m = setv(v, m); ... }`
   conflicts, and so does a name that a nested `inspect m` binds.
