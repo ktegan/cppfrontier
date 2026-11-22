@@ -6691,10 +6691,110 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 make_late(value);
             }
         });
+        // The declaration that holds each one below file scope.
+        auto holder = std::map<const ir_declaration*, const ir_declaration*>{};
+        const auto hold = [&](const auto& self, const ir_declaration& declaration) -> void {
+            for (const auto& member : declaration.members) {
+                holder.emplace(&member, &declaration);
+                self(self, member);
+            }
+        };
+        for (const auto& declaration : program.declarations) hold(hold, declaration);
+        const auto chain = [&](const ir_declaration* declaration) {
+            auto result = std::vector<const ir_declaration*>{};
+            for (; declaration != nullptr; declaration = holder.contains(declaration)
+                     ? holder.at(declaration) : nullptr) {
+                result.push_back(declaration);
+            }
+            std::ranges::reverse(result);
+            return result;
+        };
+        // Whether a name in the source of `declaration` may name `other`: one
+        // that lookup found names what it found, and another each declaration
+        // of its name.
+        const auto names_declaration = [&](const ir_declaration& declaration,
+                                           const auto& predicate) {
+            auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
+                at(declaration.span.begin), [&](const auto* token, const auto& position) {
+                    return at(token->span.begin) < position;
+                });
+            for (; first != identifiers.end() && at((*first)->span.begin) <= source_end(declaration);
+                 ++first) {
+                const auto& text = (*first)->text;
+                const auto separator = text.rfind("::");
+                const auto name = separator == std::string::npos
+                    ? std::string_view{text} : std::string_view{text}.substr(separator + 2);
+                if (name == declaration.name) continue;
+                const auto found = referenced.find(at((*first)->span.begin));
+                if (predicate(name, found == referenced.end() ? invalid_symbol : found->second)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const auto is_named = [](const ir_declaration& other, symbol_id symbol) {
+            return symbol == invalid_symbol || symbol == other.symbol;
+        };
+        // Whether `constant`, a constant or constexpr function outside the
+        // namespace `space`, names a constant of `space`, or a function of it
+        // when `constant` is a constant, itself or through such constants and
+        // functions: a function needs only the functions it names declared.
+        auto reaches = std::map<std::pair<const ir_declaration*, const ir_declaration*>, bool>{};
+        const auto reaches_space = [&](const auto& self, const ir_declaration& constant,
+                                       const ir_declaration& space) -> bool {
+            const auto [found, added] = reaches.try_emplace({&constant, &space}, false);
+            if (!added) return found->second;
+            const auto result = names_declaration(constant, [&](std::string_view name, symbol_id symbol) {
+                if (std::ranges::any_of(space.members, [&](const ir_declaration& member) {
+                        return (member.kind == declaration_kind::object ||
+                                (member.kind == declaration_kind::function &&
+                                 constant.kind == declaration_kind::object)) &&
+                            member.name == name && is_named(member, symbol);
+                    })) {
+                    return true;
+                }
+                const auto [first, last] = in_namespace.equal_range(name);
+                return std::any_of(first, last, [&](const auto& entry) {
+                    const auto& other = *entry.second;
+                    return (other.kind == declaration_kind::object || other.is_constexpr) &&
+                        is_named(other, symbol) && std::ranges::count(chain(&other), &space) == 0 &&
+                        self(self, other, space);
+                });
+            });
+            reaches[{&constant, &space}] = result;
+            return result;
+        };
+        // Whether the constant `value` names a constant or constexpr function
+        // of a later declaration than a namespace that holds it, other than a
+        // block of that namespace, that `reaches_space` that namespace:
+        // neither can then be defined before the other's block.
+        const auto names_back = [&](const ir_declaration& value) {
+            const auto own = chain(&value);
+            return names_declaration(value, [&](std::string_view name, symbol_id symbol) {
+                const auto [first, last] = in_namespace.equal_range(name);
+                return std::any_of(first, last, [&](const auto& entry) {
+                    const auto& other = *entry.second;
+                    if ((other.kind != declaration_kind::object && !other.is_constexpr) ||
+                        !is_named(other, symbol)) {
+                        return false;
+                    }
+                    const auto theirs = chain(&other);
+                    const auto shared = static_cast<std::size_t>(
+                        std::ranges::mismatch(own, theirs).in1 - own.begin());
+                    if (shared + 1 >= own.size() || shared >= theirs.size()) return false;
+                    const auto& space = *own[shared];
+                    const auto& block = *theirs[shared];
+                    return is_namespace(space) && block.name != space.name &&
+                        at(block.span.begin) > at(space.span.begin) &&
+                        reaches_space(reaches_space, other, space);
+                });
+            });
+        };
         // A namespace function or object whose declaration names a later
         // constant or constexpr function that a Cpp1 line or directive between
         // them keeps after it is first declared where it is defined, and a
-        // constant whose value names one is defined late.
+        // constant whose value names one, or that `names_back`, is defined
+        // late.
         ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
             auto names = std::set<std::string>{};
             if (value.kind == declaration_kind::function &&
@@ -6735,7 +6835,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                         names_constant(constant);
                 });
             };
-            if (is_indexed_constant(value) && names_kept_after(value)) make_late(value);
+            if (is_indexed_constant(value) && (names_kept_after(value) || names_back(value))) {
+                make_late(value);
+            }
             else if (std::ranges::any_of(names, keeps_after)) {
                 declared_at_definition.insert(&value);
                 pending.push_back(&value);

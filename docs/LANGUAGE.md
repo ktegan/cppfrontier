@@ -94,7 +94,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   it whole), when it is only declared there. One of a later block of a
   reopened namespace that names a declaration of the use's block is
   defined in that block, before the use; one that names none moves ahead
-  with its own block. A constexpr
+  with its own block. A constant that names a constant or constexpr
+  function of a later declaration than a namespace that holds it, other
+  than a block of that namespace, which names a constant of that namespace
+  itself or through other constants and constexpr functions (or a function
+  of it from a constant), is defined with the function definitions, after
+  both, since neither block can be emitted before the other. A constexpr
   member function is defined in its type, where the types enclosing it are
   complete, unless it names another type not declared before its outermost
   type or one that needs that type complete, a later function or one whose
