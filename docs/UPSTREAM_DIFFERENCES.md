@@ -562,7 +562,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A local without an initializer whose type is visibly a reference,
   `r: cpp1_ref<int>;` or an alias of one, is `uninitialized-reference`: a
   reference is bound where it is declared. Upstream emits
-  `deferred_init<int&>`, which does not compile.
+  `deferred_init<int&>`, which does not compile. So is an `out` parameter of
+  such a type, `out r: cpp1_ref<int>`, for which upstream emits
+  `cpp2::impl::out<int&>`, which does not compile.
 - A `static` local without an initializer, `static x: int;`, is
   `uninitialized-static`. Upstream emits a `static deferred_init<int>` that
   its first assignment constructs on every call, which fails the

@@ -5772,10 +5772,24 @@ auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
 
 // Rejects a local without an initializer whose type is visibly a reference,
 // which must be bound where it is declared, or that is `static`, which is
-// initialized once, where its declaration first runs.
+// initialized once, where its declaration first runs, and an `out` parameter
+// whose type is visibly a reference, which its function cannot bind.
 auto check_deferred_references(const ir_program& program, const scope_model& scopes,
                                std::vector<diagnostic>& diagnostics) -> void {
-    ir_detail::visit_declarations(program.declarations, [](const auto&) {},
+    ir_detail::visit_declarations(program.declarations,
+        [&](const ir_declaration& declaration) {
+            if (declaration.kind != declaration_kind::function) return;
+            for (const auto& parameter : declaration.parameters) {
+                if (parameter.passing == passing_style::out &&
+                    is_reference_type(parameter.type, scopes,
+                                      scopes.inside(declaration.symbol))) {
+                    diagnostics.push_back({"uninitialized-reference",
+                        diagnostic_severity::error, parameter.type.span,
+                        "'out' parameter '" + parameter.name + "' has a reference type, which "
+                        "its function cannot bind"});
+                }
+            }
+        },
         [&](const statement& value) {
             const auto* form = std::get_if<statement::declaration_form>(&value.form);
             if (form == nullptr || !form->declaration) return;
