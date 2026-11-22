@@ -6793,10 +6793,10 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             reaches[{&constant, &space}] = result;
             return result;
         };
-        // Whether the constant `value` names a constant or constexpr function
-        // of a later declaration than a namespace that holds it, other than a
-        // block of that namespace, that `reaches_space` that namespace:
-        // neither can then be defined before the other's block.
+        // Whether the constant or constexpr function `value` names a constant
+        // or constexpr function of a later declaration than a namespace that
+        // holds it, other than a block of that namespace, that `reaches_space`
+        // that namespace: neither can then be defined before the other's block.
         const auto names_back = [&](const ir_declaration& value) {
             const auto own = chain(&value);
             return names_declaration(value, [&](std::string_view name, symbol_id symbol) {
@@ -6823,7 +6823,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         // constant or constexpr function that a Cpp1 line or directive between
         // them keeps after it is first declared where it is defined, and a
         // constant whose value names one, or that `names_back`, is defined
-        // late.
+        // late, as is what names a constexpr function that `names_back`.
         ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
             auto names = std::set<std::string>{};
             if (value.kind == declaration_kind::function &&
@@ -6870,6 +6870,10 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             else if (std::ranges::any_of(names, keeps_after)) {
                 declared_at_definition.insert(&value);
                 pending.push_back(&value);
+            }
+            if (value.kind == declaration_kind::function && value.is_constexpr &&
+                value.scope == declaration_scope::namespace_scope && names_back(value)) {
+                make_late(value);
             }
         });
         // A namespace function or object whose declaration names a late
