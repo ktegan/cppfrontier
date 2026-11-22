@@ -2357,13 +2357,23 @@ auto apply_ordered(ir_program& program, ir_declaration& declaration,
     -> void {
     const auto ordering = ordering_of(name);
     // Also a parameter whose type names this one qualified, as `o: N::T` or
-    // `o: N::T<U>` in a template, or, outside a template, through an alias.
+    // `o: N::T<U>` in a template, through a member alias of it, as
+    // `Self: type == T<U>;`, or, outside a template, through another alias.
     const auto from_that = [&](const ir_declaration& member) {
         if (compares_with_that(declaration, member)) return true;
         if (member.parameters.size() != 2 || compared_type(member).components.empty()) {
             return false;
         }
         const auto& type = compared_type(member);
+        if (type.kind == type_kind::name && !type.is_global && type.components.size() == 1 &&
+            !type.components.front().has_arguments &&
+            std::ranges::any_of(declaration.members, [&](const ir_declaration& other) {
+                return other.kind == declaration_kind::type && !other.alias.empty() &&
+                    other.name == type.components.front().identifier &&
+                    names_own_type(declaration, parse_type(other.alias));
+            })) {
+            return true;
+        }
         auto last = type;
         last.is_global = false;
         last.components = {type.components.back()};

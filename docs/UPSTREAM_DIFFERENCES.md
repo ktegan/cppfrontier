@@ -1345,7 +1345,9 @@ these differences.
   an `operator<=>` only from another type also gets the defaulted memberwise
   one from `that`, so its objects compare with each other, as
   metafunctions.md says. A parameter that names the type itself, qualified
-  (`o: N::T`), through an alias or `const` (`copy o: const T`), is from `that`. Upstream generates none when any `operator<=>` is
+  (`o: N::T`), through an alias (in a template, a member alias
+  `Self: type == T<U>;` of its specialization) or `const`
+  (`copy o: const T`), is from `that`. Upstream generates none when any `operator<=>` is
   written.
 - An `operator<=>` from `that` without a body gives a defaulted `operator==`
   also in a type that writes an `operator==` from another type, as types.md
