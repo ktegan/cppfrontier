@@ -6031,8 +6031,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     };
     // Whether the text of `declaration`, other than by the parameters and
     // locals it names, names a Cpp2 type or concept, or anything not declared
-    // ahead of all type definitions; without `own_name`, other than by the
-    // name it declares.
+    // ahead of all type definitions; without `own_name`, a member function's,
+    // other than by the name it declares or a name, not after `.`, that lookup
+    // finds to be a function or object outside a namespace, as another member.
     const auto names_any = [&](const ir_declaration& declaration, const auto& predicate,
                                bool own_name = true) {
         auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
@@ -6042,8 +6043,18 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         for (; first != identifiers.end() && at((*first)->span.begin) <= source_end(declaration);
              ++first) {
             if (local_identifiers.contains(*first)) continue;
-            // Each part of a qualified name `N::x`.
             const auto& text = (*first)->text;
+            const auto after_dot = *first != tokens.data() &&
+                ((*first - 1)->text == "." || (*first - 1)->text == "..");
+            if (!own_name && !after_dot && text.find("::") == std::string::npos) {
+                const auto* found = scopes.lookup(text, scopes.at((*first)->span.begin));
+                if (found != nullptr && scopes.enclosing_namespace(found->scope) != found->scope &&
+                    (found->kind == scope_model::entry_kind::function ||
+                     found->kind == scope_model::entry_kind::object)) {
+                    continue;
+                }
+            }
+            // Each part of a qualified name `N::x`.
             for (std::size_t begin = 0; begin < text.size();) {
                 const auto end = std::min(text.find("::", begin), text.size());
                 if (predicate(text.substr(begin, end - begin))) return true;
@@ -6385,7 +6396,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                  (is_type(*before) && holders_of(*before).contains(part)));
         };
         // A type alias names the types it holds whole. A member function's own
-        // name does not name a function of its namespace.
+        // name, or another member's, does not name a function of its namespace.
         return names_any(declaration, [&](const std::string& part) {
             return late_type(part) || std::ranges::any_of(alias_types(part), late_type) ||
                 (unhoisted_names.contains(part) &&
