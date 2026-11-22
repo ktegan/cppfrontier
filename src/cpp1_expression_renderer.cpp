@@ -976,20 +976,25 @@ private:
         return text;
     }
 
-    // The call or other value that `operand` begins with and refers into
-    // through member accesses, subscripts, member calls, postfix operators
-    // other than `*`, `as` casts and `move` and `forward`, as `mk()` in
-    // `mk()[0]`; null when that is `operand` itself or a name.
-    auto try_root(const expression& operand) const -> const expression* {
+    // The values that `operand` refers into through member accesses,
+    // subscripts, member calls, postfix operators, `as` casts and `move` and
+    // `forward`, innermost first: each call and cast on that path, and the
+    // value it begins with unless that is a name or a `?`, as `mk()` and
+    // `mk().vals()` in `mk().vals()[0]`. `operand` itself is not one.
+    auto try_roots(const expression& operand) const -> std::vector<const expression*> {
+        auto roots = std::vector<const expression*>{};
         const auto* node = &operand;
         while (true) {
+            if (node != &operand &&
+                (node->kind == expression_kind::call || node->kind == expression_kind::is_as)) {
+                roots.push_back(node);
+            }
             const auto* next = node->kind == expression_kind::member ||
                     node->kind == expression_kind::subscript ||
                     (node->kind == expression_kind::is_as && token(node->op) == "as") ||
                     (node->kind == expression_kind::group && node->children.size() == 1) ||
                     (node->kind == expression_kind::argument && token(node->op) != "out") ||
-                    (node->kind == expression_kind::postfix && token(node->op) != "*" &&
-                     token(node->op) != "?")
+                    (node->kind == expression_kind::postfix && token(node->op) != "?")
                 ? &node->children.front()
                 : node->kind == expression_kind::call &&
                     node->children.front().kind == expression_kind::member
@@ -997,23 +1002,27 @@ private:
             if (next == nullptr) break;
             node = next;
         }
-        const auto ends = node->kind == expression_kind::name ||
-            (node->kind == expression_kind::postfix &&
-             (token(node->op) == "*" || token(node->op) == "?"));
-        return node == &operand || ends ? nullptr : node;
+        if (node != &operand && (roots.empty() || roots.back() != node) &&
+            node->kind != expression_kind::name &&
+            !(node->kind == expression_kind::postfix && token(node->op) == "?")) {
+            roots.push_back(node);
+        }
+        std::ranges::reverse(roots);
+        return roots;
     }
 
     // `e?` hoists `auto&& name = cpp2::try_hold(e); if (!name) return
     // cpp2::try_failure(name);` before the statement, after the hoists of any
-    // `?` within `e`, and reads as `*name` forwarded. `try_hold` moves an
-    // rvalue `e` into a temporary that the reference extends. A temporary
-    // that `e` refers into, `mk()` in `mk()[0]?`, is hoisted first, as
-    // `auto&& root = mk();`, so that it lives as long as the reference.
+    // `?` within `e`, and reads as `*name` forwarded. `try_hold` keeps an
+    // lvalue a reference and moves an rvalue into a temporary that the
+    // reference extends. Each value that `e` refers into (`try_roots`), as
+    // `mk()` in `mk()[0]?`, is hoisted first, as `auto&& root = mk();`, so
+    // that it lives as long as the reference.
     auto render_try(const expression& node) -> std::string {
         auto& name = try_names_[{path_, node.op}];
         if (name.empty()) {
             auto& hoists = *options_.try_hoists;
-            if (const auto* root = try_root(node.children.front())) {
+            for (const auto* root : try_roots(node.children.front())) {
                 const auto value = render(*root);
                 const auto held = std::string{generated_name_prefix} + "try_" +
                     std::to_string(hoists.count++);

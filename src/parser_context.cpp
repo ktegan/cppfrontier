@@ -26,6 +26,21 @@ auto empty_initializer(const token_list& tokens, std::size_t begin, std::size_t 
     return equals;
 }
 
+namespace {
+
+// The binary operator that a Cpp1 alternative token spells, as `&&` for
+// `and`, or empty.
+auto alternative_operator(std::string_view word) -> std::string_view {
+    using spelling = std::pair<std::string_view, std::string_view>;
+    static constexpr auto spellings = std::array<spelling, 9>{{
+        {"and", "&&"}, {"or", "||"}, {"xor", "^"}, {"bitand", "&"}, {"bitor", "|"},
+        {"and_eq", "&="}, {"or_eq", "|="}, {"xor_eq", "^="}, {"not_eq", "!="}}};
+    const auto found = std::ranges::find(spellings, word, &spelling::first);
+    return found != spellings.end() ? found->second : std::string_view{};
+}
+
+}
+
 auto template_argument_close(const token_list& tokens, std::size_t open)
     -> std::optional<std::size_t> {
     return detail::template_argument_close(token_text(tokens), token_operand(tokens), open,
@@ -1517,7 +1532,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                 std::ranges::any_of(node.children,
                                     [&](const expression& child) { return self(self, child); });
         };
-        if (fold(fold, tree.root)) return problem("fold-argument", *found);
+        if (fold(fold, tree.root)) return problem("fold-parentheses", *found);
     }
     if (found) return problem(code, *found);
     // Otherwise the first token outside every parsed expression. An
@@ -1631,6 +1646,27 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                 (text(ellipsis + 1) == ")" || text(ellipsis + 2) != ")")) {
                 return problem("fold-operand", *first);
             }
+        }
+        // `return xs + ...;` or `... + xs`: a fold outside its own parentheses,
+        // an operator between an operand and the `...`.
+        const auto operand_at = [&](std::size_t at, std::string_view bracket) {
+            return at < tree.tokens.size() &&
+                (tree.tokens[at].kind != expression_token_kind::punctuation ||
+                 tree.tokens[at].text == bracket);
+        };
+        const auto spelled = [&](std::size_t at, std::string_view text) {
+            return at < tree.tokens.size() && tree.tokens[at].text == text;
+        };
+        const auto is_operator = [&](std::size_t at) {
+            return at < tree.tokens.size() &&
+                tree.tokens[at].kind == expression_token_kind::punctuation &&
+                !spelled(at, "...") && !spelled(at, "(") && !spelled(at, ")");
+        };
+        if (!holder && ((is_operator(*first) && spelled(*first + 1, "...") && *first >= 1 &&
+                         operand_at(*first - 1, ")")) ||
+                        (spelled(*first, "...") && is_operator(*first + 1) &&
+                         operand_at(*first + 2, "(")))) {
+            return problem("fold-parentheses", *first);
         }
         return problem(tree.tokens[*first].text == "{" ? "braced-list" : "incomplete-expression",
                        *first);
@@ -2077,9 +2113,9 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                        ? std::string{"each operand of a fold is a prefix expression, possibly "
                                      "with 'is' or 'as' - parenthesize a binary one, as "
                                      "'((xs > 0) && ...)'"}
-                   : code == "fold-argument"
-                       ? std::string{"a fold expression has its own parentheses, also as an "
-                                     "argument: write 'f((xs + ...))'"}
+                   : code == "fold-parentheses"
+                       ? std::string{"a fold expression has its own parentheses, also as a "
+                                     "call's argument: write '(xs + ...)', as in 'f((xs + ...))'"}
                    : code == "expansion-operand"
                        ? std::string{"a pack expansion '...' ends the list item it expands, so "
                                      "no operator, call or member access follows it - expand "
@@ -2101,6 +2137,9 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                    : word == "next"
                        ? std::string{"'next' follows the condition of a 'while' or 'for' loop - "
                                      "is 'while' missing before the condition?"}
+                   : !alternative_operator(word).empty()
+                       ? "'" + word + "' is a name in Cpp2, not an operator - write '" +
+                           std::string{alternative_operator(word)} + "'"
                        : "unexpected text '" + word + "' after an expression - is an operator "
                          "or ';' missing?");
     return true;

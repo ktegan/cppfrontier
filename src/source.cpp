@@ -93,14 +93,17 @@ auto begins_cpp2_declaration(std::string_view text, const experiment_set& experi
         text.remove_prefix(text.find(' ') + 1);
         text = trimmed(text);
     }
-    if (text.empty() || !(std::isalpha(static_cast<unsigned char>(text.front())) || text.front() == '_')) {
+    // A non-ASCII byte is read as part of the name, so `π: int = 1;` is a
+    // Cpp2 declaration, whose lexer reports the character.
+    const auto name_byte = [](char c) {
+        return is_identifier_character(c) || static_cast<unsigned char>(c) >= 0x80;
+    };
+    if (text.empty() || !(name_byte(text.front()) &&
+                          std::isdigit(static_cast<unsigned char>(text.front())) == 0)) {
         return false;
     }
     auto position = std::size_t{0};
-    while (position < text.size() &&
-           (std::isalnum(static_cast<unsigned char>(text[position])) || text[position] == '_')) {
-        ++position;
-    }
+    while (position < text.size() && name_byte(text[position])) ++position;
     // Cpp1 labels, which no Cpp2 declaration can be named.
     const auto name = text.substr(0, position);
     if (name == "public" || name == "protected" || name == "private" || name == "default") {

@@ -12,7 +12,7 @@
 // expect-error: (21,20): error: a pack expansion '...' ends the list item it expands
 // expect-error: (22,18): error: Cpp2 has no comma operator, and a list '(a, b)' is not one value here
 // expect-error: (23,14): error: Cpp2 has no comma operator, and a list '(a, b)' is not one value here
-// expect-error: (24,17): error: a fold expression has its own parentheses, also as an argument
+// expect-error: (24,17): error: a fold expression has its own parentheses, also as a call's argument
 // expect-error: (25,28): error: a pack expansion '...' ends the list item it expands
 f: <Ts...: type> (xs...: Ts) = {
     _ = (xs... is int, 0);

@@ -370,6 +370,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   array, function or multi-word type), its fallback value is
   `std::type_identity_t<T>{}`; upstream emits `return char const*{};` for
   `-> *const char` (#724).
+- A hexadecimal floating literal whose fraction follows `0x` directly, such as
+  `0x.8p0`, is accepted; upstream reports the literal empty.
 - A character literal with an octal escape of more than one digit, such as
   `'\101'`, is accepted; upstream reports it unterminated.
 - A character literal whose universal character name names a code point that
@@ -936,6 +938,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A name after `is` that names an object, a parameter, a value template
   parameter, an enumerator or a function declared here, as `y` in `x is y`, is `value-after-is`, which
   suggests `x is (y)`; upstream emits `is<y>(x)`, which does not compile.
+- Template arguments after a name that names an object, a parameter or a
+  statement parameter, as `a<b>(c)` for a local `a` or `N::v<1>(2)`, are
+  `object-template-arguments`; upstream emits `a<b>(c)`, which Cpp1 reads as
+  the comparisons `(a < b) > (c)`.
 - An `inspect` result type that is deduced (`-> _`, `-> *const _`) or `void`
   is diagnosed, since each value converts to it; upstream emits Cpp1 that does
   not compile.
@@ -979,7 +985,7 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   rest do not compile. `f(xs as long...)` expands `xs as long`, which
   upstream rejects.
   A fold written as a call's argument list, `f(xs + ...)`, is
-  `fold-argument`; upstream emits `f((xs + ...))`. A binary operand of a
+  `fold-parentheses`; upstream emits `f((xs + ...))`. A binary operand of a
   fold, `(xs > 0 && ...)`, is `fold-operand`; upstream emits it, which
   compiles only where it lowers the operand to a call, as a comparison.
 - An empty list `()` is a value where a list is, and as an argument; as an
@@ -1783,6 +1789,9 @@ these differences.
 - A line that begins with metafunctions before a Cpp2 declaration,
   `@value S: type = { }`, is Cpp2, where the misplaced metafunction is
   reported; upstream reads it as Cpp1, which does not compile.
+- A line whose name holds a non-ASCII character, `π: double = 3.14;`, begins
+  a Cpp2 declaration, where the character is reported; upstream reads it as
+  Cpp1, which does not compile.
 - A leading UTF-8 byte order mark is skipped; upstream reads the file as Cpp1.
 - A CR that no LF follows ends a line, as in Cpp1; upstream reads a file
   with CR line breaks as a single line, so one whose first line is Cpp1 is
