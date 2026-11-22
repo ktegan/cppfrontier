@@ -11,6 +11,7 @@
 # `// link: x.tu.cpp2` line names another translation unit beside the program,
 # translated with the same flags, with its headers, and linked into it. A narrowing
 # conversion in braces, which the standard rejects and g++ only warns about, is an error.
+# The flags -fno-exceptions and -fno-rtti are also the compiler's.
 # usage: run-port.sh <cppfrontier> <c++ compiler> <cppfront include dir> <file.cpp2> <scratch dir>
 set -u
 bin=$(realpath "$1") cxx=$2 include=$(realpath "$3") source=$(realpath "$4") scratch=$5
@@ -26,6 +27,8 @@ mapfile -t errors < <(sed -n 's|^[[:space:]]*// expect-error:[[:space:]]*||p' "$
 mapfile -t links < <(sed -n 's|^[[:space:]]*// link:[[:space:]]*||p' "$source")
 std=$(setting cxx-std) && flag_text=$(setting flags) && expected_exit=$(setting exit) || exit 1
 read -ra flags <<< "$flag_text"
+cxxflags=()
+for flag in "${flags[@]}"; do [[ $flag == -fno-exceptions || $flag == -fno-rtti ]] && cxxflags+=("$flag"); done
 [[ ${expected_exit:=0} =~ ^[0-9]+$ ]] || { echo "invalid '// exit:' status '$expected_exit'"; exit 1; }
 output=$(cd "$scratch" && timeout 30 "$bin" "${flags[@]}" "$source" -o "$name.cpp" 2>&1)
 status=$?
@@ -55,7 +58,7 @@ while (( ${#pending[@]} )); do
       { echo "translation of $header failed:"; echo "$output"; exit 1; }
   done < <(sed -n 's|^[[:space:]]*#[[:space:]]*include[[:space:]]*"\([^"]*\.h2\)".*|\1|p' "$file")
 done
-timeout 120 "$cxx" "-std=${std:-c++23}" -Werror=narrowing -I "$include" -I "$(dirname "$source")" -o "$scratch/$name" "${units[@]}" 2>&1 ||
+timeout 120 "$cxx" "-std=${std:-c++23}" -Werror=narrowing "${cxxflags[@]}" -I "$include" -I "$(dirname "$source")" -o "$scratch/$name" "${units[@]}" 2>&1 ||
   { echo "Cpp1 compilation failed"; exit 1; }
 expected=${source%.cpp2}.out
 [[ -f $expected ]] || { echo "missing $expected"; exit 1; }

@@ -2329,7 +2329,11 @@ constexpr auto is( X const& x ) -> bool{
     if (!x.has_value()) {
         return std::is_same_v<T,empty>;
     }
-    return x.type() == Typeid<T>(); 
+    //  An `any` holds only objects, and `any_cast` needs no RTTI
+    if constexpr (std::is_object_v<std::remove_cvref_t<T>>) {
+        return std::any_cast<std::remove_cvref_t<T>>(&x) != nullptr;
+    }
+    return false;
 }
 
 //  is Value

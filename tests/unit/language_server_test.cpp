@@ -432,3 +432,24 @@ TEST_CASE("language server resolves a name after a leading :: at file scope",
     CHECK(at(3, 62) == std::pair{3u, 24u});  // the local N
     CHECK(at(4, 69) == std::pair{0u, 0u});   // value_type of decltype(v)
 }
+
+TEST_CASE("language server resolves a member after .. and after a dereference",
+          "[language-server][types][hunt]") {
+    const auto source = std::string{
+        "W: type = { public n: int = 1; set: (inout this, k: int) = { n = k; } }\n"
+        "twice: (w: W) -> int = 2;\n"
+        "main: () = { w: W = (); p: *W = w&; w..set(5); p*.set(1); _ = p*.n + p*.twice() + w..twice(); }\n"};
+    cppfrontier::language_server server;
+    server.open_document({"file:///explicit-member.cpp2", 1, source});
+
+    const auto at = [&](std::uint32_t column) {
+        const auto definition = server.goto_definition("file:///explicit-member.cpp2", 1, {3, column});
+        return definition.found ? std::pair{definition.span.begin.line, definition.span.begin.column}
+                                : std::pair{0u, 0u};
+    };
+    CHECK(at(40) == std::pair{1u, 32u});  // set in w..set
+    CHECK(at(51) == std::pair{1u, 32u});  // set in p*.set
+    CHECK(at(66) == std::pair{1u, 13u});  // n in p*.n
+    CHECK(at(73) == std::pair{2u, 1u});   // the function UFCS p*.twice() calls
+    CHECK(at(86) == std::pair{0u, 0u});   // w..twice() calls only a member
+}
