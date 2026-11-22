@@ -2329,11 +2329,21 @@ auto ordering_of(std::string_view metaclass) -> std::string_view {
     return {};
 }
 
+// The type of the parameter after `this` of `member`, without a top-level
+// `const`, as `copy o: const T` takes a `T`.
+auto compared_type(const ir_declaration& member) -> const type_id& {
+    const auto* type = &member.parameters[1].type;
+    while (type->kind == type_kind::constant && !type->children.empty()) {
+        type = &type->children.front();
+    }
+    return *type;
+}
+
 // Whether the member function `member` of `type` takes `that`, or a parameter
 // of the type, after `this`.
 auto compares_with_that(const ir_declaration& type, const ir_declaration& member) -> bool {
     return member.kind == declaration_kind::function && member.parameters.size() == 2 &&
-        (that_parameter(member) != nullptr || names_own_type(type, member.parameters[1].type));
+        (that_parameter(member) != nullptr || names_own_type(type, compared_type(member)));
 }
 
 // `@ordered` and its variants: a user-written `operator<=>` must return the
@@ -2350,10 +2360,10 @@ auto apply_ordered(ir_program& program, ir_declaration& declaration,
     // `o: N::T<U>` in a template, or, outside a template, through an alias.
     const auto from_that = [&](const ir_declaration& member) {
         if (compares_with_that(declaration, member)) return true;
-        if (member.parameters.size() != 2 || member.parameters[1].type.components.empty()) {
+        if (member.parameters.size() != 2 || compared_type(member).components.empty()) {
             return false;
         }
-        const auto& type = member.parameters[1].type;
+        const auto& type = compared_type(member);
         auto last = type;
         last.is_global = false;
         last.components = {type.components.back()};
