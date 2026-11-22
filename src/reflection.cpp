@@ -2545,6 +2545,29 @@ auto apply_cpp1_rule_of_zero(const ir_declaration& declaration,
                 "default constructor, which ignores the initializer of 'this: " +
                     member.type.text + "' - write 'operator=: (out this)' to use it"});
         }
+        // A data member before a base is initialized in its helper base, which
+        // sees none of the type's members.
+        if (member.base_helper.empty()) continue;
+        const auto& tokens = member.body.tree().tokens;
+        for (std::size_t index = 0; index < tokens.size(); ++index) {
+            const auto& name = tokens[index].text;
+            if (index > 0 && (tokens[index - 1].text == "." || tokens[index - 1].text == ".." ||
+                              tokens[index - 1].text == "::")) {
+                continue;
+            }
+            if (name != "this" && std::none_of(declaration.members.begin(),
+                    declaration.members.end(),
+                    [&](const auto& other) { return other.name == name; })) {
+                continue;
+            }
+            diagnostics.push_back({
+                "rule-of-zero-base-initializer", diagnostic_severity::error, member.span,
+                "a @cpp1_rule_of_zero type without a constructor initializes '" + member.name +
+                    "', declared before a base, in a base of its own, whose initializer "
+                    "cannot name '" + std::string{name} + "' of the type - write "
+                    "'operator=: (out this)' to initialize it there"});
+            break;
+        }
     }
 }
 

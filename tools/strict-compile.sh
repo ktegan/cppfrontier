@@ -245,6 +245,9 @@ check() {
     status_expected=$(setting exit); status_expected=${status_expected:-0}
     mapfile -t links < <(sed -n 's|^[[:space:]]*// link:[[:space:]]*||p' "$f")
   fi
+  # The restricted-runtime flags are also the compiler's, as in tools/run-port.sh.
+  cxxflags=()
+  for flag in "${tflags[@]}"; do [[ $flag == -fno-exceptions || $flag == -fno-rtti ]] && cxxflags+=("$flag"); done
   if ! (cd "$src" && timeout 60 "$BIN" "${tflags[@]}" "$base.cpp2" -o "$dir/test.cpp") > tr 2>&1; then
     result tfail "$(grep -m1 ': error:' tr)"; return
   fi
@@ -268,7 +271,7 @@ check() {
       fi
     done
   done
-  if ! timeout 120 $CXX $FLAGS -std=$std "${defines[@]}" -I"$RUNTIME" -I"$src" -x c++ "${units[@]}" -o test.exe 2> cc; then
+  if ! timeout 120 $CXX $FLAGS -std=$std "${defines[@]}" "${cxxflags[@]}" -I"$RUNTIME" -I"$src" -x c++ "${units[@]}" -o test.exe 2> cc; then
     result cfail "$(grep -m1 'error' cc)"; return
   fi
   # Warnings, each marked by whether upstream's Cpp1 has the same one.
@@ -278,7 +281,7 @@ check() {
     if [ -n "$UPSTREAM_BIN" ] && { (cd upstream && timeout 60 "$UPSTREAM_BIN" "${tflags[@]}" \
          "$src/$base.cpp2" -o test.cpp) > upstream/tr 2>&1; } 2> /dev/null; then
       note=
-      (cd upstream && timeout 120 $CXX $FLAGS -std=$std "${defines[@]}" -I"$UPSTREAM/include" \
+      (cd upstream && timeout 120 $CXX $FLAGS -std=$std "${defines[@]}" "${cxxflags[@]}" -I"$UPSTREAM/include" \
         -I"$src" -x c++ test.cpp -c -o /dev/null 2> cc) || note=" (upstream's Cpp1 does not compile)"
       upstream_keys=$(warning_keys upstream/cc | warning_match)
     fi

@@ -1091,6 +1091,46 @@ TEST_CASE("restricted runtime options compile with matching compiler flags",
     CHECK(run.exit_status == 0);
 }
 
+TEST_CASE("an as downcast of a polymorphic type without RTTI says it cannot be checked",
+          "[runtime][as][rtti][hunt]") {
+    const auto compiler = std::string{CPPFRONTIER_GXX};
+    if (compiler.empty()) SKIP("g++ is unavailable");
+    const auto scratch = test_support::scratch_directory("cppfrontier-as-no-rtti");
+    std::filesystem::create_directories(scratch);
+    auto options = cppfrontier::translation_options{};
+    options.rtti = false;
+    const auto source = std::string{
+        "A: @polymorphic_base type = { f: (virtual this) -> int = 1; }\n"
+        "B: type = { this: A = (); f: (override this) -> int = 2; }\n"
+        "main: () -> int = {\n    b: B = ();\n    pa: *A = b&;\n"
+        "    std::cout << (b as A).f() << (pa* is A);\n"};
+    const auto compile = [&](const std::string& last) {
+        const auto translated = cppfrontier::translator{}.translate_source(
+            source + last + "    return 0;\n}\n", options);
+        REQUIRE_FALSE(translated.has_errors());
+        const auto cpp1_path = scratch / "as_no_rtti.cpp";
+        test_support::write_file(cpp1_path, translated.cpp1);
+        return test_support::run_process({compiler, "-std=c++23", "-fno-rtti", "-fsyntax-only",
+            "-I", CPPFRONTIER_RUNTIME_INCLUDE, cpp1_path.string()}, scratch,
+            std::chrono::seconds{60});
+    };
+    {
+        const auto compiled = compile("");
+        INFO("compiler output: " << compiled.output);
+        CHECK(compiled.exit_status == 0);
+    }
+    for (const auto* cast : {"(pa* as B).f()", "(pa as *B)*.f()", "(pa* as const B).f()"}) {
+        CAPTURE(cast);
+        const auto compiled = compile(std::string{"    std::cout << "} + cast + ";\n");
+        INFO("compiler output: " << compiled.output);
+        REQUIRE_FALSE(compiled.timed_out);
+        CHECK(compiled.exit_status != 0);
+        // The first error is the static assertion.
+        CHECK(compiled.output.find("error:") == compiled.output.find(
+            "error: static assertion failed: 'as' cannot check a downcast with -fno-rtti"));
+    }
+}
+
 TEST_CASE("a failed as without exceptions reports the line of the as", "[runtime][as][exceptions][hunt]") {
     const auto compiler = std::string{CPPFRONTIER_GXX};
     if (compiler.empty()) SKIP("g++ is unavailable");

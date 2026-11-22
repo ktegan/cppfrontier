@@ -698,8 +698,9 @@ absence of Cpp1 type information.
   `H{M{value}}`, from a leading statement or the default initializer; the
   helper keeps the default initializer itself only when the type declares no
   constructor.
-  Templated types cannot declare data members before a base, and a base
-  cannot name a member type of its own type.
+  A type template's helper is a template of the type's parameters, named
+  with them (`H_m_as_base<T>`). A base, or a data member declared before
+  one, cannot name a member type of its own type.
 - `virtual`, `override`, and `final this` lower to Cpp1 virtual functions
   without ref-qualifiers; a bodyless `virtual` or `override` function is pure.
   A bodyless virtual destructor is also defined, empty, after its type.

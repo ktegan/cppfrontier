@@ -1,0 +1,70 @@
+// Source: types.md "this: Base": a data member may be declared before a base,
+// so it is initialized before the base and outlives it, in a type template
+// too. Its helper base is then a template of the type's parameters, named
+// with them, `holder_m_as_base<T>`, also for a pack, a value parameter and an
+// unnamed one; a nested template of a template keeps its own. Upstream
+// declares the helper outside the template, where `T` names no type.
+Base: <T> type = {
+    public b: T = ();
+    operator=: (out this) = { }
+    operator=: (out this, x: T) = { b = x; }
+    operator=: (out this, that) = { b = that.b; }
+}
+Tracer: type = {
+    s: std::string;
+    operator=: (out this, x: std::string) = { s = x; std::cout << "make " << s << "\n"; }
+    operator=: (out this, that) = { s = that.s + "'"; }
+    operator=: (move this) = { std::cout << "drop " << s << "\n"; }
+    name: (this) -> std::string = s;
+}
+holder: <T> type = {
+    public m: Tracer = ("member");
+    this: Base<T> = (T(m.name().size()));
+    public after: T = b * 2;
+    operator=: (out this) = { }
+    operator=: (out this, k: T) = { m = ("given"); Base<T> = (k); }
+    operator=: (out this, that) = { }
+    total: (this) -> T = b + after;
+}
+packed: <N: int, Ts...: type> type
+    requires N > 0
+= {
+    public items: std::tuple<Ts...> = ();
+    this: Base<int> = (N + unchecked_narrow<int>(sizeof...(Ts)));
+    operator=: (out this) = { }
+    operator=: (out this, xs...: Ts) = { items = (xs...); }
+}
+unnamed: <_: type, T: type> type = {
+    public m: T = 4;
+    this: Base<T> = (m + 1);
+}
+outer: <T> type = {
+    inner: <U> type = {
+        public u: U = 2;
+        this: Base<T> = (T(u) * 3);
+    }
+}
+plain: @value type = { public z: int = 0; }
+valued: @value <T> type = {
+    public first: T = ();
+    this: plain = ();
+}
+main: () = {
+    {
+        h: holder<int> = ();
+        std::cout << h.m.name() << " " << h.b << " " << h.total() << "\n";
+        g: holder<long> = (5);
+        c := g;
+        std::cout << c.m.name() << " " << c.b << " " << c.total() << "\n";
+    }
+    p: packed<2, int, char> = (1, 'x');
+    std::cout << p.b << " " << std::get<1>(p.items) << "\n";
+    q: unnamed<char, int> = ();
+    std::cout << q.m << " " << q.b << "\n";
+    i: outer<int>::inner<double> = ();
+    std::cout << i.u << " " << i.b << "\n";
+    v: valued<int> = ();
+    w := v;
+    w.first = 3;
+    std::cout << (v == w) << (v < w) << "\n";
+}

@@ -776,12 +776,12 @@ auto mentions_template_parameter(const std::vector<template_parameter>& paramete
     });
 }
 
-// A type naming any template parameter, including a non-type one such as
-// `N` in `std::array<T, N>`: `cpp2::impl::in<...>` would make it non-deducible.
+// A type naming any of the function's template parameters, including a
+// non-type one such as `N` in `std::array<T, N>`: `cpp2::impl::in<...>` would
+// make it non-deducible.
 auto is_dependent_parameter_type(const declaration_signature& declaration, const type_id& type)
     -> bool {
-    return type.core().has_type_marker ||
-        mentions_template_parameter(declaration.template_parameters, type);
+    return mentions_template_parameter(declaration.template_parameters, type);
 }
 
 // A function expression's type naming a template parameter of a function
@@ -2700,8 +2700,11 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
             type = "std::type_identity_t<" + render_cpp1_type(parsed_parameter.type) + ">";
         }
         // A constructor's type naming its class's template parameter is deduced
-        // by class template argument deduction.
-        if (parsed_parameter.passing == passing_style::in && !parsed_parameter.is_variadic &&
+        // by class template argument deduction. A pack of an enclosing class's
+        // pack is `in` as a single parameter is, so an override that names
+        // the elements has the same signature.
+        if (parsed_parameter.passing == passing_style::in &&
+            !is_typed_pack(declaration, parsed_parameter) &&
             !has_deduced_type(parsed_parameter.type) &&
             !is_dependent_parameter_type(declaration, parsed_parameter.type) &&
             !mentions_template_parameter(declaration.owner_template_parameters,
@@ -4747,12 +4750,15 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             // the helper's own.
             if (!member.base_helper.empty()) {
                 const auto compared = std::ranges::any_of(declaration.members, is_defaulted_comparison);
-                helpers += "struct " + member.base_helper + " { " +
+                const auto helper = std::string_view{member.base_helper}.substr(
+                    0, member.base_helper.find('<'));
+                helpers += render_template_prefix(declaration, scopes, false) + "struct " +
+                    std::string{helper} + " { " +
                     render_cpp1_type_declaration(member.type, render_name(member.name)) +
                     (member.body.empty() || has_constructor ? "" : " " +
                         render_declared_initializer(member.body, member.type,
                                                     expression_options)) +
-                    (compared ? "; auto operator<=>(" + member.base_helper +
+                    (compared ? "; auto operator<=>(" + std::string{helper} +
                                     " const&) const = default; };\n"
                               : "; };\n");
                 bases += (bases.empty() ? " : public " : ", public ") + member.base_helper;

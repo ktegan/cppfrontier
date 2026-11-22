@@ -241,7 +241,11 @@ auto apply(settings& values, const std::vector<flag>& flags, flag_id id, std::st
     return std::nullopt;
 }
 
+// Reads the file at `path`; a directory, which an ifstream opens and reads as
+// empty, is no file.
 auto read_file(const std::filesystem::path& path, std::string& data) -> bool {
+    auto error = std::error_code{};
+    if (std::filesystem::is_directory(path, error)) return false;
     auto input = std::ifstream(path, std::ios::binary);
     if (!input) return false;
     auto buffer = std::ostringstream{};
