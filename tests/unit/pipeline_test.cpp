@@ -2706,6 +2706,31 @@ TEST_CASE("subscripts and postfix dereferences are checked unless disabled", "[m
     CHECK(unchecked.cpp1.find("v[i] + v[0] + *p + v[0, 1]") != std::string::npos);
 }
 
+TEST_CASE("the -no-*-checks flags apply to signatures and types", "[mixed][hunt]") {
+    const auto source = std::string{
+        "a: std::array<int, 3> = (1, 2, 3);\n"
+        "p: *int = a[0]&;\n"
+        "f: (i: int = a[1] / a[0] + p*, b: bool = 1 < 2) -> int = i + b;\n"
+        "g: <N: int = 4 / 2> () -> int = N;\n"
+        "S: type = { h: (this, k: int = a[0] / 2) -> int = k; }\n"
+        "T: <X: int> type = { }\n"
+        "u: T<a[0]> = ();\n"
+        "main: () = { l := :(x: int = a[1] / 1) -> int = x; _ = l(); }\n"};
+    auto options = cppfrontier::translation_options{};
+    options.check_division_by_zero = false;
+    options.check_subscripts = false;
+    options.check_null_dereference = false;
+    options.check_comparisons = false;
+    const auto result = cppfrontier::translator{}.translate_source(source, options);
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    CHECK(result.cpp1.find("ASSERT") == std::string::npos);
+    CHECK(result.cpp1.find("assert_not_null") == std::string::npos);
+    CHECK(result.cpp1.find("cmp_less") == std::string::npos);
+    CHECK(result.cpp1.find("i = a[1] / a[0] + *p, cpp2::impl::in<bool> b = 1 < 2") !=
+          std::string::npos);
+}
+
 TEST_CASE("mixed programs keep source lines, chained comparisons, and contracts", "[mixed]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "#include <iostream>\n"

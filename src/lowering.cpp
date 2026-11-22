@@ -5469,10 +5469,10 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     auto aliases_scope = program_aliases_scope{program};
     const auto guides_scope = cpp1_guides_scope{source};
     auto expression_options = lowering_options{};
-    expression_options.check_division_by_zero = options.check_division_by_zero;
-    expression_options.check_subscripts = options.check_subscripts;
-    expression_options.check_null_dereference = options.check_null_dereference;
-    expression_options.check_comparisons = options.check_comparisons;
+    const auto checks_scope = runtime_checks_scope{{
+        .division_by_zero = options.check_division_by_zero, .subscripts = options.check_subscripts,
+        .null_dereference = options.check_null_dereference,
+        .comparisons = options.check_comparisons}};
     expression_options.inline_definitions = !options.header_guard.empty();
     expression_options.experiments = options.experiments;
     auto try_hoists = try_hoisting{};

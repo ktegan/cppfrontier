@@ -29,6 +29,9 @@ constexpr auto inspect_value_message =
 // The objects of the innermost `lazy_objects_scope` on this thread.
 thread_local const std::vector<lazy_object>* current_lazy_objects = nullptr;
 
+// The checks of the innermost `runtime_checks_scope` on this thread.
+thread_local const runtime_checks* current_runtime_checks = nullptr;
+
 // `text` as one macro argument: parenthesized when it may hold a comma outside
 // parentheses, as in template arguments, a braced list or a lambda's captures.
 auto macro_argument(std::string text) -> std::string {
@@ -2661,6 +2664,13 @@ lazy_objects_scope::lazy_objects_scope(std::vector<lazy_object> objects)
 
 lazy_objects_scope::~lazy_objects_scope() { current_lazy_objects = previous_; }
 
+runtime_checks_scope::runtime_checks_scope(runtime_checks checks)
+    : checks_{checks}, previous_{current_runtime_checks} {
+    current_runtime_checks = &checks_;
+}
+
+runtime_checks_scope::~runtime_checks_scope() { current_runtime_checks = previous_; }
+
 auto render_cpp1_expression(std::string_view text, cpp1_expression_options options) -> std::string {
     auto parsed = parsed_expression{std::string{text}, options.experiments.enabled("try-operator")};
     return render_cpp1_expression(parsed, std::move(options));
@@ -2684,6 +2694,12 @@ auto applicable(const parsed_expression& expression, cpp1_expression_options opt
     }
     options.wrapped_parameters = options.wrapped_parameters.applied(
         opaque ? std::nullopt : std::optional{std::move(named)}, options.scopes, options.point);
+    if (const auto* checks = current_runtime_checks) {
+        options.check_division_by_zero = options.check_division_by_zero && checks->division_by_zero;
+        options.check_subscripts = options.check_subscripts && checks->subscripts;
+        options.check_null_dereference = options.check_null_dereference && checks->null_dereference;
+        options.check_comparisons = options.check_comparisons && checks->comparisons;
+    }
     return options;
 }
 
