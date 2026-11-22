@@ -3569,6 +3569,11 @@ TEST_CASE("deferred locals are initialized in declaration order", "[audit-gaps][
     CHECK(message("f: (out o: int) -> (r: int) = { x: int; x = 1; r = x; o = r; }\n").empty());
     CHECK(message("g: (out a: int, out b: int) = { a = 1; b = 2; }\n"
                   "f: (out o: int) = { x: int; g(out x, out o); _ = x; }\n").empty());
+    // A local of a nested block, destroyed first, may be initialized first.
+    CHECK(message("f: (c: bool) = { a: int; if c { b: int; b = 1; _ = b; a = 1; } "
+                  "else { a = 2; } { d: int; d = 3; _ = d; } _ = a; }\n").empty());
+    CHECK(message("f: () = { a: int; { b: int; c: int; c = 1; b = 2; _ = b + c; } a = 1; _ = a; }\n")
+              .find("b must be initialized before c") != std::string::npos);
     CHECK(message("f: (out x: int, out y: int) = { x = 1; y = 2; }\n"
                   "main: () = { a: int; b: int; f(out a, out b); _ = a + b; }\n").empty());
     CHECK(message("k: (out x: int) -> int = { x = 3; return 5; }\n"

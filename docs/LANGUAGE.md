@@ -1422,11 +1422,13 @@ leaves open.
   is `uninitialized-static`: it is initialized once, the first time its
   declaration runs (functions.md), so a later assignment would construct it
   again on each call.
-- **Initialization order.** Deferred locals are initialized in declaration
-  order (`initialization-order`), which their destruction reverses, and so
-  are `out` parameters among themselves. An `out` parameter, which the caller
-  owns, and a named return value are not ordered against a local or each
-  other: `f: (out o: int) -> (r: int) = { x: int; x = 1; r = x; o = r; }`.
+- **Initialization order.** The deferred locals of one block are
+  initialized in declaration order (`initialization-order`), which their
+  destruction reverses, and so are `out` parameters among themselves. A local
+  of a nested block, which is destroyed first, may be initialized before one
+  of an enclosing block, and an `out` parameter, which the caller owns, and a
+  named return value are not ordered against a local or each other:
+  `f: (out o: int) -> (r: int) = { x: int; x = 1; r = x; o = r; }`.
 - **`out` arguments** initialize only where they are evaluated on every
   path, as an assignment does, in every expression, a returned value
   included; a `throw` ends a path. Every operand of a chain of `&&` is

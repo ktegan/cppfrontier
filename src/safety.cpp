@@ -1613,17 +1613,21 @@ auto analyze_initialization(const statement& statement, const parsed_expression&
             }
         }
     }
-    // Deferred locals are initialized in declaration order, and so are `out`
-    // parameters, which the caller owns; named return values are not ordered.
-    const auto ordered_together = [](const local_state& first, const local_state& second) {
-        return !first.named_return && !second.named_return && first.returned == second.returned;
+    // The deferred locals of one block are initialized in declaration order,
+    // which their destruction reverses, and so are `out` parameters, which the
+    // caller owns; named return values are not ordered.
+    const auto ordered_together = [](const scope_entry& first_entry, const local_state& first,
+                                     const scope_entry& second_entry, const local_state& second) {
+        return !first.named_return && !second.named_return && first.returned == second.returned &&
+            first_entry.scope == second_entry.scope;
     };
     for (auto index = std::size_t{0}; index < initialized.size(); ++index) {
         const auto* later = initialized[index];
         for (const auto* entry : state.locals.ordered_before(later->declaration.begin)) {
             auto& local = state.locals.edit(entry);
             if (std::find(initialized.begin(), initialized.end(), &local) != initialized.end() ||
-                !ordered_together(local, *later) || !names(context.scopes, entry, local, point)) {
+                !ordered_together(*entry, local, *initialized_entries[index], *later) ||
+                !names(context.scopes, entry, local, point)) {
                 continue;
             }
             report_once(local, context.diagnostics, "initialization-order",
@@ -1640,7 +1644,8 @@ auto analyze_initialization(const statement& statement, const parsed_expression&
     };
     for (auto later = std::size_t{0}; later < initialized.size(); ++later) {
         for (auto earlier = std::size_t{0}; earlier < initialized.size(); ++earlier) {
-            if (!ordered_together(*initialized[earlier], *initialized[later]) ||
+            if (!ordered_together(*initialized_entries[earlier], *initialized[earlier],
+                                  *initialized_entries[later], *initialized[later]) ||
                 !before(initialized[earlier]->declaration.begin,
                         initialized[later]->declaration.begin) ||
                 initialized_before(positions[earlier], positions[later])) {
