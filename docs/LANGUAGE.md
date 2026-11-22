@@ -1418,6 +1418,10 @@ leaves open.
   visibly a reference, `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of this
   translation unit for one, is `uninitialized-reference`: a reference is
   bound where it is declared.
+- **Static locals.** A `static` local without an initializer, `static x: int;`,
+  is `uninitialized-static`: it is initialized once, the first time its
+  declaration runs (functions.md), so a later assignment would construct it
+  again on each call.
 - **`out` arguments** initialize only where they are evaluated on every
   path, as an assignment does, in every expression, a returned value
   included; a `throw` ends a path. Every operand of a chain of `&&` is

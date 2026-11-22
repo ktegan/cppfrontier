@@ -5762,7 +5762,8 @@ auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
 }
 
 // Rejects a local without an initializer whose type is visibly a reference,
-// which must be bound where it is declared.
+// which must be bound where it is declared, or that is `static`, which is
+// initialized once, where its declaration first runs.
 auto check_deferred_references(const ir_program& program, const scope_model& scopes,
                                std::vector<diagnostic>& diagnostics) -> void {
     ir_detail::visit_declarations(program.declarations, [](const auto&) {},
@@ -5776,6 +5777,12 @@ auto check_deferred_references(const ir_program& program, const scope_model& sco
                 diagnostics.push_back({"uninitialized-reference", diagnostic_severity::error,
                     value.span, "'" + data.name + "' has a reference type, so it must be "
                     "initialized where it is declared"});
+            }
+            else if (data.kind == declaration_kind::object && !data.is_alias &&
+                     data.initializer.empty() && data.is_static) {
+                diagnostics.push_back({"uninitialized-static", diagnostic_severity::error,
+                    value.span, "static local '" + data.name + "' must have an initializer, "
+                    "since it is initialized once, the first time its declaration runs"});
             }
         });
 }

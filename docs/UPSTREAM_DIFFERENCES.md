@@ -563,6 +563,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `r: cpp1_ref<int>;` or an alias of one, is `uninitialized-reference`: a
   reference is bound where it is declared. Upstream emits
   `deferred_init<int&>`, which does not compile.
+- A `static` local without an initializer, `static x: int;`, is
+  `uninitialized-static`. Upstream emits a `static deferred_init<int>` that
+  its first assignment constructs on every call, which fails the
+  construction's contract check on the second call.
 - A `{` or `}` in a string interpolation's format specification, as in
   `"(x:{})$"`, is an error; upstream emits a format string that `std::format`
   rejects at run time.
