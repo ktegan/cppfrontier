@@ -31,6 +31,8 @@ struct source_line final {
     // The offset of the line's first code character, the `#` of a directive
     // after the block comments that may precede it.
     std::uint32_t code_offset = 0;
+    // A Cpp1 line that begins inside Cpp1 braces, parentheses or brackets.
+    bool nested = false;
 };
 
 struct source_position final {

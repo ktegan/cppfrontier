@@ -5614,6 +5614,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // alias, names.
     auto directive_line = std::numeric_limits<std::uint32_t>::max();
     auto directive_namespaces = std::set<std::string>{};
+    // The Cpp1 `using namespace n;` lines outside Cpp1 brackets, in order,
+    // with their directives.
+    auto cpp1_directive_lines = std::vector<std::pair<std::uint32_t, std::string>>{};
     const auto add_directive_namespace = [&](std::string_view target) {
         const auto separator = target.rfind("::");
         auto name = separator == std::string_view::npos ? target : target.substr(separator + 2);
@@ -5636,7 +5639,12 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             directive_line = std::min(directive_line, static_cast<std::uint32_t>(index + 1));
             text.remove_prefix(blank + 9);
             text.remove_prefix(std::min(text.size(), text.find_first_not_of(" \t")));
-            add_directive_namespace(text.substr(0, text.find_first_of(" \t;")));
+            const auto target = text.substr(0, text.find_first_of(" \t;"));
+            add_directive_namespace(target);
+            if (!line.nested) {
+                cpp1_directive_lines.emplace_back(static_cast<std::uint32_t>(index + 1),
+                                                  "using namespace " + std::string{target} + ";");
+            }
         }
     }
     // The names that using-declarations declare, the namespace-scope
@@ -5925,6 +5933,18 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     std::stable_sort(identifiers.begin(), identifiers.end(), [&](const auto* left, const auto* right) {
         return at(left->span.begin) < at(right->span.begin);
     });
+    // The identifiers that name a parameter, template parameter or local,
+    // which no declaration outside the one that declares it can be.
+    auto local_identifiers = std::set<const token*>{};
+    for (const auto* value : identifiers) {
+        if (value->text.find("::") != std::string::npos) continue;
+        const auto* found = scopes.lookup(value->text, scopes.at(value->span.begin));
+        if (found != nullptr &&
+            (found->declaring_statement != nullptr || found->declared_parameter != nullptr ||
+             found->kind == scope_model::entry_kind::template_parameter)) {
+            local_identifiers.insert(value);
+        }
+    }
     // The end of the source text of `declaration`. A generated declaration's
     // span runs from its origin to the end of that line, whose source tokens
     // are not its text.
@@ -6002,9 +6022,10 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
         return result;
     };
-    // Whether the text of `declaration` names a Cpp2 type or concept, or
-    // anything not declared ahead of all type definitions; without
-    // `own_name`, other than by the name it declares.
+    // Whether the text of `declaration`, other than by the parameters and
+    // locals it names, names a Cpp2 type or concept, or anything not declared
+    // ahead of all type definitions; without `own_name`, other than by the
+    // name it declares.
     const auto names_any = [&](const ir_declaration& declaration, const auto& predicate,
                                bool own_name = true) {
         auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
@@ -6013,6 +6034,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         if (!own_name && first != identifiers.end() && (*first)->text == declaration.name) ++first;
         for (; first != identifiers.end() && at((*first)->span.begin) <= source_end(declaration);
              ++first) {
+            if (local_identifiers.contains(*first)) continue;
             // Each part of a qualified name `N::x`.
             const auto& text = (*first)->text;
             for (std::size_t begin = 0; begin < text.size();) {
@@ -6281,6 +6303,21 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             in_order[value] = result;
             return result;
         });
+    };
+    // The names by which `declaration` names only parameters and locals it
+    // declares.
+    const auto local_names = [&](const ir_declaration& declaration) {
+        auto locals = std::set<std::string>{};
+        auto others = std::set<std::string>{};
+        for (auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
+                 at(declaration.span.begin),
+                 [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
+             first != identifiers.end() && at((*first)->span.begin) <= source_end(declaration);
+             ++first) {
+            (local_identifiers.contains(*first) ? locals : others).insert((*first)->text);
+        }
+        for (const auto& name : others) locals.erase(name);
+        return locals;
     };
     // Whether `declaration` names, other than by its parameters, its locals
     // and members after `.`, a word that first appears in a Cpp1 line or
@@ -7591,9 +7628,10 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 const auto* from = own_space == entries.spaces.end() ? nullptr : own_space->second;
                 names.merge(defined_operators(defined_operators, *object));
                 const auto checks_own = object->kind == declaration_kind::object || is_type(*object);
-                const auto own = checks_own ? own_names(*object, value.text) : std::set<std::string>{};
+                auto own = checks_own ? own_names(*object, value.text) : std::set<std::string>{};
+                own.merge(local_names(*object));
                 for (const auto& name : names) {
-                    if (checks_own ? own.contains(name) : name == object->name) {
+                    if (own.contains(name) || (!checks_own && name == object->name)) {
                         continue;
                     }
                     for (auto [other, last] = entries.objects.equal_range(name); other != last;
@@ -7898,8 +7936,26 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 return false;
             }
             // A using-directive between the two, in a namespace enclosing the
-            // object, moves ahead first, since the names it may find are looked
-            // up after it.
+            // object, moves ahead first, after the namespace aliases it names,
+            // since the names it may find are looked up after it.
+            auto directives = std::vector<const named_object*>{};
+            // So does a copy of a Cpp1 `using namespace n;` line between them
+            // that is compiled with the object, unless a region that does not
+            // hold the object holds the line, which keeps the object in place.
+            auto cpp1_directives = std::vector<const std::string*>{};
+            for (const auto& [line, text] : cpp1_directive_lines) {
+                if (!file_scope || line <= user.span.begin.line || line >= object->span.begin.line ||
+                    excludes(line, object->span.begin.line)) {
+                    continue;
+                }
+                const auto& outer = chain_of(line);
+                const auto& inner = chain_of(object->span.begin.line);
+                if (outer.size() > inner.size() ||
+                    !std::equal(outer.begin(), outer.end(), inner.begin())) {
+                    return false;
+                }
+                cpp1_directives.push_back(&text);
+            }
             for (const auto& directive : entries.directives) {
                 const auto at = position(directive.object->span.begin);
                 const auto encloses = directive.path.size() <= entry.path.size() &&
@@ -7907,16 +7963,31 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                         [](const auto* left, const auto* right) { return left->name == right->name; });
                 if (encloses && !moved_objects.contains(directive.object) &&
                     position(user.span.begin) < at && at < position(object->span.begin)) {
-                    auto text = line_text{};
-                    for (const auto* space : directive.path) {
-                        text += namespace_head(space->name) + " { ";
-                    }
-                    text.append(render(*directive.object));
-                    for (std::size_t level = 0; level < directive.path.size(); ++level) text += " }";
-                    emit(*directive.object, std::move(text));
-                    moved_objects.insert(directive.object);
+                    directives.push_back(&directive);
                 }
             }
+            for (const auto* directive : directives) {
+                const auto& target = directive->object->using_name;
+                const auto [first, last] = entries.objects.equal_range(target.substr(0, target.find("::")));
+                for (auto other = first; other != last; ++other) {
+                    const auto& alias = *other->second.object;
+                    if (alias.kind == declaration_kind::namespace_node && !alias.alias.empty() &&
+                        after_user(alias) && !self(self, other->second)) {
+                        return false;
+                    }
+                }
+            }
+            for (const auto* directive : directives) {
+                auto text = line_text{};
+                for (const auto* space : directive->path) {
+                    text += namespace_head(space->name) + " { ";
+                }
+                text.append(render(*directive->object));
+                for (std::size_t level = 0; level < directive->path.size(); ++level) text += " }";
+                emit(*directive->object, std::move(text));
+                moved_objects.insert(directive->object);
+            }
+            for (const auto* text : cpp1_directives) emit(*object, line_text{*text});
             auto wrapped = line_text{};
             // A function's named return struct is declared with it, unless that
             // declaration is emitted already.
