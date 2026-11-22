@@ -498,11 +498,14 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
                     error("non-class-base", "a base type must be a class type, not a pointer, "
                           "'const', fundamental or function type");
                 }
-                else if (std::any_of(input.members.begin(), input.members.end(),
-                             [&](const auto& other) {
-                                 return other->kind == declaration_kind::type &&
-                                     mentions_name(built.type, other->name);
-                             })) {
+                const auto names_member_type = [&](const type_id& type) {
+                    return std::any_of(input.members.begin(), input.members.end(),
+                        [&](const auto& other) {
+                            return other->kind == declaration_kind::type &&
+                                mentions_name(type, other->name);
+                        });
+                };
+                if (names_member_type(built.type)) {
                     error("base-names-member-type", "a base type cannot name a member type of "
                           "the type it is declared in, because a Cpp1 base list cannot see it");
                 }
@@ -511,6 +514,14 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
                         !previous.alias.empty() || previous.is_lazy || previous.name == "this" ||
                         !previous.base_helper.empty()) {
                         continue;
+                    }
+                    // The member is held in a helper base, which the base list names.
+                    if (names_member_type(previous.type)) {
+                        result.diagnostics.push_back({"base-names-member-type",
+                            diagnostic_severity::error, previous.span,
+                            "a data member declared before a base cannot name a member type of "
+                            "the type it is declared in, because it is held in a base, which a "
+                            "Cpp1 base list cannot see"});
                     }
                     // A template's helper is a template of the same parameters,
                     // with the Cpp1 names of unnamed ones.

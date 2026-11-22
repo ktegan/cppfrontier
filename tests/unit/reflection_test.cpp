@@ -989,6 +989,13 @@ TEST_CASE("data members before a base live in helper bases",
     CHECK_FALSE(has("n: namespace = { dur: type = { } }\n"
                     "d: type = { this: n::dur; dur: type == int; }\n",
                     "base-names-member-type"));
+    // A data member before a base is held in a base too.
+    CHECK(has("b: type = { }\nd: type = { inner: type = { } m: std::vector<inner> = (); this: b; }\n",
+              "base-names-member-type"));
+    CHECK(has("b: type = { }\nd: <T> type = { dur: type == T; m: dur = (); this: b; }\n",
+              "base-names-member-type"));
+    CHECK_FALSE(has("b: type = { }\nd: type = { inner: type = { } this: b; m: inner = (); }\n",
+                    "base-names-member-type"));
 }
 
 TEST_CASE("virtual functions, interfaces, and polymorphic bases",
