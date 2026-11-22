@@ -1652,6 +1652,25 @@ constexpr auto braced(X&& x) -> T
     }
 }
 
+//  `braced_constant<T>{x}` returns a constant `x` as a `T` that may be a
+//  reference: for a reference a `braced_reference<T>`, which binds `x` as
+//  `braced` does, where GCC's `T{x}` makes a temporary, and otherwise `T`, so
+//  `T{x}` keeps the value of a constant that fits a narrower type
+//
+template<typename T>
+struct braced_reference
+{
+    T value;
+
+    template<typename X>
+    constexpr braced_reference(X&& x) : value(braced<T>(CPP2_FORWARD(x))) { }
+
+    constexpr operator T() const { return static_cast<T>(value); }
+};
+
+template<typename T>
+using braced_constant = std::conditional_t<std::is_reference_v<T>, braced_reference<T>, T>;
+
 //  Assigns one value `m = (x)`: `m = x` when `x` is an `M` or of a class
 //  derived from `M`, as `braced<M>(x)` copies it, else `m = {x}`, which
 //  would take such an `x` as an initializer_list's one element

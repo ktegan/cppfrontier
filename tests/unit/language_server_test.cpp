@@ -453,3 +453,23 @@ TEST_CASE("language server resolves a member after .. and after a dereference",
     CHECK(at(73) == std::pair{2u, 1u});   // the function UFCS p*.twice() calls
     CHECK(at(86) == std::pair{0u, 0u});   // w..twice() calls only a member
 }
+
+TEST_CASE("language server resolves a member of a member, not of a local of its name",
+          "[language-server][types][hunt]") {
+    const auto source = std::string{
+        "V: type = { public n: int = 1; }\n"
+        "X: type = { public n: int = 2; }\n"
+        "W: type = { public v: V = (); public q: *V; operator=: (out this, p: *V) = { q = p; } }\n"
+        "main: () = { a: V = (); w: W = (a&); p: *W = w&; v: X = (); q: *X = v&; _ = w.v.n + p*.q*.n + w..v..n; }\n"};
+    cppfrontier::language_server server;
+    server.open_document({"file:///member-chain.cpp2", 1, source});
+
+    const auto at = [&](std::uint32_t column) {
+        const auto definition = server.goto_definition("file:///member-chain.cpp2", 1, {4, column});
+        return definition.found ? std::pair{definition.span.begin.line, definition.span.begin.column}
+                                : std::pair{0u, 0u};
+    };
+    CHECK(at(81) == std::pair{1u, 13u});  // n in w.v.n
+    CHECK(at(91) == std::pair{1u, 13u});  // n in p*.q*.n
+    CHECK(at(101) == std::pair{1u, 13u}); // n in w..v..n
+}

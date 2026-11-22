@@ -1,6 +1,6 @@
 --- a/include/cpp2util.h
 +++ b/include/cpp2util.h
-@@ -2032,6 +2032,15 @@
+@@ -2051,6 +2051,15 @@
      return cpp2::to_string(CPP2_FORWARD(x));
  }
  
@@ -16,7 +16,7 @@
  //  Work around MSVC modules bugs: source_location doesn't work correctly if imported via a module
  #if defined(_MSC_VER) && defined(CPP2_IMPORT_STD)
      #define CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS
-@@ -2040,6 +2049,14 @@
+@@ -2059,6 +2068,14 @@
      #define CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS    CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT
      #define CPP2_SOURCE_LOCATION_ARG_AS                   CPP2_SOURCE_LOCATION_ARG
  #endif
@@ -31,7 +31,7 @@
  //  Whether `as<C>` of a `std::any`, `std::optional` or `std::variant` `x` can
  //  return a `C` it holds: any `C` of a `std::any`, the value type or a base of
  //  it of a `std::optional`, and an alternative of a `std::variant`, whatever
-@@ -2236,6 +2253,73 @@
+@@ -2255,6 +2272,73 @@
      return cpp2::forward_like<decltype(x)>(*ptr);
  }
  
@@ -105,7 +105,7 @@
  //-------------------------------------------------------------------------------------------------------------
  //  std::any is and as
  //
-@@ -2530,19 +2614,38 @@
+@@ -2549,19 +2633,38 @@
      }
  
      //  In compiled Cpp2 code, this function will be called
@@ -153,7 +153,7 @@
      }
  
      finally_presuccess(finally_presuccess const&) = delete;
-@@ -2550,7 +2653,19 @@
+@@ -2569,7 +2672,19 @@
      void operator=    (finally_presuccess &&)     = delete;
  
  private:
@@ -173,7 +173,7 @@
      int  ecount = 0;
      bool invoke = true;
  };
-@@ -3113,6 +3228,28 @@
+@@ -3132,6 +3247,28 @@
  }
  
  
@@ -202,7 +202,7 @@
  
  //  The literal 0 as an operand of a checked comparison, which a comparison
  //  category, such as the result of <=>, compares with only as a literal; any
-@@ -3143,6 +3280,10 @@
+@@ -3162,6 +3299,10 @@
  CPP2_CMP_ZERO(cmp_less_eq, <=)
  CPP2_CMP_ZERO(cmp_greater, >)
  CPP2_CMP_ZERO(cmp_greater_eq, >=)
@@ -213,7 +213,7 @@
  #undef CPP2_CMP_ZERO
  
  
-@@ -3152,6 +3293,7 @@
+@@ -3171,6 +3312,7 @@
          !std::is_arithmetic_v<C> && !std::is_same_v<C, std::string>
          && requires { as<C>(x); }
          && !std::is_same_v<CPP2_TYPEOF(as<C>(x)), nonesuch_>
@@ -221,7 +221,7 @@
      )
  constexpr auto as() -> auto
  {
-@@ -3202,6 +3344,12 @@
+@@ -3221,6 +3363,12 @@
              "'as' does not allow unsafe pointer conversions - if you're sure you want this, use `unchecked_cast<T>()` to explicitly force the cast"
              );
      }
@@ -234,7 +234,7 @@
      else if constexpr( !requires { as<C>(CPP2_FORWARD(x)); } ) {
          static_assert(
              program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
-@@ -3240,6 +3388,42 @@
+@@ -3259,6 +3407,42 @@
      }
  }
  

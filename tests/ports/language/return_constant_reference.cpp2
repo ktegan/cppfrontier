@@ -1,0 +1,28 @@
+// Source: types.md and LANGUAGE.md "One initializer": a returned constant
+// `(x)` to a type that may be a reference, a type parameter, also of an
+// enclosing type, a `decltype` type or `cpp1_ref<T>`, binds a reference to a constant object `N`, which
+// GCC's `T{N}` would copy into a temporary that dangles, and is `T{x}` for
+// another type, so a constant that fits narrows and an explicit constructor
+// is called. Upstream's `return { x };` calls no explicit constructor.
+#include <chrono>
+#include <iostream>
+N: int == 5;
+one: <T> () -> T = (1);
+named: <T> () -> T = (N);
+named_block: <T> () -> T = { return (N); }
+visible: () -> cpp1_ref<const int> = (N);
+Alias: type == cpp1_ref<const int>;
+aliased: () -> Alias = (N);
+half: () -> decltype(0.5) = { return (2); }
+zero: <T> () -> T = (0);
+Holder: <T> type = {
+    get: (this) -> T = (N);
+}
+main: () = {
+    std::cout << (named<cpp1_ref<const int>>()& == N&) << (named_block<cpp1_ref<const int>>()& == N&)
+              << (visible()& == N&) << (aliased()& == N&);
+    h: Holder<cpp1_ref<const int>> = ();
+    std::cout << (h.get()& == N&) << Holder<long>().get() << " ";
+    std::cout << one<double>() << named<double>() << half() << zero<std::chrono::seconds>().count()
+              << "\n";
+}
