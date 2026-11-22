@@ -5961,11 +5961,14 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         return result;
     };
     // Whether the text of `declaration` names a Cpp2 type or concept, or
-    // anything not declared ahead of all type definitions.
-    const auto names_any = [&](const ir_declaration& declaration, const auto& predicate) {
+    // anything not declared ahead of all type definitions; without
+    // `own_name`, other than by the name it declares.
+    const auto names_any = [&](const ir_declaration& declaration, const auto& predicate,
+                               bool own_name = true) {
         auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
             at(declaration.span.begin),
             [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
+        if (!own_name && first != identifiers.end() && (*first)->text == declaration.name) ++first;
         for (; first != identifiers.end() && at((*first)->span.begin) <= source_end(declaration);
              ++first) {
             // Each part of a qualified name `N::x`.
@@ -6134,13 +6137,16 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                  end->second >= at(before->span.begin) ||
                  (is_type(*before) && holders_of(*before).contains(part)));
         };
-        // A type alias names the types it holds whole.
+        // A type alias names the types it holds whole. A member function's own
+        // name does not name a function of its namespace.
         return names_any(declaration, [&](const std::string& part) {
             return late_type(part) || std::ranges::any_of(alias_types(part), late_type) ||
                 (unhoisted_names.contains(part) &&
                  (before == nullptr || !defined_before(defined_before, part, constants_end))) ||
                 (part != declaration.name && deduced_runtime_names.contains(part));
-        }) || names_later_cpp1(declaration);
+        }, declaration.kind != declaration_kind::function ||
+               declaration.scope != declaration_scope::type_scope) ||
+            names_later_cpp1(declaration);
     };
     // The last line of a declaration that names each name where Cpp1 checks it
     // as it is declared, among the types: in an object's type, a data member's
