@@ -2682,13 +2682,20 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
         }
         const auto declarator = (parsed_parameter.is_variadic ? "..." : "") +
             render_parameter_name(parsed_parameter, index + 1);
+        // A deduced default that is a function expression, `f := :(x) = x;`,
+        // is a value of the template parameter's closure type, which a second
+        // lambda would not have.
+        const auto closure = !closure_default(parsed_parameter).empty() &&
+            has_invented_type(declaration, parsed_parameter);
         const auto name = declarator +
             (with_defaults && !parsed_parameter.default_value.empty() &&
              !is_assignment_operator(declaration)
-                ? " = " + render_default_argument(parsed_parameter.default_value,
-                      parsed_parameter.type, scopes,
-                      scopes != nullptr && declaration.symbol != invalid_symbol
-                          ? scopes->inside(declaration.symbol) : scope_point{})
+                ? " = " + (closure
+                      ? invented_type_name(declaration, parsed_parameter, index + 1) + "{}"
+                      : render_default_argument(parsed_parameter.default_value,
+                            parsed_parameter.type, scopes,
+                            scopes != nullptr && declaration.symbol != invalid_symbol
+                                ? scopes->inside(declaration.symbol) : scope_point{}))
                 : std::string{});
         // `that` may be unused, as in a type with no members; upstream marks it there.
         const auto prefix = is_special_member_that(parsed_parameter, index) ||

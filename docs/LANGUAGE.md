@@ -611,7 +611,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   check `C<CPP2_TYPEOF(x)>`, in a `requires` clause or a `static_assert`.
 - **Deduced defaults.** `y := 2` lowers to an invented template parameter
   `__cpp2_type_y` whose default is the default argument's type, so the
-  argument can be omitted. A function expression's invented template
+  argument can be omitted. A default that is a function expression,
+  `f := :(x) = x;`, is the value `__cpp2_type_f{}` of the closure type, since
+  a second lambda would have another type, so one that captures, which
+  would leave that value without its captures, is `deduced-default-capture`.
+  A function expression's invented template
   parameters also carry its number, `__cpp2_type_y_0`, so they do not
   shadow those of a template it is in. A typed
   `forward` parameter's template parameter defaults to its declared type,
