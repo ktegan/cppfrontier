@@ -2081,7 +2081,13 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             // A path that throws, or calls a function that does not return,
             // needs no local initialized.
             if ((!tokens.empty() && tokens.front().text == "throw") ||
-                calls_no_return(text.tree(), context.callees.types().no_return_functions())) {
+                calls_no_return(text.tree(), context.callees.types().no_return_functions(),
+                                [&](std::string_view name) {
+                                    const auto* found = context.scopes.lookup(name, point);
+                                    return found != nullptr &&
+                                        context.scopes.resolve(*found)->kind !=
+                                            scope_model::entry_kind::using_name;
+                                })) {
                 state.leaves = true;
                 for (const auto* entry : state.locals.marked(local_map::not_initialized)) {
                     state.locals.edit(entry).initialization = initialization_state::initialized;

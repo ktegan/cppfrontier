@@ -806,7 +806,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `std::unreachable` and `cpp2::report_and_terminate`, also with a leading
   `::` or without the qualification (`abort()`, as `<cstdlib>` or a
   using-declaration declares it), and, by unqualified name, a
-  function that a Cpp1 line of the file declares `[[noreturn]]`. `main`
+  function that a Cpp1 line of the file declares `[[noreturn]]`, unless the
+  name as written finds a Cpp2 declaration other than a using-declaration,
+  such as a local `abort := :() = { };`. `main`
   returns 0, named return values are returned at the end, and an
   expression body always returns, so these are not checked
   (`missing_return`, `missing_return_error` ports).

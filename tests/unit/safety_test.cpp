@@ -236,7 +236,8 @@ TEST_CASE("a function that returns a value returns on every path", "[safety][ret
              "[[noreturn]] void die(const char* message);\n"
              "f: () -> int = { if g() { return 1; } die(\"no\"); }\n",
              "namespace n { [[noreturn]]\nvoid fail(); }\n"
-             "f: () -> int = { n::fail(); }\n"}) {
+             "f: () -> int = { n::fail(); }\n",
+             "using std::quick_exit;\nf: () -> int = { if g() { return 1; } quick_exit(1); }\n"}) {
         CAPTURE(source);
         CHECK(errors(prelude + source).empty());
     }
@@ -258,7 +259,9 @@ TEST_CASE("a function that returns a value returns on every path", "[safety][ret
              "f: () -> int = {\n    v: std::vector<int> = (); for v do (x) { return x; }\n}\n",
              "f: () -> int = {\n    try { return 1; } catch (_) { }\n}\n",
              "n: int = 0;\nf: () -> forward int = {\n    if g() { return n; }\n    std::abs(1);\n}\n",
-             "[[noreturn]] void die();\nf: () -> int = {\n    if g() { return 1; }\n    other();\n}\n"}) {
+             "[[noreturn]] void die();\nf: () -> int = {\n    if g() { return 1; }\n    other();\n}\n",
+             "f: () -> int = {\n    abort := :() = { };\n    if g() { return 1; }\n    abort();\n}\n",
+             "exit: (c: int) = { }\nf: () -> int = {\n    if g() { return 1; }\n    exit(1);\n}\n"}) {
         CAPTURE(source);
         const auto line = std::to_string(std::count(source, source + std::strlen(source), '\n') + 1);
         CHECK(errors(prelude + source) == std::vector<std::string>{line + ":1" + message});
@@ -1408,6 +1411,28 @@ TEST_CASE("a named return value's default initializer reports a read at the read
           "28: named return value a is used before it was initialized");
     CHECK(first("f: (out x: int) -> (r: int = 2 * x) = { x = 1; }\n") ==
           "34: out parameter x is used before it was initialized");
+}
+
+TEST_CASE("a call of a Cpp2 declaration named like a function that does not return may return",
+          "[safety][initializers][hunt]") {
+    const auto messages = [](const std::string& source) {
+        auto result = std::string{};
+        for (const auto& issue : cppfrontier::translator{}.translate_source(source).diagnostics) {
+            result += issue.message + "; ";
+        }
+        return result;
+    };
+    const auto some_paths = std::string{
+        "local variable x must be initialized on both branches or neither branch; "
+        "\"if\" initializes x on one branch but not the other; "};
+    CHECK(messages("f: (c: bool) = {\n    abort := :() = { };\n    x: int;\n"
+                   "    if c { x = 1; } else { abort(); }\n    std::cout << x;\n}\n") ==
+          some_paths);
+    CHECK(messages("exit: (code: int) = { }\nf: (c: bool) = {\n    x: int;\n"
+                   "    if c { x = 1; } else { exit(2); }\n    std::cout << x;\n}\n") ==
+          some_paths);
+    CHECK(messages("using std::exit;\nf: (c: bool) = {\n    x: int;\n"
+                   "    if c { x = 1; } else { exit(2); }\n    std::cout << x;\n}\n").empty());
 }
 
 TEST_CASE("a handler starts from the states in which a nested statement of its try block throws",
