@@ -204,7 +204,7 @@ trait function taking `inout this`, it is an `inout` parameter.
 Diagnostics:
 
 - `given-arguments`: not exactly two template arguments.
-- `given-not-trait`: the first argument does not name a trait.
+- `given-not-trait`: the first argument does not name a trait of this translation unit (a header's trait is not known).
 - `given-template-type`: the given is a template.
 - `given-scope`: the given is not in the namespace that declares the trait.
 - `given-member-kind`: a member that is not a function.

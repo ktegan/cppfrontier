@@ -1099,6 +1099,7 @@ TEST_CASE("an as downcast of a polymorphic type without RTTI says it cannot be c
     std::filesystem::create_directories(scratch);
     auto options = cppfrontier::translation_options{};
     options.rtti = false;
+    REQUIRE(options.experiments.enable("condition-bindings"));
     const auto source = std::string{
         "A: @polymorphic_base type = { f: (virtual this) -> int = 1; }\n"
         "B: type = { this: A = (); f: (override this) -> int = 2; }\n"
@@ -1119,9 +1120,14 @@ TEST_CASE("an as downcast of a polymorphic type without RTTI says it cannot be c
         INFO("compiler output: " << compiled.output);
         CHECK(compiled.exit_status == 0);
     }
-    for (const auto* cast : {"(pa* as B).f()", "(pa as *B)*.f()", "(pa* as const B).f()"}) {
+    // A pattern's binding is `pa* as B` too (experiments `patterns` and
+    // `condition-bindings`).
+    for (const auto* cast : {"std::cout << (pa* as B).f();", "std::cout << (pa as *B)*.f();",
+                             "std::cout << (pa* as const B).f();",
+                             "std::cout << inspect pa* -> int { is B as c = c.f(); is _ = 0; };",
+                             "if pa* is B as c { std::cout << c.f(); }"}) {
         CAPTURE(cast);
-        const auto compiled = compile(std::string{"    std::cout << "} + cast + ";\n");
+        const auto compiled = compile(std::string{"    "} + cast + "\n");
         INFO("compiler output: " << compiled.output);
         REQUIRE_FALSE(compiled.timed_out);
         CHECK(compiled.exit_status != 0);

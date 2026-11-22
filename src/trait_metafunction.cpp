@@ -468,7 +468,8 @@ auto apply_impl(ir_program& program, ir_declaration& type, bool in_template,
     }
     const auto* trait = traits.named_by(type);
     if (trait == nullptr) {
-        error("impl-not-trait", "'" + arguments[0] + "' does not name a trait");
+        error("impl-not-trait", "'" + arguments[0] +
+              "' does not name a trait declared in this translation unit");
         return is_marker;
     }
     if (is_marker) {
@@ -506,7 +507,8 @@ auto apply_given(ir_program& program, ir_declaration& type, const ir_declaration
     }
     const auto* trait = traits.named_by(type);
     if (trait == nullptr) {
-        error(type.span, "given-not-trait", "'" + arguments[0] + "' does not name a trait");
+        error(type.span, "given-not-trait", "'" + arguments[0] +
+              "' does not name a trait declared in this translation unit");
         return {};
     }
     auto failed = false;

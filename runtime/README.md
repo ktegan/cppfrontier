@@ -176,7 +176,8 @@ Differences from upstream in `cpp2util.h`. The first twenty-five are collected i
   tuple-like, an array or an aggregate with `N` elements.
 - `bound_value<P>(x)`, the value that experiment `patterns` binds for
   `is P as c` and `is P(a, b)`: `x as P` for a type `P`, and `x` itself
-  for a template `P`, whose `is` tests the type of `x`.
+  for a template `P`, whose `is` tests the type of `x`. Without RTTI, a
+  downcast of a polymorphic type is the static assertion that `x as P` is.
 
 Differences in `cpp2regex.h`, collected in `regex.patch`, which follow Perl's
 matching rules and go with the matchers that

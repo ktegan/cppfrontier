@@ -634,3 +634,23 @@ TEST_CASE("a name a nested inspect of an alternative's binding binds refers into
     CHECK(at(result, 8, 85));
     CHECK(found.size() == 2);
 }
+
+TEST_CASE("a name a for-comprehension initializes is an element of its range",
+          "[experiments][exclusivity][comprehension][hunt]") {
+    const auto result = translate(
+        "#include <vector>\n"                                                       // 1
+        "app: (inout v: std::vector<int>, x: int) = { v.push_back(x); }\n"          // 2
+        "f: (inout vs: std::vector<int>, inout ws: std::vector<int>) = {\n"         // 3
+        "    r := for vs do (e) yield e + 1;\n"                                     // 4
+        "    for r do (e) app(vs, e);\n"                                            // 5
+        "    for r do (e) app(ws, e);\n"                                            // 6
+        "    (s := for (for vs do (x) yield x) do (y) yield y) app(vs, s.front());\n"  // 7
+        "    t := r;\n"                                                             // 8
+        "    app(ws, t.front());\n"                                                 // 9
+        "}\n", true, "comprehension");
+    const auto found = violations(result);
+    for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
+    CHECK(at(result, 5, 26));
+    CHECK(at(result, 7, 63));
+    CHECK(found.size() == 2);
+}

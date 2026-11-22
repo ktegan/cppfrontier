@@ -1,0 +1,54 @@
+// Experiment linear (docs/EXPERIMENTS.md) with let-else: a let-else name
+// into a value the function does not own, an `in`, `inout` or range `for`
+// parameter or a member, need not be consumed (linear_let_else.cpp2).
+// flags: -experiment=linear -experiment=let-else -experiment=destructuring
+#include <iostream>
+
+Conn: @linear type = {
+    public id: int;
+    operator=: (out this, id_: int) = { id = id_; }
+    close: (move this) = { std::cout << "close " << id << "\n"; }
+}
+
+total: (vs: std::vector<std::variant<Conn, int>>) -> int = {
+    sum := 0;
+    for vs do (v) {
+        c := v as Conn else { continue; }
+        sum += c.id;
+    }
+    return sum;
+}
+
+peek: (inout v: std::variant<Conn, int>) -> int = {
+    c := v as Conn else { return 0; }
+    return c.id;
+}
+
+pair: (p: std::variant<int, std::pair<Conn, int>>) -> int = {
+    (a, b) := p as std::pair<Conn, int> else { return 0; }
+    return a.id + b;
+}
+
+Holder: type = {
+    public v: std::variant<Conn, int> = 0;
+    id: (this) -> int = {
+        c := v as Conn else { return 0; }
+        return c.id;
+    }
+}
+
+main: () = {
+    vs: std::vector<std::variant<Conn, int>> = ();
+    vs.push_back(Conn(3));
+    vs.push_back(4);
+    std::cout << total(vs) << " " << peek(vs[0]) << " " << peek(vs[1]) << "\n";
+    std::cout << pair(std::pair(Conn(1), 2)) << "\n";
+    h: Holder = ();
+    std::cout << h.id() << "\n";
+    h.v = Conn(5);
+    std::cout << h.id() << "\n";
+    for vs do (inout v) {
+        c := v as Conn else { continue; }
+        (move c).close();
+    }
+}

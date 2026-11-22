@@ -164,6 +164,11 @@ while in.good() {
   a destructuring binding the element of a `std::pair` or `std::tuple`. A
   name of any other deduced type, such as `n := args.ssize()`, is not
   followed.
+- A mention of a name that refers into a local reads that local: a
+  let-else name ([`let-else`](let-else.md)), a condition binding
+  ([`condition-bindings`](condition-bindings.md)) or a local whose type is
+  visibly a reference. So after `n := v as T else { ... }` and
+  `take(move v);`, a use of `n` is `use-after-move` of `v`.
 - A move is an explicit `move x` argument, or `move xs...`, which moves
   each element of the pack `xs`. Cpp2's implicit moves at a
   definite last use need no check.

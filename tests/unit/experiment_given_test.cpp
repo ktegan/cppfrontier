@@ -132,6 +132,10 @@ TEST_CASE("@given diagnoses malformed instances", "[experiments][given]") {
         [](const auto& issue) { return issue.code == "given-missing-function"; });
     REQUIRE(missing != result.diagnostics.end());
     CHECK(missing->message == "the given of 'Show' for 'int' does not define 'show'");
+    const auto not_trait = std::find_if(result.diagnostics.begin(), result.diagnostics.end(),
+        [](const auto& issue) { return issue.code == "given-not-trait"; });
+    REQUIRE(not_trait != result.diagnostics.end());
+    CHECK(not_trait->message == "'int' does not name a trait declared in this translation unit");
 }
 
 TEST_CASE("a given for int and a member for a type both satisfy the trait at run time",
