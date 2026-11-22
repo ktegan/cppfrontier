@@ -5906,6 +5906,18 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     std::stable_sort(identifiers.begin(), identifiers.end(), [&](const auto* left, const auto* right) {
         return at(left->span.begin) < at(right->span.begin);
     });
+    // The identifiers that name a parameter, template parameter or local,
+    // which no declaration outside the one that declares it can be.
+    auto local_identifiers = std::set<const token*>{};
+    for (const auto* value : identifiers) {
+        if (value->text.find("::") != std::string::npos) continue;
+        const auto* found = scopes.lookup(value->text, scopes.at(value->span.begin));
+        if (found != nullptr &&
+            (found->declaring_statement != nullptr || found->declared_parameter != nullptr ||
+             found->kind == scope_model::entry_kind::template_parameter)) {
+            local_identifiers.insert(value);
+        }
+    }
     // The end of the source text of `declaration`. A generated declaration's
     // span runs from its origin to the end of that line, whose source tokens
     // are not its text.
@@ -5983,9 +5995,10 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
         return result;
     };
-    // Whether the text of `declaration` names a Cpp2 type or concept, or
-    // anything not declared ahead of all type definitions; without
-    // `own_name`, other than by the name it declares.
+    // Whether the text of `declaration`, other than by the parameters and
+    // locals it names, names a Cpp2 type or concept, or anything not declared
+    // ahead of all type definitions; without `own_name`, other than by the
+    // name it declares.
     const auto names_any = [&](const ir_declaration& declaration, const auto& predicate,
                                bool own_name = true) {
         auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
@@ -5994,6 +6007,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         if (!own_name && first != identifiers.end() && (*first)->text == declaration.name) ++first;
         for (; first != identifiers.end() && at((*first)->span.begin) <= source_end(declaration);
              ++first) {
+            if (local_identifiers.contains(*first)) continue;
             // Each part of a qualified name `N::x`.
             const auto& text = (*first)->text;
             for (std::size_t begin = 0; begin < text.size();) {
@@ -6101,6 +6115,21 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             in_order[value] = result;
             return result;
         });
+    };
+    // The names by which `declaration` names only parameters and locals it
+    // declares.
+    const auto local_names = [&](const ir_declaration& declaration) {
+        auto locals = std::set<std::string>{};
+        auto others = std::set<std::string>{};
+        for (auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
+                 at(declaration.span.begin),
+                 [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
+             first != identifiers.end() && at((*first)->span.begin) <= source_end(declaration);
+             ++first) {
+            (local_identifiers.contains(*first) ? locals : others).insert((*first)->text);
+        }
+        for (const auto& name : others) locals.erase(name);
+        return locals;
     };
     // Whether `declaration` names, other than by its parameters, its locals
     // and members after `.`, a word that first appears in a Cpp1 line or
@@ -7364,9 +7393,10 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 auto names = names_in(value.text);
                 names.merge(defined_operators(defined_operators, *object));
                 const auto checks_own = object->kind == declaration_kind::object || is_type(*object);
-                const auto own = checks_own ? own_names(*object, value.text) : std::set<std::string>{};
+                auto own = checks_own ? own_names(*object, value.text) : std::set<std::string>{};
+                own.merge(local_names(*object));
                 for (const auto& name : names) {
-                    if (checks_own ? own.contains(name) : name == object->name) {
+                    if (own.contains(name) || (!checks_own && name == object->name)) {
                         continue;
                     }
                     for (auto [other, last] = entries.objects.equal_range(name); other != last;
