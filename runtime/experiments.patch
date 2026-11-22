@@ -31,7 +31,7 @@
  //  Whether `as<C>` of a `std::any`, `std::optional` or `std::variant` `x` can
  //  return a `C` it holds: any `C` of a `std::any`, the value type or a base of
  //  it of a `std::optional`, and an alternative of a `std::variant`, whatever
-@@ -2252,6 +2269,73 @@
+@@ -2255,6 +2272,73 @@
      return cpp2::forward_like<decltype(x)>(*ptr);
  }
  
@@ -105,7 +105,7 @@
  //-------------------------------------------------------------------------------------------------------------
  //  std::any is and as
  //
-@@ -2543,19 +2627,38 @@
+@@ -2549,19 +2633,38 @@
      }
  
      //  In compiled Cpp2 code, this function will be called
@@ -153,7 +153,7 @@
      }
  
      finally_presuccess(finally_presuccess const&) = delete;
-@@ -2563,7 +2666,19 @@
+@@ -2569,7 +2672,19 @@
      void operator=    (finally_presuccess &&)     = delete;
  
  private:
@@ -173,7 +173,7 @@
      int  ecount = 0;
      bool invoke = true;
  };
-@@ -3126,6 +3241,28 @@
+@@ -3132,6 +3247,28 @@
  }
  
  
@@ -202,7 +202,7 @@
  
  //  The literal 0 as an operand of a checked comparison, which a comparison
  //  category, such as the result of <=>, compares with only as a literal; any
-@@ -3156,6 +3293,10 @@
+@@ -3162,6 +3299,10 @@
  CPP2_CMP_ZERO(cmp_less_eq, <=)
  CPP2_CMP_ZERO(cmp_greater, >)
  CPP2_CMP_ZERO(cmp_greater_eq, >=)
@@ -213,7 +213,7 @@
  #undef CPP2_CMP_ZERO
  
  
-@@ -3165,6 +3306,7 @@
+@@ -3171,6 +3312,7 @@
          !std::is_arithmetic_v<C> && !std::is_same_v<C, std::string>
          && requires { as<C>(x); }
          && !std::is_same_v<CPP2_TYPEOF(as<C>(x)), nonesuch_>
@@ -221,7 +221,7 @@
      )
  constexpr auto as() -> auto
  {
-@@ -3215,6 +3357,12 @@
+@@ -3221,6 +3363,12 @@
              "'as' does not allow unsafe pointer conversions - if you're sure you want this, use `unchecked_cast<T>()` to explicitly force the cast"
              );
      }
@@ -234,7 +234,7 @@
      else if constexpr( !requires { as<C>(CPP2_FORWARD(x)); } ) {
          static_assert(
              program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
-@@ -3253,6 +3401,42 @@
+@@ -3259,6 +3407,42 @@
      }
  }
  

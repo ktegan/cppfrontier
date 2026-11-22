@@ -356,13 +356,32 @@ auto using_declared_name(const ir_declaration& declaration) -> std::string {
     return separator == std::string::npos ? name : name.substr(separator + 2);
 }
 
+// The names in the source of each function expression of the program being
+// lowered on this thread, by its name.
+thread_local const std::map<std::string, std::set<std::string>, std::less<>>*
+    program_function_expression_names = nullptr;
+
 // The names that the in-class declaration of `member` uses: a function's
-// signature, an object's type, an alias's value, and those of a nested type's members.
+// signature, an object's type, an alias's value, also in the function
+// expressions it holds, and those of a nested type's members.
 auto member_declaration_names(const ir_declaration& member) -> std::set<std::string> {
     auto names = std::set<std::string>{};
     if (member.kind == declaration_kind::function) return signature_names(member);
     if (member.kind == declaration_kind::object) add_type_names(member.type, names);
-    if (!member.alias.empty()) add_identifiers(parse_expression_text(member.alias).tokens, names);
+    if (!member.alias.empty()) {
+        add_identifiers(parse_expression_text(member.alias).tokens, names);
+        auto held = std::set<std::string>{};
+        for (const auto& name : names) {
+            if (!is_function_expression_name(name) || program_function_expression_names == nullptr) {
+                continue;
+            }
+            const auto found = program_function_expression_names->find(name);
+            if (found != program_function_expression_names->end()) {
+                held.insert(found->second.begin(), found->second.end());
+            }
+        }
+        names.merge(held);
+    }
     if (member.kind == declaration_kind::type) {
         for (const auto& nested : member.members) names.merge(member_declaration_names(nested));
     }
@@ -6101,10 +6120,171 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             unhoisted_others.insert(declaration.name);
         }
     });
+    // The conditional branches and `#pragma` push regions of the source, and
+    // the `#pragma` lines that enter or leave none of them.
+    const auto regions = find_directive_regions(source);
+    // The pragma lines that enter or leave no region, and the lines that
+    // may define or undefine a macro, with its name, empty for an `#include`.
+    auto pragmas = std::vector<std::uint32_t>{};
+    auto macro_lines = std::map<std::uint32_t, std::string>{};
+    {
+        auto region_lines = std::set<std::uint32_t>{};
+        for (const auto& region : regions.regions) {
+            region_lines.insert(region.line);
+            region_lines.insert(region.closing);
+        }
+        for (std::size_t index = 0; index < source.lines().size(); ++index) {
+            const auto number = static_cast<std::uint32_t>(index + 1);
+            const auto name = directive_name(source, index);
+            if (name == "pragma" && !region_lines.contains(number)) pragmas.push_back(number);
+            if (name == "define" || name == "undef" || name.starts_with("include")) {
+                auto& macro = macro_lines[number];
+                if (!name.starts_with("include")) {
+                    detail::for_each_word(directive_text(source, index), [&](std::string_view word) {
+                        if (macro.empty() && word != "define" && word != "undef") macro = word;
+                    });
+                }
+            }
+        }
+        // A Cpp1 line that applies a pragma by the `_Pragma` operator, also
+        // through a macro, is such a `#pragma` line too.
+        for (const auto* word : {"_Pragma", "__pragma"}) {
+            const auto found = cpp1_words.find(word);
+            if (found == cpp1_words.end()) continue;
+            for (const auto line : found->second) {
+                if (source.lines()[line - 1].category == source_category::cpp1) pragmas.push_back(line);
+            }
+        }
+        std::ranges::sort(pragmas);
+    }
+    const auto chain_of = [&](std::uint32_t line) -> const std::vector<std::size_t>& {
+        return regions.chains[regions.line_chains[line - 1]];
+    };
+    // Whether line `line` is compiled only when line `to` is not: it is in
+    // another branch of an `#if` group that holds `to`.
+    const auto excludes = [&](std::uint32_t line, std::uint32_t to) {
+        const auto& left = chain_of(line);
+        const auto& right = chain_of(to);
+        const auto [first, second] = std::ranges::mismatch(left, right);
+        if (first == left.end() || second == right.end()) return false;
+        const auto& branch = regions.regions[*second];
+        return branch.closing != 0 && branch.closing == regions.regions[*first].closing &&
+            directive_name(source, branch.line - 1) != "pragma";
+    };
+    // Whether a declaration at line `to` may not move to line `from`, before
+    // it: when a `#pragma` between them that `to` may be compiled with, such
+    // as `pack`, could change how it is compiled, or when a `#define`,
+    // `#undef` or `#include` could change the condition of a region that a
+    // copy of its directives enters at `from`: one that holds `from` and not
+    // `to`, from its opening to `from`, or one that holds `to` and not
+    // `from`, from `from` to its opening, where the line it holds may be
+    // compiled with it. A declaration moved out of regions is emitted in copies of their
+    // directives, and the regions it is moved out of are left before it and
+    // entered again after it by copies of theirs.
+    const auto crosses_directive = [&](std::uint32_t from, std::uint32_t to) {
+        if (std::any_of(std::ranges::lower_bound(pragmas, from), pragmas.end(),
+                        [&](auto line) { return line < to && !excludes(line, to); })) {
+            return true;
+        }
+        // Whether a line from `first` to before `last` that line `at` may be
+        // compiled with may change the conditions of the regions `chain` holds
+        // from index `shared` on: an `#include`, or a `#define` or `#undef` of
+        // a word of the directives that enter them other than `defined`, or of
+        // a macro they name.
+        const auto changes = [&](const std::vector<std::size_t>& chain, std::size_t shared,
+                                 std::uint32_t first, std::uint32_t last, std::uint32_t at) {
+            auto words = std::set<std::string>{};
+            for (auto index = shared; index < chain.size(); ++index) {
+                for (const auto opening : regions.opening(chain[index])) {
+                    const auto name = directive_name(source, opening - 1);
+                    auto text = directive_text(source, opening - 1);
+                    text.remove_prefix(text.find(name) + name.size());
+                    for (auto line = std::size_t{opening};; ++line) {
+                        detail::for_each_word(text, [&](std::string_view word) { words.emplace(word); });
+                        if (!continues_line(source, line)) break;
+                        text = source.lines()[line].text;
+                    }
+                }
+            }
+            add_macro_words(words);
+            words.erase("defined");
+            for (auto entry = macro_lines.lower_bound(first);
+                 !words.empty() && entry != macro_lines.end() && entry->first < last; ++entry) {
+                if ((entry->second.empty() || words.contains(entry->second)) &&
+                    !excludes(entry->first, at)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const auto& outer = chain_of(from);
+        const auto& inner = chain_of(to);
+        const auto shared = static_cast<std::size_t>(
+            std::ranges::mismatch(outer, inner).in1 - outer.begin());
+        return (shared < inner.size() &&
+                changes(inner, shared, from, regions.opening(inner.back()).back(), to)) ||
+            (shared < outer.size() &&
+             changes(outer, shared, regions.opening(outer[shared]).front(), from, from));
+    };
+    // Whether a Cpp1 line or directive from line `from` to before `to` that
+    // `to` may be compiled with may declare or include what `declaration`
+    // names other than its parameters: a word of such a line other than `std`
+    // and Cpp1 keywords, or, after an `#include` or import there, any name not
+    // declared in Cpp2. A move `crosses_directive` blocks counts too.
+    const auto cpp1_between = [&](std::uint32_t from, std::uint32_t to,
+                                  const ir_declaration& declaration) {
+        if (crosses_directive(from, to)) return true;
+        const auto within = [&](std::uint32_t line) {
+            return line >= from && line < to && !excludes(line, to);
+        };
+        const auto included = std::ranges::any_of(include_lines, within);
+        auto own = std::set<std::string>{};
+        for (const auto& parameter : declaration.template_parameters) own.insert(parameter.name);
+        for (const auto& parameter : declaration.parameters) own.insert(parameter.name);
+        for (const auto& named : declaration.named_returns) own.insert(named.value.name);
+        return names_any(declaration, [&](const std::string& part) {
+            if (cpp2_names.contains(part) || own.contains(part) || is_cpp1_reserved_name(part) ||
+                is_fundamental_type_keyword(part)) {
+                return false;
+            }
+            if (included) return true;
+            const auto word = cpp1_words.find(part);
+            return part != "std" && word != cpp1_words.end() &&
+                std::ranges::any_of(word->second, within);
+        });
+    };
+    // Whether the constant `value` names a later constant or constexpr function
+    // that a Cpp1 line or directive between them keeps after it. A generated
+    // constant, such as an enumerator, names what its value names.
+    const auto names_kept_after = [&](const ir_declaration& value) {
+        const auto kept = [&](std::string_view part) {
+            if (part == value.name) return false;
+            const auto [first, last] = in_namespace.equal_range(part);
+            return std::any_of(first, last, [&](const auto& entry) {
+                const auto& other = *entry.second;
+                return (other.kind == declaration_kind::object || other.is_constexpr) &&
+                    other.span.begin.line > value.span.begin.line &&
+                    cpp1_between(value.span.begin.line, other.span.begin.line, other);
+            });
+        };
+        if (value.kind != declaration_kind::object) return false;
+        if (!value.is_generated) return names_any(value, kept);
+        auto names = std::set<std::string>{};
+        add_identifiers(parse_expression_text(value.alias).tokens, names);
+        return std::ranges::any_of(names, [&](std::string_view name) {
+            for (std::size_t begin = 0; begin < name.size();) {
+                const auto end = std::min(name.find("::", begin), name.size());
+                if (kept(name.substr(begin, end - begin))) return true;
+                begin = end + 2;
+            }
+            return false;
+        });
+    };
     // A constant, or a hoisted constexpr function, that names no Cpp2 type and
     // no function whose result type is deduced at run time, and only such
-    // constants and functions, is defined where it is declared, after what it
-    // names; with `before`, it is also declared before `before`.
+    // constants and functions, none of them kept after it, is defined where it
+    // is declared, after what it names; with `before`, it is also declared
+    // before `before`.
     auto in_order = std::map<const ir_declaration*, bool>{};
     const auto defined_before = [&](const auto& self, std::string_view name,
                                     std::optional<std::pair<std::uint32_t, std::uint32_t>> before)
@@ -6126,7 +6306,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                         (type_names.contains(part) || deduced_runtime_names.contains(part) ||
                          ((unhoisted_names.contains(part) || function_names.contains(part)) &&
                           !self(self, part, std::nullopt)));
-                });
+                }) && !names_kept_after(*value);
             in_order[value] = result;
             return result;
         });
@@ -6420,139 +6600,6 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     for (const auto& reference : input.references) {
         referenced.emplace(at(reference.span.begin), reference.symbol);
     }
-    // The conditional branches and `#pragma` push regions of the source, and
-    // the `#pragma` lines that enter or leave none of them.
-    const auto regions = find_directive_regions(source);
-    // The pragma lines that enter or leave no region, and the lines that
-    // may define or undefine a macro, with its name, empty for an `#include`.
-    auto pragmas = std::vector<std::uint32_t>{};
-    auto macro_lines = std::map<std::uint32_t, std::string>{};
-    {
-        auto region_lines = std::set<std::uint32_t>{};
-        for (const auto& region : regions.regions) {
-            region_lines.insert(region.line);
-            region_lines.insert(region.closing);
-        }
-        for (std::size_t index = 0; index < source.lines().size(); ++index) {
-            const auto number = static_cast<std::uint32_t>(index + 1);
-            const auto name = directive_name(source, index);
-            if (name == "pragma" && !region_lines.contains(number)) pragmas.push_back(number);
-            if (name == "define" || name == "undef" || name.starts_with("include")) {
-                auto& macro = macro_lines[number];
-                if (!name.starts_with("include")) {
-                    detail::for_each_word(directive_text(source, index), [&](std::string_view word) {
-                        if (macro.empty() && word != "define" && word != "undef") macro = word;
-                    });
-                }
-            }
-        }
-        // A Cpp1 line that applies a pragma by the `_Pragma` operator, also
-        // through a macro, is such a `#pragma` line too.
-        for (const auto* word : {"_Pragma", "__pragma"}) {
-            const auto found = cpp1_words.find(word);
-            if (found == cpp1_words.end()) continue;
-            for (const auto line : found->second) {
-                if (source.lines()[line - 1].category == source_category::cpp1) pragmas.push_back(line);
-            }
-        }
-        std::ranges::sort(pragmas);
-    }
-    const auto chain_of = [&](std::uint32_t line) -> const std::vector<std::size_t>& {
-        return regions.chains[regions.line_chains[line - 1]];
-    };
-    // Whether line `line` is compiled only when line `to` is not: it is in
-    // another branch of an `#if` group that holds `to`.
-    const auto excludes = [&](std::uint32_t line, std::uint32_t to) {
-        const auto& left = chain_of(line);
-        const auto& right = chain_of(to);
-        const auto [first, second] = std::ranges::mismatch(left, right);
-        if (first == left.end() || second == right.end()) return false;
-        const auto& branch = regions.regions[*second];
-        return branch.closing != 0 && branch.closing == regions.regions[*first].closing &&
-            directive_name(source, branch.line - 1) != "pragma";
-    };
-    // Whether a declaration at line `to` may not move to line `from`, before
-    // it: when a `#pragma` between them that `to` may be compiled with, such
-    // as `pack`, could change how it is compiled, or when a `#define`,
-    // `#undef` or `#include` could change the condition of a region that a
-    // copy of its directives enters at `from`: one that holds `from` and not
-    // `to`, from its opening to `from`, or one that holds `to` and not
-    // `from`, from `from` to its opening, where the line it holds may be
-    // compiled with it. A declaration moved out of regions is emitted in copies of their
-    // directives, and the regions it is moved out of are left before it and
-    // entered again after it by copies of theirs.
-    const auto crosses_directive = [&](std::uint32_t from, std::uint32_t to) {
-        if (std::any_of(std::ranges::lower_bound(pragmas, from), pragmas.end(),
-                        [&](auto line) { return line < to && !excludes(line, to); })) {
-            return true;
-        }
-        // Whether a line from `first` to before `last` that line `at` may be
-        // compiled with may change the conditions of the regions `chain` holds
-        // from index `shared` on: an `#include`, or a `#define` or `#undef` of
-        // a word of the directives that enter them other than `defined`, or of
-        // a macro they name.
-        const auto changes = [&](const std::vector<std::size_t>& chain, std::size_t shared,
-                                 std::uint32_t first, std::uint32_t last, std::uint32_t at) {
-            auto words = std::set<std::string>{};
-            for (auto index = shared; index < chain.size(); ++index) {
-                for (const auto opening : regions.opening(chain[index])) {
-                    const auto name = directive_name(source, opening - 1);
-                    auto text = directive_text(source, opening - 1);
-                    text.remove_prefix(text.find(name) + name.size());
-                    for (auto line = std::size_t{opening};; ++line) {
-                        detail::for_each_word(text, [&](std::string_view word) { words.emplace(word); });
-                        if (!continues_line(source, line)) break;
-                        text = source.lines()[line].text;
-                    }
-                }
-            }
-            add_macro_words(words);
-            words.erase("defined");
-            for (auto entry = macro_lines.lower_bound(first);
-                 !words.empty() && entry != macro_lines.end() && entry->first < last; ++entry) {
-                if ((entry->second.empty() || words.contains(entry->second)) &&
-                    !excludes(entry->first, at)) {
-                    return true;
-                }
-            }
-            return false;
-        };
-        const auto& outer = chain_of(from);
-        const auto& inner = chain_of(to);
-        const auto shared = static_cast<std::size_t>(
-            std::ranges::mismatch(outer, inner).in1 - outer.begin());
-        return (shared < inner.size() &&
-                changes(inner, shared, from, regions.opening(inner.back()).back(), to)) ||
-            (shared < outer.size() &&
-             changes(outer, shared, regions.opening(outer[shared]).front(), from, from));
-    };
-    // Whether a Cpp1 line or directive from line `from` to before `to` that
-    // `to` may be compiled with may declare or include what `declaration`
-    // names other than its parameters: a word of such a line other than `std`
-    // and Cpp1 keywords, or, after an `#include` or import there, any name not
-    // declared in Cpp2. A move `crosses_directive` blocks counts too.
-    const auto cpp1_between = [&](std::uint32_t from, std::uint32_t to,
-                                  const ir_declaration& declaration) {
-        if (crosses_directive(from, to)) return true;
-        const auto within = [&](std::uint32_t line) {
-            return line >= from && line < to && !excludes(line, to);
-        };
-        const auto included = std::ranges::any_of(include_lines, within);
-        auto own = std::set<std::string>{};
-        for (const auto& parameter : declaration.template_parameters) own.insert(parameter.name);
-        for (const auto& parameter : declaration.parameters) own.insert(parameter.name);
-        for (const auto& named : declaration.named_returns) own.insert(named.value.name);
-        return names_any(declaration, [&](const std::string& part) {
-            if (cpp2_names.contains(part) || own.contains(part) || is_cpp1_reserved_name(part) ||
-                is_fundamental_type_keyword(part)) {
-                return false;
-            }
-            if (included) return true;
-            const auto word = cpp1_words.find(part);
-            return part != "std" && word != cpp1_words.end() &&
-                std::ranges::any_of(word->second, within);
-        });
-    };
     // A namespace-scope constant that names what is defined after the types (a
     // constexpr member defined late, a type-scope constant defined after all
     // types, a constexpr function that names one, such a constant, or an
@@ -6681,14 +6728,17 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 if (name != declaration.name) by_name.emplace(std::move(name), &declaration);
             }
         };
+        // The constants that may become late.
+        const auto is_indexed_constant = [](const ir_declaration& value) {
+            return value.kind == declaration_kind::object && !value.alias.empty() &&
+                (value.scope == declaration_scope::file ||
+                 value.scope == declaration_scope::namespace_scope ||
+                 (value.scope == declaration_scope::type_scope && !value.is_lazy &&
+                  !value.type.is_wildcard() && value.template_parameters.empty()));
+        };
         ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
             if ((value.kind == declaration_kind::function && value.is_constexpr) ||
-                alias_types.contains(&value) ||
-                (value.kind == declaration_kind::object && !value.alias.empty() &&
-                 (value.scope == declaration_scope::file ||
-                  value.scope == declaration_scope::namespace_scope ||
-                  (value.scope == declaration_scope::type_scope && !value.is_lazy &&
-                   !value.type.is_wildcard() && value.template_parameters.empty())))) {
+                alias_types.contains(&value) || is_indexed_constant(value)) {
                 index(value);
             }
         });
@@ -6714,9 +6764,110 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 make_late(value);
             }
         });
+        // The declaration that holds each one below file scope.
+        auto holder = std::map<const ir_declaration*, const ir_declaration*>{};
+        const auto hold = [&](const auto& self, const ir_declaration& declaration) -> void {
+            for (const auto& member : declaration.members) {
+                holder.emplace(&member, &declaration);
+                self(self, member);
+            }
+        };
+        for (const auto& declaration : program.declarations) hold(hold, declaration);
+        const auto chain = [&](const ir_declaration* declaration) {
+            auto result = std::vector<const ir_declaration*>{};
+            for (; declaration != nullptr; declaration = holder.contains(declaration)
+                     ? holder.at(declaration) : nullptr) {
+                result.push_back(declaration);
+            }
+            std::ranges::reverse(result);
+            return result;
+        };
+        // Whether a name in the source of `declaration` may name `other`: one
+        // that lookup found names what it found, and another each declaration
+        // of its name.
+        const auto names_declaration = [&](const ir_declaration& declaration,
+                                           const auto& predicate) {
+            auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
+                at(declaration.span.begin), [&](const auto* token, const auto& position) {
+                    return at(token->span.begin) < position;
+                });
+            for (; first != identifiers.end() && at((*first)->span.begin) <= source_end(declaration);
+                 ++first) {
+                const auto& text = (*first)->text;
+                const auto separator = text.rfind("::");
+                const auto name = separator == std::string::npos
+                    ? std::string_view{text} : std::string_view{text}.substr(separator + 2);
+                if (name == declaration.name) continue;
+                const auto found = referenced.find(at((*first)->span.begin));
+                if (predicate(name, found == referenced.end() ? invalid_symbol : found->second)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const auto is_named = [](const ir_declaration& other, symbol_id symbol) {
+            return symbol == invalid_symbol || symbol == other.symbol;
+        };
+        // Whether `constant`, a constant or constexpr function outside the
+        // namespace `space`, names a constant of `space`, or a function of it
+        // when `constant` is a constant, itself or through such constants and
+        // functions: a function needs only the functions it names declared.
+        auto reaches = std::map<std::pair<const ir_declaration*, const ir_declaration*>, bool>{};
+        const auto reaches_space = [&](const auto& self, const ir_declaration& constant,
+                                       const ir_declaration& space) -> bool {
+            const auto [found, added] = reaches.try_emplace({&constant, &space}, false);
+            if (!added) return found->second;
+            const auto result = names_declaration(constant, [&](std::string_view name, symbol_id symbol) {
+                if (std::ranges::any_of(space.members, [&](const ir_declaration& member) {
+                        return (member.kind == declaration_kind::object ||
+                                (member.kind == declaration_kind::function &&
+                                 constant.kind == declaration_kind::object)) &&
+                            member.name == name && is_named(member, symbol);
+                    })) {
+                    return true;
+                }
+                const auto [first, last] = in_namespace.equal_range(name);
+                return std::any_of(first, last, [&](const auto& entry) {
+                    const auto& other = *entry.second;
+                    return (other.kind == declaration_kind::object || other.is_constexpr) &&
+                        is_named(other, symbol) && std::ranges::count(chain(&other), &space) == 0 &&
+                        self(self, other, space);
+                });
+            });
+            reaches[{&constant, &space}] = result;
+            return result;
+        };
+        // Whether the constant or constexpr function `value` names a constant
+        // or constexpr function of a later declaration than a namespace that
+        // holds it, other than a block of that namespace, that `reaches_space`
+        // that namespace: neither can then be defined before the other's block.
+        const auto names_back = [&](const ir_declaration& value) {
+            const auto own = chain(&value);
+            return names_declaration(value, [&](std::string_view name, symbol_id symbol) {
+                const auto [first, last] = in_namespace.equal_range(name);
+                return std::any_of(first, last, [&](const auto& entry) {
+                    const auto& other = *entry.second;
+                    if ((other.kind != declaration_kind::object && !other.is_constexpr) ||
+                        !is_named(other, symbol)) {
+                        return false;
+                    }
+                    const auto theirs = chain(&other);
+                    const auto shared = static_cast<std::size_t>(
+                        std::ranges::mismatch(own, theirs).in1 - own.begin());
+                    if (shared + 1 >= own.size() || shared >= theirs.size()) return false;
+                    const auto& space = *own[shared];
+                    const auto& block = *theirs[shared];
+                    return is_namespace(space) && block.name != space.name &&
+                        at(block.span.begin) > at(space.span.begin) &&
+                        reaches_space(reaches_space, other, space);
+                });
+            });
+        };
         // A namespace function or object whose declaration names a later
-        // constant that a Cpp1 line or directive between them keeps after it
-        // is first declared where it is defined.
+        // constant or constexpr function that a Cpp1 line or directive between
+        // them keeps after it is first declared where it is defined, and a
+        // constant whose value names one, or that `names_back`, is defined
+        // late, as is what names a constexpr function that `names_back`.
         ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
             auto names = std::set<std::string>{};
             if (value.kind == declaration_kind::function &&
@@ -6750,15 +6901,23 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     separator == std::string_view::npos ? name : name.substr(separator + 2));
                 return std::any_of(first, last, [&](const auto& entry) {
                     const auto& constant = *entry.second;
-                    return constant.kind == declaration_kind::object &&
+                    return (constant.kind == declaration_kind::object ||
+                            (constant.kind == declaration_kind::function && constant.is_constexpr)) &&
                         constant.span.begin.line > value.span.begin.line &&
                         cpp1_between(value.span.begin.line, constant.span.begin.line, constant) &&
                         names_constant(constant);
                 });
             };
-            if (std::ranges::any_of(names, keeps_after)) {
+            if (is_indexed_constant(value) && (names_kept_after(value) || names_back(value))) {
+                make_late(value);
+            }
+            else if (std::ranges::any_of(names, keeps_after)) {
                 declared_at_definition.insert(&value);
                 pending.push_back(&value);
+            }
+            if (value.kind == declaration_kind::function && value.is_constexpr &&
+                value.scope == declaration_scope::namespace_scope && names_back(value)) {
+                make_late(value);
             }
         });
         // A namespace function or object whose declaration names a late
@@ -7047,6 +7206,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         std::vector<named_object> directives;
         // For a reopened namespace, the block of each declaration.
         std::map<const ir_declaration*, const std::vector<ir_declaration>*> blocks;
+        // The namespace that holds each declaration below the member list.
+        std::map<const ir_declaration*, const ir_declaration*> spaces;
     };
     // The Cpp1 text of each declaration that may move, and the declarations of
     // its member list that the text names.
@@ -7126,6 +7287,13 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             }
         }
     }
+    struct function_expression_names_scope final {
+        const std::map<std::string, std::set<std::string>, std::less<>>* previous =
+            program_function_expression_names;
+        ~function_expression_names_scope() { program_function_expression_names = previous; }
+    };
+    const auto function_expression_names = function_expression_names_scope{};
+    program_function_expression_names = &lambda_names;
     const auto names_in = [&](const line_text& rendered) {
         auto names = std::set<std::string>{};
         for (const auto& piece : rendered.pieces()) {
@@ -7224,6 +7392,62 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
         return false;
     };
+    // The names of namespaces that name nothing else and nominate no other
+    // namespace, which qualify a name only as a member of a namespace of that
+    // name.
+    auto namespace_only_names = std::set<std::string, std::less<>>{};
+    {
+        auto other_names = std::set<std::string, std::less<>>{};
+        ir_detail::visit_declarations(input.declarations, [&](const ir_declaration& value) {
+            (is_namespace(value) ? namespace_only_names : other_names).insert(value.name);
+            if (!is_namespace(value)) return;
+            for (const auto& member : value.members) {
+                if ((member.kind == declaration_kind::using_declaration &&
+                     using_declared_name(member) == "_") ||
+                    (is_namespace(member) && member.name == "_")) {
+                    other_names.insert(value.name);
+                }
+            }
+        });
+        for (const auto& name : other_names) namespace_only_names.erase(name);
+        for (const auto& name : cpp1_declared_names(source)) namespace_only_names.erase(name);
+    }
+    // Whether `rendered`, the text of a declaration of the namespace `from`
+    // below the member list, if any, may name `name` as declared in `space`,
+    // likewise: unless each mention of it is qualified by the name of another
+    // namespace, or is unqualified and `from` is another namespace that
+    // declares that name.
+    const auto may_name_in = [&](const line_text& rendered, std::string_view name,
+                                 const ir_declaration* space, const ir_declaration* from) {
+        const auto hidden = from != nullptr && from != space &&
+            std::ranges::any_of(from->members, [&](const ir_declaration& member) {
+                return member.name == name;
+            });
+        auto mentioned = false;
+        for (const auto& piece : rendered.pieces()) {
+            const auto& text = piece.text;
+            for (auto at = text.find(name); at != std::string::npos; at = text.find(name, at + 1)) {
+                const auto end = at + name.size();
+                if ((at > 0 && detail::is_identifier_continue(text[at - 1])) ||
+                    (end < text.size() && detail::is_identifier_continue(text[end]))) {
+                    continue;
+                }
+                mentioned = true;
+                if (at < 2 || text.compare(at - 2, 2, "::") != 0) {
+                    if (!hidden) return true;
+                    continue;
+                }
+                auto begin = at - 2;
+                while (begin > 0 && detail::is_identifier_continue(text[begin - 1])) --begin;
+                const auto qualifier = std::string_view{text}.substr(begin, at - 2 - begin);
+                if (!namespace_only_names.contains(qualifier) ||
+                    (space != nullptr && space->name == qualifier)) {
+                    return true;
+                }
+            }
+        }
+        return !mentioned;
+    };
     // The declarations of `members` and of the other blocks of its namespace.
     const auto index_of = [&](const std::vector<ir_declaration>& members) -> const member_index& {
         const auto first = first_block.find(&members);
@@ -7238,6 +7462,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     member.kind == declaration_kind::using_declaration
                         ? using_declared_name(member) : member.name,
                     &member);
+                if (!path.empty()) found->second.spaces.emplace(&member, path.back());
                 if (is_namespace(member)) {
                     path.push_back(&member);
                     self(self, member.members);
@@ -7406,6 +7631,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     ? render_declaration(*object, first) : render(*object), {}, {}};
                 // Its own name does not name its overloads.
                 auto names = names_in(value.text);
+                const auto own_space = entries.spaces.find(object);
+                const auto* from = own_space == entries.spaces.end() ? nullptr : own_space->second;
                 names.merge(defined_operators(defined_operators, *object));
                 const auto checks_own = object->kind == declaration_kind::object || is_type(*object);
                 auto own = checks_own ? own_names(*object, value.text) : std::set<std::string>{};
@@ -7416,12 +7643,22 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     }
                     for (auto [other, last] = entries.objects.equal_range(name); other != last;
                          ++other) {
-                        if (other->second.object != object) value.objects.push_back(&other->second);
+                        const auto& path = other->second.path;
+                        if (other->second.object != object &&
+                            may_name_in(value.text, name, path.empty() ? nullptr : path.back(), from)) {
+                            value.objects.push_back(&other->second);
+                        }
                     }
                     for (auto [other, last] = entries.declared.equal_range(name); other != last;
                          ++other) {
                         // A hoisted function is declared ahead of every type definition.
                         if (is_hoisted_function(*other->second) || other->second == object) continue;
+                        const auto space = entries.spaces.find(other->second);
+                        if (!may_name_in(value.text, name,
+                                         space == entries.spaces.end() ? nullptr : space->second,
+                                         from)) {
+                            continue;
+                        }
                         const auto [first, end] = entries.objects.equal_range(name);
                         value.declared.push_back({other->second, std::any_of(first, end,
                             [&](const auto& item) { return item.second.object == other->second; })});
