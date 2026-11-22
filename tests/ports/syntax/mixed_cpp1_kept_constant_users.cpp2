@@ -1,0 +1,24 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2, and LANGUAGE.md "Namespace-scope
+// objects": a constant or constexpr function that names a word of a later
+// Cpp1 line stays after that line. A constant whose value names one, `k`,
+// `j` and `T::m`, is defined after it, with what names that constant in turn
+// (`g` and `w`), and a function or object whose declaration names one, `h`
+// and `arr`, is first declared at its definition.
+#include <iostream>
+#include <array>
+k: int == f() + 1;
+j: int == later + k;
+T: type = { m: int == f() * 2; }
+h: () -> std::array<int, f()> = { return (); }
+arr: std::array<int, later> = ();
+#define TWO 2
+struct three { static constexpr int v = 3; };
+f: () -> int == TWO * three::v;
+later: int == TWO;
+g: () -> int == k + 1;
+w: int == g() + T::m;
+main: () = {
+    static_assert(w == 20);
+    std::cout << k << " " << j << " " << T::m << " " << h().size() << " " << arr.size() << " "
+              << g() << " " << w << "\n";
+}

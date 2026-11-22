@@ -117,8 +117,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   the use or the declaration is not compiled with it). A declaration that moves out of the branches and regions
   that hold it and not the use is emitted inside copies of their directives,
   so it stays conditional, and before those that hold the use and not it. A namespace function
-  or object whose declaration names a later constant that stays after such a
-  line is first declared at its definition, after it. A constant
+  or object whose declaration names a later constant or constexpr function
+  that stays after such a line is first declared at its definition, after it,
+  and a constant whose value names one is defined with the function
+  definitions, after it. A constant
   that evaluates what is defined after the types (a constexpr member function
   defined after them, a type-scope constant defined after all type
   definitions, or a constexpr function or constant that names one, also a
