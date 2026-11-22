@@ -980,6 +980,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `x&[i]`, `x&++` and the parenthesized `(x&) - 1` are `pointer-arithmetic`,
   as on a pointer object. So are `(p) + 1` and `pp* - 1` for a `**int pp`,
   and `f() + 1` for a function returning a pointer.
+- **Arithmetic on a string literal.** A string literal is an array, which
+  decays to a pointer, so `"abc" + 1`, `1 + "abc"`, `"xyz" + 'c'` and
+  `"abc" - n` are `pointer-arithmetic` when the other operand is an integer,
+  character or bool literal, or a name declared with such a type or deduced
+  from such a literal. An interpolated literal is a `std::string`, so
+  `"(x)$" + 'c'` appends.
 - **A fundamental type is not an operand.** `i32`, `int`, `double` and the
   other fundamental type names are types, so as an operand of a binary or
   prefix operator, an assigned value, an index, a whole initializer,

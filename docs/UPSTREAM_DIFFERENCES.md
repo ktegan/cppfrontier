@@ -929,6 +929,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   not compile.
 - Arithmetic on an address, `x& + 1`, `x&[i]` or `(x&) - 1`, is
   `pointer-arithmetic`; upstream checks only pointer objects.
+- A `+` or `-` of a string literal and an integer, character or bool literal,
+  or a name declared with such a type or deduced from such a literal, as
+  `"abc" + 1` or `"xyz" + 'c'`, is `pointer-arithmetic`; upstream accepts it.
 - A pointer in grouping parentheses, `(p) + 1` or `(p) = nullptr`, a
   dereference that is still a pointer, `pp* + 1` for a `**int`, and a call
   that returns one, `f() + 1`, are checked as the pointer name is; upstream
@@ -1502,7 +1505,9 @@ these differences.
   string, as metafunctions.md says ("match the entire string"), so `a|ab`
   matches `ab` and `a+?` matches `aaa`; upstream takes the first match and
   fails when it ends earlier. `find_all` continues after an empty match, as
-  Perl's //g, where upstream stops at the first one, and a `start` may be a
+  Perl's //g, where upstream stops at the first one, it calls a function
+  expression that changes a capture, which upstream's `const&` parameter
+  cannot call, and a `start` may be a
   signed integer, which upstream's `search` and `match` reject, and its
   `find_all(f, str, start)` compiles for no `start`.
   `start` and `start + length` are clamped to the string, and a negative
