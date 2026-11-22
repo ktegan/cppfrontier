@@ -6199,9 +6199,10 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         });
     };
     // Whether the constant `value` names a later constant or constexpr function
-    // that a Cpp1 line or directive between them keeps after it.
+    // that a Cpp1 line or directive between them keeps after it. A generated
+    // constant, such as an enumerator, names what its value names.
     const auto names_kept_after = [&](const ir_declaration& value) {
-        return value.kind == declaration_kind::object && names_any(value, [&](std::string_view part) {
+        const auto kept = [&](std::string_view part) {
             if (part == value.name) return false;
             const auto [first, last] = in_namespace.equal_range(part);
             return std::any_of(first, last, [&](const auto& entry) {
@@ -6210,6 +6211,18 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     other.span.begin.line > value.span.begin.line &&
                     cpp1_between(value.span.begin.line, other.span.begin.line, other);
             });
+        };
+        if (value.kind != declaration_kind::object) return false;
+        if (!value.is_generated) return names_any(value, kept);
+        auto names = std::set<std::string>{};
+        add_identifiers(parse_expression_text(value.alias).tokens, names);
+        return std::ranges::any_of(names, [&](std::string_view name) {
+            for (std::size_t begin = 0; begin < name.size();) {
+                const auto end = std::min(name.find("::", begin), name.size());
+                if (kept(name.substr(begin, end - begin))) return true;
+                begin = end + 2;
+            }
+            return false;
         });
     };
     // A constant, or a hoisted constexpr function, that names no Cpp2 type and
