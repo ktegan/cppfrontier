@@ -2341,21 +2341,35 @@ auto compares_with_that(const ir_declaration& type, const ir_declaration& member
 // so the type's objects compare with each other. A written one
 // from `that` with a body, which Cpp1 gives no `==`, gets an `operator==`
 // from it unless one from `that` is written, so the type has every comparison.
-auto apply_ordered(ir_program& program, ir_declaration& declaration, std::string_view name,
+auto apply_ordered(ir_program& program, ir_declaration& declaration,
+                   const ir_declaration* parent, std::string_view name,
                    const experiment_set& experiments, std::vector<diagnostic>& diagnostics)
     -> void {
     const auto ordering = ordering_of(name);
+    // Also a parameter whose type names this one qualified, as `o: N::T` or
+    // `o: N::T<U>` in a template, or, outside a template, through an alias.
+    const auto from_that = [&](const ir_declaration& member) {
+        if (compares_with_that(declaration, member)) return true;
+        if (member.parameters.size() != 2 || member.parameters[1].type.components.empty()) {
+            return false;
+        }
+        const auto& type = member.parameters[1].type;
+        auto last = type;
+        last.is_global = false;
+        last.components = {type.components.back()};
+        return (declaration.template_parameters.empty() || names_own_type(declaration, last)) &&
+            find_type_declaration(program, declaration, parent, type) == &declaration;
+    };
     auto has_spaceship = false;
     auto has_equality = false;
     auto needs_equality = false;
     for (const auto& member : declaration.members) {
         if (member.kind != declaration_kind::function) continue;
-        has_equality = has_equality ||
-            (member.name == "operator==" && compares_with_that(declaration, member));
+        has_equality = has_equality || (member.name == "operator==" && from_that(member));
         if (member.name != "operator<=>") continue;
-        has_spaceship = has_spaceship || compares_with_that(declaration, member);
-        needs_equality = needs_equality || ((!member.body.empty() || member.function_statements) &&
-                                            compares_with_that(declaration, member));
+        has_spaceship = has_spaceship || from_that(member);
+        needs_equality = needs_equality ||
+            ((!member.body.empty() || member.function_statements) && from_that(member));
         // As upstream, any return type spelled with the category is accepted.
         if (member.type.text.find(ordering) == std::string::npos) {
             member_error(diagnostics, declaration, name, member, "ordered-return-type",
@@ -3077,7 +3091,7 @@ auto apply_adt(metafunction_context& context) -> void {
 }
 
 auto apply_ordered_value(metafunction_context& context) -> void {
-    apply_ordered(context.program, context.type, context.name, context.experiments,
+    apply_ordered(context.program, context.type, context.parent, context.name, context.experiments,
                   context.diagnostics);
     if (context.name.ends_with("value")) {
         apply_basic_value(context.program, context.type, context.name, context.diagnostics);

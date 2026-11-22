@@ -1,0 +1,16 @@
+// Source: expressions.md (template arguments). An unqualified `x<int>()` in a
+// member function of a type whose base is Cpp1 code may call that base's
+// member template, which Cpp1 lookup finds before a namespace object `x`, so
+// it is no `object-template-arguments`.
+#include <iostream>
+x: int = 0;
+struct base { template<typename T> int x() const { return sizeof(T); } };
+derived: type = {
+    this: base = ();
+    operator=: (out this) = { }
+    f: (this) -> int = x<int>() + x<char>();
+}
+main: () = {
+    d: derived = ();
+    std::cout << d.f() << x << "\n";
+}

@@ -3004,6 +3004,11 @@ auto initializes_through_braced(const type_id& type, const std::vector<expressio
         names_braced_type(type, scopes, point, 0);
 }
 
+auto is_constant_value(const std::vector<expression_token>& tokens, const expression& value,
+                       const scope_model* scopes, scope_point point) -> bool {
+    return is_literal_value(tokens, value, scopes, point);
+}
+
 auto value_initializes_through_braced(const type_id& type,
                                       const std::vector<expression_token>& tokens,
                                       const expression& value, const scope_model* scopes,

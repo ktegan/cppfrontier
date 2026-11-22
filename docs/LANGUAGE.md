@@ -518,8 +518,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (see "One initializer"). A type that may be a reference that it binds,
   `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of one, a `decltype` type
   or a returned type parameter (which `forward x: T` deduces as a
-  reference), is `{x}` as a default and `cpp2::impl::braced<T>(x)` returned,
-  which also calls an explicit constructor of a type that it names.
+  reference), is `{x}` as a default, and returned it is
+  `cpp2::impl::braced<T>(x)`, which also calls an explicit constructor of a
+  type that it names, or `T{x}` for a constant `x` (see "One initializer"),
+  whose narrowing `T{x}` checks by its value.
 - **Generated assignments** follow types.md's graphic. A copy constructor
   `(out this, that)` gives the move constructor, and also both assignments
   when no more specific copy or move function is written; a copy assignment
@@ -922,7 +924,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   that is not a variable template, a parameter or a statement parameter is no
   template, so template arguments after its name, plain or qualified and other
   than a member name after `.`, are `object-template-arguments`, where Cpp1
-  would read `(a < b) > (c)`.
+  would read `(a < b) > (c)`, unless lookup of an unqualified name reaches a
+  type with a base not declared here first, which may declare a template.
 - **Postfix `*`, `&` and `~`.** After an operand, `*` and `&` are binary
   when the next token begins an operand (a name, literal, `(`, `::`, `!`, or
   the `:` of a typed value or function expression)
