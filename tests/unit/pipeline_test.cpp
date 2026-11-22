@@ -3565,6 +3565,10 @@ TEST_CASE("deferred locals are initialized in declaration order", "[audit-gaps][
           std::string::npos);
     CHECK(message("main: () = { b: int; a: int; b = 1; a = 2; _ = a + b; }\n").empty());
     CHECK(message("f: () -> (x: int, y: int) = { y = 1; x = 2; }\n").empty());
+    // An out parameter is not ordered against a local or a named return value.
+    CHECK(message("f: (out o: int) -> (r: int) = { x: int; x = 1; r = x; o = r; }\n").empty());
+    CHECK(message("g: (out a: int, out b: int) = { a = 1; b = 2; }\n"
+                  "f: (out o: int) = { x: int; g(out x, out o); _ = x; }\n").empty());
     CHECK(message("f: (out x: int, out y: int) = { x = 1; y = 2; }\n"
                   "main: () = { a: int; b: int; f(out a, out b); _ = a + b; }\n").empty());
     CHECK(message("k: (out x: int) -> int = { x = 3; return 5; }\n"

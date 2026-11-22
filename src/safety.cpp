@@ -1613,13 +1613,17 @@ auto analyze_initialization(const statement& statement, const parsed_expression&
             }
         }
     }
-    // Deferred locals other than named return values are initialized in declaration order.
+    // Deferred locals are initialized in declaration order, and so are `out`
+    // parameters, which the caller owns; named return values are not ordered.
+    const auto ordered_together = [](const local_state& first, const local_state& second) {
+        return !first.named_return && !second.named_return && first.returned == second.returned;
+    };
     for (auto index = std::size_t{0}; index < initialized.size(); ++index) {
         const auto* later = initialized[index];
         for (const auto* entry : state.locals.ordered_before(later->declaration.begin)) {
             auto& local = state.locals.edit(entry);
             if (std::find(initialized.begin(), initialized.end(), &local) != initialized.end() ||
-                !names(context.scopes, entry, local, point)) {
+                !ordered_together(local, *later) || !names(context.scopes, entry, local, point)) {
                 continue;
             }
             report_once(local, context.diagnostics, "initialization-order",
@@ -1636,7 +1640,7 @@ auto analyze_initialization(const statement& statement, const parsed_expression&
     };
     for (auto later = std::size_t{0}; later < initialized.size(); ++later) {
         for (auto earlier = std::size_t{0}; earlier < initialized.size(); ++earlier) {
-            if (initialized[earlier]->named_return || initialized[later]->named_return ||
+            if (!ordered_together(*initialized[earlier], *initialized[later]) ||
                 !before(initialized[earlier]->declaration.begin,
                         initialized[later]->declaration.begin) ||
                 initialized_before(positions[earlier], positions[later])) {
