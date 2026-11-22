@@ -4873,7 +4873,8 @@ private:
     }
 
     // `a<b>(c)`: template arguments after a name that names an object, which
-    // is no template, where Cpp1 reads `(a < b) > (c)`.
+    // is no template, where Cpp1 reads `(a < b) > (c)`, unless a base not
+    // declared here is searched first.
     auto check_object_template_arguments(const expression_text& text, const expression& name,
                                          source_span span, scope_point point) -> void {
         if (!point.valid()) return;
@@ -4888,7 +4889,9 @@ private:
         const auto* found = scopes_.lookup(spelling, point);
         if (found != nullptr) found = scopes_.resolve(*found);
         using kind = scope_model::entry_kind;
+        // A base of Cpp1 code may declare a template of the name.
         if (found == nullptr || found->is_template ||
+            (spelling.find("::") == std::string::npos && scopes_.in_unseen_base(spelling, point)) ||
             (found->kind != kind::object && found->kind != kind::parameter &&
              found->kind != kind::statement_parameter)) {
             return;

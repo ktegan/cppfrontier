@@ -924,7 +924,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   that is not a variable template, a parameter or a statement parameter is no
   template, so template arguments after its name, plain or qualified and other
   than a member name after `.`, are `object-template-arguments`, where Cpp1
-  would read `(a < b) > (c)`.
+  would read `(a < b) > (c)`, unless lookup of an unqualified name reaches a
+  type with a base not declared here first, which may declare a template.
 - **Postfix `*`, `&` and `~`.** After an operand, `*` and `&` are binary
   when the next token begins an operand (a name, literal, `(`, `::`, `!`, or
   the `:` of a typed value or function expression)
