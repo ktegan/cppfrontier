@@ -7335,11 +7335,17 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         for (const auto& name : other_names) namespace_only_names.erase(name);
         for (const auto& name : cpp1_declared_names(source)) namespace_only_names.erase(name);
     }
-    // Whether `rendered` may name `name` as declared in `space`, the namespace
-    // that holds it below the member list, if any: unless each mention of it is
-    // qualified by the name of another namespace.
+    // Whether `rendered`, the text of a declaration of the namespace `from`
+    // below the member list, if any, may name `name` as declared in `space`,
+    // likewise: unless each mention of it is qualified by the name of another
+    // namespace, or is unqualified and `from` is another namespace that
+    // declares that name.
     const auto may_name_in = [&](const line_text& rendered, std::string_view name,
-                                 const ir_declaration* space) {
+                                 const ir_declaration* space, const ir_declaration* from) {
+        const auto hidden = from != nullptr && from != space &&
+            std::ranges::any_of(from->members, [&](const ir_declaration& member) {
+                return member.name == name;
+            });
         auto mentioned = false;
         for (const auto& piece : rendered.pieces()) {
             const auto& text = piece.text;
@@ -7350,7 +7356,10 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     continue;
                 }
                 mentioned = true;
-                if (at < 2 || text.compare(at - 2, 2, "::") != 0) return true;
+                if (at < 2 || text.compare(at - 2, 2, "::") != 0) {
+                    if (!hidden) return true;
+                    continue;
+                }
                 auto begin = at - 2;
                 while (begin > 0 && detail::is_identifier_continue(text[begin - 1])) --begin;
                 const auto qualifier = std::string_view{text}.substr(begin, at - 2 - begin);
@@ -7545,6 +7554,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     ? render_declaration(*object, first) : render(*object), {}, {}};
                 // Its own name does not name its overloads.
                 auto names = names_in(value.text);
+                const auto own_space = entries.spaces.find(object);
+                const auto* from = own_space == entries.spaces.end() ? nullptr : own_space->second;
                 names.merge(defined_operators(defined_operators, *object));
                 const auto checks_own = object->kind == declaration_kind::object || is_type(*object);
                 const auto own = checks_own ? own_names(*object, value.text) : std::set<std::string>{};
@@ -7554,7 +7565,11 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     }
                     for (auto [other, last] = entries.objects.equal_range(name); other != last;
                          ++other) {
-                        if (other->second.object != object) value.objects.push_back(&other->second);
+                        const auto& path = other->second.path;
+                        if (other->second.object != object &&
+                            may_name_in(value.text, name, path.empty() ? nullptr : path.back(), from)) {
+                            value.objects.push_back(&other->second);
+                        }
                     }
                     for (auto [other, last] = entries.declared.equal_range(name); other != last;
                          ++other) {
@@ -7562,7 +7577,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                         if (is_hoisted_function(*other->second) || other->second == object) continue;
                         const auto space = entries.spaces.find(other->second);
                         if (!may_name_in(value.text, name,
-                                         space == entries.spaces.end() ? nullptr : space->second)) {
+                                         space == entries.spaces.end() ? nullptr : space->second,
+                                         from)) {
                             continue;
                         }
                         const auto [first, end] = entries.objects.equal_range(name);
