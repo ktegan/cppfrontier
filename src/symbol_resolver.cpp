@@ -130,29 +130,55 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
     // `outside` is where a capture's tokens are looked up, when they are a capture's.
     const auto resolve = [&](const auto& self, const token_list& tokens,
                              std::optional<scope_point> outside = std::nullopt) -> void {
+        // The object at `object`, a name or a dereference `p*`, and its
+        // declared type, the pointee's for a dereference.
+        struct object_info final {
+            const scope_model::entry* entry = nullptr;
+            const type_id* type = nullptr;
+        };
+        const auto object_type = [&](std::size_t object, scope_point point) -> object_info {
+            const auto& value = tokens[object];
+            if (value.kind != token_kind::identifier &&
+                value.kind != token_kind::pointer_dereference) {
+                return {};
+            }
+            const auto name = std::string_view{value.text};
+            const auto stars = name.size() - std::min(name.find_last_not_of('*') + 1, name.size());
+            const auto* found = scopes.lookup(name.substr(0, name.size() - stars), point);
+            if (found == nullptr) return {};
+            const auto* type = &found->type;
+            for (auto depth = std::size_t{0}; depth < stars; ++depth) {
+                while (type->kind == type_kind::constant) type = &type->children.front();
+                if (type->kind != type_kind::pointer) return {};
+                type = &type->children.front();
+            }
+            return {found, type};
+        };
+        // The Cpp2 type that the object's declared type names, where the object is declared.
+        const auto named_entry = [&](const object_info& object) -> const scope_model::entry* {
+            const auto type_name = named_type(*object.type);
+            if (type_name.empty()) return nullptr;
+            const auto* type = scopes.lookup(type_name, {object.entry->scope, object.entry->ordinal});
+            if (type == nullptr) return nullptr;
+            type = scopes.resolve(*type);
+            return type->kind == scope_model::entry_kind::type ? type : nullptr;
+        };
         const auto member_of = [&](std::size_t object, std::string_view name,
                                    scope_point point) -> const scope_model::entry* {
             if (tokens[object].text == "this" || tokens[object].text == "that") {
                 const auto* type = scopes.enclosing_type(point);
                 return type == nullptr ? nullptr : scopes.member(*type, name);
             }
-            if (tokens[object].kind != token_kind::identifier) return nullptr;
-            const auto* found = scopes.lookup(tokens[object].text, point);
-            if (found == nullptr) return nullptr;
-            const auto type_name = named_type(found->type);
-            if (type_name.empty()) return nullptr;
-            const auto* type = scopes.lookup(type_name, {found->scope, found->ordinal});
-            if (type == nullptr) return nullptr;
-            type = scopes.resolve(*type);
-            return type->kind == scope_model::entry_kind::type ? scopes.member(*type, name) : nullptr;
+            const auto declared = object_type(object, point);
+            const auto* type = declared.entry != nullptr ? named_entry(declared) : nullptr;
+            return type != nullptr ? scopes.member(*type, name) : nullptr;
         };
         // Whether the object before the `.` at `object + 1` visibly has no member
         // `name`: a literal, an object of fundamental type, or one of a type
         // declared here without bases, or `this` or `that` in one, without such a member.
         const auto lacks_member = [&](std::size_t object, std::string_view name,
                                       scope_point point) {
-            if (object > 0 && (tokens[object - 1].text == "." || tokens[object - 1].text == ".." ||
-                               tokens[object - 1].text == "::")) {
+            if (object > 0 && (tokens[object - 1].text == "." || tokens[object - 1].text == "::")) {
                 return false;
             }
             const auto& value = tokens[object];
@@ -164,16 +190,11 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
                 const auto* type = scopes.enclosing_type(point);
                 return type != nullptr && type->bases.empty() && scopes.member(*type, name) == nullptr;
             }
-            if (value.kind != token_kind::identifier) return false;
-            const auto* found = scopes.lookup(value.text, point);
-            if (found == nullptr) return false;
-            if (found->type.kind == type_kind::fundamental) return true;
-            const auto type_name = named_type(found->type);
-            if (type_name.empty()) return false;
-            const auto* type = scopes.lookup(type_name, {found->scope, found->ordinal});
-            if (type == nullptr) return false;
-            type = scopes.resolve(*type);
-            return type->kind == scope_model::entry_kind::type && type->alias.empty() &&
+            const auto declared = object_type(object, point);
+            if (declared.entry == nullptr) return false;
+            if (declared.type->kind == type_kind::fundamental) return true;
+            const auto* type = named_entry(declared);
+            return type != nullptr && type->alias.empty() &&
                 type->bases.empty() && scopes.member(*type, name) == nullptr;
         };
 
@@ -221,8 +242,10 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
                 continue;
             }
             const auto point = outside ? *outside : scopes.at(value.span.begin);
-            const auto member = position >= 2 &&
-                (tokens[position - 1].text == "." || tokens[position - 1].text == "..");
+            // `x.name`, or `x..name`, whose two dots are two tokens.
+            const auto dots = position >= 2 && tokens[position - 1].text == "."
+                ? (position >= 3 && tokens[position - 2].text == "." ? 2u : 1u) : 0u;
+            const auto member = dots != 0;
             const auto specialized = !member && position >= 2 &&
                     tokens[position - 1].text == "::" &&
                     tokens[position - 2].text.find_first_not_of('>') == std::string::npos
@@ -239,9 +262,9 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
                 if (after_scope) return scopes.lookup("::" + std::string{qualified}, point);
                 return scopes.lookup(qualified, point);
             };
-            const auto* found = member ? member_of(position - 2, name, point) : lookup(name);
+            const auto* found = member ? member_of(position - 1 - dots, name, point) : lookup(name);
             // A UFCS call `x.f(args)` without a member `f` calls the function `f`.
-            if (found == nullptr && member && tokens[position - 1].text == "." &&
+            if (found == nullptr && dots == 1 &&
                 position + 1 < tokens.size() &&
                 (tokens[position + 1].text == "(" || tokens[position + 1].text == "<") &&
                 lacks_member(position - 2, name, point)) {
