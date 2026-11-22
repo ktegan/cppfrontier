@@ -3004,6 +3004,11 @@ auto initializes_through_braced(const type_id& type, const std::vector<expressio
         names_braced_type(type, scopes, point, 0);
 }
 
+auto is_constant_value(const std::vector<expression_token>& tokens, const expression& value,
+                       const scope_model* scopes, scope_point point) -> bool {
+    return is_literal_value(tokens, value, scopes, point);
+}
+
 auto value_initializes_through_braced(const type_id& type,
                                       const std::vector<expression_token>& tokens,
                                       const expression& value, const scope_model* scopes,
@@ -3016,7 +3021,6 @@ auto value_initializes_through_braced(const type_id& type,
     while (core->kind == type_kind::constant && !core->children.empty()) {
         core = &core->children.front();
     }
-    if (core->kind == type_kind::decltype_of) return true;
     if (core->kind != type_kind::name || core->components.empty()) return false;
     const auto& last = core->components.back();
     if (last.identifier == "cpp1_ref" || last.identifier == "cpp1_rvalue_ref") return true;

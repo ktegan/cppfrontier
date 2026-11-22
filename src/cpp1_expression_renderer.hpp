@@ -310,12 +310,18 @@ struct interpolation final {
                                               const expression& value,
                                               const scope_model* scopes, scope_point point)
     -> bool;
+// Whether `value` is a constant whose narrowing `T{x}` checks by its value: a
+// literal, possibly grouped or signed, `true`, `false` or `nullptr`, a
+// `sizeof`, `sizeof...` or `alignof`, a name of an object declared with `==`
+// or of a value template parameter, or a binary operation on these.
+[[nodiscard]] auto is_constant_value(const std::vector<expression_token>& tokens,
+                                     const expression& value, const scope_model* scopes,
+                                     scope_point point) -> bool;
 // Whether the expression `:T = x`, with `T` the `type` and `x` the one value
 // `value`, is `cpp2::impl::braced<T>(x)`: where `initializes_through_braced`,
 // and, for an `x` that is not a literal or a list, where `T` may be a Cpp1
-// reference, which GCC's `T{x}` does not bind to `x`: it is visibly one, a
-// `decltype` type, or a type template parameter that a `forward` parameter
-// deduces.
+// reference, which GCC's `T{x}` does not bind to `x`: it is visibly one, or a
+// type template parameter that a `forward` parameter deduces.
 [[nodiscard]] auto value_initializes_through_braced(const type_id& type,
                                                     const std::vector<expression_token>& tokens,
                                                     const expression& value,
