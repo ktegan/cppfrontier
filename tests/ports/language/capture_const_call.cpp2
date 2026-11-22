@@ -6,6 +6,7 @@
 // refer to it, such as `std::span<int>`, may change, as may one assigned to an
 // object of such a type or is an inspect's value of one, and postfix `~` reads.
 // The value after an `is`, `x is (f(n$))`, is evaluated, and may change one.
+// An extraction `s >> x$` stores into the capture.
 call_twice: (f) = {
     f();
     f();
@@ -71,5 +72,9 @@ main: () = {
     exclaim();
     bumped := :() -> bool = 4 is (bump(n$));
     std::cout << bumped() << bumped() << "\n";
+    tokens: std::stringstream = ("7 8");
+    stream := tokens&;
+    extract := :() -> int = { stream$* >> n$; return n$; };
+    std::cout << extract() << extract() << "\n";
     std::cout << n << " " << v.size() << " " << name << "\n";
 }

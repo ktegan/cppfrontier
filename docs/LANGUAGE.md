@@ -681,7 +681,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   for-comprehension, makes it an `inspect` or pattern-test subject, folds
   it, passes it `move`, `forward`, `inout` or `out`, binds it to an `inout`,
   `move` or `forward` statement parameter, destructures it, shifts it
-  (`x$ << n`), returns it from a `forward` or `forward_ref` return, returns
+  (`x$ << n`), extracts into it (`s >> x$`), returns it from a `forward` or `forward_ref` return, returns
   a chain longer than the capture's name from a `decltype(auto)` return, or
   passes it as an argument of a call, unless every candidate is a Cpp2
   function of this translation unit that no Cpp1 code may overload and
