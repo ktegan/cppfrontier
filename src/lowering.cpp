@@ -356,13 +356,32 @@ auto using_declared_name(const ir_declaration& declaration) -> std::string {
     return separator == std::string::npos ? name : name.substr(separator + 2);
 }
 
+// The names in the source of each function expression of the program being
+// lowered on this thread, by its name.
+thread_local const std::map<std::string, std::set<std::string>, std::less<>>*
+    program_function_expression_names = nullptr;
+
 // The names that the in-class declaration of `member` uses: a function's
-// signature, an object's type, an alias's value, and those of a nested type's members.
+// signature, an object's type, an alias's value, also in the function
+// expressions it holds, and those of a nested type's members.
 auto member_declaration_names(const ir_declaration& member) -> std::set<std::string> {
     auto names = std::set<std::string>{};
     if (member.kind == declaration_kind::function) return signature_names(member);
     if (member.kind == declaration_kind::object) add_type_names(member.type, names);
-    if (!member.alias.empty()) add_identifiers(parse_expression_text(member.alias).tokens, names);
+    if (!member.alias.empty()) {
+        add_identifiers(parse_expression_text(member.alias).tokens, names);
+        auto held = std::set<std::string>{};
+        for (const auto& name : names) {
+            if (!is_function_expression_name(name) || program_function_expression_names == nullptr) {
+                continue;
+            }
+            const auto found = program_function_expression_names->find(name);
+            if (found != program_function_expression_names->end()) {
+                held.insert(found->second.begin(), found->second.end());
+            }
+        }
+        names.merge(held);
+    }
     if (member.kind == declaration_kind::type) {
         for (const auto& nested : member.members) names.merge(member_declaration_names(nested));
     }
@@ -7076,6 +7095,13 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             }
         }
     }
+    struct function_expression_names_scope final {
+        const std::map<std::string, std::set<std::string>, std::less<>>* previous =
+            program_function_expression_names;
+        ~function_expression_names_scope() { program_function_expression_names = previous; }
+    };
+    const auto function_expression_names = function_expression_names_scope{};
+    program_function_expression_names = &lambda_names;
     const auto names_in = [&](const line_text& rendered) {
         auto names = std::set<std::string>{};
         for (const auto& piece : rendered.pieces()) {
