@@ -1,0 +1,23 @@
+// Source: safety.md "Pointer arithmetic": a string literal joined with a
+// std::string, indexed, or interpolated is no pointer arithmetic, nor is a
+// literal beside an operand of class or unknown type, or one converted with
+// `as`.
+#include <iostream>
+#include <string>
+
+tail: (s) -> std::string = "<" + s;
+
+main: () = {
+    n := 1;
+    s: std::string = "q";
+    a := "abc"[1] + 1;
+    b := 1 + "abc"[n];
+    c := "a(n)$" + 'c';
+    d := std::string("abc") + 'c';
+    e := s + 'c' + "abc";
+    f := "abc" + s;
+    g := s + "abc";
+    h := "#" + n as std::string;
+    std::cout << a << " " << b << " " << c << " " << d << " " << e << " " << f << " " << g << " " << h << " "
+              << tail(std::string("t")) << " " << "((s + \"!\"))$" << "\n";
+}

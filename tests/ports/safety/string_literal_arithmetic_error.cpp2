@@ -1,0 +1,29 @@
+// Source: safety.md "Pointer arithmetic": a string literal is an array, which
+// decays to a pointer, so adding an integer, character or bool to it, or
+// subtracting one, is pointer arithmetic: `"xyz" + 'c'` points past the
+// literal. A literal, a name declared with such a type or deduced from such a
+// literal is checked, also in an interpolation. Upstream accepts them all.
+// expect-error: (19,16): error: + - a string literal is an array, so this is pointer arithmetic
+// expect-error: (20,16): error: + - a string literal is an array
+// expect-error: (21,16): error: + - a string literal is an array
+// expect-error: (22,12): error: + - a string literal is an array
+// expect-error: (23,16): error: - - a string literal is an array
+// expect-error: (24,18): error: + - a string literal is an array
+// expect-error: (25,13): error: + - a string literal is an array
+// expect-error: (26,16): error: + - a string literal is an array
+// expect-error: (27,29): error: + - a string literal is an array
+main: () = {
+    n := 1;
+    k: int = 2;
+    ch: char = 'x';
+    a := "abc" + 1;
+    b := "abc" + n;
+    c := "xyz" + 'c';
+    d := 1 + "abc";
+    e := "abc" - 0;
+    f := "a" "b" + k;
+    g := ch + "x";
+    h := u8"x" + true;
+    std::cout << "((\"abc\" + 1))$\n";
+    _ = a; _ = b; _ = c; _ = d; _ = e; _ = f; _ = g; _ = h;
+}

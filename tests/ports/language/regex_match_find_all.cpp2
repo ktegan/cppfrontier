@@ -7,6 +7,8 @@
 // cppfront takes the first match and then checks that it ends at the end of
 // the string, so `a|ab` does not match "ab", stops `find_all` at the first
 // empty match, and does not compile `find_all(f, str, start)` or a signed start.
+// `find_all` calls a function expression that changes a capture, which
+// upstream's, taking the function by `const&`, cannot call.
 #include <iostream>
 
 show: (name: std::string, r) = {
@@ -61,4 +63,12 @@ main: () = {
         return true;
     }, "a12b", 2);
     std::cout << "\n";
+    count := 0;
+    found: std::vector<std::string> = ();
+    _ = v.regex_word.find_all(:(r) -> bool = {
+        count&$*++;
+        found&$*.push_back(r.group(0));
+        return true;
+    }, "ab cd");
+    std::cout << "count: " << count << " " << found.ssize() << "\n";
 }
