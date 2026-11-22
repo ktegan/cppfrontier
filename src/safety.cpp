@@ -5786,6 +5786,60 @@ auto check_own_initializers(const ir_program& program, const scope_model& scopes
     });
 }
 
+// Reports a capture whose expression is no value: a member function of a type
+// declared here, `x.f$()` or `f$()` in a member function, or a type, namespace
+// or concept declared here. `at` is where the capture is evaluated.
+auto check_capture_value(const parsed_expression& captured, scope_point at, source_span span,
+                         const scope_model& scopes, const known_types& types,
+                         std::vector<diagnostic>& diagnostics) -> bool {
+    const auto& tree = captured.tree();
+    if (tree.root.children.size() == 1 &&
+        tree.root.children.front().kind == expression_kind::member) {
+        const auto& member = tree.root.children.front();
+        const auto object = types.type_of(tree, member.children[0], at);
+        const auto* type = object ? types.declared_type(*object) : nullptr;
+        const auto* found = type != nullptr && is_single_name(member.children[1])
+            ? scopes.member(*type, tree.tokens[member.children[1].first].text) : nullptr;
+        if (found != nullptr && found->kind == scope_model::entry_kind::function) {
+            const auto& written = captured.source();
+            auto object_text = written.substr(0, written.rfind('.'));
+            while (!object_text.empty() && object_text.back() == ' ') object_text.pop_back();
+            diagnostics.push_back({"invalid-capture", diagnostic_severity::error,
+                token_span(captured, member.first, span),
+                "'" + written + "' is a member function, which a '$' capture cannot "
+                "copy - capture the object, '" + object_text + "$." + found->name +
+                "()', or the result of the call, '" + written + "()$'"});
+            return true;
+        }
+    }
+    if (tree.root.children.size() == 1 && is_single_name(tree.root.children.front())) {
+        const auto& name = tree.tokens[tree.root.children.front().first].text;
+        const auto* found = scopes.lookup(name, at);
+        if (found != nullptr) found = scopes.resolve(*found);
+        if (found != nullptr && found->kind == scope_model::entry_kind::function &&
+            scopes.enclosing_type({found->scope, found->ordinal}) != nullptr &&
+            scopes.overload_has_this(*found)) {
+            diagnostics.push_back({"invalid-capture", diagnostic_severity::error,
+                token_span(captured, 0, span),
+                "'" + name + "' is a member function, which a '$' capture cannot copy - "
+                "call it, '" + name + "()', or capture the result of the call, '" +
+                name + "()$'"});
+            return true;
+        }
+        using enum scope_model::entry_kind;
+        if (found != nullptr &&
+            (found->kind == type || found->kind == namespace_node ||
+             found->kind == concept_declaration)) {
+            diagnostics.push_back({"invalid-capture", diagnostic_severity::error,
+                token_span(captured, 0, span),
+                "'" + name + "' is not a value, which a '$' capture copies - use '" +
+                name + "' without '$'"});
+            return true;
+        }
+    }
+    return false;
+}
+
 // Rejects a capture that names a parameter or local of its own function
 // expression, or of a function outside an enclosing function expression,
 // neither of which is in scope where the capture is evaluated, and a capture
@@ -5810,10 +5864,16 @@ auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
         }
     });
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        const auto inside = scopes.inside(declaration.symbol);
+        for (const auto& contract : declaration.contracts) {
+            for (const auto& capture : contract.captures) {
+                check_capture_value(capture.expression, inside, declaration.span, scopes, types,
+                                    diagnostics);
+            }
+        }
         if (!is_function_expression_name(declaration.name)) return;
         // A postcondition capture taken on entry to each call is evaluated in
         // the function expression, where a local outside it is not in scope.
-        const auto inside = scopes.inside(declaration.symbol);
         for (const auto& contract : declaration.contracts) {
             for (const auto& capture : contract.captures) {
                 auto reported = false;
@@ -5864,50 +5924,9 @@ auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
                 });
             }, checked);
         for (const auto& capture : expression->captures) {
-            const auto& tree = capture.expression.tree();
-            if (tree.root.children.size() == 1 &&
-                tree.root.children.front().kind == expression_kind::member) {
-                const auto& member = tree.root.children.front();
-                const auto object = types.type_of(tree, member.children[0], outside);
-                const auto* type = object ? types.declared_type(*object) : nullptr;
-                const auto* found = type != nullptr && is_single_name(member.children[1])
-                    ? scopes.member(*type, tree.tokens[member.children[1].first].text) : nullptr;
-                if (found != nullptr && found->kind == scope_model::entry_kind::function) {
-                    const auto& written = capture.expression.source();
-                    auto object_text = written.substr(0, written.rfind('.'));
-                    while (!object_text.empty() && object_text.back() == ' ') object_text.pop_back();
-                    diagnostics.push_back({"invalid-capture", diagnostic_severity::error,
-                        token_span(capture.expression, member.first, declaration.span),
-                        "'" + written + "' is a member function, which a '$' capture cannot "
-                        "copy - capture the object, '" + object_text + "$." + found->name +
-                        "()', or the result of the call, '" + written + "()$'"});
-                    continue;
-                }
-            }
-            if (tree.root.children.size() == 1 && is_single_name(tree.root.children.front())) {
-                const auto& name = tree.tokens[tree.root.children.front().first].text;
-                const auto* found = scopes.lookup(name, outside);
-                if (found != nullptr) found = scopes.resolve(*found);
-                if (found != nullptr && found->kind == scope_model::entry_kind::function &&
-                    scopes.enclosing_type({found->scope, found->ordinal}) != nullptr &&
-                    scopes.overload_has_this(*found)) {
-                    diagnostics.push_back({"invalid-capture", diagnostic_severity::error,
-                        token_span(capture.expression, 0, declaration.span),
-                        "'" + name + "' is a member function, which a '$' capture cannot copy - "
-                        "call it, '" + name + "()', or capture the result of the call, '" +
-                        name + "()$'"});
-                    continue;
-                }
-                using enum scope_model::entry_kind;
-                if (found != nullptr &&
-                    (found->kind == type || found->kind == namespace_node ||
-                     found->kind == concept_declaration)) {
-                    diagnostics.push_back({"invalid-capture", diagnostic_severity::error,
-                        token_span(capture.expression, 0, declaration.span),
-                        "'" + name + "' is not a value, which a '$' capture copies - use '" +
-                        name + "' without '$'"});
-                    continue;
-                }
+            if (check_capture_value(capture.expression, outside, declaration.span, scopes, types,
+                                    diagnostics)) {
+                continue;
             }
             auto reported = false;
             if (const auto found = hidden.find(capture.name); found != hidden.end()) {
