@@ -175,7 +175,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   initializer is declared ahead of that use. Upstream emits it in source
   order, so the use does not compile.
 - A `==` function that a signature, data member type or constant evaluates,
-  as `g: (x: std::array<int, k()>)` does `k: () -> int == 3;`, is defined
+  as `g: (x: std::array<int, k()>)` does `k: () -> int == 3;`, also
+  through UFCS as `3.sq()` (`ufcs_constexpr_order` port), is defined
   ahead of that use, with the later constants it names, whether it is
   declared before or after it (`constexpr_function_order` port). Upstream
   declares it in source order and defines it after the types, so the use does
