@@ -3836,6 +3836,25 @@ auto has_type_or_member_function(const ir_declaration& type, std::string_view na
     });
 }
 
+// The names that the body of each function expression of the program being
+// lowered on this thread mentions, by its name.
+thread_local const std::map<std::string, std::vector<std::string>, std::less<>>*
+    program_function_expression_bodies = nullptr;
+
+auto function_expression_body_names(std::string_view name) -> const std::vector<std::string>* {
+    if (program_function_expression_bodies == nullptr) return nullptr;
+    const auto found = program_function_expression_bodies->find(name);
+    return found == program_function_expression_bodies->end() ? nullptr : &found->second;
+}
+
+// Whether `type` or a nested type of it declares the member function `name`.
+auto has_member_function(const ir_declaration& type, std::string_view name) -> bool {
+    return std::ranges::any_of(type.members, [&](const ir_declaration& member) {
+        return (member.kind == declaration_kind::function && member.name == name) ||
+            (is_nested_type(member) && has_member_function(member, name));
+    });
+}
+
 // Whether each alias is defined out of line, or none while it is being decided.
 using alias_decisions = std::map<const ir_declaration*, std::optional<bool>>;
 
@@ -3890,10 +3909,13 @@ auto names_constant_defined_in_class(const ir_declaration& type,
 // enumerators cannot be evaluated there, or one of the types `enclosing` that
 // enclose it or a nested type of one, is declared `static const` there and
 // defined after all type definitions, as upstream. So is a typed one whose
-// value names one of these types or a member function of one, which the
-// class cannot evaluate before it is complete, other than as the qualifier of
-// a constant defined in the class. A typed alias whose value names another
-// that is, is too; `decided` holds the aliases decided or being decided.
+// value, also in the body of a function expression it holds, names one of
+// these types or a member function of one or of a type enclosing it, which
+// the class cannot evaluate before it is complete, other than as the
+// qualifier of a constant defined in the class. A typed alias whose value
+// names another that is, is too, or a deduced one, which stays in the class,
+// whose value names one of these; `decided` holds the aliases decided or
+// being decided, for a deduced one whether its value names one.
 auto alias_defined_out_of_line(const ir_declaration& type, const ir_declaration& member,
                                alias_decisions& decided,
                                std::span<const ir_declaration* const> enclosing) -> bool {
@@ -3932,7 +3954,6 @@ auto alias_defined_out_of_line(const ir_declaration& type, const ir_declaration&
         decided[&member] = true;
         return true;
     }
-    if (member.type.is_wildcard()) return false;
     decided.emplace(&member, std::nullopt);
     const auto level = ordering_level{member};
     const auto& tokens = parse_expression_text(member.alias).tokens;
@@ -3972,8 +3993,19 @@ auto alias_defined_out_of_line(const ir_declaration& type, const ir_declaration&
                 continue;
             }
         }
+        // A function expression names what its body names.
+        auto texts = std::vector<std::string_view>{};
         if (tokens[index].kind == expression_token_kind::identifier) {
-            const auto text = std::string_view{tokens[index].text};
+            texts.push_back(tokens[index].text);
+        }
+        for (std::size_t at = 0; at < texts.size() && !result; ++at) {
+            const auto text = texts[at];
+            if (const auto* names = function_expression_body_names(text); names != nullptr) {
+                for (const auto& name : *names) {
+                    if (std::ranges::find(texts, name) == texts.end()) texts.push_back(name);
+                }
+                continue;
+            }
             for (std::size_t begin = 0; begin < text.size() && !result;) {
                 const auto part_end = std::min(text.find("::", begin), text.size());
                 const auto name = text.substr(begin, part_end - begin);
@@ -3981,9 +4013,12 @@ auto alias_defined_out_of_line(const ir_declaration& type, const ir_declaration&
                     std::ranges::any_of(alias_types(name), [&](const std::string& held) {
                         return has_type_or_member_function(type, held);
                     }) ||
+                    std::ranges::any_of(enclosing, [&](const ir_declaration* outer) {
+                        return has_member_function(*outer, name);
+                    }) ||
                     std::ranges::any_of(type.members, [&](const ir_declaration& other) {
                         return other.name == name &&
-                            alias_defined_out_of_line(type, other, decided);
+                            alias_defined_out_of_line(type, other, decided, enclosing);
                     });
                 begin = part_end + 2;
             }
@@ -4001,7 +4036,17 @@ thread_local const alias_decisions* program_alias_decisions = nullptr;
 // Decides the aliases of each type of `program` once, while it is lowered.
 class program_aliases_scope final {
 public:
-    explicit program_aliases_scope(const ir_program& program) : previous_{program_alias_decisions} {
+    program_aliases_scope(const ir_program& program,
+                          const std::vector<const ir_declaration*>& function_expressions)
+        : previous_{program_alias_decisions}, previous_bodies_{program_function_expression_bodies} {
+        for (const auto* expression : function_expressions) {
+            auto& names = bodies_[expression->name];
+            if (!expression->body.empty()) add_mentioned_names(expression->body.tree(), names);
+            if (expression->function_statements != nullptr) {
+                add_mentioned_names(expression->function_statements->statements, names);
+            }
+        }
+        program_function_expression_bodies = &bodies_;
         auto enclosing = std::vector<const ir_declaration*>{};
         const auto decide = [&](const auto& self, const ir_declaration& declaration) -> void {
             const auto type = is_nested_type(declaration);
@@ -4016,7 +4061,10 @@ public:
         for (const auto& declaration : program.declarations) decide(decide, declaration);
         program_alias_decisions = &decided_;
     }
-    ~program_aliases_scope() { program_alias_decisions = previous_; }
+    ~program_aliases_scope() {
+        program_alias_decisions = previous_;
+        program_function_expression_bodies = previous_bodies_;
+    }
     // Defines `member` out of line, after a late constant its value names.
     auto define_out_of_line(const ir_declaration& member) -> void { decided_[&member] = true; }
     program_aliases_scope(const program_aliases_scope&) = delete;
@@ -4025,10 +4073,13 @@ public:
 private:
     alias_decisions decided_;
     const alias_decisions* previous_;
+    std::map<std::string, std::vector<std::string>, std::less<>> bodies_;
+    const std::map<std::string, std::vector<std::string>, std::less<>>* previous_bodies_;
 };
 
 auto is_alias_defined_out_of_line(const ir_declaration& type, const ir_declaration& member)
     -> bool {
+    if (member.type.is_wildcard()) return false;
     if (program_alias_decisions != nullptr) {
         if (const auto found = program_alias_decisions->find(&member);
             found != program_alias_decisions->end()) {
@@ -5489,7 +5540,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
     }
     const auto alias_types_scope = program_alias_types_scope{program};
-    auto aliases_scope = program_aliases_scope{program};
+    auto aliases_scope = program_aliases_scope{program, lambda_declarations};
     const auto guides_scope = cpp1_guides_scope{source};
     auto expression_options = lowering_options{};
     const auto checks_scope = runtime_checks_scope{{
