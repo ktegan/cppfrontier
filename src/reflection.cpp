@@ -413,12 +413,29 @@ auto declared_value_set_of(const ir_declaration& type) -> declared_value_set {
     return result;
 }
 
-auto has_assignment_from(const ir_declaration& type, std::string_view source_type) -> bool {
+auto without_aliases(const ir_program& program, const alias_names& aliases,
+                     const ir_declaration& type, type_id named) -> type_id;
+
+// Whether `type` writes an assignment from `source`, also one that names it
+// through an alias of this translation unit or names a function type's
+// parameters otherwise.
+auto has_assignment_from(const ir_program& program, const alias_names& aliases,
+                         const ir_declaration& type, const type_id& source) -> bool {
+    const auto unnamed = [](const auto& self, type_id& named) -> void {
+        for (auto& parameter : named.parameters) parameter.name.clear();
+        for (auto& child : named.children) self(self, child);
+    };
+    const auto rendered = [&](const type_id& named) {
+        auto resolved = without_aliases(program, aliases, type, named);
+        unnamed(unnamed, resolved);
+        return render_cpp1_type(resolved);
+    };
+    const auto source_type = rendered(source);
     return std::any_of(type.members.begin(), type.members.end(),
-        [source_type](const ir_declaration& member) {
+        [&](const ir_declaration& member) {
             return is_assignment(member) && member.parameters.size() == 2 &&
                 !is_assignment_with_that(member) &&
-                render_cpp1_type(member.parameters[1].type) == source_type;
+                rendered(member.parameters[1].type) == source_type;
         });
 }
 
@@ -435,7 +452,8 @@ auto is_polymorphic(const ir_declaration& type) -> bool {
     });
 }
 
-auto generate_value_set(ir_program& program, ir_declaration& type) -> void {
+auto generate_value_set(ir_program& program, const alias_names& aliases, ir_declaration& type)
+    -> void {
     const auto declared = declared_value_set_of(type);
     const auto* general_constructor = declared.copy_constructor;
     auto conversions = std::vector<const ir_declaration*>{};
@@ -498,7 +516,7 @@ auto generate_value_set(ir_program& program, ir_declaration& type) -> void {
     // Each converting constructor gives its own assignment, so constructors
     // that differ in passing style or constraints give overloads.
     for (const auto* conversion : conversions) {
-        if (!has_assignment_from(type, render_cpp1_type(conversion->parameters[1].type))) {
+        if (!has_assignment_from(program, aliases, type, conversion->parameters[1].type)) {
             generated.push_back(make_value_set_member(
                 *conversion, type,
                 ir_declaration::special_member_kind::copy_assignment));
@@ -1668,32 +1686,38 @@ auto unassignable_kind(const type_id& type) -> std::string_view {
     return type.kind == type_kind::reference || names_reference ? "a reference" : "";
 }
 
-// The same for a data member of `type`, also through the aliases of this
-// translation unit that its type names, `R: type == cpp1_ref<int>;`, which are
-// among `aliases`.
-auto unassignable_kind(const ir_program& program, const alias_names& aliases,
-                       const ir_declaration& type, const ir_declaration& member)
-    -> std::string_view {
-    auto current = member.type;
+// `named`, written in `type`, with each alias of this translation unit that it
+// names, `R: type == cpp1_ref<int>;`, which are among `aliases`, replaced by
+// what the alias names, until a type that is no such alias or is visibly
+// unassignable.
+auto without_aliases(const ir_program& program, const alias_names& aliases,
+                     const ir_declaration& type, type_id named) -> type_id {
     const auto* scope = &type;
     auto path = std::vector<const ir_declaration*>{};
     for (auto depth = 0; depth < 8; ++depth) {
-        const auto kind = unassignable_kind(current);
-        if (!kind.empty() || current.kind != type_kind::name || current.components.empty() ||
-            !aliases.contains(current.components.back().identifier)) {
-            return kind;
+        if (!unassignable_kind(named).empty() || named.kind != type_kind::name ||
+            named.components.empty() || !aliases.contains(named.components.back().identifier)) {
+            break;
         }
         if (path.empty()) path = declaration_path(program.declarations, *scope);
         const auto* parent = path.size() < 2 ? nullptr : path[path.size() - 2];
-        const auto* alias = find_type_declaration(program, *scope, parent, current, 0, true);
-        if (alias == nullptr || alias->alias.empty()) return "";
-        current = parse_type(alias->alias);
+        const auto* alias = find_type_declaration(program, *scope, parent, named, 0, true);
+        if (alias == nullptr || alias->alias.empty()) break;
+        named = parse_type(alias->alias);
         path = declaration_path(program.declarations, *alias);
         scope = path.size() >= 2 && path[path.size() - 2]->kind == declaration_kind::type
             ? path[path.size() - 2] : alias;
         if (scope != alias) path.pop_back();
     }
-    return "";
+    return named;
+}
+
+// The same for a data member of `type`, also through the aliases of this
+// translation unit that its type names.
+auto unassignable_kind(const ir_program& program, const alias_names& aliases,
+                       const ir_declaration& type, const ir_declaration& member)
+    -> std::string_view {
+    return unassignable_kind(without_aliases(program, aliases, type, member.type));
 }
 
 // The Cpp2 signature of an `operator=`, as `operator=: (inout this, x: int)`.
@@ -1721,13 +1745,11 @@ auto assignment_signature(const ir_declaration& function) -> std::string {
 // once for each member, with how to do without the assignment where Cpp2 has a way.
 // A written assignment is reported for a member it sets by default, from
 // `that` or the member's default initializer.
-auto check_generated_assignment(const ir_program& program, const alias_names& aliases,
-                                const ir_declaration& type, const ir_declaration& function,
-                                std::set<const ir_declaration*>& reported,
-                                std::vector<diagnostic>& diagnostics) -> void {
-    // The function it is generated from: a metafunction, or the constructor
-    // or assignment with its span.
-    const auto from = std::find_if(type.members.begin(), type.members.end(),
+// The function a generated function is generated from: a metafunction's, or
+// the constructor or assignment with its span.
+auto generated_from(const ir_declaration& type, const ir_declaration& function)
+    -> std::vector<ir_declaration>::const_iterator {
+    return std::find_if(type.members.begin(), type.members.end(),
         [&](const ir_declaration& member) {
             return &member != &function && member.kind == declaration_kind::function &&
                 (!member.is_generated || !member.generated_by.empty()) &&
@@ -1735,6 +1757,13 @@ auto check_generated_assignment(const ir_program& program, const alias_names& al
                 member.span.begin.column == function.span.begin.column &&
                 (is_constructor(member) || is_assignment(member));
         });
+}
+
+auto check_generated_assignment(const ir_program& program, const alias_names& aliases,
+                                const ir_declaration& type, const ir_declaration& function,
+                                std::set<const ir_declaration*>& reported,
+                                std::vector<diagnostic>& diagnostics) -> void {
+    const auto from = generated_from(type, function);
     for (const auto& initializer : function.that_assignments) {
         if (initializer.is_base || (!function.is_generated && initializer.source)) continue;
         const auto object = std::find_if(type.members.begin(), type.members.end(),
@@ -1818,6 +1847,12 @@ auto apply_member_initialization(const ir_program& program, const alias_names& a
         }
         const auto has_that = that_parameter(function) != nullptr;
         const auto is_assignment = cppfrontier::is_assignment(function);
+        // A constructor, and the assignment generated from one, set a member
+        // that `member = _;` skips from its default initializer.
+        const auto skip_takes_default = !is_assignment || (function.is_generated && [&] {
+            const auto from = generated_from(type, function);
+            return from != type.members.end() && is_constructor(*from);
+        }());
         if (!is_assignment && !initializes_members(function)) continue;
         // An expression body is a single statement.
         if (!function.function_statements && !function.body.empty()) {
@@ -1906,11 +1941,9 @@ auto apply_member_initialization(const ir_program& program, const alias_names& a
             const auto value = statement == nullptr ? std::nullopt
                 : is_base_member(*object) ? base_initializer(*statement, object->type.text)
                 : member_initializer(*statement, object->name);
-            // A constructor sets a member it skips from its default initializer.
-            const auto skips_uninitialized = value && *value == "_" && !is_assignment &&
-                object->body.empty();
-            if (skips_uninitialized) {
-                ++next;
+            const auto takes_default = value && *value == "_" && skip_takes_default;
+            if (takes_default) ++next;
+            if (takes_default && object->body.empty()) {
                 if (!function.is_generated && !object->is_generated) {
                     const auto& base_or_name =
                         is_base_member(*object) ? object->type.text : object->name;
@@ -1921,7 +1954,7 @@ auto apply_member_initialization(const ir_program& program, const alias_names& a
                         "an assignment ('inout this') may skip setting a member"});
                 }
             }
-            else if (value) {
+            else if (value && !takes_default) {
                 ++next;
                 if (*value != "_") {
                     initializers.push_back({as_base ? base_type(*object) : object->name,
@@ -1929,7 +1962,7 @@ auto apply_member_initialization(const ir_program& program, const alias_names& a
                                             is_base_member(*object) ? type_id{} : object->type});
                 }
             }
-            else if (has_that) {
+            else if (has_that && !takes_default) {
                 initializers.push_back(as_base
                     ? ir_declaration::member_initializer{base_type(*object), "that", true}
                     : ir_declaration::member_initializer{
@@ -2524,7 +2557,7 @@ auto add_defaulted_equality(ir_program& program, ir_declaration& declaration) ->
 // leaves the special member functions to Cpp1.
 auto finish_type(ir_program& program, const alias_names& aliases, ir_declaration& declaration,
                  std::vector<diagnostic>& diagnostics) -> void {
-    if (!has_metaclass(declaration, "singleton")) generate_value_set(program, declaration);
+    if (!has_metaclass(declaration, "singleton")) generate_value_set(program, aliases, declaration);
     if (has_metaclass(declaration, "interface")) {
         for (auto& member : declaration.members) {
             if (is_copy_or_move(member)) member.access = access_kind::protected_access;
