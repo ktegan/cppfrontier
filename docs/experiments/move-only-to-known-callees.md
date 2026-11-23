@@ -147,7 +147,11 @@ in `store` again.
   parameter (or `this`), or overloads that disagree.
 - `move x` moves explicitly. A last use outside a call argument moves as by
   default.
-- The experiment adds no diagnostics.
+- The experiment adds no diagnostics. A whole call argument passed `inout`
+  is not moved, so it is not `inout-last-use`: `swap_ends(a, b)` for
+  `swap_ends: (inout x: int, inout y: int)` at the last use of `a` and `b`
+  is accepted. A last use in another position still moves, so `w + 1` for
+  a member `operator+: (inout this, k: int)` is `inout-last-use`.
 
 Full entry: [`EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 
