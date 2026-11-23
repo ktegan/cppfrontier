@@ -2,7 +2,8 @@
 // named `C::w`, qualified by the name of a namespace that holds it, is not
 // the `w` of another namespace, so a using-declaration, an object or a type
 // named `w` in `A`, between `A::k` and the `B::v` it reads, does not keep
-// `B::v` after `A::k`, nor does `A::x` keep `H::y`, whose `x` is `H::x`.
+// `B::v` after `A::k`, nor does `A::x` keep `H::y`, whose `x` is `H::x`. An
+// overload of `x` in a later block of `H` does follow `H::y`'s call of it.
 #include <array>
 #include <iostream>
 A: namespace = {
@@ -20,8 +21,10 @@ A: namespace = {
     z: int == H::y + 1;
     T: type = { a: std::array<int, z> = (); public n: (this) -> int = a.ssize(); }
 }
-H: namespace = { x: int == 2; y: int == x * 2; }
+U: type = { public a: std::array<int, H::g> = (); }
+H: namespace = { x: int == 2; y: int == x * 2; f: (a: int) -> int == 1; g: int == f(2.0); }
+H: namespace = { f: (a: double) -> int == 2; }
 main: () = {
     static_assert(A::k == 106 && A::j == 10);
-    std::cout << A::k << " " << A::j << " " << A::w2 << " " << A::T().n() << "\n";
+    std::cout << A::k << " " << A::j << " " << A::w2 << " " << A::T().n() << " " << U().a.size() << "\n";
 }

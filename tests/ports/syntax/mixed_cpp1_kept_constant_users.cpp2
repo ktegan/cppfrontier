@@ -3,12 +3,13 @@
 // Cpp1 line stays after that line. A constant whose value names one, `k`,
 // `j`, `T::m` and the enumerator `E::six`, is defined after it, with what names that constant in turn
 // (`g` and `w`), and a function or object whose declaration names one, `h`
-// and `arr`, is first declared at its definition.
+// and `arr`, is first declared at its definition. A type-scope constant whose
+// value names a word of a later Cpp1 line, `T::n`, is defined after that line.
 #include <iostream>
 #include <array>
 k: int == f() + 1;
 j: int == later + k;
-T: type = { m: int == f() * 2; }
+T: type = { m: int == f() * 2; n: int == three::v + 1; }
 E: @enum<int> type = { six := f(); }
 h: () -> std::array<int, f()> = { return (); }
 arr: std::array<int, later> = ();
@@ -21,5 +22,5 @@ w: int == g() + T::m;
 main: () = {
     static_assert(w == 20);
     std::cout << k << " " << j << " " << T::m << " " << h().size() << " " << arr.size() << " "
-              << g() << " " << w << " " << E::six.get_raw_value() << "\n";
+              << g() << " " << w << " " << E::six.get_raw_value() << " " << T::n << "\n";
 }

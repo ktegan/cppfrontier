@@ -1,18 +1,22 @@
 // Source: functions.md: `-> _` deduces the return type from what the body
 // returns, and objects.md: a list `(a, b)` or `()` initializes an object of a
 // known type. A list has no type of its own, so a function that deduces its
-// return type cannot return one; a declared return type takes it. Upstream
+// return type, also `-> const _` or `-> *_`, cannot return one; a declared return type takes it. Upstream
 // emits `return { 1, 2 };`, `return ();` or `return { xs... };`, which do not
 // compile.
-// expect-error: (12,14): error: a list '(...)' has no type to deduce the return type from
-// expect-error: (13,9): error: a list '(...)' has no type to deduce the return type from
-// expect-error: (14,22): error: a list '(...)' has no type to deduce the return type from
-// expect-error: (15,49): error: a list '(...)' has no type to deduce the return type from
-// expect-error: (16,39): error: a list '(...)' has no type to deduce the return type from
+// expect-error: (14,14): error: a list '(...)' has no type to deduce the return type from
+// expect-error: (15,9): error: a list '(...)' has no type to deduce the return type from
+// expect-error: (16,22): error: a list '(...)' has no type to deduce the return type from
+// expect-error: (17,49): error: a list '(...)' has no type to deduce the return type from
+// expect-error: (18,39): error: a list '(...)' has no type to deduce the return type from
+// expect-error: (20,20): error: a list '(...)' has no type to deduce the return type from
+// expect-error: (21,15): error: a list '(...)' has no type to deduce the return type from
 a: () -> _ = (1, 2);
 b: () = ();
 c: () -> forward _ = ();
 d: (c: bool) -> _ = { if c { return 1; } else { return (); } }
 e: <Ts...: type> (xs...: Ts) -> _ = { return (xs...); }
 f: () -> std::vector<int> = (1, 2);
+g: () -> const _ = (1, 2);
+h: () -> *_ = ();
 main: () = { }

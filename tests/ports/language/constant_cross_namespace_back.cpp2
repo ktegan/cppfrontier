@@ -3,7 +3,8 @@
 // names a constant of the first one (or a function of it, from a constant),
 // is defined after both: `A::k`, `A::T::m` and `C::k` through `D::g`, and
 // `E::k` through `F::v` and `F::u`, which also reads the function `E::w`,
-// and `G::k` through the constexpr function `G::f` that reads `H::v`.
+// and `G::k` through the constexpr function `G::f` that reads `H::v`, and
+// `I::N::k` through `J::v`, which reads `I::N::w` of the nested namespace.
 #include <iostream>
 A: namespace = {
     w: int == 3;
@@ -17,7 +18,9 @@ E: namespace = { w: () -> int == 5; k: int == F::v + 1; }
 F: namespace = { v: int == u + 1; u: int == E::w() * 2; }
 G: namespace = { w: int == 2; f: () -> int == H::v + 1; k: int == f(); }
 H: namespace = { v: int == G::w * 3; }
+I: namespace = { N: namespace = { w: int == 3; k: int == J::v + 1; } }
+J: namespace = { v: int == I::N::w * 2; }
 main: () = {
-    static_assert(A::k == 7 && A::T::m == 60 && C::k == 9 && E::k == 12 && G::k == 7);
-    std::cout << A::k << " " << A::T::m << " " << C::k << " " << E::k << " " << G::k << "\n";
+    static_assert(A::k == 7 && A::T::m == 60 && C::k == 9 && E::k == 12 && G::k == 7 && I::N::k == 7);
+    std::cout << A::k << " " << A::T::m << " " << C::k << " " << E::k << " " << G::k << " " << I::N::k << "\n";
 }
