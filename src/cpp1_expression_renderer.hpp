@@ -136,9 +136,10 @@ struct cpp1_expression_options {
     // `<`, `<=`, `>` and `>=` through `cpp2::impl::cmp_*`, which rejects mixed-sign integers.
     bool check_comparisons = true;
     experiment_set experiments;
-    // Experiment `checked-arithmetic`: `+`, `-`, `*`, unary `-`, `+=`, `-=`,
-    // `*=`, `++` and `--` on known integers through `cpp2::checked_*`.
-    bool check_arithmetic = false;
+    // With experiment `checked-arithmetic`: `+`, `-`, `*`, `/`, `%`, unary `-`,
+    // their compound assignments, `++` and `--` on known integers through
+    // `cpp2::checked_*`.
+    bool check_arithmetic = true;
     // The captures of the function expression whose body is rendered that
     // are known integers, as `_0` for `x$` of an `int` `x`.
     std::vector<std::string> integer_captures;
@@ -202,6 +203,8 @@ struct runtime_checks final {
     bool subscripts = true;
     bool null_dereference = true;
     bool comparisons = true;
+    // Experiment `checked-arithmetic`.
+    bool arithmetic = true;
 };
 
 // Makes `checks`, and those of the enclosing scope, the runtime checks of
@@ -218,6 +221,21 @@ public:
 private:
     runtime_checks checks_;
     const runtime_checks* previous_;
+};
+
+// Enables `experiments`, with those of the enclosing scope, in every
+// expression rendered on this thread while it lives, in any position, as for
+// `lazy_objects_scope`. Lowering one program creates one.
+class experiments_scope final {
+public:
+    explicit experiments_scope(experiment_set experiments);
+    ~experiments_scope();
+    experiments_scope(const experiments_scope&) = delete;
+    auto operator=(const experiments_scope&) -> experiments_scope& = delete;
+
+private:
+    experiment_set experiments_;
+    const experiment_set* previous_;
 };
 
 // Turns off the runtime checks that the `-no-*-checks` flags control, and

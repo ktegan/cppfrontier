@@ -177,6 +177,8 @@ public:
         }
         return true;
     }
+    // Enables every experiment of `other`.
+    auto enable(const experiment_set& other) -> void { enabled_ |= other.enabled_; }
     [[nodiscard]] auto enabled(experiment_id id) const -> bool { return enabled_.test(id.index()); }
 
 private:
