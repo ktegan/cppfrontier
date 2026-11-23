@@ -103,6 +103,17 @@ scope_model::scope_model(const ir_program& program) {
             }
         }
     }
+    // A template parameter whose kind names a concept, `T: C`, is a type.
+    for (auto& value : entries_) {
+        if (value.kind != entry_kind::template_parameter || value.type.kind != type_kind::name) {
+            continue;
+        }
+        const auto* found = lookup(value.type.text, {value.scope, value.ordinal});
+        if (found != nullptr) found = resolve(*found);
+        if (found == nullptr || found->kind != entry_kind::concept_declaration) continue;
+        value.type = {};
+        value.is_constant = false;
+    }
 }
 
 auto scope_model::add_scope(scope_kind kind, std::size_t parent, std::size_t anchor,
