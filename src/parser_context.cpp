@@ -577,22 +577,6 @@ auto token_cursor::check_namespace_alias(std::size_t begin, std::size_t end) -> 
 
 namespace {
 
-// The first combination `A | B` or `A & B` of two written operands in `type`.
-auto find_type_operator(const type_id& type) -> const type_id* {
-    if (type.is_operator() && std::none_of(type.children.begin(), type.children.end(),
-                                           [](const type_id& child) { return child.empty(); })) {
-        return &type;
-    }
-    for (const auto& child : type.children) {
-        if (const auto* found = find_type_operator(child)) return found;
-    }
-    for (const auto& component : type.components) {
-        for (const auto& argument : component.arguments) {
-            if (const auto* found = find_type_operator(argument)) return found;
-        }
-    }
-    return nullptr;
-}
 
 }
 

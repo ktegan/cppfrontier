@@ -557,6 +557,22 @@ auto mentions_name(const type_id& type, std::string_view name, bool in_expansion
 
 } // namespace
 
+auto find_type_operator(const type_id& type) -> const type_id* {
+    if (type.is_operator() && std::none_of(type.children.begin(), type.children.end(),
+                                           [](const type_id& child) { return child.empty(); })) {
+        return &type;
+    }
+    for (const auto& child : type.children) {
+        if (const auto* found = find_type_operator(child)) return found;
+    }
+    for (const auto& component : type.components) {
+        for (const auto& argument : component.arguments) {
+            if (const auto* found = find_type_operator(argument)) return found;
+        }
+    }
+    return nullptr;
+}
+
 auto mentions_name(const type_id& type, std::string_view name) -> bool {
     return mentions_name(type, name, true);
 }
