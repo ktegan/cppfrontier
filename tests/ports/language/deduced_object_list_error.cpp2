@@ -3,12 +3,13 @@
 // statement parameter whose type is deduced cannot be initialized by one; a
 // declared type takes it. Upstream emits `auto b {};` or `auto c {1, 2};`,
 // which do not compile.
-// expect-error: (13,20): error: a list '(...)' has no type to deduce the type of 'b' from - declare its type, as 'b: T = (...)'
-// expect-error: (14,12): error: a list '(...)' has no type to deduce the type of 'c' from
-// expect-error: (15,11): error: a list '(...)' has no type to deduce the type of 'd' from - declare its type, as 'd: T == (...)'
-// expect-error: (16,16): error: a list '(...)' has no type to deduce the type of 'i' from
-// expect-error: (18,12): error: a list '(...)' has no type to deduce the type of 'x' from
-// expect-error: (19,39): error: a list '(...)' has no type to deduce the type of 't' from
+// expect-error: (14,20): error: a list '(...)' has no type to deduce the type of 'b' from - declare its type, as 'b: T = (...)'
+// expect-error: (15,12): error: a list '(...)' has no type to deduce the type of 'c' from
+// expect-error: (16,11): error: a list '(...)' has no type to deduce the type of 'd' from - declare its type, as 'd: T == (...)'
+// expect-error: (17,16): error: a list '(...)' has no type to deduce the type of 'i' from
+// expect-error: (19,12): error: a list '(...)' has no type to deduce the type of 'x' from
+// expect-error: (20,39): error: a list '(...)' has no type to deduce the type of 't' from
+// expect-error: (22,27): error: a list '(...)' has no type to deduce the type of 'e' from
 f: () = {
     a := (1); b := ();
     c: _ = (1, 2);
@@ -18,4 +19,4 @@ f: () = {
 g: (x: _ = ()) = { }
 h: <Ts...: type> (xs...: Ts) = { t := (xs...); s := (xs + ...); }
 N: namespace = { v :== (5); }
-main: () = { }
+main: () = { e: const _ = (1, 2); }
