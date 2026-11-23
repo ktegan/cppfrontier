@@ -2700,13 +2700,20 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
         }
         const auto declarator = (parsed_parameter.is_variadic ? "..." : "") +
             render_parameter_name(parsed_parameter, index + 1);
+        // A deduced default that is a function expression, `f := :(x) = x;`,
+        // is a value of the template parameter's closure type, which a second
+        // lambda would not have.
+        const auto closure = !closure_default(parsed_parameter).empty() &&
+            has_invented_type(declaration, parsed_parameter);
         const auto name = declarator +
             (with_defaults && !parsed_parameter.default_value.empty() &&
              !is_assignment_operator(declaration)
-                ? " = " + render_default_argument(parsed_parameter.default_value,
-                      parsed_parameter.type, scopes,
-                      scopes != nullptr && declaration.symbol != invalid_symbol
-                          ? scopes->inside(declaration.symbol) : scope_point{})
+                ? " = " + (closure
+                      ? invented_type_name(declaration, parsed_parameter, index + 1) + "{}"
+                      : render_default_argument(parsed_parameter.default_value,
+                            parsed_parameter.type, scopes,
+                            scopes != nullptr && declaration.symbol != invalid_symbol
+                                ? scopes->inside(declaration.symbol) : scope_point{}))
                 : std::string{});
         // `that` may be unused, as in a type with no members; upstream marks it there.
         const auto prefix = is_special_member_that(parsed_parameter, index) ||
@@ -4669,12 +4676,15 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             }
         };
         // A member type alias or `==` constant that a member's declaration names
-        // is declared before that member, and a nested type that a member needs
-        // complete or its template parameter defaults name is defined before
-        // it, each after the later ones it names.
+        // is declared before that member, as is a member function that a
+        // constant's value names, also in a function expression's body, and a
+        // nested type that a member needs complete or its template parameter
+        // defaults name is defined before it, each after the later ones it names.
         auto aliases = std::multimap<std::string, const ir_declaration*>{};
         auto nested_types = std::multimap<std::string, const ir_declaration*>{};
+        auto functions = std::multimap<std::string, const ir_declaration*>{};
         for (const auto& member : declaration.members) {
+            if (member.kind == declaration_kind::function) functions.emplace(member.name, &member);
             if (!member.alias.empty() && (member.kind == declaration_kind::type ||
                                           member.kind == declaration_kind::object) &&
                 !is_alias_defined_out_of_line(declaration, member)) {
@@ -4705,6 +4715,10 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 }
                 for (auto [entry, last] = nested_types.equal_range(name); entry != last; ++entry) {
                     if (head_names_nested(*entry->second)) self(self, *entry->second);
+                }
+                if (member.kind != declaration_kind::object || member.alias.empty()) continue;
+                for (auto [entry, last] = functions.equal_range(name); entry != last; ++entry) {
+                    self(self, *entry->second);
                 }
             }
             auto complete = complete_type_names(member, declaration.name);

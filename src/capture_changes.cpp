@@ -295,12 +295,14 @@ private:
             return;
         }
         case expression_kind::binary: {
-            // A stream `s << x` is changed.
-            const auto shifts = node.children.size() > 1 &&
-                (tokens[node.children[0].last].text == "<<" ||
-                 tokens[node.children[0].last].text == ">>");
-            walk(text, node.children.front(), shifts ? changed : read);
-            children(read, 1);
+            // A stream `s << x` is changed, and so is the target of `s >> x`.
+            const auto first = node.children.size() > 1 ? binary_operator(tokens, node, 1)
+                                                        : std::string{};
+            walk(text, node.children.front(), first == "<<" || first == ">>" ? changed : read);
+            for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
+                walk(text, node.children[index],
+                     binary_operator(tokens, node, index) == ">>" ? changed : read);
+            }
             return;
         }
         case expression_kind::assignment: {

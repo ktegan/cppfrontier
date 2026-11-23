@@ -1,7 +1,8 @@
 // Source: declarations.md: Cpp2 declarations may be in any order, and
 // functions.md: a function expression is a value. A type-scope `==` constant
 // whose value is a function expression is defined after the later constants
-// its body names, `k` and `T::k`, as one whose value names them directly is.
+// its body names, `k` and `T::k`, as one whose value names them directly is,
+// and after the later member function `twice` that its body calls.
 #include <iostream>
 T: type = {
     f :== :(x: int) -> int == x + k;
@@ -9,8 +10,12 @@ T: type = {
     k: int == 2;
     m: int == 3;
     h: () -> int == g();
+    d :== :(x: int) -> int = twice(x) + 1;
+    twice: (x: int) -> int == 2 * x;
+    e: () -> int == d(4);
 }
 main: () = {
     static_assert(T::h() == 25);
-    std::cout << T::f(1) << " " << T::g() << " " << T::h() << "\n";
+    static_assert(T::e() == 9);
+    std::cout << T::f(1) << " " << T::g() << " " << T::h() << " " << T::d(1) << "\n";
 }
