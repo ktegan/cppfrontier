@@ -417,11 +417,18 @@ auto without_aliases(const ir_program& program, const alias_names& aliases,
                      const ir_declaration& type, type_id named) -> type_id;
 
 // Whether `type` writes an assignment from `source`, also one that names it
-// through an alias of this translation unit.
+// through an alias of this translation unit or names a function type's
+// parameters otherwise.
 auto has_assignment_from(const ir_program& program, const alias_names& aliases,
                          const ir_declaration& type, const type_id& source) -> bool {
+    const auto unnamed = [](const auto& self, type_id& named) -> void {
+        for (auto& parameter : named.parameters) parameter.name.clear();
+        for (auto& child : named.children) self(self, child);
+    };
     const auto rendered = [&](const type_id& named) {
-        return render_cpp1_type(without_aliases(program, aliases, type, named));
+        auto resolved = without_aliases(program, aliases, type, named);
+        unnamed(unnamed, resolved);
+        return render_cpp1_type(resolved);
     };
     const auto source_type = rendered(source);
     return std::any_of(type.members.begin(), type.members.end(),

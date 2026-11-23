@@ -651,7 +651,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A converting constructor generates no assignment from its parameter's
   type when an assignment from that type is written, also when one of them
   names the type through an alias of this translation unit, `x: I` beside
-  `x: int` for `I: type == int;` (`converting_assignment_alias` port).
+  `x: int` for `I: type == int;`, or names a function type's parameters
+  otherwise (`converting_assignment_alias` port).
   Upstream compares the names, so it generates a second assignment from the
   type, which Cpp1 rejects as a redefinition.
 - An `operator=` parameter after `this` of the type's own type, `x: X` in

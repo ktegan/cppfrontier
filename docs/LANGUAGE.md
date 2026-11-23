@@ -553,7 +553,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   gives the move assignment; and each converting constructor gives the
   assignment from its parameter, with its passing style, unless an
   assignment from that type is written, either of them perhaps naming it
-  through an alias of this translation unit, except in a polymorphic type
+  through an alias of this translation unit or naming a function type's
+  parameters otherwise, except in a polymorphic type
   (one with a base or a virtual function). So a
   type that writes its copy and move constructors, as `@copy_constructible`
   does, is not assignable, which Cpp2, without `= delete`, says no other way.
