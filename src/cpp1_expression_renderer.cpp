@@ -1342,14 +1342,16 @@ private:
                 (token(node.op) == "..=" ? ",true)" : ")");
         case expression_kind::parameter:
             return requires_parameter(node);
-        // A type requirement `typename T::y<int>;` names a dependent type.
+        // A type requirement `typename T::y<int>;` names a dependent type,
+        // and `typename v<T>;` keeps its `typename`, which a type marker drops.
         case expression_kind::requirement:
             if (token(node.first) == "typename" && node.children.size() == 1 &&
                 node.children.front().first == node.first + 1) {
                 auto type = type_of(node.children.front());
                 type.core().has_type_marker = true;
-                return render_cpp1_expression_type(type) +
-                    (token(node.last - 1) == ";" ? ";" : "");
+                auto rendered = render_cpp1_expression_type(type);
+                if (!rendered.starts_with("typename ")) rendered = "typename " + rendered;
+                return rendered + (token(node.last - 1) == ";" ? ";" : "");
             }
             return verbatim(node);
         case expression_kind::requires_expression: {
