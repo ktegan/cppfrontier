@@ -911,8 +911,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   beginning with `__cpp2_` are reserved for the translator (`reserved-name`).
   A name in the escape set is spelled `cpp2_<name>` in using-declarations,
   using-directives and namespace aliases too; upstream emits `using and::or;`.
-- `_` in a template argument, `h: std::vector<_> = ();`, is `nested-wildcard`;
-  upstream emits `std::vector<_>`.
+- `_` in a template argument, `h: std::vector<_> = ();`, a template
+  parameter's default type or a type alias, `U: type == _;`, is
+  `nested-wildcard`; upstream emits `std::vector<_>`.
 - `static` on an alias is diagnosed; upstream drops it silently (#1093).
 - A `:=` initializer that assigns to a built-in type name, `my_int := i32 = 300`,
   is diagnosed with the `name: type = value` spelling; upstream emits invalid
