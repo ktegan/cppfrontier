@@ -652,6 +652,13 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   alternative leaves the target empty, destroying the alternative it held
   (`union_empty_assignment` port). Upstream's sets only an alternative the
   source holds, so the target keeps its own.
+- A converting constructor generates no assignment from its parameter's
+  type when an assignment from that type is written, also when one of them
+  names the type through an alias of this translation unit, `x: I` beside
+  `x: int` for `I: type == int;`, or names a function type's parameters
+  otherwise (`converting_assignment_alias` port).
+  Upstream compares the names, so it generates a second assignment from the
+  type, which Cpp1 rejects as a redefinition.
 - An `operator=` parameter after `this` of the type's own type, `x: X` in
   `X` or `x: X<T>` in the template `X<T>`, is `operator-assignment-that`
   (it must be `that`). Upstream has a check for `x: X` that never fires: it
@@ -660,7 +667,14 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   parameter conflicts with.
 - In a constructor, `member = _;` or `Base = _;` for a member or base
   without a default initializer is `member-not-initialized`: only an
-  assignment may skip setting one. Upstream leaves it uninitialized.
+  assignment may skip setting one. Upstream leaves it uninitialized. One
+  with a default initializer takes it, after the preconditions, and a
+  skipped base its declared initializer `this: B = (v);`, also in a copy or
+  move constructor and in the assignment generated from the constructor,
+  which so sets every member (`skipped_base_default` port). Upstream
+  default-constructs the base, checks the preconditions after a skipped
+  member's default, and leaves a skipped member or base as it is in the
+  generated assignment.
 - A generated assignment, from a copy or converting constructor, from a
   written assignment or by a metafunction such as `@value`, that would
   assign a `const` data member or one whose type is `cpp1_ref<T>` or

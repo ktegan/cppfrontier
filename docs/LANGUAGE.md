@@ -565,7 +565,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   when no more specific copy or move function is written; a copy assignment
   gives the move assignment; and each converting constructor gives the
   assignment from its parameter, with its passing style, unless an
-  assignment from that type is written, except in a polymorphic type. So a
+  assignment from that type is written, either of them perhaps naming it
+  through an alias of this translation unit or naming a function type's
+  parameters otherwise, except in a polymorphic type
+  (one with a base or a virtual function). So a
   type that writes its copy and move constructors, as `@copy_constructible`
   does, is not assignable, which Cpp2, without `= delete`, says no other way.
   A `@copyable` type has a copy assignment, so one that declares
@@ -1538,9 +1541,10 @@ leaves open.
   default initializer, as in `x: int = y;` before `y` or
   `this: B = (b_member);`, is `use-before-initialization`; a mention in a
   compile-time context and a member function call are not reads.
-  A skipped `member = _;` or `Base = _;` takes the default initializer; one
-  without a default initializer is `member-not-initialized`, since only an
-  assignment (`inout this`) may leave a member as it is. An assignment, the
+  A skipped `member = _;` or `Base = _;` takes the default initializer, also
+  in the assignment generated from the constructor; one
+  without a default initializer is `member-not-initialized`, since only a
+  written assignment (`inout this`) may leave a member as it is. An assignment, the
   one generated from `(out this, ...)` included, evaluates a default
   initializer in its body, as does a constructor for a base, for a member a
   helper holds or after its preconditions, so a parameter or template
