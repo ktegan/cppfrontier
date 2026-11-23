@@ -1012,7 +1012,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   as on a pointer object. So are `(p) + 1` and `pp* - 1` for a `**int pp`,
   and `f() + 1` for a function returning a pointer, and arithmetic on a
   value whose pointer type is written: `(:*int = p) + 1`, `(p as *int)[0]`,
-  `unchecked_cast<*int>(v) - 1` and `1 + (p as *int)`.
+  `unchecked_cast<*int>(v) - 1` and `1 + (p as *int)`, also in more
+  grouping parentheses, `((p as *int)) + 1`, or through a local deduced
+  from one, `y := (p as *int);`.
 - **Arithmetic on a string literal.** A string literal is an array, which
   decays to a pointer, so `"abc" + 1`, `1 + "abc"`, `"xyz" + 'c'` and
   `"abc" - n` are `pointer-arithmetic` when the other operand is an integer,
