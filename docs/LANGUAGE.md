@@ -287,7 +287,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   value, as `v: int = T::k();`, directly or through another type), a nested type that derives from or
   holds its enclosing type (which is defined after it), something declared
   later (also a word that first appears in a later Cpp1 line or directive,
-  other than its parameters, its locals and members after `.`; an earlier
+  other than its parameters, its locals and members after `.`, a type,
+  namespace or alias that only Cpp1 lines declare when a Cpp1 line or
+  directive after it holds its name, as one defining `struct P;` does, or an
+  `#include` or import follows it, and an
+  operator function it may call, by its token, its name or a literal's
+  suffix, that a later Cpp1 line declares, as `operator+` for `v + v` or
+  `operator""_km` for `2_km`; an earlier
   constant it names may name later constants and constexpr functions, which
   are defined before that constant, and a constant declared after its
   outermost type and before the next Cpp1 line or directive is not later,

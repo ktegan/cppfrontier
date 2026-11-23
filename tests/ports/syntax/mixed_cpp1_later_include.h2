@@ -1,0 +1,7 @@
+// The header that mixed_cpp1_later_include.cpp2 includes after the constexpr
+// functions that name the namespace it reopens.
+#ifndef MIXED_CPP1_LATER_INCLUDE_H
+#define MIXED_CPP1_LATER_INCLUDE_H
+from_header: () -> int == 5;
+namespace legacy { constexpr int k2 = 6; }
+#endif
