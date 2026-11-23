@@ -5312,8 +5312,8 @@ auto distinct_types_of(const ir_program& program) -> std::map<symbol_id, std::st
 
 // Calls `visit(text, span, point)` with each expression text of
 // `declaration`, not of its members: statements, contracts, default
-// arguments, a `requires` clause, an alias's value and an expression body,
-// with the statement or declaration that holds it and the scope point it is
+// arguments, a `requires` clause, an alias's value and an expression body
+// (a concept's value too), with the statement or declaration that holds it and the scope point it is
 // evaluated at. A body in `checked` is not visited, and is added to it.
 template<class Visit>
 auto visit_declaration_texts(const ir_declaration& declaration, const scope_model& scopes,
@@ -5389,7 +5389,8 @@ auto visit_declaration_texts(const ir_declaration& declaration, const scope_mode
     }
     else if (!declaration.is_generated && !declaration.body.empty() &&
              (declaration.kind == declaration_kind::object ||
-              declaration.kind == declaration_kind::function)) {
+              declaration.kind == declaration_kind::function ||
+              declaration.kind == declaration_kind::concept_declaration)) {
         point = scopes.inside(declaration.symbol);
         check(expression_body_text(declaration.body), declaration.span);
     }
