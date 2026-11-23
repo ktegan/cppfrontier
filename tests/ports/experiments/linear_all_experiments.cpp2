@@ -1,0 +1,57 @@
+// docs/EXPERIMENTS.md: with every experiment enabled, a @linear value is
+// consumed exactly once on each path after a hoisted `?`, through a condition
+// binding, an inspect, a let-else, a defer, an unsafe block and a loop with
+// `continue` and a next list, and the program runs as written.
+// flags: -experiment=all
+Conn: @linear type = {
+    public id: i32;
+    operator=: (out this, id_: i32) = { id = id_; }
+    close: (move this) = { std::cout << "close " << id << "\n"; }
+}
+sink: (move c: Conn) = c.close();
+half: (n: i32) -> std::optional<i32> = {
+    if n % 2 == 0 { return n / 2; }
+    return std::nullopt;
+}
+through_try: (n: i32) -> std::optional<i32> = {
+    h := half(n)?;
+    c := Conn(n);
+    sink(move c);
+    return h + 1;
+}
+through_binding: (v: std::variant<i32, std::string>) = {
+    c := Conn(20);
+    if v is i32 as n && n > 0 {
+        std::cout << "int " << n << "\n";
+        sink(move c);
+        return;
+    }
+    kind := inspect v -> std::string { is std::string = "text"; is _ = "other"; };
+    std::cout << kind << "\n";
+    c.close();
+}
+through_let_else: (o: std::optional<i32>) = {
+    c := Conn(30);
+    defer { std::cout << "leaving\n"; }
+    n := o as i32 else { sink(move c); return; }
+    unsafe { std::cout << "got " << n + 1 << "\n"; }
+    sink(move c);
+}
+through_loop: () = {
+    i: i32 = 0;
+    j: i32 = 0;
+    while i < 3 next (i++, j += 10) {
+        c := Conn(40 + i + j);
+        if i == 1 { c.close(); continue; }
+        sink(move c);
+    }
+}
+main: () = {
+    std::cout << through_try(4).value_or(-1) << "\n";
+    std::cout << through_try(3).has_value() << "\n";
+    through_binding(5);
+    through_binding(std::string("s"));
+    through_let_else(7);
+    through_let_else(std::nullopt);
+    through_loop();
+}
