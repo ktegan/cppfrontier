@@ -2276,7 +2276,8 @@ auto token_cursor::template_parameters(std::size_t& index,
                 check_type_parts(parsed.default_type, false, true);
             }
             else {
-                parsed.default_value = parsed_expression{parameter_text(*default_begin, position)};
+                parsed.default_value = expression(parameter_text(*default_begin, position),
+                                                  token_at(*default_begin).span.begin);
                 diagnose_juxtaposition(parsed.default_value, *default_begin, position, false,
                                        true);
             }

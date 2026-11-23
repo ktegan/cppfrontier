@@ -1,0 +1,23 @@
+// Source: safety.md "Integer mixed-sign <, <=, >, and >=" and LANGUAGE.md
+// "Comparisons": a relational fold and a mixed-sign comparison are rejected
+// in a `requires` clause, a template parameter's default and an alias's
+// value as in a body. A fold there would otherwise compile and compare a bool
+// with the next element, so `ordered<3, 1, 2>` would be satisfied.
+// expect-error: (13,46): error: a fold over '<' compares the bool result
+// expect-error: (15,20): error: a fold over '>' compares the bool result
+// expect-error: (17,20): error: 'u < i' is a mixed signed/unsigned comparison
+// expect-error: (18,12): error: 'u >= i' is a mixed signed/unsigned comparison
+// expect-error: (19,41): error: 'i > u' is a mixed signed/unsigned comparison
+u: u32 == 5;
+i: i32 == -1;
+ordered: <Ns...: int> () -> bool requires (0 < ... < Ns) = true;
+S: <Ns...: int> type = {
+    k: bool == (Ns > ...);
+}
+small: <B: bool = (u < i)> () -> bool = B;
+k: bool == u >= i;
+positive: <N: int> () -> bool requires (i > u) = true;
+
+main: () = {
+    std::cout << ordered<1, 2>() << S<2, 1>::k << small() << k << positive<1>() << "\n";
+}

@@ -5307,9 +5307,10 @@ auto distinct_types_of(const ir_program& program) -> std::map<symbol_id, std::st
 }
 
 // Calls `visit(text, span, point)` with each expression text of
-// `declaration`, not of its members: statements, contracts and an expression
-// body, with the statement or declaration that holds it and the scope point
-// it is evaluated at. A body in `checked` is not visited, and is added to it.
+// `declaration`, not of its members: statements, contracts, default
+// arguments, a `requires` clause, an alias's value and an expression body,
+// with the statement or declaration that holds it and the scope point it is
+// evaluated at. A body in `checked` is not visited, and is added to it.
 template<class Visit>
 auto visit_declaration_texts(const ir_declaration& declaration, const scope_model& scopes,
                              const Visit& visit, std::set<const function_body*>& checked)
@@ -5362,9 +5363,18 @@ auto visit_declaration_texts(const ir_declaration& declaration, const scope_mode
             point = scopes.inside(declaration.symbol);
             check_contract(contract, declaration.span);
         }
+        point = scopes.inside(declaration.symbol);
         for (const auto& parameter : declaration.parameters) {
-            point = scopes.inside(declaration.symbol);
             check(parameter.default_value, parameter.name_span);
+        }
+        for (const auto& parameter : declaration.template_parameters) {
+            check(parameter.default_value, declaration.span);
+        }
+        check(declaration.requires_clause, declaration.span);
+        if (declaration.kind == declaration_kind::object && !declaration.alias.empty()) {
+            check(parsed_expression{declaration.alias, false, false, false,
+                                    declaration.alias_begin},
+                  declaration.span);
         }
     }
     if (declaration.function_statements) {
