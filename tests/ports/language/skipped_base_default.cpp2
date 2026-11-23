@@ -8,7 +8,7 @@
 // a precondition is checked before the declared initializer of a skipped
 // first member. Upstream default-constructs the base, checks the
 // precondition after the member's default, and leaves what is skipped as it
-// is in a generated assignment.
+// is in a generated assignment. A pack of bases `Ts... = _;` is skipped alike.
 #include <iostream>
 #include <string>
 
@@ -35,6 +35,11 @@ C: type = {
     operator=: (out this, k: int) = { Bb = _; m = std::to_string(k); }
     operator=: (out this, k: long) = { this.Bb = _; m = _; }
     operator=: (out this, that) = { Bb = _; m = _; }
+}
+
+Pk: <Ts...: type> type = {
+    this: Ts... = (mk("pk"));
+    operator=: (out this, k: int) = { Ts... = _; }
 }
 
 N: type = {
@@ -66,6 +71,8 @@ main: () = {
     x.m = "changed";
     x = w;
     std::cout << x.b << " " << x.m << "\n";
+    pk: Pk<Bb> = 1;
+    std::cout << pk.b << "\n";
     p: P = 3;
     std::cout << p.m << "\n";
 }
