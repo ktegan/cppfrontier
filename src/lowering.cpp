@@ -7500,13 +7500,24 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // below the member list, if any, may name `name` as declared in `space`,
     // likewise: unless each mention of it is qualified by the name of another
     // namespace, or is unqualified and `from` is another namespace that
-    // declares that name.
+    // declares that name in one of its blocks.
     const auto may_name_in = [&](const line_text& rendered, std::string_view name,
                                  const ir_declaration* space, const ir_declaration* from) {
-        const auto hidden = from != nullptr && from != space &&
-            std::ranges::any_of(from->members, [&](const ir_declaration& member) {
-                return member.name == name;
-            });
+        const auto first_of = [&](const ir_declaration* block) {
+            const auto found = first_block.find(&block->members);
+            return found == first_block.end() ? &block->members : found->second;
+        };
+        auto hidden = false;
+        if (from != nullptr && (space == nullptr || first_of(from) != first_of(space))) {
+            const auto blocks = namespace_blocks.find(first_of(from));
+            const auto declares = [&](const member_list* list) {
+                return std::ranges::any_of(*list, [&](const ir_declaration& member) {
+                    return member.name == name;
+                });
+            };
+            hidden = blocks == namespace_blocks.end() ? declares(&from->members)
+                                                      : std::ranges::any_of(blocks->second, declares);
+        }
         auto mentioned = false;
         for (const auto& piece : rendered.pieces()) {
             const auto& text = piece.text;
