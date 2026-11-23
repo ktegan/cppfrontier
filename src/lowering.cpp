@@ -6947,7 +6947,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         // constant or constexpr function that a Cpp1 line or directive between
         // them keeps after it is first declared where it is defined, and a
         // constant whose value names one, or that `names_back`, is defined
-        // late, as is what names a constexpr function that `names_back`.
+        // late, as is what names a constexpr function that `names_back`, and
+        // a type-scope constant whose value names a word of a later Cpp1 line,
+        // as a constexpr member function that does is.
         ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
             auto names = std::set<std::string>{};
             if (value.kind == declaration_kind::function &&
@@ -6988,7 +6990,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                         names_constant(constant);
                 });
             };
-            if (is_indexed_constant(value) && (names_kept_after(value) || names_back(value))) {
+            if (is_indexed_constant(value) &&
+                (names_kept_after(value) || names_back(value) ||
+                 (value.scope == declaration_scope::type_scope && names_later_cpp1(value)))) {
                 make_late(value);
             }
             else if (std::ranges::any_of(names, keeps_after)) {
