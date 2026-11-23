@@ -409,3 +409,18 @@ TEST_CASE("an unsafe block uses the plain operators", "[experiments][checked-ari
           std::string::npos);
     CHECK(cpp1.find("    cpp2::checked_add_assign(x, a);\n") != std::string::npos);
 }
+
+TEST_CASE("a program that names arithmetic_safety includes its header without a checked operation",
+          "[experiments][checked-arithmetic][hunt]") {
+    const auto ran = compile_and_run(
+        "#include <iostream>\n"
+        "main: () -> int = {\n"
+        "    cpp2::arithmetic_safety.set_handler(:(msg: * const char, copy _: std::source_location) = {\n"
+        "        std::cout << msg << \"\\n\";\n"
+        "    });\n"
+        "    std::cout << \"ok\\n\";\n"
+        "    return 0;\n"
+        "}\n", "checked-handler-only");
+    CHECK(ran.exit_status == 0);
+    CHECK(ran.output == "ok\n");
+}

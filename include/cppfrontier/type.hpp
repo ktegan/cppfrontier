@@ -124,6 +124,10 @@ struct type_parse_options final {
 // The number of `*` levels of `type`, looking through `const`.
 [[nodiscard]] auto pointer_depth(const type_id& type) noexcept -> int;
 
+// The first combination `A | B` or `A & B` of two written operands in `type`,
+// or null.
+[[nodiscard]] auto find_type_operator(const type_id& type) -> const type_id*;
+
 // Whether `name` occurs in `type` as an unqualified identifier.
 [[nodiscard]] auto mentions_name(const type_id& type, std::string_view name) -> bool;
 

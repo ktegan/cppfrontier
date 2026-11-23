@@ -342,3 +342,27 @@ TEST_CASE("a template parameter of a Cpp1 reference type is rejected",
     CHECK(has_diagnostic(result, "cpp1-reference-type", 2, 8));
     CHECK(result.diagnostics.size() == 2);
 }
+
+TEST_CASE("a @union without a type operator lowers as without the experiment",
+          "[experiments][type-operators][hunt]") {
+    const auto source = std::string{
+        "U: @union type = { s: std::string; c: *const char; }\n"
+        "main: () = { u: U = (); u.set_s(\"x\"); _ = u; }\n"};
+    const auto with = translate(source);
+    const auto without = translate(source, false);
+    REQUIRE_FALSE(with.has_errors());
+    CHECK(with.cpp1 == without.cpp1);
+    CHECK_FALSE(contains(with.cpp1, "typename std::string"));
+}
+
+TEST_CASE("a function type's parameter list does not group under type operators",
+          "[experiments][type-operators][hunt]") {
+    const auto result = translate(
+        "call: (f: *(x: int)) = { f(1); }\n"
+        "h: (fp: *(x: int) -> (r: int)) = { }\n"
+        "g: (fp: *(x: int | double) -> (int | std::string)) = { }\n"
+        "main: () = { }\n");
+    CHECK(has_diagnostic(result, "function-type-return", 1, 12));
+    CHECK(has_diagnostic(result, "function-type-named-returns", 2, 22));
+    CHECK(result.diagnostics.size() == 2);
+}

@@ -1,0 +1,14 @@
+lazy
+violation: integer addition overflow
+next list
+violation: integer addition overflow
+127 -56
+default argument
+violation: integer addition overflow
+delegate
+violation: integer addition overflow
+try
+0
+violation: integer multiplication overflow
+unsafe
+-2147483648 44

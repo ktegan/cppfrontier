@@ -1435,6 +1435,8 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
         std::string type;
         // A template argument marks it as a type; see `template_argument_text`.
         bool dependent = false;
+        // It holds `A | B` (experiment `type-operators`).
+        bool type_operator = false;
     };
     auto alternatives = std::vector<alternative>{};
     const auto first_diagnostic = diagnostics.size();
@@ -1495,7 +1497,8 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
             error("union-duplicate-alternative", member.span,
                   "'" + member.name + "' is already an alternative of " + declaration.name);
         }
-        alternatives.push_back({member.name, member.type.text, is_dependent_name(member.type)});
+        alternatives.push_back({member.name, member.type.text, is_dependent_name(member.type),
+                                find_type_operator(member.type) != nullptr});
         return true;
     });
     if (alternatives.empty()) {
@@ -1506,20 +1509,20 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
     }
     auto sizes = std::string{};
     auto alignments = std::string{};
-    // With type operators, a type is grouped where `*` applies to it, and
-    // marked in a template argument, since it may be a union.
-    const auto type_operators = experiments.enabled("type-operators");
-    const auto grouped = [&](const std::string& type) {
-        return type_operators ? "(" + type + ")" : type;
+    // A type that holds a type operator is grouped where `*` applies to it,
+    // and marked in a template argument.
+    const auto grouped = [&](const alternative& alternative) {
+        return alternative.type_operator ? "(" + alternative.type + ")" : alternative.type;
     };
     // `std::type_identity_t` makes each type a template argument, where any Cpp2
     // type can be written, as `*const char` cannot be in `sizeof(...)`.
-    const auto identity_type = [&](const std::string& type, bool dependent) {
-        return "std::type_identity_t<" + std::string{type_operators || dependent ? "type " : ""} +
-            grouped(type) + ">";
+    const auto identity_type = [&](const alternative& alternative) {
+        return "std::type_identity_t<" +
+            std::string{alternative.type_operator || alternative.dependent ? "type " : ""} +
+            grouped(alternative) + ">";
     };
-    for (const auto& [name, type, dependent] : alternatives) {
-        const auto identity = "(" + identity_type(type, dependent) + ")";
+    for (const auto& alternative : alternatives) {
+        const auto identity = "(" + identity_type(alternative) + ")";
         sizes += (sizes.empty() ? "sizeof" : ", sizeof") + identity;
         alignments += (alignments.empty() ? "alignof" : ", alignof") + identity;
     }
@@ -1531,13 +1534,14 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
     auto value_set = std::string{};
     auto take = std::string{};
     for (std::size_t index = 0; index < count; ++index) {
-        const auto& [name, type, dependent] = alternatives[index];
+        const auto& alternative = alternatives[index];
+        const auto& [name, type, dependent, type_operator] = alternative;
         const auto value = std::to_string(index);
         const auto member = code_name(name);
-        const auto storage = "reinterpret_cast<*" + grouped(type) + ">(_storage&)";
+        const auto storage = "reinterpret_cast<*" + grouped(alternative) + ">(_storage&)";
         text += "is_" + name + ": (this) -> bool = _discriminator == " + value + ";\n" +
             member + ": (this) -> forward " + type + " pre(is_" + name + "()) = "
-            "reinterpret_cast<* const " + grouped(type) + ">(_storage&)*;\n" +
+            "reinterpret_cast<* const " + grouped(alternative) + ">(_storage&)*;\n" +
             member + ": (inout this) -> forward " + type + " pre(is_" + name + "()) = " +
             storage + "*;\n" +
             "set_" + name + ": (inout this, _value: " + type + ") = { if !is_" + name +
@@ -1545,7 +1549,7 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
             "* = _value; } _discriminator = " + value + "; }\n" +
             "set_" + name + ": (inout this, forward _args...: _) = { if !is_" + name +
             "() { _destroy(); std::construct_at(" + storage + ", forward _args...); } else { " +
-            storage + "* = " + identity_type(type, dependent) +
+            storage + "* = " + identity_type(alternative) +
             "(forward _args...); } _discriminator = " + value +
             "; }\n";
         destroy += "if _discriminator == " + value + " { std::destroy_at(" + storage + "); }\n";

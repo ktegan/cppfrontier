@@ -2237,7 +2237,7 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         output += indent + "{ // unsafe\n";
         auto block_options = expression_options;
         disable_runtime_checks(block_options);
-        const auto unchecked = runtime_checks_scope{{false, false, false, false}};
+        const auto unchecked = runtime_checks_scope{{false, false, false, false, false}};
         for (const auto& nested : form.body) {
             render_statement(*nested, output, depth + 1, block_options, loop);
         }
@@ -5548,6 +5548,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         .comparisons = options.check_comparisons}};
     expression_options.inline_definitions = !options.header_guard.empty();
     expression_options.experiments = options.experiments;
+    const auto program_experiments = experiments_scope{options.experiments};
     auto try_hoists = try_hoisting{};
     if (options.experiments.enabled("try-operator")) expression_options.try_hoists = &try_hoists;
     expression_options.check_arithmetic = options.experiments.enabled("checked-arithmetic");
@@ -8772,7 +8773,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         lambda_options.nonlocal = enclosing_function(lambda) == nullptr ||
             in_default_argument(lambda);
         const auto checks = runtime_checks_scope{
-            unsafe ? runtime_checks{false, false, false, false} : runtime_checks{}};
+            unsafe ? runtime_checks{false, false, false, false, false} : runtime_checks{}};
         return rendered_lambda{render_function_expression(lambda, *expression, lambda_options,
                                                           captures_this(lambda)),
                                lambda.span.end.line - lambda.span.begin.line};
@@ -9574,7 +9575,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     if (options.experiments.enabled("checked-arithmetic") &&
         std::any_of(text.pieces().begin(), text.pieces().end(), [](const auto& piece) {
             return piece.text.find("cpp2::checked_") != std::string::npos ||
-                piece.text.find("cpp2::wrapping_") != std::string::npos;
+                piece.text.find("cpp2::wrapping_") != std::string::npos ||
+                piece.text.find("arithmetic_safety") != std::string::npos;
         })) {
         add_runtime_header("cpp2checked.h");
     }

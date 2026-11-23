@@ -237,7 +237,7 @@ types alias (docs/EXPERIMENTS.md), included when a file uses `@unit`.
 
 `cpp2checked.h` is this project's own: the `cpp2::checked_*` helpers of
 experiment `checked-arithmetic`, included after `cpp2util.h` when the
-generated Cpp1 calls one.
+generated Cpp1 calls one or names `arithmetic_safety`.
 
 `cpp2lazy.h` is this project's own: the `cpp2::lazy<T>` holder of experiment
 `lazy`, included when a file declares a lazy object.
