@@ -6045,9 +6045,10 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     };
     // Whether the text of `declaration`, other than by the parameters and
     // locals it names, names a Cpp2 type or concept, or anything not declared
-    // ahead of all type definitions; without `own_name`, a member function's,
-    // other than by the name it declares or a name, not after `.`, that lookup
-    // finds to be a function or object outside a namespace, as another member.
+    // ahead of all type definitions; without `own_name`, a member's, other
+    // than by the name it declares or the last part of a name, not after `.`,
+    // that lookup finds to be a function or object outside a namespace, as
+    // another member.
     const auto names_any = [&](const ir_declaration& declaration, const auto& predicate,
                                bool own_name = true) {
         auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
@@ -6060,17 +6061,19 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             const auto& text = (*first)->text;
             const auto after_dot = *first != tokens.data() &&
                 ((*first - 1)->text == "." || (*first - 1)->text == "..");
-            if (!own_name && !after_dot && text.find("::") == std::string::npos) {
+            auto checked_end = text.size();
+            if (!own_name && !after_dot) {
                 const auto* found = scopes.lookup(text, scopes.at((*first)->span.begin));
                 if (found != nullptr && scopes.enclosing_namespace(found->scope) != found->scope &&
                     (found->kind == scope_model::entry_kind::function ||
                      found->kind == scope_model::entry_kind::object)) {
-                    continue;
+                    const auto last = text.rfind("::");
+                    checked_end = last == std::string::npos ? 0 : last;
                 }
             }
             // Each part of a qualified name `N::x`.
-            for (std::size_t begin = 0; begin < text.size();) {
-                const auto end = std::min(text.find("::", begin), text.size());
+            for (std::size_t begin = 0; begin < checked_end;) {
+                const auto end = std::min(text.find("::", begin), checked_end);
                 if (predicate(text.substr(begin, end - begin))) return true;
                 begin = end + 2;
             }
@@ -6409,15 +6412,14 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                  end->second >= at(before->span.begin) ||
                  (is_type(*before) && holders_of(*before).contains(part)));
         };
-        // A type alias names the types it holds whole. A member function's own
-        // name, or another member's, does not name a function of its namespace.
+        // A type alias names the types it holds whole. A member's own name, or
+        // another member's, does not name a function of its namespace.
         return names_any(declaration, [&](const std::string& part) {
             return late_type(part) || std::ranges::any_of(alias_types(part), late_type) ||
                 (unhoisted_names.contains(part) &&
                  (before == nullptr || !defined_before(defined_before, part, constants_end))) ||
                 (part != declaration.name && deduced_runtime_names.contains(part));
-        }, declaration.kind != declaration_kind::function ||
-               declaration.scope != declaration_scope::type_scope) ||
+        }, declaration.scope != declaration_scope::type_scope) ||
             names_later_cpp1(declaration);
     };
     // The last line of a declaration that names each name where Cpp1 checks it
@@ -6576,8 +6578,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // An object alias of its own type is defined right after its outermost
     // type, so that a constant after that type can evaluate it, when the
     // type's constexpr functions are defined in it and the alias names, or
-    // uses the operator token of, no function and nothing declared later but
-    // the types in that outermost type.
+    // uses the operator token of, no function but a member and nothing
+    // declared later but the types in that outermost type.
     auto aliases_defined_early = std::set<const ir_declaration*>{};
     const auto find_early_aliases = [&](const auto& self, const ir_declaration& declaration)
         -> void {
@@ -6606,7 +6608,10 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         for (const auto* alias : aliases) {
             if (!names_late(*alias, complete) &&
                 !names_any(*alias, [&](const std::string& part) {
-                    return function_names.contains(part) || after_aliases.contains(part);
+                    return function_names.contains(part);
+                }, false) &&
+                !names_any(*alias, [&](const std::string& part) {
+                    return after_aliases.contains(part);
                 }) &&
                 std::ranges::none_of(called_operators(*alias, true), [&](const std::string& name) {
                     return function_names.contains(name);
