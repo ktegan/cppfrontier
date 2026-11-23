@@ -9504,7 +9504,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     if (options.experiments.enabled("checked-arithmetic") &&
         std::any_of(text.pieces().begin(), text.pieces().end(), [](const auto& piece) {
             return piece.text.find("cpp2::checked_") != std::string::npos ||
-                piece.text.find("cpp2::wrapping_") != std::string::npos;
+                piece.text.find("cpp2::wrapping_") != std::string::npos ||
+                piece.text.find("arithmetic_safety") != std::string::npos;
         })) {
         add_runtime_header("cpp2checked.h");
     }
