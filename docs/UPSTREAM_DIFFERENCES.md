@@ -648,6 +648,12 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   alternative leaves the target empty, destroying the alternative it held
   (`union_empty_assignment` port). Upstream's sets only an alternative the
   source holds, so the target keeps its own.
+- A converting constructor generates no assignment from its parameter's
+  type when an assignment from that type is written, also when one of them
+  names the type through an alias of this translation unit, `x: I` beside
+  `x: int` for `I: type == int;` (`converting_assignment_alias` port).
+  Upstream compares the names, so it generates a second assignment from the
+  type, which Cpp1 rejects as a redefinition.
 - An `operator=` parameter after `this` of the type's own type, `x: X` in
   `X` or `x: X<T>` in the template `X<T>`, is `operator-assignment-that`
   (it must be `that`). Upstream has a check for `x: X` that never fires: it

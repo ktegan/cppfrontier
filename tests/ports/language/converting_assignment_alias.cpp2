@@ -1,0 +1,37 @@
+// Source: types.md "operator= can generalize (A)ssignment from construction".
+// Exercises: a converting constructor generates no assignment from its
+// parameter's type when an assignment from that type is written, also when
+// one of them names it through an alias of this translation unit: a
+// namespace alias, an alias of an alias, a member alias and a class
+// template's member alias of its parameter. Upstream generates both, which
+// Cpp1 rejects as a redefinition.
+#include <iostream>
+#include <string>
+ns: namespace = {
+    S: type == std::string;
+    S2: type == S;
+}
+B: type = {
+    L: type == long;
+    public v: long = 0;
+    operator=: (out this, x: L) = { v = x; }
+    operator=: (inout this, x: long) = { v = x + 100; }
+    operator=: (out this, s: ns::S2) = { v = s.ssize(); }
+    operator=: (inout this, s: std::string) = { v = s.ssize() + 100; }
+}
+C: <T> type = {
+    A: type == T;
+    public v: T = ();
+    operator=: (out this, x: A) = { v = x; }
+    operator=: (inout this, x: T) = { v = x + 100; }
+}
+main: () = {
+    b: B = 1L;
+    b = 2L;
+    std::cout << b.v << "\n";
+    b = std::string("abc");
+    std::cout << b.v << "\n";
+    c: C<int> = 1;
+    c = 2;
+    std::cout << c.v << "\n";
+}

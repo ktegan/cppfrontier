@@ -413,12 +413,22 @@ auto declared_value_set_of(const ir_declaration& type) -> declared_value_set {
     return result;
 }
 
-auto has_assignment_from(const ir_declaration& type, std::string_view source_type) -> bool {
+auto without_aliases(const ir_program& program, const alias_names& aliases,
+                     const ir_declaration& type, type_id named) -> type_id;
+
+// Whether `type` writes an assignment from `source`, also one that names it
+// through an alias of this translation unit.
+auto has_assignment_from(const ir_program& program, const alias_names& aliases,
+                         const ir_declaration& type, const type_id& source) -> bool {
+    const auto rendered = [&](const type_id& named) {
+        return render_cpp1_type(without_aliases(program, aliases, type, named));
+    };
+    const auto source_type = rendered(source);
     return std::any_of(type.members.begin(), type.members.end(),
-        [source_type](const ir_declaration& member) {
+        [&](const ir_declaration& member) {
             return is_assignment(member) && member.parameters.size() == 2 &&
                 !is_assignment_with_that(member) &&
-                render_cpp1_type(member.parameters[1].type) == source_type;
+                rendered(member.parameters[1].type) == source_type;
         });
 }
 
@@ -435,7 +445,8 @@ auto is_polymorphic(const ir_declaration& type) -> bool {
     });
 }
 
-auto generate_value_set(ir_program& program, ir_declaration& type) -> void {
+auto generate_value_set(ir_program& program, const alias_names& aliases, ir_declaration& type)
+    -> void {
     const auto declared = declared_value_set_of(type);
     const auto* general_constructor = declared.copy_constructor;
     auto conversions = std::vector<const ir_declaration*>{};
@@ -498,7 +509,7 @@ auto generate_value_set(ir_program& program, ir_declaration& type) -> void {
     // Each converting constructor gives its own assignment, so constructors
     // that differ in passing style or constraints give overloads.
     for (const auto* conversion : conversions) {
-        if (!has_assignment_from(type, render_cpp1_type(conversion->parameters[1].type))) {
+        if (!has_assignment_from(program, aliases, type, conversion->parameters[1].type)) {
             generated.push_back(make_value_set_member(
                 *conversion, type,
                 ir_declaration::special_member_kind::copy_assignment));
@@ -1668,32 +1679,38 @@ auto unassignable_kind(const type_id& type) -> std::string_view {
     return type.kind == type_kind::reference || names_reference ? "a reference" : "";
 }
 
-// The same for a data member of `type`, also through the aliases of this
-// translation unit that its type names, `R: type == cpp1_ref<int>;`, which are
-// among `aliases`.
-auto unassignable_kind(const ir_program& program, const alias_names& aliases,
-                       const ir_declaration& type, const ir_declaration& member)
-    -> std::string_view {
-    auto current = member.type;
+// `named`, written in `type`, with each alias of this translation unit that it
+// names, `R: type == cpp1_ref<int>;`, which are among `aliases`, replaced by
+// what the alias names, until a type that is no such alias or is visibly
+// unassignable.
+auto without_aliases(const ir_program& program, const alias_names& aliases,
+                     const ir_declaration& type, type_id named) -> type_id {
     const auto* scope = &type;
     auto path = std::vector<const ir_declaration*>{};
     for (auto depth = 0; depth < 8; ++depth) {
-        const auto kind = unassignable_kind(current);
-        if (!kind.empty() || current.kind != type_kind::name || current.components.empty() ||
-            !aliases.contains(current.components.back().identifier)) {
-            return kind;
+        if (!unassignable_kind(named).empty() || named.kind != type_kind::name ||
+            named.components.empty() || !aliases.contains(named.components.back().identifier)) {
+            break;
         }
         if (path.empty()) path = declaration_path(program.declarations, *scope);
         const auto* parent = path.size() < 2 ? nullptr : path[path.size() - 2];
-        const auto* alias = find_type_declaration(program, *scope, parent, current, 0, true);
-        if (alias == nullptr || alias->alias.empty()) return "";
-        current = parse_type(alias->alias);
+        const auto* alias = find_type_declaration(program, *scope, parent, named, 0, true);
+        if (alias == nullptr || alias->alias.empty()) break;
+        named = parse_type(alias->alias);
         path = declaration_path(program.declarations, *alias);
         scope = path.size() >= 2 && path[path.size() - 2]->kind == declaration_kind::type
             ? path[path.size() - 2] : alias;
         if (scope != alias) path.pop_back();
     }
-    return "";
+    return named;
+}
+
+// The same for a data member of `type`, also through the aliases of this
+// translation unit that its type names.
+auto unassignable_kind(const ir_program& program, const alias_names& aliases,
+                       const ir_declaration& type, const ir_declaration& member)
+    -> std::string_view {
+    return unassignable_kind(without_aliases(program, aliases, type, member.type));
 }
 
 // The Cpp2 signature of an `operator=`, as `operator=: (inout this, x: int)`.
@@ -2533,7 +2550,7 @@ auto add_defaulted_equality(ir_program& program, ir_declaration& declaration) ->
 // leaves the special member functions to Cpp1.
 auto finish_type(ir_program& program, const alias_names& aliases, ir_declaration& declaration,
                  std::vector<diagnostic>& diagnostics) -> void {
-    if (!has_metaclass(declaration, "singleton")) generate_value_set(program, declaration);
+    if (!has_metaclass(declaration, "singleton")) generate_value_set(program, aliases, declaration);
     if (has_metaclass(declaration, "interface")) {
         for (auto& member : declaration.members) {
             if (is_copy_or_move(member)) member.access = access_kind::protected_access;
