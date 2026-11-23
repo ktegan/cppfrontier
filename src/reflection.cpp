@@ -1921,7 +1921,7 @@ auto apply_member_initialization(const ir_program& program, const alias_names& a
                         "an assignment ('inout this') may skip setting a member"});
                 }
             }
-            else if (value) {
+            else if (value && (*value != "_" || is_assignment)) {
                 ++next;
                 if (*value != "_") {
                     initializers.push_back({as_base ? base_type(*object) : object->name,
@@ -1929,7 +1929,7 @@ auto apply_member_initialization(const ir_program& program, const alias_names& a
                                             is_base_member(*object) ? type_id{} : object->type});
                 }
             }
-            else if (has_that) {
+            else if (has_that && !value) {
                 initializers.push_back(as_base
                     ? ir_declaration::member_initializer{base_type(*object), "that", true}
                     : ir_declaration::member_initializer{
@@ -1937,6 +1937,8 @@ auto apply_member_initialization(const ir_program& program, const alias_names& a
                           false, object->type});
             }
             else if (!object->body.empty()) {
+                // A constructor's `member = _;` takes the default initializer.
+                if (value) ++next;
                 if (is_assignment) {
                     // A data member a metafunction generated, such as a
                     // union's storage, is left to the functions it generated.

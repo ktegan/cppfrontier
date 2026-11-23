@@ -1,0 +1,54 @@
+// Source: types.md "Memberwise by default" and LANGUAGE.md "Members in a
+// constructor".
+// Exercises: a constructor's skipped `Base = _;` or `member = _;` takes the
+// declared initializer: a base's `this: B = (v);` runs, in a converting
+// constructor, a copy constructor (rather than copying `that`) and the move
+// constructor generated from it, and a precondition is checked before the
+// declared initializer of a skipped first member. Upstream default-constructs
+// the base and checks the precondition after the member's default.
+#include <iostream>
+#include <string>
+
+mk: (s: std::string) -> std::string = {
+    std::cout << "init " << s << "\n";
+    return s;
+}
+
+check: (ok: bool) -> bool = {
+    std::cout << "check\n";
+    return ok;
+}
+
+Bb: type = {
+    public b: std::string = "b";
+    operator=: (out this) = { }
+    operator=: (out this, s: std::string) = { b = s; }
+    operator=: (out this, that) = { b = that.b; }
+}
+
+C: type = {
+    this: Bb = (mk("cb"));
+    public m: std::string = mk("m");
+    operator=: (out this, k: int) = { Bb = _; m = std::to_string(k); }
+    operator=: (out this, k: long) = { this.Bb = _; m = _; }
+    operator=: (out this, that) = { Bb = _; m = _; }
+}
+
+P: type = {
+    public m: std::string = mk("pm");
+    operator=: (out this, k: int) pre(check(k > 0)) = { m = _; }
+}
+
+main: () = {
+    x: C = 1;
+    std::cout << x.b << " " << x.m << "\n";
+    y: C = 2L;
+    y.b = "changed";
+    std::cout << y.b << " " << y.m << "\n";
+    z: C = y;
+    std::cout << z.b << " " << z.m << "\n";
+    w: C = (move z);
+    std::cout << w.b << " " << w.m << "\n";
+    p: P = 3;
+    std::cout << p.m << "\n";
+}
