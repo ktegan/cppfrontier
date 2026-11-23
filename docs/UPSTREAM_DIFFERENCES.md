@@ -205,6 +205,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   member of its namespace that names it, after what it names; upstream emits
   it at the top of each block of its namespace, before a later Cpp2
   namespace that it names is declared (`using_declaration_earlier_use` port).
+  So does one of a Cpp2 function whose functions are all declared ahead of
+  the type definitions; upstream emits it in place, after an earlier
+  constant, data member or array bound that calls it
+  (`using_function_earlier_use` port).
 - A `==` (constexpr) function that names no Cpp2 type declared after it and no
   later function is defined at its source position, so a file-scope Cpp1 `static_assert` after
   it can call it (#1074).

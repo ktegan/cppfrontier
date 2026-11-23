@@ -212,7 +212,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   and a type whose template head or `requires` clause names one is declared
   with its definition. A
   using-declaration `using M::f;` of a Cpp2 function is declared where it
-  appears; when an `f` declared after it is declared in source order, as
+  appears, or, when every function of that name is declared ahead of the
+  type definitions, before an earlier use in its namespace, as a constant
+  is, unless a Cpp1 line naming `f` or an `#include` between them may
+  declare another overload; when an `f` declared after it is declared in source order, as
   one whose signature names a type is, it waits until each such `f` is
   declared or moved ahead of an earlier use, and a definition that uses the
   name it declares follows it.

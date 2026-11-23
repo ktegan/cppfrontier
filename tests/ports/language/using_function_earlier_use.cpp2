@@ -1,0 +1,30 @@
+// Source: hello-world.md "Order-independent by default" and namespaces.md
+// "using": a using-declaration of a Cpp2 function whose functions are all
+// declared ahead of the type definitions is declared before an earlier
+// constant, data member or array bound that calls it, also in another
+// namespace and before the namespace that declares the function. One that
+// names a function whose signature names a type follows it. Upstream emits
+// each using-declaration in place, after those uses, so it does not compile.
+K: int == twice(2);
+S: type = {
+    public a: std::array<int, twice(3)> = ();
+    public b: int = thrice(1);
+}
+v: int = thrice(2);
+using M::twice;
+using M::thrice;
+N: namespace = {
+    L: int == twice(5) + count(M::P());
+    using M::twice;
+    using M::count;
+}
+M: namespace = {
+    twice: (x: int) -> int == x * 2;
+    thrice: (x: int) -> int = x * 3;
+    P: @value type = { public v: int = 4; }
+    count: (p: P) -> int == p.v;
+}
+main: () = {
+    s: S = ();
+    std::cout << K << " " << s.a.size() << " " << s.b << " " << v << " " << N::L << "\n";
+}

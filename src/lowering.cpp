@@ -7579,7 +7579,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                          member.kind == declaration_kind::type ||
                          member.kind == declaration_kind::namespace_node ||
                          (member.kind == declaration_kind::using_declaration &&
-                          !is_function_using(member)) ||
+                          (!is_function_using(member) ||
+                           !unhoisted_functions.contains(using_declared_name(member)))) ||
                          (is_concept(member) && late_concepts.contains(member.name))) {
                     found->second.objects.emplace(
                         member.kind == declaration_kind::using_declaration
@@ -8038,6 +8039,20 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             if (std::any_of(rendering.declared.begin(), rendering.declared.end(), blocks)) return false;
             if (file_scope && cpp1_between(user.span.begin.line, object->span.begin.line, *object)) {
                 return false;
+            }
+            // A using-declaration of a function names only the overloads
+            // declared before it, which a Cpp1 line between may add to.
+            if (file_scope && is_function_using(*object)) {
+                const auto from = user.span.begin.line;
+                const auto to = object->span.begin.line;
+                const auto within = [&](std::uint32_t line) {
+                    return line >= from && line < to && !excludes(line, to);
+                };
+                const auto word = cpp1_words.find(using_declared_name(*object));
+                if (std::ranges::any_of(include_lines, within) ||
+                    (word != cpp1_words.end() && std::ranges::any_of(word->second, within))) {
+                    return false;
+                }
             }
             // A using-directive between the two, in a namespace enclosing the
             // object, moves ahead first, after the namespace aliases it names,
