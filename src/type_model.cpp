@@ -101,8 +101,9 @@ public:
                 grouped.core().has_type_marker = true;
                 return grouped;
             }
-            // A parenthesized operand groups.
-            if (text(first) == "(" && first + 2 < last && matching(first, last) == last - 1) {
+            // A parenthesized operand groups, unlike a parameter list `(x: int)`.
+            if (text(first) == "(" && first + 2 < last && matching(first, last) == last - 1 &&
+                !parameter_list(first + 1, last - 1)) {
                 return parse(first + 1, last - 1);
             }
         }
@@ -210,6 +211,14 @@ private:
             [&](std::size_t open) { return matching(open, last); },
             [&](std::size_t index) { return text(index) == symbol; });
         return found < last && text(found) == symbol ? found : last;
+    }
+
+    // Whether [first, last) has a top-level `:`, as a parameter `x: int` has.
+    [[nodiscard]] auto parameter_list(std::size_t first, std::size_t last) const -> bool {
+        const auto found = detail::find_top_level(tokens_, first, last,
+            [&](std::size_t open) { return matching(open, last); },
+            [&](std::size_t index) { return text(index) == ":"; });
+        return found < last && text(found) == ":";
     }
 
     // `A | B` or `A & B` in [first, last), or nullopt without a top-level
