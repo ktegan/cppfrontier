@@ -4,7 +4,8 @@
 // with them, `holder_m_as_base<T>`, also for a pack, a value parameter and an
 // unnamed one; a nested template of a template keeps its own. The type's bare
 // name in the member's type, `*linked`, names its specialization there too,
-// `linked<T>`. Upstream declares the helper outside the template, where `T`
+// `linked<T>`, and a nested type so named is declared before its helper.
+// Upstream declares the helper outside the template, where `T`
 // names no type.
 Base: <T> type = {
     public b: T = ();
@@ -55,6 +56,16 @@ linked: <T> type = {
     public others: std::vector<*linked> = ();
     this: Base<T> = ();
 }
+forest: <T> type = {
+    tree: type = {
+        public kids: std::vector<*tree> = ();
+        this: Base<T> = ();
+    }
+    node: <U> type = {
+        public kids: std::vector<*node> = ();
+        this: Base<U> = ();
+    }
+}
 main: () = {
     {
         h: holder<int> = ();
@@ -77,4 +88,8 @@ main: () = {
     l2: linked<int> = ();
     l1.others.push_back(l2&);
     std::cout << l1.others.ssize() << l2.others.ssize() << "\n";
+    t: forest<int>::tree = ();
+    n: forest<int>::node<char> = ();
+    t.kids.push_back(t&);
+    std::cout << t.kids.ssize() << n.kids.ssize() << "\n";
 }

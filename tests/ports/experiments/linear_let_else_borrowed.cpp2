@@ -1,6 +1,7 @@
 // Experiment linear (docs/EXPERIMENTS.md) with let-else: a let-else name
 // into a value the function does not own, an `in`, `inout` or range `for`
-// parameter or a member, need not be consumed (linear_let_else.cpp2).
+// parameter, a member or a pointer's target, or into one through a local that
+// refers into it, need not be consumed (linear_let_else.cpp2).
 // flags: -experiment=linear -experiment=let-else -experiment=destructuring
 #include <iostream>
 
@@ -29,6 +30,23 @@ pair: (p: std::variant<int, std::pair<Conn, int>>) -> int = {
     return a.id + b;
 }
 
+through: (vs: std::vector<std::variant<Conn, int>>) -> int = {
+    r: cpp1_ref<const std::variant<Conn, int>> = vs[0];
+    c := r as Conn else { return 0; }
+    return c.id;
+}
+
+nested: (o: std::optional<std::variant<Conn, int>>) -> int = {
+    v := o as std::variant<Conn, int> else { return 0; }
+    c := v as Conn else { return 0; }
+    return c.id;
+}
+
+pointee: (p: *std::variant<Conn, int>) -> int = {
+    c := p* as Conn else { return 0; }
+    return c.id;
+}
+
 Holder: type = {
     public v: std::variant<Conn, int> = 0;
     id: (this) -> int = {
@@ -43,6 +61,9 @@ main: () = {
     vs.push_back(4);
     std::cout << total(vs) << " " << peek(vs[0]) << " " << peek(vs[1]) << "\n";
     std::cout << pair(std::pair(Conn(1), 2)) << "\n";
+    o: std::optional<std::variant<Conn, int>> = Conn(6);
+    std::cout << through(vs) << " " << nested(o) << " " << pointee(vs[0]&) << "\n";
+    (move o.value() as Conn).close();
     h: Holder = ();
     std::cout << h.id() << "\n";
     h.v = Conn(5);
