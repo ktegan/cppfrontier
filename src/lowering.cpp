@@ -6342,79 +6342,6 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 std::ranges::any_of(word->second, within);
         });
     };
-    // Whether the constant `value` names a later constant or constexpr function
-    // that a Cpp1 line or directive between them keeps after it. A generated
-    // constant, such as an enumerator, names what its value names.
-    const auto names_kept_after = [&](const ir_declaration& value) {
-        const auto kept = [&](std::string_view part) {
-            if (part == value.name) return false;
-            const auto [first, last] = in_namespace.equal_range(part);
-            return std::any_of(first, last, [&](const auto& entry) {
-                const auto& other = *entry.second;
-                return (other.kind == declaration_kind::object || other.is_constexpr) &&
-                    other.span.begin.line > value.span.begin.line &&
-                    cpp1_between(value.span.begin.line, other.span.begin.line, other);
-            });
-        };
-        if (value.kind != declaration_kind::object) return false;
-        if (!value.is_generated) return names_any(value, kept);
-        auto names = std::set<std::string>{};
-        add_identifiers(parse_expression_text(value.alias).tokens, names);
-        return std::ranges::any_of(names, [&](std::string_view name) {
-            for (std::size_t begin = 0; begin < name.size();) {
-                const auto end = std::min(name.find("::", begin), name.size());
-                if (kept(name.substr(begin, end - begin))) return true;
-                begin = end + 2;
-            }
-            return false;
-        });
-    };
-    // A constant, or a hoisted constexpr function, that names no Cpp2 type and
-    // no function whose result type is deduced at run time, and only such
-    // constants and functions, none of them kept after it, is defined where it
-    // is declared, after what it names; with `before`, it is also declared
-    // before `before`.
-    auto in_order = std::map<const ir_declaration*, bool>{};
-    const auto defined_before = [&](const auto& self, std::string_view name,
-                                    std::optional<std::pair<std::uint32_t, std::uint32_t>> before)
-        -> bool {
-        const auto [first, last] = in_namespace.equal_range(name);
-        if (first == last || unhoisted_others.contains(std::string{name})) return false;
-        return std::all_of(first, last, [&](const auto& entry) {
-            const auto* value = entry.second;
-            if (before && source_end(*value) >= *before) return false;
-            if (const auto found = in_order.find(value); found != in_order.end()) {
-                return found->second;
-            }
-            // A function in a cycle is not.
-            in_order.emplace(value, false);
-            const auto result = (value->kind == declaration_kind::object ||
-                                 (value->is_constexpr && is_hoisted_function(*value))) &&
-                !names_any(*value, [&](const std::string& part) {
-                    return part != value->name &&
-                        (type_names.contains(part) || deduced_runtime_names.contains(part) ||
-                         ((unhoisted_names.contains(part) || function_names.contains(part)) &&
-                          !self(self, part, std::nullopt)));
-                }) && !names_kept_after(*value);
-            in_order[value] = result;
-            return result;
-        });
-    };
-    // The names by which `declaration` names only parameters and locals it
-    // declares.
-    const auto local_names = [&](const ir_declaration& declaration) {
-        auto locals = std::set<std::string>{};
-        auto others = std::set<std::string>{};
-        for (auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
-                 at(declaration.span.begin),
-                 [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
-             first != identifiers.end() && at((*first)->span.begin) <= source_end(declaration);
-             ++first) {
-            (local_identifiers.contains(*first) ? locals : others).insert((*first)->text);
-        }
-        for (const auto& name : others) locals.erase(name);
-        return locals;
-    };
     // Whether `declaration` names, other than by its parameters, its locals
     // and members after `.`, a word that first appears in a Cpp1 line or
     // directive after it, which that line may declare, or may call an
@@ -6479,6 +6406,87 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             }
         }
         return false;
+    };
+    // Whether the constant `value` names a later constant or constexpr function
+    // that a Cpp1 line or directive between them keeps after it, or a
+    // constexpr function that names a later Cpp1 line's word, which is
+    // defined with the other functions. A generated constant, such as an
+    // enumerator, names what its value names.
+    auto later_cpp1_functions = std::map<const ir_declaration*, bool>{};
+    const auto names_kept_after = [&](const ir_declaration& value) {
+        const auto kept = [&](std::string_view part) {
+            if (part == value.name) return false;
+            const auto [first, last] = in_namespace.equal_range(part);
+            return std::any_of(first, last, [&](const auto& entry) {
+                const auto& other = *entry.second;
+                if (other.kind == declaration_kind::function && other.is_constexpr) {
+                    const auto [found, added] = later_cpp1_functions.try_emplace(&other, false);
+                    if (added) found->second = names_later_cpp1(other);
+                    if (found->second) return true;
+                }
+                return (other.kind == declaration_kind::object || other.is_constexpr) &&
+                    other.span.begin.line > value.span.begin.line &&
+                    cpp1_between(value.span.begin.line, other.span.begin.line, other);
+            });
+        };
+        if (value.kind != declaration_kind::object) return false;
+        if (!value.is_generated) return names_any(value, kept);
+        auto names = std::set<std::string>{};
+        add_identifiers(parse_expression_text(value.alias).tokens, names);
+        return std::ranges::any_of(names, [&](std::string_view name) {
+            for (std::size_t begin = 0; begin < name.size();) {
+                const auto end = std::min(name.find("::", begin), name.size());
+                if (kept(name.substr(begin, end - begin))) return true;
+                begin = end + 2;
+            }
+            return false;
+        });
+    };
+    // A constant, or a hoisted constexpr function, that names no Cpp2 type and
+    // no function whose result type is deduced at run time, and only such
+    // constants and functions, none of them kept after it, is defined where it
+    // is declared, after what it names; with `before`, it is also declared
+    // before `before`.
+    auto in_order = std::map<const ir_declaration*, bool>{};
+    const auto defined_before = [&](const auto& self, std::string_view name,
+                                    std::optional<std::pair<std::uint32_t, std::uint32_t>> before)
+        -> bool {
+        const auto [first, last] = in_namespace.equal_range(name);
+        if (first == last || unhoisted_others.contains(std::string{name})) return false;
+        return std::all_of(first, last, [&](const auto& entry) {
+            const auto* value = entry.second;
+            if (before && source_end(*value) >= *before) return false;
+            if (const auto found = in_order.find(value); found != in_order.end()) {
+                return found->second;
+            }
+            // A function in a cycle is not.
+            in_order.emplace(value, false);
+            const auto result = (value->kind == declaration_kind::object ||
+                                 (value->is_constexpr && is_hoisted_function(*value))) &&
+                !names_any(*value, [&](const std::string& part) {
+                    return part != value->name &&
+                        (type_names.contains(part) || deduced_runtime_names.contains(part) ||
+                         ((unhoisted_names.contains(part) || function_names.contains(part)) &&
+                          !self(self, part, std::nullopt)));
+                }) && !names_kept_after(*value);
+            in_order[value] = result;
+            return result;
+        });
+    };
+    // The names by which `declaration` names only parameters and locals it
+    // declares.
+    const auto local_names = [&](const ir_declaration& declaration) {
+        auto locals = std::set<std::string>{};
+        auto others = std::set<std::string>{};
+        for (auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
+                 at(declaration.span.begin),
+                 [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
+             first != identifiers.end() && at((*first)->span.begin) <= source_end(declaration);
+             ++first) {
+            (local_identifiers.contains(*first) ? locals : others).insert((*first)->text);
+        }
+        for (const auto& name : others) locals.erase(name);
+        return locals;
     };
     // With `before`, the types each of whose declarations ends before it are
     // not late either, unless `before` is a type that they need complete, nor

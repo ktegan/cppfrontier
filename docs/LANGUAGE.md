@@ -129,7 +129,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or object whose declaration names a later constant or constexpr function
   that stays after such a line is first declared at its definition, after it,
   and a constant whose value names one is defined with the function
-  definitions, after it. A constant
+  definitions, after it, as is one whose value names a constexpr function
+  that names a word of a later Cpp1 line or may call an operator function
+  one declares, wherever that function appears. A constant
   that evaluates what is defined after the types (a constexpr member function
   defined after them, a type-scope constant defined after all type
   definitions, or a constexpr function or constant that names one, also a
