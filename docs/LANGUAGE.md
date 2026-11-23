@@ -375,8 +375,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `invalid-member-start`. A using-declaration in a
   type, `using Base::f;` or `using B<T>::f;`, is public, as the functions and
   nested types it names are by default, so an access-specifier before one is
-  `invalid-member-start`. One that names a nested type or type alias of a
-  dependent base declared here, `using B<T>::Inner;`, is `using typename
+  `invalid-member-start`. One that names a nested type or type alias, not a
+  template, of a dependent base declared here, `using B<T>::Inner;`, is `using typename
   B<T>::Inner;`. A using-directive `using N::_;` in a
   type is `using-directive-in-type`, since Cpp1 allows one only in a
   namespace or a function.

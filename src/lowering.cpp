@@ -4328,14 +4328,15 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
     }
     if (declaration.kind == declaration_kind::using_declaration) {
         // A nested type of a dependent base, `using B<T>::Inner;`, is a
-        // `typename`.
+        // `typename`, but for a template, which Cpp1 cannot name this way.
         if (const auto* scopes = expression_options.scopes;
             scopes != nullptr && declaration.scope == declaration_scope::type_scope &&
             parse_dependent_type(declaration.using_name, scopes, expression_options.point)
                 .is_dependent) {
             const auto* found = scopes->lookup(declaration.using_name, expression_options.point);
             if (found != nullptr) found = scopes->resolve(*found);
-            if (found != nullptr && found->kind == scope_model::entry_kind::type) {
+            if (found != nullptr && found->kind == scope_model::entry_kind::type &&
+                !found->is_template) {
                 return "using typename " + render_qualified_name(declaration.using_name) + ";";
             }
         }
