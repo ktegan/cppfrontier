@@ -1525,9 +1525,10 @@ leaves open.
   default initializer, as in `x: int = y;` before `y` or
   `this: B = (b_member);`, is `use-before-initialization`; a mention in a
   compile-time context and a member function call are not reads.
-  A skipped `member = _;` or `Base = _;` takes the default initializer; one
-  without a default initializer is `member-not-initialized`, since only an
-  assignment (`inout this`) may leave a member as it is. An assignment, the
+  A skipped `member = _;` or `Base = _;` takes the default initializer, also
+  in the assignment generated from the constructor; one
+  without a default initializer is `member-not-initialized`, since only a
+  written assignment (`inout this`) may leave a member as it is. An assignment, the
   one generated from `(out this, ...)` included, evaluates a default
   initializer in its body, as does a constructor for a base, for a member a
   helper holds or after its preconditions, so a parameter or template

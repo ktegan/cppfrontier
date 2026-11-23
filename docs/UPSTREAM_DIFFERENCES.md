@@ -659,8 +659,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   assignment may skip setting one. Upstream leaves it uninitialized. One
   with a default initializer takes it, after the preconditions, and a
   skipped base its declared initializer `this: B = (v);`, also in a copy or
-  move constructor (`skipped_base_default` port). Upstream default-constructs
-  the base and checks the preconditions after a skipped member's default.
+  move constructor and in the assignment generated from the constructor,
+  which so sets every member (`skipped_base_default` port). Upstream
+  default-constructs the base, checks the preconditions after a skipped
+  member's default, and leaves a skipped member or base as it is in the
+  generated assignment.
 - A generated assignment, from a copy or converting constructor, from a
   written assignment or by a metafunction such as `@value`, that would
   assign a `const` data member or one whose type is `cpp1_ref<T>` or

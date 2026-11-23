@@ -3,9 +3,12 @@
 // Exercises: a constructor's skipped `Base = _;` or `member = _;` takes the
 // declared initializer: a base's `this: B = (v);` runs, in a converting
 // constructor, a copy constructor (rather than copying `that`) and the move
-// constructor generated from it, and a precondition is checked before the
-// declared initializer of a skipped first member. Upstream default-constructs
-// the base and checks the precondition after the member's default.
+// constructor generated from it, and the assignments generated from these
+// constructors, which so set every base and member as the constructor does;
+// a precondition is checked before the declared initializer of a skipped
+// first member. Upstream default-constructs the base, checks the
+// precondition after the member's default, and leaves what is skipped as it
+// is in a generated assignment.
 #include <iostream>
 #include <string>
 
@@ -34,6 +37,12 @@ C: type = {
     operator=: (out this, that) = { Bb = _; m = _; }
 }
 
+N: type = {
+    public a: std::string = mk("a");
+    public k: int = 0;
+    operator=: (out this, k_: int) = { a = _; k = k_; }
+}
+
 P: type = {
     public m: std::string = mk("pm");
     operator=: (out this, k: int) pre(check(k > 0)) = { m = _; }
@@ -49,6 +58,14 @@ main: () = {
     std::cout << z.b << " " << z.m << "\n";
     w: C = (move z);
     std::cout << w.b << " " << w.m << "\n";
+    n: N = 1;
+    n.a = "changed";
+    n = 2;
+    std::cout << n.a << " " << n.k << "\n";
+    x.b = "changed";
+    x.m = "changed";
+    x = w;
+    std::cout << x.b << " " << x.m << "\n";
     p: P = 3;
     std::cout << p.m << "\n";
 }

@@ -1721,13 +1721,11 @@ auto assignment_signature(const ir_declaration& function) -> std::string {
 // once for each member, with how to do without the assignment where Cpp2 has a way.
 // A written assignment is reported for a member it sets by default, from
 // `that` or the member's default initializer.
-auto check_generated_assignment(const ir_program& program, const alias_names& aliases,
-                                const ir_declaration& type, const ir_declaration& function,
-                                std::set<const ir_declaration*>& reported,
-                                std::vector<diagnostic>& diagnostics) -> void {
-    // The function it is generated from: a metafunction, or the constructor
-    // or assignment with its span.
-    const auto from = std::find_if(type.members.begin(), type.members.end(),
+// The function a generated function is generated from: a metafunction's, or
+// the constructor or assignment with its span.
+auto generated_from(const ir_declaration& type, const ir_declaration& function)
+    -> std::vector<ir_declaration>::const_iterator {
+    return std::find_if(type.members.begin(), type.members.end(),
         [&](const ir_declaration& member) {
             return &member != &function && member.kind == declaration_kind::function &&
                 (!member.is_generated || !member.generated_by.empty()) &&
@@ -1735,6 +1733,13 @@ auto check_generated_assignment(const ir_program& program, const alias_names& al
                 member.span.begin.column == function.span.begin.column &&
                 (is_constructor(member) || is_assignment(member));
         });
+}
+
+auto check_generated_assignment(const ir_program& program, const alias_names& aliases,
+                                const ir_declaration& type, const ir_declaration& function,
+                                std::set<const ir_declaration*>& reported,
+                                std::vector<diagnostic>& diagnostics) -> void {
+    const auto from = generated_from(type, function);
     for (const auto& initializer : function.that_assignments) {
         if (initializer.is_base || (!function.is_generated && initializer.source)) continue;
         const auto object = std::find_if(type.members.begin(), type.members.end(),
@@ -1818,6 +1823,12 @@ auto apply_member_initialization(const ir_program& program, const alias_names& a
         }
         const auto has_that = that_parameter(function) != nullptr;
         const auto is_assignment = cppfrontier::is_assignment(function);
+        // A constructor, and the assignment generated from one, set a member
+        // that `member = _;` skips from its default initializer.
+        const auto skip_takes_default = !is_assignment || (function.is_generated && [&] {
+            const auto from = generated_from(type, function);
+            return from != type.members.end() && is_constructor(*from);
+        }());
         if (!is_assignment && !initializes_members(function)) continue;
         // An expression body is a single statement.
         if (!function.function_statements && !function.body.empty()) {
@@ -1906,11 +1917,9 @@ auto apply_member_initialization(const ir_program& program, const alias_names& a
             const auto value = statement == nullptr ? std::nullopt
                 : is_base_member(*object) ? base_initializer(*statement, object->type.text)
                 : member_initializer(*statement, object->name);
-            // A constructor sets a member it skips from its default initializer.
-            const auto skips_uninitialized = value && *value == "_" && !is_assignment &&
-                object->body.empty();
-            if (skips_uninitialized) {
-                ++next;
+            const auto takes_default = value && *value == "_" && skip_takes_default;
+            if (takes_default) ++next;
+            if (takes_default && object->body.empty()) {
                 if (!function.is_generated && !object->is_generated) {
                     const auto& base_or_name =
                         is_base_member(*object) ? object->type.text : object->name;
@@ -1921,7 +1930,7 @@ auto apply_member_initialization(const ir_program& program, const alias_names& a
                         "an assignment ('inout this') may skip setting a member"});
                 }
             }
-            else if (value && (*value != "_" || is_assignment)) {
+            else if (value && !takes_default) {
                 ++next;
                 if (*value != "_") {
                     initializers.push_back({as_base ? base_type(*object) : object->name,
@@ -1929,7 +1938,7 @@ auto apply_member_initialization(const ir_program& program, const alias_names& a
                                             is_base_member(*object) ? type_id{} : object->type});
                 }
             }
-            else if (has_that && !value) {
+            else if (has_that && !takes_default) {
                 initializers.push_back(as_base
                     ? ir_declaration::member_initializer{base_type(*object), "that", true}
                     : ir_declaration::member_initializer{
@@ -1937,8 +1946,6 @@ auto apply_member_initialization(const ir_program& program, const alias_names& a
                           false, object->type});
             }
             else if (!object->body.empty()) {
-                // A constructor's `member = _;` takes the default initializer.
-                if (value) ++next;
                 if (is_assignment) {
                     // A data member a metafunction generated, such as a
                     // union's storage, is left to the functions it generated.

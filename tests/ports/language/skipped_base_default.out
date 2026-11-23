@@ -9,6 +9,12 @@ cb m
 init cb
 init m
 cb m
+init a
+init a
+a 2
+init cb
+init m
+cb m
 check
 init pm
 pm
