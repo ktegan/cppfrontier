@@ -1728,7 +1728,9 @@ these differences.
   `dynamic_cast<D*>(pb)`, which upstream's runtime rejects as an unsafe
   pointer conversion (`as_pointer_downcast` port), and with `-fno-rtti` a
   downcast, `pa* as D` or `pa as *D`, is a static assertion that `as` cannot
-  check it, where upstream's `pa* as D` does not compile; and `p is *const int`
+  check it, where upstream's `pa* as D` does not compile, and so is a test
+  `pa* is D` or `pa is *D`, which upstream's runtime reports as a violation
+  when it runs; and `p is *const int`
   is true for a non-null `*int`, where upstream's is false
   (`is_pointer_pointee` port); and `start ..< 5` for an `i64 start`
   compiles, where upstream's `range` constructor delegates to itself

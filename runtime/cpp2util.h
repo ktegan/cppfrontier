@@ -1903,6 +1903,12 @@ constexpr auto is( X const& x ) -> auto {
         && std::is_polymorphic_v<X>
     )
     {
+#ifdef CPP2_NO_RTTI
+        static_assert(
+            dependent_false<C>::value,
+            "'is' cannot test a downcast with -fno-rtti, which disables dynamic_cast"
+            );
+#endif
         return Dynamic_cast<C const*>(&x) != nullptr;
     }
     else if constexpr (
