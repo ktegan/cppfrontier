@@ -453,7 +453,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   decides. A marked name that is not qualified, `type T` or `type int`,
   lowers without `typename`, which Cpp1 allows only before a qualified name.
   The Cpp1 `typename` begins only a requires-expression's type requirement,
-  `typename T::x;`; elsewhere it is `cpp1-typename`. A template argument in
+  `typename T::x;`, where it is kept also before a name that is not
+  qualified, `typename v<T>;`; elsewhere it is `cpp1-typename`. A template argument in
   an expression that does not begin like a type (with `*`, `const`, `type`,
   a Cpp1 fundamental type or a function type) is a value, so two operands in
   it, as in `std::is_same_v<int, struct S>`, are `juxtaposed-operands`, as in
