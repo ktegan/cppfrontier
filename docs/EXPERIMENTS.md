@@ -36,7 +36,9 @@ translator flags chooses the experiments too.
    `options.experiments.enabled("name")`. The argument is checked at compile
    time, so a misspelled or removed name does not build. A stage that does
    not receive `translation_options` gets the `experiment_set` passed along
-   (as `analyze_safety` and `cpp1_expression_options` do). A metafunction
+   (as `analyze_safety` and `cpp1_expression_options` do); every expression
+   that lowering renders, in a body, a signature or a default argument,
+   also gets the program's experiments from its `experiments_scope`. A metafunction
    names its experiment in the `metafunctions` table of `src/reflection.cpp`.
 3. Keep the default path unchanged and the change in as few stages as
    possible.
