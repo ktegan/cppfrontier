@@ -6892,8 +6892,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             return symbol == invalid_symbol || symbol == other.symbol;
         };
         // Whether `constant`, a constant or constexpr function outside the
-        // namespace `space`, names a constant of `space`, or a function of it
-        // when `constant` is a constant, itself or through such constants and
+        // namespace `space`, names a constant of `space` or of a namespace in
+        // it, or such a function when `constant` is a constant, itself or
+        // through such constants and
         // functions: a function needs only the functions it names declared.
         auto reaches = std::map<std::pair<const ir_declaration*, const ir_declaration*>, bool>{};
         const auto reaches_space = [&](const auto& self, const ir_declaration& constant,
@@ -6901,19 +6902,15 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             const auto [found, added] = reaches.try_emplace({&constant, &space}, false);
             if (!added) return found->second;
             const auto result = names_declaration(constant, [&](std::string_view name, symbol_id symbol) {
-                if (std::ranges::any_of(space.members, [&](const ir_declaration& member) {
-                        return (member.kind == declaration_kind::object ||
-                                (member.kind == declaration_kind::function &&
-                                 constant.kind == declaration_kind::object)) &&
-                            member.name == name && is_named(member, symbol);
-                    })) {
-                    return true;
-                }
                 const auto [first, last] = in_namespace.equal_range(name);
                 return std::any_of(first, last, [&](const auto& entry) {
                     const auto& other = *entry.second;
+                    if (!is_named(other, symbol)) return false;
+                    if (std::ranges::count(chain(&other), &space) != 0) {
+                        return other.kind == declaration_kind::object ||
+                            constant.kind == declaration_kind::object;
+                    }
                     return (other.kind == declaration_kind::object || other.is_constexpr) &&
-                        is_named(other, symbol) && std::ranges::count(chain(&other), &space) == 0 &&
                         self(self, other, space);
                 });
             });
