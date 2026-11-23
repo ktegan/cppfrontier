@@ -144,10 +144,7 @@ Differences from upstream in `cpp2util.h`. The first twenty-seven are collected 
 - With `CPP2_NO_RTTI`, `as_` reports a downcast of a polymorphic class, or of
   a pointer to one, as one it cannot check, since `-fno-rtti` disables
   `dynamic_cast`; upstream's `Dynamic_cast` then returns `nullptr`, which
-  does not compile as the reference that `pa* as D` returns. So does `is` for
-  a polymorphic class that is not the operand's type or a base of it, as in
-  `pa* is D`, where upstream's `Dynamic_cast` reports a violation of
-  `type_safety` that names `as` when the test runs.
+  does not compile as the reference that `pa* as D` returns.
 - `x is T` for a `std::any` tests `std::any_cast`, which needs no RTTI, so
   it compiles with `CPP2_NO_RTTI`; upstream's compares `std::any::type()`
   with `typeid`, which `-fno-rtti` disables.

@@ -271,20 +271,7 @@
  } // impl
  
  
-@@ -1775,6 +1903,12 @@
-         && std::is_polymorphic_v<X>
-     )
-     {
-+#ifdef CPP2_NO_RTTI
-+        static_assert(
-+            dependent_false<C>::value,
-+            "'is' cannot test a downcast with -fno-rtti, which disables dynamic_cast"
-+            );
-+#endif
-         return Dynamic_cast<C const*>(&x) != nullptr;
-     }
-     else if constexpr (
-@@ -1787,15 +1921,23 @@
+@@ -1787,15 +1915,23 @@
      {
          return x == X();
      }
@@ -311,7 +298,7 @@
      }
      else {
          return std::false_type{};
-@@ -1859,6 +2001,26 @@
+@@ -1859,6 +1995,26 @@
  #endif
      ;
  
@@ -338,7 +325,7 @@
  template <typename... Ts>
  constexpr auto program_violates_type_safety_guarantee = sizeof...(Ts) < 0;
  
-@@ -1903,6 +2065,34 @@
+@@ -1903,6 +2059,34 @@
      #define CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS    CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT
      #define CPP2_SOURCE_LOCATION_ARG_AS                   CPP2_SOURCE_LOCATION_ARG
  #endif
@@ -373,7 +360,7 @@
  template< typename C >
  constexpr auto as(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(auto)
      //  This "requires" list may need to be tweaked further. The idea is to have
-@@ -1914,7 +2104,9 @@
+@@ -1914,7 +2098,9 @@
              ||  std::is_floating_point_v<CPP2_TYPEOF(x)>
              ||  std::is_base_of_v<C, CPP2_TYPEOF(x)>
              ||  std::is_base_of_v<CPP2_TYPEOF(x), C>
@@ -384,7 +371,7 @@
              )
  {
      if constexpr (
-@@ -1948,25 +2140,22 @@
+@@ -1948,25 +2134,22 @@
      else if constexpr (std::is_same_v<C, CPP2_TYPEOF(x)>) {
          return CPP2_FORWARD(x);
      }
@@ -416,7 +403,7 @@
      {
          return Dynamic_cast<C>(CPP2_FORWARD(x));
      }
-@@ -1984,8 +2173,13 @@
+@@ -1984,8 +2167,13 @@
              if constexpr( is_narrowing_v<typename C::value_type, CPP2_TYPEOF(x)>) {
                  return nonesuch;
              }
@@ -431,7 +418,7 @@
      }
      else {
          return nonesuch;
-@@ -2020,7 +2214,7 @@
+@@ -2020,7 +2208,7 @@
              }
          }
          return type_find_if(x, [&]<typename It>(It const&) -> bool {
@@ -440,7 +427,7 @@
              return false;
          }) != std::variant_npos;
      }
-@@ -2030,27 +2224,40 @@
+@@ -2030,27 +2218,40 @@
  template <specialization_of_template<std::variant> X>
  constexpr auto is( X const& x, auto&& value ) -> bool
  {
@@ -493,7 +480,7 @@
      return cpp2::forward_like<decltype(x)>(*ptr);
  }
  
-@@ -2061,11 +2268,16 @@
+@@ -2061,11 +2262,16 @@
  //  is Type
  //
  template<typename T, std::same_as<std::any> X>
@@ -511,7 +498,7 @@
  }
  
  //  is Value
-@@ -2090,9 +2302,10 @@
+@@ -2090,9 +2296,10 @@
  //  as
  //
  template<typename T, same_type_as<std::any> X>
@@ -525,7 +512,7 @@
      return cpp2::forward_like<X>(*ptr);
  }
  
-@@ -2104,12 +2317,12 @@
+@@ -2104,12 +2311,12 @@
  //  is Type
  //
  template<typename T, specialization_of_template<std::optional> X>
@@ -540,7 +527,7 @@
  }
  
  //  is Value
-@@ -2122,9 +2335,9 @@
+@@ -2122,9 +2329,9 @@
          return value(x);
      }
  
@@ -553,7 +540,7 @@
      }
      return false;
  }
-@@ -2133,15 +2346,26 @@
+@@ -2133,15 +2340,26 @@
  //  as
  //
  template<typename T, specialization_of_template<std::optional> X>
@@ -587,7 +574,7 @@
  }
  
  
-@@ -2193,9 +2417,10 @@
+@@ -2193,9 +2411,10 @@
          return false;
      }
  
@@ -601,7 +588,7 @@
      }
      else {
          return false;
-@@ -2306,24 +2531,43 @@
+@@ -2306,24 +2525,43 @@
  
  class finally_presuccess
  {
@@ -652,7 +639,7 @@
      }
  
      finally_presuccess(finally_presuccess const&) = delete;
-@@ -2331,8 +2575,8 @@
+@@ -2331,8 +2569,8 @@
      void operator=    (finally_presuccess &&)     = delete;
  
  private:
@@ -663,7 +650,7 @@
      bool invoke = true;
  };
  
-@@ -2370,7 +2614,7 @@
+@@ -2370,7 +2608,7 @@
          constexpr auto operator++()     -> iterator& { curr = std::min(curr+1, argc);  return *this; }
          constexpr auto operator--()     -> iterator& { curr = std::max(curr-1, 0   );  return *this; }
          constexpr auto operator++(int)  -> iterator  { auto old = *this;  ++*this;  return old; }
@@ -672,7 +659,7 @@
  
          constexpr auto operator<=>(iterator const&) const = default;
  
-@@ -2462,19 +2706,6 @@
+@@ -2462,19 +2700,6 @@
          }
      }
  
@@ -692,7 +679,7 @@
      class iterator 
      {
          TT first = T{};
-@@ -2527,7 +2758,7 @@
+@@ -2527,7 +2752,7 @@
          constexpr auto operator++()    -> iterator& { if (curr != last ) { ++curr; }  return *this; }
          constexpr auto operator--()    -> iterator& { if (curr != first) { --curr; }  return *this; }
          constexpr auto operator++(int) -> iterator  { auto old = *this;  ++*this;  return old; }
@@ -701,7 +688,7 @@
  
          //  And now all the random-access operations which can use relational
          //  comparisons (these functions are valid if T is random-access)
-@@ -2553,11 +2784,11 @@
+@@ -2553,11 +2778,11 @@
  
          friend 
          constexpr auto operator+ (difference_type i, iterator const& iter) -> iterator 
@@ -715,7 +702,7 @@
      };
  
      using const_iterator = typename range<const T>::iterator;
-@@ -2610,8 +2841,9 @@
+@@ -2610,8 +2835,9 @@
      }
  };
  
@@ -727,7 +714,7 @@
  template <typename T, typename U>
      requires has_common_type<T, U>
  range(
-@@ -2907,6 +3139,51 @@
+@@ -2907,6 +3133,51 @@
  
  
  
@@ -779,7 +766,7 @@
  //-----------------------------------------------------------------------
  //
  //  A static-asserting "as" for better diagnostics than raw 'nonesuch'
-@@ -2924,7 +3201,7 @@
+@@ -2924,7 +3195,7 @@
  //-----------------------------------------------------------------------
  //
  template< typename C >
@@ -788,7 +775,7 @@
  {
      if constexpr (is_narrowing_v<C, CPP2_TYPEOF(x)>) {
          static_assert(
-@@ -2932,21 +3209,43 @@
+@@ -2932,21 +3203,43 @@
              "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use 'unchecked_narrow<T>' to explicitly force the conversion and possibly lose information"
          );
      }
@@ -835,7 +822,7 @@
  }
  
  template< typename C, auto x >
-@@ -2959,15 +3258,11 @@
+@@ -2959,15 +3252,11 @@
                  "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use `unchecked_narrow<T>()` to explicitly force the conversion and possibly lose information"
                  );
          }
