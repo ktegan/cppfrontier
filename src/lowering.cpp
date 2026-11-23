@@ -6395,7 +6395,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // are the constants defined before it, or, for a member of `before`,
     // before the first Cpp1 line or directive after it, which move ahead of it.
     // Nor is a name that only Cpp1 lines declare when every Cpp1 line or
-    // directive holding it precedes the declaration (or `before`).
+    // directive holding it, and every `#include` or import, precedes the
+    // declaration (or `before`).
     const auto names_late = [&](const ir_declaration& declaration,
                                 const std::set<std::string>& complete = {},
                                 const ir_declaration* before = nullptr) {
@@ -6403,7 +6404,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         const auto cpp1_before = [&](const std::string& part) {
             const auto word = cpp1_words.find(part);
             return !cpp2_names.contains(part) && word != cpp1_words.end() &&
-                word->second.back() < line;
+                word->second.back() < line &&
+                (include_lines.empty() || include_lines.back() < line);
         };
         auto constants_end = before == nullptr ? std::pair{0u, 0u} : at(before->span.begin);
         if (before != nullptr && declaration.scope == declaration_scope::type_scope) {

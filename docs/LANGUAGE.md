@@ -285,7 +285,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   later (also a word that first appears in a later Cpp1 line or directive,
   other than its parameters, its locals and members after `.`, and a type,
   namespace or alias that only Cpp1 lines declare when a Cpp1 line or
-  directive after it holds its name, as one defining `struct P;` does; an earlier
+  directive after it holds its name, as one defining `struct P;` does, or an
+  `#include` or import follows it; an earlier
   constant it names may name later constants and constexpr functions, which
   are defined before that constant, and a constant declared after its
   outermost type and before the next Cpp1 line or directive is not later,
