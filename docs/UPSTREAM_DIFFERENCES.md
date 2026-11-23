@@ -907,6 +907,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   of deduced type initialized with a value of written type has that type, so
   `p := :*int = x&;`, `p := unchecked_cast<*int>(v);` and
   `p := inspect x -> *int { ... };` are pointers and `p++` is rejected, as is
+  arithmetic on such a value itself, `(p as *int) + 1`,
+  `unchecked_cast<*int>(v)[0]` or `1 + (:*int = x&)`, and
   `f() + 1` for `f: () -> _ = x&;` and `p++` for `p: P` with
   `P: type == *int`; upstream accepts them. A pointer after `+`, `1 + p`, is
   pointer arithmetic after an integer literal or a name that is neither a

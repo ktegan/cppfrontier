@@ -1,0 +1,18 @@
+// Source: safety.md "Pointer arithmetic": arithmetic on a value whose pointer
+// type is written is pointer arithmetic, as on a name declared or deduced
+// with that type. Upstream accepts it.
+// expect-error: + - pointer arithmetic is illegal - use std::span or gsl::span instead
+// expect-error: - - pointer arithmetic is illegal - use std::span or gsl::span instead
+// expect-error: [ - pointer arithmetic is illegal - use std::span or gsl::span instead
+main: () = {
+    x := 1;
+    p: *int = x&;
+    a := (p as *int) + 1;
+    b := unchecked_cast<*int>(p) - 1;
+    c := (:*int = p)[0];
+    d := 1 + (p as *int);
+    _ = a;
+    _ = b;
+    _ = c;
+    _ = d;
+}
