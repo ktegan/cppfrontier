@@ -5357,6 +5357,10 @@ auto visit_declaration_texts(const ir_declaration& declaration, const scope_mode
             point = scopes.inside(declaration.symbol);
             check_contract(contract, declaration.span);
         }
+        for (const auto& parameter : declaration.parameters) {
+            point = scopes.inside(declaration.symbol);
+            check(parameter.default_value, parameter.name_span);
+        }
     }
     if (declaration.function_statements) {
         if (checked.insert(declaration.function_statements.get()).second) {
