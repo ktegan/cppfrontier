@@ -1,0 +1,11 @@
+// Experiment type-operators: a constraint after `_ is` extends to the end of
+// the type also under `*` or `const`, so `*_ is A & B` constrains the
+// pointee by `A & B`, which only a whole deduced type may have.
+// flags: -experiment=type-operators
+// expect-error: an operator constraint 'A & B' applies only to a whole deduced type '_'
+// expect-error: an operator constraint 'A | B' applies only to a whole deduced type '_'
+A: <T> concept = true;
+B: <T> concept = true;
+f: (p: *_ is A & B) = { }
+g: (copy x: const _ is A | B) = { }
+main: () = { }

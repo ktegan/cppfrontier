@@ -4,8 +4,9 @@
 // Cpp2 expressions, so `c.size()` is a UFCS call. Exercises each requirement kind,
 // `noexcept` in a compound requirement, a requires-expression without
 // parameters that names a function parameter (whose UFCS call is false, not an
-// error, for an argument without the function), and a requires-expression as
-// an operand of `&&`.
+// error, for an argument without the function), a requires-expression as
+// an operand of `&&`, and a type requirement naming an unqualified alias
+// template, which keeps its `typename`.
 #include <iostream>
 #include <list>
 #include <string>
@@ -25,9 +26,14 @@ sized: <T> (x: T) -> bool = requires { x.size(); };
 
 contiguous: <T> concept = container<T> && requires (c: T) { c.data(); };
 
+small_vector: <T> type requires (sizeof(T) <= 4u) == std::vector<T>;
+
+has_small_vector: <T> concept = requires { typename small_vector<T>; };
+
 main: () = {
     std::cout << container<std::string> << container<std::vector<int>> << container<int> << "\n";
     std::cout << addable(std::string("x")) << addable(std::vector<int>()) << "\n";
     std::cout << sized(std::string("x")) << sized(1) << "\n";
     std::cout << contiguous<std::vector<int>> << contiguous<std::list<int>> << "\n";
+    std::cout << has_small_vector<int> << has_small_vector<double> << "\n";
 }

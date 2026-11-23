@@ -197,12 +197,15 @@ private:
     }
 
     // The first top-level `symbol` in [first, last), or `last`. A function
-    // type `(...) -> R` and a constrained `_ is C` have no top-level operators:
-    // the return type and the constraint extend to the end.
+    // type `(...) -> R` and a constrained `_ is C`, also under `*` or `const`,
+    // have no top-level operators: the return type and the constraint extend
+    // to the end.
     [[nodiscard]] auto operator_at(std::size_t first, std::size_t last, std::string_view symbol)
         const -> std::size_t {
         last = std::min(last, tokens_.size());
-        if (word(first, "_") && word(first + 1, "is")) return last;
+        auto deduced = first;
+        while (deduced < last && (text(deduced) == "*" || text(deduced) == "const")) ++deduced;
+        if (word(deduced, "_") && word(deduced + 1, "is")) return last;
         if (text(first) == "(") {
             const auto close = matching(first, last);
             if (close && arrow(*close, last) < last) return last;

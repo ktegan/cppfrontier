@@ -2263,7 +2263,13 @@ auto token_cursor::template_parameters(std::size_t& index,
                            token_at(*default_token).span, "expected a default argument after '='");
         }
         if (default_begin && *default_begin < position) {
-            if (parsed.is_type_parameter()) {
+            // A default that can only be a type, as in `T: C = int`, makes `C` a concept.
+            const auto default_kind =
+                parse_type(parameter_text(*default_begin, position), {}, type_options()).kind;
+            if (parsed.is_type_parameter() ||
+                (parsed.type.kind == type_kind::name &&
+                 (default_kind == type_kind::fundamental || default_kind == type_kind::pointer ||
+                  default_kind == type_kind::constant || default_kind == type_kind::function))) {
                 parsed.default_type = parameter_type(*default_begin, position);
                 check_type_operators(parsed.default_type, false);
             }

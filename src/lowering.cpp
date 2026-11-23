@@ -1106,8 +1106,7 @@ auto grouped_value_type(const type_id& type, const scope_model* scopes, scope_po
     const auto names_parameter = type.kind == type_kind::name && type.components.size() == 1 &&
         !type.components.front().has_arguments &&
         std::ranges::any_of(parameters, [&](const template_parameter& parameter) {
-            return parameter.is_type_parameter() &&
-                parameter.name == type.components.front().identifier;
+            return parameter.name == type.components.front().identifier;
         });
     return type.kind == type_kind::decltype_of || names_parameter
         ? std::string{} : braced_value_type(type, scopes, point);
@@ -2896,7 +2895,7 @@ auto parameter_move_constraint(const ir_declaration& declaration,
         (type.kind == type_kind::name && type.components.size() == 1 && !type.is_global &&
          !type.components.front().has_arguments &&
          std::ranges::any_of(declaration.template_parameters, [&](const auto& value) {
-             return value.is_type_parameter() && value.name == type.components.front().identifier;
+             return value.name == type.components.front().identifier;
          }));
     if (!forwarding) return {};
     const auto check = "!std::is_lvalue_reference_v<decltype(" +
