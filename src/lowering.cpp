@@ -6102,12 +6102,54 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
         return result;
     };
+    // The type of this translation unit of the object that the tokens before
+    // the `.` at `dot` name: `x`, `this`, or a data member `x.m` of such a
+    // type, with the object or parameter `x` declared with that type; or null.
+    const auto type_before = [&](const auto& self, const token* dot) -> const scope_model::entry* {
+        if (dot == tokens.data()) return nullptr;
+        const auto* object = dot - 1;
+        const auto after_dot = object != tokens.data() && (object - 1)->text == ".";
+        if (object->text == "this" && !after_dot) {
+            return scopes.enclosing_type(scopes.at(object->span.begin));
+        }
+        if (object->kind != token_kind::identifier ||
+            (object != tokens.data() && (object - 1)->text == "..")) {
+            return nullptr;
+        }
+        const auto* owner = after_dot ? self(self, object - 1) : nullptr;
+        if (after_dot && owner == nullptr) return nullptr;
+        const auto* found = owner != nullptr ? scopes.member(*owner, object->text)
+                                             : scopes.lookup(object->text, scopes.at(object->span.begin));
+        if (found == nullptr || (found->kind != scope_model::entry_kind::object &&
+                                 found->kind != scope_model::entry_kind::parameter)) {
+            return nullptr;
+        }
+        const auto* type = &found->type;
+        while (type->kind == type_kind::constant && !type->children.empty()) {
+            type = &type->children.front();
+        }
+        if (type->kind != type_kind::name || type->components.empty()) return nullptr;
+        auto name = std::string{type->is_global ? "::" : ""};
+        for (const auto& component : type->components) {
+            if (&component != &type->components.front()) name += "::";
+            name += component.identifier;
+        }
+        const auto* named = scopes.lookup(name, {found->scope, found->ordinal});
+        if (named != nullptr) named = scopes.resolve(*named);
+        return named != nullptr && named->kind == scope_model::entry_kind::type ? named : nullptr;
+    };
+    // Whether `value`, after `.`, names a member of the type `type_before` finds.
+    const auto object_has_member = [&](const token* value) {
+        if (value == tokens.data() || (value - 1)->text != ".") return false;
+        const auto* type = type_before(type_before, value - 1);
+        return type != nullptr && scopes.member(*type, value->text) != nullptr;
+    };
     // Whether the text of `declaration`, other than by the parameters and
     // locals it names, names a Cpp2 type or concept, or anything not declared
     // ahead of all type definitions; without `own_name`, a member's, other
     // than by the name it declares or the last part of a name, not after `.`
-    // but `this.`, that lookup finds to be a function or object outside a
-    // namespace, as another member.
+    // but `this.` or an object of a type with that member, that lookup finds
+    // to be a function or object outside a namespace, as another member.
     const auto names_any = [&](const ir_declaration& declaration, const auto& predicate,
                                bool own_name = true) {
         auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
@@ -6118,11 +6160,12 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
              ++first) {
             if (local_identifiers.contains(*first)) continue;
             const auto& text = (*first)->text;
-            // `this.f`, unlike `x.f`, names the member.
+            // `this.f` names the member, as `x.f` does for `x` of a type with a member `f`.
             const auto after_dot = *first != tokens.data() &&
                 ((*first - 1)->text == "." || (*first - 1)->text == "..") &&
                 (*first - 1 == tokens.data() || (*first - 2)->text != "this");
             auto checked_end = text.size();
+            if (!own_name && after_dot && object_has_member(*first)) checked_end = 0;
             if (!own_name && !after_dot) {
                 const auto* found = scopes.lookup(text, scopes.at((*first)->span.begin));
                 if (found != nullptr && scopes.enclosing_namespace(found->scope) != found->scope &&
