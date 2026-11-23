@@ -2707,6 +2707,7 @@ private:
             check_use(index);
             check_typed_value(index);
             check_string_arithmetic(index);
+            if (tokens_ == all_tokens_) check_written_pointer(index);
         }
         for (const auto& value : tokens) {
             if (value.kind != token_kind::string_literal) continue;
@@ -3228,6 +3229,24 @@ private:
             previous.text != "$" && previous.text != "...";
     }
 
+    // Whether the operand beginning at token `start` is the right operand of a
+    // binary `+` after an integer literal or a name that is neither a pointer,
+    // of class type nor of a deduced type other than an integer literal's.
+    auto adds_to(std::size_t start) -> bool {
+        const auto left = start - 2;
+        if (start < 2 || text(start - 1) != "+" ||
+            !((*tokens_)[left].kind == token_kind::integer_literal ||
+              ((*tokens_)[left].kind == token_kind::identifier && text(left - 1) != "." &&
+               text(left - 1) != ".."))) {
+            return false;
+        }
+        const auto* named = (*tokens_)[left].kind == token_kind::identifier
+            ? referenced(left) : nullptr;
+        return (named == nullptr || (!is_pointer(named, 0, 0) &&
+                                     !is_deduced_non_integer(*named))) &&
+            !is_class_object(left);
+    }
+
     auto check_use(std::size_t index) -> void {
         const auto& value = (*tokens_)[index];
         const auto star = value.kind == token_kind::pointer_dereference;
@@ -3271,18 +3290,9 @@ private:
         const auto whole = next != "." && next != ".." && next != "(" && next != "[" &&
             next != "->" && next != "*" && next != "&" && next != "$" && next != "::" &&
             next != "++" && next != "--";
-        if (const auto left = start - 2; whole && start > 1 && text(start - 1) == "+" &&
-            ((*tokens_)[left].kind == token_kind::integer_literal ||
-             ((*tokens_)[left].kind == token_kind::identifier && text(left - 1) != "." &&
-              text(left - 1) != ".."))) {
-            const auto* named = (*tokens_)[left].kind == token_kind::identifier
-                ? referenced(left) : nullptr;
-            if ((named == nullptr || (!is_pointer(named, 0, 0) &&
-                                      !is_deduced_non_integer(*named))) &&
-                !is_class_object(left)) {
-                add(start - 1, "pointer-arithmetic",
-                    "+ - pointer arithmetic is illegal - use std::span or gsl::span instead");
-            }
+        if (whole && adds_to(start)) {
+            add(start - 1, "pointer-arithmetic",
+                "+ - pointer arithmetic is illegal - use std::span or gsl::span instead");
         }
         auto op = last + 1;
         const auto called = !grouped && dereferences == 0 && text(op) == "(";
@@ -3309,6 +3319,47 @@ private:
                  !is_class_object(op + 1)) {
             add(op, "pointer-arithmetic", std::string{operation} +
                 " - pointer arithmetic is illegal - use std::span or gsl::span instead");
+        }
+    }
+
+    // Arithmetic on a value whose pointer type is written, as for a name
+    // deduced from it: `(:*T = v)`, `(v as *T)` or `(inspect v -> *T { ... })`
+    // in grouping parentheses at token `index`, `unchecked_cast<*T>(v)`, or
+    // `v as *T` whose `as` is token `index`, followed by `+`, `-` or `[`.
+    auto check_written_pointer(std::size_t index) -> void {
+        auto type = std::optional<type_id>{};
+        auto last = index;
+        if (text(index) == "(" && grouping(index)) {
+            type = initializer_type(index + 1);
+            last = detail::bracket_end(*tokens_, index, (*tokens_).size());
+        }
+        else if (text(index) == "unchecked_cast" && text(index + 1) == "<") {
+            const auto close = detail::angle_close(*tokens_, index + 1, (*tokens_).size());
+            if (close && text(*close) == ">" && text(*close + 1) == "(") {
+                type = spelled_type(index + 2, *close);
+                last = detail::bracket_end(*tokens_, *close + 1, (*tokens_).size());
+            }
+        }
+        else if (text(index) == "as") {
+            last = operand_end(index + 1, [](const token& value) {
+                return value.kind == token_kind::identifier || value.text == "::" ||
+                    is_star_run(value.text);
+            });
+            if (last > index + 1) type = spelled_type(index + 1, last);
+            --last;
+        }
+        if (!type ||
+            pointer_depth(unaliased(*type, scopes_, scopes_.at((*tokens_)[index].span.begin))) == 0) {
+            return;
+        }
+        const auto op = text(last + 1);
+        if ((op == "+" || op == "-" || op == "[") && !is_class_object(last + 2)) {
+            add(last + 1, "pointer-arithmetic", std::string{op} +
+                " - pointer arithmetic is illegal - use std::span or gsl::span instead");
+        }
+        else if (text(index) != "as" && op != "." && op != ".." && op != "*" && adds_to(index)) {
+            add(index - 1, "pointer-arithmetic",
+                "+ - pointer arithmetic is illegal - use std::span or gsl::span instead");
         }
     }
 
@@ -4918,6 +4969,24 @@ private:
                 diagnostics_.push_back({"comparison-chain", diagnostic_severity::error,
                     span_of(node.first, span),
                     message});
+            }
+        }
+        // `(xs < ...)` compares the `bool` result of one comparison with the
+        // next element, which `cpp2::impl::cmp_*` would reject, but a fold
+        // cannot call it.
+        if (check_signedness_ && node.kind == expression_kind::fold && !node.children.empty()) {
+            const auto left = node.op == node.first + 1;
+            const auto at = left ? node.op + 1 : node.children.front().last;
+            auto op = std::string{};
+            for (auto index = at; index < (left ? node.children.front().first : node.op); ++index) {
+                op += text.tokens[index].text;
+            }
+            if (const auto kind = comparison_kind(op); kind == 'l' || kind == 'g') {
+                diagnostics_.push_back({"comparison-fold", diagnostic_severity::error,
+                    span_of(at, span),
+                    "a fold over '" + op + "' compares the bool result of one comparison with "
+                    "the next element, which is unsafe - fold a test of each element, as "
+                    "'(... && (xs " + op + " n))'"});
             }
         }
         if (node.kind == expression_kind::is_as && text.tokens[node.op].text == "as") {
