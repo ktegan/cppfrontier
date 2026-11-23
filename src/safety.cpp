@@ -5103,6 +5103,11 @@ private:
                                   found->type.empty()))) {
             return;
         }
+        // `T: C` with `C` declared elsewhere may be a type that a concept constrains.
+        if (found->kind == kind::template_parameter && found->type.kind == type_kind::name &&
+            scopes_.lookup(found->type.text, point) == nullptr) {
+            return;
+        }
         diagnostics_.push_back({"value-after-is", diagnostic_severity::error,
             span_of(pattern.first, span),
             "'" + name + "' is a " + (found->kind == kind::function ? "function" : "value") +

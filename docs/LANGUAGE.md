@@ -311,7 +311,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   template parameter or argument is diagnosed, as is a `=` without a
   default. A pack is declared `Ts...: type`, never `Ts: type...`
   (`parameter-pack-type`), and a deduced value parameter `N: _`, never
-  `N: auto` (`cpp1-auto-type`). Only a parameter or template parameter is a
+  `N: auto` (`cpp1-auto-type`). `T: C` is a type parameter that `C`
+  constrains when `C` is a concept declared here, or when its default can
+  only be a type (`<T: C = int>`, `= *X` or `= const X`); otherwise it is a
+  value parameter of type `C`, except that a name after `is`, `x is T`, is
+  left to the Cpp1 compiler when `C` is declared elsewhere, since it may be
+  a concept (`T: std::integral`). Only a parameter or template parameter is a
   pack: `xs...: int = 1;` elsewhere is `pack-declaration`. A template
   parameter declared twice, and a pack that is not the last parameter of a
   template other than a function, are diagnosed, as are template parameters
@@ -602,7 +607,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   parameter const.
 - **Deduced `move` parameters** take only rvalues, as every `move` parameter
   does: one whose `&&` is a forwarding reference (`x: _`, a typed pack
-  `xs...: X`, or `x: T` with `T` a type parameter of the function) adds the
+  `xs...: X`, or `x: T` with `T` a template parameter of the function) adds the
   constraint `!std::is_lvalue_reference_v<decltype(x)>`, so an lvalue
   argument is rejected rather than moved from at the parameter's last use.
 - **Constrained parameters.** `x: _ is C` lowers to `C auto` for `in`, `copy`

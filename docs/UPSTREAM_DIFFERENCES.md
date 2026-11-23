@@ -1264,7 +1264,8 @@ these differences.
   is `forward-deduced-pointer`. Upstream emits `auto&& p`, which drops the
   pointer and checks `C` on the pointer type.
 - A `move` parameter lowered to a forwarding reference (`x: _`, a typed pack
-  or `x: T` with `T` the function's type parameter) is constrained to
+  or `x: T` with `T` the function's type parameter, also one a concept
+  constrains, `<T: C>`) is constrained to
   rvalues. Upstream accepts an lvalue there, and the parameter's last use
   moves from the caller's object.
 - A constrained `in`, `copy` or `inout` parameter `x: _ is C` lowers to

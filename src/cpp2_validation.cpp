@@ -627,11 +627,15 @@ auto roles_of(const token_list& tokens, bool try_operator, bool type_operators) 
         }
         if (index != 0) {
             const auto& previous = tokens[index - 1].text;
-            // The default of a type parameter `T = X` or `T: type = X`.
+            // The default of a type parameter `T = X` or `T: type = X`, or a
+            // pointer or `const` type after a kind that may be a concept, `T: C = *X`.
             const auto type_default = previous == "=" && !parameter_lists.empty() && index >= 3 &&
                 ((tokens[index - 2].kind == token_kind::identifier &&
                   (tokens[index - 3].text == "<" || tokens[index - 3].text == ",")) ||
-                 (tokens[index - 2].text == "type" && tokens[index - 3].text == ":"));
+                 (tokens[index - 2].text == "type" && tokens[index - 3].text == ":") ||
+                 ((text == "*" || text == "const") &&
+                  tokens[index - 2].kind == token_kind::identifier &&
+                  !is_fundamental_type_name(tokens[index - 2].text)));
             roles.in_type[index] = roles.in_type[index] || type_default || previous == ":" ||
                 previous == "->" ||
                 previous == "const" ||
