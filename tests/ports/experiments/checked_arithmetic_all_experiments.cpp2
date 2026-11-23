@@ -1,0 +1,44 @@
+// docs/experiments/checked-arithmetic.md: with every experiment enabled,
+// arithmetic on known integers is checked in a lazy object's use, a next
+// list, a default argument, a delegated member function and after a hoisted
+// `?`, and not in an unsafe block.
+// flags: -experiment=all
+#include <limits>
+big: lazy i32 = std::numeric_limits<i32>::max();
+half: (n: i32) -> std::optional<i32> = {
+    if n % 2 == 0 { return n / 2; }
+    return std::nullopt;
+}
+bumped: (n: i32) -> std::optional<i32> = {
+    h: i32 = half(n)?;
+    return h * 4;
+}
+next_of: (b: i32 = big + 1) -> i32 = b;
+Counter: type = {
+    public n: i32 = 0;
+    bump: (inout this, k: i32) = { n += k; }
+}
+Wrap: @delegate<c> type = { public c: Counter = (); }
+main: () = {
+    cpp2::arithmetic_safety.set_handler(:(msg: * const char, copy _: std::source_location) = {
+        std::cout << "violation: " << msg << "\n";
+    });
+    std::cout << "lazy\n";
+    _ = big + 1;
+    std::cout << "next list\n";
+    i: i8 = 125;
+    j: i8 = 0;
+    while i < 127 next (i++, j += 100) { }
+    std::cout << (i as int) << " " << (j as int) << "\n";
+    std::cout << "default argument\n";
+    _ = next_of();
+    std::cout << "delegate\n";
+    w: Wrap = ();
+    w.bump(big);
+    w.bump(1);
+    std::cout << "try\n";
+    std::cout << bumped(1).has_value() << "\n";
+    _ = bumped(std::numeric_limits<i32>::max() - 1);
+    std::cout << "unsafe\n";
+    unsafe { std::cout << (big + 1) << " " << (j + 100) << "\n"; }
+}

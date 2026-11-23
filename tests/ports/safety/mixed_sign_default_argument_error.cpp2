@@ -1,0 +1,14 @@
+// Source: safety.md "Integer mixed-sign <, <=, >, and >=": a mixed-sign
+// comparison in a parameter's default argument is rejected as in a body, for
+// a function, a member function and a function expression.
+// expect-error: (9,22): error: 'u > 0' is a mixed signed/unsigned comparison
+// expect-error: (10,36): error: 'u < i' is a mixed signed/unsigned comparison
+// expect-error: (12,22): error: 'u >= i' is a mixed signed/unsigned comparison
+u: u32 = 5;
+i: i32 = -1;
+positive: (p: bool = u > 0) -> bool = p;
+T: type = { less: (this, p: bool = u < i) -> bool = p; }
+main: () = {
+    l := :(p: bool = u >= i) -> bool = p;
+    std::cout << positive() << T().less() << l() << "\n";
+}

@@ -32,6 +32,9 @@ thread_local const std::vector<lazy_object>* current_lazy_objects = nullptr;
 // The checks of the innermost `runtime_checks_scope` on this thread.
 thread_local const runtime_checks* current_runtime_checks = nullptr;
 
+// The experiments of the innermost `experiments_scope` on this thread.
+thread_local const experiment_set* current_experiments = nullptr;
+
 // `text` as one macro argument: parenthesized when it may hold a comma outside
 // parentheses, as in template arguments, a braced list or a lambda's captures.
 auto macro_argument(std::string text) -> std::string {
@@ -2673,13 +2676,23 @@ runtime_checks_scope::runtime_checks_scope(runtime_checks checks)
         checks_.subscripts = checks_.subscripts && previous_->subscripts;
         checks_.null_dereference = checks_.null_dereference && previous_->null_dereference;
         checks_.comparisons = checks_.comparisons && previous_->comparisons;
+        checks_.arithmetic = checks_.arithmetic && previous_->arithmetic;
     }
     current_runtime_checks = &checks_;
 }
 
 runtime_checks_scope::~runtime_checks_scope() { current_runtime_checks = previous_; }
 
+experiments_scope::experiments_scope(experiment_set experiments)
+    : experiments_{experiments}, previous_{current_experiments} {
+    if (previous_ != nullptr) experiments_.enable(*previous_);
+    current_experiments = &experiments_;
+}
+
+experiments_scope::~experiments_scope() { current_experiments = previous_; }
+
 auto render_cpp1_expression(std::string_view text, cpp1_expression_options options) -> std::string {
+    if (const auto* experiments = current_experiments) options.experiments.enable(*experiments);
     auto parsed = parsed_expression{std::string{text}, options.experiments.enabled("try-operator")};
     return render_cpp1_expression(parsed, std::move(options));
 }
@@ -2707,7 +2720,11 @@ auto applicable(const parsed_expression& expression, cpp1_expression_options opt
         options.check_subscripts = options.check_subscripts && checks->subscripts;
         options.check_null_dereference = options.check_null_dereference && checks->null_dereference;
         options.check_comparisons = options.check_comparisons && checks->comparisons;
+        options.check_arithmetic = options.check_arithmetic && checks->arithmetic;
     }
+    if (const auto* experiments = current_experiments) options.experiments.enable(*experiments);
+    options.check_arithmetic =
+        options.check_arithmetic && options.experiments.enabled("checked-arithmetic");
     return options;
 }
 
