@@ -1,12 +1,15 @@
 // Source: hello-world.md "Order-independent by default" and functions.md
-// "Return values": a function that deduces its result type (`-> _`, `==`, an
-// expression body) can be called before its definition: a definition that
+// "Return values": a function that deduces its result type (`-> _`,
+// `-> const _`, `-> *_`, `==`, an expression body) can be called before its
+// definition: a definition that
 // names one is defined after it. Upstream defines them after all callers, so
 // the calls fail with "use before deduction of 'auto'".
 counter: type = {
     total: (this) -> int = base() + step(2);
     base: (this) -> _ = 40;
     step: (this, x) -> _ = x / 2;
+    third: (this) -> int = fixed() + 1;
+    fixed: (this) -> const _ = 3;
 }
 box: <T: type> type = {
     public v: T = ();
@@ -16,7 +19,7 @@ box: <T: type> type = {
 main: () = {
     std::cout << sum(1, 2, 3) << " " << half(9.0) << " " << pick(true) << "\n";
     c: counter = ();
-    std::cout << c.total() << "\n";
+    std::cout << c.total() << " " << c.third() << " " << first_of() << "\n";
     b: box<int> = ();
     b.v = 7;
     std::cout << b.doubled() << "\n";
@@ -24,3 +27,6 @@ main: () = {
 sum: (args...: _) -> _ = (args + ...);
 half: (x) -> _ = x / 2;
 pick: (b: bool) -> forward _ = b;
+first_of: () -> int = constant()* + 1;
+constant: () -> const _ = { return value&; }
+value: int = 8;

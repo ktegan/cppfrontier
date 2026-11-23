@@ -937,7 +937,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   as `v.assign(())`, since the UFCS fallback `f(x, ...)` forwards its
   arguments and a braced list cannot be forwarded.
   A list has no type of its own, so a function that deduces its return type
-  (`-> _`, `-> forward _`, or none with an expression body) cannot return
+  (`-> _`, `-> const _`, `-> *_`, `-> forward _`, or none with an expression body) cannot return
   one: `f: () -> _ = (1, 2);` and `return ();` there are
   `deduced-return-list`. A declared return type, `-> T`, takes it.
   Likewise an object, alias, parameter or statement parameter whose type
