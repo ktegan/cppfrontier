@@ -2835,6 +2835,27 @@ private:
         return index < (*all_tokens_).size() ? std::string_view{(*all_tokens_)[index].text} : "";
     }
 
+    // How many parentheses open at `start` and close at `end` in order, 2 in
+    // `((v))`: the one at `start + i` closes at `end - i` when the depth after
+    // each token from the first one that is not `(` stays above `i` before there.
+    auto grouping_depth(std::size_t start, std::size_t end) const -> std::size_t {
+        auto leading = std::size_t{1};
+        while (start + leading < end && all_text(start + leading) == "(") ++leading;
+        auto lowest = std::vector<std::size_t>{};
+        auto depth = leading;
+        for (auto index = start + leading; index < end; ++index) {
+            if (all_text(index) == "(") ++depth;
+            if (all_text(index) == ")") --depth;
+            lowest.push_back(lowest.empty() ? depth : std::min(lowest.back(), depth));
+        }
+        auto result = std::size_t{1};
+        while (result < leading && (end - result <= start + leading ||
+                                    lowest[end - result - 1 - (start + leading)] > result)) {
+            ++result;
+        }
+        return result;
+    }
+
     // The first token of the value that deduces the type of `value`: the
     // initializer of an object of deduced type, `x := v` or `x: const _ = v`,
     // or the first returned value of a function whose result type is deduced.
@@ -2912,8 +2933,9 @@ private:
                 value.text == "::" || value.text == "->" || is_star_run(value.text);
         };
         // Grouping parentheses around the whole value, `((p as *int))`.
-        if (all_text(start) == "(" && ends(detail::bracket_end(tokens, start, tokens.size()) + 1)) {
-            return initializer_type(start + 1);
+        if (all_text(start) == "(") {
+            const auto end = detail::bracket_end(tokens, start, tokens.size());
+            if (ends(end + 1)) return initializer_type(start + grouping_depth(start, end));
         }
         if (all_text(start) == ":") {
             auto depth = 0;
