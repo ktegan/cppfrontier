@@ -2911,6 +2911,10 @@ private:
                     value.text != "is") ||
                 value.text == "::" || value.text == "->" || is_star_run(value.text);
         };
+        // Grouping parentheses around the whole value, `((p as *int))`.
+        if (all_text(start) == "(" && ends(detail::bracket_end(tokens, start, tokens.size()) + 1)) {
+            return initializer_type(start + 1);
+        }
         if (all_text(start) == ":") {
             auto depth = 0;
             for (auto index = start + 1; index < tokens.size(); ++index) {
