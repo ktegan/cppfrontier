@@ -545,15 +545,15 @@ auto token_cursor::type_options() const noexcept -> type_parse_options {
 }
 
 auto token_cursor::check_alias_type(std::size_t begin, std::size_t end) -> void {
-    if (experiment_enabled("type-operators")) static_cast<void>(syntax_type(begin, end));
-    else if (begin < end) {
-        const auto parsed = parse_type(syntax_text(begin, end),
-                                       {token_at(begin).span.begin, token_at(end - 1).span.end});
-        check_type_operators(parsed, false);
-        check_type_tokens(begin, end);
-        check_type_parts(parsed, true, true);
-        check_type_arguments(parsed, begin, end);
-    }
+    if (begin >= end) return;
+    const auto parsed = parse_type(syntax_text(begin, end),
+                                   {token_at(begin).span.begin, token_at(end - 1).span.end},
+                                   type_options());
+    check_type_operators(parsed, false);
+    check_type_tokens(begin, end);
+    // An alias names a type, which no initializer deduces.
+    check_type_parts(parsed, false, true);
+    check_type_arguments(parsed, begin, end);
 }
 
 auto token_cursor::check_namespace_alias(std::size_t begin, std::size_t end) -> void {
@@ -656,9 +656,10 @@ auto token_cursor::check_type_parts(const type_id& type, bool placeholder, bool 
                            (written == type.text ? "'" + type.text + "'"
                                                  : "'" + written + "' with no type after it "
                                                    "deduces '_', which") +
-                           " cannot be part of a template argument, a type "
-                           "operator or a function type's parameter; only a declared type, "
-                           "its pointee or a function type's return type can be deduced");
+                           " cannot be part of a template argument or default, a type "
+                           "alias, a type operator or a function type's parameter; only a "
+                           "declared type, its pointee or a function type's return type can be "
+                           "deduced");
         }
         else if (!top && constraint != nullptr && constraint->is_operator()) {
             add_diagnostic("nested-wildcard", diagnostic_severity::error, type.span,
@@ -2272,6 +2273,7 @@ auto token_cursor::template_parameters(std::size_t& index,
                   default_kind == type_kind::constant || default_kind == type_kind::function))) {
                 parsed.default_type = parameter_type(*default_begin, position);
                 check_type_operators(parsed.default_type, false);
+                check_type_parts(parsed.default_type, false, true);
             }
             else {
                 parsed.default_value = parsed_expression{parameter_text(*default_begin, position)};
