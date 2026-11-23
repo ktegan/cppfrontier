@@ -5770,6 +5770,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // The Cpp1 lines and directives after the leading lines, in order.
     auto cpp1_lines = std::vector<std::uint32_t>{};
     auto macro_words = std::map<std::string, std::vector<std::string>, std::less<>>{};
+    // Each operator function name, `operator+` or `operator""_km`, with the
+    // last of those lines that may declare it.
+    auto cpp1_operator_lines = std::map<std::string, std::uint32_t, std::less<>>{};
     auto pasting_macros = std::set<std::string, std::less<>>{};
     for (std::size_t index = 0; index < source.lines().size(); ++index) {
         if (directive_name(source, index) != "define") continue;
@@ -5827,6 +5830,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             for (const auto& inner : macro->second) self(self, inner);
         };
         detail::for_each_word(line.text, [&](std::string_view word) { add(add, word); });
+        detail::for_each_operator_name(line.text, [&](std::string name) {
+            cpp1_operator_lines[std::move(name)] = number;
+        });
         if (pastes && line.category == source_category::cpp1) include_lines.push_back(number);
     }
     auto cpp2_names = std::set<std::string>{"cpp2"};
@@ -6411,8 +6417,17 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     };
     // Whether `declaration` names, other than by its parameters, its locals
     // and members after `.`, a word that first appears in a Cpp1 line or
-    // directive after it, which that line may declare.
+    // directive after it, which that line may declare, or may call an
+    // operator function that such a line may declare.
     const auto names_later_cpp1 = [&](const ir_declaration& declaration) {
+        if (!cpp1_operator_lines.empty() &&
+            std::ranges::any_of(called_operators(declaration, true), [&](const std::string& name) {
+                const auto found = cpp1_operator_lines.find(name);
+                return found != cpp1_operator_lines.end() &&
+                    found->second > declaration.span.begin.line;
+            })) {
+            return true;
+        }
         auto own = std::set<std::string>{};
         for (const auto& parameter : declaration.template_parameters) own.insert(parameter.name);
         for (const auto& parameter : declaration.parameters) own.insert(parameter.name);
@@ -6428,8 +6443,26 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             }
             ++last;
         }
+        // A literal `5_km` calls `operator""_km`.
+        const auto calls_later_literal = [&](const token& value) {
+            if (value.kind != token_kind::integer_literal &&
+                value.kind != token_kind::string_literal &&
+                value.kind != token_kind::character_literal) {
+                return false;
+            }
+            constexpr auto prefix = std::string_view{"operator\"\""};
+            for (auto entry = cpp1_operator_lines.lower_bound(prefix);
+                 entry != cpp1_operator_lines.end() && entry->first.starts_with(prefix); ++entry) {
+                if (entry->second > declaration.span.begin.line &&
+                    value.text.ends_with(entry->first.substr(prefix.size()))) {
+                    return true;
+                }
+            }
+            return false;
+        };
         for (auto current = first; current != last; ++current) {
             const auto& value = **current;
+            if (calls_later_literal(value)) return true;
             if (value.kind != token_kind::identifier || own.contains(value.text) ||
                 (current != first &&
                  ((*(current - 1))->text == "." || (*(current - 1))->text == ".."))) {
@@ -6451,9 +6484,19 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // not late either, unless `before` is a type that they need complete, nor
     // are the constants defined before it, or, for a member of `before`,
     // before the first Cpp1 line or directive after it, which move ahead of it.
+    // Nor is a name that only Cpp1 lines declare when every Cpp1 line or
+    // directive holding it, and every `#include` or import, precedes the
+    // declaration (or `before`).
     const auto names_late = [&](const ir_declaration& declaration,
                                 const std::set<std::string>& complete = {},
                                 const ir_declaration* before = nullptr) {
+        const auto line = (before == nullptr ? declaration : *before).span.begin.line;
+        const auto cpp1_before = [&](const std::string& part) {
+            const auto word = cpp1_words.find(part);
+            return !cpp2_names.contains(part) && word != cpp1_words.end() &&
+                word->second.back() < line &&
+                (include_lines.empty() || include_lines.back() < line);
+        };
         auto constants_end = before == nullptr ? std::pair{0u, 0u} : at(before->span.begin);
         if (before != nullptr && declaration.scope == declaration_scope::type_scope) {
             const auto next = std::ranges::upper_bound(cpp1_lines, source_end(*before).first);
@@ -6471,7 +6514,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         // another member's, does not name a function of its namespace.
         return names_any(declaration, [&](const std::string& part) {
             return late_type(part) || std::ranges::any_of(alias_types(part), late_type) ||
-                (unhoisted_names.contains(part) &&
+                (unhoisted_names.contains(part) && !cpp1_before(part) &&
                  (before == nullptr || !defined_before(defined_before, part, constants_end))) ||
                 (part != declaration.name && deduced_runtime_names.contains(part));
         }, declaration.scope != declaration_scope::type_scope) ||
@@ -8016,7 +8059,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     const auto [first, last] = deduced_functions.equal_range(name);
                     return name != object->name && !std::all_of(first, last, defined_before_user);
                 }) || calls_later_overload());
-            const auto declared_only = moves_defined(*object) && calls_later;
+            const auto declared_only =
+                moves_defined(*object) && (calls_later || names_later_cpp1(*object));
             // One declared before `user` needs nothing more, nor one defined in
             // place that is declared ahead.
             if ((declared_only && position(object->span.begin) < position(user.span.begin)) ||
