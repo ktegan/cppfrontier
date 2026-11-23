@@ -21,6 +21,7 @@
 #include "cpp1_expression_renderer.hpp"
 #include "cpp1_type_renderer.hpp"
 #include "ir_walk.hpp"
+#include "mentions.hpp"
 #include "autodiff_metafunction.hpp"
 #include "generated_members.hpp"
 #include "regex_metafunction.hpp"
@@ -4350,6 +4351,20 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
                 "virtual-named-returns", diagnostic_severity::error, value.span,
                 "a virtual function cannot have named return values; declare a return type, as in "
                 "'f: (virtual this) -> std::pair<int, int>'"});
+        }
+        // A deduced parameter's default function expression is a value of
+        // its closure type, made without the values a capture would hold.
+        for (const auto& item : value.parameters) {
+            const auto* expression = value.kind == declaration_kind::function
+                ? find_function_expression(program.function_expressions, closure_default(item))
+                : nullptr;
+            if (expression == nullptr || expression->captures.empty()) continue;
+            result.diagnostics.push_back({
+                "deduced-default-capture", diagnostic_severity::error, item.name_span,
+                "the function expression that is the default of deduced parameter '" +
+                    item.name + "' cannot capture, since its closure type is the parameter's "
+                    "type - name the object without '$', or declare the parameter's type, such as "
+                    "a 'std::function'"});
         }
     });
     mark_free_postfix_counterparts(program);

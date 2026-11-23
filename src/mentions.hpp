@@ -60,6 +60,23 @@ inline auto whole_expression(const expression_text& text) -> const expression* {
     return result;
 }
 
+// The function expression that the default of a deduced parameter is, as in
+// `f := :(x) = x;`, whose closure type the parameter's type defaults to, or
+// empty.
+inline auto closure_default(const parameter& value) -> std::string_view {
+    if (value.default_value.empty() || !value.type.is_wildcard() || value.is_variadic ||
+        value.passing == passing_style::out) {
+        return {};
+    }
+    const auto& text = value.default_value.tree();
+    const auto* whole = whole_expression(text);
+    if (whole == nullptr || !is_single_name(*whole) ||
+        !is_function_expression_name(text.tokens[whole->first].text)) {
+        return {};
+    }
+    return text.tokens[whole->first].text;
+}
+
 // Whether child `index` of `node` is in a compile-time context, where a
 // mention is not a use: a template argument, a part of a requires-expression,
 // or an operand of `decltype`, `sizeof`, `sizeof...`, `alignof` or `noexcept`.

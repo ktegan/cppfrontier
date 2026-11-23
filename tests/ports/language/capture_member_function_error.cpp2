@@ -2,18 +2,24 @@
 // function of a type declared here is not, so `x.get$()`, and `get$()` in a
 // member function, are errors that show the captures meant, `x$.get()` and
 // `x.get()$`; a data member that holds a callable, and a function without
-// `this`, may be captured and called. Upstream emits the capture
-// `_0 = x.get`, which does not compile.
-// expect-error: (15,35): error: 'get' is a member function, which a '$' capture cannot copy - call it, 'get()', or capture the result of the call, 'get()$'
-// expect-error: (21,16): error: 'x.get' is a member function, which a '$' capture cannot copy - capture the object, 'x$.get()', or the result of the call, 'x.get()$'
-// expect-error: (22,16): error: 'h.x.get' is a member function
+// `this`, may be captured and called. A postcondition's captures, in a
+// function or a function expression, are checked the same way. Upstream emits
+// the capture `_0 = x.get`, which does not compile.
+// expect-error: (19,35): error: 'get' is a member function, which a '$' capture cannot copy - call it, 'get()', or capture the result of the call, 'get()$'
+// expect-error: (27,16): error: 'x.get' is a member function, which a '$' capture cannot copy - capture the object, 'x$.get()', or the result of the call, 'x.get()$'
+// expect-error: (28,16): error: 'h.x.get' is a member function
+// expect-error: (20,34): error: 'get' is a member function
+// expect-error: (22,29): error: 'i.get' is a member function
+// expect-error: (33,32): error: 'i.get' is a member function
 Item: @basic_value type = {
     public n: int = 2;
     public callback: std::function<int()> = :() = 3;
     get: (this) -> int = n;
     make: () -> int = 4;
     twice: (this) -> int = (:() = get$() + make$();)();
+    bump: (inout this) post(n == get$() + 1) = { n++; }
 }
+reset: (inout i: Item) post(i.get$() > 0) = { i.n = 0; }
 Holder: @struct type = { x: Item = (); }
 main: () = {
     x: Item = ();
@@ -24,4 +30,6 @@ main: () = {
     std::cout << c() << "\n";
     _ = a;
     _ = b;
+    d := :(inout i: Item) post(i.get$() > 0) = { i.n = 0; };
+    _ = d;
 }

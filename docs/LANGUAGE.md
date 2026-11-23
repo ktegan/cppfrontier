@@ -618,7 +618,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   check `C<CPP2_TYPEOF(x)>`, in a `requires` clause or a `static_assert`.
 - **Deduced defaults.** `y := 2` lowers to an invented template parameter
   `__cpp2_type_y` whose default is the default argument's type, so the
-  argument can be omitted. A function expression's invented template
+  argument can be omitted. A default that is a function expression,
+  `f := :(x) = x;`, is the value `__cpp2_type_f{}` of the closure type, since
+  a second lambda would have another type, so one that captures, which
+  would leave that value without its captures, is `deduced-default-capture`.
+  A function expression's invented template
   parameters also carry its number, `__cpp2_type_y_0`, so they do not
   shadow those of a template it is in. A typed
   `forward` parameter's template parameter defaults to its declared type,
@@ -688,7 +692,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   for-comprehension, makes it an `inspect` or pattern-test subject, folds
   it, passes it `move`, `forward`, `inout` or `out`, binds it to an `inout`,
   `move` or `forward` statement parameter, destructures it, shifts it
-  (`x$ << n`), returns it from a `forward` or `forward_ref` return, returns
+  (`x$ << n`), extracts into it (`s >> x$`), returns it from a `forward` or `forward_ref` return, returns
   a chain longer than the capture's name from a `decltype(auto)` return, or
   passes it as an argument of a call, unless every candidate is a Cpp2
   function of this translation unit that no Cpp1 code may overload and
@@ -1138,7 +1142,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   is one value, checked as any other, so `(x + )$`, `(a, b)$` and `(x = 2)$`
   are errors, as is `x.get$()` for a member function `get` of a type declared
   here, also `get$()` in one of its member functions, and `T$` for a type,
-  namespace or concept `T` declared here (`invalid-capture`),
+  namespace or concept `T` declared here (`invalid-capture`), also in a
+  postcondition,
   and a capture's
   expression holds no capture, also in an interpolation, so `(n$)$` and
   `("(n$)$")$` are `nested-capture`: every capture is evaluated where its

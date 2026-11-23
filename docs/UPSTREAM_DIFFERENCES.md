@@ -136,7 +136,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   so the argument can be omitted, and so does a typed `forward` parameter,
   `forward s: std::string = "c"`, with its declared type as the default. Upstream
   emits `auto const& y = 2` and `auto&& s = "c"`, from which Cpp1 cannot deduce
-  when the argument is omitted.
+  when the argument is omitted. A function expression default,
+  `f := :(x) = x;`, is the value `__cpp2_type_f{}` of its closure type, and
+  one that captures is `deduced-default-capture`.
 - A generic `out` parameter, `out x: _`, takes `cpp2::impl::out<T> x_` with an
   invented template parameter `T`, so `f<int>(out r)` gives `x` the type
   `int`; upstream emits `auto x_`, which the explicit argument makes an `int`
