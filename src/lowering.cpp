@@ -2236,6 +2236,7 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         output += indent + "{ // unsafe\n";
         auto block_options = expression_options;
         disable_runtime_checks(block_options);
+        const auto unchecked = runtime_checks_scope{{false, false, false, false}};
         for (const auto& nested : form.body) {
             render_statement(*nested, output, depth + 1, block_options, loop);
         }
@@ -5489,10 +5490,10 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     auto aliases_scope = program_aliases_scope{program};
     const auto guides_scope = cpp1_guides_scope{source};
     auto expression_options = lowering_options{};
-    expression_options.check_division_by_zero = options.check_division_by_zero;
-    expression_options.check_subscripts = options.check_subscripts;
-    expression_options.check_null_dereference = options.check_null_dereference;
-    expression_options.check_comparisons = options.check_comparisons;
+    const auto checks_scope = runtime_checks_scope{{
+        .division_by_zero = options.check_division_by_zero, .subscripts = options.check_subscripts,
+        .null_dereference = options.check_null_dereference,
+        .comparisons = options.check_comparisons}};
     expression_options.inline_definitions = !options.header_guard.empty();
     expression_options.experiments = options.experiments;
     auto try_hoists = try_hoisting{};
@@ -8694,12 +8695,13 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             enclosing != nullptr && is_function_expression_name(enclosing->name)) {
             lambda_options.integer_captures = integer_captures_in(integer_captures_in, *enclosing);
         }
-        if (ir_detail::inside_any(unsafe_blocks, lambda.span)) {
-            disable_runtime_checks(lambda_options);
-        }
+        const auto unsafe = ir_detail::inside_any(unsafe_blocks, lambda.span);
+        if (unsafe) disable_runtime_checks(lambda_options);
         // Captures outside any function body, or in a default argument, are nonlocal.
         lambda_options.nonlocal = enclosing_function(lambda) == nullptr ||
             in_default_argument(lambda);
+        const auto checks = runtime_checks_scope{
+            unsafe ? runtime_checks{false, false, false, false} : runtime_checks{}};
         return rendered_lambda{render_function_expression(lambda, *expression, lambda_options,
                                                           captures_this(lambda)),
                                lambda.span.end.line - lambda.span.begin.line};

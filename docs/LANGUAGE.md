@@ -996,7 +996,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Arithmetic on an address.** `x&` is a pointer, so `x& + 1`, `1 + x&`,
   `x&[i]`, `x&++` and the parenthesized `(x&) - 1` are `pointer-arithmetic`,
   as on a pointer object. So are `(p) + 1` and `pp* - 1` for a `**int pp`,
-  and `f() + 1` for a function returning a pointer.
+  and `f() + 1` for a function returning a pointer, and arithmetic on a
+  value whose pointer type is written: `(:*int = p) + 1`, `(p as *int)[0]`,
+  `unchecked_cast<*int>(v) - 1` and `1 + (p as *int)`.
 - **Arithmetic on a string literal.** A string literal is an array, which
   decays to a pointer, so `"abc" + 1`, `1 + "abc"`, `"xyz" + 'c'` and
   `"abc" - n` are `pointer-arithmetic` when the other operand is an integer,
@@ -1554,6 +1556,10 @@ leaves open.
   or a type, which is a constant or unevaluated, it repeats `b` instead, as
   `cmp_less(a,b) && cmp_less_eq(b,c)`, so that each declaration of a
   template has the same signature.
+  A fold over `<`, `<=`, `>` or `>=`, as `(xs < ...)`, compares the `bool`
+  result of one comparison with the next element, which `cmp_*` would
+  reject but a fold cannot call, so it is `comparison-fold`; a fold of a
+  test of each element, `(... && (xs < n))`, is not.
 - **Null pointers.** A pointer initialized or assigned from `nullptr`, an
   integer or `()`, also in grouping parentheses, is rejected, whether it is
   an object, a constant (`p: *int == nullptr;`), a parameter, a template

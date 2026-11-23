@@ -157,8 +157,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   `this.p`, possibly dereferenced, or any postfix expression ending in `&`,
   as `this&` or `v[0]&`, also in grouping parentheses, or a value whose type
   is written: a typed value `:*T = x&`, `unchecked_cast<*T>(v)`, `v as *T`
-  for a postfix expression `v`, or `inspect v -> *T { ... }`. Names are
-  found by scope lookup,
+  for a postfix expression `v`, or `inspect v -> *T { ... }`; arithmetic on
+  such a value itself, `(:*T = x&) + 1` or `unchecked_cast<*T>(v)[0]`, is
+  checked too. Names are found by scope lookup,
   and for `*T` data members, and calls of a member function that returns
   one and has no overloads, reached through `this` or an object of a type
   declared here, found by scope lookup (`A::S`, `const S`, `T<int>` and an

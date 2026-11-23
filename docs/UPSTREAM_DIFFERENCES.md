@@ -804,6 +804,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   different signedness is reported as `mixed-sign-comparison` during translation.
   Upstream also rejects it, but only through the `static_assert` in
   `cpp2::impl::cmp_*` when the Cpp1 is compiled.
+- A fold over `<`, `<=`, `>` or `>=`, as `(xs < ...)`, is `comparison-fold`,
+  since it compares the `bool` result of one comparison with the next
+  element; upstream emits `cmp_less(xs,...)`, which does not compile.
 - A division's zero check takes the type of everything before the operator,
   so `x / i / 0` with a `double x` divides a `double` and is not checked.
   Upstream takes the type of the operand just before it, `i`, and reports a
@@ -906,6 +909,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   of deduced type initialized with a value of written type has that type, so
   `p := :*int = x&;`, `p := unchecked_cast<*int>(v);` and
   `p := inspect x -> *int { ... };` are pointers and `p++` is rejected, as is
+  arithmetic on such a value itself, `(p as *int) + 1`,
+  `unchecked_cast<*int>(v)[0]` or `1 + (:*int = x&)`, and
   `f() + 1` for `f: () -> _ = x&;` and `p++` for `p: P` with
   `P: type == *int`; upstream accepts them. A pointer after `+`, `1 + p`, is
   pointer arithmetic after an integer literal or a name that is neither a

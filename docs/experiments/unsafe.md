@@ -12,8 +12,8 @@ bounds-checked, `p*` is not null-checked, `/` and `%` do not check for a
 zero divisor, and comparisons are plain Cpp1 comparisons, so a mixed-sign
 comparison is accepted. With [`checked-arithmetic`](checked-arithmetic.md)
 also enabled, its arithmetic is unchecked too. This covers everything
-lexically inside the block, including function expressions and string
-interpolations. The checks resume after the closing `}`.
+lexically inside the block, including function expressions, their default
+arguments and string interpolations. The checks resume after the closing `}`.
 
 Otherwise the block is an ordinary block. It lowers to a plain Cpp1 block
 marked `// unsafe`, its names are local to it, and moves and definite
@@ -127,7 +127,8 @@ The line classifier (`src/source.cpp`) treats a file-scope line beginning
 
 - The block turns off exactly what the four `-no-*-checks` flags turn off,
   plus the `checked-arithmetic` checks, for everything lexically inside it:
-  nested blocks, function expressions and string interpolations. Nested
+  nested blocks, function expressions and their default arguments, template
+  arguments and string interpolations. Nested
   `unsafe` blocks are allowed.
 - That includes the translator's mixed-sign comparison check: `i < u` with
   `i: int` and `u: u32` is an error outside the block and a plain Cpp1 `<`

@@ -196,6 +196,30 @@ private:
     const std::vector<lazy_object>* previous_;
 };
 
+// The runtime checks that the `-no-*-checks` flags leave on.
+struct runtime_checks final {
+    bool division_by_zero = true;
+    bool subscripts = true;
+    bool null_dereference = true;
+    bool comparisons = true;
+};
+
+// Makes `checks`, and those of the enclosing scope, the runtime checks of
+// every expression rendered on this thread while it lives, in any position,
+// as for `lazy_objects_scope`. Lowering one program creates one, and an
+// `unsafe` block (experiment `unsafe`) one without checks.
+class runtime_checks_scope final {
+public:
+    explicit runtime_checks_scope(runtime_checks checks);
+    ~runtime_checks_scope();
+    runtime_checks_scope(const runtime_checks_scope&) = delete;
+    auto operator=(const runtime_checks_scope&) -> runtime_checks_scope& = delete;
+
+private:
+    runtime_checks checks_;
+    const runtime_checks* previous_;
+};
+
 // Turns off the runtime checks that the `-no-*-checks` flags control, and
 // checked arithmetic, as for code inside an `unsafe` block (experiment `unsafe`).
 inline auto disable_runtime_checks(cpp1_expression_options& options) -> void {
