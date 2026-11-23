@@ -52,6 +52,40 @@ auto for_each_word(std::string_view text, const Function& function) -> void {
     }
 }
 
+// Calls `function` with each operator function name in `text` that a free
+// function may declare, such as `operator+` for `operator +` and
+// `operator""_km` for `operator "" _km`.
+template <class Function>
+auto for_each_operator_name(std::string_view text, const Function& function) -> void {
+    static constexpr auto symbols = std::array<std::string_view, 39>{
+        "<=>", "<<=", ">>=", "->*", "->", "++", "--", "<<", ">>", "<=", ">=", "==", "!=",
+        "&&", "||", "+=", "-=", "*=", "/=", "%=", "^=", "&=", "|=", "+", "-", "*", "/",
+        "%", "^", "&", "|", "~", "!", "<", ">", ",", "=", "(", "["};
+    constexpr auto word = std::string_view{"operator"};
+    for (auto found = text.find(word); found != std::string_view::npos;
+         found = text.find(word, found + 1)) {
+        if (found != 0 && is_identifier_continue(text[found - 1])) continue;
+        const auto rest = text.substr(std::min(text.find_first_not_of(" \t", found + word.size()),
+                                               text.size()));
+        if (rest.starts_with("\"\"")) {
+            const auto suffix =
+                rest.substr(std::min(rest.find_first_not_of(" \t", 2), rest.size()));
+            auto end = std::size_t{0};
+            while (end < suffix.size() && is_identifier_continue(suffix[end])) ++end;
+            if (end != 0) function(std::string{word} + "\"\"" + std::string{suffix.substr(0, end)});
+            continue;
+        }
+        const auto symbol = std::ranges::find_if(symbols, [&](std::string_view value) {
+            return rest.starts_with(value);
+        });
+        // Only a member declares `operator=`, `operator->`, `operator()` or `operator[]`.
+        if (symbol != symbols.end() && *symbol != "=" && *symbol != "->" && *symbol != "(" &&
+            *symbol != "[") {
+            function(std::string{word} + std::string{*symbol});
+        }
+    }
+}
+
 // End of the pp-number starting at `position`. `..` is excluded because it
 // begins a Cpp2 range operator, and `.` before an identifier or `::` because
 // `0.f()` and `0.::f()` are UFCS calls. A sign follows only an exponent, which is `e` in a decimal

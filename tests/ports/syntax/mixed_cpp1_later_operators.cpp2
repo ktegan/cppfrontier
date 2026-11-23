@@ -1,0 +1,25 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2, and LANGUAGE.md "Namespace-scope
+// objects": a constexpr function or member that may call an operator function
+// that a later Cpp1 line declares, `v + v`, `v < w` or the literal operator of
+// `2_km`, is defined after that line, as one naming a word that line declares,
+// `later_fn`, is, also when its signature names a Cpp2 type. One whose
+// operator only earlier lines declare, `v - v`, is defined in place, so the
+// `static_assert` after it can evaluate it.
+#include <iostream>
+V: @struct type = { public x: int = 1; }
+constexpr V operator-(V a, V b) { return V{a.x - b.x}; }
+difference: (v: V, w: V) -> int == (v - w).x;
+static_assert(difference(V(5), V(2)) == 3);
+twice: (v: V) -> int == (v + v).x;
+less: (v: V, w: V) -> bool == v < w;
+tripled: (v: V) -> int == later_fn(v.x);
+distance: () -> int == 2_km;
+holder: @struct type = {
+    public a: int = 2;
+    doubled: (this) -> int == (V(a) + V(a)).x;
+}
+constexpr V operator+(V a, V b) { return V{a.x + b.x}; }
+constexpr bool operator<(V a, V b) { return a.x < b.x; }
+constexpr int later_fn(int x) { return x * 3; }
+constexpr int operator"" _km(unsigned long long v) { return int(v) * 1000; }
+main: () = std::cout << twice(V(3)) << less(V(1), V(2)) << holder().doubled() << tripled(V(3)) << " " << distance() << "\n";
