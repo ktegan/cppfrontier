@@ -2,8 +2,8 @@
 // member function is defined in its type, so a later type's array bound can
 // evaluate it, also when a free function of the same name, `size` or `k`,
 // takes that later type and so is declared after it. A member's own name, or
-// another member's that it calls, `size()` in `both`, is no use of the free
-// function, nor is a member a type-scope constant calls, `k()` and `Box::k()`
+// another member's that it calls, `size()` in `both` or `this.size()` in
+// `via`, is no use of the free function, nor is a member a type-scope constant calls, `k()` and `Box::k()`
 // in `c`, which is then defined right after its type.
 #include <array>
 #include <iostream>
@@ -12,17 +12,20 @@ Box: type = {
     k: () -> int == 2;
     both: (this) -> int == size() + k();
     c: i32 == k() + Box::k() + 1;
+    via: (this) -> int == this.size() + 1;
 }
 Holder: type = {
     public arr: std::array<int, Box().size()> = ();
     public brr: std::array<int, Box::k()> = ();
     public crr: std::array<int, Box().both()> = ();
     public drr: std::array<int, Box::c> = ();
+    public err: std::array<int, Box().via()> = ();
 }
 k: (h: Holder) -> int = h.brr.ssize();
 size: (h: Holder) -> int = h.arr.ssize();
 both: (h: Holder) -> int = h.crr.ssize();
+via: (h: Holder) -> int = h.err.ssize();
 main: () = {
     h: Holder = ();
-    std::cout << k(h) << size(h) << Box().size() << h.size() << both(h) << h.drr.ssize() << "\n";
+    std::cout << k(h) << size(h) << Box().size() << h.size() << both(h) << h.drr.ssize() << via(h) << "\n";
 }

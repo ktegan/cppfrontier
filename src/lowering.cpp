@@ -6098,9 +6098,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // Whether the text of `declaration`, other than by the parameters and
     // locals it names, names a Cpp2 type or concept, or anything not declared
     // ahead of all type definitions; without `own_name`, a member's, other
-    // than by the name it declares or the last part of a name, not after `.`,
-    // that lookup finds to be a function or object outside a namespace, as
-    // another member.
+    // than by the name it declares or the last part of a name, not after `.`
+    // but `this.`, that lookup finds to be a function or object outside a
+    // namespace, as another member.
     const auto names_any = [&](const ir_declaration& declaration, const auto& predicate,
                                bool own_name = true) {
         auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
@@ -6111,8 +6111,10 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
              ++first) {
             if (local_identifiers.contains(*first)) continue;
             const auto& text = (*first)->text;
+            // `this.f`, unlike `x.f`, names the member.
             const auto after_dot = *first != tokens.data() &&
-                ((*first - 1)->text == "." || (*first - 1)->text == "..");
+                ((*first - 1)->text == "." || (*first - 1)->text == "..") &&
+                (*first - 1 == tokens.data() || (*first - 2)->text != "this");
             auto checked_end = text.size();
             if (!own_name && !after_dot) {
                 const auto* found = scopes.lookup(text, scopes.at((*first)->span.begin));
