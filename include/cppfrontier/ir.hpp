@@ -215,11 +215,15 @@ enum class return_form : std::uint8_t {
 }
 
 // Whether a use of the function needs its definition first, since Cpp1
-// deduces the result type from its body.
+// deduces the result type from its body, also one declared `-> const _` or
+// `-> *_`.
 [[nodiscard]] inline auto deduces_result_type(const ir_declaration& declaration) noexcept -> bool {
     const auto form = return_form_of(declaration);
-    return form != return_form::implicit_void && form != return_form::declared &&
-        form != return_form::declared_forwarding;
+    if (form == return_form::declared) {
+        return declaration.kind == declaration_kind::function &&
+            declaration.type.core().is_wildcard();
+    }
+    return form != return_form::implicit_void && form != return_form::declared_forwarding;
 }
 
 // The names the translator generates begin with this prefix, which Cpp2 code

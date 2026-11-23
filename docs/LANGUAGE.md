@@ -101,7 +101,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   with its own block. A constant that names a constant or constexpr
   function of a later declaration than a namespace that holds it, other
   than a block of that namespace, which names a constant of that namespace
-  itself or through other constants and constexpr functions (or a function
+  or of a namespace in it, itself or through other constants and constexpr functions (or a function
   of it from a constant), is defined with the function definitions, after
   both, since neither block can be emitted before the other. A constexpr
   member function is defined in its type, where the types enclosing it are
@@ -256,17 +256,21 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   beside a nested `point`, or `origin: point == 3;` in `point_t` for a
   namespace-scope `point: type == point_t;`), is defined right after its outermost type when
   that type defines its constexpr functions in it (they name no type outside it) and the alias
-  names no function, no member function defined after the type and nothing declared later, so a constant after the type
+  names no function but a member, no member function defined after the type and nothing declared later, so a constant after the type
   can evaluate it; otherwise it is defined after all type definitions. So is
   a typed one whose value names its type, one of its nested types or a member
-  function of either, which the class cannot evaluate before it is complete,
+  function of either or of a type enclosing it, also in the body of a
+  function expression it holds or in the value of a deduced constant it names
+  (`h: int == g(1);` for `g :== :(x: int) -> int = twice(x);`), which the
+  class cannot evaluate before it is complete,
   other than as the qualifier of a constant defined in the class
   (`outer::k`, `inner::j` of a complete nested type, also through an alias
   of a type that is not a template), which it follows there,
   or as the operand of `sizeof` or `alignof` naming a complete nested type
   (`sizeof(inner)`). So is a typed one that names an alias of another type
   defined after all type definitions (`k: int == point::origin.x;` when
-  `origin`'s value calls a function), and then what names it in turn.
+  `origin`'s value calls a function), or a word of a later Cpp1 line, as a
+  constexpr member function that does is, and then what names it in turn.
   One defined after the type follows the constants its type and value name
   and the aliases of the nested types they name, as `pick: color ==
   color::green;` follows a later nested `@enum` `color`'s enumerators; a
@@ -939,7 +943,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   as `v.assign(())`, since the UFCS fallback `f(x, ...)` forwards its
   arguments and a braced list cannot be forwarded.
   A list has no type of its own, so a function that deduces its return type
-  (`-> _`, `-> forward _`, or none with an expression body) cannot return
+  (`-> _`, `-> const _`, `-> *_`, `-> forward _`, or none with an expression body) cannot return
   one: `f: () -> _ = (1, 2);` and `return ();` there are
   `deduced-return-list`. A declared return type, `-> T`, takes it.
   Likewise an object, alias, parameter or statement parameter whose type

@@ -2,7 +2,8 @@
 // and parameters": a deduced parameter with a default argument, `y := 2`, takes
 // the default's type when the argument is omitted. A function expression
 // default is a value of its closure type, also in a function expression, a
-// class template's member and before a later deduced default.
+// class template's member and before a later deduced default. A grouped
+// default `(2)` is its value, as is that of a deduced template parameter.
 #include <concepts>
 #include <iostream>
 #include <string>
@@ -10,6 +11,7 @@
 f: (x: int = 1, y := 2) -> int = x + y;
 g: (copy s := std::string("ab"), forward t := 3) -> std::string = s + std::to_string(t);
 h: (n: _ is std::integral = 4u) -> _ = n * 2u;
+grouped: <N: _ = (3)> (y := (2), f := (:(z: int) -> int = z + 1;)) -> int = f(y) * N;
 S: type = {
     m: (this, k := 5) -> int = k;
     n: <T> (this, v: T, w := 1.5) -> double = v + w;
@@ -28,4 +30,5 @@ main: () = {
     b: Box<long> = ();
     call := :(forward g := :() -> int = 4;) -> int = g();
     std::cout << b.run() << " " << call() << " " << call(:() -> int = 5;) << "\n";
+    std::cout << grouped() << " " << grouped(4) << " " << grouped<2>(1) << "\n";
 }
