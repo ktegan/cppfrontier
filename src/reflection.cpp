@@ -3523,11 +3523,13 @@ auto seal_hierarchies(ir_program& program, std::vector<diagnostic>& diagnostics)
 }
 
 // A public member function of a delegated-to type that `@delegate` forwards:
-// one called on an object, and not a constructor, assignment, destructor or
-// operator.
+// one called on an object, and not a constructor, assignment, destructor,
+// operator or metafunction implementation function, which a generated
+// `cpp2_` name, as `cpp2_adt_value`, is.
 auto is_delegatable(const ir_declaration& member) -> bool {
     const auto* self = member.kind == declaration_kind::function ? receiver(member) : nullptr;
     return self != nullptr && !member.name.starts_with("operator") &&
+        !(member.is_generated && member.name.starts_with("cpp2_")) &&
         member.special_member == ir_declaration::special_member_kind::none &&
         (member.access == access_kind::public_access ||
          member.access == access_kind::default_access) &&
@@ -3659,15 +3661,18 @@ auto qualify_names(const std::string& text, const std::vector<const ir_declarati
 }
 
 // The forwarding function `name: (this, params...) -> R = { return this.member.name(args...); }`
-// of `type` for `function` of `source`, the type of `member`, at `path`, whose
-// declarations' blocks are `blocks`, in a program whose file scope is
-// `file_scope`. Its parameter and return types are qualified to mean what
-// they mean in `source`.
+// of `type` for `function` of `source`, the type of `member` or a base of it,
+// at `path`, whose declarations' blocks are `blocks`, in a program whose file
+// scope is `file_scope`. Its parameter and return types are qualified to mean
+// what they mean in `source`. It takes the first `count` parameters after
+// `this`, without their default arguments, which may name what only `source`
+// can.
 auto make_forwarding_function(const ir_declaration& type, std::string_view member,
-                              const ir_declaration& function,
+                              const ir_declaration& function, std::size_t count,
                               const std::vector<const ir_declaration*>& path,
                               const std::vector<std::vector<const ir_declaration*>>& blocks,
                               const std::vector<ir_declaration>& file_scope) -> ir_declaration {
+    const auto kept = std::min(function.parameters.size(), count + 1);
     // `<T, Ts...>`, an unnamed template parameter by the name Cpp1 gives it.
     auto arguments = std::string{};
     for (std::size_t index = 0; index < function.template_parameters.size(); ++index) {
@@ -3678,7 +3683,7 @@ auto make_forwarding_function(const ir_declaration& type, std::string_view membe
     }
     if (!arguments.empty()) arguments += ">";
     auto call = "this." + std::string{member} + "." + function.name + arguments + "(";
-    for (std::size_t index = 0; index < function.parameters.size(); ++index) {
+    for (std::size_t index = 0; index < kept; ++index) {
         const auto& value = function.parameters[index];
         if (is_this_parameter(value)) continue;
         if (call.back() != '(') call += ", ";
@@ -3733,10 +3738,11 @@ auto make_forwarding_function(const ir_declaration& type, std::string_view membe
     }
     forwarding.requires_clause = function.requires_clause;
     qualify_expression(forwarding.requires_clause);
-    forwarding.parameters = function.parameters;
+    forwarding.parameters.assign(function.parameters.begin(),
+                                 function.parameters.begin() + static_cast<std::ptrdiff_t>(kept));
     for (auto& value : forwarding.parameters) {
         value.type = qualified(value.type);
-        qualify_expression(value.default_value);
+        value.default_value = {};
     }
     forwarding.parameters.front() = parameter{function.parameters.front().passing,
                                               parse_type(type.name), "this"};
@@ -3807,32 +3813,62 @@ auto apply_delegate(metafunction_context& context) -> void {
         return error("delegate-template-type", "cannot delegate to '" + member_name +
                      "' because its type '" + source->name + "' is a template");
     }
-    const auto path = declaration_path(context.program.declarations, *source);
-    // A template enclosing the member's type is named by its template
-    // parameters, so it must enclose `type` too.
     const auto within = declaration_path(context.program.declarations, type);
-    for (const auto* enclosing : path) {
-        if (!enclosing->template_parameters.empty() &&
-            std::find(within.begin(), within.end(), enclosing) == within.end()) {
-            return error("delegate-template-type", "cannot delegate to '" + member_name +
-                         "' because its type '" + source->name + "' is nested in the template '" +
-                         enclosing->name + "'");
+    // A template enclosing `forwarded` is named by its template parameters,
+    // so it must enclose `type` too; the template that does not, or empty.
+    const auto foreign_template = [&](const std::vector<const ir_declaration*>& path) {
+        for (const auto* enclosing : path) {
+            if (!enclosing->template_parameters.empty() &&
+                std::find(within.begin(), within.end(), enclosing) == within.end()) {
+                return enclosing->name;
+            }
         }
+        return std::string{};
+    };
+    const auto path = declaration_path(context.program.declarations, *source);
+    if (const auto enclosing = foreign_template(path); !enclosing.empty()) {
+        return error("delegate-template-type", "cannot delegate to '" + member_name +
+                     "' because its type '" + source->name + "' is nested in the template '" +
+                     enclosing + "'");
     }
-    // The member's type is reflected first, so that the functions its
+    // A forwarded type is reflected first, so that the functions its
     // metafunctions generate are forwarded wherever it is declared.
-    if (!path.empty() && !context.reflected.contains(source->symbol)) {
-        // `source` is part of `context.program`, which is not const.
-        auto* parent = path.size() > 1 ? const_cast<ir_declaration*>(path[path.size() - 2])
-                                       : nullptr;
-        reflect_nested(context, const_cast<ir_declaration&>(*source), parent);
+    const auto reflect = [&](const std::vector<const ir_declaration*>& at) {
+        if (!at.empty() && !context.reflected.contains(at.back()->symbol)) {
+            // `at` is part of `context.program`, which is not const.
+            auto* parent = at.size() > 1 ? const_cast<ir_declaration*>(at[at.size() - 2])
+                                         : nullptr;
+            reflect_nested(context, const_cast<ir_declaration&>(*at.back()), parent);
+        }
+    };
+    reflect(path);
+    // The member's type and its bases declared here that are no templates,
+    // each with its path, derived before base; a function of a derived type
+    // hides a base's of its name.
+    auto forwarded_types = std::vector<std::vector<const ir_declaration*>>{path};
+    for (std::size_t index = 0; index < forwarded_types.size() && index < 64; ++index) {
+        const auto at = forwarded_types[index];
+        for (const auto& base : at.back()->members) {
+            if (!is_base_member(base)) continue;
+            const auto* found = find_type_declaration(
+                context.program, *at.back(), at.size() > 1 ? at[at.size() - 2] : nullptr,
+                base.type);
+            if (found == nullptr || !found->template_parameters.empty()) continue;
+            auto base_path = declaration_path(context.program.declarations, *found);
+            if (base_path.empty() || !foreign_template(base_path).empty()) continue;
+            reflect(base_path);
+            forwarded_types.push_back(std::move(base_path));
+        }
     }
     const auto selection = std::vector<std::string>{names.begin() + 1, names.end()};
     for (const auto& name : selection) {
         const auto has = [&](auto predicate) {
-            return std::any_of(source->members.begin(), source->members.end(),
-                [&](const ir_declaration& candidate) {
-                    return candidate.name == name && predicate(candidate);
+            return std::any_of(forwarded_types.begin(), forwarded_types.end(),
+                [&](const auto& at) {
+                    return std::any_of(at.back()->members.begin(), at.back()->members.end(),
+                        [&](const ir_declaration& candidate) {
+                            return candidate.name == name && predicate(candidate);
+                        });
                 });
         };
         if (!has([](const ir_declaration& candidate) {
@@ -3847,7 +3883,6 @@ auto apply_delegate(metafunction_context& context) -> void {
                   "or 'inout' 'this', so @delegate cannot forward it");
         }
     }
-    const auto blocks = path_blocks(context.program.declarations, path);
     const auto named = [](const std::vector<std::string>& values, std::string_view name) {
         return std::find(values.begin(), values.end(), name) != values.end();
     };
@@ -3857,24 +3892,39 @@ auto apply_delegate(metafunction_context& context) -> void {
     }
     auto ambiguous = std::vector<std::string>{};
     auto forwarded = std::vector<std::string>{};
+    // The names of the forwarded types' members, which hide their bases'.
+    auto hiding = std::vector<std::string>{};
     // Added after the loop: `source` may be a member of `type`.
     auto pending = std::vector<ir_declaration>{};
-    for (const auto& function : source->members) {
-        if (!is_delegatable(function) || (!selection.empty() && !named(selection, function.name)) ||
-            named(existing, function.name)) {
-            continue;
-        }
-        if (named(context.delegated, function.name)) {
-            if (!named(ambiguous, function.name)) {
-                ambiguous.push_back(function.name);
-                error("delegate-ambiguous", "'" + function.name + "' is forwarded by more than "
-                      "one @delegate of '" + type.name + "'");
+    for (const auto& at : forwarded_types) {
+        const auto blocks = path_blocks(context.program.declarations, at);
+        auto declared = std::vector<std::string>{};
+        for (const auto& function : at.back()->members) {
+            declared.push_back(function.name);
+            if (!is_delegatable(function) ||
+                (!selection.empty() && !named(selection, function.name)) ||
+                named(existing, function.name) || named(hiding, function.name)) {
+                continue;
             }
-            continue;
+            if (named(context.delegated, function.name)) {
+                if (!named(ambiguous, function.name)) {
+                    ambiguous.push_back(function.name);
+                    error("delegate-ambiguous", "'" + function.name + "' is forwarded by more "
+                          "than one @delegate of '" + type.name + "'");
+                }
+                continue;
+            }
+            if (!named(forwarded, function.name)) forwarded.push_back(function.name);
+            // One for each number of the trailing parameters with defaults it
+            // passes.
+            for (auto at_least = function.parameters.size() - 1; ; --at_least) {
+                pending.push_back(make_forwarding_function(type, member_name, function,
+                                                           at_least, at, blocks,
+                                                           context.program.declarations));
+                if (at_least == 0 || function.parameters[at_least].default_value.empty()) break;
+            }
         }
-        if (!named(forwarded, function.name)) forwarded.push_back(function.name);
-        pending.push_back(make_forwarding_function(type, member_name, function, path, blocks,
-                                                   context.program.declarations));
+        hiding.insert(hiding.end(), declared.begin(), declared.end());
     }
     for (auto& function : pending) add_member(context.program, type, std::move(function));
     context.delegated.insert(context.delegated.end(), forwarded.begin(), forwarded.end());
@@ -4160,6 +4210,18 @@ auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declarati
             }
         }
     }
+    // A function another metafunction generates, as `@hashable`'s `hash`, is
+    // the type's own, which `@delegate` does not forward, also when applied
+    // first.
+    auto generated_names = std::set<std::string, std::less<>>{};
+    for (const auto& member : declaration.members) {
+        if (!member.generated_by.empty() && member.generated_by != "delegate") {
+            generated_names.insert(member.name);
+        }
+    }
+    std::erase_if(declaration.members, [&](const ir_declaration& member) {
+        return member.generated_by == "delegate" && generated_names.contains(member.name);
+    });
     check_generated_names(declaration, generated_by, diagnostics);
     add_defaulted_equality(program, declaration);
     switch (context.generation) {

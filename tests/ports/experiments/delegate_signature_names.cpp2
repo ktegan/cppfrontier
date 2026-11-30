@@ -1,8 +1,10 @@
-// Experiment delegate (docs/EXPERIMENTS.md) with lazy: a forwarded default
-// value, requires clause or template parameter means what it means in the
-// member's type, so the objects, functions and concepts it names there, a
-// namespace's or a static member, lazy or not, are qualified; a parameter of
-// the function hides a name of those scopes.
+// Experiment delegate (docs/EXPERIMENTS.md) with lazy: a forwarded requires
+// clause or template parameter means what it means in the member's type, so
+// the objects, functions and concepts it names there, a namespace's or a
+// static member, lazy or not, are qualified; a parameter of the function
+// hides a name of those scopes. A default value is not forwarded: a
+// function with one is forwarded for each number of arguments, so the
+// member's type evaluates it.
 // flags: -experiment=delegate -experiment=lazy
 #include <iostream>
 

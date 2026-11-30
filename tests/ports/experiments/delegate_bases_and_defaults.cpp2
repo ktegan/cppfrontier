@@ -1,0 +1,55 @@
+// Experiment delegate (docs/EXPERIMENTS.md) with adt: the functions of the
+// member type's Cpp2 bases are forwarded too, and the member type's own hide
+// a base's of their name; a default argument is not copied, so one naming a
+// private constant works, each number of arguments getting its forwarder; a
+// function another metafunction of the type generates, as @hashable's `hash`,
+// is the type's own also when @delegate comes first; and an @adt's
+// `cpp2_adt_value` is not forwarded, so `is` does not see the delegating type
+// as the @adt.
+// flags: -experiment=delegate -experiment=adt
+#include <iostream>
+
+Base: type = {
+    operator=: (out this) = { }
+    base_f: (this) -> int = 1;
+    f: (this) -> int = 10;
+}
+Inner: type = {
+    this: Base = ();
+    public v: int = 1;
+    private k: int == 5;
+    operator=: (out this) = { }
+    f: (this) -> int = 2;
+    add: (this, x: int, y: int = k, z: int = k) -> int = x + y + z;
+}
+Counted: @hashable type = {
+    public v: int = 1;
+    operator=: (out this) = { }
+    get: (this) -> int = v;
+}
+template<> struct std::hash<Counted> {
+    auto operator()(const Counted& x) const noexcept -> std::size_t { return x.hash(); }
+};
+Outer: @delegate<i> type = {
+    i: Inner = ();
+    operator=: (out this) = { }
+}
+Twice: @delegate<c> @hashable type = {
+    public n: int = 4;
+    c: Counted = ();
+    operator=: (out this) = { }
+}
+Event: @adt type = { Key: (code: int); Quit: (); }
+Handle: @delegate<e> type = {
+    public e: Event = Event::Key(3);
+    operator=: (out this) = { }
+}
+main: () = {
+    o: Outer = ();
+    std::cout << o.base_f() << o.f() << " " << o.add(1) << " " << o.add(1, 2) << " "
+              << o.add(1, 2, 3) << "\n";
+    t: Twice = ();
+    std::cout << t.get() << (t.hash() != Counted().hash()) << "\n";
+    h: Handle = ();
+    std::cout << h.is_Key() << (h is Event::Key) << (h.e is Event::Key) << "\n";
+}

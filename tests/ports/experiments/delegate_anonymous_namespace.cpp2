@@ -1,8 +1,7 @@
 // Experiment delegate (docs/EXPERIMENTS.md): the member's type is looked up
 // as a name is, so one in an anonymous namespace (`_`) is found from the
-// enclosing namespace, and a forwarded signature names its types and default
-// values from the global namespace without the anonymous namespace, which
-// has no name.
+// enclosing namespace, and a forwarded signature names its types from the
+// global namespace without the anonymous namespace, which has no name.
 // flags: -experiment=delegate
 #include <iostream>
 
