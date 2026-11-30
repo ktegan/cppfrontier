@@ -514,6 +514,19 @@ TEST_CASE("a function naming what a Cpp1 line before it may declare is not hoist
     CHECK(cpp1.find("auto k(cpp2::impl::in<int> x) -> void;") < made);
 }
 
+TEST_CASE("a using-declaration of a function moves ahead of an earlier use, not past a Cpp1 line",
+          "[emitter][hunt]") {
+    const auto cpp1 = translated(
+        "M: namespace = { f: (x: int) -> int == x * 2; g: (x: int) -> int == x; }\n"
+        "K: int == f(2);\n"
+        "J: int == g(2);\n"
+        "namespace M { constexpr int g(double) { return 1; } }\n"
+        "using M::f;\n"
+        "using M::g;\n");
+    CHECK(cpp1.find("using M::f;") < cpp1.find("inline constexpr int K"));
+    CHECK(cpp1.find("using M::g;") > cpp1.find("constexpr int g(double)"));
+}
+
 TEST_CASE("a Cpp1 specialization in std does not stop hoisting", "[emitter][hunt]") {
     const auto cpp1 = translated(
         "#include <functional>\n"

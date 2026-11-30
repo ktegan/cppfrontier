@@ -390,7 +390,10 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
 - **Constants defined after the types.** A constant or constexpr function
   names a definition emitted after the types by what lookup finds for each
   name, else by the name, a constructor by its type's name and an operator
-  by its token, as above, but for the `==` that declares it.
+  by its token, as above, but for the `==` that declares it. A name after
+  `x.` is a member when `x` is `this`, or a data member, parameter or local
+  declared with a type of this translation unit that has a member of that
+  name (`inner.size()`, `b.inner.size()`), else it is matched by name.
 - **Moving a constant or a type ahead** of an earlier use follows the names
   in their Cpp1 text. A constant's own name there, and the name of a
   type's own member (not a nested type's) in the type, name that declaration or member unless qualified other
