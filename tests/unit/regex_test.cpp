@@ -542,6 +542,19 @@ TEST_CASE("@regex rejects two regular expressions with one name", "[regex][diagn
     CHECK(result.diagnostics.front().span.begin.line == 4);
 }
 
+TEST_CASE("@regex rejects a regular expression declared as a compile-time constant",
+          "[regex][diagnostics][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "t: @regex type = {\n    regex := \"a\";\n    regex_c :== \"b\";\n"
+        "    regex_d: std::string == \"c\";\n    regex_t: type == int;\n"
+        "    regex_f: () -> int = 1;\n}\n");
+    REQUIRE(result.diagnostics.size() == 2);
+    CHECK(result.diagnostics[0].message == "a regular expression 'regex_c' cannot be a compile-time "
+                                           "constant - declare it with ':=' rather than '=='");
+    CHECK(result.diagnostics[0].span.begin.line == 3);
+    CHECK(result.diagnostics[1].span.begin.line == 4);
+}
+
 TEST_CASE("@regex rejects groups nested deeper than the source nesting limit",
           "[regex][diagnostics][hunt]") {
     const auto translate = [](int depth) {

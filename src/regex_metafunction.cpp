@@ -1878,12 +1878,15 @@ auto apply_regex(ir_declaration& type, std::vector<diagnostic>& diagnostics) -> 
     // Ordered by name, as upstream generates them.
     auto expressions = std::map<std::string, std::pair<std::string, source_span>>{};
     std::erase_if(type.members, [&](const ir_declaration& member) {
-        if (member.kind != declaration_kind::object || !member.alias.empty() ||
-            !is_regex_member_name(member.name)) {
+        if (member.kind != declaration_kind::object || !is_regex_member_name(member.name)) {
             return false;
         }
         const auto& text = member.body.source();
-        if (expressions.contains(member.name)) {
+        if (!member.alias.empty()) {
+            error(member.span, "a regular expression '" + member.name + "' cannot be a "
+                  "compile-time constant - declare it with ':=' rather than '=='");
+        }
+        else if (expressions.contains(member.name)) {
             error(member.span, "Type can only contain one regular expression named '" +
                   member.name + "'.");
         }

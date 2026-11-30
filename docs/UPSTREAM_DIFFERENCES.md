@@ -1469,6 +1469,9 @@ these differences.
   brackets in source; upstream overflows its stack.
 - `@regex` diagnoses two members with one name; upstream diagnoses only two
   named `regex` and keeps the last of any others.
+- `@regex` diagnoses a `regex` or `regex_*` member declared with `==`, a
+  compile-time constant that cannot hold a regular expression; upstream emits
+  Cpp1 that does not compile.
 - `@regex` diagnoses patterns that upstream accepts and miscompiles: a group
   without its closing bracket, an initializer that is not a single string
   literal, a backslash before an unknown word character (`\Q`, `\R`, `\cK`), a
