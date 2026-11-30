@@ -1201,6 +1201,9 @@ these differences.
   assignment before it assigns the members, so
   `pre(!n.empty())` reads the argument that `name = n;` then moves. Upstream
   checks them in the body, after the member initializers.
+- A function checks its preconditions before its named return values'
+  initializers run, `-> (r: int = mk(x)) pre(x > 0)`; upstream initializes
+  them first, so `mk` runs with the argument the precondition rejects.
 - An assignment takes its postconditions' `$` captures before it assigns the
   members, so `post(count == count$ + x)` reads the value on entry; a
   constructor's member initializers do not move a parameter or a member of

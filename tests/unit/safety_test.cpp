@@ -1052,7 +1052,10 @@ TEST_CASE("contracts evaluated on entry cannot read out parameters or named retu
           "21: out parameter x is used before it was initialized");
     // A postcondition is checked on exit, and a capture of an initialized value is not a read.
     CHECK(first("f: (out x: int) post(x > 0) = { x = 1; }\n").empty());
-    CHECK(first("f: (n: int) -> (r: int = 1) pre(r == 1) post(r$ == r) = { }\n").empty());
+    CHECK(first("f: (n: int) -> (r: int = 1) post(r$ == r) = { }\n").empty());
+    // The preconditions are checked before a named return value's default initializes it.
+    CHECK(first("f: (n: int) -> (r: int = 1) pre(r == 1) = { }\n") ==
+          "33: named return value r is used before it was initialized");
     CHECK(first("f: (out x: int) pre<unevaluated>(x > 0) = { x = 1; }\n").empty());
 }
 

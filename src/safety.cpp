@@ -2334,22 +2334,47 @@ auto postcondition_reads(const ir_declaration& declaration, const analysis_state
 }
 
 // Reports a read of an `out` parameter or named return value in what the
-// function evaluates on entry, after declaring its named return values: a
-// precondition and the `x$` captures of a postcondition.
+// function evaluates on entry: a precondition, checked before the named
+// return values are initialized, and the `x$` captures of a postcondition,
+// taken after.
 auto check_entry_contracts(const ir_declaration& declaration, analysis_state& state,
                            const analysis_context& context) -> void {
     auto point = context.scopes.inside(declaration.symbol);
     const auto none = statement_list{};
+    // The named return values a default initializes.
+    auto initialized = std::vector<const scope_entry*>{};
     for (const auto& statement : declaration.function_statements
                                      ? declaration.function_statements->statements : none) {
         const auto* form = std::get_if<statement::declaration_form>(&statement->form);
         if (form == nullptr || !form->declaration || !form->declaration->is_named_return) break;
         if (const auto* entry = context.scopes.declared_by(*statement)) {
-            declare(state, *entry, 0, context);
+            auto& local = declare(state, *entry, 0, context);
+            if (local.initialization == initialization_state::initialized) {
+                local.initialization = initialization_state::uninitialized;
+                local.deferred = true;
+                initialized.push_back(entry);
+            }
         }
         point = context.scopes.at(*statement);
     }
+    auto ordered = std::vector<const function_contract*>{};
     for (const auto& contract : declaration.contracts) {
+        if (!contract.is_post) ordered.push_back(&contract);
+    }
+    const auto preconditions = ordered.size();
+    for (const auto& contract : declaration.contracts) {
+        if (contract.is_post) ordered.push_back(&contract);
+    }
+    const auto initialize = [&] {
+        for (const auto* entry : initialized) {
+            auto& local = state.locals.edit(entry);
+            local.initialization = initialization_state::initialized;
+            local.deferred = false;
+        }
+    };
+    for (std::size_t index = 0; index < ordered.size(); ++index) {
+        if (index == preconditions) initialize();
+        const auto& contract = *ordered[index];
         if (contract.group == "unevaluated") continue;
         auto texts = std::vector<const parsed_expression*>{};
         if (contract.is_post) {
@@ -2380,6 +2405,7 @@ auto check_entry_contracts(const ir_declaration& declaration, analysis_state& st
             }
         }
     }
+    if (preconditions == ordered.size()) initialize();
 }
 
 

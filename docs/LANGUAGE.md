@@ -759,7 +759,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `operator-assignment-default`, since the body `= { }` is memberwise.
 - **Contracts** are checked by the body, so a function without one (a pure
   virtual or `@interface` function, a defaulted `operator==`) cannot have
-  them (`contract-without-body`). A constructor's preconditions are checked
+  them (`contract-without-body`). A function's preconditions are checked
+  on entry, before its named return values' initializers run, so one cannot
+  read a named return value (`use-before-initialization`), as it cannot an
+  `out` parameter; a postcondition's `r$` capture is taken after. A
+  constructor's preconditions are checked
   on entry, before its member initializers evaluate any value, a member's
   declared initializer `count: int = f();` included (only a base or member
   initialized by `()`, a pack of bases, or a member whose value begins with

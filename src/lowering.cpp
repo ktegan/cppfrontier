@@ -4524,12 +4524,12 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                     body += "\n";
                 }
             }
-            // The contracts follow the named return values they may read.
+            // The preconditions precede the named return values, whose
+            // initializers they guard, and the postconditions follow them.
             const auto add_contracts = [&](bool post) {
                 add_function_contracts(declaration, post, anchor, body, expression_options_with_out);
             };
             const auto contracts = [&] {
-                if (!initialization.checked && !checks_before_assignments) add_contracts(false);
                 if (!initialization.remaining.empty()) {
                     append_pieces(anchor, body, initialization.remaining, "    ");
                     body += ";\n";
@@ -4571,6 +4571,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             // The named return values, the contract checks and the statements
             // keep their lines.
             expression_options_with_out.anchor = &anchor;
+            if (!initialization.checked && !checks_before_assignments) add_contracts(false);
             for (auto index = declaration.initializer_statements; index < statements.size();
                  ++index) {
                 if (index == postconditions) contracts();
