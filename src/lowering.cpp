@@ -4327,6 +4327,19 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         }
     }
     if (declaration.kind == declaration_kind::using_declaration) {
+        // A nested type of a dependent base, `using B<T>::Inner;`, is a
+        // `typename`, but for a template, which Cpp1 cannot name this way.
+        if (const auto* scopes = expression_options.scopes;
+            scopes != nullptr && declaration.scope == declaration_scope::type_scope &&
+            parse_dependent_type(declaration.using_name, scopes, expression_options.point)
+                .is_dependent) {
+            const auto* found = scopes->lookup(declaration.using_name, expression_options.point);
+            if (found != nullptr) found = scopes->resolve(*found);
+            if (found != nullptr && found->kind == scope_model::entry_kind::type &&
+                !found->is_template) {
+                return "using typename " + render_qualified_name(declaration.using_name) + ";";
+            }
+        }
         return render_using(declaration.using_name);
     }
     if (!declaration.alias.empty()) {
@@ -6102,12 +6115,54 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
         return result;
     };
+    // The type of this translation unit of the object that the tokens before
+    // the `.` at `dot` name: `x`, `this`, or a data member `x.m` of such a
+    // type, with the object or parameter `x` declared with that type; or null.
+    const auto type_before = [&](const auto& self, const token* dot) -> const scope_model::entry* {
+        if (dot == tokens.data()) return nullptr;
+        const auto* object = dot - 1;
+        const auto after_dot = object != tokens.data() && (object - 1)->text == ".";
+        if (object->text == "this" && !after_dot) {
+            return scopes.enclosing_type(scopes.at(object->span.begin));
+        }
+        if (object->kind != token_kind::identifier ||
+            (object != tokens.data() && (object - 1)->text == "..")) {
+            return nullptr;
+        }
+        const auto* owner = after_dot ? self(self, object - 1) : nullptr;
+        if (after_dot && owner == nullptr) return nullptr;
+        const auto* found = owner != nullptr ? scopes.member(*owner, object->text)
+                                             : scopes.lookup(object->text, scopes.at(object->span.begin));
+        if (found == nullptr || (found->kind != scope_model::entry_kind::object &&
+                                 found->kind != scope_model::entry_kind::parameter)) {
+            return nullptr;
+        }
+        const auto* type = &found->type;
+        while (type->kind == type_kind::constant && !type->children.empty()) {
+            type = &type->children.front();
+        }
+        if (type->kind != type_kind::name || type->components.empty()) return nullptr;
+        auto name = std::string{type->is_global ? "::" : ""};
+        for (const auto& component : type->components) {
+            if (&component != &type->components.front()) name += "::";
+            name += component.identifier;
+        }
+        const auto* named = scopes.lookup(name, {found->scope, found->ordinal});
+        if (named != nullptr) named = scopes.resolve(*named);
+        return named != nullptr && named->kind == scope_model::entry_kind::type ? named : nullptr;
+    };
+    // Whether `value`, after `.`, names a member of the type `type_before` finds.
+    const auto object_has_member = [&](const token* value) {
+        if (value == tokens.data() || (value - 1)->text != ".") return false;
+        const auto* type = type_before(type_before, value - 1);
+        return type != nullptr && scopes.member(*type, value->text) != nullptr;
+    };
     // Whether the text of `declaration`, other than by the parameters and
     // locals it names, names a Cpp2 type or concept, or anything not declared
     // ahead of all type definitions; without `own_name`, a member's, other
     // than by the name it declares or the last part of a name, not after `.`
-    // but `this.`, that lookup finds to be a function or object outside a
-    // namespace, as another member.
+    // but `this.` or an object of a type with that member, that lookup finds
+    // to be a function or object outside a namespace, as another member.
     const auto names_any = [&](const ir_declaration& declaration, const auto& predicate,
                                bool own_name = true) {
         auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
@@ -6118,11 +6173,12 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
              ++first) {
             if (local_identifiers.contains(*first)) continue;
             const auto& text = (*first)->text;
-            // `this.f`, unlike `x.f`, names the member.
+            // `this.f` names the member, as `x.f` does for `x` of a type with a member `f`.
             const auto after_dot = *first != tokens.data() &&
                 ((*first - 1)->text == "." || (*first - 1)->text == "..") &&
                 (*first - 1 == tokens.data() || (*first - 2)->text != "this");
             auto checked_end = text.size();
+            if (!own_name && after_dot && object_has_member(*first)) checked_end = 0;
             if (!own_name && !after_dot) {
                 const auto* found = scopes.lookup(text, scopes.at((*first)->span.begin));
                 if (found != nullptr && scopes.enclosing_namespace(found->scope) != found->scope &&
@@ -7630,7 +7686,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                          member.kind == declaration_kind::type ||
                          member.kind == declaration_kind::namespace_node ||
                          (member.kind == declaration_kind::using_declaration &&
-                          !is_function_using(member)) ||
+                          (!is_function_using(member) ||
+                           !unhoisted_functions.contains(using_declared_name(member)))) ||
                          (is_concept(member) && late_concepts.contains(member.name))) {
                     found->second.objects.emplace(
                         member.kind == declaration_kind::using_declaration
@@ -8090,6 +8147,20 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             if (std::any_of(rendering.declared.begin(), rendering.declared.end(), blocks)) return false;
             if (file_scope && cpp1_between(user.span.begin.line, object->span.begin.line, *object)) {
                 return false;
+            }
+            // A using-declaration of a function names only the overloads
+            // declared before it, which a Cpp1 line between may add to.
+            if (file_scope && is_function_using(*object)) {
+                const auto from = user.span.begin.line;
+                const auto to = object->span.begin.line;
+                const auto within = [&](std::uint32_t line) {
+                    return line >= from && line < to && !excludes(line, to);
+                };
+                const auto word = cpp1_words.find(using_declared_name(*object));
+                if (std::ranges::any_of(include_lines, within) ||
+                    (word != cpp1_words.end() && std::ranges::any_of(word->second, within))) {
+                    return false;
+                }
             }
             // A using-directive between the two, in a namespace enclosing the
             // object, moves ahead first, after the namespace aliases it names,

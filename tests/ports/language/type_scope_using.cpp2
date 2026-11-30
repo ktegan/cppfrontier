@@ -1,6 +1,7 @@
 // Source: Cpp1 [namespace.udecl] "using-declarations in classes": a derived
 // type's overload hides the base's, and `using Base::name;` brings the base's
-// overloads back, also from a dependent base, `using B<T>::f;`. A
+// overloads back, also from a dependent base, `using B<T>::f;`, where one
+// that names a nested type or alias, `using TB<T>::Inner;`, is a `typename`. A
 // using-declaration in a type is public, as the functions and nested types it
 // names are by default. Upstream makes it private, so `d.f()` does not
 // compile.
@@ -19,16 +20,22 @@ D: type = {
 TB: <T> type = {
     f: (this) -> int = 6;
     f: (this, x: T) -> int = x.ssize();
+    public Inner: @value type = { public v: int = 9; }
+    public size_type: type == T::size_type;
 }
 TD: <T> type = {
     this: TB<T> = ();
     using TB<T>::f;
+    using TB<T>::Inner;
+    using TB<T>::size_type;
     f: (this, s: std::string) -> int = 7;
+    public inner: Inner = ();
+    public count: size_type = 2;
 }
 main: () = {
     d: D = ();
     k: D::Kind = d.g();
     std::cout << d.f() << d.f(5) << d.f("s") << k << " ";
     t: TD<std::vector<int>> = ();
-    std::cout << t.f() << t.f(std::vector<int>(8)) << t.f("s") << "\n";
+    std::cout << t.f() << t.f(std::vector<int>(8)) << t.f("s") << t.inner.v << t.count << "\n";
 }
