@@ -411,7 +411,8 @@ private:
             add_diagnostic("unmatched-open-parenthesis", token_at(*unclosed).span, "expected ')'");
             index_ = parser_detail::find_top_level(tokens_, *unclosed + 1,
                 context_.token_count() - 1, parser_detail::angle_rule::expression, stop);
-            output.requires_clause = parsed_expression{syntax_text(begin, index_)};
+            output.requires_clause =
+                context_.expression(syntax_text(begin, index_), token_at(begin).span.begin);
             return true;
         }
         if (index_ == begin) {
@@ -419,7 +420,8 @@ private:
                            "expected a constraint after 'requires'");
             return false;
         }
-        output.requires_clause = parsed_expression{syntax_text(begin, index_)};
+        output.requires_clause =
+            context_.expression(syntax_text(begin, index_), token_at(begin).span.begin);
         // Each declaration of the template would have its own lambda, so they
         // would declare different templates. An inspect lowers to a lambda.
         auto has_lambda = false;

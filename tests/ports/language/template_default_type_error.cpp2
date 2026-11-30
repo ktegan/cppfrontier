@@ -1,0 +1,16 @@
+// Source: Cpp1 has no placeholder `auto` in a default template argument or
+// an alias declaration, and functions.md: a function type's parameter is
+// `name: type` and its return is `-> R`. A template parameter's default type
+// and a type alias are checked as every other type is.
+// expect-error: (10,15): error: a function type's parameter is 'name: type'
+// expect-error: (11,15): error: a function type needs '-> R' after its parameters
+// expect-error: (12,27): error: a function type cannot have named return values
+// expect-error: (13,27): error: '_' cannot be part of a template argument or default, a type alias
+// expect-error: (14,12): error: '_' cannot be part of a template argument or default, a type alias
+a: <T: type = (int) -> int> () -> bool = true;
+b: <T: type = (x: int)> () -> bool = true;
+c: <T: type = (x: int) -> (r: int)> () -> bool = true;
+d: <T: type = std::vector<_>> () -> bool = true;
+U: type == _;
+
+main: () = { }

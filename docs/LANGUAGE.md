@@ -129,7 +129,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or object whose declaration names a later constant or constexpr function
   that stays after such a line is first declared at its definition, after it,
   and a constant whose value names one is defined with the function
-  definitions, after it. A constant
+  definitions, after it, as is one whose value names a constexpr function
+  that names a word of a later Cpp1 line or may call an operator function
+  one declares, wherever that function appears. A constant
   that evaluates what is defined after the types (a constexpr member function
   defined after them, a type-scope constant defined after all type
   definitions, or a constexpr function or constant that names one, also a
@@ -418,15 +420,16 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 
 - **`_`** lowers to Cpp1 `auto`, so it can be a declared type, what `*` and
   `const` qualify in one (`*_`, `* const _ is C`, lowered as `C auto*`), or a
-  function type's return type. It is rejected in a template argument, a type
-  operator's operand and a function type's parameter (`nested-wildcard`). An
+  function type's return type. It is rejected in a template argument, a
+  template parameter's default, a type alias, a type operator's operand and a
+  function type's parameter (`nested-wildcard`). An
   operator constraint `_ is C` applies only to a whole `_`. The type-id after
   `as` or `is` names a type, so a `_` or `auto` in it, as in `x as _`,
   `x as *_` or `x is std::vector<_>`, is `deduced-type-operand`; only a whole
   `is _` matches anything. A literal or a parenthesized expression after
   `as`, as in `x as 5` or `x as (T)`, is `value-after-as`, as upstream.
 - **Every type position is checked alike**: a declared type, an alias's
-  value, a typed value `:T = v` and an inspect's result type `-> T {`.
+  value, a template parameter's default type, a typed value `:T = v` and an inspect's result type `-> T {`.
 - **No Cpp1 references.** A written `T&` or `T&&` in a type, a type
   alias's value and `decltype(e)&` included, is `cpp1-reference-type`:
   passing styles pass by reference, and `cpp1_ref<T>` names a Cpp1
@@ -1016,7 +1019,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   as on a pointer object. So are `(p) + 1` and `pp* - 1` for a `**int pp`,
   and `f() + 1` for a function returning a pointer, and arithmetic on a
   value whose pointer type is written: `(:*int = p) + 1`, `(p as *int)[0]`,
-  `unchecked_cast<*int>(v) - 1` and `1 + (p as *int)`.
+  `unchecked_cast<*int>(v) - 1` and `1 + (p as *int)`, also in more
+  grouping parentheses, `((p as *int)) + 1`, or through a local deduced
+  from one, `y := (p as *int);`.
 - **Arithmetic on a string literal.** A string literal is an array, which
   decays to a pointer, so `"abc" + 1`, `1 + "abc"`, `"xyz" + 'c'` and
   `"abc" - n` are `pointer-arithmetic` when the other operand is an integer,

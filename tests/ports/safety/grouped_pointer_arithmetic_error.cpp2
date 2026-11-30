@@ -1,0 +1,20 @@
+// Source: safety.md "Pointer arithmetic": a value whose pointer type is
+// written in more than one pair of grouping parentheses, and a local deduced
+// from one in grouping parentheses, are pointers, as `(p)` is.
+// expect-error: (11,24): error: + - pointer arithmetic is illegal
+// expect-error: (12,12): error: + - pointer arithmetic is illegal
+// expect-error: (13,31): error: - - pointer arithmetic is illegal
+// expect-error: (15,12): error: + - pointer arithmetic is illegal
+main: () = {
+    x := 1;
+    p: *int = x&;
+    a := ((p as *int)) + 1;
+    b := 1 + ((:*int = p));
+    c := ((:* const int = p)) - 1;
+    y := (p as *int);
+    d := y + 1;
+    _ = a;
+    _ = b;
+    _ = c;
+    _ = d;
+}
