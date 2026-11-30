@@ -1449,6 +1449,10 @@ these differences.
   than as Cpp2 source, escapes quotes and control characters in string and
   character literals, and invalidates a capture group on a later failed match
   with a flag rather than upstream's `cpp2::regex::make_on_return` guard.
+  The matcher's own names, other than the members the runtime calls, begin
+  with `__cpp2_`, so a template parameter of the type or of a type enclosing
+  it may be named `CharT`, `Iter`, `i` or `r`; upstream's matcher redeclares
+  such a parameter.
 - A `@regex` member's raw string may have a delimiter, `R"d(...)d"`, so a
   pattern can hold `)"`; upstream reports an unknown string format.
 - A `@regex` pattern written as an ordinary string literal has its escape

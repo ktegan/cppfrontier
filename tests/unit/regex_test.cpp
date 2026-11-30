@@ -35,12 +35,12 @@ TEST_CASE("@regex replaces regex members with generated matchers", "[regex]") {
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find("#include \"cpp2regex.h\"") != std::string::npos);
-    CHECK(result.cpp1.find("template<typename CharT> struct regex_matcher {") != std::string::npos);
+    CHECK(result.cpp1.find("template<typename __cpp2_CharT> struct regex_matcher {") != std::string::npos);
     CHECK(result.cpp1.find("cpp2::regex::regular_expression<char, regex_matcher<char>> regex {};") !=
           std::string::npos);
     CHECK(result.cpp1.find("cpp2::regex::regular_expression<char, regex_no_case_matcher<char>> "
                            "regex_no_case {};") != std::string::npos);
-    CHECK(result.cpp1.find("match_context<CharT, Iter, 3>") != std::string::npos);
+    CHECK(result.cpp1.find("match_context<__cpp2_CharT, __cpp2_Iter, 3>") != std::string::npos);
     CHECK(result.cpp1.find("return std::string(\"(\\\\w+) (\\\\w+)\", 11u);") != std::string::npos);
     CHECK(result.cpp1.find("return std::string(\"/(ab)+/i\", 8u);") != std::string::npos);
     CHECK(result.cpp1.find("int other {1};") != std::string::npos);

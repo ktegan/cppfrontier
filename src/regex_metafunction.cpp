@@ -20,8 +20,10 @@
 
 // A port of upstream's `@regex` parser and generator (reflect.h2). The parser
 // builds a token tree for the pattern; generation walks the tree in
-// continuation-passing style, emitting one `func_N` function object per
-// matching step. The generated Cpp2 uses the runtime in cpp2regex.h.
+// continuation-passing style, emitting one `__cpp2_func_N` function object per
+// matching step. The generated Cpp2 uses the runtime in cpp2regex.h. Its own
+// names, other than the members the runtime calls, begin with `__cpp2_`, so no
+// template parameter of an enclosing type is redeclared.
 
 namespace cppfrontier {
 
@@ -159,7 +161,7 @@ struct generation_context {
     int temp_name = 0;
     std::string entry_func;
 
-    static constexpr std::string_view match_parameters = "r.pos, ctx";
+    static constexpr std::string_view match_parameters = "__cpp2_r.pos, __cpp2_ctx";
 
     auto add(std::string_view line) -> void {
         auto& current = stack.back();
@@ -170,7 +172,7 @@ struct generation_context {
 
     // `check` is a call that returns whether the token matches.
     auto add_check(const std::string& check) -> void {
-        add("if !cpp2::regex::" + check + " { r.matched = false; break; }");
+        add("if !cpp2::regex::" + check + " { __cpp2_r.matched = false; break; }");
     }
 
     // `check` returns a `match_return` and continues with `next_func`.
@@ -201,27 +203,27 @@ struct generation_context {
     auto end_func_statefull(const std::string& result) -> void {
         auto& current = stack.back();
         current.code = "  " + current.name + ": @struct<noforward> type = {\n"
-            "    operator(): <Iter> (this, cur: Iter, forward ctx, other) "
-            "-> cpp2::regex::match_return<Iter> = {\n"
-            "      r := ctx..pass(cur);\n" +
+            "    operator(): <__cpp2_Iter> (this, __cpp2_cur: __cpp2_Iter, forward __cpp2_ctx, "
+            "__cpp2_other) -> cpp2::regex::match_return<__cpp2_Iter> = {\n"
+            "      __cpp2_r := __cpp2_ctx..pass(__cpp2_cur);\n" +
             (current.saves_groups
-                 ? "      groups_on_entry := cpp2::regex::make_forward_match_context(ctx);\n"
+                 ? "      __cpp2_groups := cpp2::regex::make_forward_match_context(__cpp2_ctx);\n"
                  : "") +
             "      do {\n" + current.code + "      } while false;\n";
         current.tabs.clear();
-        add("      if r.matched {");
-        add("        r = " + result + ";");
+        add("      if __cpp2_r.matched {");
+        add("        __cpp2_r = " + result + ";");
         add("      }");
         add("      else {");
-        add("        r.pos = ctx.end;");
+        add("        __cpp2_r.pos = __cpp2_ctx.end;");
         add("      }");
         if (current.saves_groups) {
-            add("      if !r.matched {");
-            add("        cpp2::regex::make_forward_match_context(ctx) = groups_on_entry;");
+            add("      if !__cpp2_r.matched {");
+            add("        cpp2::regex::make_forward_match_context(__cpp2_ctx) = __cpp2_groups;");
             add("      }");
         }
-        add("      _ = ctx;");
-        add("      return r;");
+        add("      _ = __cpp2_ctx;");
+        add("      return __cpp2_r;");
         add("    }");
         add("  }");
         finish_context();
@@ -230,13 +232,13 @@ struct generation_context {
     auto generate_func(const token_ptr& token) -> std::string {
         const auto name = start_func();
         token->generate_code(*this);
-        end_func_statefull("other(" + std::string{match_parameters} + ")");
+        end_func_statefull("__cpp2_other(" + std::string{match_parameters} + ")");
         return name;
     }
 
-    auto gen_func_name() -> std::string { return "func_" + std::to_string(matcher_func++); }
+    auto gen_func_name() -> std::string { return "__cpp2_func_" + std::to_string(matcher_func++); }
     auto next_func_name() -> std::string { return gen_func_name() + "()"; }
-    auto gen_temp() -> std::string { return "tmp_" + std::to_string(temp_name++); }
+    auto gen_temp() -> std::string { return "__cpp2_str_" + std::to_string(temp_name++); }
 
     auto finish_context() -> void {
         auto code = std::move(stack.back().code);
@@ -250,7 +252,7 @@ struct generation_context {
     }
 };
 
-// Adds a call to the check `check(r.pos, ctx)`, which matches `width` characters.
+// Adds a call to the check `check(__cpp2_r.pos, __cpp2_ctx)`, which matches `width` characters.
 struct check_token final : regex_token {
     std::string check;
     int width;
@@ -350,7 +352,7 @@ struct alternative_token final : regex_token {
         }
         const auto next_name = ctx.next_func_name();
         ctx.add_statefull(next_name, "cpp2::regex::alternative_token_matcher<char>::match(" +
-            std::string{ctx.match_parameters} + ", other, " + next_name + functions + ")");
+            std::string{ctx.match_parameters} + ", __cpp2_other, " + next_name + functions + ")");
     }
     auto add_groups(std::set<int>& groups) const -> void override {
         for (const auto& alternative : alternatives) alternative->add_groups(groups);
@@ -385,7 +387,7 @@ struct atomic_group_token final : regex_token {
         const auto next_name = ctx.next_func_name();
         ctx.save_groups_of(inner);
         ctx.add_statefull(next_name, "cpp2::regex::atomic_group_matcher<char>(" +
-            std::string{ctx.match_parameters} + ", " + inner_name + ", other, " + next_name + ")");
+            std::string{ctx.match_parameters} + ", " + inner_name + ", __cpp2_other, " + next_name + ")");
     }
     auto add_groups(std::set<int>& groups) const -> void override { inner->add_groups(groups); }
     auto max_length() const -> int override { return inner->max_length(); }
@@ -410,27 +412,28 @@ struct char_token final : regex_token {
         auto upper = token;
         for (auto& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         for (auto& c : upper) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        const auto name = "str_" + ctx.gen_temp();
+        const auto name = ctx.gen_temp();
         const auto size = std::to_string(token.size());
         const auto array = ": std::array<char, " + std::to_string(token.size() + 1) + "> = ";
         auto test = std::string{};
         if (ignore_case && lower != upper) {
-            ctx.add("lower_" + name + array + string_literal(lower) + ";");
-            ctx.add("upper_" + name + array + string_literal(upper) + ";");
-            test = "!(lower_" + name + "[i] == r.pos[i] || upper_" + name + "[i] == r.pos[i])";
+            ctx.add(name + "_lower" + array + string_literal(lower) + ";");
+            ctx.add(name + "_upper" + array + string_literal(upper) + ";");
+            test = "!(" + name + "_lower[__cpp2_i] == __cpp2_r.pos[__cpp2_i] || " + name +
+                "_upper[__cpp2_i] == __cpp2_r.pos[__cpp2_i])";
         }
         else {
             ctx.add(name + array + string_literal(token) + ";");
-            test = name + "[i] != r.pos[i]";
+            test = name + "[__cpp2_i] != __cpp2_r.pos[__cpp2_i]";
         }
-        ctx.add("if std::distance(r.pos, ctx.end) < " + size + " {");
-        ctx.add("  r.matched = false;");
+        ctx.add("if std::distance(__cpp2_r.pos, __cpp2_ctx.end) < " + size + " {");
+        ctx.add("  __cpp2_r.matched = false;");
         ctx.add("  break;");
         ctx.add("}");
-        ctx.add("(copy i: int = 0) while i < " + size + " next i += 1 {");
-        ctx.add("  if " + test + " { r.matched = false; }");
+        ctx.add("(copy __cpp2_i: int = 0) while __cpp2_i < " + size + " next __cpp2_i += 1 {");
+        ctx.add("  if " + test + " { __cpp2_r.matched = false; }");
         ctx.add("}");
-        ctx.add("if r.matched { r.pos += " + size + "; }");
+        ctx.add("if __cpp2_r.matched { __cpp2_r.pos += " + size + "; }");
         ctx.add("else { break; }");
     }
     auto max_length() const -> int override { return capped_length(static_cast<long long>(token.size())); }
@@ -484,11 +487,11 @@ struct group_ref_token final : regex_token {
         }
         auto separator = std::string{};
         for (const auto group : ids) {
-            ctx.add(separator + "if ctx..get_group(" + std::to_string(group) + ").matched {");
-            ctx.add("  if !cpp2::regex::" + check(group) + " { r.matched = false; break; }");
+            ctx.add(separator + "if __cpp2_ctx..get_group(" + std::to_string(group) + ").matched {");
+            ctx.add("  if !cpp2::regex::" + check(group) + " { __cpp2_r.matched = false; break; }");
             separator = "} else ";
         }
-        ctx.add("} else { r.matched = false; break; }");
+        ctx.add("} else { __cpp2_r.matched = false; break; }");
     }
     auto max_length() const -> int override { return longer_than_lookbehind; }
     // Not reached: the parser rejects a backreference in a lookbehind.
@@ -505,12 +508,12 @@ struct group_token final : regex_token {
         const auto number_text = std::to_string(number);
         if (number != -1) {
             ctx.save_groups();
-            ctx.add("ctx..open_group(" + number_text + ", r.pos);");
+            ctx.add("__cpp2_ctx..open_group(" + number_text + ", __cpp2_r.pos);");
         }
         inner->generate_code(ctx);
         if (number == -1) return;
         ctx.save_groups();
-        ctx.add("ctx..close_group(" + number_text + ", r.pos);");
+        ctx.add("__cpp2_ctx..close_group(" + number_text + ", __cpp2_r.pos);");
     }
     auto add_groups(std::set<int>& groups) const -> void override {
         inner->add_groups(groups);
@@ -566,7 +569,7 @@ struct range_token final : regex_token {
             std::to_string(min_count) + ", " + std::to_string(max_count) + ", " +
             std::to_string(kind) + ">::" +
             (width > 0 ? "match_fixed(" + std::to_string(width) + ", " : std::string{"match("}) +
-            std::string{ctx.match_parameters} + ", " + inner_name + ", other, " + next_name + ")");
+            std::string{ctx.match_parameters} + ", " + inner_name + ", __cpp2_other, " + next_name + ")");
     }
     auto add_groups(std::set<int>& groups) const -> void override { inner->add_groups(groups); }
     auto max_length() const -> int override {
@@ -1217,7 +1220,7 @@ auto global_group_reset_parse(parse_context& ctx) -> token_ptr {
     if (!(ctx.current() == '\\' && ctx.peek() == 'K')) return nullptr;
     if (ctx.lookaround_depth > 0) return ctx.error("\\K is not permitted in a lookahead or lookbehind.");
     ctx.next();
-    return std::make_shared<code_token>("\\K", "ctx..set_group_start(0, r.pos);");
+    return std::make_shared<code_token>("\\K", "__cpp2_ctx..set_group_start(0, __cpp2_r.pos);");
 }
 
 // `\1`, `\g1`, `\g{name}`, `\k{name}`, `\k<name>`, `\k'name'`
@@ -1682,11 +1685,11 @@ auto parse_context::parse_until(char term) -> bool {
 }
 
 auto named_group_lookup(const std::map<std::string, int>& named_groups) -> std::string {
-    auto result = std::string{"  get_named_group_index: (name) -> int = {\n"};
-    if (named_groups.empty()) return result + "    _ = name;\n    return -1;\n  }\n";
+    auto result = std::string{"  get_named_group_index: (__cpp2_name) -> int = {\n"};
+    if (named_groups.empty()) return result + "    _ = __cpp2_name;\n    return -1;\n  }\n";
     auto separator = std::string{"    "};
     for (const auto& [name, id] : named_groups) {
-        result += separator + "if name == " + string_literal(name) + " { return " +
+        result += separator + "if __cpp2_name == " + string_literal(name) + " { return " +
             std::to_string(id) + "; }\n";
         separator = "    else ";
     }
@@ -1717,16 +1720,16 @@ auto generate_regex_matcher(std::string_view name, std::string_view pattern) -> 
     auto ctx = parse_context{pattern};
     if (!ctx.parse(modifier)) return {{}, ctx.error_message};
     auto generation = generation_context{};
-    auto source = "public " + std::string{name} + "_matcher: <CharT> type = {\n"
-        "  context: <Iter> type == cpp2::regex::match_context<CharT, Iter, " +
+    auto source = "public " + std::string{name} + "_matcher: <__cpp2_CharT> type = {\n"
+        "  context: <__cpp2_Iter> type == cpp2::regex::match_context<__cpp2_CharT, __cpp2_Iter, " +
         std::to_string(ctx.get_cur_group()) + ">;\n";
     source += generation.run(ctx.get_as_token());
-    source += "  entry: <Iter> (cur: Iter, inout ctx: context<Iter>, end_func) "
-              "-> cpp2::regex::match_return<Iter> = {\n"
-              "    ctx..set_group_start(0, cur);\n"
-              "    r := " + generation.entry_func + "(cur, ctx, end_func);\n"
-              "    if r.matched { ctx..set_group_end(0, r.pos); }\n"
-              "    return r;\n"
+    source += "  entry: <__cpp2_Iter> (__cpp2_cur: __cpp2_Iter, inout __cpp2_ctx: "
+              "context<__cpp2_Iter>, __cpp2_end_func) -> cpp2::regex::match_return<__cpp2_Iter> = {\n"
+              "    __cpp2_ctx..set_group_start(0, __cpp2_cur);\n"
+              "    __cpp2_r := " + generation.entry_func + "(__cpp2_cur, __cpp2_ctx, __cpp2_end_func);\n"
+              "    if __cpp2_r.matched { __cpp2_ctx..set_group_end(0, __cpp2_r.pos); }\n"
+              "    return __cpp2_r;\n"
               "  }\n";
     source += named_group_lookup(ctx.named_groups);
     // An ordinary literal and its length keep a CR or NUL that the pattern holds.
