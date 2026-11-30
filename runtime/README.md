@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first twenty-eight are collected in
+Differences from upstream in `cpp2util.h`. The first twenty-nine are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -153,6 +153,13 @@ Differences from upstream in `cpp2util.h`. The first twenty-eight are collected 
   `volatile int* vp`; upstream's are false. So do `is` and `as` for an
   alternative of a `std::variant`, so `v as int` returns the `const int` of
   a `std::variant<const int, double>`, which upstream's does not compile.
+- `to_string(x)` converts a `bool` alone as `true` or `false`, a
+  `std::integral_constant`, such as the `std::true_type` that `x is T` may
+  return, by its value, also with a format specification, and a class with a
+  member `to_string()` by it, before trying `std::to_string` and
+  `operator<<`. Upstream's converts anything that `bool{x}` accepts as a
+  `bool`, such as a class with an explicit `operator bool`, and cannot format
+  an `integral_constant`.
 - `CPP2_SOURCE_LOCATION_NONE_AS` passes an empty location to `as_`, which
   lowering emits for an `as` in a `requires` clause or a type: Clang cannot
   mangle the default `std::source_location::current()` in a template's

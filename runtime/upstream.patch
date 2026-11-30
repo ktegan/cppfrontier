@@ -271,7 +271,102 @@
  } // impl
  
  
-@@ -1764,7 +1892,7 @@
+@@ -1596,51 +1724,65 @@
+ #pragma warning( push )
+ #pragma warning( disable : 4702 )
+ #endif
++//  A std::integral_constant, such as the std::true_type that `x is T` may return
++template< typename X >
++concept integral_constant_like = requires {
++    requires std::is_base_of_v<std::integral_constant<typename X::value_type, X::value>, X>;
++};
++
+ inline auto to_string(auto const& x) -> std::string
+ {
++    using X = CPP2_TYPEOF(x);
++
+     //  Handle degenerate case
+-    if constexpr (std::is_same_v<CPP2_TYPEOF(x), std::string>) {
++    if constexpr (std::is_same_v<X, std::string>) {
+         return x;
+     }
+ 
+-    //  Else customize convertible-to-bool - use { } to avoid narrowing
+-    if constexpr( requires{ bool{x}; } ) 
+-    {
++    //  Else customize bool
++    else if constexpr (std::is_same_v<X, bool>) {
+         return x ? "true" : "false";
+     }
+ 
++    //  Else a std::integral_constant by its value
++    else if constexpr (integral_constant_like<X>) {
++        return cpp2::to_string(X::value);
++    }
++
+     //  Else customize char (before int)
+-    if constexpr (std::is_same_v<CPP2_TYPEOF(x), char>) {
++    else if constexpr (std::is_same_v<X, char>) {
+         return std::string{ x };
+     }
+ 
+-    //  Else customize char*
+-    if constexpr (std::is_same_v<CPP2_TYPEOF(x), const char*>) {
++    //  Else prefer string_view if available, which includes char*
++    else if constexpr (std::is_convertible_v<X, std::string_view>) {
+         return std::string{ x };
+     }
+ 
+-    //  Else prefer string_view if available
+-    if constexpr (std::is_convertible_v<CPP2_TYPEOF(x), std::string_view>) {
+-        return std::string{ x };
++    //  Else prefer a member to_string() if available
++    else if constexpr( requires { { x.to_string() } -> std::convertible_to<std::string>; } ) {
++        return x.to_string();
+     }
+ 
+     //  Else prefer std::to_string if available
+-    if constexpr( requires { std::to_string(x); } ) {
++    else if constexpr( requires { std::to_string(x); } ) {
+         return std::to_string(x);
+     }
+ 
+     //  Else prefer streaming << if available
+-    if constexpr( requires { { (std::stringstream() << x).str() } -> std::convertible_to<std::string>; } ) {
++    else if constexpr( requires { { (std::stringstream() << x).str() } -> std::convertible_to<std::string>; } ) {
+         return (std::stringstream() << x).str();
+     }
+ 
+     //  Else complain about a 'nonesuch' result
+-    if constexpr( std::is_same_v<CPP2_TYPEOF(x), nonesuch_> ) {
++    else if constexpr( std::is_same_v<X, nonesuch_> ) {
+         return "(invalid type)";
+     }
+ 
+     //  Else prompt to customize
+-    return "(customize me - no cpp2::to_string overload exists for this type)";
++    else {
++        return "(customize me - no cpp2::to_string overload exists for this type)";
++    }
+ }
+ #ifdef _MSC_VER
+ #pragma warning( pop )
+@@ -1706,7 +1848,13 @@
+ #if defined(__cpp_lib_format) || (defined(_MSC_VER) && _MSC_VER >= 1929)
+ inline auto to_string(auto&& value, std::string_view fmt) -> std::string
+ {
+-    return std::vformat(fmt, std::make_format_args(value));
++    if constexpr (integral_constant_like<CPP2_TYPEOF(value)>) {
++        auto v = CPP2_TYPEOF(value)::value;
++        return std::vformat(fmt, std::make_format_args(v));
++    }
++    else {
++        return std::vformat(fmt, std::make_format_args(value));
++    }
+ }
+ #else
+ inline auto to_string(auto&& value, std::string_view) -> std::string
+@@ -1764,7 +1912,7 @@
  template< typename C, typename X >
  constexpr auto is( X const& x ) -> auto {
      if constexpr (
@@ -280,7 +375,7 @@
          || std::is_base_of_v<C, X>
      )
      {
-@@ -1787,15 +1915,23 @@
+@@ -1787,15 +1935,23 @@
      {
          return x == X();
      }
@@ -307,7 +402,7 @@
      }
      else {
          return std::false_type{};
-@@ -1859,6 +1995,26 @@
+@@ -1859,6 +2015,26 @@
  #endif
      ;
  
@@ -334,7 +429,7 @@
  template <typename... Ts>
  constexpr auto program_violates_type_safety_guarantee = sizeof...(Ts) < 0;
  
-@@ -1903,6 +2059,42 @@
+@@ -1903,6 +2079,42 @@
      #define CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS    CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT
      #define CPP2_SOURCE_LOCATION_ARG_AS                   CPP2_SOURCE_LOCATION_ARG
  #endif
@@ -377,7 +472,7 @@
  template< typename C >
  constexpr auto as(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(auto)
      //  This "requires" list may need to be tweaked further. The idea is to have
-@@ -1914,7 +2106,9 @@
+@@ -1914,7 +2126,9 @@
              ||  std::is_floating_point_v<CPP2_TYPEOF(x)>
              ||  std::is_base_of_v<C, CPP2_TYPEOF(x)>
              ||  std::is_base_of_v<CPP2_TYPEOF(x), C>
@@ -388,7 +483,7 @@
              )
  {
      if constexpr (
-@@ -1948,25 +2142,22 @@
+@@ -1948,25 +2162,22 @@
      else if constexpr (std::is_same_v<C, CPP2_TYPEOF(x)>) {
          return CPP2_FORWARD(x);
      }
@@ -420,7 +515,7 @@
      {
          return Dynamic_cast<C>(CPP2_FORWARD(x));
      }
-@@ -1984,8 +2175,13 @@
+@@ -1984,8 +2195,13 @@
              if constexpr( is_narrowing_v<typename C::value_type, CPP2_TYPEOF(x)>) {
                  return nonesuch;
              }
@@ -435,7 +530,7 @@
      }
      else {
          return nonesuch;
-@@ -2001,7 +2197,7 @@
+@@ -2001,7 +2217,7 @@
  constexpr auto is( X const& x ) -> auto
  {
      if constexpr (
@@ -444,7 +539,7 @@
          || std::is_base_of_v<C, X>
      )
      {
-@@ -2020,7 +2216,7 @@
+@@ -2020,7 +2236,7 @@
              }
          }
          return type_find_if(x, [&]<typename It>(It const&) -> bool {
@@ -453,7 +548,7 @@
              return false;
          }) != std::variant_npos;
      }
-@@ -2030,27 +2226,41 @@
+@@ -2030,27 +2246,41 @@
  template <specialization_of_template<std::variant> X>
  constexpr auto is( X const& x, auto&& value ) -> bool
  {
@@ -509,7 +604,7 @@
      return cpp2::forward_like<decltype(x)>(*ptr);
  }
  
-@@ -2061,11 +2271,16 @@
+@@ -2061,11 +2291,16 @@
  //  is Type
  //
  template<typename T, std::same_as<std::any> X>
@@ -527,7 +622,7 @@
  }
  
  //  is Value
-@@ -2090,9 +2305,10 @@
+@@ -2090,9 +2325,10 @@
  //  as
  //
  template<typename T, same_type_as<std::any> X>
@@ -541,7 +636,7 @@
      return cpp2::forward_like<X>(*ptr);
  }
  
-@@ -2104,12 +2320,12 @@
+@@ -2104,12 +2340,12 @@
  //  is Type
  //
  template<typename T, specialization_of_template<std::optional> X>
@@ -556,7 +651,7 @@
  }
  
  //  is Value
-@@ -2122,9 +2338,9 @@
+@@ -2122,9 +2358,9 @@
          return value(x);
      }
  
@@ -569,7 +664,7 @@
      }
      return false;
  }
-@@ -2133,15 +2349,26 @@
+@@ -2133,15 +2369,26 @@
  //  as
  //
  template<typename T, specialization_of_template<std::optional> X>
@@ -603,7 +698,7 @@
  }
  
  
-@@ -2193,9 +2420,10 @@
+@@ -2193,9 +2440,10 @@
          return false;
      }
  
@@ -617,7 +712,7 @@
      }
      else {
          return false;
-@@ -2306,24 +2534,43 @@
+@@ -2306,24 +2554,43 @@
  
  class finally_presuccess
  {
@@ -668,7 +763,7 @@
      }
  
      finally_presuccess(finally_presuccess const&) = delete;
-@@ -2331,8 +2578,8 @@
+@@ -2331,8 +2598,8 @@
      void operator=    (finally_presuccess &&)     = delete;
  
  private:
@@ -679,7 +774,7 @@
      bool invoke = true;
  };
  
-@@ -2370,7 +2617,7 @@
+@@ -2370,7 +2637,7 @@
          constexpr auto operator++()     -> iterator& { curr = std::min(curr+1, argc);  return *this; }
          constexpr auto operator--()     -> iterator& { curr = std::max(curr-1, 0   );  return *this; }
          constexpr auto operator++(int)  -> iterator  { auto old = *this;  ++*this;  return old; }
@@ -688,7 +783,7 @@
  
          constexpr auto operator<=>(iterator const&) const = default;
  
-@@ -2462,19 +2709,6 @@
+@@ -2462,19 +2729,6 @@
          }
      }
  
@@ -708,7 +803,7 @@
      class iterator 
      {
          TT first = T{};
-@@ -2527,7 +2761,7 @@
+@@ -2527,7 +2781,7 @@
          constexpr auto operator++()    -> iterator& { if (curr != last ) { ++curr; }  return *this; }
          constexpr auto operator--()    -> iterator& { if (curr != first) { --curr; }  return *this; }
          constexpr auto operator++(int) -> iterator  { auto old = *this;  ++*this;  return old; }
@@ -717,7 +812,7 @@
  
          //  And now all the random-access operations which can use relational
          //  comparisons (these functions are valid if T is random-access)
-@@ -2553,11 +2787,11 @@
+@@ -2553,11 +2807,11 @@
  
          friend 
          constexpr auto operator+ (difference_type i, iterator const& iter) -> iterator 
@@ -731,7 +826,7 @@
      };
  
      using const_iterator = typename range<const T>::iterator;
-@@ -2610,8 +2844,9 @@
+@@ -2610,8 +2864,9 @@
      }
  };
  
@@ -743,7 +838,7 @@
  template <typename T, typename U>
      requires has_common_type<T, U>
  range(
-@@ -2907,6 +3142,51 @@
+@@ -2907,6 +3162,51 @@
  
  
  
@@ -795,7 +890,7 @@
  //-----------------------------------------------------------------------
  //
  //  A static-asserting "as" for better diagnostics than raw 'nonesuch'
-@@ -2924,7 +3204,7 @@
+@@ -2924,7 +3224,7 @@
  //-----------------------------------------------------------------------
  //
  template< typename C >
@@ -804,7 +899,7 @@
  {
      if constexpr (is_narrowing_v<C, CPP2_TYPEOF(x)>) {
          static_assert(
-@@ -2932,21 +3212,43 @@
+@@ -2932,21 +3232,43 @@
              "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use 'unchecked_narrow<T>' to explicitly force the conversion and possibly lose information"
          );
      }
@@ -851,7 +946,7 @@
  }
  
  template< typename C, auto x >
-@@ -2959,15 +3261,11 @@
+@@ -2959,15 +3281,11 @@
                  "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use `unchecked_narrow<T>()` to explicitly force the conversion and possibly lose information"
                  );
          }

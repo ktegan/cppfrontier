@@ -1724,51 +1724,65 @@ constexpr inline nonesuch_ nonesuch;
 #pragma warning( push )
 #pragma warning( disable : 4702 )
 #endif
+//  A std::integral_constant, such as the std::true_type that `x is T` may return
+template< typename X >
+concept integral_constant_like = requires {
+    requires std::is_base_of_v<std::integral_constant<typename X::value_type, X::value>, X>;
+};
+
 inline auto to_string(auto const& x) -> std::string
 {
+    using X = CPP2_TYPEOF(x);
+
     //  Handle degenerate case
-    if constexpr (std::is_same_v<CPP2_TYPEOF(x), std::string>) {
+    if constexpr (std::is_same_v<X, std::string>) {
         return x;
     }
 
-    //  Else customize convertible-to-bool - use { } to avoid narrowing
-    if constexpr( requires{ bool{x}; } ) 
-    {
+    //  Else customize bool
+    else if constexpr (std::is_same_v<X, bool>) {
         return x ? "true" : "false";
     }
 
+    //  Else a std::integral_constant by its value
+    else if constexpr (integral_constant_like<X>) {
+        return cpp2::to_string(X::value);
+    }
+
     //  Else customize char (before int)
-    if constexpr (std::is_same_v<CPP2_TYPEOF(x), char>) {
+    else if constexpr (std::is_same_v<X, char>) {
         return std::string{ x };
     }
 
-    //  Else customize char*
-    if constexpr (std::is_same_v<CPP2_TYPEOF(x), const char*>) {
+    //  Else prefer string_view if available, which includes char*
+    else if constexpr (std::is_convertible_v<X, std::string_view>) {
         return std::string{ x };
     }
 
-    //  Else prefer string_view if available
-    if constexpr (std::is_convertible_v<CPP2_TYPEOF(x), std::string_view>) {
-        return std::string{ x };
+    //  Else prefer a member to_string() if available
+    else if constexpr( requires { { x.to_string() } -> std::convertible_to<std::string>; } ) {
+        return x.to_string();
     }
 
     //  Else prefer std::to_string if available
-    if constexpr( requires { std::to_string(x); } ) {
+    else if constexpr( requires { std::to_string(x); } ) {
         return std::to_string(x);
     }
 
     //  Else prefer streaming << if available
-    if constexpr( requires { { (std::stringstream() << x).str() } -> std::convertible_to<std::string>; } ) {
+    else if constexpr( requires { { (std::stringstream() << x).str() } -> std::convertible_to<std::string>; } ) {
         return (std::stringstream() << x).str();
     }
 
     //  Else complain about a 'nonesuch' result
-    if constexpr( std::is_same_v<CPP2_TYPEOF(x), nonesuch_> ) {
+    else if constexpr( std::is_same_v<X, nonesuch_> ) {
         return "(invalid type)";
     }
 
     //  Else prompt to customize
-    return "(customize me - no cpp2::to_string overload exists for this type)";
+    else {
+        return "(customize me - no cpp2::to_string overload exists for this type)";
+    }
 }
 #ifdef _MSC_VER
 #pragma warning( pop )
@@ -1834,7 +1848,13 @@ inline auto to_string(std::tuple<Ts...> const& t) -> std::string
 #if defined(__cpp_lib_format) || (defined(_MSC_VER) && _MSC_VER >= 1929)
 inline auto to_string(auto&& value, std::string_view fmt) -> std::string
 {
-    return std::vformat(fmt, std::make_format_args(value));
+    if constexpr (integral_constant_like<CPP2_TYPEOF(value)>) {
+        auto v = CPP2_TYPEOF(value)::value;
+        return std::vformat(fmt, std::make_format_args(v));
+    }
+    else {
+        return std::vformat(fmt, std::make_format_args(value));
+    }
 }
 #else
 inline auto to_string(auto&& value, std::string_view) -> std::string

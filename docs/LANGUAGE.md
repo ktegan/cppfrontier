@@ -1194,6 +1194,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   one value, so it holds no nested replacement field: a `{` or `}` in it, as
   in `(x:{})$`, is an error, which `std::format` would throw at run time.
   An empty interpolation, `()$` or `( )$`, is `empty-interpolation`.
+  `cpp2::to_string` converts the value: a `std::string` as itself, a `bool`
+  as `true` or `false`, a `std::integral_constant` (such as what `x is T`
+  may return) by its value, also with a format specification, a `char` as
+  itself, a value that converts to `std::string_view` through it, then by
+  the first of a member `to_string()`, `std::to_string` and `operator<<`
+  that applies, so an `@enum` value is its enumerator's name. A
+  `std::optional`, `std::variant`, `std::pair` or `std::tuple` converts its
+  contents. A value of any other type is the text "(customize me - no
+  cpp2::to_string overload exists for this type)".
   An interpolation is a `std::string`, so a prefixed literal (`u8`, `u`,
   `U`, `L`) cannot hold one: `u8"(x)$"` and `$u8R"((x)$)"` are errors.
   Nor can a literal with a suffix, which calls a literal operator:

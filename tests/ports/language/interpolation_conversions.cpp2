@@ -1,0 +1,29 @@
+// Source: expressions.md "String interpolation": `(x)$` converts `x` with
+// `cpp2::to_string`: a `bool` as `true` or `false`, a `std::integral_constant`
+// such as the `std::true_type` that `x is int` returns by its value, also with
+// a format specification, a `char` and a `std::string_view` as their text,
+// then a member `to_string()`, as an `@enum` has, `std::to_string` and
+// `operator<<`. Upstream: a class with an explicit `operator bool` prints
+// `true`, an `@enum` value "(customize me ...)", and `(x is i32:d)$` does not
+// compile. A value of a type with none of them is still "(customize me ...)".
+#include <iostream>
+struct flag { explicit operator bool() const { return true; } };
+inline std::ostream& operator<<(std::ostream& o, flag) { return o << "flag"; }
+struct opaque { };
+
+named: type = {
+    operator=: (out this) = { }
+    to_string: (this) -> std::string = "named";
+}
+color: @enum type = { red; green; }
+
+main: () = {
+    f: flag = ();
+    n: named = ();
+    c := color::green;
+    x := 5;
+    std::cout << "(f)$ (n)$ (c)$ (true)$ ('c')$ (std::string_view(\"sv\"))$ (nullptr)$\n";
+    std::cout << "(x is int)$ (x is long)$ [(x is int:d)$] [(x is long:>6)$] (3.5)$\n";
+    o: opaque = ();
+    std::cout << "(o)$\n";
+}

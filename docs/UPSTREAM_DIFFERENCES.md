@@ -1744,7 +1744,15 @@ these differences.
   cv-qualifiers of `T` and of the type of `x`, so `x is const int` is true
   for an `int x`, where upstream's is false, also for an alternative of a
   `std::variant<const int, double>`, which `v as int` returns, where
-  upstream's does not compile (`is_type_cv` port); and `x as B` for a base `B`, or a derived class,
+  upstream's does not compile (`is_type_cv` port); and `cpp2::to_string`, which converts an
+  interpolation, converts a `bool` alone as `true` or `false`, a
+  `std::integral_constant` by its value, also with a format, and a class
+  with a member `to_string()` by it, before `std::to_string` and
+  `operator<<`, where upstream's prints a class with an explicit
+  `operator bool` as `true` and an `@enum` value as "(customize me - no
+  cpp2::to_string overload exists for this type)", and does not compile
+  `(x is int:d)$` (`interpolation_conversions` port); and
+  `x as B` for a base `B`, or a derived class,
   of an rvalue `x`, as at a last use, is an rvalue reference, where
   upstream's does not compile (`as_class_rvalue` port); and the value query `x is (v)` of
   a `std::optional` or `std::expected` is `x == v`, so `o is (std::nullopt)`
