@@ -83,6 +83,8 @@ struct lowering_options final : cpp1_expression_options {
     std::string lambda_head;
     // The constexpr member functions defined after all types.
     const std::set<const ir_declaration*>* members_defined_late = nullptr;
+    // The member functions whose result type is deduced defined in their type.
+    const std::set<const ir_declaration*>* deduced_members_in_class = nullptr;
     // The out-of-line object aliases defined right after their outermost type,
     // and after them the constexpr member functions that read them.
     const std::set<const ir_declaration*>* aliases_defined_early = nullptr;
@@ -3803,14 +3805,17 @@ auto is_inline_in_header(const ir_declaration& declaration, member_mode mode,
 // Whether a type member function is defined outside its type in `declaration`
 // mode. A constexpr one is defined in its type, so that a constant after the
 // type can evaluate it, unless it is in `options.members_defined_late` or
-// `options.aliases_defined_early`.
+// `options.aliases_defined_early`, as is one in `options.deduced_members_in_class`.
 auto is_defined_out_of_line(const ir_declaration& declaration, const lowering_options& options)
     -> bool {
     using kind = ir_declaration::special_member_kind;
     return declaration.kind == declaration_kind::function &&
         declaration.scope == declaration_scope::type_scope && declaration.cpp1_text.empty() &&
         declaration.alias.empty() &&
-        (!declaration.is_constexpr || (options.members_defined_late != nullptr &&
+        ((!declaration.is_constexpr &&
+          (options.deduced_members_in_class == nullptr ||
+           !options.deduced_members_in_class->contains(&declaration))) ||
+         (options.members_defined_late != nullptr &&
                                        options.members_defined_late->contains(&declaration)) ||
          (options.aliases_defined_early != nullptr &&
           options.aliases_defined_early->contains(&declaration))) &&
@@ -6602,6 +6607,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // as it is declared, among the types: in an object's type, a data member's
     // initializer or a type alias.
     auto declaration_name_lines = std::map<std::string, std::uint32_t, std::less<>>{};
+    // And the first such line.
+    auto declaration_first_name_lines = std::map<std::string, std::uint32_t, std::less<>>{};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         auto names = std::set<std::string>{};
         if (declaration.kind == declaration_kind::object && declaration.alias.empty()) {
@@ -6616,6 +6623,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         for (const auto& name : names) {
             auto& line = declaration_name_lines[name];
             line = std::max(line, declaration.span.begin.line);
+            declaration_first_name_lines.try_emplace(name, declaration.span.begin.line);
         }
     });
     // A hoisted constexpr function that names nothing declared later, such as
@@ -6650,9 +6658,16 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // could not call, stays in the class. So is one whose result struct is
     // defined after that type defined after it.
     auto members_after_type = std::set<const ir_declaration*>{};
-    const auto in_type = [](const ir_declaration& member) {
-        return member.kind == declaration_kind::function && member.is_constexpr &&
-            member.scope == declaration_scope::type_scope;
+    // A member function whose result type is deduced and that a Cpp1 line,
+    // object type, data member or type alias names is likewise defined in its
+    // type, so that it can call it.
+    auto deduced_members_in_class = std::set<const ir_declaration*>{};
+    const auto in_type = [&](const ir_declaration& member) {
+        return member.kind == declaration_kind::function &&
+            member.scope == declaration_scope::type_scope &&
+            (member.is_constexpr ||
+             (deduces_result_type(member) && (cpp1_words.contains(member.name) ||
+                                              declaration_name_lines.contains(member.name))));
     };
     const auto find_late_members = [&](const auto& self, const ir_declaration& declaration,
                                        const std::set<std::string>& complete,
@@ -6750,7 +6765,12 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         for (const auto& member : declaration.members) self(self, member);
     };
     for (const auto& declaration : program.declarations) find_types(find_types, declaration);
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& member) {
+        if (!in_type(member) || member.is_constexpr) return;
+        if (members_defined_late.erase(&member) == 0) deduced_members_in_class.insert(&member);
+    });
     expression_options.members_defined_late = &members_defined_late;
+    expression_options.deduced_members_in_class = &deduced_members_in_class;
     // An object alias of its own type is defined right after its outermost
     // type, so that a constant after that type can evaluate it, when the
     // type's constexpr functions are defined in it and the alias names, or
@@ -7236,10 +7256,20 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                   begin < std::pair{rendering->span.end.line, rendering->span.end.column}));
         });
     };
-    // A constexpr function that is not defined in place moves with its
-    // definition, so that a constant or signature can evaluate it.
+    // A constexpr function, or a namespace function whose result type is
+    // deduced and that an earlier object type, data member or type alias
+    // names, that is not defined in place moves with its definition, so that
+    // a constant or signature can evaluate it, or a declaration call it.
     auto moves_defined = [&](const ir_declaration& declaration) {
-        return declaration.kind == declaration_kind::function && declaration.is_constexpr &&
+        const auto named_before = [&] {
+            const auto first = declaration_first_name_lines.find(declaration.name);
+            return first != declaration_first_name_lines.end() &&
+                first->second < declaration.span.begin.line;
+        };
+        return declaration.kind == declaration_kind::function &&
+            (declaration.is_constexpr ||
+             (declaration.scope != declaration_scope::type_scope &&
+              deduces_result_type(declaration) && named_before())) &&
             !is_defined_in_place(declaration);
     };
     // The functions whose result type is deduced, each with whether it is
@@ -7251,7 +7281,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
         deduced_functions.emplace(declaration.name, std::pair{&declaration,
             is_defined_in_place(declaration) ||
-                (declaration.scope == declaration_scope::type_scope && declaration.is_constexpr &&
+                (declaration.scope == declaration_scope::type_scope &&
+                 (declaration.is_constexpr || deduced_members_in_class.contains(&declaration)) &&
                  !members_defined_late.contains(&declaration))});
     });
     auto is_phase2 = [&](const ir_declaration& declaration) {
@@ -8032,7 +8063,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 }
                 return std::ranges::any_of(type.members, [&](const ir_declaration& member) {
                     if (member.kind == declaration_kind::function && member.named_returns.empty() &&
-                        (!member.is_constexpr || members_defined_late.contains(&member))) {
+                        ((!member.is_constexpr && !deduced_members_in_class.contains(&member)) ||
+                         members_defined_late.contains(&member))) {
                         auto defaults = std::set<std::string>{};
                         for (const auto& parameter : member.parameters) {
                             if (parameter.default_value.empty()) continue;

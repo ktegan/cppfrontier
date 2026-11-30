@@ -253,7 +253,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   member or type alias names is defined where it appears, so that it can call
   it (`size: int = default_size();` in a type after `default_size: () -> _ =
   10;`), unless it names what is declared after it, as a constexpr function
-  is.
+  is; one that an earlier declaration names moves ahead of it with its
+  definition, as a constexpr function does. A member function whose return
+  type is deduced and that a data member's initializer, object type, type
+  alias or Cpp1 line names is defined in its type, so that it can call it
+  (`k: int = plain::s();`), unless it is defined after the types.
 - **Object aliases** are `constexpr` in a function, `inline constexpr` at
   namespace scope and `static constexpr` members at type scope. A typed one
   is list-initialized, `k: P == 4;` as `P k {4}`, as a typed object is.
