@@ -1548,7 +1548,12 @@ leaves open.
   `grp`), in a leading statement, as in `x = y; y = 2;`, or in a
   default initializer, as in `x: int = y;` before `y` or
   `this: B = (b_member);`, is `use-before-initialization`; a mention in a
-  compile-time context and a member function call are not reads.
+  compile-time context is not a read. In a leading statement or a default
+  initializer, where a member is not yet initialized, `this` whole, as in
+  `g(this)` or `(this).y`, and a call of a member function with `this`,
+  `f()` or `this.f()`, are `use-before-initialization` too, since either may
+  read that member; `this&` and a static function are not. A precondition
+  may call them.
   A skipped `member = _;` or `Base = _;` takes the default initializer, also
   in the assignment generated from the constructor; one
   without a default initializer is `member-not-initialized`, since only a

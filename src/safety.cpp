@@ -5474,13 +5474,29 @@ auto check_forward_arguments(const ir_program& program, const scope_model& scope
     });
 }
 
+// Whether the operand that ends before token `after` of `text` has its
+// address taken, `x&`, rather than being an operand of a binary `&`.
+auto address_taken(const expression_text& text, std::size_t after) -> bool {
+    const auto find = [&](const auto& self, const expression& node) -> bool {
+        if (node.kind == expression_kind::postfix && node.op == after &&
+            text.tokens[node.op].text == "&") {
+            return true;
+        }
+        return std::any_of(node.children.begin(), node.children.end(), [&](const expression& child) {
+            return child.first <= after && after <= child.last && self(self, child);
+        });
+    };
+    return find(find, text.root);
+}
+
 // A constructor initializes its bases and data members in declaration order,
 // a member with a default initializer included, after checking its
 // preconditions. A read of a data member that is not yet initialized, as `y`
 // or `this.y`, or of a data member of a base declared here that is not yet
 // initialized, in a precondition, a leading `member = value;` or
 // `Base = value;` statement or a default initializer is
-// `use-before-initialization`.
+// `use-before-initialization`, and so, in such a statement or initializer,
+// are `this` whole and a call of a member function.
 auto check_member_reads(const ir_program& program, const scope_model& scopes,
                         std::vector<diagnostic>& diagnostics) -> void {
     auto analyzed = std::set<const function_body*>{};
@@ -5516,15 +5532,46 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
         };
         auto initialized = std::set<const ir_declaration*>{};
         auto reported = std::set<const ir_declaration*>{};
-        // The reads in `text` after its token `from`.
+        // The reads in `text` after its token `from`. Where a member is not
+        // yet initialized, which is so in an initializer, `this` whole and a
+        // call of a member function, either of which may read it, are too.
         const auto check = [&](const parsed_expression& text, std::size_t from,
-                               scope_point point, source_span span) {
+                               scope_point point, source_span span, bool in_initializer) {
             if (text.empty()) return;
             for_each_mention(text.tree(), [&](const mention& value) {
                 const auto token = value.path.front();
-                if (value.compile_time || value.function_name || token < from) return;
+                if (value.compile_time || token < from) return;
                 const auto& inner = value.text->tokens;
                 const auto through_this = value.name() == "this";
+                if (in_initializer && through_this &&
+                    (value.token + 1 >= inner.size() ||
+                     (inner[value.token + 1].text != "." &&
+                      !(inner[value.token + 1].text == "&" &&
+                        address_taken(*value.text, value.token + 1))))) {
+                    diagnostics.push_back({"use-before-initialization",
+                        diagnostic_severity::error, mention_span(text, value, span),
+                        "'this' is used before every member was initialized, so a member it "
+                        "reads may not be (members are initialized in the order they are "
+                        "declared)"});
+                    return;
+                }
+                if (in_initializer && (value.function_name || value.callee_of != nullptr)) {
+                    const auto* owner = scopes.enclosing_type(point);
+                    const auto* called = named_at(scopes, value.name(), point);
+                    if (owner != nullptr && called != nullptr &&
+                        called->kind == scope_model::entry_kind::function && called->has_this &&
+                        called->scope == owner->inner &&
+                        (value.callee_of != nullptr ||
+                         (value.token >= 2 && inner[value.token - 2].text == "this"))) {
+                        diagnostics.push_back({"use-before-initialization",
+                            diagnostic_severity::error, mention_span(text, value, span),
+                            "member function " + value.name() + " is called before every "
+                            "member was initialized, so a member it reads may not be (members "
+                            "are initialized in the order they are declared)"});
+                        return;
+                    }
+                }
+                if (value.function_name) return;
                 const auto* entry = through_this ? nullptr
                                                  : named_at(scopes, value.name(), point);
                 const auto* read = [&]() -> const ir_declaration* {
@@ -5573,7 +5620,7 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                 // A base is no declaration of its own.
                 const auto point = scopes.inside(member->symbol);
                 check(member->body, 0, point.valid() ? point : scopes.inside(type.symbol),
-                      member->span);
+                      member->span, true);
             }
             initialized.insert(member);
         }
@@ -5585,10 +5632,12 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                 for (const auto& contract : function.contracts) {
                     if (contract.is_post || contract.group == "unevaluated") continue;
                     const auto point = scopes.inside(function.symbol);
-                    for (const auto& flag : contract.flags) check(flag, 0, point, function.span);
-                    check(contract_group_text(contract), 0, point, function.span);
-                    check(contract.condition, 0, point, function.span);
-                    check(contract.message, 0, point, function.span);
+                    for (const auto& flag : contract.flags) {
+                        check(flag, 0, point, function.span, false);
+                    }
+                    check(contract_group_text(contract), 0, point, function.span, false);
+                    check(contract.condition, 0, point, function.span, false);
+                    check(contract.message, 0, point, function.span, false);
                 }
             }
             if (function.initializer_statements == 0 ||
@@ -5630,27 +5679,12 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                         std::find_if(tokens.begin(), tokens.end(),
                             [](const auto& token) { return token.text == "="; }) -
                         tokens.begin());
-                    check(text, assigned + 1, scopes.at(*source), source->span);
+                    check(text, assigned + 1, scopes.at(*source), source->span, true);
                 }
                 initialized.insert(member);
             }
         }
     });
-}
-
-// Whether the operand that ends before token `after` of `text` has its
-// address taken, `x&`, rather than being an operand of a binary `&`.
-auto address_taken(const expression_text& text, std::size_t after) -> bool {
-    const auto find = [&](const auto& self, const expression& node) -> bool {
-        if (node.kind == expression_kind::postfix && node.op == after &&
-            text.tokens[node.op].text == "&") {
-            return true;
-        }
-        return std::any_of(node.children.begin(), node.children.end(), [&](const expression& child) {
-            return child.first <= after && after <= child.last && self(self, child);
-        });
-    };
-    return find(find, text.root);
 }
 
 // Namespace-scope objects are initialized in the order they are declared, so

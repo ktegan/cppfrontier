@@ -1,0 +1,38 @@
+// Source: types.md "operator=": a constructor initializes its members in
+// declaration order, so before every member is initialized, `this` whole and a
+// call of a member function, which may read one that is not, are errors, as a
+// read of the member is; a static function and `this&` are not reads.
+// expect-error: (17,13): error: member function get is called before every member was initialized
+// expect-error: (23,18): error: 'this' is used before every member was initialized
+// expect-error: (28,14): error: 'this' is used before every member was initialized
+// expect-error: (33,18): error: member function get is called before every member was initialized
+show: (s: S) -> int = s.b;
+S: type = {
+    public a: int;
+    public p: *S;
+    public b: int;
+    get: (this) -> int = b;
+    twice: (x: int) -> int = 2 * x;
+    operator=: (out this, x: int) = {
+        a = get();
+        p = this&;
+        b = twice(x);
+        std::cout << get() << "\n";
+    }
+    operator=: (out this, x: int, y: int) = {
+        a = show(this);
+        p = this&;
+        b = x + y;
+    }
+    operator=: (out this, x: int, y: int, z: int) = {
+        a = (this).b;
+        p = this&;
+        b = x + y + z;
+    }
+    operator=: (out this, x: int, y: int, z: int, w: int) = {
+        a = this.get();
+        p = this&;
+        b = x + y + z + w;
+    }
+}
+main: () = { }

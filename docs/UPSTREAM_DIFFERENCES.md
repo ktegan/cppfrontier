@@ -623,7 +623,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   read of a data member not yet initialized there, as in `x = y; y = 2;`,
   `this.y` or `x: int = y;` before `y`, or of a data member of a base not
   yet initialized, as in `x: int = b_member;` before `this: B`, is
-  `use-before-initialization`, as for a local. Bases and members, those
+  `use-before-initialization`, as for a local, and so, in a leading
+  statement or default initializer, are `this` whole (`g(this)`,
+  `(this).y`) and a call of a member function with `this`. Bases and members, those
   with a default initializer included, are initialized in declaration
   order, after the preconditions. Upstream emits the read of the
   uninitialized member.
