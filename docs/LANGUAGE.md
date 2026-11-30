@@ -1599,7 +1599,12 @@ leaves open.
   parameter or a typed value (`:*int = nullptr`)
   (`pointer-null-initialization`, `pointer-null-assignment`).
 - **Division by zero.** A `/` or `%` is checked when its numerator, everything
-  before the operator, and its denominator are integers. A fold over `/` or
+  before the operator, and its denominator are integers, or convert to one:
+  an enum, or a class such as `std::atomic<int>` or
+  `std::reference_wrapper<int>`, is converted once, and the value it gives is
+  checked and divided by, and a `std::chrono::duration` of an integer is
+  compared with its `zero()`. A subscript's index of such an enum or class is
+  converted once and checked as an integer index is. A fold over `/` or
   `%` is not checked, since its denominators are not single operands, and
   neither is one in a `requires` clause or a type, which is a constant, where
   dividing by zero is an error, or unevaluated. There `x as T` passes no

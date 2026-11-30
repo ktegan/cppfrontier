@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first twenty-nine are collected in
+Differences from upstream in `cpp2util.h`. The first thirty are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -160,6 +160,12 @@ Differences from upstream in `cpp2util.h`. The first twenty-nine are collected i
   `operator<<`. Upstream's converts anything that `bool{x}` accepts as a
   `bool`, such as a class with an explicit `operator bool`, and cannot format
   an `integral_constant`.
+- `assert_not_zero` checks a divisor when both operands are integers or
+  convert to one (`integer_division_operand`): an enum or a class such as
+  `std::atomic<int>`, converted once by `+x`, the value it returns being
+  what is divided by, or a `std::chrono::duration` of an integer, compared
+  with its `zero()`. `assert_in_bounds` converts an index of such an enum or
+  class once and checks it. Upstream's check only integers.
 - `CPP2_SOURCE_LOCATION_NONE_AS` passes an empty location to `as_`, which
   lowering emits for an `as` in a `requires` clause or a type: Clang cannot
   mangle the default `std::source_location::current()` in a template's

@@ -833,6 +833,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   or a type, a constant or unevaluated, and an `as` there passes no source
   location; upstream checks it, and Clang cannot mangle the check's default
   source location in a template's signature (`signature_checks` port).
+  An operand that converts to an integer is checked too: an enum or a class
+  such as `std::atomic<int>` by the value it converts to once, which is the
+  value divided by, and a `std::chrono::duration` of an integer against its
+  `zero()`, and so is a subscript's index of such an enum or class; upstream
+  checks only integer operands (`division_class_operands` port).
 - An operand of a division, a subscript or `type_of` that holds a comma
   outside parentheses, such as `f<a, b>()`, is parenthesized in its checking
   macro; upstream passes it as two macro arguments, which does not compile.

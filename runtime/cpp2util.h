@@ -1182,12 +1182,21 @@ constexpr auto assert_not_null(auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAUL
 //  Notes:
 //      NumType is the Numerator type
 //      arg is the denominator value
-//      Both must be integral to enable the check
+//      Both must be integers, or convert to one as
+//      integer_division_operand says, to enable the check
 //
+
+//  A class or enum that converts to an integer, as std::atomic<int> and
+//  std::reference_wrapper<int> do by the conversion that `+x` applies, or a
+//  std::chrono::duration of an integer, which divides as its count does
+template<typename T>
+concept integer_division_operand =
+    requires (T const& t) { requires std::is_integral_v<decltype(+t)>; }
+    || requires { T::zero(); requires std::is_integral_v<typename T::rep>; };
 
 #define CPP2_ASSERT_NOT_ZERO_IMPL \
     requires (std::is_integral_v<CPP2_TYPEOF(arg)> && \
-              std::is_integral_v<NumType>) \
+              integer_division_operand<NumType>) \
 { \
     if (0 == arg) { \
         type_safety.report_violation("integer division by zero attempt detected"  CPP2_SOURCE_LOCATION_ARG); \
@@ -1212,7 +1221,27 @@ constexpr auto assert_not_zero(auto   arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAUL
 template<typename NumType>
 constexpr auto assert_not_zero(auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
     requires (!std::is_integral_v<CPP2_TYPEOF(arg)>
-              || !std::is_integral_v<NumType>)
+              && integer_division_operand<CPP2_TYPEOF(arg)> && integer_division_operand<NumType>)
+{
+    if constexpr (requires { CPP2_TYPEOF(arg)::zero(); }) {
+        if (arg == CPP2_TYPEOF(arg)::zero()) {
+            type_safety.report_violation("integer division by zero attempt detected"  CPP2_SOURCE_LOCATION_ARG);
+        }
+        return CPP2_FORWARD(arg);
+    }
+    else {
+        //  Converted once, so the value checked is the one divided by
+        auto value = +arg;
+        if (0 == value) {
+            type_safety.report_violation("integer division by zero attempt detected"  CPP2_SOURCE_LOCATION_ARG);
+        }
+        return value;
+    }
+}
+
+template<typename NumType>
+constexpr auto assert_not_zero(auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
+    requires (!integer_division_operand<CPP2_TYPEOF(arg)> || !integer_division_operand<NumType>)
 {
     return CPP2_FORWARD(arg);
 }
@@ -1261,6 +1290,17 @@ constexpr auto assert_in_bounds(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT
 
 constexpr auto assert_in_bounds(auto&& x, auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
     CPP2_ASSERT_IN_BOUNDS_IMPL
+
+//  An index of a class or enum type that converts to an integer is converted
+//  once, so the value checked is the one indexed by
+constexpr auto assert_in_bounds(auto&& x, auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
+    requires (!std::is_integral_v<CPP2_TYPEOF(arg)> &&
+              requires { requires std::is_integral_v<decltype(+arg)>; } &&
+              requires { std::size(x); std::ssize(x); x[+arg]; std::begin(x) + 2; } &&
+              !requires { typename CPP2_TYPEOF(x)::key_type; })
+{
+    return assert_in_bounds(CPP2_FORWARD(x), +arg CPP2_SOURCE_LOCATION_ARG);
+}
 
     constexpr auto assert_in_bounds(auto&& x, auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
 {

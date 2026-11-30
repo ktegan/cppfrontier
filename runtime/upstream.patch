@@ -25,7 +25,60 @@
  [[noreturn]] inline auto report_and_terminate(std::string_view group, CPP2_MESSAGE_PARAM msg = "" CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) noexcept -> void {
      std::cerr
  #ifdef CPP2_USE_SOURCE_LOCATION
-@@ -1215,23 +1224,26 @@
+@@ -1173,12 +1182,21 @@
+ //  Notes:
+ //      NumType is the Numerator type
+ //      arg is the denominator value
+-//      Both must be integral to enable the check
++//      Both must be integers, or convert to one as
++//      integer_division_operand says, to enable the check
+ //
+ 
++//  A class or enum that converts to an integer, as std::atomic<int> and
++//  std::reference_wrapper<int> do by the conversion that `+x` applies, or a
++//  std::chrono::duration of an integer, which divides as its count does
++template<typename T>
++concept integer_division_operand =
++    requires (T const& t) { requires std::is_integral_v<decltype(+t)>; }
++    || requires { T::zero(); requires std::is_integral_v<typename T::rep>; };
++
+ #define CPP2_ASSERT_NOT_ZERO_IMPL \
+     requires (std::is_integral_v<CPP2_TYPEOF(arg)> && \
+-              std::is_integral_v<NumType>) \
++              integer_division_operand<NumType>) \
+ { \
+     if (0 == arg) { \
+         type_safety.report_violation("integer division by zero attempt detected"  CPP2_SOURCE_LOCATION_ARG); \
+@@ -1203,7 +1221,27 @@
+ template<typename NumType>
+ constexpr auto assert_not_zero(auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
+     requires (!std::is_integral_v<CPP2_TYPEOF(arg)>
+-              || !std::is_integral_v<NumType>)
++              && integer_division_operand<CPP2_TYPEOF(arg)> && integer_division_operand<NumType>)
++{
++    if constexpr (requires { CPP2_TYPEOF(arg)::zero(); }) {
++        if (arg == CPP2_TYPEOF(arg)::zero()) {
++            type_safety.report_violation("integer division by zero attempt detected"  CPP2_SOURCE_LOCATION_ARG);
++        }
++        return CPP2_FORWARD(arg);
++    }
++    else {
++        //  Converted once, so the value checked is the one divided by
++        auto value = +arg;
++        if (0 == value) {
++            type_safety.report_violation("integer division by zero attempt detected"  CPP2_SOURCE_LOCATION_ARG);
++        }
++        return value;
++    }
++}
++
++template<typename NumType>
++constexpr auto assert_not_zero(auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
++    requires (!integer_division_operand<CPP2_TYPEOF(arg)> || !integer_division_operand<NumType>)
+ {
+     return CPP2_FORWARD(arg);
+ }
+@@ -1215,23 +1253,26 @@
  //-----------------------------------------------------------------------
  // 
  //  Subscript bounds checking - cases that would result in UB.
@@ -60,7 +113,25 @@
          bounds_safety.report_violation(msg.c_str()  CPP2_SOURCE_LOCATION_ARG); \
      } \
      return CPP2_FORWARD(x) [ arg ]; \
-@@ -1320,7 +1332,7 @@
+@@ -1250,6 +1291,17 @@
+ constexpr auto assert_in_bounds(auto&& x, auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
+     CPP2_ASSERT_IN_BOUNDS_IMPL
+ 
++//  An index of a class or enum type that converts to an integer is converted
++//  once, so the value checked is the one indexed by
++constexpr auto assert_in_bounds(auto&& x, auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
++    requires (!std::is_integral_v<CPP2_TYPEOF(arg)> &&
++              requires { requires std::is_integral_v<decltype(+arg)>; } &&
++              requires { std::size(x); std::ssize(x); x[+arg]; std::begin(x) + 2; } &&
++              !requires { typename CPP2_TYPEOF(x)::key_type; })
++{
++    return assert_in_bounds(CPP2_FORWARD(x), +arg CPP2_SOURCE_LOCATION_ARG);
++}
++
+     constexpr auto assert_in_bounds(auto&& x, auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
+ {
+     return CPP2_FORWARD(x) [ CPP2_FORWARD(arg) ];
+@@ -1320,7 +1372,7 @@
  //-----------------------------------------------------------------------
  //
  
@@ -69,7 +140,7 @@
  #ifdef CPP2_NO_EXCEPTIONS
      auto err = std::string{"exceptions are disabled with -fno-exceptions - attempted to throw exception with type \""};
   
-@@ -1333,7 +1345,7 @@
+@@ -1333,7 +1385,7 @@
      if (msg) {
          err += std::string{" and the message \""} + msg + "\"";
      }
@@ -78,7 +149,7 @@
      std::exit(EXIT_FAILURE);
  #else
      throw CPP2_FORWARD(x);
-@@ -1390,9 +1402,16 @@
+@@ -1390,9 +1442,16 @@
  struct {
      template<typename T>
      [[nodiscard]] auto cpp2_new(auto&& ...args) const -> std::unique_ptr<T> {
@@ -96,7 +167,7 @@
              //  This is because apparently make_unique can't deal with list
              //  initialization of aggregates, even after P0960
              return std::unique_ptr<T>( new T{CPP2_FORWARD(args)...} );
-@@ -1477,22 +1496,38 @@
+@@ -1477,22 +1536,38 @@
  //
  template<typename T>
  class deferred_init {
@@ -139,7 +210,7 @@
  };
  
  
-@@ -1507,7 +1542,7 @@
+@@ -1507,7 +1582,7 @@
      bool has_t;
  
      //  Each out in a chain contains its own uncaught_count ...
@@ -148,7 +219,7 @@
      //  ... but all in a chain share the topmost called_construct_
      bool called_construct_ = false;
  
-@@ -1519,6 +1554,12 @@
+@@ -1519,6 +1594,12 @@
          else       { dt = ot->dt; }
      }
  
@@ -161,7 +232,7 @@
      constexpr auto called_construct() -> bool& {
          if (ot) { return ot->called_construct(); }
          else    { return called_construct_; }
-@@ -1527,7 +1568,7 @@
+@@ -1527,7 +1608,7 @@
      //  In the case of an exception, if the parameter was uninitialized
      //  then leave it in the same state on exit (strong guarantee)
      constexpr ~out() {
@@ -170,7 +241,7 @@
              cpp2_default.enforce(!has_t);
              dt->destroy();
              called_construct() = false;
-@@ -1561,6 +1602,19 @@
+@@ -1561,6 +1642,19 @@
          }
      }
  
@@ -190,7 +261,7 @@
      constexpr auto value() noexcept -> T& {
          if (has_t) {
              cpp2_default.enforce( t );
-@@ -1574,6 +1628,80 @@
+@@ -1574,6 +1668,80 @@
  };
  
  
@@ -271,7 +342,7 @@
  } // impl
  
  
-@@ -1596,51 +1724,65 @@
+@@ -1596,51 +1764,65 @@
  #pragma warning( push )
  #pragma warning( disable : 4702 )
  #endif
@@ -351,7 +422,7 @@
  }
  #ifdef _MSC_VER
  #pragma warning( pop )
-@@ -1706,7 +1848,13 @@
+@@ -1706,7 +1888,13 @@
  #if defined(__cpp_lib_format) || (defined(_MSC_VER) && _MSC_VER >= 1929)
  inline auto to_string(auto&& value, std::string_view fmt) -> std::string
  {
@@ -366,7 +437,7 @@
  }
  #else
  inline auto to_string(auto&& value, std::string_view) -> std::string
-@@ -1764,7 +1912,7 @@
+@@ -1764,7 +1952,7 @@
  template< typename C, typename X >
  constexpr auto is( X const& x ) -> auto {
      if constexpr (
@@ -375,7 +446,7 @@
          || std::is_base_of_v<C, X>
      )
      {
-@@ -1787,15 +1935,23 @@
+@@ -1787,15 +1975,23 @@
      {
          return x == X();
      }
@@ -402,7 +473,7 @@
      }
      else {
          return std::false_type{};
-@@ -1859,6 +2015,26 @@
+@@ -1859,6 +2055,26 @@
  #endif
      ;
  
@@ -429,7 +500,7 @@
  template <typename... Ts>
  constexpr auto program_violates_type_safety_guarantee = sizeof...(Ts) < 0;
  
-@@ -1903,6 +2079,42 @@
+@@ -1903,6 +2119,42 @@
      #define CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS    CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT
      #define CPP2_SOURCE_LOCATION_ARG_AS                   CPP2_SOURCE_LOCATION_ARG
  #endif
@@ -472,7 +543,7 @@
  template< typename C >
  constexpr auto as(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(auto)
      //  This "requires" list may need to be tweaked further. The idea is to have
-@@ -1914,7 +2126,9 @@
+@@ -1914,7 +2166,9 @@
              ||  std::is_floating_point_v<CPP2_TYPEOF(x)>
              ||  std::is_base_of_v<C, CPP2_TYPEOF(x)>
              ||  std::is_base_of_v<CPP2_TYPEOF(x), C>
@@ -483,7 +554,7 @@
              )
  {
      if constexpr (
-@@ -1948,25 +2162,22 @@
+@@ -1948,25 +2202,22 @@
      else if constexpr (std::is_same_v<C, CPP2_TYPEOF(x)>) {
          return CPP2_FORWARD(x);
      }
@@ -515,7 +586,7 @@
      {
          return Dynamic_cast<C>(CPP2_FORWARD(x));
      }
-@@ -1984,8 +2195,13 @@
+@@ -1984,8 +2235,13 @@
              if constexpr( is_narrowing_v<typename C::value_type, CPP2_TYPEOF(x)>) {
                  return nonesuch;
              }
@@ -530,7 +601,7 @@
      }
      else {
          return nonesuch;
-@@ -2001,7 +2217,7 @@
+@@ -2001,7 +2257,7 @@
  constexpr auto is( X const& x ) -> auto
  {
      if constexpr (
@@ -539,7 +610,7 @@
          || std::is_base_of_v<C, X>
      )
      {
-@@ -2020,7 +2236,7 @@
+@@ -2020,7 +2276,7 @@
              }
          }
          return type_find_if(x, [&]<typename It>(It const&) -> bool {
@@ -548,7 +619,7 @@
              return false;
          }) != std::variant_npos;
      }
-@@ -2030,27 +2246,41 @@
+@@ -2030,27 +2286,41 @@
  template <specialization_of_template<std::variant> X>
  constexpr auto is( X const& x, auto&& value ) -> bool
  {
@@ -604,7 +675,7 @@
      return cpp2::forward_like<decltype(x)>(*ptr);
  }
  
-@@ -2061,11 +2291,16 @@
+@@ -2061,11 +2331,16 @@
  //  is Type
  //
  template<typename T, std::same_as<std::any> X>
@@ -622,7 +693,7 @@
  }
  
  //  is Value
-@@ -2090,9 +2325,10 @@
+@@ -2090,9 +2365,10 @@
  //  as
  //
  template<typename T, same_type_as<std::any> X>
@@ -636,7 +707,7 @@
      return cpp2::forward_like<X>(*ptr);
  }
  
-@@ -2104,12 +2340,12 @@
+@@ -2104,12 +2380,12 @@
  //  is Type
  //
  template<typename T, specialization_of_template<std::optional> X>
@@ -651,7 +722,7 @@
  }
  
  //  is Value
-@@ -2122,9 +2358,9 @@
+@@ -2122,9 +2398,9 @@
          return value(x);
      }
  
@@ -664,7 +735,7 @@
      }
      return false;
  }
-@@ -2133,15 +2369,26 @@
+@@ -2133,15 +2409,26 @@
  //  as
  //
  template<typename T, specialization_of_template<std::optional> X>
@@ -698,7 +769,7 @@
  }
  
  
-@@ -2193,9 +2440,10 @@
+@@ -2193,9 +2480,10 @@
          return false;
      }
  
@@ -712,7 +783,7 @@
      }
      else {
          return false;
-@@ -2306,24 +2554,43 @@
+@@ -2306,24 +2594,43 @@
  
  class finally_presuccess
  {
@@ -763,7 +834,7 @@
      }
  
      finally_presuccess(finally_presuccess const&) = delete;
-@@ -2331,8 +2598,8 @@
+@@ -2331,8 +2638,8 @@
      void operator=    (finally_presuccess &&)     = delete;
  
  private:
@@ -774,7 +845,7 @@
      bool invoke = true;
  };
  
-@@ -2370,7 +2637,7 @@
+@@ -2370,7 +2677,7 @@
          constexpr auto operator++()     -> iterator& { curr = std::min(curr+1, argc);  return *this; }
          constexpr auto operator--()     -> iterator& { curr = std::max(curr-1, 0   );  return *this; }
          constexpr auto operator++(int)  -> iterator  { auto old = *this;  ++*this;  return old; }
@@ -783,7 +854,7 @@
  
          constexpr auto operator<=>(iterator const&) const = default;
  
-@@ -2462,19 +2729,6 @@
+@@ -2462,19 +2769,6 @@
          }
      }
  
@@ -803,7 +874,7 @@
      class iterator 
      {
          TT first = T{};
-@@ -2527,7 +2781,7 @@
+@@ -2527,7 +2821,7 @@
          constexpr auto operator++()    -> iterator& { if (curr != last ) { ++curr; }  return *this; }
          constexpr auto operator--()    -> iterator& { if (curr != first) { --curr; }  return *this; }
          constexpr auto operator++(int) -> iterator  { auto old = *this;  ++*this;  return old; }
@@ -812,7 +883,7 @@
  
          //  And now all the random-access operations which can use relational
          //  comparisons (these functions are valid if T is random-access)
-@@ -2553,11 +2807,11 @@
+@@ -2553,11 +2847,11 @@
  
          friend 
          constexpr auto operator+ (difference_type i, iterator const& iter) -> iterator 
@@ -826,7 +897,7 @@
      };
  
      using const_iterator = typename range<const T>::iterator;
-@@ -2610,8 +2864,9 @@
+@@ -2610,8 +2904,9 @@
      }
  };
  
@@ -838,7 +909,7 @@
  template <typename T, typename U>
      requires has_common_type<T, U>
  range(
-@@ -2907,6 +3162,51 @@
+@@ -2907,6 +3202,51 @@
  
  
  
@@ -890,7 +961,7 @@
  //-----------------------------------------------------------------------
  //
  //  A static-asserting "as" for better diagnostics than raw 'nonesuch'
-@@ -2924,7 +3224,7 @@
+@@ -2924,7 +3264,7 @@
  //-----------------------------------------------------------------------
  //
  template< typename C >
@@ -899,7 +970,7 @@
  {
      if constexpr (is_narrowing_v<C, CPP2_TYPEOF(x)>) {
          static_assert(
-@@ -2932,21 +3232,43 @@
+@@ -2932,21 +3272,43 @@
              "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use 'unchecked_narrow<T>' to explicitly force the conversion and possibly lose information"
          );
      }
@@ -946,7 +1017,7 @@
  }
  
  template< typename C, auto x >
-@@ -2959,15 +3281,11 @@
+@@ -2959,15 +3321,11 @@
                  "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use `unchecked_narrow<T>()` to explicitly force the conversion and possibly lose information"
                  );
          }
