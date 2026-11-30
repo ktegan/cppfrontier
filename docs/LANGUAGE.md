@@ -1697,11 +1697,13 @@ leaves open.
   from the groups opened before it, whose numbers each alternative of a branch
   reset restarts, so `(?|(a)|\g-1b)` is an error, where Perl counts the groups
   of the earlier alternatives. The modifiers `c`, `g` and `o`, which belong to
-  Perl's match operator, are errors. A pattern written as an ordinary string
-  literal has its escape sequences decoded first, as for any string, so
-  `"a\\d"` is the pattern `a\d`, and `"a\d"`, whose `\d` is no escape
-  sequence, is an error that suggests `\\d` or a raw string literal; a raw
-  string literal, `R"(a\d)"`, is the pattern as written. Adjacent literals
+  Perl's match operator, are errors. A search fails at once when the text from
+  its start lacks the longest literal that every match holds, as in Perl, so
+  `(a*)*b` on a string of `a`s does not backtrack. A pattern written as an
+  ordinary string literal has its escape sequences decoded first, as for any
+  string, so `"a\\d"` is the pattern `a\d`, and `"a\d"`, whose `\d` is no
+  escape sequence, is an error that suggests `\\d` or a raw string literal; a
+  raw string literal, `R"(a\d)"`, is the pattern as written. Adjacent literals
   join after each is decoded, as in C++, so `"a" R"(\d)"` is `a\d`. A
   delimited escape, `"\u{41}"`, is an error in a pattern, which decodes only
   the escapes of C++20. A `(...)$` in an ordinary string is an interpolation,

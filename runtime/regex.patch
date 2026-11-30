@@ -132,7 +132,7 @@
  
  #line 872 "cpp2regex.h2"
      public: [[nodiscard]] auto search(cpp2::impl::in<bview<CharT>> str) const& -> decltype(auto);
-@@ -707,15 +718,22 @@
+@@ -707,15 +718,24 @@
      public: [[nodiscard]] auto search(cpp2::impl::in<bview<CharT>> str, auto const& start, auto const& length) const& -> decltype(auto);
      public: template<typename Iter> [[nodiscard]] auto search(Iter const& start, Iter const& end) const& -> search_return<Iter>;
  
@@ -143,6 +143,8 @@
  #line 882 "cpp2regex.h2"
 -    private: template<typename Iter> [[nodiscard]] auto search_with_context(context<Iter>& ctx, Iter const& start) const& -> match_return<Iter>;
 +    private: template<typename Iter> [[nodiscard]] auto search_with_context(context<Iter>& ctx, Iter const& start, auto const& end_func) const& -> match_return<Iter>;
++    //  Whether [start, end) holds the characters that every match holds, so a search without them fails at once.
++    private: template<typename Iter> [[nodiscard]] static auto has_required(Iter const& start, Iter const& end) -> bool;
  
  #line 907 "cpp2regex.h2"
      public: [[nodiscard]] auto to_string() const& -> decltype(auto);
@@ -156,7 +158,7 @@
      public: regular_expression() = default;
      public: regular_expression(regular_expression const&) = delete; /* No 'that' constructor, suppress copy */
      public: auto operator=(regular_expression const&) -> void = delete;
-@@ -751,7 +769,8 @@
+@@ -751,7 +771,8 @@
  #line 61 "cpp2regex.h2"
      template <typename CharT, typename Iter, int max_groups> match_context<CharT,Iter,max_groups>::match_context(Iter const& begin_, Iter const& end_)
          : begin{ begin_ }
@@ -166,7 +168,7 @@
  
  #line 64 "cpp2regex.h2"
      }
-@@ -760,22 +779,26 @@
+@@ -760,22 +781,26 @@
      template <typename CharT, typename Iter, int max_groups> match_context<CharT,Iter,max_groups>::match_context(match_context const& that)
                                     : begin{ that.begin }
                                     , end{ that.end }
@@ -193,7 +195,7 @@
                                     groups = std::move(that).groups;
                                     return *this; }
  
-@@ -825,6 +848,22 @@
+@@ -825,6 +850,22 @@
          CPP2_ASSERT_IN_BOUNDS(groups, group).start = pos;
      }
  
@@ -216,7 +218,7 @@
  #line 109 "cpp2regex.h2"
      template <typename CharT, typename Iter, int max_groups> [[nodiscard]] auto match_context<CharT,Iter,max_groups>::size() const& -> decltype(auto) { return max_groups;  }
  
-@@ -900,6 +939,12 @@
+@@ -900,6 +941,12 @@
      template <typename CharT, typename Iter, int max_groups> auto reverse_match_context<CharT,Iter,max_groups>::set_group_start(auto const& group, auto const& pos) & -> void{
          (*cpp2::impl::assert_not_null(forward_context)).set_group_start(group, CPP2_UFCS(base)((pos)));
      }
@@ -229,7 +231,7 @@
  
  #line 162 "cpp2regex.h2"
      template <typename CharT, typename Iter, int max_groups> [[nodiscard]] auto reverse_match_context<CharT,Iter,max_groups>::fail() const& -> decltype(auto) { return match_return<ReverseIter>(false, end); }
-@@ -938,9 +983,6 @@
+@@ -938,9 +985,6 @@
  #line 196 "cpp2regex.h2"
      [[nodiscard]] auto true_end_func::operator()(auto const& cur, auto& ctx) const& -> decltype(auto) { return ctx.pass(cur);  }
  
@@ -239,7 +241,7 @@
  #line 213 "cpp2regex.h2"
      template <typename Func> on_return<Func>::on_return(Func const& f)
          : func{ f }{
-@@ -1002,7 +1044,7 @@
+@@ -1002,7 +1046,7 @@
      }
  
  #line 342 "cpp2regex.h2"
@@ -248,7 +250,7 @@
      {
          auto inner_call {[_0 = (tail), _1 = (end_func)](auto const& tail_cur, auto& tail_ctx) -> auto{
              return _0(tail_cur, tail_ctx, _1); 
-@@ -1011,8 +1053,7 @@
+@@ -1011,8 +1055,7 @@
          if (r.matched) {
              return r; 
          }else {
@@ -258,7 +260,7 @@
              if constexpr (0 != sizeof...(Other)) {
                  return match_first(cur, ctx, end_func, tail, other...); 
              }else {
-@@ -1094,6 +1135,9 @@
+@@ -1094,6 +1137,9 @@
  template<typename CharT, int group, bool case_insensitive, bool reverse> [[nodiscard]] auto group_ref_token_matcher(auto& cur, auto& ctx) -> bool
  {
      auto g {ctx.get_group(group)}; 
@@ -268,7 +270,7 @@
  
      auto group_pos {g.start}; 
      auto group_end {g.end}; 
-@@ -1132,22 +1176,27 @@
+@@ -1132,22 +1178,27 @@
  #line 548 "cpp2regex.h2"
  template<typename CharT, bool match_new_line, bool match_new_line_before_end> [[nodiscard]] auto line_end_token_matcher(auto const& cur, auto& ctx) -> bool
  {
@@ -307,7 +309,7 @@
  }
  
  #line 575 "cpp2regex.h2"
-@@ -1178,19 +1227,51 @@
+@@ -1178,19 +1229,51 @@
      inline CPP2_CONSTEXPR int range_flags::possessive{ 3 };
  
  #line 616 "cpp2regex.h2"
@@ -362,7 +364,7 @@
  #line 629 "cpp2regex.h2"
      template <typename CharT, int min_count, int max_count, int kind> [[nodiscard]] auto range_token_matcher<CharT,min_count,max_count,kind>::is_below_upper_bound(cpp2::impl::in<int> count) -> bool{
          if (-1 == max_count) {return true; }
-@@ -1210,49 +1291,23 @@
+@@ -1210,49 +1293,23 @@
          return true; 
      }
  
@@ -419,7 +421,7 @@
          }
  
          return r; 
-@@ -1261,58 +1316,39 @@
+@@ -1261,58 +1318,39 @@
  #line 691 "cpp2regex.h2"
      template <typename CharT, int min_count, int max_count, int kind> template<typename Iter> [[nodiscard]] auto range_token_matcher<CharT,min_count,max_count,kind>::match_possessive(Iter const& cur, auto& ctx, auto const& inner, auto const& end_func, auto const& other) -> match_return<Iter>
      {
@@ -497,7 +499,7 @@
      }
  
  #line 752 "cpp2regex.h2"
-@@ -1382,9 +1418,9 @@
+@@ -1382,9 +1420,9 @@
  
  #line 821 "cpp2regex.h2"
          template <typename CharT, typename matcher> template <typename Iter> [[nodiscard]] auto regular_expression<CharT,matcher>::search_return<Iter>::get_group_id(cpp2::impl::in<bstring<CharT>> g) const& -> auto{
@@ -509,7 +511,7 @@
              }
              return group_id; 
          }
-@@ -1392,18 +1428,25 @@
+@@ -1392,18 +1430,25 @@
  #line 830 "cpp2regex.h2"
      template <typename CharT, typename matcher> [[nodiscard]] auto regular_expression<CharT,matcher>::find_all(auto&& func, cpp2::impl::in<bview<CharT>> str) const& -> decltype(auto) { return find_all(CPP2_FORWARD(func), str.begin(), str.end()); }
  #line 831 "cpp2regex.h2"
@@ -540,7 +542,7 @@
              cont = r.matched; // First update the continue so that the user can override it.
  
              if (r.matched) {
-@@ -1411,14 +1454,10 @@
+@@ -1411,14 +1456,10 @@
                  cont = func(sr);
              }
  
@@ -557,7 +559,7 @@
                  CPP2_UFCS(reset)(sr.ctx);
              }
          }
-@@ -1427,40 +1466,48 @@
+@@ -1427,40 +1468,54 @@
  #line 861 "cpp2regex.h2"
      template <typename CharT, typename matcher> [[nodiscard]] auto regular_expression<CharT,matcher>::match(cpp2::impl::in<bview<CharT>> str) const& -> decltype(auto) { return match(str.begin(), str.end()); }
  #line 862 "cpp2regex.h2"
@@ -580,6 +582,9 @@
 -        return search_return<Iter>(r.matched && r.pos == end, cpp2::move(ctx), r.pos); 
 +        //  The match must end at the end of the string; the matcher backtracks until it does.
 +        auto at_end {[](auto const& cur, auto& end_ctx) { return cur == end_ctx.end ? end_ctx.pass(cur) : end_ctx.fail(); }};
++        if (!has_required(start, end)) {
++            return search_return<Iter>(false, cpp2::move(ctx), end); 
++        }
 +        auto r {matcher::entry(start, ctx, cpp2::move(at_end))}; 
 +        return search_return<Iter>(r.matched, cpp2::move(ctx), r.pos); 
      }
@@ -611,6 +616,9 @@
      {
          auto r {ctx.fail()}; 
 +        ctx.search_start = start;
++        if (!has_required(start, ctx.end)) {
++            return r; 
++        }
  
          auto cur {start}; 
          for( ; true; (++cur) ) {
@@ -619,7 +627,7 @@
              if (r.matched) {
                  break;
              }
-@@ -1468,10 +1515,6 @@
+@@ -1468,21 +1523,26 @@
              if (cur == ctx.end) {
                  break;
              }
@@ -630,7 +638,16 @@
          }
  
          return r; 
-@@ -1482,7 +1525,10 @@
+     }
+ 
++    template <typename CharT, typename matcher> template<typename Iter> [[nodiscard]] auto regular_expression<CharT,matcher>::has_required(Iter const& start, Iter const& end) -> bool
++    {
++        auto required {matcher::__cpp2_required()}; 
++        return required.empty() || std::search(start, end, required.begin(), required.end()) != end; 
++    }
++
+ #line 907 "cpp2regex.h2"
+     template <typename CharT, typename matcher> [[nodiscard]] auto regular_expression<CharT,matcher>::to_string() const& -> decltype(auto) { return matcher::to_string();  }
  
  #line 911 "cpp2regex.h2"
      template <typename CharT, typename matcher> [[nodiscard]] auto regular_expression<CharT,matcher>::get_iter(cpp2::impl::in<bview<CharT>> str, auto const& pos) -> auto{
@@ -642,7 +659,7 @@
              return str.begin() + pos; 
          }
          else {
-@@ -1490,6 +1536,15 @@
+@@ -1490,6 +1550,15 @@
          }
      }
  

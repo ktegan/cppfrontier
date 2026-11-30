@@ -145,6 +145,8 @@ struct regex_token {
     // The number of characters the token always matches, without backtracking or setting a
     // group, or -1.
     [[nodiscard]] virtual auto fixed_width() const -> int { return -1; }
+    // Characters that every match of the token holds, outside lookarounds, or empty.
+    [[nodiscard]] virtual auto required_literal() const -> std::string { return {}; }
     [[nodiscard]] auto to_string() const -> const std::string& { return string_rep; }
 };
 
@@ -320,6 +322,14 @@ struct list_token final : regex_token {
         }
         return width;
     }
+    auto required_literal() const -> std::string override {
+        auto longest = std::string{};
+        for (const auto& token : tokens) {
+            auto literal = token->required_literal();
+            if (literal.size() > longest.size()) longest = std::move(literal);
+        }
+        return longest;
+    }
     auto reverse() const -> token_ptr override {
         auto reversed = token_vec{};
         for (auto token = tokens.rbegin(); token != tokens.rend(); ++token) {
@@ -391,6 +401,7 @@ struct atomic_group_token final : regex_token {
     }
     auto add_groups(std::set<int>& groups) const -> void override { inner->add_groups(groups); }
     auto max_length() const -> int override { return inner->max_length(); }
+    auto required_literal() const -> std::string override { return inner->required_literal(); }
     auto reverse() const -> token_ptr override {
         auto result = std::make_shared<atomic_group_token>();
         result->inner = inner->reverse();
@@ -438,6 +449,12 @@ struct char_token final : regex_token {
     }
     auto max_length() const -> int override { return capped_length(static_cast<long long>(token.size())); }
     auto fixed_width() const -> int override { return static_cast<int>(token.size()); }
+    auto required_literal() const -> std::string override {
+        const auto cased = std::any_of(token.begin(), token.end(), [](char c) {
+            return std::isalpha(static_cast<unsigned char>(c)) != 0;
+        });
+        return ignore_case && cased ? std::string{} : token;
+    }
     auto reverse() const -> token_ptr override {
         return std::make_shared<char_token>(std::string(token.rbegin(), token.rend()), ignore_case);
     }
@@ -521,6 +538,7 @@ struct group_token final : regex_token {
     }
     auto max_length() const -> int override { return inner->max_length(); }
     auto fixed_width() const -> int override { return number == -1 ? inner->fixed_width() : -1; }
+    auto required_literal() const -> std::string override { return inner->required_literal(); }
     auto reverse() const -> token_ptr override {
         auto result = std::make_shared<group_token>();
         result->number = number;
@@ -577,6 +595,9 @@ struct range_token final : regex_token {
         if (length == 0) return 0;
         if (max_count == -1) return longer_than_lookbehind;
         return capped_length(static_cast<long long>(max_count) * length);
+    }
+    auto required_literal() const -> std::string override {
+        return min_count >= 1 ? inner->required_literal() : std::string{};
     }
     auto reverse() const -> token_ptr override {
         auto result = std::make_shared<range_token>();
@@ -1794,6 +1815,10 @@ auto generate_regex_matcher(std::string_view name, std::string_view pattern) -> 
               "    return __cpp2_r;\n"
               "  }\n";
     source += named_group_lookup(ctx.named_group_ids);
+    // The runtime fails a search at once when the text after its start lacks these characters.
+    const auto required = ctx.get_as_token()->required_literal();
+    source += "  __cpp2_required: () -> std::string_view = { return std::string_view(" +
+        string_literal(required) + ", " + std::to_string(required.size()) + "u); }\n";
     // An ordinary literal and its length keep a CR or NUL that the pattern holds.
     const auto text = modifier_escape + ctx.get_as_token()->to_string() + modifier_escape + modifier;
     source += "  to_string: () -> std::string = { return std::string(" + string_literal(text) +

@@ -231,6 +231,9 @@ matching rules and go with the matchers that
   changes only when it closes, so a backreference inside the group sees its
   previous repetition. A generated function that fails restores the groups
   as they were on entry, so there are no group reset functions.
+- `search`, `match` and `find_all` fail at once when the text from the start
+  position lacks `matcher::__cpp2_required()`, the characters that every
+  match holds, as Perl's required-substring check (`has_required`).
 - `group`, `group_start` and `group_end` with a name pass the context to
   `matcher::get_named_group_index`, which returns the leftmost group of the
   name that is set, as in Perl, and a name that no group has is a contract

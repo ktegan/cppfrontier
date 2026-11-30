@@ -1552,6 +1552,14 @@ these differences.
   a million characters; upstream recurses once per repetition and exhausts the
   stack. A repeated capturing group or element of variable width still
   recurses once per repetition.
+- A `@regex` search or match first looks for the characters that every match
+  holds, as Perl does: the longest literal of the pattern outside
+  alternatives, lookarounds, letters under `i` and quantifiers that allow
+  zero repetitions. When the text from the start position lacks them, it fails at
+  once, so `(a*)*b` on a string of `a`s and `.*x` on one without an `x` end
+  at once (`regex_required_literal` port); upstream tries every position and
+  backtracks exponentially or quadratically. A pattern that has no such
+  literal, as `^(\w+\s?)*$`, still backtracks as upstream's does.
 - A `@regex` object's `match` backtracks until a match ends at the end of the
   string, as metafunctions.md says ("match the entire string"), so `a|ab`
   matches `ab` and `a+?` matches `aaa`; upstream takes the first match and
