@@ -749,7 +749,21 @@
  }
  
  //  is Value
-@@ -2122,9 +2401,9 @@
+@@ -2117,14 +2396,21 @@
+ template<typename T>
+ constexpr auto is( std::optional<T> const& x, auto&& value ) -> bool
+ {
+-    //  Predicate case
+-    if constexpr (valid_predicate<decltype(value), decltype(x)>) {
++    //  Predicate case: of the value held, as of a std::variant's alternative,
++    //  unless the predicate's parameter is the optional
++    if constexpr (requires { requires same_type_as<argument_of_t<decltype(value)>, std::optional<T>>; }) {
++        return value(x);
++    }
++    else if constexpr (valid_predicate<decltype(value), T const&>) {
++        return x.has_value() && value(*x);
++    }
++    else if constexpr (valid_predicate<decltype(value), decltype(x)>) {
          return value(x);
      }
  
@@ -762,7 +776,7 @@
      }
      return false;
  }
-@@ -2133,15 +2412,26 @@
+@@ -2133,15 +2419,26 @@
  //  as
  //
  template<typename T, specialization_of_template<std::optional> X>
@@ -796,7 +810,23 @@
  }
  
  
-@@ -2193,9 +2483,10 @@
+@@ -2185,17 +2482,24 @@
+ template<typename T, typename U>
+ constexpr auto is(std::expected<T, U> const& x, auto&& value) -> bool
+ {
+-    //  Predicate case
+-    if constexpr (requires{ bool{ value(x) }; }) {
++    //  Predicate case: of the value held, as for a std::optional
++    if constexpr (requires { requires same_type_as<argument_of_t<decltype(value)>, std::expected<T, U>>; }) {
++        return value(x);
++    }
++    else if constexpr (requires{ bool{ value(*x) }; }) {
++        return x.has_value() && value(*x);
++    }
++    else if constexpr (requires{ bool{ value(x) }; }) {
+         return value(x);
+     }
+     else if constexpr (std::is_function_v<decltype(value)> || requires{ &value.operator(); }) {
          return false;
      }
  
@@ -810,7 +840,7 @@
      }
      else {
          return false;
-@@ -2306,24 +2597,43 @@
+@@ -2306,24 +2610,43 @@
  
  class finally_presuccess
  {
@@ -861,7 +891,7 @@
      }
  
      finally_presuccess(finally_presuccess const&) = delete;
-@@ -2331,8 +2641,8 @@
+@@ -2331,8 +2654,8 @@
      void operator=    (finally_presuccess &&)     = delete;
  
  private:
@@ -872,7 +902,7 @@
      bool invoke = true;
  };
  
-@@ -2370,7 +2680,7 @@
+@@ -2370,7 +2693,7 @@
          constexpr auto operator++()     -> iterator& { curr = std::min(curr+1, argc);  return *this; }
          constexpr auto operator--()     -> iterator& { curr = std::max(curr-1, 0   );  return *this; }
          constexpr auto operator++(int)  -> iterator  { auto old = *this;  ++*this;  return old; }
@@ -881,7 +911,7 @@
  
          constexpr auto operator<=>(iterator const&) const = default;
  
-@@ -2462,19 +2772,6 @@
+@@ -2462,19 +2785,6 @@
          }
      }
  
@@ -901,7 +931,7 @@
      class iterator 
      {
          TT first = T{};
-@@ -2527,7 +2824,7 @@
+@@ -2527,7 +2837,7 @@
          constexpr auto operator++()    -> iterator& { if (curr != last ) { ++curr; }  return *this; }
          constexpr auto operator--()    -> iterator& { if (curr != first) { --curr; }  return *this; }
          constexpr auto operator++(int) -> iterator  { auto old = *this;  ++*this;  return old; }
@@ -910,7 +940,7 @@
  
          //  And now all the random-access operations which can use relational
          //  comparisons (these functions are valid if T is random-access)
-@@ -2553,11 +2850,11 @@
+@@ -2553,11 +2863,11 @@
  
          friend 
          constexpr auto operator+ (difference_type i, iterator const& iter) -> iterator 
@@ -924,7 +954,7 @@
      };
  
      using const_iterator = typename range<const T>::iterator;
-@@ -2610,8 +2907,9 @@
+@@ -2610,8 +2920,9 @@
      }
  };
  
@@ -936,7 +966,7 @@
  template <typename T, typename U>
      requires has_common_type<T, U>
  range(
-@@ -2907,6 +3205,51 @@
+@@ -2907,6 +3218,51 @@
  
  
  
@@ -988,7 +1018,7 @@
  //-----------------------------------------------------------------------
  //
  //  A static-asserting "as" for better diagnostics than raw 'nonesuch'
-@@ -2924,7 +3267,7 @@
+@@ -2924,7 +3280,7 @@
  //-----------------------------------------------------------------------
  //
  template< typename C >
@@ -997,7 +1027,7 @@
  {
      if constexpr (is_narrowing_v<C, CPP2_TYPEOF(x)>) {
          static_assert(
-@@ -2932,21 +3275,43 @@
+@@ -2932,21 +3288,43 @@
              "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use 'unchecked_narrow<T>' to explicitly force the conversion and possibly lose information"
          );
      }
@@ -1044,7 +1074,7 @@
  }
  
  template< typename C, auto x >
-@@ -2959,15 +3324,11 @@
+@@ -2959,15 +3337,11 @@
                  "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use `unchecked_narrow<T>()` to explicitly force the conversion and possibly lose information"
                  );
          }

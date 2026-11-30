@@ -1759,6 +1759,11 @@ these differences.
   `(x is int:d)$` (`interpolation_conversions` port); and the value query `x is (v)` of a
   class with an `op_is` member, a function or a member template that takes
   `v`, is `x.op_is(v)`, where upstream's never calls it (`is_op_is` port);
+  and the predicate query `x is (pred)` of a `std::optional` or
+  `std::expected` tests the value it holds, false when it holds none, as for
+  an alternative of a `std::variant`, unless `pred`'s parameter is the
+  optional or expected type itself, where upstream's passes `x` to `pred`,
+  so a predicate on the value is false (`is_predicate_optional` port);
   and `x as B` for a base `B`, or a derived class,
   of an rvalue `x`, as at a last use, is an rvalue reference, where
   upstream's does not compile (`as_class_rvalue` port); and the value query `x is (v)` of

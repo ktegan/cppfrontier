@@ -2480,8 +2480,15 @@ constexpr auto is( X const& x ) -> bool {
 template<typename T>
 constexpr auto is( std::optional<T> const& x, auto&& value ) -> bool
 {
-    //  Predicate case
-    if constexpr (valid_predicate<decltype(value), decltype(x)>) {
+    //  Predicate case: of the value held, as of a std::variant's alternative,
+    //  unless the predicate's parameter is the optional
+    if constexpr (requires { requires same_type_as<argument_of_t<decltype(value)>, std::optional<T>>; }) {
+        return value(x);
+    }
+    else if constexpr (valid_predicate<decltype(value), T const&>) {
+        return x.has_value() && value(*x);
+    }
+    else if constexpr (valid_predicate<decltype(value), decltype(x)>) {
         return value(x);
     }
 
@@ -2559,8 +2566,14 @@ constexpr auto is(X const& x) -> bool
 template<typename T, typename U>
 constexpr auto is(std::expected<T, U> const& x, auto&& value) -> bool
 {
-    //  Predicate case
-    if constexpr (requires{ bool{ value(x) }; }) {
+    //  Predicate case: of the value held, as for a std::optional
+    if constexpr (requires { requires same_type_as<argument_of_t<decltype(value)>, std::expected<T, U>>; }) {
+        return value(x);
+    }
+    else if constexpr (requires{ bool{ value(*x) }; }) {
+        return x.has_value() && value(*x);
+    }
+    else if constexpr (requires{ bool{ value(x) }; }) {
         return value(x);
     }
     else if constexpr (std::is_function_v<decltype(value)> || requires{ &value.operator(); }) {
