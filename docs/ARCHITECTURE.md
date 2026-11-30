@@ -693,13 +693,13 @@ absence of Cpp1 type information.
 - Bases (`this: X = ...`) are public Cpp1 bases. A leading `X = value;` or
   `this.X = value;` statement initializes or assigns a base; otherwise
   constructors use the declared initializer. A data member declared before a
-  base lives in a `T_name_as_base` helper base, with a using-declaration
+  base lives in a `__cpp2_T_name_as_base` helper base, with a using-declaration
   carrying its access. Each constructor gives the helper its member as
   `H{M{value}}`, from a leading statement or the default initializer; the
   helper keeps the default initializer itself only when the type declares no
   constructor.
   A type template's helper is a template of the type's parameters, named
-  with them (`H_m_as_base<T>`). A base, or a data member declared before
+  with them (`__cpp2_H_m_as_base<T>`). A base, or a data member declared before
   one, cannot name a member type of its own type.
 - `virtual`, `override`, and `final this` lower to Cpp1 virtual functions
   without ref-qualifiers; a bodyless `virtual` or `override` function is pure.

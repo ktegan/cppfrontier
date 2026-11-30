@@ -1,7 +1,7 @@
 // Source: types.md "this: Base": a data member may be declared before a base,
 // so it is initialized before the base and outlives it, in a type template
 // too. Its helper base is then a template of the type's parameters, named
-// with them, `holder_m_as_base<T>`, also for a pack, a value parameter and an
+// with them, `__cpp2_holder_m_as_base<T>`, also for a pack, a value parameter and an
 // unnamed one; a nested template of a template keeps its own. The type's bare
 // name in the member's type, `*linked`, names its specialization there too,
 // `linked<T>`, and a nested type so named is declared before its helper.

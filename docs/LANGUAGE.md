@@ -42,7 +42,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **`: =`.** `:` and `=` with whitespace or comments between are `:=`
   everywhere, in the experiments' declarations as well.
 - **Reserved names.** Names beginning with `__cpp2_` belong to the translator
-  (`reserved-name`). The runtime support names (`unchecked_*`, `finally`,
+  (`reserved-name`), and so does declaring `cpp2_<name>` for a name of the
+  escape set, such as `cpp2_class`, the Cpp1 spelling of `__identifier__class`. The runtime support names (`unchecked_*`, `finally`,
   `cpp1_ref`, `cpp1_rvalue_ref`) cannot be declared
   (`reserved-support-name`): the translator qualifies them unconditionally,
   so a user declaration would give one spelling two meanings. For the same

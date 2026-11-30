@@ -410,6 +410,12 @@ translation_result translator::translate_source(const std::string& source_data,
                 span, "'" + name + "' is a Cpp2 support name (cpp2::" + name +
                 ") and cannot be declared"});
         }
+        // `cpp2_class` is the Cpp1 spelling of `__identifier__class`.
+        if (name.starts_with("cpp2_") && is_escapable_cpp1_name(std::string_view{name}.substr(5))) {
+            result.diagnostics.push_back({"reserved-name", diagnostic_severity::error, span,
+                "'" + name + "' is the Cpp1 spelling of the name '" + name.substr(5) +
+                "' (__identifier__" + name.substr(5) + ") and cannot be declared"});
+        }
     };
     // The Cpp1 code names `cpp2::` and `std::`, which a namespace, type or type
     // template parameter of that name would hide; a namespace at file scope

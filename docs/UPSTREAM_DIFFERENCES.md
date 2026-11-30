@@ -912,7 +912,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   so `operator+: type = { }`, `operator+ := 1;` or a parameter `operator+: int`
   is `operator-name`; upstream emits it. Such a keyword after `.` or `..`,
   `x.this()`, is an error, where upstream emits it. Names
-  beginning with `__cpp2_` are reserved for the translator (`reserved-name`).
+  beginning with `__cpp2_` are reserved for the translator (`reserved-name`),
+  and so is a declaration of `cpp2_<name>` for a name of the escape set,
+  `cpp2_class`, which upstream lets collide with `__identifier__class`.
   A name in the escape set is spelled `cpp2_<name>` in using-declarations,
   using-directives and namespace aliases too; upstream emits `using and::or;`.
 - `_` in a template argument, `h: std::vector<_> = ();`, a template
