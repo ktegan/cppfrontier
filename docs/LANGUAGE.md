@@ -1703,21 +1703,37 @@ leaves open.
   (`enum-base`), since its value is its only data.
 - **`@regex`** follows Perl's documented rules and diagnoses what Perl
   rejects. Where Perl's result depends on its optimizer, a group in a loop
-  keeps its last successful match, as PCRE and Python do; a result perlre
-  does not state follows the rules it does state. `search(str, start)`,
-  `match(str, start)` and `find_all(f, str, start)` search `str` from `start`
-  as Perl does from pos(), and `find_all` starts each search where the
-  previous match ended, as `//g`, where a match may not be empty at the
-  position where the previous one was empty. `start` and `start + length`
-  are clamped to the string, and a negative `length` is an empty range.
-  A pattern written as an ordinary string literal has its escape sequences
-  decoded first, as for any string, so `"a\\d"` is the pattern `a\d`, and
-  `"a\d"`, whose `\d` is no escape sequence, is an error that suggests
-  `\\d` or a raw string literal; a raw string literal, `R"(a\d)"`, is the
-  pattern as written. A delimited escape, `"\u{41}"`, is an error in a
-  pattern, which decodes only the escapes of C++20. A `(...)$` in an
-  ordinary string is an interpolation, as in any string, so a pattern that
-  holds one, as `"^(ab)$"`, is an error that suggests a raw string literal. UPSTREAM_DIFFERENCES.md lists the cases.
+  keeps its last successful match, as PCRE and Python do; a result perlre does
+  not state follows the rules it does state. `search(str, start)`, `match(str,
+  start)` and `find_all(f, str, start)` search `str` from `start` as Perl does
+  from pos(), and `find_all` starts each search where the previous match
+  ended, as `//g`, where a match may not be empty at the position where the
+  previous one was empty. `start` and `start + length` are clamped to the
+  string, and a negative `length` is an empty range. `group("n")`,
+  `group_start("n")` and `group_end("n")` refer to the leftmost group named
+  `n` that is set, as Perl's `$+{n}`, and a name that no group has is a
+  contract violation. A `[:` in a bracketed class whose name no `:]` closes
+  before the first `]`, as `[[:alpha]]`, is an error, where Perl warns and
+  reads its characters as members. A relative reference `\g-1` counts back
+  from the groups opened before it, whose numbers each alternative of a branch
+  reset restarts, so `(?|(a)|\g-1b)` is an error, where Perl counts the groups
+  of the earlier alternatives. The modifiers `c`, `g` and `o`, which belong to
+  Perl's match operator, are errors. A search fails at once when the text from
+  its start lacks the longest literal that every match holds, as in Perl, so
+  `(a*)*b` on a string of `a`s does not backtrack. A pattern written as an
+  ordinary string literal has its escape sequences decoded first, as for any
+  string, so `"a\\d"` is the pattern `a\d`, and `"a\d"`, whose `\d` is no
+  escape sequence, is an error that suggests `\\d` or a raw string literal; a
+  raw string literal, `R"(a\d)"`, is the pattern as written. Adjacent literals
+  join after each is decoded, as in C++, so `"a" R"(\d)"` is `a\d`. A
+  delimited escape, `"\u{41}"`, is an error in a pattern, which decodes only
+  the escapes of C++20. A `(...)$` in an ordinary string is an interpolation,
+  as in any string, so a pattern that holds one, as `"^(ab)$"`, is an error
+  that suggests a raw string literal. A `regex` or `regex_*` member declared
+  with `==` is an error, since a regular expression is not a compile-time
+  constant, and so is a template parameter in scope named as a member the
+  runtime calls (`context`, `entry`, `get_named_group_index`, `to_string`,
+  `<name>_matcher`). UPSTREAM_DIFFERENCES.md lists the cases.
 
 ## Mixed files
 

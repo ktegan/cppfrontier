@@ -1,0 +1,39 @@
+// Source: metafunctions.md @regex: a @regex type may be a template, and may be
+// nested in one, whatever its template parameters are named. The generated
+// matcher's own names begin with `__cpp2_`, so a parameter named `CharT`,
+// `Iter`, `i`, `r`, `ctx`, `cur`, `other` or `name` does not clash with them.
+// Upstream cppfront emits Cpp1 that redeclares such a parameter.
+#include <iostream>
+
+words: @regex <CharT, Iter> type = {
+    regex := R"((?<word>[a-z]+)\s+\k<word>)";  // a repeated word
+    regex_ci := R"(/(ab)+c?/i)";
+    first: CharT = ();
+    count: Iter = ();
+}
+
+limits: @regex <i: int, r: int, ctx: int, cur: int, other: int, name: int> type = {
+    regex := R"((?=\d)\d{2,3}(?<!0)|x(?>y|yz)|(?<=q)r\K!)";
+    total: () -> int = i + r + ctx + cur + other + name;
+}
+
+outer: <CharT> type = {
+    inner: @regex type = {
+        regex := R"(^(a|b)*?c\1?$)";
+    }
+    value: CharT = ();
+}
+
+main: () = {
+    w: words<char, int> = ();
+    s := w.regex.search("so the the end");
+    std::cout << s.matched << " " << s.group_start(0) << " " << s.group("word") << "\n";
+    std::cout << w.regex_ci.search("xAbABC").group(0) << "\n";
+
+    l: limits<1, 2, 3, 4, 5, 6> = ();
+    std::cout << l.regex.search("a120 150").group(0) << " " << limits<1, 2, 3, 4, 5, 6>::total() << "\n";
+    std::cout << l.regex.search("qr!").group_start(0) << "\n";
+
+    n: outer<int>::inner = ();
+    std::cout << n.regex.match("abcb").matched << n.regex.match("abca").matched << "\n";
+}
