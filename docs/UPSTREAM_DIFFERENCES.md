@@ -1503,8 +1503,11 @@ these differences.
   reads every digit of a longer number, a group may be referenced before it
   (`(?:\1b|(a))+`), which upstream rejects, a reference to a name that
   several groups have refers to the leftmost of them that is set, as perlre
-  says (upstream refers to the first group of the name, so
-  `(?:(?<n>a)|(?<n>b))\k<n>` does not match `bb`), and `\g0` is an error.
+  says, and so does `group("n")` (upstream refers to the first group of the
+  name, so `(?:(?<n>a)|(?<n>b))\k<n>` does not match `bb` and
+  `(?<n>a)|(?<n>b)` on `b` gives `group("n")` `""`), `group`, `group_start`
+  and `group_end` with a name that no group has are a contract violation "no
+  group named 'zz'" (upstream reads index -1), and `\g0` is an error.
   As in Perl, a group number with a leading 0 (`\g01`), `\k` with a number
   (`\k<1>`), blanks around a reference's name outside braces (`\k< n >`), and
   the modifier sequences `(?--i)`, `(?i^)`, `(?^d)`, `(?aaa)` and `(?dd)` are

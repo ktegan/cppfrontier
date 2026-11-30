@@ -1726,16 +1726,28 @@ auto parse_context::parse_until(char term) -> bool {
     return error_message.empty();
 }
 
-auto named_group_lookup(const std::map<std::string, int>& named_groups) -> std::string {
-    auto result = std::string{"  get_named_group_index: (__cpp2_name) -> int = {\n"};
-    if (named_groups.empty()) return result + "    _ = __cpp2_name;\n    return -1;\n  }\n";
+// The group a name refers to: as in Perl, the leftmost group of the name that is set, or
+// the first one when none is.
+auto named_group_lookup(const std::map<std::string, std::vector<int>>& named_groups) -> std::string {
+    auto result = std::string{"  get_named_group_index: (__cpp2_name, __cpp2_ctx) -> int = {\n"};
+    auto body = std::string{};
+    auto uses_ctx = false;
     auto separator = std::string{"    "};
-    for (const auto& [name, id] : named_groups) {
-        result += separator + "if __cpp2_name == " + string_literal(name) + " { return " +
-            std::to_string(id) + "; }\n";
+    for (const auto& [name, ids] : named_groups) {
+        body += separator + "if __cpp2_name == " + string_literal(name) + " {";
+        for (const auto group : ids) {
+            if (ids.size() < 2) break;
+            const auto id = std::to_string(group);
+            body += " if __cpp2_ctx..get_group(" + id + ").matched { return " + id + "; }";
+        }
+        uses_ctx = uses_ctx || ids.size() > 1;
+        body += " return " + std::to_string(ids.front()) + "; }\n";
         separator = "    else ";
     }
-    return result + "    else { return -1; }\n  }\n";
+    if (named_groups.empty()) result += "    _ = __cpp2_name;\n";
+    if (!uses_ctx) result += "    _ = __cpp2_ctx;\n";
+    if (named_groups.empty()) return result + "    return -1;\n  }\n";
+    return result + body + "    else { return -1; }\n  }\n";
 }
 
 struct regex_matcher final {
@@ -1773,7 +1785,7 @@ auto generate_regex_matcher(std::string_view name, std::string_view pattern) -> 
               "    if __cpp2_r.matched { __cpp2_ctx..set_group_end(0, __cpp2_r.pos); }\n"
               "    return __cpp2_r;\n"
               "  }\n";
-    source += named_group_lookup(ctx.named_groups);
+    source += named_group_lookup(ctx.named_group_ids);
     // An ordinary literal and its length keep a CR or NUL that the pattern holds.
     const auto text = modifier_escape + ctx.get_as_token()->to_string() + modifier_escape + modifier;
     source += "  to_string: () -> std::string = { return std::string(" + string_literal(text) +

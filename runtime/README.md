@@ -231,6 +231,11 @@ matching rules and go with the matchers that
   changes only when it closes, so a backreference inside the group sees its
   previous repetition. A generated function that fails restores the groups
   as they were on entry, so there are no group reset functions.
+- `group`, `group_start` and `group_end` with a name pass the context to
+  `matcher::get_named_group_index`, which returns the leftmost group of the
+  name that is set, as in Perl, and a name that no group has is a contract
+  violation "no group named '...'"; upstream's returns the first group of the
+  name and reads index -1 for an unknown name.
 
 `cpp2units.h` is this project's own: the `cpp2::quantity` template that `@unit`
 types alias (docs/EXPERIMENTS.md), included when a file uses `@unit`.

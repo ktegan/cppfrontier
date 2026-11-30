@@ -1418,9 +1418,9 @@ template<typename CharT, bool negate> [[nodiscard]] auto word_boundary_token_mat
 
 #line 821 "cpp2regex.h2"
         template <typename CharT, typename matcher> template <typename Iter> [[nodiscard]] auto regular_expression<CharT,matcher>::search_return<Iter>::get_group_id(cpp2::impl::in<bstring<CharT>> g) const& -> auto{
-            auto group_id {matcher::get_named_group_index(g)}; 
+            auto group_id {matcher::get_named_group_index(g, ctx)}; 
             if (-1 == group_id) {
-                // TODO: Throw error.
+                cpp2_default.report_violation(("no group named '" + bstring<CharT>(g) + "'").c_str());
             }
             return group_id; 
         }

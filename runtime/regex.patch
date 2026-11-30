@@ -497,6 +497,18 @@
      }
  
  #line 752 "cpp2regex.h2"
+@@ -1382,9 +1418,9 @@
+ 
+ #line 821 "cpp2regex.h2"
+         template <typename CharT, typename matcher> template <typename Iter> [[nodiscard]] auto regular_expression<CharT,matcher>::search_return<Iter>::get_group_id(cpp2::impl::in<bstring<CharT>> g) const& -> auto{
+-            auto group_id {matcher::get_named_group_index(g)}; 
++            auto group_id {matcher::get_named_group_index(g, ctx)}; 
+             if (-1 == group_id) {
+-                // TODO: Throw error.
++                cpp2_default.report_violation(("no group named '" + bstring<CharT>(g) + "'").c_str());
+             }
+             return group_id; 
+         }
 @@ -1392,18 +1428,25 @@
  #line 830 "cpp2regex.h2"
      template <typename CharT, typename matcher> [[nodiscard]] auto regular_expression<CharT,matcher>::find_all(auto&& func, cpp2::impl::in<bview<CharT>> str) const& -> decltype(auto) { return find_all(CPP2_FORWARD(func), str.begin(), str.end()); }
