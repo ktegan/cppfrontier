@@ -1703,7 +1703,9 @@ leaves open.
   ordinary string is an interpolation, as in any string, so a pattern that
   holds one, as `"^(ab)$"`, is an error that suggests a raw string literal. A
   `regex` or `regex_*` member declared with `==` is an error, since a
-  regular expression is not a compile-time constant. UPSTREAM_DIFFERENCES.md lists the cases.
+  regular expression is not a compile-time constant, and so is a template
+  parameter in scope named as a member the runtime calls (`context`,
+  `entry`, `get_named_group_index`, `to_string`, `<name>_matcher`). UPSTREAM_DIFFERENCES.md lists the cases.
 
 ## Mixed files
 

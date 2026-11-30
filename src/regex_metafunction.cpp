@@ -1945,6 +1945,17 @@ auto apply_regex(ir_declaration& type, std::vector<diagnostic>& diagnostics) -> 
         }
         return true;
     });
+    // A member may not redeclare a template parameter in scope, so the members the runtime
+    // calls by name may not be named as one.
+    for (const auto& parameter : type.template_names_in_scope) {
+        if (parameter == "context" || parameter == "entry" || parameter == "get_named_group_index" ||
+            parameter == "to_string" ||
+            (parameter.ends_with("_matcher") &&
+             expressions.contains(parameter.substr(0, parameter.size() - 8)))) {
+            error(type.span, "the template parameter '" + parameter + "' has the name of a "
+                  "member that @regex generates - rename it");
+        }
+    }
     auto generated = std::string{};
     for (const auto& [name, expression] : expressions) {
         auto matcher = generate_regex_matcher(name, expression.first);

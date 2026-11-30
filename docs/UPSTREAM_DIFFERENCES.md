@@ -1459,7 +1459,9 @@ these differences.
   The matcher's own names, other than the members the runtime calls, begin
   with `__cpp2_`, so a template parameter of the type or of a type enclosing
   it may be named `CharT`, `Iter`, `i` or `r`; upstream's matcher redeclares
-  such a parameter.
+  such a parameter. A template parameter with the name of a member the
+  runtime calls, `context`, `entry`, `get_named_group_index`, `to_string` or
+  `<name>_matcher`, is an error; upstream emits Cpp1 that does not compile.
 - A `@regex` member's raw string may have a delimiter, `R"d(...)d"`, so a
   pattern can hold `)"`; upstream reports an unknown string format.
 - A `@regex` member's initializer may be adjacent string literals, joined
