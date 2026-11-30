@@ -1104,7 +1104,19 @@ private:
         return result;
     }
 
+    // An integer or character literal, or a constant of a fundamental type
+    // declared with `==` or a value template parameter, which `as` checks at
+    // compile time.
     [[nodiscard]] auto is_as_literal(const expression& node) const -> bool {
+        if (node.kind == expression_kind::name && options_.scopes != nullptr &&
+            options_.point.valid()) {
+            const auto* found = options_.scopes->lookup(raw(node), options_.point);
+            if (found != nullptr) found = options_.scopes->resolve(*found);
+            if (found != nullptr && found->is_constant &&
+                found->type.kind == type_kind::fundamental) {
+                return true;
+            }
+        }
         auto index = node.first;
         if (node.kind == expression_kind::prefix && node.last == node.first + 2 &&
             (token(index) == "-" || token(index) == "+")) {

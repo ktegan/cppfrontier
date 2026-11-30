@@ -1733,11 +1733,11 @@ these differences.
   upstream's is false for an optional or any (`as_same_type` port); and
   `x as T` of such an `x` holding a `T` that `T{x}` would also construct, as
   `std::vector<std::any>{x}` does, is the `T` it holds, and `x as Y` of a
-  `std::optional` or `std::variant` that cannot hold a `Y` is `Y{x}` where
-  that constructs, where upstream's overloads are ambiguous
+  `std::variant` that cannot hold a `Y` is `Y{x}` where that constructs,
+  where upstream's overloads are ambiguous
   (`as_list_from_dynamic` and `as_construct_from_dynamic` ports); and
-  `o as D` of a `std::optional` whose value type is a base of `D` throws
-  `std::bad_optional_access`, as `o is D` is false, where upstream's
+  `o as D` of a `std::optional` whose value type is a base of `D` is a
+  static assertion, as `o is D` is statically false, where upstream's
   `static_cast`s the value to a `D` it is not (`as_optional_derived` port); and
   `o is T` of a `std::optional` holding a value is whether `o as T` returns
   it, so `o is *B` is false for an optional of a `D`, where upstream's
@@ -1784,9 +1784,24 @@ these differences.
   `dynamic_cast<D*>(pb)`, which upstream's runtime rejects as an unsafe
   pointer conversion (`as_pointer_downcast` port), and with `-fno-rtti` a
   downcast, `pa* as D` or `pa as *D`, is a static assertion that `as` cannot
-  check it, where upstream's `pa* as D` does not compile; and `p is *const int`
-  is true for a non-null `*int`, where upstream's is false
-  (`is_pointer_pointee` port); and `start ..< 5` for an `i64 start`
+  check it, where upstream's `pa* as D` does not compile, and so is a test
+  `pa* is D` or `pa is *D`, which upstream's runtime reports as a violation
+  when it runs; and `p is *const int` is true for a `*int`, and a pointer
+  test that is static for the pointee, as `pd is *B` for a base `B`, is
+  true also for a null pointer, where upstream's is false
+  (`is_pointer_pointee` port); and `x as bool` of an integer other than
+  `bool` is a static assertion that suggests `x != 0`, where upstream's
+  checks an `i8` at run time and rejects a `u8` and an `i32` with other
+  messages; and `as` of a named `==` constant of a fundamental type, or of
+  a value template parameter, is checked at compile time as a literal is,
+  and an integer constant converts to a floating-point type that holds it
+  exactly, so `k as u8` for `k: i32 == 5` and `5 as double` compile, where
+  upstream's rejects both (`as_constant` port); and `x as O` or `p as *O`
+  for unrelated polymorphic classes is a `dynamic_cast`, where upstream's
+  does not compile (`as_cross_cast` port); and `o as T` for a
+  `std::optional` `o` and a `T` it cannot hold, as `o as bool`, is a
+  static assertion that suggests `o.has_value()`, where upstream's
+  constructs `T{o}` or throws; and `start ..< 5` for an `i64 start`
   compiles, where upstream's `range` constructor delegates to itself
   (`range_bound_types` port); and `range`'s iterator gives
   `end - begin` as the size, so a container constructed from two of them

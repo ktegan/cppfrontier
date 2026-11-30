@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first thirty-six are collected in
+Differences from upstream in `cpp2util.h`. The first thirty-nine are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -39,10 +39,15 @@ Differences from upstream in `cpp2util.h`. The first thirty-six are collected in
   which returns `v`; upstream finds both overloads and the call is ambiguous.
   Nor does the general `as` construct `C{x}` from such an `x` that can hold
   a `C`, so `a as std::vector<std::any>` is the vector `a` holds, while `as`
-  a type that a `std::optional` or `std::variant` cannot hold is the general
-  `as` where `C{x}` constructs it; upstream's call is ambiguous in both.
+  a type that a `std::variant` cannot hold is the general `as` where `C{x}`
+  constructs it; upstream's call is ambiguous in both. `as` a type that a
+  `std::optional` cannot hold, as `o as bool` or `o as std::any`, is a
+  static assertion that suggests `o.has_value()` or `(o as V) as T`, and
+  `o is bool` is `std::false_type`, so an `inspect` leaves out such an
+  alternative; upstream's call is ambiguous where `C{o}`
+  constructs and throws otherwise.
   A `std::optional` holds its value type and its bases, so `o as D` for a
-  class `D` derived from the value type fails as `o is D` does; upstream's
+  class `D` derived from the value type is such a static assertion; upstream's
   `static_cast`s the value to a `D`, which it never is. Nor does `is` for `std::any` and `std::optional` (nor, for
   `std::optional`, `is` a base of it), so `o is O` is the general `is`, statically true as for `std::variant` and every other type,
   also for an empty optional; upstream's is false. `o is T` for a
@@ -119,10 +124,23 @@ Differences from upstream in `cpp2util.h`. The first thirty-six are collected in
   rejects it as an unsafe pointer conversion, and its `as` compares the
   pointees as references, which `std::is_base_of_v` never relates.
 - `p is *T` tests the pointee as `p* is T` does whatever the cv-qualifiers
-  of `T`, so a non-null `*int` is a `*const int` as a `*D` is a `*const D`,
-  and a `*void` is a `*void` (or `*const void`) and no other pointer;
-  upstream's `p is *const int` is false for a non-null `*int`, and its
-  `pv is *int` dereferences the `void*`, which does not compile.
+  of `T`, so a `*int` is a `*const int` as a `*D` is a `*const D`, and a
+  `*void` is a `*void` (or `*const void`) and no other pointer. A test that
+  is static for the pointee, as for the same type or a base, holds whatever
+  `p` holds, also null; only a downcast tests a non-null `p` at run time.
+  Upstream's `p is *const int` is false for a `*int`, its test of a null
+  pointer is false, and its `pv is *int` dereferences the `void*`, which
+  does not compile.
+- `x as bool` of an integer other than `bool`, also a literal, is a static
+  assertion that suggests `x != 0`; upstream's checks an `i8` at run time,
+  rejects a `u8` with "No safe 'as' cast available" and an `i32` as
+  narrowing.
+- `as<C, x>()` of an integer constant takes a floating-point `C` that holds
+  `x` exactly, so `5 as double` is `5.0`; upstream's rejects it as narrowing.
+- `as` a polymorphic class that is no base of the operand's class, a
+  cross-cast, is `dynamic_cast`, which throws `std::bad_cast` for a
+  reference and is null for a pointer, as for a downcast; upstream's has no
+  `as` for it.
 - `out` has a move constructor that joins the chain of the `out` it is moved
   from, so the `out` argument that a UFCS call such as `x.f(out b)`
   forwards shares the construction state of the temporary the call
@@ -153,7 +171,10 @@ Differences from upstream in `cpp2util.h`. The first thirty-six are collected in
 - With `CPP2_NO_RTTI`, `as_` reports a downcast of a polymorphic class, or of
   a pointer to one, as one it cannot check, since `-fno-rtti` disables
   `dynamic_cast`; upstream's `Dynamic_cast` then returns `nullptr`, which
-  does not compile as the reference that `pa* as D` returns.
+  does not compile as the reference that `pa* as D` returns. So does `is` for
+  a polymorphic class that is not the operand's type or a base of it, as in
+  `pa* is D`, where upstream's `Dynamic_cast` reports a violation of
+  `type_safety` that names `as` when the test runs.
 - `x is T` for a `std::any` tests `std::any_cast`, which needs no RTTI, so
   it compiles with `CPP2_NO_RTTI`; upstream's compares `std::any::type()`
   with `typeid`, which `-fno-rtti` disables.

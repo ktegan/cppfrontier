@@ -1091,7 +1091,7 @@ TEST_CASE("restricted runtime options compile with matching compiler flags",
     CHECK(run.exit_status == 0);
 }
 
-TEST_CASE("an as downcast of a polymorphic type without RTTI says it cannot be checked",
+TEST_CASE("an as or is downcast of a polymorphic type without RTTI says it cannot be checked",
           "[runtime][as][rtti][hunt]") {
     const auto compiler = std::string{CPPFRONTIER_GXX};
     if (compiler.empty()) SKIP("g++ is unavailable");
@@ -1125,15 +1125,19 @@ TEST_CASE("an as downcast of a polymorphic type without RTTI says it cannot be c
     for (const auto* cast : {"std::cout << (pa* as B).f();", "std::cout << (pa as *B)*.f();",
                              "std::cout << (pa* as const B).f();",
                              "std::cout << inspect pa* -> int { is B as c = c.f(); is _ = 0; };",
-                             "if pa* is B as c { std::cout << c.f(); }"}) {
+                             "if pa* is B as c { std::cout << c.f(); }",
+                             "std::cout << (pa* is B);", "std::cout << (pa is *B);",
+                             "std::cout << inspect pa* -> int { is B = 1; is _ = 0; };"}) {
         CAPTURE(cast);
         const auto compiled = compile(std::string{"    "} + cast + "\n");
         INFO("compiler output: " << compiled.output);
         REQUIRE_FALSE(compiled.timed_out);
         CHECK(compiled.exit_status != 0);
-        // The first error is the static assertion.
-        CHECK(compiled.output.find("error:") == compiled.output.find(
-            "error: static assertion failed: 'as' cannot check a downcast with -fno-rtti"));
+        // The first error is a static assertion of 'as' or 'is'.
+        const auto first = compiled.output.find("error:");
+        const auto line = compiled.output.substr(first, compiled.output.find('\n', first) - first);
+        CHECK((line.starts_with("error: static assertion failed: 'as' cannot check a downcast with -fno-rtti") ||
+               line.starts_with("error: static assertion failed: 'is' cannot test a downcast with -fno-rtti")));
     }
 }
 
@@ -1231,6 +1235,9 @@ TEST_CASE("is and as that cannot apply are static assertions",
         const char* message;
     };
     constexpr auto value_message = "value cannot be compared with the subject";
+    constexpr auto optional_message = "'as' a type the std::optional cannot hold - write "
+        "o.has_value() to test for a value, or (o as V) as T to convert the V it holds";
+    constexpr auto bool_message = "'as bool' of an integer is not a test - write x != 0";
     for (const auto& [source, message] : {
              // A value query outside generic code, also as an inspect alternative
              example{"S: type = { operator=: (out this) = { } }\n"
@@ -1242,6 +1249,14 @@ TEST_CASE("is and as that cannot apply are static assertions",
              example{"main: () = { a: std::any = 1; _ = a is (\"hi\"); }\n", value_message},
              example{"main: () = { a: std::any = 1; b: std::any = 1; _ = a is (b); }\n",
                      value_message},
+             // `as` a type a std::optional cannot hold
+             example{"main: () = { o: std::optional<int> = 3; _ = o as bool; }\n",
+                     optional_message},
+             example{"main: () = { o: std::optional<int> = 3; _ = o as std::any; }\n",
+                     optional_message},
+             // An integer `as bool`, also a literal
+             example{"main: () = { i: u8 = 1; _ = i as bool; }\n", bool_message},
+             example{"main: () = { _ = 1 as bool; }\n", bool_message},
          }) {
         CAPTURE(source);
         const auto translated = cppfrontier::translator{}.translate_source(source);

@@ -1966,6 +1966,12 @@ constexpr auto is( X const& x ) -> auto {
         && std::is_polymorphic_v<X>
     )
     {
+#ifdef CPP2_NO_RTTI
+        static_assert(
+            dependent_false<C>::value,
+            "'is' cannot test a downcast with -fno-rtti, which disables dynamic_cast"
+            );
+#endif
         return Dynamic_cast<C const*>(&x) != nullptr;
     }
     else if constexpr (
@@ -1979,7 +1985,8 @@ constexpr auto is( X const& x ) -> auto {
         return x == X();
     }
     //  A pointer is tested by its pointee, which the cv-qualifiers of
-    //  C's pointee do not change; a 'void*' is only a 'void*'
+    //  C's pointee do not change; a 'void*' is only a 'void*'. A test that
+    //  is static for the pointee, as for a base, does not depend on null.
     else if constexpr (
         std::is_pointer_v<C>
         && std::is_pointer_v<X>
@@ -1988,6 +1995,10 @@ constexpr auto is( X const& x ) -> auto {
         using P = std::remove_cv_t<std::remove_pointer_t<C>>;
         if constexpr (std::is_void_v<std::remove_pointer_t<X>>) {
             return std::bool_constant<std::is_void_v<P>>{};
+        }
+        else if constexpr (std::is_same_v<decltype(is<P>(*x)), std::true_type>
+                           || std::is_same_v<decltype(is<P>(*x)), std::false_type>) {
+            return decltype(is<P>(*x)){};
         }
         else {
             if (x != nullptr) {
@@ -2061,27 +2072,39 @@ constexpr auto is_unsafe_pointer_conversion_v =
     ;
 
 //  A pointer to a polymorphic base cast to a pointer to a type derived from
-//  it, which 'as' checks with dynamic_cast
+//  it, or to another polymorphic class (a cross-cast), which 'as' checks with
+//  dynamic_cast
 template< typename To, typename From >
 constexpr auto is_dynamic_pointer_downcast_v =
     std::is_pointer_v<To>
     && std::is_pointer_v<From>
-    && std::is_base_of_v<std::remove_cv_t<std::remove_pointer_t<From>>, std::remove_cv_t<std::remove_pointer_t<To>>>
+    && (std::is_base_of_v<std::remove_cv_t<std::remove_pointer_t<From>>, std::remove_cv_t<std::remove_pointer_t<To>>>
+        || (std::is_polymorphic_v<std::remove_cv_t<std::remove_pointer_t<From>>>
+            && std::is_polymorphic_v<std::remove_cv_t<std::remove_pointer_t<To>>>
+            && !std::is_base_of_v<std::remove_cv_t<std::remove_pointer_t<To>>, std::remove_cv_t<std::remove_pointer_t<From>>>))
     && requires (From f) { dynamic_cast<To>(f); }
     ;
 
-//  A polymorphic class cast to a class derived from it, or a pointer to one
-//  cast to a pointer to a derived class, which 'as' checks with dynamic_cast
+//  A polymorphic class cast to a class derived from it or to another
+//  polymorphic class, or a pointer to one cast to a pointer to such a class,
+//  which 'as' checks with dynamic_cast
 template< typename To, typename From >
 constexpr auto is_polymorphic_downcast_v =
     std::is_pointer_v<To> == std::is_pointer_v<From>
     && std::is_polymorphic_v<std::remove_cv_t<std::remove_pointer_t<From>>>
     && !std::is_same_v<std::remove_cv_t<std::remove_pointer_t<To>>, std::remove_cv_t<std::remove_pointer_t<From>>>
-    && std::is_base_of_v<std::remove_cv_t<std::remove_pointer_t<From>>, std::remove_cv_t<std::remove_pointer_t<To>>>
+    && (std::is_base_of_v<std::remove_cv_t<std::remove_pointer_t<From>>, std::remove_cv_t<std::remove_pointer_t<To>>>
+        || (std::is_polymorphic_v<std::remove_cv_t<std::remove_pointer_t<To>>>
+            && !std::is_base_of_v<std::remove_cv_t<std::remove_pointer_t<To>>, std::remove_cv_t<std::remove_pointer_t<From>>>))
     ;
 
 template <typename... Ts>
 constexpr auto program_violates_type_safety_guarantee = sizeof...(Ts) < 0;
+
+//  An integer other than bool cast to bool, which 'as' rejects for `x != 0`
+template< typename To, typename From >
+constexpr auto is_integer_as_bool_v =
+    std::is_same_v<To, bool> && std::is_integral_v<From> && !std::is_same_v<From, bool>;
 
 //  For literals we can check for safe 'narrowing' at a compile time (e.g., 1 as std::size_t)
 template< typename C, auto x >
@@ -2095,6 +2118,22 @@ constexpr bool is_castable_v =
         )
     );
 
+//  An integer constant that a floating-point type represents exactly
+template< typename C, auto x >
+constexpr bool is_exact_floating_v = [] {
+    using X = CPP2_TYPEOF(x);
+    if constexpr (std::is_floating_point_v<C> && std::is_integral_v<X> && !std::is_same_v<X, bool>) {
+        using U = std::make_unsigned_t<X>;
+        auto magnitude = U(x);
+        if constexpr (std::is_signed_v<X>) { if (x < 0) { magnitude = U(0) - U(x); } }
+        return std::numeric_limits<C>::digits >= std::numeric_limits<U>::digits
+            || magnitude <= (U(1) << std::numeric_limits<C>::digits);
+    }
+    else {
+        return false;
+    }
+}();
+
 //  As
 //
 
@@ -2102,7 +2141,7 @@ template< typename C, auto x >
     requires (std::is_arithmetic_v<C> && std::is_arithmetic_v<CPP2_TYPEOF(x)>)
 constexpr auto as() -> auto
 {
-    if constexpr ( is_castable_v<C, x> ) {
+    if constexpr ( is_castable_v<C, x> || is_exact_floating_v<C, x> ) {
         return static_cast<C>(x);
     } else {
         return nonesuch;
@@ -2188,9 +2227,11 @@ constexpr auto as(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> declty
             ||  std::is_floating_point_v<CPP2_TYPEOF(x)>
             ||  std::is_base_of_v<C, CPP2_TYPEOF(x)>
             ||  std::is_base_of_v<CPP2_TYPEOF(x), C>
-            //  A std::any, std::optional or std::variant that can hold a `C`
-            //  converts by its own `as`
-            ||  (requires { C{CPP2_FORWARD(x)}; } && !can_hold_as<C, CPP2_TYPEOF(x)>)
+            ||  (std::is_polymorphic_v<C> && std::is_polymorphic_v<CPP2_TYPEOF(x)>)
+            //  A std::any or std::variant that can hold a `C`, and any
+            //  std::optional, converts by its own `as`
+            ||  (requires { C{CPP2_FORWARD(x)}; } && !can_hold_as<C, CPP2_TYPEOF(x)>
+                 && !specialization_of_template<CPP2_TYPEOF(x), std::optional>)
             )
 {
     if constexpr (
@@ -2232,7 +2273,10 @@ constexpr auto as(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> declty
             return cpp2::forward_like<decltype(x)>(static_cast<C&>(x));
         }
     }
-    else if constexpr (std::is_base_of_v<CPP2_TYPEOF(x), C>) {
+    //  A downcast, or a cross-cast to another polymorphic class, checks with
+    //  dynamic_cast, which throws std::bad_cast when `x` is no `C`
+    else if constexpr (std::is_base_of_v<CPP2_TYPEOF(x), C>
+                       || (std::is_polymorphic_v<C> && std::is_polymorphic_v<CPP2_TYPEOF(x)>)) {
         if constexpr (std::is_const_v<std::remove_reference_t<decltype(x)>>) {
             return cpp2::forward_like<decltype(x)>(Dynamic_cast<C const&>(x));
         } else {
@@ -2484,11 +2528,17 @@ constexpr auto as( X && x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> declty
 //
 template<typename T, specialization_of_template<std::optional> X>
     requires (!std::is_same_v<std::remove_cv_t<T>, X> && !std::is_base_of_v<T, X>)
-constexpr auto is( X const& x ) -> bool { 
-    if (!x.has_value()) {
-        return std::same_as<T, empty>;
+constexpr auto is( X const& x ) -> auto { 
+    //  A type the optional cannot hold, which `as` rejects
+    if constexpr (!std::same_as<T, empty> && !can_hold_as<T, X> && !optional_pointer_upcast<T, X>) {
+        return std::false_type{};
     }
-    return can_hold_as<T, X> || optional_pointer_upcast<T, X>;
+    else {
+        if (!x.has_value()) {
+            return std::same_as<T, empty>;
+        }
+        return can_hold_as<T, X> || optional_pointer_upcast<T, X>;
+    }
 }
 
 //  is Value
@@ -2520,11 +2570,19 @@ constexpr auto is( std::optional<T> const& x, auto&& value ) -> auto
 
 //  as
 //
+//  `as` a type the optional cannot hold, such as `bool`, is an error, as
+//  `is` that type is false
 template<typename T, specialization_of_template<std::optional> X>
-    requires (!std::is_same_v<T, std::remove_cvref_t<X>>
-              && (can_hold_as<T, std::remove_cvref_t<X>> || !requires (X&& x) { T{CPP2_FORWARD(x)}; }))
+    requires (!std::is_same_v<T, std::remove_cvref_t<X>>)
 constexpr auto as( X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltype(auto) { 
-    if constexpr (optional_pointer_upcast<T, std::remove_cvref_t<X>>) {
+    if constexpr (!can_hold_as<T, std::remove_cvref_t<X>> && !optional_pointer_upcast<T, std::remove_cvref_t<X>>) {
+        static_assert(
+            dependent_false<T>::value,
+            "'as' a type the std::optional cannot hold - write o.has_value() to test for a value, or (o as V) as T to convert the V it holds"
+            );
+        return nonesuch;
+    }
+    else if constexpr (optional_pointer_upcast<T, std::remove_cvref_t<X>>) {
         if (!x.has_value()) { Throw( std::bad_optional_access(), "'as' cast failed for 'std::optional'" CPP2_SOURCE_LOCATION_ARG_AS); }
         return static_cast<T>(*x);
     }
@@ -3506,7 +3564,13 @@ constexpr auto as() -> auto
 template< typename C >
 constexpr auto as_( auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltype(auto)
 {
-    if constexpr (is_narrowing_v<C, CPP2_TYPEOF(x)>) {
+    if constexpr (is_integer_as_bool_v<C, CPP2_TYPEOF(x)>) {
+        static_assert(
+            program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
+            "'as bool' of an integer is not a test - write x != 0"
+        );
+    }
+    else if constexpr (is_narrowing_v<C, CPP2_TYPEOF(x)>) {
         static_assert(
             program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
             "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use 'unchecked_narrow<T>' to explicitly force the conversion and possibly lose information"
@@ -3560,7 +3624,10 @@ constexpr auto as_( auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> dec
 template< typename C, auto x >
 constexpr auto as_() -> decltype(auto)
 {
-    if constexpr (requires { as<C, x>(); }) {
+    if constexpr (is_integer_as_bool_v<C, CPP2_TYPEOF(x)>) {
+        return as_<C>(x);
+    }
+    else if constexpr (requires { as<C, x>(); }) {
         if constexpr( std::is_same_v< CPP2_TYPEOF((as<C, x>())), nonesuch_ > ) {
             static_assert(
                 program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,

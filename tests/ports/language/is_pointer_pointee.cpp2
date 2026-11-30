@@ -1,8 +1,11 @@
 // Source: expressions.md "is": `pb is *D` tests the type of the object a
-// pointer points to, and is false for a null pointer. The cv-qualifiers of
-// neither pointee change the test, so a `*int` is a `*const int` as a `*D`
-// is a `*const D`, and a `*void` is a `*void` and points to no known type. Upstream: `p is *const int` is false for a non-null `*int`,
-// and `pv is *int` does not compile.
+// pointer points to, and a downcast is false for a null pointer; a test that
+// is static for the pointee, as for its own type or a base, holds also for a
+// null pointer. The cv-qualifiers of neither pointee change the test, so a
+// `*int` is a `*const int` as a `*D` is a `*const D`, and a `*void` is a
+// `*void` and points to no known type. Upstream: `p is *const int` is false
+// for a `*int`, a null pointer is no pointer type, and `pv is *int` does not
+// compile.
 base: @polymorphic_base type = { }
 derived: type = { this: base = (); }
 other: type = { this: base = (); }
@@ -22,5 +25,7 @@ main: () = {
     std::cout << (pd is *const derived) << (pb is *const derived) << (pb is *derived)
               << (pb is *other) << (pb is *const other) << "\n";
     q: *int = unchecked_cast<*int>(nullptr);
-    std::cout << (q is *const int) << (q is void) << "\n";
+    nb: *base = unchecked_cast<*base>(nullptr);
+    nd: *derived = unchecked_cast<*derived>(nullptr);
+    std::cout << (q is *const int) << (q is void) << (nd is *base) << (nb is *derived) << "\n";
 }
