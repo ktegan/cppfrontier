@@ -171,7 +171,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   nested type `Inner` whole, as `Inner` does. A name a declaration holds or
   names is the declaration its own namespace finds, so `V` in `M` holds
   `M::V`, not `N::V`, and a name qualified by a type, `s::k`, names only that
-  type's member. A type's template parameter or member type alias hides an alias
+  type's member. A file-scope type that holds whole a later type that
+  cannot move ahead of it, as one that needs a Cpp1 line between them,
+  waits until that type is defined, when both are in the same regions. A type's template parameter or member type alias hides an alias
   of the same name declared elsewhere. A concept that names
   one that is not, or such a concept, is defined in source order, and a type
   whose template head, `requires` clause or template parameter defaults name

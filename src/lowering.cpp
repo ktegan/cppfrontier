@@ -9326,6 +9326,79 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         const auto& chain = chain_at(line);
         return chain.size() >= base->size() && std::equal(base->begin(), base->end(), chain.begin());
     };
+    // A file-scope type that holds whole a type not yet defined, a later one
+    // that did not move ahead of it or one waiting, waits until that type is
+    // defined, in place or moved, when both are in the same regions, since it
+    // cannot be defined before.
+    struct waiting_holder final {
+        const ir_declaration* declaration = nullptr;
+        line_text text;
+        // How many of the types it waits for are not yet defined.
+        std::size_t awaited = 0;
+    };
+    auto waiting_holders = std::vector<waiting_holder>{};
+    auto waiting_declarations = std::set<const ir_declaration*>{};
+    // The waiting holder and awaited type that the definition of each type,
+    // or of the file-scope declaration that holds it, defines.
+    auto holder_waits = std::multimap<const ir_declaration*, std::pair<std::size_t, std::size_t>>{};
+    auto awaited_defined = std::set<std::pair<std::size_t, std::size_t>>{};
+    auto defined_types = std::set<const ir_declaration*>{};
+    const auto awaited_types = [&](const ir_declaration& holder, const line_text& rendered) {
+        auto result = std::vector<std::pair<const ir_declaration*, const ir_declaration*>>{};
+        if (!is_type(holder) || !holder.alias.empty()) return result;
+        const auto& entries = index_of(program.declarations);
+        const auto own = own_names(holder, rendered);
+        for (const auto& name : complete_names(holder)) {
+            if (own.contains(name)) continue;
+            for (auto [entry, last] = entries.objects.equal_range(name); entry != last; ++entry) {
+                const auto* type = entry->second.object;
+                const auto& path = entry->second.path;
+                if (!is_type(*type) || !type->alias.empty() || moved_objects.contains(type) ||
+                    defined_types.contains(type) ||
+                    !may_name_in(rendered, name, path.empty() ? nullptr : path.back(), nullptr)) {
+                    continue;
+                }
+                const auto* top = path.empty() ? type : path.front();
+                if (!waiting_declarations.contains(top) &&
+                    position(type->span.begin) < position(holder.span.begin)) {
+                    continue;
+                }
+                if (chain_of(type->span.begin.line) != chain_of(holder.span.begin.line)) {
+                    return decltype(result){};
+                }
+                result.emplace_back(type, top);
+            }
+        }
+        return result;
+    };
+    const auto wait_for = [&](const ir_declaration& holder, line_text text,
+        const std::vector<std::pair<const ir_declaration*, const ir_declaration*>>& awaited) {
+        const auto index = waiting_holders.size();
+        waiting_holders.push_back({&holder, std::move(text), awaited.size()});
+        waiting_declarations.insert(&holder);
+        for (std::size_t each = 0; each < awaited.size(); ++each) {
+            holder_waits.emplace(awaited[each].first, std::pair{index, each});
+            holder_waits.emplace(awaited[each].second, std::pair{index, each});
+        }
+    };
+    // Records that `defined` is defined, and emits by `emit` each waiting
+    // type that then waits for nothing, which is defined in turn.
+    const auto define_type = [&](const ir_declaration& defined, const auto& emit) {
+        for (auto pending = std::vector<const ir_declaration*>{&defined}; !pending.empty();) {
+            const auto* value = pending.back();
+            pending.pop_back();
+            if (!defined_types.insert(value).second) continue;
+            for (auto [entry, last] = holder_waits.equal_range(value); entry != last; ++entry) {
+                auto& waiting = waiting_holders[entry->second.first];
+                if (!awaited_defined.insert(entry->second).second || --waiting.awaited != 0) {
+                    continue;
+                }
+                emit(*waiting.declaration, std::move(waiting.text));
+                waiting_declarations.erase(waiting.declaration);
+                pending.push_back(waiting.declaration);
+            }
+        }
+    };
     for (auto index = top_index; index < tail_index; ++index) {
         const auto line_number = line_number_at(index);
         if (next_declaration != program.declarations.end() &&
@@ -9347,9 +9420,13 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                         return render_type_definitions(render_type_definitions, object);
                     },
                     [&](const ir_declaration& object, line_text text) {
-                        suspend_regions(object.span.begin.line);
-                        enter_regions(object.span.begin.line);
-                        emit_line(object.span.begin.line, std::move(text), object.span.end.line);
+                        const auto emit = [&](const ir_declaration& value, line_text text) {
+                            suspend_regions(value.span.begin.line);
+                            enter_regions(value.span.begin.line);
+                            emit_line(value.span.begin.line, std::move(text), value.span.end.line);
+                        };
+                        emit(object, std::move(text));
+                        define_type(object, emit);
                     }));
                 resume_regions();
                 // A using-declaration waits for the functions it names, here
@@ -9376,14 +9453,32 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     waiting_usings.push_back({&*next_declaration, {}, std::move(rendered)});
                 }
                 else if (!moved_objects.contains(&*next_declaration)) {
-                    enter_regions(next_declaration->span.begin.line);
-                    emit_line(next_declaration->span.begin.line, std::move(rendered),
-                              next_declaration->span.end.line);
+                    if (const auto awaited = awaited_types(*next_declaration, rendered);
+                        !awaited.empty()) {
+                        wait_for(*next_declaration, std::move(rendered), awaited);
+                    }
+                    else {
+                        enter_regions(next_declaration->span.begin.line);
+                        emit_line(next_declaration->span.begin.line, std::move(rendered),
+                                  next_declaration->span.end.line);
+                    }
                 }
+            }
+            if (!waiting_declarations.contains(&*next_declaration)) {
+                define_type(*next_declaration, [&](const ir_declaration& value, line_text text) {
+                    enter_regions(value.span.begin.line);
+                    emit_line(value.span.begin.line, std::move(text), value.span.end.line);
+                });
             }
             covered_through = std::max(covered_through, next_declaration->span.end.line);
         }
         copy_source_line(index);
+    }
+    for (auto& waiting : waiting_holders) {
+        if (!waiting_declarations.contains(waiting.declaration)) continue;
+        enter_regions(waiting.declaration->span.begin.line);
+        emit_line(waiting.declaration->span.begin.line, std::move(waiting.text),
+                  waiting.declaration->span.end.line);
     }
     leave_regions();
     // The regions at the end of the copied lines, where a push region that
