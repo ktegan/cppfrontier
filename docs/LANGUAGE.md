@@ -574,7 +574,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   assignment from that type is written, either of them perhaps naming it
   through an alias of this translation unit or naming a function type's
   parameters otherwise, except in a polymorphic type
-  (one with a base or a virtual function). So a
+  (one with a base or a virtual function). A `@union`'s converting
+  constructor gives an assignment that assigns a constructed value,
+  `*this = U(x)`, so the active alternative is replaced also on a path where
+  the constructor sets none. A generated move function is `noexcept`, except
+  one generated from a `throws` copy function, whose code it runs. So a
   type that writes its copy and move constructors, as `@copy_constructible`
   does, is not assignable, which Cpp2, without `= delete`, says no other way.
   A `@copyable` type has a copy assignment, so one that declares

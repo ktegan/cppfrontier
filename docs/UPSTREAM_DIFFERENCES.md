@@ -689,6 +689,14 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `m = _;` in the written assignment, or write a converting assignment
   explicitly. Upstream emits the assignment, which the Cpp1 compiler
   rejects inside the generated function.
+- A `@union`'s converting constructor gives an assignment that assigns a
+  constructed value, `*this = U(x)`, which replaces the active alternative
+  also on a path where the constructor sets none; upstream's runs the
+  constructor's body on the assigned object, which keeps the old
+  alternative there.
+- A move function generated from a `throws` copy function is not
+  `noexcept`; upstream's is, so an exception the copy code throws
+  terminates.
 - A capture of `that` whole, `that$`, in a copy constructor
   (`operator=: (out this, that)`), in a function expression or a
   postcondition, is `copy-captures-that`: copying `that`

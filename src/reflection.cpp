@@ -377,6 +377,7 @@ auto make_value_set_member(const ir_declaration& source, const ir_declaration& t
     member.requires_clause = source.requires_clause;
     member.contracts = source.contracts;
     member.is_constexpr = source.is_constexpr;
+    member.throws = source.throws;
     member.function_statements = source.function_statements;
     member.body = source.body;
     member.cpp1_body = source.cpp1_body;
@@ -517,9 +518,23 @@ auto generate_value_set(ir_program& program, const alias_names& aliases, ir_decl
     // that differ in passing style or constraints give overloads.
     for (const auto* conversion : conversions) {
         if (!has_assignment_from(program, aliases, type, conversion->parameters[1].type)) {
-            generated.push_back(make_value_set_member(
+            auto& assignment = generated.emplace_back(make_value_set_member(
                 *conversion, type,
                 ir_declaration::special_member_kind::copy_assignment));
+            // A @union's constructor need not set an alternative on every path,
+            // so its assignment assigns a constructed value, which destroys the
+            // active alternative.
+            if (has_metaclass(type, "union")) {
+                const auto& source = conversion->parameters[1];
+                const auto name = cpp1_identifier(source.name);
+                assignment.function_statements = nullptr;
+                assignment.contracts.clear();
+                assignment.cpp1_body = "{ *this = " + cpp1_identifier(type.name) + "(" +
+                    (source.passing == passing_style::move || source.passing == passing_style::copy
+                         ? "std::move(" + name + ")"
+                     : source.passing == passing_style::forward ? "CPP2_FORWARD(" + name + ")"
+                     : name) + "); }";
+            }
         }
     }
 

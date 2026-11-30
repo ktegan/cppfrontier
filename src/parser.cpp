@@ -377,7 +377,8 @@ private:
 
     // As upstream, a destructor, move or swap function is noexcept, so it
     // cannot be declared `throws`.
-    auto consume_throws(const declaration& output) -> void {
+    auto consume_throws(declaration& output) -> void {
+        output.throws = true;
         const auto& parameters = output.parameters;
         const auto that_second = parameters.size() == 2 && parameters[1].name == "that";
         if ((output.name == "operator=" && parameters.size() == 1 &&

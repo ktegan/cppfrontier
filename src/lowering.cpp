@@ -3274,8 +3274,9 @@ auto render_function_signature(const ir_declaration& declaration, bool with_defa
     }
     if (declaration.special_member ==
         ir_declaration::special_member_kind::move_constructor) {
+        // One generated from a `throws` copy may throw.
         return owner + "([[maybe_unused]] " + render_name(declaration.special_member_owner) +
-            "&& that) noexcept";
+            "&& that)" + (declaration.throws ? "" : " noexcept");
     }
     if (declaration.special_member ==
         ir_declaration::special_member_kind::destructor) {
@@ -3294,7 +3295,7 @@ auto render_function_signature(const ir_declaration& declaration, bool with_defa
     auto result = "auto " + std::string{qualifier} + render_name(declaration.name) + "(" +
         render_function_parameters(declaration, with_defaults, scopes, true) + ")";
     if (declaration.special_member ==
-        ir_declaration::special_member_kind::move_assignment) {
+        ir_declaration::special_member_kind::move_assignment && !declaration.throws) {
         result += " noexcept";
     }
     const auto specifier = this_specifier(declaration);
