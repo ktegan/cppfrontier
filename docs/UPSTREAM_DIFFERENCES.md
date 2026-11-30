@@ -1740,7 +1740,11 @@ these differences.
   upstream's does not compile for a `std::any` and always throws for a
   `std::variant` (`as_const_target` port), and `x is const T` is true where
   it returns it, where upstream's is false for a `std::variant`
-  (`is_const_target` port); and `x as B` for a base `B`, or a derived class,
+  (`is_const_target` port); and `x is T` ignores the top-level
+  cv-qualifiers of `T` and of the type of `x`, so `x is const int` is true
+  for an `int x`, where upstream's is false, also for an alternative of a
+  `std::variant<const int, double>`, which `v as int` returns, where
+  upstream's does not compile (`is_type_cv` port); and `x as B` for a base `B`, or a derived class,
   of an rvalue `x`, as at a last use, is an rvalue reference, where
   upstream's does not compile (`as_class_rvalue` port); and the value query `x is (v)` of
   a `std::optional` or `std::expected` is `x == v`, so `o is (std::nullopt)`

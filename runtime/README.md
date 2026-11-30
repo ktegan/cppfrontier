@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first twenty-seven are collected in
+Differences from upstream in `cpp2util.h`. The first twenty-eight are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -148,6 +148,11 @@ Differences from upstream in `cpp2util.h`. The first twenty-seven are collected 
 - `x is T` for a `std::any` tests `std::any_cast`, which needs no RTTI, so
   it compiles with `CPP2_NO_RTTI`; upstream's compares `std::any::type()`
   with `typeid`, which `-fno-rtti` disables.
+- `x is T` ignores the top-level cv-qualifiers of `T` and of the type of
+  `x`, so `x is const int` is true for an `int x`, and `vp is *int` for a
+  `volatile int* vp`; upstream's are false. So do `is` and `as` for an
+  alternative of a `std::variant`, so `v as int` returns the `const int` of
+  a `std::variant<const int, double>`, which upstream's does not compile.
 - `CPP2_SOURCE_LOCATION_NONE_AS` passes an empty location to `as_`, which
   lowering emits for an `as` in a `requires` clause or a type: Clang cannot
   mangle the default `std::source_location::current()` in a template's

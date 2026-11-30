@@ -1892,7 +1892,7 @@ constexpr auto is( X&& ) {
 template< typename C, typename X >
 constexpr auto is( X const& x ) -> auto {
     if constexpr (
-        std::is_same_v<C, X>
+        std::is_same_v<std::remove_cv_t<C>, std::remove_cv_t<X>>
         || std::is_base_of_v<C, X>
     )
     {
@@ -2102,7 +2102,15 @@ constexpr bool optional_pointer_upcast<C, std::optional<T>> =
     && std::is_convertible_v<T, C>;
 
 template< typename C, typename... Ts >
-constexpr bool can_hold_as<C, std::variant<Ts...>> = (std::is_same_v<std::remove_cv_t<C>, Ts> || ...);
+constexpr bool can_hold_as<C, std::variant<Ts...>> = (std::is_same_v<std::remove_cv_t<C>, std::remove_cv_t<Ts>> || ...);
+
+//  Whether a `std::variant` has a const alternative that `as<C>` may return
+template< typename C, typename X >
+constexpr bool has_const_alternative = false;
+
+template< typename C, typename... Ts >
+constexpr bool has_const_alternative<C, std::variant<Ts...>> =
+    ((std::is_const_v<Ts> && std::is_same_v<std::remove_cv_t<C>, std::remove_cv_t<Ts>>) || ...);
 
 template< typename C >
 constexpr auto as(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(auto)
@@ -2206,7 +2214,7 @@ template< typename C, specialization_of_template<std::variant> X >
 constexpr auto is( X const& x ) -> auto
 {
     if constexpr (
-        std::is_same_v<C, X>
+        std::is_same_v<std::remove_cv_t<C>, X>
         || std::is_base_of_v<C, X>
     )
     {
@@ -2225,7 +2233,7 @@ constexpr auto is( X const& x ) -> auto
             }
         }
         return type_find_if(x, [&]<typename It>(It const&) -> bool {
-            if (x.index() == It::index) { return std::is_same_v<std::remove_cv_t<C>, std::variant_alternative_t<It::index, X>>;}
+            if (x.index() == It::index) { return std::is_same_v<std::remove_cv_t<C>, std::remove_cv_t<std::variant_alternative_t<It::index, X>>>;}
             return false;
         }) != std::variant_npos;
     }
@@ -2262,10 +2270,11 @@ constexpr auto as(X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(
 {
     //  Found separately from `ptr`, since GCC cannot compare the address of a
     //  temporary's alternative with null in a constant initializer
-    constness_like_t<C, decltype(x)>* ptr = nullptr;
+    using A = constness_like_t<C, decltype(x)>;
+    std::conditional_t<has_const_alternative<C, std::remove_cvref_t<X>>, A const, A>* ptr = nullptr;
     auto found = false;
     type_find_if(CPP2_FORWARD(x), [&]<typename It>(It const&) -> bool {
-        if constexpr (std::is_same_v< typename It::type, std::remove_cv_t<C> >) { if (CPP2_FORWARD(x).index() ==  It::index) { ptr = &std::get<It::index>(x); found = true; return true; } }; 
+        if constexpr (std::is_same_v< std::remove_cv_t<typename It::type>, std::remove_cv_t<C> >) { if (CPP2_FORWARD(x).index() ==  It::index) { ptr = &std::get<It::index>(x); found = true; return true; } }; 
         return false;
     });
     if (!found) { Throw( std::bad_variant_access(), "'as' cast failed for 'variant'" CPP2_SOURCE_LOCATION_ARG_AS); }
@@ -2281,7 +2290,7 @@ concept adt = requires (X const& x) {
 
 template< typename C, adt X >
 constexpr auto is( X const& x ) -> auto {
-    if constexpr (std::is_same_v<C, X> || std::is_base_of_v<C, X>) {
+    if constexpr (std::is_same_v<std::remove_cv_t<C>, X> || std::is_base_of_v<C, X>) {
         return std::true_type{};
     }
     else {
@@ -2346,7 +2355,7 @@ concept destructurable = destructurable_size<T, N>;
 //  is Type
 //
 template<typename T, std::same_as<std::any> X>
-    requires (!std::is_same_v<T, X>)
+    requires (!std::is_same_v<std::remove_cv_t<T>, X>)
 constexpr auto is( X const& x ) -> bool{
     if (!x.has_value()) {
         return std::is_same_v<T,empty>;
@@ -2395,7 +2404,7 @@ constexpr auto as( X && x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> declty
 //  is Type
 //
 template<typename T, specialization_of_template<std::optional> X>
-    requires (!std::is_same_v<T, X> && !std::is_base_of_v<T, X>)
+    requires (!std::is_same_v<std::remove_cv_t<T>, X> && !std::is_base_of_v<T, X>)
 constexpr auto is( X const& x ) -> bool { 
     if (!x.has_value()) {
         return std::same_as<T, empty>;
