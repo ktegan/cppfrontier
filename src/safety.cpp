@@ -2744,17 +2744,36 @@ private:
         return result;
     }
 
+    // The number of tokens of a value of type std::nullptr_t, `std::nullptr_t()`
+    // or `decltype(nullptr){}`, beginning at token `index`, or zero.
+    auto null_object_length(std::size_t index) const -> std::size_t {
+        auto at = index + (text(index) == "::" ? 1 : 0);
+        if (text(at) == "std::nullptr_t") ++at;
+        else if (text(at) == "decltype" && text(at + 1) == "(" && text(at + 2) == "nullptr" &&
+                 text(at + 3) == ")") {
+            at += 4;
+        }
+        else return 0;
+        if ((text(at) == "(" && text(at + 1) == ")") || (text(at) == "{" && text(at + 1) == "}")) {
+            return at + 2 - index;
+        }
+        return 0;
+    }
+
     // Whether the value beginning at `index` is null or an integer: `nullptr`,
     // an integer literal or `()`, in any number of grouping parentheses.
     auto is_null_value(std::size_t index) const -> bool {
         auto depth = std::size_t{0};
         while (text(index + depth) == "(") ++depth;
         if (depth > 0 && text(index + depth) == ")") return true;
-        if (index + depth >= (*tokens_).size() || !is_null_or_integer((*tokens_)[index + depth])) {
-            return false;
+        if (index + depth >= (*tokens_).size()) return false;
+        auto length = null_object_length(index + depth);
+        if (length == 0) {
+            if (!is_null_or_integer((*tokens_)[index + depth])) return false;
+            length = 1;
         }
-        for (auto close = std::size_t{1}; close <= depth; ++close) {
-            if (text(index + depth + close) != ")") return false;
+        for (auto close = std::size_t{0}; close < depth; ++close) {
+            if (text(index + depth + length + close) != ")") return false;
         }
         return true;
     }

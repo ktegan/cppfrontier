@@ -891,7 +891,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   object.
 - A pointer initialized or assigned from `nullptr`, an integer or `()` in
   grouping parentheses, `p = (nullptr);`, is rejected as without them, and so
-  is a constant pointer, `p: *int == nullptr;`; upstream accepts both.
+  is a constant pointer, `p: *int == nullptr;`; upstream accepts both. So is
+  a value of type `std::nullptr_t` written as one, `std::nullptr_t()` or
+  `decltype(nullptr){}`, which upstream accepts (`null_object_error` port).
 - An `@enum` enumerator `_;` is `enum-anonymous-enumerator`; upstream
   accepts it as an enumerator named `_`.
 - A type alias's value takes the checks of a declared type: `A: type ==

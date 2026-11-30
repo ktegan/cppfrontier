@@ -1602,7 +1602,8 @@ leaves open.
   reject but a fold cannot call, so it is `comparison-fold`; a fold of a
   test of each element, `(... && (xs < n))`, is not.
 - **Null pointers.** A pointer initialized or assigned from `nullptr`, an
-  integer or `()`, also in grouping parentheses, is rejected, whether it is
+  integer, `()` or a value of type `std::nullptr_t` written as one
+  (`std::nullptr_t()`, `decltype(nullptr){}`), also in grouping parentheses, is rejected, whether it is
   an object, a constant (`p: *int == nullptr;`), a parameter, a template
   parameter or a typed value (`:*int = nullptr`)
   (`pointer-null-initialization`, `pointer-null-assignment`).
