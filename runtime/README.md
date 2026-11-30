@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first thirty-five are collected in
+Differences from upstream in `cpp2util.h`. The first thirty-six are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -187,6 +187,10 @@ Differences from upstream in `cpp2util.h`. The first thirty-five are collected i
   that includes an array or `std::any` value. `is_value(x, value)`, which
   the translator emits outside templates, static_asserts that it is not.
   Upstream's returns `false`.
+- `type_is<X, T>()` is the translator's `T is X` for a type `T`: whether
+  `x is X` is statically true for an `x` of type `T`, and for `void`,
+  whether `X` is `void`; for a constant `T`, as in a type, it is `T is X`.
+  Upstream has no type subjects.
 - `CPP2_SOURCE_LOCATION_NONE_AS` passes an empty location to `as_`, which
   lowering emits for an `as` in a `requires` clause or a type: Clang cannot
   mangle the default `std::source_location::current()` in a template's

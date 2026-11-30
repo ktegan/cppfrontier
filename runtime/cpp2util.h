@@ -2639,6 +2639,38 @@ constexpr auto as(X const& x) -> decltype(auto)
 #endif
 
 
+//  `T is X` for a type `T`: whether `x is X` is statically true for an `x` of
+//  type `T`, and for `void`, whether `X` is `void`; for a constant `T`, as in
+//  a type, it is `T is X`
+//
+template<typename X, typename T>
+constexpr auto type_is() -> bool {
+    if constexpr (std::is_void_v<T>) { return std::is_void_v<X>; }
+    else { return std::is_same_v<decltype(is<X>(std::declval<T const&>())), std::true_type>; }
+}
+
+template<template<typename...> class X, typename T>
+constexpr auto type_is() -> bool {
+    if constexpr (std::is_void_v<T>) { return false; }
+    else { return std::is_same_v<decltype(is<X>(std::declval<T const&>())), std::true_type>; }
+}
+
+template<template<typename, auto> class X, typename T>
+constexpr auto type_is() -> bool {
+    if constexpr (std::is_void_v<T>) { return false; }
+    else { return std::is_same_v<decltype(is<X>(std::declval<T const&>())), std::true_type>; }
+}
+
+template<typename X, auto V>
+constexpr auto type_is() -> bool { return static_cast<bool>(is<X>(V)); }
+
+template<template<typename...> class X, auto V>
+constexpr auto type_is() -> bool { return static_cast<bool>(is<X>(V)); }
+
+template<template<typename, auto> class X, auto V>
+constexpr auto type_is() -> bool { return static_cast<bool>(is<X>(V)); }
+
+
 //  A value query outside generic code: a value that can never match is an error
 //
 constexpr auto is_value( auto const& x, auto&& value ) -> bool

@@ -155,6 +155,9 @@ struct cpp1_expression_options {
     // a constant, and an `as` passes no source location, a default argument
     // that Clang cannot mangle in a template's signature.
     bool constant = false;
+    // The text is a value template argument in a type, rendered without
+    // `scopes`, where a name may be a type or a constant.
+    bool type_argument = false;
     // Name lookup for the rendered text, which appears at `point`.
     const scope_model* scopes = nullptr;
     scope_point point;

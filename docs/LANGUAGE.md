@@ -1070,8 +1070,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   statically true for a value `x` of type `T`, so it matches the same type,
   a base (`D is B`), a template (`T is std::vector`) and a concept declared
   here (`C<T>`), and is false where `x is X` would test at run time, as for
-  unrelated polymorphic types. It lowers to the constant expression
-  `std::is_same_v<decltype(cpp2::impl::is<X>(std::declval<T const&>())), std::true_type>`.
+  unrelated polymorphic types; `void is void` is true. It lowers to the
+  constant expression `cpp2::impl::type_is<X, T>()`. In a type, as in
+  `std::bool_constant<T is int>`, where the translator does not look names
+  up, a name before `is` lowers to the same, which takes a type or a
+  constant: for a constant `N`, it is `N is X`.
   An `inspect` on such a subject tests each alternative the same way. A value
   or predicate after `is`, as in `T is 0` or `is (0) = ...`, also after `|`,
   is `type-subject-value`, and so is a binding or destructuring of the

@@ -923,10 +923,42 @@
      }
  }
  
-@@ -2232,6 +2554,16 @@
+@@ -2232,6 +2554,48 @@
  }
  #endif
  
++
++//  `T is X` for a type `T`: whether `x is X` is statically true for an `x` of
++//  type `T`, and for `void`, whether `X` is `void`; for a constant `T`, as in
++//  a type, it is `T is X`
++//
++template<typename X, typename T>
++constexpr auto type_is() -> bool {
++    if constexpr (std::is_void_v<T>) { return std::is_void_v<X>; }
++    else { return std::is_same_v<decltype(is<X>(std::declval<T const&>())), std::true_type>; }
++}
++
++template<template<typename...> class X, typename T>
++constexpr auto type_is() -> bool {
++    if constexpr (std::is_void_v<T>) { return false; }
++    else { return std::is_same_v<decltype(is<X>(std::declval<T const&>())), std::true_type>; }
++}
++
++template<template<typename, auto> class X, typename T>
++constexpr auto type_is() -> bool {
++    if constexpr (std::is_void_v<T>) { return false; }
++    else { return std::is_same_v<decltype(is<X>(std::declval<T const&>())), std::true_type>; }
++}
++
++template<typename X, auto V>
++constexpr auto type_is() -> bool { return static_cast<bool>(is<X>(V)); }
++
++template<template<typename...> class X, auto V>
++constexpr auto type_is() -> bool { return static_cast<bool>(is<X>(V)); }
++
++template<template<typename, auto> class X, auto V>
++constexpr auto type_is() -> bool { return static_cast<bool>(is<X>(V)); }
++
 +
 +//  A value query outside generic code: a value that can never match is an error
 +//
@@ -940,7 +972,7 @@
  } // impl
  
  
-@@ -2306,24 +2638,43 @@
+@@ -2306,24 +2670,43 @@
  
  class finally_presuccess
  {
@@ -991,7 +1023,7 @@
      }
  
      finally_presuccess(finally_presuccess const&) = delete;
-@@ -2331,8 +2682,8 @@
+@@ -2331,8 +2714,8 @@
      void operator=    (finally_presuccess &&)     = delete;
  
  private:
@@ -1002,7 +1034,7 @@
      bool invoke = true;
  };
  
-@@ -2370,7 +2721,7 @@
+@@ -2370,7 +2753,7 @@
          constexpr auto operator++()     -> iterator& { curr = std::min(curr+1, argc);  return *this; }
          constexpr auto operator--()     -> iterator& { curr = std::max(curr-1, 0   );  return *this; }
          constexpr auto operator++(int)  -> iterator  { auto old = *this;  ++*this;  return old; }
@@ -1011,7 +1043,7 @@
  
          constexpr auto operator<=>(iterator const&) const = default;
  
-@@ -2460,26 +2811,23 @@
+@@ -2460,26 +2843,23 @@
              }
              ++last; 
          }
@@ -1050,7 +1082,7 @@
  
          // Helper type trait to check for the existence of iterator_category
          template <typename I, typename = void>
-@@ -2498,7 +2846,7 @@
+@@ -2498,7 +2878,7 @@
          using reference         = T&;
          using iterator_category = typename range_iterator_category<T>::tag;
  
@@ -1059,7 +1091,7 @@
  
          constexpr iterator(TT const& f, TT const& l, TT start) : first{ f }, last{ l }, curr{ start } {}
  
-@@ -2520,14 +2868,22 @@
+@@ -2520,14 +2900,22 @@
                  }
              }
              else { 
@@ -1085,7 +1117,7 @@
  
          //  And now all the random-access operations which can use relational
          //  comparisons (these functions are valid if T is random-access)
-@@ -2542,7 +2898,7 @@
+@@ -2542,7 +2930,7 @@
                  }
              }
              else {
@@ -1094,7 +1126,7 @@
              }
          }
  
-@@ -2553,11 +2909,11 @@
+@@ -2553,11 +2941,11 @@
  
          friend 
          constexpr auto operator+ (difference_type i, iterator const& iter) -> iterator 
@@ -1108,7 +1140,7 @@
      };
  
      using const_iterator = typename range<const T>::iterator;
-@@ -2569,7 +2925,11 @@
+@@ -2569,7 +2957,11 @@
      constexpr auto begin()        -> iterator       { return iterator{ first, last, first }; }
      constexpr auto end()          -> iterator       { return iterator{ first, last, last }; }
      constexpr auto size()   const -> std::size_t    { return unchecked_narrow<std::size_t>(ssize()); }
@@ -1121,7 +1153,7 @@
      constexpr auto empty()  const -> bool           { return first == last; }
  
      constexpr auto front() const -> T { 
-@@ -2605,13 +2965,14 @@
+@@ -2605,13 +2997,14 @@
              }
          }
          else { 
@@ -1139,7 +1171,7 @@
  template <typename T, typename U>
      requires has_common_type<T, U>
  range(
-@@ -2907,6 +3268,51 @@
+@@ -2907,6 +3300,51 @@
  
  
  
@@ -1191,7 +1223,7 @@
  //-----------------------------------------------------------------------
  //
  //  A static-asserting "as" for better diagnostics than raw 'nonesuch'
-@@ -2924,7 +3330,7 @@
+@@ -2924,7 +3362,7 @@
  //-----------------------------------------------------------------------
  //
  template< typename C >
@@ -1200,7 +1232,7 @@
  {
      if constexpr (is_narrowing_v<C, CPP2_TYPEOF(x)>) {
          static_assert(
-@@ -2932,21 +3338,43 @@
+@@ -2932,21 +3370,43 @@
              "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use 'unchecked_narrow<T>' to explicitly force the conversion and possibly lose information"
          );
      }
@@ -1247,7 +1279,7 @@
  }
  
  template< typename C, auto x >
-@@ -2959,15 +3387,11 @@
+@@ -2959,15 +3419,11 @@
                  "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use `unchecked_narrow<T>()` to explicitly force the conversion and possibly lose information"
                  );
          }
