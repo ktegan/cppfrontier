@@ -958,12 +958,15 @@ concept predicate_member_fun = requires (X x, O o) {
     { (o.*mem_fun_ptr)(x) } -> std::convertible_to<bool>;
 };
 
+//  An `op_is` member, or a member template, that takes an `X`
 template <typename F, typename X>
-concept valid_custom_is_operator = predicate_member_fun<X, F, &F::op_is>
+concept valid_custom_is_operator = (predicate_member_fun<X, F, &F::op_is>
                       && ( 
                         !defined<argument_of_op_is_t<F>>
                         || brace_initializable_to<X, argument_of_op_is_t<F>> 
-                      );
+                      ))
+                      || (!requires { &F::op_is; }
+                          && requires (F const& f, X x) { { f.op_is(x) } -> std::convertible_to<bool>; });
 
 template <typename T, typename U>
 concept has_common_type = requires (T t, U u) {
@@ -2004,7 +2007,7 @@ constexpr auto is( X const& x ) -> auto {
 constexpr auto is( auto const& x, auto&& value ) -> bool
 {
     //  Value with customized operator_is case
-    if constexpr (valid_custom_is_operator<decltype(x), decltype(value)>) {
+    if constexpr (valid_custom_is_operator<CPP2_TYPEOF(x), decltype(value)>) {
         return x.op_is(value);
     }
 
