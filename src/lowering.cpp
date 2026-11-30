@@ -3260,8 +3260,8 @@ auto render_function_signature(const ir_declaration& declaration, bool with_defa
     const auto owner = std::string{qualifier} + render_name(declaration.special_member_owner);
     if (declaration.special_member ==
         ir_declaration::special_member_kind::user_default_constructor) {
-        return (in_class && !declaration.parameters.front().is_implicit ? "explicit " : "") +
-            owner + "()";
+        // `explicit` would keep `{}` from copy-list-initializing a value.
+        return owner + "()";
     }
     if (declaration.special_member ==
         ir_declaration::special_member_kind::defaulted_default_constructor) {
@@ -4247,7 +4247,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             return inline_prefix + std::string{qualifier} +
                 render_name(declaration.special_member_owner) + "() {}";
         }
-        return "explicit " + render_name(declaration.special_member_owner) +
+        return render_name(declaration.special_member_owner) +
             (mode == member_mode::declaration ? "();" : "() {}");
     case ir_declaration::special_member_kind::defaulted_default_constructor:
         // Bases set to `()` are initialized by `= default`, which keeps the

@@ -113,7 +113,8 @@ TEST_CASE("user-written default construction retains its body",
         "}\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(result.cpp1.find("explicit Widget()") != std::string::npos);
+    CHECK(result.cpp1.find("Widget();") != std::string::npos);
+    CHECK(result.cpp1.find("explicit Widget()") == std::string::npos);
     CHECK(result.cpp1.find(": value{9}") != std::string::npos);
 }
 
@@ -237,7 +238,7 @@ TEST_CASE("@singleton generates a private constructor and lazy accessor",
         INFO(diagnostic.code << ": " << diagnostic.message);
     }
     REQUIRE_FALSE(translation.has_errors());
-    CHECK(translation.cpp1.find("private: explicit Counter();") != std::string::npos);
+    CHECK(translation.cpp1.find("private: Counter();") != std::string::npos);
     CHECK(translation.cpp1.find("public: [[nodiscard]] static auto instance() -> Counter&") !=
           std::string::npos);
     CHECK(translation.cpp1.find("static Counter _instance {};") != std::string::npos);

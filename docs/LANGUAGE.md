@@ -533,7 +533,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   satisfies a concept, and constraints on names declared elsewhere, are left
   to the Cpp1 compiler.
 - **Constructors are `explicit`** unless `this` is declared `implicit`, as
-  `operator=: (implicit out this, x: int)`, so a converting constructor
+  `operator=: (implicit out this, x: int)`, except a default constructor
+  `(out this)`, which converts nothing and which `explicit` would keep from
+  copy-list-initializing a value, `{}`. So a converting constructor
   converts neither an argument nor a list `f((a, b))`. A list that
   initializes a declared type names it, so it may call one: `return (a, b);`
   from `-> T` is `return T{a, b};`, a default argument `x: T = (a, b)` or

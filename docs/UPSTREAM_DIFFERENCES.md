@@ -1268,9 +1268,11 @@ these differences.
   class, which does not compile.
 - A converting constructor is `explicit` unless `this` is declared
   `implicit`, as types.md says `implicit` reverses the Cpp1 default
-  (`explicit_constructors` port). Upstream marks `explicit` only a
-  constructor with no parameter besides `this`, so its converting
-  constructors convert implicitly. A list `return (a, b);` from `-> T` is
+  (`explicit_constructors` port); a default constructor `(out this)` is
+  never `explicit`, so `{}` copy-list-initializes a value. Upstream marks
+  `explicit` only a constructor with no parameter besides `this`, so its
+  converting constructors convert implicitly and `return {};` from a Cpp1
+  function does not compile. A list `return (a, b);` from `-> T` is
   `return T{a, b};`, where upstream writes `return { a, b };`, and an
   assignment sets a member or base from a list as `m = M{a, b}` or
   `B::operator=(B{a, b})`, where upstream writes the comma operator
@@ -1401,7 +1403,8 @@ these differences.
   also in a type that writes an `operator==` from another type, as types.md
   says it does. Upstream leaves it to Cpp1, which declares none then.
 - The default constructor `@value` generates is not `explicit`, so an array of
-  values can be list-initialized; upstream's is `explicit`.
+  values can be list-initialized; upstream's is `explicit`. A written one is
+  not either (see the converting constructors above).
 - An `@interface` may have a base, such as another `@interface`; upstream
   counts a base as a data object and rejects it ("interfaces may not contain
   data objects").
