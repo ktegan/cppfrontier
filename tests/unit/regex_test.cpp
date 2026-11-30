@@ -561,6 +561,12 @@ TEST_CASE("@regex rejects the modifier sequences, group references and POSIX syn
     rejects("[[=a=]]", "POSIX syntax [= =] is reserved for future extensions.");
     rejects("[a[.b.]c]", "POSIX syntax [. .] is reserved for future extensions.");
     CHECK(message("[[=][[.a]x[[=a=b]]").empty());
+    // A POSIX class name ends at the first `]`, after a `:`.
+    rejects("[[:alpha]]", "'[:alpha' is not closed; write [:alpha:] or escape the '['");
+    rejects("[[:a]b:]", "'[:a' is not closed; write [:a:] or escape the '['");
+    rejects("[[:]", "'[:' is not closed; write [::] or escape the '['");
+    rejects("[[:digit", "'[:digit' is not closed; write [:digit:] or escape the '['");
+    CHECK(message("[\\[:alpha]]").empty());
 }
 
 TEST_CASE("@regex rejects two regular expressions with one name", "[regex][diagnostics][hunt]") {

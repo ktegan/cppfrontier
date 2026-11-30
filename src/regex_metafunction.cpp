@@ -1162,9 +1162,17 @@ auto class_parse(parse_context& ctx) -> token_ptr {
             }
         }
         if (ctx.current() == '[' && ctx.peek_in_class() == ':') {
+            // The name ends at the first `]`, which must follow a `:` after the name's start.
+            const auto rest = ctx.rest();
+            if (const auto close = rest.find(']', 2);
+                close == std::string_view::npos || close == 2 || rest[close - 1] != ':') {
+                const auto open = std::string{rest.substr(0, close)};
+                return ctx.error("'" + open + "' is not closed; write " + open +
+                                 ":] or escape the '['");
+            }
             ctx.next_n(2);
             auto name = std::string{};
-            if (!ctx.grab_until(":]", name)) return ctx.error("Could not find end of character class.");
+            ctx.grab_until(":]", name);
             item.is_negated_class = name.starts_with('^');
             if (item.is_negated_class) name.erase(0, 1);
             if (name == "digits") name = "digit";  // upstream's spelling

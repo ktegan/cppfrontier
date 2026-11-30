@@ -1691,7 +1691,9 @@ leaves open.
   are clamped to the string, and a negative `length` is an empty range.
   `group("n")`, `group_start("n")` and `group_end("n")` refer to the
   leftmost group named `n` that is set, as Perl's `$+{n}`, and a name that no
-  group has is a contract violation. A pattern written as an ordinary string literal has its escape sequences
+  group has is a contract violation. A `[:` in a bracketed class whose name
+  no `:]` closes before the first `]`, as `[[:alpha]]`, is an error, where
+  Perl warns and reads its characters as members. A pattern written as an ordinary string literal has its escape sequences
   decoded first, as for any string, so `"a\\d"` is the pattern `a\d`, and
   `"a\d"`, whose `\d` is no escape sequence, is an error that suggests
   `\\d` or a raw string literal; a raw string literal, `R"(a\d)"`, is the
