@@ -1442,9 +1442,9 @@ leaves open.
   for a local, a statement parameter, a namespace object, the assignment that
   initializes a local declared without an initializer, an `out` parameter or
   a named return value, a member's or base's default initializer and a
-  constructor's member or base initializer
-  (`m(cpp2::impl::braced<M>(v))`, a generated copy `m(that.m)` or
-  `B(static_cast<B const&>(that))`), a base an assignment sets from `(v)`
+  constructor's member initializer (`m(cpp2::impl::braced<M>(v))`, a
+  generated copy `m(that.m)`) or base initializer from `that`
+  (`B(static_cast<B const&>(that))`), a base an assignment sets from `(v)`
   (`B::operator=(cpp2::impl::braced<B>(v))`), an assignment `w = (v)` to a
   local, parameter or member declared `w: T`, as `w` or `this.w`, a default
   argument, a returned `(v)` and `:T = v`, where `T`, possibly `const`, may
@@ -1474,7 +1474,11 @@ leaves open.
   arguments `v` deduces, such as `std::optional`, or an arithmetic alias. So
   a Cpp1 class with a constructor from `std::initializer_list` of itself, or
   a Cpp1 alias such as `using anyvec = std::vector<std::any>;`, still takes
-  a `v` of its own type as the list's element.
+  a `v` of its own type as the list's element. A constructor's base
+  initializer from a value other than `that`, `Base = (v);` or
+  `this: Base = (v);`, is `Base{v}` too, since an abstract `Base` cannot be
+  a `braced` result: a base `std::vector<std::any>` set from such a vector
+  holds it as its one element.
   A same-type `v` that is a temporary of a type that cannot be moved, such as
   `std::atomic<int>`, does not compile through `braced`. A
   list `(a, b)` is `T{a, b}`. `unique.new<T>(v)`, `shared.new<T>(v)` and
