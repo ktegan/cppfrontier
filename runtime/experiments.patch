@@ -173,7 +173,7 @@
      int  ecount = 0;
      bool invoke = true;
  };
-@@ -3245,6 +3360,28 @@
+@@ -3267,6 +3382,28 @@
  }
  
  
@@ -202,7 +202,7 @@
  
  //  The literal 0 as an operand of a checked comparison, which a comparison
  //  category, such as the result of <=>, compares with only as a literal; any
-@@ -3275,6 +3412,10 @@
+@@ -3297,6 +3434,10 @@
  CPP2_CMP_ZERO(cmp_less_eq, <=)
  CPP2_CMP_ZERO(cmp_greater, >)
  CPP2_CMP_ZERO(cmp_greater_eq, >=)
@@ -213,7 +213,7 @@
  #undef CPP2_CMP_ZERO
  
  
-@@ -3284,6 +3425,7 @@
+@@ -3306,6 +3447,7 @@
          !std::is_arithmetic_v<C> && !std::is_same_v<C, std::string>
          && requires { as<C>(x); }
          && !std::is_same_v<CPP2_TYPEOF(as<C>(x)), nonesuch_>
@@ -221,7 +221,7 @@
      )
  constexpr auto as() -> auto
  {
-@@ -3334,6 +3476,12 @@
+@@ -3356,6 +3498,12 @@
              "'as' does not allow unsafe pointer conversions - if you're sure you want this, use `unchecked_cast<T>()` to explicitly force the cast"
              );
      }
@@ -234,7 +234,7 @@
      else if constexpr( !requires { as<C>(CPP2_FORWARD(x)); } ) {
          static_assert(
              program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
-@@ -3372,6 +3520,42 @@
+@@ -3394,6 +3542,42 @@
      }
  }
  

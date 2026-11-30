@@ -1792,7 +1792,12 @@ these differences.
   `end - begin` as the size, so a container constructed from two of them
   works, and steps back on `it--`, where upstream's `end - begin` is the
   negated size and its `it--` steps forward (`range_iterator_arithmetic`
-  port). See [runtime/README.md](../runtime/README.md).
+  port); and a range of arithmetic bounds whose last is before its first,
+  `5 ..< 2`, is empty, and a floating-point one, `0.5 ..< 3.0`, ends at its
+  last, where upstream's never end (`range_reversed` port); and a range of
+  a type without a default constructor, such as a user iterator, compiles,
+  where upstream's does not (`range_user_iterator` port). See
+  [runtime/README.md](../runtime/README.md).
 - The runtime also carries additions and headers used only by experiments,
   listed in [runtime/README.md](../runtime/README.md). They do not change
   programs that enable no experiment.

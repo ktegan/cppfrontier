@@ -1011,8 +1011,14 @@
  
          constexpr auto operator<=>(iterator const&) const = default;
  
-@@ -2462,19 +2813,6 @@
+@@ -2460,26 +2811,23 @@
+             }
+             ++last; 
          }
++        //  An arithmetic range whose last is before its first is empty
++        if constexpr (std::is_arithmetic_v<T>) {
++            if (last < first) { last = first; }
++        }
      }
  
 -    //  When the first & last types are different, use a CTAD deduction guide
@@ -1027,12 +1033,51 @@
 -    )
 -        : range(f, l, include_last)
 -    {}
--
++    //  The value of an iterator or subscript out of the range
++    static constexpr auto out_of_range(TT const& last) -> T {
++        if constexpr (std::default_initializable<T>) { return T{}; }
++        else { return last; }
++    }
+ 
      class iterator 
      {
-         TT first = T{};
-@@ -2527,7 +2865,7 @@
-         constexpr auto operator++()    -> iterator& { if (curr != last ) { ++curr; }  return *this; }
+-        TT first = T{};
+-        TT last  = T{};
+-        TT curr  = T{};
++        TT first;
++        TT last;
++        TT curr;
+ 
+         // Helper type trait to check for the existence of iterator_category
+         template <typename I, typename = void>
+@@ -2498,7 +2846,7 @@
+         using reference         = T&;
+         using iterator_category = typename range_iterator_category<T>::tag;
+ 
+-        constexpr iterator() { }
++        constexpr iterator() requires std::default_initializable<TT> : first{}, last{}, curr{} { }
+ 
+         constexpr iterator(TT const& f, TT const& l, TT start) : first{ f }, last{ l }, curr{ start } {}
+ 
+@@ -2520,14 +2868,22 @@
+                 }
+             }
+             else { 
+-                return T{};
++                return out_of_range(last);
+             }
+         }
+ 
+-        constexpr auto operator++()    -> iterator& { if (curr != last ) { ++curr; }  return *this; }
++        //  An arithmetic iterator stops at last, which a floating-point
++        //  range's elements may step past
++        constexpr auto operator++()    -> iterator& {
++            if (curr != last ) {
++                ++curr;
++                if constexpr (std::is_arithmetic_v<T>) { if (last < curr) { curr = last; } }
++            }
++            return *this;
++        }
          constexpr auto operator--()    -> iterator& { if (curr != first) { --curr; }  return *this; }
          constexpr auto operator++(int) -> iterator  { auto old = *this;  ++*this;  return old; }
 -        constexpr auto operator--(int) -> iterator  { auto old = *this;  ++*this;  return old; }
@@ -1040,7 +1085,16 @@
  
          //  And now all the random-access operations which can use relational
          //  comparisons (these functions are valid if T is random-access)
-@@ -2553,11 +2891,11 @@
+@@ -2542,7 +2898,7 @@
+                 }
+             }
+             else {
+-                return T{};
++                return out_of_range(last);
+             }
+         }
+ 
+@@ -2553,11 +2909,11 @@
  
          friend 
          constexpr auto operator+ (difference_type i, iterator const& iter) -> iterator 
@@ -1054,7 +1108,26 @@
      };
  
      using const_iterator = typename range<const T>::iterator;
-@@ -2610,8 +2948,9 @@
+@@ -2569,7 +2925,11 @@
+     constexpr auto begin()        -> iterator       { return iterator{ first, last, first }; }
+     constexpr auto end()          -> iterator       { return iterator{ first, last, last }; }
+     constexpr auto size()   const -> std::size_t    { return unchecked_narrow<std::size_t>(ssize()); }
+-    constexpr auto ssize()  const -> std::ptrdiff_t { return last - first; }
++    constexpr auto ssize()  const -> std::ptrdiff_t {
++        //  A floating-point range holds each first + i before last
++        if constexpr (std::is_floating_point_v<T>) { return static_cast<std::ptrdiff_t>(std::ceil(last - first)); }
++        else { return last - first; }
++    }
+     constexpr auto empty()  const -> bool           { return first == last; }
+ 
+     constexpr auto front() const -> T { 
+@@ -2605,13 +2965,14 @@
+             }
+         }
+         else { 
+-            return T{}; 
++            return out_of_range(last); 
+         }
      }
  };
  
@@ -1066,7 +1139,7 @@
  template <typename T, typename U>
      requires has_common_type<T, U>
  range(
-@@ -2907,6 +3246,51 @@
+@@ -2907,6 +3268,51 @@
  
  
  
@@ -1118,7 +1191,7 @@
  //-----------------------------------------------------------------------
  //
  //  A static-asserting "as" for better diagnostics than raw 'nonesuch'
-@@ -2924,7 +3308,7 @@
+@@ -2924,7 +3330,7 @@
  //-----------------------------------------------------------------------
  //
  template< typename C >
@@ -1127,7 +1200,7 @@
  {
      if constexpr (is_narrowing_v<C, CPP2_TYPEOF(x)>) {
          static_assert(
-@@ -2932,21 +3316,43 @@
+@@ -2932,21 +3338,43 @@
              "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use 'unchecked_narrow<T>' to explicitly force the conversion and possibly lose information"
          );
      }
@@ -1174,7 +1247,7 @@
  }
  
  template< typename C, auto x >
-@@ -2959,15 +3365,11 @@
+@@ -2959,15 +3387,11 @@
                  "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use `unchecked_narrow<T>()` to explicitly force the conversion and possibly lose information"
                  );
          }

@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first thirty-three are collected in
+Differences from upstream in `cpp2util.h`. The first thirty-five are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -105,6 +105,15 @@ Differences from upstream in `cpp2util.h`. The first thirty-three are collected 
   `n + it` is `it + n`; the iterators of `range` and `args` step back on
   `it--`. Upstream's `end - begin` is the negated size, its `n + it` does not
   compile, and its `it--` steps forward.
+- A `range` of arithmetic bounds whose last is before its first is empty,
+  and its iterator stops at the last, so a floating-point range holds each
+  `first + i` before the last and its size counts them; upstream's steps
+  until it equals the last, so `5 ..< 2` and `0.5 ..< 3.0` never end.
+- A `range` of a type without a default constructor, such as a user
+  iterator, compiles: its iterator is default constructible when the type
+  is, and a value out of the range is `T{}` when the type is default
+  constructible and the last otherwise; upstream's default-initializes the
+  iterator's bounds.
 - `pb as *D` for a pointer `pb` to a polymorphic base of `D` is
   `dynamic_cast<D*>(pb)`, as expressions.md's table says; upstream's `as_`
   rejects it as an unsafe pointer conversion, and its `as` compares the

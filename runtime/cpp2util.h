@@ -2926,13 +2926,23 @@ public:
             }
             ++last; 
         }
+        //  An arithmetic range whose last is before its first is empty
+        if constexpr (std::is_arithmetic_v<T>) {
+            if (last < first) { last = first; }
+        }
+    }
+
+    //  The value of an iterator or subscript out of the range
+    static constexpr auto out_of_range(TT const& last) -> T {
+        if constexpr (std::default_initializable<T>) { return T{}; }
+        else { return last; }
     }
 
     class iterator 
     {
-        TT first = T{};
-        TT last  = T{};
-        TT curr  = T{};
+        TT first;
+        TT last;
+        TT curr;
 
         // Helper type trait to check for the existence of iterator_category
         template <typename I, typename = void>
@@ -2951,7 +2961,7 @@ public:
         using reference         = T&;
         using iterator_category = typename range_iterator_category<T>::tag;
 
-        constexpr iterator() { }
+        constexpr iterator() requires std::default_initializable<TT> : first{}, last{}, curr{} { }
 
         constexpr iterator(TT const& f, TT const& l, TT start) : first{ f }, last{ l }, curr{ start } {}
 
@@ -2973,11 +2983,19 @@ public:
                 }
             }
             else { 
-                return T{};
+                return out_of_range(last);
             }
         }
 
-        constexpr auto operator++()    -> iterator& { if (curr != last ) { ++curr; }  return *this; }
+        //  An arithmetic iterator stops at last, which a floating-point
+        //  range's elements may step past
+        constexpr auto operator++()    -> iterator& {
+            if (curr != last ) {
+                ++curr;
+                if constexpr (std::is_arithmetic_v<T>) { if (last < curr) { curr = last; } }
+            }
+            return *this;
+        }
         constexpr auto operator--()    -> iterator& { if (curr != first) { --curr; }  return *this; }
         constexpr auto operator++(int) -> iterator  { auto old = *this;  ++*this;  return old; }
         constexpr auto operator--(int) -> iterator  { auto old = *this;  --*this;  return old; }
@@ -2995,7 +3013,7 @@ public:
                 }
             }
             else {
-                return T{};
+                return out_of_range(last);
             }
         }
 
@@ -3022,7 +3040,11 @@ public:
     constexpr auto begin()        -> iterator       { return iterator{ first, last, first }; }
     constexpr auto end()          -> iterator       { return iterator{ first, last, last }; }
     constexpr auto size()   const -> std::size_t    { return unchecked_narrow<std::size_t>(ssize()); }
-    constexpr auto ssize()  const -> std::ptrdiff_t { return last - first; }
+    constexpr auto ssize()  const -> std::ptrdiff_t {
+        //  A floating-point range holds each first + i before last
+        if constexpr (std::is_floating_point_v<T>) { return static_cast<std::ptrdiff_t>(std::ceil(last - first)); }
+        else { return last - first; }
+    }
     constexpr auto empty()  const -> bool           { return first == last; }
 
     constexpr auto front() const -> T { 
@@ -3058,7 +3080,7 @@ public:
             }
         }
         else { 
-            return T{}; 
+            return out_of_range(last); 
         }
     }
 };
