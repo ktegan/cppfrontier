@@ -1448,7 +1448,10 @@ these differences.
   ';' before 'x'" or "'X' does not name a type".
 - Two `@enum` or `@flag_enum` enumerators with the same name are
   `enum-duplicate-enumerator`, at the second. Upstream generates both, and
-  the Cpp1 compiler reports the redeclaration in generated code.
+  the Cpp1 compiler reports the redeclaration in generated code. Two with
+  the same numeric value, written or implied (`a := 1; b := 0; c;`), are
+  `enum-duplicate-value`; upstream accepts them, and `c.to_string()` is
+  `"a"`.
 - A `@struct` with a base gets a memberwise constructor that sets the base from
   its initializer or by default, so a base with an explicit default
   constructor works; upstream emits Cpp1 that does not compile for one. A

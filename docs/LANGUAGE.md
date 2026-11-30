@@ -1675,7 +1675,9 @@ leaves open.
   a documentation error. An enumerator `_;` is `enum-anonymous-enumerator`,
   since a value is spelled with its name, and two `@enum` or `@flag_enum`
   enumerators with the same name are `enum-duplicate-enumerator`, at the
-  second. An enumerator is `name;` or `name := value;`; as for every member,
+  second. Two with the same numeric value, written or implied, as `a := 1;
+  b := 0; c;`, are `enum-duplicate-value`, at the second, since its
+  `to_string` and `from_string` would name the first. An enumerator is `name;` or `name := value;`; as for every member,
   a name followed by anything but `:` or `;` is
   `missing-declaration-separator`, so `b = 5;` and `c == 6;` are rejected.
   An enum named `type` is `enum-named-type`, since its enumerators,

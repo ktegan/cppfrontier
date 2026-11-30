@@ -1307,6 +1307,8 @@ auto apply_enum(ir_program& program, ir_declaration& declaration,
     auto max_value = enum_value{};
     auto found_non_numeric = false;
     auto enumerators = std::vector<enumerator>{};
+    // The enumerator that has each numeric value.
+    auto named_values = std::map<enum_value, std::string>{};
     const auto first_diagnostic = diagnostics.size();
     std::erase_if(declaration.members, [&](const ir_declaration& member) {
         const auto special = member.special_member != ir_declaration::special_member_kind::none;
@@ -1361,7 +1363,14 @@ auto apply_enum(ir_program& program, ir_declaration& declaration,
                 error("enum-enumerator-range", member.span,
                       member.name + ": the value is outside the range of " + range_name);
             }
-            if (next) value = next;
+            if (next) {
+                value = next;
+                if (const auto [named, added] = named_values.emplace(*next, member.name); !added) {
+                    error("enum-duplicate-value", member.span,
+                          member.name + ": the value " + to_string(*next) + " is already the value of '" +
+                              named->second + "'");
+                }
+            }
             const auto current = value.value_or(enum_value{});
             min_value = std::min(min_value, current);
             max_value = std::max(max_value, current);
