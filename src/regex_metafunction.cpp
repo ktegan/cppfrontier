@@ -910,12 +910,18 @@ auto parse_context::parser_group_modifiers(std::string_view change, unsigned& mo
     auto is_negative = false;
     auto is_reset = false;
     auto charset = '\0';
+    auto charset_count = 0;
     const auto apply = [&](unsigned flag) {
         if (is_negative) modifiers &= ~flag;
         else modifiers |= flag;
     };
     for (auto it = change.begin(); it != change.end(); ++it) {
         const auto c = *it;
+        if ((c == '^' && it != change.begin()) || (c == '-' && is_negative) ||
+            (c == 'd' && is_reset)) {
+            error("Sequence (?" + std::string(change.begin(), it + 1) + "...) not recognized.");
+            return false;
+        }
         if (c == '^') {
             is_reset = true;
             modifiers = 0;
@@ -947,6 +953,12 @@ auto parse_context::parser_group_modifiers(std::string_view change, unsigned& mo
                 if (charset != '\0' && charset != c) {
                     error(std::string{"Regexp modifiers \""} + charset + "\" and \"" + c +
                           "\" are mutually exclusive.");
+                    return false;
+                }
+                // As in Perl, `aa` is a charset of its own and `d` appears once.
+                if (++charset_count > (c == 'a' ? 2 : 1)) {
+                    error(std::string{"Regexp modifier \""} + c + "\" may " +
+                          (c == 'a' ? "appear a maximum of twice." : "not appear twice."));
                     return false;
                 }
                 charset = c;
@@ -991,6 +1003,12 @@ auto escaped_char(char c) -> char {
     const auto special = specials.find(c);
     if (special != specials.end()) return special->second;
     return c != '\0' && !is_word_char(c) ? c : '\0';
+}
+
+// A group name is a word that does not start with a digit.
+auto is_group_name(std::string_view name) -> bool {
+    return !name.empty() && std::isdigit(static_cast<unsigned char>(name[0])) == 0 &&
+        std::ranges::all_of(name, is_word_char);
 }
 
 auto is_hex_digit(char c) -> bool { return std::isxdigit(static_cast<unsigned char>(c)) != 0; }
@@ -1223,7 +1241,8 @@ auto global_group_reset_parse(parse_context& ctx) -> token_ptr {
     return std::make_shared<code_token>("\\K", "__cpp2_ctx..set_group_start(0, __cpp2_r.pos);");
 }
 
-// `\1`, `\g1`, `\g{name}`, `\k{name}`, `\k<name>`, `\k'name'`
+// `\1`, `\g1`, `\g{name}`, `\k{name}`, `\k<name>`, `\k'name'`. As in Perl, blanks may
+// surround only a name or number in braces, `\k` takes a name, and a number has no leading 0.
 auto group_ref_parse(parse_context& ctx) -> token_ptr {
     if (ctx.current() != '\\') return nullptr;
     auto str = std::string{"\\"};
@@ -1262,10 +1281,12 @@ auto group_ref_parse(parse_context& ctx) -> token_ptr {
             str += "{";
             if (!(ctx.next() && ctx.grab_until('}', group))) return ctx.error("No ending bracket.");
             str += group + "}";
+            group = trim_copy(group);
         }
         else {
             group = ctx.grab_number();
             str += group;
+            if (group.empty() || group == "-") return ctx.error("Unterminated \\g... pattern.");
         }
     }
     else if (next_char == 'k') {
@@ -1280,13 +1301,26 @@ auto group_ref_parse(parse_context& ctx) -> token_ptr {
         str += ctx.current();
         if (!(ctx.next() && ctx.grab_until(term, group))) return ctx.error("No ending bracket.");
         str += group + term;
+        if (term == '}') group = trim_copy(group);
+        if (!is_group_name(group)) {
+            return ctx.error("Group name must start with a non-digit word character.");
+        }
     }
     else {
         return nullptr;
     }
-    group = trim_copy(group);
+    const auto number = std::string_view{group}.substr(group.starts_with('-') ? 1 : 0);
+    const auto is_number = !number.empty() && std::ranges::all_of(number, [](char c) {
+        return std::isdigit(static_cast<unsigned char>(c)) != 0;
+    });
+    if (is_number && number[0] == '0' && group != "0") {
+        return ctx.error("A group number cannot start with 0.");
+    }
+    if (!is_number && !is_group_name(group)) {
+        return ctx.error("Group name must start with a non-digit word character.");
+    }
     auto group_id = 0;
-    if (string_to_int(group, group_id)) {
+    if (is_number && string_to_int(group, group_id)) {
         if (group_id == 0) return ctx.error("Reference to invalid group 0.");
         if (group_id < 0) {
             group_id = ctx.get_cur_group() + group_id;
@@ -1375,8 +1409,7 @@ auto group_parse(parse_context& ctx) -> token_ptr {
             if (!ctx.grab_until(end_char, group_name)) {
                 return ctx.error("Missing ending bracket for named group.");
             }
-            if (group_name.empty() || std::isdigit(static_cast<unsigned char>(group_name[0])) != 0 ||
-                !std::ranges::all_of(group_name, is_word_char)) {
+            if (!is_group_name(group_name)) {
                 return ctx.error("Group name must start with a non-digit word character.");
             }
             if (!ctx.next()) return ctx.error("Group without closing bracket.");

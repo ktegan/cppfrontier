@@ -486,7 +486,7 @@ TEST_CASE("@regex rejects an unmatched bracket and a group name Perl rejects, an
     CHECK(message("(?<1a>x)") == "Error during parsing of regex '(?<1a>x)' at position '5': Group "
                                  "name must start with a non-digit word character.");
     CHECK(message("(?<_a1>x)\\k<_a1>").empty());
-    CHECK(message("(?a)(?aa:x)(?^d:y)(?dp)z").empty());
+    CHECK(message("(?a)(?aa:x)(?^a:y)(?dp)(?aia)z").empty());
     CHECK(message("/x/a").empty());
     CHECK(message("(?-a)x") == "Error during parsing of regex '(?-a)x' at position '4': Regexp "
                                "modifier \"a\" may not appear after the \"-\".");
@@ -496,6 +496,38 @@ TEST_CASE("@regex rejects an unmatched bracket and a group name Perl rejects, an
                               "(modifier \"l\") are not supported.");
     CHECK(message("(?u)x") == "Error during parsing of regex '(?u)x' at position '3': Unicode rules "
                               "(modifier \"u\") are not supported.");
+}
+
+TEST_CASE("@regex rejects the modifier sequences and group references Perl rejects",
+          "[regex][diagnostics][hunt]") {
+    const auto message = [](const std::string& pattern) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            "t: @regex type = { regex := R\"(" + pattern + ")\"; }\n");
+        return result.diagnostics.empty() ? std::string{} : result.diagnostics.front().message;
+    };
+    const auto rejects = [&](const std::string& pattern, const std::string& text) {
+        INFO(pattern);
+        CHECK(message(pattern).ends_with(text));
+    };
+    rejects("(?--i:a)", "Sequence (?--...) not recognized.");
+    rejects("(?i-m-s)a", "Sequence (?i-m-...) not recognized.");
+    rejects("(?i^:a)", "Sequence (?i^...) not recognized.");
+    rejects("(?^d:a)", "Sequence (?^d...) not recognized.");
+    rejects("(?aaa:a)", "Regexp modifier \"a\" may appear a maximum of twice.");
+    rejects("(?dd)a", "Regexp modifier \"d\" may not appear twice.");
+    const auto name = std::string{"Group name must start with a non-digit word character."};
+    for (const auto* pattern : {"(?<n>a)\\k<1>", "(?<n>a)\\k{-1}", "(?<n>a)\\k< n>",
+                                "(?<n>a)\\k<n >", "(?<n>a)\\k' n'", "(?<n>a)\\g{+1}",
+                                "(?<n>a)\\g{}", "(?<n>a)\\g{-n}"}) {
+        rejects(pattern, name);
+    }
+    for (const auto* pattern : {"(a)\\g01", "(a)\\g{01}", "(a)\\g{-01}"}) {
+        rejects(pattern, "A group number cannot start with 0.");
+    }
+    rejects("(a)\\g+1", "Unterminated \\g... pattern.");
+    // Blanks may surround a name or number in braces.
+    CHECK(message("(?<n>a)\\g{ 1 }\\g{ -1}\\k{ n }\\g{\tn}\\g-1x").empty());
+    CHECK(message("(a)\\01\\g1a").empty());
 }
 
 TEST_CASE("@regex rejects two regular expressions with one name", "[regex][diagnostics][hunt]") {

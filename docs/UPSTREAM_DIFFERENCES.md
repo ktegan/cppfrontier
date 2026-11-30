@@ -1494,7 +1494,12 @@ these differences.
   (`(?:\1b|(a))+`), which upstream rejects, a reference to a name that
   several groups have refers to the leftmost of them that is set, as perlre
   says (upstream refers to the first group of the name, so
-  `(?:(?<n>a)|(?<n>b))\k<n>` does not match `bb`), and `\g0` is an error. With the
+  `(?:(?<n>a)|(?<n>b))\k<n>` does not match `bb`), and `\g0` is an error.
+  As in Perl, a group number with a leading 0 (`\g01`), `\k` with a number
+  (`\k<1>`), blanks around a reference's name outside braces (`\k< n >`), and
+  the modifier sequences `(?--i)`, `(?i^)`, `(?^d)`, `(?aaa)` and `(?dd)` are
+  errors; upstream accepts all but the last two, as it rejects every `a` and
+  `d` modifier. With the
   `x` modifier, whitespace and comments at the start of a pattern are skipped,
   where upstream matches them (`/ a/x` does not match `a`), and so are those at
   the start of a group that sets `x` (`(?x: a)`), while a group that clears it
