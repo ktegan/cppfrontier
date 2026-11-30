@@ -370,7 +370,8 @@ remove exception or RTTI syntax from user source.
   constexpr function, or namespace function with a deduced return type that
   an earlier declaration names, defined with the other functions moves its
   definition there, unless it calls a function with a deduced return type
-  that is not yet defined. Namespace-scope objects need a declared type unless
+  that is not yet defined; functions in a cycle of calls are each declared
+  first. Namespace-scope objects need a declared type unless
   they are `==` constants, so each can be declared ahead. Member
   functions of types outside functions are declared in their type and defined
   with the function definitions, qualified by their enclosing types' names and

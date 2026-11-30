@@ -131,7 +131,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   and a constant whose value names one is defined with the function
   definitions, after it, as is one whose value names a word of a later Cpp1
   line, or a constexpr function that names one or may call an operator
-  function one declares, wherever that function appears. A constant
+  function one declares, wherever that function appears. Constexpr
+  functions in a cycle of calls that move ahead of a use with their
+  definitions are each declared first, then defined, when the types their
+  signatures name are defined there. A constant
   that evaluates what is defined after the types (a constexpr member function
   defined after them, a type-scope constant defined after all type
   definitions, or a constexpr function or constant that names one, also a
