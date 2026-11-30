@@ -1882,6 +1882,22 @@ auto decoded_string(std::string_view text) -> std::pair<std::string, std::string
     return {result, {}};
 }
 
+// The pattern a string literal `text` holds, or the message for one that cannot hold a
+// pattern; nothing for text that is not a raw or ordinary string literal.
+auto literal_pattern(const std::string& text) -> std::optional<std::pair<std::string, std::string>> {
+    if (const auto open = text.find('('); text.starts_with("R\"") && open != std::string::npos &&
+        text.ends_with(")" + text.substr(2, open - 2) + "\"")) {
+        // R"d(...)d", whose closing ")d\"" is as long as its opening "R\"d".
+        return std::pair{text.substr(open + 1, text.size() - 2 * open - 1), std::string{}};
+    }
+    if (!detail::scan_interpolations(text).parts.empty()) {
+        return std::pair{std::string{}, std::string{"a regular expression cannot hold a string "
+            "interpolation '(...)$' - write a pattern that holds ')$' as a raw string literal R\"(...)\""}};
+    }
+    if (text.size() < 2 || !text.starts_with('"') || !text.ends_with('"')) return std::nullopt;
+    return decoded_string(std::string_view{text}.substr(1, text.size() - 2));
+}
+
 auto apply_regex(ir_declaration& type, std::vector<diagnostic>& diagnostics) -> std::string {
     const auto error = [&](source_span span, std::string message) {
         diagnostics.push_back({"regex-metafunction", diagnostic_severity::error, span,
@@ -1905,27 +1921,19 @@ auto apply_regex(ir_declaration& type, std::vector<diagnostic>& diagnostics) -> 
         else if (text.empty()) {
             error(member.span, "Regular expression must have an initializer.");
         }
-        else if (member.body.tree().tokens.size() != 1) {
-            error(member.span, "Unknown string format '" + visible(text) + "'");
-        }
-        else if (const auto open = text.find('('); text.starts_with("R\"") &&
-                 open != std::string::npos &&
-                 text.ends_with(")" + text.substr(2, open - 2) + "\"")) {
-            // R"d(...)d", whose closing ")d\"" is as long as its opening "R\"d".
-            expressions[member.name] = {text.substr(open + 1, text.size() - 2 * open - 1),
-                                        member.span};
-        }
-        else if (!detail::scan_interpolations(text).parts.empty()) {
-            error(member.span, "a regular expression cannot hold a string interpolation "
-                  "'(...)$' - write a pattern that holds ')$' as a raw string literal R\"(...)\"");
-        }
-        else if (text.size() >= 2 && text.starts_with('"') && text.ends_with('"')) {
-            auto [pattern, message] = decoded_string(std::string_view{text}.substr(1, text.size() - 2));
+        else {
+            // Adjacent literals join, each decoded on its own, as in C++.
+            auto pattern = std::string{};
+            auto message = std::string{};
+            for (const auto& literal : member.body.tree().tokens) {
+                auto piece = literal_pattern(literal.text);
+                if (!piece) message = "Unknown string format '" + visible(text) + "'";
+                else if (!piece->second.empty()) message = std::move(piece->second);
+                else pattern += piece->first;
+                if (!message.empty()) break;
+            }
             if (message.empty()) expressions[member.name] = {std::move(pattern), member.span};
             else error(member.span, std::move(message));
-        }
-        else {
-            error(member.span, "Unknown string format '" + visible(text) + "'");
         }
         return true;
     });

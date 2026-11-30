@@ -233,9 +233,39 @@ TEST_CASE("@regex rejects unclosed groups, unknown escapes, and wide characters"
     CHECK(message("\\o{8}").ends_with("Could not convert octal to int."));
     CHECK(message("[z-a]").ends_with("Invalid range in character class."));
     const auto concatenated = cppfrontier::translator{}.translate_source(
-        "t: @regex type = { regex := R\"(a)\" R\"(b)\"; }\n");
+        "t: @regex type = { regex := R\"(a)\" u8\"b\"; }\n");
     REQUIRE_FALSE(concatenated.diagnostics.empty());
-    CHECK(concatenated.diagnostics.front().message == "Unknown string format 'R\"(a)\" R\"(b)\"'");
+    CHECK(concatenated.diagnostics.front().message == "Unknown string format 'R\"(a)\" u8\"b\"'");
+}
+
+TEST_CASE("@regex joins adjacent string literals, each decoded on its own",
+          "[regex][runtime][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "m: @regex type = {\n"
+        "    regex := \"a\" \"b\";\n"
+        "    regex_raw := R\"(c)\" \"d\" R\"x(\\d)x\";\n"
+        "    regex_flags := \"/E\" \"F/i\";\n"
+        "    regex_escape := \"\\x4\" \"1\";\n"
+        "}\n"
+        "main: () -> int = {\n"
+        "    v: m = ();\n"
+        "    if !v.regex.match(\"ab\").matched { return 1; }\n"
+        "    if !v.regex_raw.match(\"cd5\").matched { return 2; }\n"
+        "    if !v.regex_flags.match(\"ef\").matched { return 3; }\n"
+        "    if !v.regex_escape.match(\"\\x04\" \"1\").matched { return 4; }\n"
+        "    return 0;\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    const auto run = run_program(result.cpp1, "regex-adjacent-literals");
+    INFO(run.output);
+    REQUIRE_FALSE(run.timed_out);
+    CHECK(run.exit_status == 0);
+    const auto errors = cppfrontier::translator{}.translate_source(
+        "t: @regex type = { regex := \"a\" \"(x)$\"; regex_d := \"a\" \"\\d\"; }\n");
+    REQUIRE(errors.diagnostics.size() == 2);
+    CHECK(errors.diagnostics[0].message.starts_with("a regular expression cannot hold a string interpolation"));
+    CHECK(errors.diagnostics[1].message.starts_with("'\\d' is not an escape sequence"));
 }
 
 TEST_CASE("@regex reads Perl's POSIX classes and numbers groups in nested branch resets",

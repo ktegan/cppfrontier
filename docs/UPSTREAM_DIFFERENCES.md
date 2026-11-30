@@ -1462,6 +1462,10 @@ these differences.
   such a parameter.
 - A `@regex` member's raw string may have a delimiter, `R"d(...)d"`, so a
   pattern can hold `)"`; upstream reports an unknown string format.
+- A `@regex` member's initializer may be adjacent string literals, joined
+  after each is decoded, as in C++ (`"a" "b"` is `ab`). Upstream matches the
+  text between the first and last quote, `a" "b`, and reports an unknown
+  string format for a raw literal among them.
 - A `@regex` pattern written as an ordinary string literal has its escape
   sequences decoded before it is parsed, so `"a\\d"` is the pattern `a\d`
   (a digit) and `"x\ty"` holds a tab, and an escape that a string literal

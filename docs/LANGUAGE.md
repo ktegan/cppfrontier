@@ -1695,7 +1695,8 @@ leaves open.
   decoded first, as for any string, so `"a\\d"` is the pattern `a\d`, and
   `"a\d"`, whose `\d` is no escape sequence, is an error that suggests
   `\\d` or a raw string literal; a raw string literal, `R"(a\d)"`, is the
-  pattern as written. A delimited escape, `"\u{41}"`, is an error in a
+  pattern as written. Adjacent literals join after each is decoded, as in
+  C++, so `"a" R"(\d)"` is `a\d`. A delimited escape, `"\u{41}"`, is an error in a
   pattern, which decodes only the escapes of C++20. A `(...)$` in an
   ordinary string is an interpolation, as in any string, so a pattern that
   holds one, as `"^(ab)$"`, is an error that suggests a raw string literal. A
