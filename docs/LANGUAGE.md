@@ -129,9 +129,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or object whose declaration names a later constant or constexpr function
   that stays after such a line is first declared at its definition, after it,
   and a constant whose value names one is defined with the function
-  definitions, after it, as is one whose value names a constexpr function
-  that names a word of a later Cpp1 line or may call an operator function
-  one declares, wherever that function appears. A constant
+  definitions, after it, as is one whose value names a word of a later Cpp1
+  line, or a constexpr function that names one or may call an operator
+  function one declares, wherever that function appears. A constant
   that evaluates what is defined after the types (a constexpr member function
   defined after them, a type-scope constant defined after all type
   definitions, or a constexpr function or constant that names one, also a
@@ -278,7 +278,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`sizeof(inner)`). So is a typed one that names an alias of another type
   defined after all type definitions (`k: int == point::origin.x;` when
   `origin`'s value calls a function), or a word of a later Cpp1 line, as a
-  constexpr member function that does is, and then what names it in turn.
+  constexpr member function that does is, and then what names it in turn,
+  and one whose value qualifies a name with a type defined after its
+  outermost type because it holds that type whole or qualifies a name with
+  it (`n: int == holder::k + 1;` in `user` when `holder` holds a `user`), so
+  that neither type needs the other complete.
   One defined after the type follows the constants its type and value name
   and the aliases of the nested types they name, as `pick: color ==
   color::green;` follows a later nested `@enum` `color`'s enumerators; a

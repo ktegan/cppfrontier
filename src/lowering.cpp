@@ -6400,8 +6400,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     };
     // Whether `declaration` names, other than by its parameters, its locals
     // and members after `.`, a word that first appears in a Cpp1 line or
-    // directive after it, which that line may declare, or may call an
-    // operator function that such a line may declare.
+    // directive after it, which that line may declare, or a name not declared
+    // in Cpp2 before an `#include` or import, or may call an operator function
+    // that such a line may declare.
     const auto names_later_cpp1 = [&](const ir_declaration& declaration) {
         if (!cpp1_operator_lines.empty() &&
             std::ranges::any_of(called_operators(declaration, true), [&](const std::string& name) {
@@ -6443,6 +6444,14 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             }
             return false;
         };
+        // A later `#include` or import may declare any name not declared in
+        // Cpp2, other than the words of Cpp2 and a metafunction's name.
+        static const auto cpp2_words = std::set<std::string_view>{
+            "in", "in_ref", "copy", "inout", "out", "move", "forward", "forward_ref",
+            "implicit", "virtual", "override", "final", "that", "type", "pre", "post",
+            "assert", "is", "as", "inspect", "next", "unique", "shared", "_"};
+        const auto includes_after =
+            !include_lines.empty() && include_lines.back() > declaration.span.begin.line;
         for (auto current = first; current != last; ++current) {
             const auto& value = **current;
             if (calls_later_literal(value)) return true;
@@ -6452,9 +6461,14 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 continue;
             }
             const auto part = value.text.substr(0, value.text.find("::"));
-            if (part == "std" || cpp2_names.contains(part) || is_cpp1_reserved_name(part) ||
+            if (cpp2_names.contains(part) || is_cpp1_reserved_name(part) ||
                 is_fundamental_type_keyword(part)) {
                 continue;
+            }
+            if (part == "std") continue;
+            if (includes_after && !cpp2_words.contains(part) &&
+                (current == first || (*(current - 1))->text != "@")) {
+                return true;
             }
             const auto word = cpp1_words.find(part);
             if (word != cpp1_words.end() && word->second.front() > declaration.span.begin.line) {
@@ -7052,6 +7066,34 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 });
             });
         };
+        // Whether the type-scope constant `value` qualifies a name with a type
+        // that needs its outermost type complete, as `U` in `d: int == U::c;`
+        // where `U` names `T::b`: it is defined after the types, so that
+        // neither type needs the other complete.
+        const auto qualifies_holder = [&](const ir_declaration& value) {
+            if (value.scope != declaration_scope::type_scope) return false;
+            const auto found = outermost_types.find(&value);
+            if (found == outermost_types.end()) return false;
+            auto own = std::set<std::string>{};
+            for (auto pending = std::vector<const ir_declaration*>{found->second}; !pending.empty();) {
+                const auto* type = pending.back();
+                pending.pop_back();
+                own.insert(type->name);
+                for (const auto& member : type->members) {
+                    if (is_type(member)) pending.push_back(&member);
+                }
+            }
+            const auto& holders = holders_of(*found->second);
+            const auto& tokens = parse_expression_text(value.alias).tokens;
+            for (std::size_t index = 0; index + 1 < tokens.size(); ++index) {
+                if (tokens[index].kind == expression_token_kind::identifier &&
+                    tokens[index + 1].text == "::" && holders.contains(tokens[index].text) &&
+                    !own.contains(tokens[index].text)) {
+                    return true;
+                }
+            }
+            return false;
+        };
         // A namespace function or object whose declaration names a later
         // constant or constexpr function that a Cpp1 line or directive between
         // them keeps after it is first declared where it is defined, and a
@@ -7100,8 +7142,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 });
             };
             if (is_indexed_constant(value) &&
-                (names_kept_after(value) || names_back(value) ||
-                 (value.scope == declaration_scope::type_scope && names_later_cpp1(value)))) {
+                (names_kept_after(value) || names_back(value) || names_later_cpp1(value) ||
+                 qualifies_holder(value))) {
                 make_late(value);
             }
             else if (std::ranges::any_of(names, keeps_after)) {
