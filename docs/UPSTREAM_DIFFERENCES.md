@@ -1763,7 +1763,11 @@ these differences.
   `std::expected` tests the value it holds, false when it holds none, as for
   an alternative of a `std::variant`, unless `pred`'s parameter is the
   optional or expected type itself, where upstream's passes `x` to `pred`,
-  so a predicate on the value is false (`is_predicate_optional` port);
+  so a predicate on the value is false (`is_predicate_optional` port); and
+  a value query outside a template whose value can never match, which no
+  `op_is`, predicate call or `==` takes, as `s is (1)` for a class `s` or
+  `a is ("hi")` for a `std::any`, is a `static_assert`, where upstream's is
+  false;
   and `x as B` for a base `B`, or a derived class,
   of an rvalue `x`, as at a last use, is an rvalue reference, where
   upstream's does not compile (`as_class_rvalue` port); and the value query `x is (v)` of

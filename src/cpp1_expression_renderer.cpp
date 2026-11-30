@@ -1392,10 +1392,17 @@ private:
     // is `C<CPP2_TYPEOF(x), A>`. When `type_subject`, `subject` is a Cpp1 type
     // `T`, and `T is X` is whether `x is X` is statically true for a value `x`
     // of type `T`, which `cpp2::impl::is` tells by returning `std::true_type`.
+    // A value query outside generic code and requires-expressions is
+    // `cpp2::impl::is_value`, which asserts that the value can match the
+    // subject; in generic code, `cpp2::impl::is` returns `std::false_type`
+    // for one that cannot.
     auto render_is(const std::string& subject, const expression& pattern,
                    bool type_subject = false) -> std::string {
         if (pattern.kind != expression_kind::sequence) {
-            return "cpp2::impl::is(" + subject + ", " + render(pattern) + ")";
+            const auto generic = options_.scopes == nullptr || !options_.point.valid() ||
+                requirements_ > 0 || options_.scopes->in_template(options_.point);
+            return std::string{generic ? "cpp2::impl::is(" : "cpp2::impl::is_value("} + subject +
+                ", " + render(pattern) + ")";
         }
         const auto type = type_of(pattern);
         if (names_concept(type)) {

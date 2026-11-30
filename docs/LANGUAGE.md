@@ -1050,6 +1050,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `x is 1 && y is 2` is two tests. Upstream takes the rest of the expression
   as the value. An unparenthesized function expression's expression body
   extends to the end of the statement, so `b := x is :(v) = v > 3;` works.
+  A value that can never match the subject, which no `op_is` member, call
+  as a predicate or `==` takes, is a compile error, a `static_assert` that
+  the "value cannot be compared with the subject", also as an `inspect`
+  alternative, except in a template or a requires-expression, where the test
+  is `std::false_type`. A `std::any` matches only a value it holds of the
+  value's own type, by `==`, so `a is ("hi")`, an array, and `a is (b)`, a
+  `std::any`, are errors.
 - **Concept queries.** `x is C` with a concept `C` declared in this
   translation unit tests the type of `x`: `x is C<A>` is
   `C<CPP2_TYPEOF(x), A>`, without evaluating `x`. Any other name is a type or
@@ -1084,7 +1091,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   requires-expression cannot hold, and which outside a template GCC reports
   as the error of the value itself. An alternative is left out only when its
   pattern cannot match a subject of its type: an `is` test that is
-  statically `std::false_type`, or for a concept, a type subject or an
+  statically `std::false_type`, which a value pattern is only in a template
+  (see "Values after `is`"), or for a concept, a type subject or an
   `inspect constexpr` one that is false; its guard (experiment `patterns`) and value are then not
   checked. A value pattern holding a function expression that captures may
   always match. Leaving out takes effect where the `inspect` is generic: in

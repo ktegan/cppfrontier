@@ -1219,3 +1219,43 @@ TEST_CASE("a literal returned to a type parameter that is a reference says it wo
     CHECK(compiled.output.find("a reference initialized from a temporary would dangle") !=
           std::string::npos);
 }
+
+TEST_CASE("is and as that cannot apply are static assertions",
+          "[runtime][is][as][hunt]") {
+    const auto compiler = std::string{CPPFRONTIER_GXX};
+    if (compiler.empty()) SKIP("g++ is unavailable");
+    const auto scratch = test_support::scratch_directory("cppfrontier-is-as-assertions");
+    std::filesystem::create_directories(scratch);
+    struct example {
+        const char* source;
+        const char* message;
+    };
+    constexpr auto value_message = "value cannot be compared with the subject";
+    for (const auto& [source, message] : {
+             // A value query outside generic code, also as an inspect alternative
+             example{"S: type = { operator=: (out this) = { } }\n"
+                     "main: () = { s: S = (); _ = s is (1); }\n", value_message},
+             example{"main: () = { i := 1; _ = inspect i -> int { is (\"x\") = 1; is _ = 0; }; }\n",
+                     value_message},
+             example{"main: () = { v: std::variant<int> = 1; _ = v is (\"x\"); }\n", value_message},
+             // A std::any holds no array or std::any
+             example{"main: () = { a: std::any = 1; _ = a is (\"hi\"); }\n", value_message},
+             example{"main: () = { a: std::any = 1; b: std::any = 1; _ = a is (b); }\n",
+                     value_message},
+         }) {
+        CAPTURE(source);
+        const auto translated = cppfrontier::translator{}.translate_source(source);
+        REQUIRE_FALSE(translated.has_errors());
+        const auto cpp1_path = scratch / "is_as_assertion.cpp";
+        test_support::write_file(cpp1_path, translated.cpp1);
+        const auto compiled = test_support::run_process({compiler, "-std=c++23", "-fsyntax-only",
+            "-I", CPPFRONTIER_RUNTIME_INCLUDE, cpp1_path.string()}, scratch,
+            std::chrono::seconds{60});
+        INFO("compiler output: " << compiled.output);
+        REQUIRE_FALSE(compiled.timed_out);
+        CHECK(compiled.exit_status != 0);
+        // The first error is the static assertion.
+        CHECK(compiled.output.find("error:") ==
+              compiled.output.find(std::string{"error: static assertion failed: "} + message));
+    }
+}

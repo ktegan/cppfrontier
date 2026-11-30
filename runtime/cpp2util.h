@@ -2002,18 +2002,18 @@ constexpr auto is( X const& x ) -> auto {
 }
 
 
-//  Values
+//  Values: `std::false_type` for a value that can never match `x`
 //
-constexpr auto is( auto const& x, auto&& value ) -> bool
+constexpr auto is( auto const& x, auto&& value ) -> auto
 {
     //  Value with customized operator_is case
     if constexpr (valid_custom_is_operator<CPP2_TYPEOF(x), decltype(value)>) {
-        return x.op_is(value);
+        return static_cast<bool>(x.op_is(value));
     }
 
     //  Predicate case
     else if constexpr (valid_predicate<decltype(value), decltype(x)>) {
-        return value(x);
+        return static_cast<bool>(value(x));
     }
 
     //  Value equality case: C/C++ arrays or individual values
@@ -2024,9 +2024,11 @@ constexpr auto is( auto const& x, auto&& value ) -> bool
         return false;
     }
     else if constexpr (requires{ bool{x == value}; }) {
-        return x == value;
+        return bool{x == value};
     }
-    return false;
+    else {
+        return std::false_type{};
+    }
 }
 
 //-----------------------------------------------------------------------
@@ -2303,12 +2305,22 @@ constexpr auto is( X const& x ) -> auto
 }
 
 
+//  Whether `value` can match some alternative of variant X
+template <typename X, typename V>
+constexpr bool variant_value_applies = []<std::size_t... I>(std::index_sequence<I...>) {
+    return (... || (valid_predicate<V, std::variant_alternative_t<I, X> const&>
+                    || requires (std::variant_alternative_t<I, X> const& a, std::remove_reference_t<V>& v) { bool{ a == v }; }));
+}(std::make_index_sequence<std::variant_size_v<X>>{});
+
 template <specialization_of_template<std::variant> X>
-constexpr auto is( X const& x, auto&& value ) -> bool
+constexpr auto is( X const& x, auto&& value ) -> auto
 {
     //  A value of the variant's own type compares as `x == value`
     if constexpr (requires{ bool{ x == value }; }) {
-        return x == value;
+        return bool{ x == value };
+    }
+    else if constexpr (!variant_value_applies<X, decltype(value)>) {
+        return std::false_type{};
     }
     else {
         return type_find_if(x, [&]<typename It>(It const&) -> bool {
@@ -2432,20 +2444,24 @@ constexpr auto is( X const& x ) -> bool{
 
 //  is Value
 //
-constexpr auto is( std::any const& x, auto&& value ) -> bool
+//  A value matches only a held value of its own type, which is not an array
+//  or a std::any
+constexpr auto is( std::any const& x, auto&& value ) -> auto
 {
     //  Predicate case
     if constexpr (valid_predicate<decltype(value), decltype(x)>) {
-        return value(x);
+        return static_cast<bool>(value(x));
     }
 
     //  Value case
-    else if constexpr (requires{ bool{ *std::any_cast<CPP2_TYPEOF(value)>(&x) == value }; }) {
+    else if constexpr (!std::is_array_v<CPP2_TYPEOF(value)> && !std::is_same_v<CPP2_TYPEOF(value), std::any>
+                       && requires{ bool{ *std::any_cast<CPP2_TYPEOF(value)>(&x) == value }; }) {
         auto pvalue = std::any_cast<CPP2_TYPEOF(value)>(&x);
         return pvalue && *pvalue == value;
     }
-    //  else
-    return false;
+    else {
+        return std::false_type{};
+    }
 }
 
 
@@ -2478,25 +2494,27 @@ constexpr auto is( X const& x ) -> bool {
 //  is Value
 //
 template<typename T>
-constexpr auto is( std::optional<T> const& x, auto&& value ) -> bool
+constexpr auto is( std::optional<T> const& x, auto&& value ) -> auto
 {
     //  Predicate case: of the value held, as of a std::variant's alternative,
     //  unless the predicate's parameter is the optional
     if constexpr (requires { requires same_type_as<argument_of_t<decltype(value)>, std::optional<T>>; }) {
-        return value(x);
+        return static_cast<bool>(value(x));
     }
     else if constexpr (valid_predicate<decltype(value), T const&>) {
-        return x.has_value() && value(*x);
+        return x.has_value() && static_cast<bool>(value(*x));
     }
     else if constexpr (valid_predicate<decltype(value), decltype(x)>) {
-        return value(x);
+        return static_cast<bool>(value(x));
     }
 
     //  Value case: `x == value`, as for other types, so an empty `x` is `std::nullopt`
     else if constexpr (requires{ bool{ x == value }; }) {
-        return x == value;
+        return bool{ x == value };
     }
-    return false;
+    else {
+        return std::false_type{};
+    }
 }
 
 
@@ -2564,29 +2582,29 @@ constexpr auto is(X const& x) -> bool
 //  is Value
 //
 template<typename T, typename U>
-constexpr auto is(std::expected<T, U> const& x, auto&& value) -> bool
+constexpr auto is(std::expected<T, U> const& x, auto&& value) -> auto
 {
     //  Predicate case: of the value held, as for a std::optional
     if constexpr (requires { requires same_type_as<argument_of_t<decltype(value)>, std::expected<T, U>>; }) {
-        return value(x);
+        return static_cast<bool>(value(x));
     }
     else if constexpr (requires{ bool{ value(*x) }; }) {
-        return x.has_value() && value(*x);
+        return x.has_value() && static_cast<bool>(value(*x));
     }
     else if constexpr (requires{ bool{ value(x) }; }) {
-        return value(x);
+        return static_cast<bool>(value(x));
     }
     else if constexpr (std::is_function_v<decltype(value)> || requires{ &value.operator(); }) {
-        return false;
+        return std::false_type{};
     }
 
     //  Value case: `x == value`, as for other types, so an `x` holding an
     //  error `e` is `std::unexpected(e)`
     else if constexpr (requires{ bool{ x == value }; }) {
-        return x == value;
+        return bool{ x == value };
     }
     else {
-        return false;
+        return std::false_type{};
     }
 }
 
@@ -2619,6 +2637,16 @@ constexpr auto as(X const& x) -> decltype(auto)
     return std::unexpected<typename X::error_type>(x.error());
 }
 #endif
+
+
+//  A value query outside generic code: a value that can never match is an error
+//
+constexpr auto is_value( auto const& x, auto&& value ) -> bool
+{
+    static_assert(!std::is_same_v<decltype(is(x, CPP2_FORWARD(value))), std::false_type>,
+        "value cannot be compared with the subject");
+    return is(x, CPP2_FORWARD(value));
+}
 
 } // impl
 
