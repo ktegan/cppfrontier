@@ -4,7 +4,9 @@
 // set, wherever the groups are. In a branch reset group the alternatives'
 // groups of one name share a number. Each line was checked against perl
 // 5.40. Upstream cppfront refers to the first group of the name only, so
-// `(?:(?<n>a)|(?<n>b))\k<n>` does not match `bb`.
+// `(?:(?<n>a)|(?<n>b))\k<n>` does not match `bb`. `group("n")` is the leftmost
+// group of the name that is set, as Perl's `$+{n}`, and a name that no group
+// has is a contract violation.
 #include <iostream>
 
 show: (name: std::string, r) = {
@@ -22,7 +24,7 @@ show: (name: std::string, r) = {
             std::cout << " unset";
         }
     }
-    std::cout << "\n";
+    std::cout << " n=" << r.group_start("n") << "-" << r.group_end("n") << " '" << r.group("n") << "'\n";
 }
 
 m: @regex type = {
@@ -32,6 +34,7 @@ m: @regex type = {
     regex_case := R"(/(?:(?<n>a)|(?<n>b))\k'n'/i)";
     regex_reset := R"((?|(?<n>a)|(?<n>b))\k<n>)";
     regex_lookahead := R"((?=(?:(?<n>a)|(?<n>b))\k{n})..)";
+    regex_plain := R"((?<n>a)|(?<n>b))";
 }
 
 main: () = {
@@ -45,4 +48,10 @@ main: () = {
     show("case", v.regex_case.search("bB"));
     show("reset", v.regex_reset.search("abb"));
     show("lookahead", v.regex_lookahead.search("abb"));
+    show("plain", v.regex_plain.search("b"));
+    cpp2::default.set_handler(:(msg: * const char, copy _: std::source_location) = {
+        std::cout << "violation: " << msg << "\n";
+        std::exit(0);
+    });
+    std::cout << v.regex_plain.search("b").group("zz") << "\n";
 }

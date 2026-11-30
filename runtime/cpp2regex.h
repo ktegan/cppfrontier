@@ -724,6 +724,8 @@ template<typename CharT, typename matcher> class regular_expression
 
 #line 882 "cpp2regex.h2"
     private: template<typename Iter> [[nodiscard]] auto search_with_context(context<Iter>& ctx, Iter const& start, auto const& end_func) const& -> match_return<Iter>;
+    //  Whether [start, end) holds the characters that every match holds, so a search without them fails at once.
+    private: template<typename Iter> [[nodiscard]] static auto has_required(Iter const& start, Iter const& end) -> bool;
 
 #line 907 "cpp2regex.h2"
     public: [[nodiscard]] auto to_string() const& -> decltype(auto);
@@ -1418,9 +1420,9 @@ template<typename CharT, bool negate> [[nodiscard]] auto word_boundary_token_mat
 
 #line 821 "cpp2regex.h2"
         template <typename CharT, typename matcher> template <typename Iter> [[nodiscard]] auto regular_expression<CharT,matcher>::search_return<Iter>::get_group_id(cpp2::impl::in<bstring<CharT>> g) const& -> auto{
-            auto group_id {matcher::get_named_group_index(g)}; 
+            auto group_id {matcher::get_named_group_index(g, ctx)}; 
             if (-1 == group_id) {
-                // TODO: Throw error.
+                cpp2_default.report_violation(("no group named '" + bstring<CharT>(g) + "'").c_str());
             }
             return group_id; 
         }
@@ -1479,6 +1481,9 @@ template<typename CharT, bool negate> [[nodiscard]] auto word_boundary_token_mat
 
         //  The match must end at the end of the string; the matcher backtracks until it does.
         auto at_end {[](auto const& cur, auto& end_ctx) { return cur == end_ctx.end ? end_ctx.pass(cur) : end_ctx.fail(); }};
+        if (!has_required(start, end)) {
+            return search_return<Iter>(false, cpp2::move(ctx), end); 
+        }
         auto r {matcher::entry(start, ctx, cpp2::move(at_end))}; 
         return search_return<Iter>(r.matched, cpp2::move(ctx), r.pos); 
     }
@@ -1504,6 +1509,9 @@ template<typename CharT, bool negate> [[nodiscard]] auto word_boundary_token_mat
     {
         auto r {ctx.fail()}; 
         ctx.search_start = start;
+        if (!has_required(start, ctx.end)) {
+            return r; 
+        }
 
         auto cur {start}; 
         for( ; true; (++cur) ) {
@@ -1518,6 +1526,12 @@ template<typename CharT, bool negate> [[nodiscard]] auto word_boundary_token_mat
         }
 
         return r; 
+    }
+
+    template <typename CharT, typename matcher> template<typename Iter> [[nodiscard]] auto regular_expression<CharT,matcher>::has_required(Iter const& start, Iter const& end) -> bool
+    {
+        auto required {matcher::__cpp2_required()}; 
+        return required.empty() || std::search(start, end, required.begin(), required.end()) != end; 
     }
 
 #line 907 "cpp2regex.h2"

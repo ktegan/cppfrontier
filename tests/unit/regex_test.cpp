@@ -35,12 +35,12 @@ TEST_CASE("@regex replaces regex members with generated matchers", "[regex]") {
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find("#include \"cpp2regex.h\"") != std::string::npos);
-    CHECK(result.cpp1.find("template<typename CharT> struct regex_matcher {") != std::string::npos);
+    CHECK(result.cpp1.find("template<typename __cpp2_CharT> struct regex_matcher {") != std::string::npos);
     CHECK(result.cpp1.find("cpp2::regex::regular_expression<char, regex_matcher<char>> regex {};") !=
           std::string::npos);
     CHECK(result.cpp1.find("cpp2::regex::regular_expression<char, regex_no_case_matcher<char>> "
                            "regex_no_case {};") != std::string::npos);
-    CHECK(result.cpp1.find("match_context<CharT, Iter, 3>") != std::string::npos);
+    CHECK(result.cpp1.find("match_context<__cpp2_CharT, __cpp2_Iter, 3>") != std::string::npos);
     CHECK(result.cpp1.find("return std::string(\"(\\\\w+) (\\\\w+)\", 11u);") != std::string::npos);
     CHECK(result.cpp1.find("return std::string(\"/(ab)+/i\", 8u);") != std::string::npos);
     CHECK(result.cpp1.find("int other {1};") != std::string::npos);
@@ -233,9 +233,39 @@ TEST_CASE("@regex rejects unclosed groups, unknown escapes, and wide characters"
     CHECK(message("\\o{8}").ends_with("Could not convert octal to int."));
     CHECK(message("[z-a]").ends_with("Invalid range in character class."));
     const auto concatenated = cppfrontier::translator{}.translate_source(
-        "t: @regex type = { regex := R\"(a)\" R\"(b)\"; }\n");
+        "t: @regex type = { regex := R\"(a)\" u8\"b\"; }\n");
     REQUIRE_FALSE(concatenated.diagnostics.empty());
-    CHECK(concatenated.diagnostics.front().message == "Unknown string format 'R\"(a)\" R\"(b)\"'");
+    CHECK(concatenated.diagnostics.front().message == "Unknown string format 'R\"(a)\" u8\"b\"'");
+}
+
+TEST_CASE("@regex joins adjacent string literals, each decoded on its own",
+          "[regex][runtime][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "m: @regex type = {\n"
+        "    regex := \"a\" \"b\";\n"
+        "    regex_raw := R\"(c)\" \"d\" R\"x(\\d)x\";\n"
+        "    regex_flags := \"/E\" \"F/i\";\n"
+        "    regex_escape := \"\\x4\" \"1\";\n"
+        "}\n"
+        "main: () -> int = {\n"
+        "    v: m = ();\n"
+        "    if !v.regex.match(\"ab\").matched { return 1; }\n"
+        "    if !v.regex_raw.match(\"cd5\").matched { return 2; }\n"
+        "    if !v.regex_flags.match(\"ef\").matched { return 3; }\n"
+        "    if !v.regex_escape.match(\"\\x04\" \"1\").matched { return 4; }\n"
+        "    return 0;\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    const auto run = run_program(result.cpp1, "regex-adjacent-literals");
+    INFO(run.output);
+    REQUIRE_FALSE(run.timed_out);
+    CHECK(run.exit_status == 0);
+    const auto errors = cppfrontier::translator{}.translate_source(
+        "t: @regex type = { regex := \"a\" \"(x)$\"; regex_d := \"a\" \"\\d\"; }\n");
+    REQUIRE(errors.diagnostics.size() == 2);
+    CHECK(errors.diagnostics[0].message.starts_with("a regular expression cannot hold a string interpolation"));
+    CHECK(errors.diagnostics[1].message.starts_with("'\\d' is not an escape sequence"));
 }
 
 TEST_CASE("@regex reads Perl's POSIX classes and numbers groups in nested branch resets",
@@ -486,7 +516,7 @@ TEST_CASE("@regex rejects an unmatched bracket and a group name Perl rejects, an
     CHECK(message("(?<1a>x)") == "Error during parsing of regex '(?<1a>x)' at position '5': Group "
                                  "name must start with a non-digit word character.");
     CHECK(message("(?<_a1>x)\\k<_a1>").empty());
-    CHECK(message("(?a)(?aa:x)(?^d:y)(?dp)z").empty());
+    CHECK(message("(?a)(?aa:x)(?^a:y)(?dp)(?aia)z").empty());
     CHECK(message("/x/a").empty());
     CHECK(message("(?-a)x") == "Error during parsing of regex '(?-a)x' at position '4': Regexp "
                                "modifier \"a\" may not appear after the \"-\".");
@@ -498,6 +528,47 @@ TEST_CASE("@regex rejects an unmatched bracket and a group name Perl rejects, an
                               "(modifier \"u\") are not supported.");
 }
 
+TEST_CASE("@regex rejects the modifier sequences, group references and POSIX syntax Perl rejects",
+          "[regex][diagnostics][hunt]") {
+    const auto message = [](const std::string& pattern) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            "t: @regex type = { regex := R\"(" + pattern + ")\"; }\n");
+        return result.diagnostics.empty() ? std::string{} : result.diagnostics.front().message;
+    };
+    const auto rejects = [&](const std::string& pattern, const std::string& text) {
+        INFO(pattern);
+        CHECK(message(pattern).ends_with(text));
+    };
+    rejects("(?--i:a)", "Sequence (?--...) not recognized.");
+    rejects("(?i-m-s)a", "Sequence (?i-m-...) not recognized.");
+    rejects("(?i^:a)", "Sequence (?i^...) not recognized.");
+    rejects("(?^d:a)", "Sequence (?^d...) not recognized.");
+    rejects("(?aaa:a)", "Regexp modifier \"a\" may appear a maximum of twice.");
+    rejects("(?dd)a", "Regexp modifier \"d\" may not appear twice.");
+    const auto name = std::string{"Group name must start with a non-digit word character."};
+    for (const auto* pattern : {"(?<n>a)\\k<1>", "(?<n>a)\\k{-1}", "(?<n>a)\\k< n>",
+                                "(?<n>a)\\k<n >", "(?<n>a)\\k' n'", "(?<n>a)\\g{+1}",
+                                "(?<n>a)\\g{}", "(?<n>a)\\g{-n}"}) {
+        rejects(pattern, name);
+    }
+    for (const auto* pattern : {"(a)\\g01", "(a)\\g{01}", "(a)\\g{-01}"}) {
+        rejects(pattern, "A group number cannot start with 0.");
+    }
+    rejects("(a)\\g+1", "Unterminated \\g... pattern.");
+    // Blanks may surround a name or number in braces.
+    CHECK(message("(?<n>a)\\g{ 1 }\\g{ -1}\\k{ n }\\g{\tn}\\g-1x").empty());
+    CHECK(message("(a)\\01\\g1a").empty());
+    rejects("[[=a=]]", "POSIX syntax [= =] is reserved for future extensions.");
+    rejects("[a[.b.]c]", "POSIX syntax [. .] is reserved for future extensions.");
+    CHECK(message("[[=][[.a]x[[=a=b]]").empty());
+    // A POSIX class name ends at the first `]`, after a `:`.
+    rejects("[[:alpha]]", "'[:alpha' is not closed; write [:alpha:] or escape the '['");
+    rejects("[[:a]b:]", "'[:a' is not closed; write [:a:] or escape the '['");
+    rejects("[[:]", "'[:' is not closed; write [::] or escape the '['");
+    rejects("[[:digit", "'[:digit' is not closed; write [:digit:] or escape the '['");
+    CHECK(message("[\\[:alpha]]").empty());
+}
+
 TEST_CASE("@regex rejects two regular expressions with one name", "[regex][diagnostics][hunt]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "t: @regex type = {\n    regex_x := \"a\";\n    y: int = 0;\n    regex_x := \"b\";\n}\n");
@@ -505,6 +576,19 @@ TEST_CASE("@regex rejects two regular expressions with one name", "[regex][diagn
     CHECK(result.diagnostics.front().message ==
           "Type can only contain one regular expression named 'regex_x'.");
     CHECK(result.diagnostics.front().span.begin.line == 4);
+}
+
+TEST_CASE("@regex rejects a regular expression declared as a compile-time constant",
+          "[regex][diagnostics][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "t: @regex type = {\n    regex := \"a\";\n    regex_c :== \"b\";\n"
+        "    regex_d: std::string == \"c\";\n    regex_t: type == int;\n"
+        "    regex_f: () -> int = 1;\n}\n");
+    REQUIRE(result.diagnostics.size() == 2);
+    CHECK(result.diagnostics[0].message == "a regular expression 'regex_c' cannot be a compile-time "
+                                           "constant - declare it with ':=' rather than '=='");
+    CHECK(result.diagnostics[0].span.begin.line == 3);
+    CHECK(result.diagnostics[1].span.begin.line == 4);
 }
 
 TEST_CASE("@regex rejects groups nested deeper than the source nesting limit",

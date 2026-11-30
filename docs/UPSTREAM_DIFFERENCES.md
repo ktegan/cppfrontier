@@ -1463,8 +1463,18 @@ these differences.
   than as Cpp2 source, escapes quotes and control characters in string and
   character literals, and invalidates a capture group on a later failed match
   with a flag rather than upstream's `cpp2::regex::make_on_return` guard.
+  The matcher's own names, other than the members the runtime calls, begin
+  with `__cpp2_`, so a template parameter of the type or of a type enclosing
+  it may be named `CharT`, `Iter`, `i` or `r`; upstream's matcher redeclares
+  such a parameter. A template parameter with the name of a member the
+  runtime calls, `context`, `entry`, `get_named_group_index`, `to_string` or
+  `<name>_matcher`, is an error; upstream emits Cpp1 that does not compile.
 - A `@regex` member's raw string may have a delimiter, `R"d(...)d"`, so a
   pattern can hold `)"`; upstream reports an unknown string format.
+- A `@regex` member's initializer may be adjacent string literals, joined
+  after each is decoded, as in C++ (`"a" "b"` is `ab`). Upstream matches the
+  text between the first and last quote, `a" "b`, and reports an unknown
+  string format for a raw literal among them.
 - A `@regex` pattern written as an ordinary string literal has its escape
   sequences decoded before it is parsed, so `"a\\d"` is the pattern `a\d`
   (a digit) and `"x\ty"` holds a tab, and an escape that a string literal
@@ -1479,6 +1489,9 @@ these differences.
   brackets in source; upstream overflows its stack.
 - `@regex` diagnoses two members with one name; upstream diagnoses only two
   named `regex` and keeps the last of any others.
+- `@regex` diagnoses a `regex` or `regex_*` member declared with `==`, a
+  compile-time constant that cannot hold a regular expression; upstream emits
+  Cpp1 that does not compile.
 - `@regex` diagnoses patterns that upstream accepts and miscompiles: a group
   without its closing bracket, an initializer that is not a single string
   literal, a backslash before an unknown word character (`\Q`, `\R`, `\cK`), a
@@ -1503,8 +1516,17 @@ these differences.
   reads every digit of a longer number, a group may be referenced before it
   (`(?:\1b|(a))+`), which upstream rejects, a reference to a name that
   several groups have refers to the leftmost of them that is set, as perlre
-  says (upstream refers to the first group of the name, so
-  `(?:(?<n>a)|(?<n>b))\k<n>` does not match `bb`), and `\g0` is an error. With the
+  says, and so does `group("n")` (upstream refers to the first group of the
+  name, so `(?:(?<n>a)|(?<n>b))\k<n>` does not match `bb` and
+  `(?<n>a)|(?<n>b)` on `b` gives `group("n")` `""`), `group`, `group_start`
+  and `group_end` with a name that no group has are a contract violation "no
+  group named 'zz'" (upstream reads index -1), and `\g0` is an error.
+  As in Perl, a group number with a leading 0 (`\g01`), `\k` with a number
+  (`\k<1>`), blanks around a reference's name outside braces (`\k< n >`), and
+  the modifier sequences `(?--i)`, `(?i^)`, `(?^d)`, `(?aaa)` and `(?dd)` are
+  errors; upstream accepts all but the last two, as it rejects every `a` and
+  `d` modifier. So are `[=a=]` and `[.a.]` in a bracketed class, which Perl
+  reserves, where upstream reads their characters as members of the class. With the
   `x` modifier, whitespace and comments at the start of a pattern are skipped,
   where upstream matches them (`/ a/x` does not match `a`), and so are those at
   the start of a group that sets `x` (`(?x: a)`), while a group that clears it
@@ -1537,6 +1559,14 @@ these differences.
   a million characters; upstream recurses once per repetition and exhausts the
   stack. A repeated capturing group or element of variable width still
   recurses once per repetition.
+- A `@regex` search or match first looks for the characters that every match
+  holds, as Perl does: the longest literal of the pattern outside
+  alternatives, lookarounds, letters under `i` and quantifiers that allow
+  zero repetitions. When the text from the start position lacks them, it fails at
+  once, so `(a*)*b` on a string of `a`s and `.*x` on one without an `x` end
+  at once (`regex_required_literal` port); upstream tries every position and
+  backtracks exponentially or quadratically. A pattern that has no such
+  literal, as `^(\w+\s?)*$`, still backtracks as upstream's does.
 - A `@regex` object's `match` backtracks until a match ends at the end of the
   string, as metafunctions.md says ("match the entire string"), so `a|ab`
   matches `ab` and `a+?` matches `aaa`; upstream takes the first match and
@@ -1861,6 +1891,12 @@ these differences.
   such warning.
 
 ## Mixed Cpp1/Cpp2 files
+
+- A namespace-scope object that a later Cpp1 line names is defined before
+  that line, with the objects before it, so `int h = g + 1;` reads `g`'s
+  value, unless one of them names what is defined after the types, such as
+  a function whose return type is deduced. Upstream defines every object
+  after the Cpp1 lines, so `h` reads `g` before its initialization.
 
 - A `using` line begins Cpp2 only at file scope outside Cpp1 braces, in the
   documented forms `using a::b;` and `using a::_;` on one line. Other forms

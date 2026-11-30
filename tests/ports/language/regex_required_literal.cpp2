@@ -1,0 +1,52 @@
+// Source: perlre and Perl's required-substring check: characters that every
+// match holds, outside lookarounds and alternatives, are looked for first, and
+// a search or match of a string whose rest lacks them fails at once, where
+// `(a*)*b` on 50 `a`s would backtrack exponentially and `.*x` quadratically,
+// as in upstream cppfront, which has no such check. Each line was checked
+// against perl 5.40.
+#include <iostream>
+
+show: (name: std::string, r) = {
+    std::cout << name << ":";
+    if r.matched { std::cout << " " << r.group_start(0) << "-" << r.group_end(0); }
+    else { std::cout << " no"; }
+    std::cout << "\n";
+}
+
+m: @regex type = {
+    regex_nested := R"((a*)*b)";
+    regex_three := R"(a*a*a*b)";
+    regex_dot := R"(.*x)";
+    regex_groups := R"((?:(?:a+)+c){2}dd)";
+    regex_optional := R"((?:xy)?z)";
+    regex_alternatives := R"(a|b)";
+    regex_case := R"(/AB/i)";
+    regex_lookahead := R"((?=.*q)a)";
+    regex_keep := R"(a\Kbc)";
+    regex_nul := "a\0b";
+}
+
+main: () = {
+    v: m = ();
+    a := std::string(50u, 'a');
+    show("nested", v.regex_nested.search(a));
+    show("nested b", v.regex_nested.search(a + "b"));
+    show("nested match", v.regex_nested.match(a));
+    show("three", v.regex_three.search(std::string(3000u, 'a')));
+    show("dot", v.regex_dot.search(std::string(200000u, 'y')));
+    show("dot x", v.regex_dot.search("yyxy"));
+    show("groups", v.regex_groups.search(a + "c" + a + "c"));
+    show("groups d", v.regex_groups.search("aacacdd"));
+    show("optional", v.regex_optional.search("z"));
+    show("alternatives", v.regex_alternatives.search("b"));
+    show("case", v.regex_case.search("xaB"));
+    show("lookahead", v.regex_lookahead.search("baq"));
+    show("keep", v.regex_keep.search("abc"));
+    show("before start", v.regex_keep.search("abc", 1));
+    nul := std::string("xa_b");
+    nul[2] = '\0';
+    show("nul", v.regex_nul.search(nul));
+    count := 0;
+    v.regex_three.find_all(:(r) -> bool = { count&$*++; _ = r; return true; }, "abaab b ab");
+    std::cout << "find_all: " << count << "\n";
+}

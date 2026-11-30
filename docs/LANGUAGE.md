@@ -129,9 +129,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or object whose declaration names a later constant or constexpr function
   that stays after such a line is first declared at its definition, after it,
   and a constant whose value names one is defined with the function
-  definitions, after it, as is one whose value names a constexpr function
-  that names a word of a later Cpp1 line or may call an operator function
-  one declares, wherever that function appears. A constant
+  definitions, after it, as is one whose value names a word of a later Cpp1
+  line, or a constexpr function that names one or may call an operator
+  function one declares, wherever that function appears. Constexpr
+  functions in a cycle of calls that move ahead of a use with their
+  definitions are each declared first, then defined, when the types their
+  signatures name are defined there. A constant
   that evaluates what is defined after the types (a constexpr member function
   defined after them, a type-scope constant defined after all type
   definitions, or a constexpr function or constant that names one, also a
@@ -168,7 +171,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `node: type == node_t<int>;` in a `std::variant` follows `node_t`, and a
   nested type that holds its enclosing type through an alias is defined
   after it. Within a type, a name it qualifies, `Outer::Inner`, holds its
-  nested type `Inner` whole, as `Inner` does. A type's template parameter or member type alias hides an alias
+  nested type `Inner` whole, as `Inner` does. A name a declaration holds or
+  names is the declaration its own namespace finds, so `V` in `M` holds
+  `M::V`, not `N::V`, and a name qualified by a type, `s::k`, names only that
+  type's member. A file-scope type that holds whole a later type that
+  cannot move ahead of it, as one that needs a Cpp1 line between them,
+  waits until that type is defined, when both are in the same regions. A type's template parameter or member type alias hides an alias
   of the same name declared elsewhere. A concept that names
   one that is not, or such a concept, is defined in source order, and a type
   whose template head, `requires` clause or template parameter defaults name
@@ -227,8 +235,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   definition that names a later one, or uses a later operator's
   token, is defined after it, in its namespaces (a constant names a deduced
   function in a function expression's body, `f :== :() = g();`), and namespace-scope objects
-  keep their order of initialization, so an initializer that reads one
-  declared later, `a: int = b + 1;` or `N::b + 1` before `b`, is
+  keep their order of initialization: one that a later Cpp1 line names is
+  defined before the first such line, with the objects before it, so a Cpp1
+  global initialized from it reads its value, unless it or an earlier
+  object names what is defined after the types, such as a function whose
+  return type is deduced, which defines it and the objects after it with
+  the function definitions, after the Cpp1 lines. An initializer that reads
+  one declared later, `a: int = b + 1;` or `N::b + 1` before `b`, is
   `use-before-initialization`; its address `b&`, a compile-time context and
   a function expression's body are not reads, and its capture `b$` is. A function that calls its own name
   also follows that name's other overloads. Of definitions that wait for
@@ -250,7 +263,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   member or type alias names is defined where it appears, so that it can call
   it (`size: int = default_size();` in a type after `default_size: () -> _ =
   10;`), unless it names what is declared after it, as a constexpr function
-  is.
+  is; one that an earlier declaration names moves ahead of it with its
+  definition, as a constexpr function does. A member function whose return
+  type is deduced and that a data member's initializer, object type, type
+  alias or Cpp1 line names is defined in its type, so that it can call it
+  (`k: int = plain::s();`), unless it is defined after the types.
 - **Object aliases** are `constexpr` in a function, `inline constexpr` at
   namespace scope and `static constexpr` members at type scope. A typed one
   is list-initialized, `k: P == 4;` as `P k {4}`, as a typed object is.
@@ -275,7 +292,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`sizeof(inner)`). So is a typed one that names an alias of another type
   defined after all type definitions (`k: int == point::origin.x;` when
   `origin`'s value calls a function), or a word of a later Cpp1 line, as a
-  constexpr member function that does is, and then what names it in turn.
+  constexpr member function that does is, and then what names it in turn,
+  and one whose value qualifies a name with a type defined after its
+  outermost type because it holds that type whole or qualifies a name with
+  it (`n: int == holder::k + 1;` in `user` when `holder` holds a `user`), so
+  that neither type needs the other complete.
   One defined after the type follows the constants its type and value name
   and the aliases of the nested types they name, as `pick: color ==
   color::green;` follows a later nested `@enum` `color`'s enumerators; a
@@ -1708,21 +1729,37 @@ leaves open.
   (`enum-base`), since its value is its only data.
 - **`@regex`** follows Perl's documented rules and diagnoses what Perl
   rejects. Where Perl's result depends on its optimizer, a group in a loop
-  keeps its last successful match, as PCRE and Python do; a result perlre
-  does not state follows the rules it does state. `search(str, start)`,
-  `match(str, start)` and `find_all(f, str, start)` search `str` from `start`
-  as Perl does from pos(), and `find_all` starts each search where the
-  previous match ended, as `//g`, where a match may not be empty at the
-  position where the previous one was empty. `start` and `start + length`
-  are clamped to the string, and a negative `length` is an empty range.
-  A pattern written as an ordinary string literal has its escape sequences
-  decoded first, as for any string, so `"a\\d"` is the pattern `a\d`, and
-  `"a\d"`, whose `\d` is no escape sequence, is an error that suggests
-  `\\d` or a raw string literal; a raw string literal, `R"(a\d)"`, is the
-  pattern as written. A delimited escape, `"\u{41}"`, is an error in a
-  pattern, which decodes only the escapes of C++20. A `(...)$` in an
-  ordinary string is an interpolation, as in any string, so a pattern that
-  holds one, as `"^(ab)$"`, is an error that suggests a raw string literal. UPSTREAM_DIFFERENCES.md lists the cases.
+  keeps its last successful match, as PCRE and Python do; a result perlre does
+  not state follows the rules it does state. `search(str, start)`, `match(str,
+  start)` and `find_all(f, str, start)` search `str` from `start` as Perl does
+  from pos(), and `find_all` starts each search where the previous match
+  ended, as `//g`, where a match may not be empty at the position where the
+  previous one was empty. `start` and `start + length` are clamped to the
+  string, and a negative `length` is an empty range. `group("n")`,
+  `group_start("n")` and `group_end("n")` refer to the leftmost group named
+  `n` that is set, as Perl's `$+{n}`, and a name that no group has is a
+  contract violation. A `[:` in a bracketed class whose name no `:]` closes
+  before the first `]`, as `[[:alpha]]`, is an error, where Perl warns and
+  reads its characters as members. A relative reference `\g-1` counts back
+  from the groups opened before it, whose numbers each alternative of a branch
+  reset restarts, so `(?|(a)|\g-1b)` is an error, where Perl counts the groups
+  of the earlier alternatives. The modifiers `c`, `g` and `o`, which belong to
+  Perl's match operator, are errors. A search fails at once when the text from
+  its start lacks the longest literal that every match holds, as in Perl, so
+  `(a*)*b` on a string of `a`s does not backtrack. A pattern written as an
+  ordinary string literal has its escape sequences decoded first, as for any
+  string, so `"a\\d"` is the pattern `a\d`, and `"a\d"`, whose `\d` is no
+  escape sequence, is an error that suggests `\\d` or a raw string literal; a
+  raw string literal, `R"(a\d)"`, is the pattern as written. Adjacent literals
+  join after each is decoded, as in C++, so `"a" R"(\d)"` is `a\d`. A
+  delimited escape, `"\u{41}"`, is an error in a pattern, which decodes only
+  the escapes of C++20. A `(...)$` in an ordinary string is an interpolation,
+  as in any string, so a pattern that holds one, as `"^(ab)$"`, is an error
+  that suggests a raw string literal. A `regex` or `regex_*` member declared
+  with `==` is an error, since a regular expression is not a compile-time
+  constant, and so is a template parameter in scope named as a member the
+  runtime calls (`context`, `entry`, `get_named_group_index`, `to_string`,
+  `<name>_matcher`). UPSTREAM_DIFFERENCES.md lists the cases.
 
 ## Mixed files
 

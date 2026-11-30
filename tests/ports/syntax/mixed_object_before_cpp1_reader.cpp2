@@ -1,0 +1,22 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2, and LANGUAGE.md
+// "Namespace-scope objects": a namespace-scope object that a later Cpp1 line
+// names is defined before that line, with the objects before it, so a Cpp1
+// global initialized from it reads its value; `N::g` reads `a`, defined
+// before it. One that calls a function whose result type is deduced, `z`,
+// and those after it, are defined with the other objects, after the
+// functions, so `y` reads `z` before its initialization, as upstream.
+// Upstream defines every object after the Cpp1 lines, so `h` reads 0.
+#include <iostream>
+f: () -> int = 42;
+d: () -> _ = 5;
+a: int = f() * 2;
+N: namespace = {
+    g: int = a + 1;
+}
+int h = N::g + 1;
+z: int = d();
+int y = z + 1;
+w: std::string = "w";
+main: () = {
+    std::cout << h << " " << y << " " << w << "\n";
+}
