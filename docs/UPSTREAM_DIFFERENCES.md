@@ -1499,7 +1499,8 @@ these differences.
   (`\k<1>`), blanks around a reference's name outside braces (`\k< n >`), and
   the modifier sequences `(?--i)`, `(?i^)`, `(?^d)`, `(?aaa)` and `(?dd)` are
   errors; upstream accepts all but the last two, as it rejects every `a` and
-  `d` modifier. With the
+  `d` modifier. So are `[=a=]` and `[.a.]` in a bracketed class, which Perl
+  reserves, where upstream reads their characters as members of the class. With the
   `x` modifier, whitespace and comments at the start of a pattern are skipped,
   where upstream matches them (`/ a/x` does not match `a`), and so are those at
   the start of a group that sets `x` (`(?x: a)`), while a group that clears it

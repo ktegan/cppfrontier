@@ -498,7 +498,7 @@ TEST_CASE("@regex rejects an unmatched bracket and a group name Perl rejects, an
                               "(modifier \"u\") are not supported.");
 }
 
-TEST_CASE("@regex rejects the modifier sequences and group references Perl rejects",
+TEST_CASE("@regex rejects the modifier sequences, group references and POSIX syntax Perl rejects",
           "[regex][diagnostics][hunt]") {
     const auto message = [](const std::string& pattern) {
         const auto result = cppfrontier::translator{}.translate_source(
@@ -528,6 +528,9 @@ TEST_CASE("@regex rejects the modifier sequences and group references Perl rejec
     // Blanks may surround a name or number in braces.
     CHECK(message("(?<n>a)\\g{ 1 }\\g{ -1}\\k{ n }\\g{\tn}\\g-1x").empty());
     CHECK(message("(a)\\01\\g1a").empty());
+    rejects("[[=a=]]", "POSIX syntax [= =] is reserved for future extensions.");
+    rejects("[a[.b.]c]", "POSIX syntax [. .] is reserved for future extensions.");
+    CHECK(message("[[=][[.a]x[[=a=b]]").empty());
 }
 
 TEST_CASE("@regex rejects two regular expressions with one name", "[regex][diagnostics][hunt]") {

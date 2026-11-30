@@ -1152,6 +1152,15 @@ auto class_parse(parse_context& ctx) -> token_ptr {
         }
         first = false;
         auto item = class_item{};
+        // As in Perl, `[=a=]` and `[.a.]` are errors, and a `[=` or `[.` without them is literal.
+        if (const auto rest = ctx.rest(); rest.size() > 3 && rest[0] == '[' &&
+            (rest[1] == '=' || rest[1] == '.')) {
+            const auto close = rest.find(']', 3);
+            if (close != std::string_view::npos && rest[close - 1] == rest[1]) {
+                return ctx.error(std::string{"POSIX syntax ["} + rest[1] + " " + rest[1] +
+                                 "] is reserved for future extensions.");
+            }
+        }
         if (ctx.current() == '[' && ctx.peek_in_class() == ':') {
             ctx.next_n(2);
             auto name = std::string{};
