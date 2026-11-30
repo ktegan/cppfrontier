@@ -7605,11 +7605,22 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         for (const auto& name : other_names) namespace_only_names.erase(name);
         for (const auto& name : cpp1_declared_names(source)) namespace_only_names.erase(name);
     }
+    // The names of Cpp2 types that name no namespace, which qualify only the
+    // names of their members.
+    auto type_only_names = std::set<std::string, std::less<>>{};
+    {
+        auto other_names = cpp1_declared_names(source);
+        ir_detail::visit_declarations(input.declarations, [&](const ir_declaration& value) {
+            if (value.kind == declaration_kind::type) type_only_names.insert(value.name);
+            else if (is_namespace(value)) other_names.insert(value.name);
+        });
+        for (const auto& name : other_names) type_only_names.erase(name);
+    }
     // Whether `rendered`, the text of a declaration of the namespace `from`
     // below the member list, if any, may name `name` as declared in `space`,
     // likewise: unless each mention of it is qualified by the name of another
-    // namespace, or is unqualified and `from` is another namespace that
-    // declares that name in one of its blocks.
+    // namespace or of a type, or is unqualified and `from` is another namespace
+    // that declares that name in one of its blocks.
     const auto may_name_in = [&](const line_text& rendered, std::string_view name,
                                  const ir_declaration* space, const ir_declaration* from) {
         const auto first_of = [&](const ir_declaration* block) {
@@ -7644,7 +7655,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 auto begin = at - 2;
                 while (begin > 0 && detail::is_identifier_continue(text[begin - 1])) --begin;
                 const auto qualifier = std::string_view{text}.substr(begin, at - 2 - begin);
-                if (!namespace_only_names.contains(qualifier) ||
+                if ((!namespace_only_names.contains(qualifier) &&
+                     !type_only_names.contains(qualifier)) ||
                     (space != nullptr && space->name == qualifier)) {
                     return true;
                 }
@@ -7768,6 +7780,11 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
         return result;
     };
+    // The namespace of each member list of a namespace.
+    auto list_owners = std::map<const member_list*, const ir_declaration*>{};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
+        if (is_namespace(value)) list_owners.emplace(&value.members, &value);
+    });
     const auto move_named_objects = [&](const std::vector<ir_declaration>& members,
                                         std::size_t index, const line_text& rendered,
                                         bool file_scope, const auto& render,
@@ -8285,11 +8302,17 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 }
             }
         }
+        // The text of a namespace is that of its members.
+        const auto* user_space = is_namespace(user) ? &user : nullptr;
+        const auto owner = list_owners.find(&members);
+        const auto* own_space = owner == list_owners.end() ? nullptr : owner->second;
         for (const auto& name : names) {
             for (auto [entry, last] = entries.objects.equal_range(name); entry != last; ++entry) {
                 const auto& value = *entry->second.object;
+                const auto& path = entry->second.path;
                 if (not_yet_defined(value) && !declared_enough(user, value) &&
-                    !elsewhere(value)) {
+                    !elsewhere(value) &&
+                    may_name_in(rendered, name, path.empty() ? own_space : path.back(), user_space)) {
                     named.push_back(&entry->second);
                 }
             }
@@ -9458,8 +9481,14 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             if (other == index || emitted[other]) return false;
             const auto& defined = *definitions[other].declaration;
             if (defined.kind == declaration_kind::object) {
+                const auto innermost = [&](std::size_t chunk) {
+                    return paths[chunk].empty() ? nullptr : paths[chunk].back();
+                };
                 if ((!defined.alias.empty() || declared_at_definition.contains(&defined)) &&
-                    text_names_of[index].contains(defined.name)) {
+                    text_names_of[index].contains(defined.name) &&
+                    (defined.scope == declaration_scope::type_scope ||
+                     may_name_in(definitions[index].text, defined.name, innermost(other),
+                                 innermost(index)))) {
                     return true;
                 }
                 const auto& waiting = *definitions[index].declaration;

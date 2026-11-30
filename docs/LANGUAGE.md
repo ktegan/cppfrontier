@@ -168,7 +168,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `node: type == node_t<int>;` in a `std::variant` follows `node_t`, and a
   nested type that holds its enclosing type through an alias is defined
   after it. Within a type, a name it qualifies, `Outer::Inner`, holds its
-  nested type `Inner` whole, as `Inner` does. A type's template parameter or member type alias hides an alias
+  nested type `Inner` whole, as `Inner` does. A name a declaration holds or
+  names is the declaration its own namespace finds, so `V` in `M` holds
+  `M::V`, not `N::V`, and a name qualified by a type, `s::k`, names only that
+  type's member. A type's template parameter or member type alias hides an alias
   of the same name declared elsewhere. A concept that names
   one that is not, or such a concept, is defined in source order, and a type
   whose template head, `requires` clause or template parameter defaults name
