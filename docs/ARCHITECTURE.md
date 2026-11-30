@@ -347,7 +347,9 @@ remove exception or RTTI syntax from user source.
   once the functions it names are declared) in source order, then function and out-of-line
   member definitions,
   the other using-declarations of Cpp2 functions, and the objects' definitions in source
-  order, and last the metafunctions' `trailing_cpp1`. A definition that names
+  order (an object that a later Cpp1 line names is defined before the first
+  such line, with the objects before it, when none of them names what is
+  defined later), and last the metafunctions' `trailing_cpp1`. A definition that names
   a later function with a deduced return type or a later constexpr function,
   or uses the token of a later deduced operator, or names a constant defined
   there, waits until after that function's or constant's definition and is

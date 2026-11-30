@@ -235,8 +235,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   definition that names a later one, or uses a later operator's
   token, is defined after it, in its namespaces (a constant names a deduced
   function in a function expression's body, `f :== :() = g();`), and namespace-scope objects
-  keep their order of initialization, so an initializer that reads one
-  declared later, `a: int = b + 1;` or `N::b + 1` before `b`, is
+  keep their order of initialization: one that a later Cpp1 line names is
+  defined before the first such line, with the objects before it, so a Cpp1
+  global initialized from it reads its value, unless it or an earlier
+  object names what is defined after the types, such as a function whose
+  return type is deduced, which defines it and the objects after it with
+  the function definitions, after the Cpp1 lines. An initializer that reads
+  one declared later, `a: int = b + 1;` or `N::b + 1` before `b`, is
   `use-before-initialization`; its address `b&`, a compile-time context and
   a function expression's body are not reads, and its capture `b$` is. A function that calls its own name
   also follows that name's other overloads. Of definitions that wait for

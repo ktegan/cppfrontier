@@ -6569,7 +6569,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // before the first Cpp1 line or directive after it, which move ahead of it.
     // Nor is a name that only Cpp1 lines declare when every Cpp1 line or
     // directive holding it, and every `#include` or import, precedes the
-    // declaration (or `before`).
+    // declaration (or `before`), nor the name of an object already defined
+    // before a Cpp1 line (`names_in_place`).
+    auto names_in_place = std::set<std::string, std::less<>>{};
     const auto names_late = [&](const ir_declaration& declaration,
                                 const std::set<std::string>& complete = {},
                                 const ir_declaration* before = nullptr) {
@@ -6594,10 +6596,13 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                  (is_type(*before) && holders_of(*before).contains(part)));
         };
         // A type alias names the types it holds whole. A member's own name, or
-        // another member's, does not name a function of its namespace.
+        // another member's, does not name a function of its namespace, nor
+        // does an object's own name name anything.
         return names_any(declaration, [&](const std::string& part) {
+            if (declaration.kind == declaration_kind::object && part == declaration.name) return false;
             return late_type(part) || std::ranges::any_of(alias_types(part), late_type) ||
                 (unhoisted_names.contains(part) && !cpp1_before(part) &&
+                 !names_in_place.contains(part) &&
                  (before == nullptr || !defined_before(defined_before, part, constants_end))) ||
                 (part != declaration.name && deduced_runtime_names.contains(part));
         }, declaration.scope != declaration_scope::type_scope) ||
@@ -7287,12 +7292,15 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                  (declaration.is_constexpr || deduced_members_in_class.contains(&declaration)) &&
                  !members_defined_late.contains(&declaration))});
     });
+    // The namespace-scope objects defined before a Cpp1 line.
+    auto objects_in_place = std::set<const ir_declaration*>{};
     auto is_phase2 = [&](const ir_declaration& declaration) {
         return (declaration.kind == declaration_kind::function &&
                 !is_defined_in_place(declaration) &&
                 !(moves_defined(declaration) && moved_objects.contains(&declaration) &&
                   !declared_ahead.contains(&declaration))) ||
-            late_usings.contains(&declaration) || is_deferred_object(declaration) ||
+            late_usings.contains(&declaration) ||
+            (is_deferred_object(declaration) && !objects_in_place.contains(&declaration)) ||
             constants_defined_late.contains(&declaration);
     };
     // The type forward declarations and hoisted function declarations come
@@ -9452,8 +9460,82 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             }
         }
     };
+    // A namespace-scope object that a later Cpp1 line names is defined before
+    // the first such line, and the lines without Cpp2 before it, with the
+    // objects before it, in source order, so
+    // that it is initialized before a Cpp1 object initialized from it; but
+    // the first that names something defined later, or is in other regions,
+    // and those after it, are defined with the others.
+    struct object_path final {
+        const ir_declaration* object = nullptr;
+        std::vector<const ir_declaration*> path;
+    };
+    auto source_objects = std::vector<object_path>{};
+    {
+        auto pending = std::vector<object_path>{};
+        const auto add = [&](const member_list& members, const object_path& from) {
+            for (auto member = members.rbegin(); member != members.rend(); ++member) {
+                if (is_namespace(*member)) {
+                    auto inner = from;
+                    inner.path.push_back(&*member);
+                    pending.push_back(std::move(inner));
+                }
+                else if (is_deferred_object(*member) && !declared_at_definition.contains(&*member)) {
+                    pending.push_back({&*member, from.path});
+                }
+            }
+        };
+        for (add(program.declarations, {}); !pending.empty();) {
+            auto next = std::move(pending.back());
+            pending.pop_back();
+            if (next.object != nullptr) source_objects.push_back(std::move(next));
+            else add(next.path.back()->members, next);
+        }
+    }
+    // The first line of the lines without Cpp2 that hold each line, as the
+    // lines of a Cpp1 class do.
+    auto cpp1_run_start = std::vector<std::uint32_t>(source.lines().size() + 1);
+    for (std::size_t index = 0; index < source.lines().size(); ++index) {
+        const auto line = line_number_at(index);
+        cpp1_run_start[line] = index > 0 && source.lines()[index - 1].category != source_category::cpp2
+            ? cpp1_run_start[line - 1] : line;
+    }
+    // The line before which each must be defined.
+    auto define_by = std::vector<std::uint32_t>(source_objects.size(), UINT32_MAX);
+    for (auto each = source_objects.size(); each-- > 0;) {
+        const auto& object = *source_objects[each].object;
+        if (const auto word = cpp1_words.find(object.name); word != cpp1_words.end()) {
+            const auto after = std::ranges::upper_bound(word->second, object.span.end.line);
+            if (after != word->second.end()) define_by[each] = cpp1_run_start[*after];
+        }
+        if (each + 1 < define_by.size()) define_by[each] = std::min(define_by[each], define_by[each + 1]);
+    }
+    auto next_object = std::size_t{0};
+    const auto define_objects_before = [&](std::uint32_t line) {
+        for (; next_object < source_objects.size() && define_by[next_object] <= line; ++next_object) {
+            const auto& [object, path] = source_objects[next_object];
+            if (names_late(*object, {}, object) ||
+                chain_at(object->span.begin.line) != chain_at(line)) {
+                next_object = source_objects.size();
+                return;
+            }
+            auto text = line_text{};
+            for (const auto* space : path) text += namespace_head(space->name) + " { ";
+            text.append(render_declaration(*object, expression_options));
+            for (std::size_t level = 0; level < path.size(); ++level) text += " }";
+            leave_regions();
+            output.add_raw("\n");
+            emit_line(object->span.begin.line, std::move(text), object->span.end.line);
+            objects_in_place.insert(object);
+            names_in_place.insert(object->name);
+        }
+    };
     for (auto index = top_index; index < tail_index; ++index) {
         const auto line_number = line_number_at(index);
+        if (source.lines()[index].category != source_category::cpp2 &&
+            line_number > covered_through) {
+            define_objects_before(line_number);
+        }
         if (next_declaration != program.declarations.end() &&
             next_declaration->span.begin.line <= line_number) {
             leave_regions();

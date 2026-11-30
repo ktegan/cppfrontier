@@ -1812,6 +1812,12 @@ these differences.
 
 ## Mixed Cpp1/Cpp2 files
 
+- A namespace-scope object that a later Cpp1 line names is defined before
+  that line, with the objects before it, so `int h = g + 1;` reads `g`'s
+  value, unless one of them names what is defined after the types, such as
+  a function whose return type is deduced. Upstream defines every object
+  after the Cpp1 lines, so `h` reads `g` before its initialization.
+
 - A `using` line begins Cpp2 only at file scope outside Cpp1 braces, in the
   documented forms `using a::b;` and `using a::_;` on one line. Other forms
   (`using a = b;`, `using namespace n;`, `using enum E;`, `using a::b, c::d;`)
