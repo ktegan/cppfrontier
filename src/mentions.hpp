@@ -450,4 +450,36 @@ inline auto let_else_initializer(const statement& value) -> const parsed_express
     return nullptr;
 }
 
+// Whether a precondition of `function` names `this` or calls a member
+// function with `this`, its type's or a base's, at `point` in it; a
+// constructor checks such a precondition after its bases.
+inline auto precondition_names_object(const ir_declaration& function, const scope_model& scopes,
+                                      scope_point point) -> bool {
+    auto found = false;
+    const auto scan = [&](const parsed_expression& text) {
+        if (text.empty()) return;
+        for_each_mention(text.tree(), [&](const mention& value) {
+            if (found || value.compile_time) return;
+            if (value.name() == "this") {
+                found = true;
+                return;
+            }
+            if (!value.function_name && value.callee_of == nullptr) return;
+            const auto& inner = value.text->tokens;
+            const auto* called = scopes.lookup(value.name(), point);
+            found = called != nullptr && called->kind == scope_model::entry_kind::function &&
+                scopes.overload_has_this(*called) &&
+                (value.callee_of != nullptr ||
+                 (value.token >= 2 && inner[value.token - 2].text == "this"));
+        });
+    };
+    for (const auto& contract : function.contracts) {
+        if (contract.is_post || contract.group == "unevaluated") continue;
+        scan(contract.condition);
+        scan(contract.message);
+        for (const auto& flag : contract.flags) scan(flag);
+    }
+    return found;
+}
+
 }

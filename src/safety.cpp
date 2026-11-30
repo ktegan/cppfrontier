@@ -5517,7 +5517,7 @@ auto address_taken(const expression_text& text, std::size_t after) -> bool {
 
 // A constructor initializes its bases and data members in declaration order,
 // a member with a default initializer included, after checking its
-// preconditions. A read of a data member that is not yet initialized, as `y`
+// preconditions, or, those that name the object, after the bases. A read of a data member that is not yet initialized, as `y`
 // or `this.y`, or of a data member of a base declared here that is not yet
 // initialized, in a precondition, a leading `member = value;` or
 // `Base = value;` statement or a default initializer is
@@ -5655,6 +5655,10 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
             initialized.clear();
             reported.clear();
             if (!function.is_generated) {
+                // A precondition that names the object is checked after the bases.
+                if (precondition_names_object(function, scopes, scopes.inside(function.symbol))) {
+                    initialized.insert(bases.begin(), bases.end());
+                }
                 for (const auto& contract : function.contracts) {
                     if (contract.is_post || contract.group == "unevaluated") continue;
                     const auto point = scopes.inside(function.symbol);
@@ -5665,6 +5669,7 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                     check(contract.condition, 0, point, function.span, false);
                     check(contract.message, 0, point, function.span, false);
                 }
+                initialized.clear();
             }
             if (function.initializer_statements == 0 ||
                 !analyzed.insert(function.function_statements.get()).second) {

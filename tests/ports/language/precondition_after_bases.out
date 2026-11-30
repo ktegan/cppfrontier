@@ -1,0 +1,9 @@
+reporter w
+ok? w
+reporter v
+ok? v
+4
+check 1
+reporter x
+reporter x
+3

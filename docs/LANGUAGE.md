@@ -776,7 +776,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   a pack expansion, `v = (xs..., 9);`, which would evaluate the checks once
   for each element, or with a list, `v = ((k, 2), (3, 4));`, before it may
   be constructed first), so
-  `pre(!n.empty())` reads the argument that `name = n;` then moves; an
+  `pre(!n.empty())` reads the argument that `name = n;` then moves; those
+  that name `this` or call a member function with `this`, as `pre(ok())`,
+  are checked after the bases, before the data members; an
   assignment checks them, and takes its postconditions' `$` captures, before
   it assigns the members. A constructor takes the captures after its member
   initializers, as Cpp1 runs those before any statement, so its member
@@ -1549,8 +1551,8 @@ leaves open.
 - **Captures.** A capture `x$` of an uninitialized local is reported at the
   capture.
 - **Members in a constructor.** An `operator=: (out this, ...)` checks its
-  preconditions, then initializes the bases and data members in declaration
-  order: by its leading `member = value;` and `Base = value;` statements
+  preconditions (after the bases, those that name the object), then
+  initializes the bases and data members in declaration order: by its leading `member = value;` and `Base = value;` statements
   (`this.member` and `this.Base` too), or by their default initializers. A
   read of a member not yet initialized at that point, `y` or `this.y`, or
   of a member of a base declared here that is not yet initialized, in a

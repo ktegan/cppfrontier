@@ -3640,10 +3640,12 @@ struct rendered_member_initializers final {
 
 // The precondition checks `checks`, then the `out` parameter initializations,
 // precede the first value an initializer evaluates, joined to its first
-// element by the comma operator.
+// element by the comma operator; with `after_bases`, the checks precede the
+// first data member's.
 auto render_member_initializers(const ir_declaration& declaration,
                                 lowering_options expression_options,
-                                const line_pieces& checks = {}) -> rendered_member_initializers {
+                                const line_pieces& checks = {},
+                                bool after_bases = false) -> rendered_member_initializers {
     auto output = rendered_member_initializers{};
     if (declaration.member_initializers.empty()) return output;
     auto& pieces = output.pieces;
@@ -3672,7 +3674,9 @@ auto render_member_initializers(const ir_declaration& declaration,
                                               : render_name(initializer.member);
         const auto expansion = is_base_pack(initializer) ? "..." : "";
         const auto from_that = initializer.is_base && is_that_value(initializer.value);
-        auto prefix = output.checked || checks.empty() ? line_pieces{} : checks;
+        const auto checks_here = !output.checked && !checks.empty() &&
+            !(after_bases && initializer.is_base);
+        auto prefix = checks_here ? checks : line_pieces{};
         if (!prefix.empty()) prefix.emplace_back(0, ", ");
         prefix.insert(prefix.end(), out_initializations.begin(), out_initializations.end());
         // A helper base, an aggregate, is given its member constructed as
@@ -3721,7 +3725,7 @@ auto render_member_initializers(const ir_declaration& declaration,
                 rest += (index == 0 ? "" : ", ") + items[index] + (index == 0 ? ")" : "");
             }
             pieces.emplace_back(line, rest + close + expansion);
-            output.checked = !checks.empty();
+            output.checked = output.checked || checks_here;
             out_initializations.clear();
             continue;
         }
@@ -4393,12 +4397,16 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             return result;
         }
         // A constructor checks its preconditions before its member initializers
-        // evaluate anything, and an assignment before it assigns the members.
+        // evaluate anything, or, when one names the object, after the bases;
+        // an assignment checks them before it assigns the members.
         const auto initialization = render_member_initializers(declaration,
             expression_options_with_out,
             is_constructor(declaration)
                 ? precondition_expression(declaration, expression_options_with_out)
-                : line_pieces{});
+                : line_pieces{},
+            is_constructor(declaration) && expression_options_with_out.scopes != nullptr &&
+                precondition_names_object(declaration, *expression_options_with_out.scopes,
+                                          expression_options_with_out.point));
         const auto member_initializers = joined_text(initialization.pieces);
         const auto checks_before_assignments = !declaration.that_assignments.empty();
         // Each on the line of the statement it replaces; one that replaces none

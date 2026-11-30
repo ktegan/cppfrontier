@@ -1207,8 +1207,10 @@ these differences.
 - A constructor checks its preconditions before its member initializers
   evaluate any value, a member's declared initializer included, and an
   assignment before it assigns the members, so
-  `pre(!n.empty())` reads the argument that `name = n;` then moves. Upstream
-  checks them in the body, after the member initializers.
+  `pre(!n.empty())` reads the argument that `name = n;` then moves; one
+  that names `this` or calls a member function with `this` is checked after
+  the bases, before the data members. Upstream checks them in the body,
+  after the member initializers.
 - A function checks its preconditions before its named return values'
   initializers run, `-> (r: int = mk(x)) pre(x > 0)`; upstream initializes
   them first, so `mk` runs with the argument the precondition rejects.
