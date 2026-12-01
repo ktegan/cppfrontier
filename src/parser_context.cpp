@@ -1691,6 +1691,24 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                            tree.tokens[*group - 1].text == "&")) {
             found.after = tree.tokens[*group - 1].text;
         }
+        // `f<a && b>()`: a template argument list ends before `&&` or `||`,
+        // so the `<` and `>` compare and `()` is left alone.
+        if (found.code == "empty-list" && *group >= 4 && tree.tokens[*group - 1].text == ">") {
+            auto open = *group - 1;
+            auto logical = false;
+            while (open > 0 && tree.tokens[open - 1].text != "<" &&
+                   !detail::is_close_bracket(tree.tokens[open - 1].text) &&
+                   tree.tokens[open - 1].text != ",") {
+                --open;
+                logical = logical || tree.tokens[open].text == "&&" ||
+                    tree.tokens[open].text == "||";
+            }
+            if (logical && open >= 2 &&
+                tree.tokens[open - 2].kind == expression_token_kind::identifier) {
+                found.after = tree.tokens[open - 2].text + "<(" +
+                    spaced_text(tree.tokens, open, *group - 1) + ")>()";
+            }
+        }
         return found;
     }
     for (auto index = std::size_t{0}; index < tree.tokens.size(); ++index) {
@@ -2116,6 +2134,10 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                        ? std::string{"a pack expansion '...' ends the list item it expands, so "
                                      "no operator, call or member access follows it - expand "
                                      "the whole item, as '(xs + 1)...'"}
+                   : code == "empty-list" && problem->after.size() > 1
+                       ? "a template argument list ends before '&&' or '||', so this '<' "
+                         "and '>' compare and '()' is an empty list - to pass the value as a "
+                         "template argument, parenthesize it: '" + problem->after + "'"
                    : code == "empty-list"
                        ? std::string{"an empty list '()' has no type here - it is a default "
                                      "value where a list of a known type goes, or an argument "

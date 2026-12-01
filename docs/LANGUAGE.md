@@ -995,6 +995,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   its close, and a joined `>>` is one token, so `x < y >> 1` and
   `f(a < b, c >> 1)` shift, and `std::vector<std::vector<int>> + 1` closes
   two lists; write `v<int> > 0`, not `v<int>>0`, whose message suggests it.
+  A template argument list also ends before `&&` and `||`, which keeps
+  `x < 10 && y > -1` two comparisons, so a logical template argument is
+  parenthesized: `f<(a && b)>()`, which the message for `f<a && b>()`
+  suggests.
 - **Template arguments.** A template argument list after a name makes
   `a<b>(c)` a call of `a<b>` with `c`. An object
   that is not a variable template, a parameter or a statement parameter is no

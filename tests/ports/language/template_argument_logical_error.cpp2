@@ -1,0 +1,13 @@
+// Source: LANGUAGE.md "`>=` and `>>=` after `<`": a template argument list
+// ends before `&&` or `||`, which keeps `x < 10 && y > -1` two comparisons,
+// so `f<a && b>()` compares and leaves `()` alone; the hint parenthesizes the
+// argument.
+// expect-error: (11,27): error: a template argument list ends before '&&' or '||', so this '<' and '>' compare and '()' is an empty list - to pass the value as a template argument, parenthesize it: 'f<(a && b)>()'
+// expect-error: (12,34): error: a template argument list ends before '&&' or '||', so this '<' and '>' compare and '()' is an empty list - to pass the value as a template argument, parenthesize it: 'f<(true || false)>()'
+f: <B: bool> () -> int = B;
+a: bool == true;
+b: bool == false;
+main: () = {
+    std::cout << f<a && b>() << "\n";
+    std::cout << f<true || false>() << f<(a && b)>() << "\n";
+}
