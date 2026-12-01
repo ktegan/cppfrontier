@@ -48,6 +48,15 @@ auto validate_legacy_types(const token_list& tokens,
             words.push_back(tokens[end].text);
             ++end;
         }
+        // `unsigned int* p`: the lexer joins the last word and its `*` or `&`.
+        if (end < tokens.size() && tokens[end].kind == token_kind::pointer_dereference) {
+            const std::string_view joined = tokens[end].text;
+            const auto word = joined.substr(0, joined.find_first_of("*&"));
+            if (is_cpp1_fundamental_word(word)) {
+                spelling += ' ' + std::string{word};
+                words.push_back(word);
+            }
+        }
         if (words.size() > 1) {
             const auto replacement = cpp2_fundamental_suggestion(words);
             auto message = "'" + spelling + "' is an old-style C/C++ multi-word type";

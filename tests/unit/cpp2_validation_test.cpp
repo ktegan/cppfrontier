@@ -33,6 +33,15 @@ TEST_CASE("multi-word fundamental types are rejected", "[validation][types]") {
     }
 }
 
+TEST_CASE("a multi-word type ending in a joined '*' is rejected as one",
+          "[validation][types][hunt]") {
+    const auto result = translates("main: () = {\n    unsigned int* p = nullptr;\n}\n");
+    REQUIRE_FALSE(result.diagnostics.empty());
+    CHECK(result.diagnostics.front().code == "cpp1-multiword-type");
+    CHECK(result.diagnostics.front().message ==
+          "'unsigned int' is an old-style C/C++ multi-word type - did you mean 'uint'?");
+}
+
 TEST_CASE("single-word fundamental types remain valid", "[validation][types]") {
     for (const auto& type : {"char", "short", "int", "long", "double", "signed", "unsigned"}) {
         CAPTURE(type);
