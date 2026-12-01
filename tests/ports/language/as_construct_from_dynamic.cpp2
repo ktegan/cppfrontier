@@ -1,22 +1,20 @@
 // Source: expressions.md "as": `x as Y` is `Y{x}`, and `v as T`, `o as T`
-// are the `T` a `std::variant` or `std::optional` holds. A type that `x`
-// cannot hold, and that `Y{x}` constructs, is `Y{x}`, where upstream's call is
-// ambiguous; a type `x` can hold is the one it holds.
+// are the `T` a `std::variant` or `std::optional` holds. A type that a
+// variant cannot hold, and that `Y{x}` constructs, is `Y{x}`, where
+// upstream's call is ambiguous; a type `x` can hold is the one it holds, and
+// an optional holds its value type and the bases of it.
 #include <iostream>
 #include <optional>
 #include <variant>
 counted: type = {
     public n: int = 0;
     operator=: (out this, v: std::variant<int, double>) = { n = 10 + v.holds_alternative<double>(); }
-    operator=: (out this, o: std::optional<int>) = { n = 20 + o.has_value(); }
 }
 base: @struct type = { k: int = 1; }
 derived: @copyable type = { this: base = (); operator=: (out this) = { } }
 main: () = {
     v: std::variant<int, double> = 1.5;
-    o: std::optional<int> = 3;
     d: std::optional<derived> = derived();
-    std::cout << (v as counted).n << " " << (o as counted).n << " "
-              << (o as std::optional<long>).value() << " " << (v as double) << " "
+    std::cout << (v as counted).n << " " << (v as double) << " "
               << (d as base).k << "\n";
 }

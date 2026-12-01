@@ -1,0 +1,17 @@
+// Source: safety.md "Null initialization": a value of type std::nullptr_t
+// written as one, `std::nullptr_t()`, `std::nullptr_t{}` or
+// `decltype(nullptr)()`, also in grouping parentheses, is null as `nullptr`
+// is. Upstream checks only `nullptr`, `0` and `()`.
+// expect-error: (11,15): error: pointer cannot be initialized to null or int
+// expect-error: (12,15): error: pointer cannot be initialized to null or int
+// expect-error: (13,15): error: pointer cannot be initialized to null or int
+// expect-error: (15,7): error: = - pointer assignment from null or integer is illegal
+main: () = {
+    x := 1;
+    a: *int = std::nullptr_t();
+    b: *int = (::std::nullptr_t{});
+    c: *int = decltype(nullptr)();
+    d: *int = x&;
+    d = std::nullptr_t();
+    std::cout << a << b << c << d << "\n";
+}

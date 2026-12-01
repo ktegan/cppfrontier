@@ -1872,7 +1872,8 @@ TEST_CASE("function expressions need = before the body", "[pipeline][function-ex
     CHECK(result.cpp1.find("(*cpp2::impl::assert_not_null(p))()") != std::string::npos);
 }
 
-TEST_CASE("is lowers types and values to cpp2::impl::is", "[pipeline][is]") {
+TEST_CASE("is lowers types and values to cpp2::impl::is, and values outside templates to is_value",
+          "[pipeline][is]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "f: (x: std::any) -> bool = x is i32 && !(x is std::string) && x is *std::vector<int>;\n"
         "g: (x: int) -> bool = x is -1 || x is (2) || x is 3 || x is _;\n"
@@ -1882,8 +1883,8 @@ TEST_CASE("is lowers types and values to cpp2::impl::is", "[pipeline][is]") {
     INFO(result.cpp1);
     CHECK(result.cpp1.find("cpp2::impl::is<cpp2::i32>(x) && !(cpp2::impl::is<std::string>(x)) && "
                            "cpp2::impl::is<std::vector<int>*>(x)") != std::string::npos);
-    CHECK(result.cpp1.find("cpp2::impl::is(x, -1) || cpp2::impl::is(x, (2)) || "
-                           "cpp2::impl::is(x, 3) || true") != std::string::npos);
+    CHECK(result.cpp1.find("cpp2::impl::is_value(x, -1) || cpp2::impl::is_value(x, (2)) || "
+                           "cpp2::impl::is_value(x, 3) || true") != std::string::npos);
     CHECK(result.cpp1.find("cpp2::impl::is(v, ([](cpp2::impl::in<int> x)") != std::string::npos);
 }
 

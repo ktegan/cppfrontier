@@ -1,0 +1,15 @@
+// Source: LANGUAGE.md "Namespace-scope objects": a name qualified by a type,
+// `s::k`, names only that type's member, so the constexpr member `t::limit`
+// does not wait for the namespace constant `k` that calls it, and `k` and
+// `arr` follow its definition. Upstream emits `k` before `t` is complete.
+k: int == t::limit();
+arr: std::array<int, t::limit()> = ();
+t: type = {
+    limit: () -> int == s::k + 1;
+}
+s: type = {
+    k: int == 3;
+}
+main: () = {
+    std::cout << k << " " << arr.size() << "\n";
+}

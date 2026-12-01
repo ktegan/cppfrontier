@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first twenty-seven are collected in
+Differences from upstream in `cpp2util.h`. The first thirty-nine are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -39,10 +39,15 @@ Differences from upstream in `cpp2util.h`. The first twenty-seven are collected 
   which returns `v`; upstream finds both overloads and the call is ambiguous.
   Nor does the general `as` construct `C{x}` from such an `x` that can hold
   a `C`, so `a as std::vector<std::any>` is the vector `a` holds, while `as`
-  a type that a `std::optional` or `std::variant` cannot hold is the general
-  `as` where `C{x}` constructs it; upstream's call is ambiguous in both.
+  a type that a `std::variant` cannot hold is the general `as` where `C{x}`
+  constructs it; upstream's call is ambiguous in both. `as` a type that a
+  `std::optional` cannot hold, as `o as bool` or `o as std::any`, is a
+  static assertion that suggests `o.has_value()` or `(o as V) as T`, and
+  `o is bool` is `std::false_type`, so an `inspect` leaves out such an
+  alternative; upstream's call is ambiguous where `C{o}`
+  constructs and throws otherwise.
   A `std::optional` holds its value type and its bases, so `o as D` for a
-  class `D` derived from the value type fails as `o is D` does; upstream's
+  class `D` derived from the value type is such a static assertion; upstream's
   `static_cast`s the value to a `D`, which it never is. Nor does `is` for `std::any` and `std::optional` (nor, for
   `std::optional`, `is` a base of it), so `o is O` is the general `is`, statically true as for `std::variant` and every other type,
   also for an empty optional; upstream's is false. `o is T` for a
@@ -105,15 +110,37 @@ Differences from upstream in `cpp2util.h`. The first twenty-seven are collected 
   `n + it` is `it + n`; the iterators of `range` and `args` step back on
   `it--`. Upstream's `end - begin` is the negated size, its `n + it` does not
   compile, and its `it--` steps forward.
+- A `range` of arithmetic bounds whose last is before its first is empty,
+  and its iterator stops at the last, so a floating-point range holds each
+  `first + i` before the last and its size counts them; upstream's steps
+  until it equals the last, so `5 ..< 2` and `0.5 ..< 3.0` never end.
+- A `range` of a type without a default constructor, such as a user
+  iterator, compiles: its iterator is default constructible when the type
+  is, and a value out of the range is `T{}` when the type is default
+  constructible and the last otherwise; upstream's default-initializes the
+  iterator's bounds.
 - `pb as *D` for a pointer `pb` to a polymorphic base of `D` is
   `dynamic_cast<D*>(pb)`, as expressions.md's table says; upstream's `as_`
   rejects it as an unsafe pointer conversion, and its `as` compares the
   pointees as references, which `std::is_base_of_v` never relates.
 - `p is *T` tests the pointee as `p* is T` does whatever the cv-qualifiers
-  of `T`, so a non-null `*int` is a `*const int` as a `*D` is a `*const D`,
-  and a `*void` is a `*void` (or `*const void`) and no other pointer;
-  upstream's `p is *const int` is false for a non-null `*int`, and its
-  `pv is *int` dereferences the `void*`, which does not compile.
+  of `T`, so a `*int` is a `*const int` as a `*D` is a `*const D`, and a
+  `*void` is a `*void` (or `*const void`) and no other pointer. A test that
+  is static for the pointee, as for the same type or a base, holds whatever
+  `p` holds, also null; only a downcast tests a non-null `p` at run time.
+  Upstream's `p is *const int` is false for a `*int`, its test of a null
+  pointer is false, and its `pv is *int` dereferences the `void*`, which
+  does not compile.
+- `x as bool` of an integer other than `bool`, also a literal, is a static
+  assertion that suggests `x != 0`; upstream's checks an `i8` at run time,
+  rejects a `u8` with "No safe 'as' cast available" and an `i32` as
+  narrowing.
+- `as<C, x>()` of an integer constant takes a floating-point `C` that holds
+  `x` exactly, so `5 as double` is `5.0`; upstream's rejects it as narrowing.
+- `as` a polymorphic class that is no base of the operand's class, a
+  cross-cast, is `dynamic_cast`, which throws `std::bad_cast` for a
+  reference and is null for a pointer, as for a downcast; upstream's has no
+  `as` for it.
 - `out` has a move constructor that joins the chain of the `out` it is moved
   from, so the `out` argument that a UFCS call such as `x.f(out b)`
   forwards shares the construction state of the temporary the call
@@ -144,10 +171,47 @@ Differences from upstream in `cpp2util.h`. The first twenty-seven are collected 
 - With `CPP2_NO_RTTI`, `as_` reports a downcast of a polymorphic class, or of
   a pointer to one, as one it cannot check, since `-fno-rtti` disables
   `dynamic_cast`; upstream's `Dynamic_cast` then returns `nullptr`, which
-  does not compile as the reference that `pa* as D` returns.
+  does not compile as the reference that `pa* as D` returns. So does `is` for
+  a polymorphic class that is not the operand's type or a base of it, as in
+  `pa* is D`, where upstream's `Dynamic_cast` reports a violation of
+  `type_safety` that names `as` when the test runs.
 - `x is T` for a `std::any` tests `std::any_cast`, which needs no RTTI, so
   it compiles with `CPP2_NO_RTTI`; upstream's compares `std::any::type()`
   with `typeid`, which `-fno-rtti` disables.
+- `x is T` ignores the top-level cv-qualifiers of `T` and of the type of
+  `x`, so `x is const int` is true for an `int x`, and `vp is *int` for a
+  `volatile int* vp`; upstream's are false. So do `is` and `as` for an
+  alternative of a `std::variant`, so `v as int` returns the `const int` of
+  a `std::variant<const int, double>`, which upstream's does not compile.
+- `to_string(x)` converts a `bool` alone as `true` or `false`, a
+  `std::integral_constant`, such as the `std::true_type` that `x is T` may
+  return, by its value, also with a format specification, and a class with a
+  member `to_string()` by it, before trying `std::to_string` and
+  `operator<<`. Upstream's converts anything that `bool{x}` accepts as a
+  `bool`, such as a class with an explicit `operator bool`, and cannot format
+  an `integral_constant`.
+- `assert_not_zero` checks a divisor when both operands are integers or
+  convert to one (`integer_division_operand`): an enum or a class such as
+  `std::atomic<int>`, converted once by `+x`, the value it returns being
+  what is divided by, or a `std::chrono::duration` of an integer, compared
+  with its `zero()`. `assert_in_bounds` converts an index of such an enum or
+  class once and checks it. Upstream's check only integers.
+- `x is (v)` calls `x.op_is(v)` when the class of `x` has an `op_is` member,
+  a function or a member template, that takes `v`; upstream's tests the
+  reference type `decltype(x)` for the member, so it never calls it.
+- `x is (pred)` for a `std::optional` or `std::expected` `x` is `pred` of
+  the value `x` holds, false when it holds none, as for a `std::variant`,
+  unless the parameter of `pred` is of the type of `x`; upstream's passes `x`
+  itself to `pred`, so a predicate on the value is false.
+- A value `is(x, value)` that can never match, which no `op_is`,
+  predicate call or `==` takes, returns `std::false_type`; for a `std::any`,
+  that includes an array or `std::any` value. `is_value(x, value)`, which
+  the translator emits outside templates, static_asserts that it is not.
+  Upstream's returns `false`.
+- `type_is<X, T>()` is the translator's `T is X` for a type `T`: whether
+  `x is X` is statically true for an `x` of type `T`, and for `void`,
+  whether `X` is `void`; for a constant `T`, as in a type, it is `T is X`.
+  Upstream has no type subjects.
 - `CPP2_SOURCE_LOCATION_NONE_AS` passes an empty location to `as_`, which
   lowering emits for an `as` in a `requires` clause or a type: Clang cannot
   mangle the default `std::source_location::current()` in a template's

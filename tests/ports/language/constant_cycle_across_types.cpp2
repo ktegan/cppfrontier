@@ -1,0 +1,25 @@
+// Source: LANGUAGE.md "Object aliases": a type-scope constant whose value
+// qualifies a name with a type that holds its own type whole, or with a
+// type that holds that one, is defined after all type definitions: `T::d`
+// reads `U::c`, which reads `T::b`, and `user::n` reads `holder::k` while
+// `holder` holds a `user`. Upstream defines each in its class, where the
+// other type is incomplete or its constant not yet initialized.
+T: type = {
+    b: int == 1;
+    d: int == U::c * 2;
+}
+U: type = {
+    c: int == T::b + 1;
+}
+holder: type = {
+    public u: user = ();
+    k: int == 5;
+}
+user: type = {
+    n: int == holder::k + 1;
+    public x: int = n;
+}
+main: () = {
+    h: holder = ();
+    std::cout << T::d << " " << U::c << " " << h.u.x << "\n";
+}

@@ -130,9 +130,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or object whose declaration names a later constant or constexpr function
   that stays after such a line is first declared at its definition, after it,
   and a constant whose value names one is defined with the function
-  definitions, after it, as is one whose value names a constexpr function
-  that names a word of a later Cpp1 line or may call an operator function
-  one declares, wherever that function appears. A constant
+  definitions, after it, as is one whose value names a word of a later Cpp1
+  line, or a constexpr function that names one or may call an operator
+  function one declares, wherever that function appears. Constexpr
+  functions in a cycle of calls that move ahead of a use with their
+  definitions are each declared first, then defined, when the types their
+  signatures name are defined there. A constant
   that evaluates what is defined after the types (a constexpr member function
   defined after them, a type-scope constant defined after all type
   definitions, or a constexpr function or constant that names one, also a
@@ -169,7 +172,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `node: type == node_t<int>;` in a `std::variant` follows `node_t`, and a
   nested type that holds its enclosing type through an alias is defined
   after it. Within a type, a name it qualifies, `Outer::Inner`, holds its
-  nested type `Inner` whole, as `Inner` does. A type's template parameter or member type alias hides an alias
+  nested type `Inner` whole, as `Inner` does. A name a declaration holds or
+  names is the declaration its own namespace finds, so `V` in `M` holds
+  `M::V`, not `N::V`, and a name qualified by a type, `s::k`, names only that
+  type's member. A file-scope type that holds whole a later type that
+  cannot move ahead of it, as one that needs a Cpp1 line between them,
+  waits until that type is defined, when both are in the same regions. A type's template parameter or member type alias hides an alias
   of the same name declared elsewhere. A concept that names
   one that is not, or such a concept, is defined in source order, and a type
   whose template head, `requires` clause or template parameter defaults name
@@ -228,8 +236,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   definition that names a later one, or uses a later operator's
   token, is defined after it, in its namespaces (a constant names a deduced
   function in a function expression's body, `f :== :() = g();`), and namespace-scope objects
-  keep their order of initialization, so an initializer that reads one
-  declared later, `a: int = b + 1;` or `N::b + 1` before `b`, is
+  keep their order of initialization: one that a later Cpp1 line names is
+  defined before the first such line, with the objects before it, so a Cpp1
+  global initialized from it reads its value, unless it or an earlier
+  object names what is defined after the types, such as a function whose
+  return type is deduced, which defines it and the objects after it with
+  the function definitions, after the Cpp1 lines. An initializer that reads
+  one declared later, `a: int = b + 1;` or `N::b + 1` before `b`, is
   `use-before-initialization`; its address `b&`, a compile-time context and
   a function expression's body are not reads, and its capture `b$` is. A function that calls its own name
   also follows that name's other overloads. Of definitions that wait for
@@ -251,7 +264,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   member or type alias names is defined where it appears, so that it can call
   it (`size: int = default_size();` in a type after `default_size: () -> _ =
   10;`), unless it names what is declared after it, as a constexpr function
-  is.
+  is; one that an earlier declaration names moves ahead of it with its
+  definition, as a constexpr function does. A member function whose return
+  type is deduced and that a data member's initializer, object type, type
+  alias or Cpp1 line names is defined in its type, so that it can call it
+  (`k: int = plain::s();`), unless it is defined after the types.
 - **Object aliases** are `constexpr` in a function, `inline constexpr` at
   namespace scope and `static constexpr` members at type scope. A typed one
   is list-initialized, `k: P == 4;` as `P k {4}`, as a typed object is.
@@ -276,7 +293,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`sizeof(inner)`). So is a typed one that names an alias of another type
   defined after all type definitions (`k: int == point::origin.x;` when
   `origin`'s value calls a function), or a word of a later Cpp1 line, as a
-  constexpr member function that does is, and then what names it in turn.
+  constexpr member function that does is, and then what names it in turn,
+  and one whose value qualifies a name with a type defined after its
+  outermost type because it holds that type whole or qualifies a name with
+  it (`n: int == holder::k + 1;` in `user` when `holder` holds a `user`), so
+  that neither type needs the other complete.
   One defined after the type follows the constants its type and value name
   and the aliases of the nested types they name, as `pick: color ==
   color::green;` follows a later nested `@enum` `color`'s enumerators; a
@@ -1083,6 +1104,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `x is 1 && y is 2` is two tests. Upstream takes the rest of the expression
   as the value. An unparenthesized function expression's expression body
   extends to the end of the statement, so `b := x is :(v) = v > 3;` works.
+  A value that can never match the subject, which no `op_is` member, call
+  as a predicate or `==` takes, is a compile error, a `static_assert` that
+  the "value cannot be compared with the subject", also as an `inspect`
+  alternative, except in a template or a requires-expression, where the test
+  is `std::false_type`. A `std::any` matches only a value it holds of the
+  value's own type, by `==`, so `a is ("hi")`, an array, and `a is (b)`, a
+  `std::any`, are errors.
 - **Concept queries.** `x is C` with a concept `C` declared in this
   translation unit tests the type of `x`: `x is C<A>` is
   `C<CPP2_TYPEOF(x), A>`, without evaluating `x`. Any other name is a type or
@@ -1096,8 +1124,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   statically true for a value `x` of type `T`, so it matches the same type,
   a base (`D is B`), a template (`T is std::vector`) and a concept declared
   here (`C<T>`), and is false where `x is X` would test at run time, as for
-  unrelated polymorphic types. It lowers to the constant expression
-  `std::is_same_v<decltype(cpp2::impl::is<X>(std::declval<T const&>())), std::true_type>`.
+  unrelated polymorphic types; `void is void` is true. It lowers to the
+  constant expression `cpp2::impl::type_is<X, T>()`. In a type, as in
+  `std::bool_constant<T is int>`, where the translator does not look names
+  up, a name before `is` lowers to the same, which takes a type or a
+  constant: for a constant `N`, it is `N is X`.
   An `inspect` on such a subject tests each alternative the same way. A value
   or predicate after `is`, as in `T is 0` or `is (0) = ...`, also after `|`,
   is `type-subject-value`, and so is a binding or destructuring of the
@@ -1117,7 +1148,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   requires-expression cannot hold, and which outside a template GCC reports
   as the error of the value itself. An alternative is left out only when its
   pattern cannot match a subject of its type: an `is` test that is
-  statically `std::false_type`, or for a concept, a type subject or an
+  statically `std::false_type`, which a value pattern is only in a template
+  (see "Values after `is`"), or for a concept, a type subject or an
   `inspect constexpr` one that is false; its guard (experiment `patterns`) and value are then not
   checked. A value pattern holding a function expression that captures may
   always match. Leaving out takes effect where the `inspect` is generic: in
@@ -1227,6 +1259,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   one value, so it holds no nested replacement field: a `{` or `}` in it, as
   in `(x:{})$`, is an error, which `std::format` would throw at run time.
   An empty interpolation, `()$` or `( )$`, is `empty-interpolation`.
+  `cpp2::to_string` converts the value: a `std::string` as itself, a `bool`
+  as `true` or `false`, a `std::integral_constant` (such as what `x is T`
+  may return) by its value, also with a format specification, a `char` as
+  itself, a value that converts to `std::string_view` through it, then by
+  the first of a member `to_string()`, `std::to_string` and `operator<<`
+  that applies, so an `@enum` value is its enumerator's name. A
+  `std::optional`, `std::variant`, `std::pair` or `std::tuple` converts its
+  contents. A value of any other type is the text "(customize me - no
+  cpp2::to_string overload exists for this type)".
   An interpolation is a `std::string`, so a prefixed literal (`u8`, `u`,
   `U`, `L`) cannot hold one: `u8"(x)$"` and `$u8R"((x)$)"` are errors.
   Nor can a literal with a suffix, which calls a literal operator:
@@ -1628,12 +1669,18 @@ leaves open.
   reject but a fold cannot call, so it is `comparison-fold`; a fold of a
   test of each element, `(... && (xs < n))`, is not.
 - **Null pointers.** A pointer initialized or assigned from `nullptr`, an
-  integer or `()`, also in grouping parentheses, is rejected, whether it is
+  integer, `()` or a value of type `std::nullptr_t` written as one
+  (`std::nullptr_t()`, `decltype(nullptr){}`), also in grouping parentheses, is rejected, whether it is
   an object, a constant (`p: *int == nullptr;`), a parameter, a template
   parameter or a typed value (`:*int = nullptr`)
   (`pointer-null-initialization`, `pointer-null-assignment`).
 - **Division by zero.** A `/` or `%` is checked when its numerator, everything
-  before the operator, and its denominator are integers. A fold over `/` or
+  before the operator, and its denominator are integers, or convert to one:
+  an enum, or a class such as `std::atomic<int>` or
+  `std::reference_wrapper<int>`, is converted once, and the value it gives is
+  checked and divided by, and a `std::chrono::duration` of an integer is
+  compared with its `zero()`. A subscript's index of such an enum or class is
+  converted once and checked as an integer index is. A fold over `/` or
   `%` is not checked, since its denominators are not single operands, and
   neither is one in a `requires` clause or a type, which is a constant, where
   dividing by zero is an error, or unevaluated. There `x as T` passes no

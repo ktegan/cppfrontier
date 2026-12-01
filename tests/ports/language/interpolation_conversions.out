@@ -1,0 +1,3 @@
+flag named green true c sv nullptr
+true false [1] [ false] 3.500000
+(customize me - no cpp2::to_string overload exists for this type)

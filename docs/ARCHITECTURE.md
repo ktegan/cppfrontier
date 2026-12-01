@@ -347,7 +347,9 @@ remove exception or RTTI syntax from user source.
   once the functions it names are declared) in source order, then function and out-of-line
   member definitions,
   the other using-declarations of Cpp2 functions, and the objects' definitions in source
-  order, and last the metafunctions' `trailing_cpp1`. A definition that names
+  order (an object that a later Cpp1 line names is defined before the first
+  such line, with the objects before it, when none of them names what is
+  defined later), and last the metafunctions' `trailing_cpp1`. A definition that names
   a later function with a deduced return type or a later constexpr function,
   or uses the token of a later deduced operator, or names a constant defined
   there, waits until after that function's or constant's definition and is
@@ -367,9 +369,11 @@ remove exception or RTTI syntax from user source.
   or a type defined) before that member, with the later constants and constexpr
   functions it names, when nothing it names is declared between them (for
   `N::x`, the member `x`, not the namespace `N`); a
-  constexpr function defined with the other functions moves its definition
-  there, unless it calls a function with a deduced return type that is not
-  yet defined. Namespace-scope objects need a declared type unless
+  constexpr function, or namespace function with a deduced return type that
+  an earlier declaration names, defined with the other functions moves its
+  definition there, unless it calls a function with a deduced return type
+  that is not yet defined; functions in a cycle of calls are each declared
+  first. Namespace-scope objects need a declared type unless
   they are `==` constants, so each can be declared ahead. Member
   functions of types outside functions are declared in their type and defined
   with the function definitions, qualified by their enclosing types' names and

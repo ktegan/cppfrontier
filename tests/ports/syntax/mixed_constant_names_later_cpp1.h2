@@ -1,0 +1,6 @@
+// The header that mixed_constant_names_later_cpp1.cpp2 includes after the
+// constexpr function that names its constant.
+#ifndef MIXED_CONSTANT_NAMES_LATER_CPP1_H
+#define MIXED_CONSTANT_NAMES_LATER_CPP1_H
+helper_val: int == 3;
+#endif
