@@ -2913,9 +2913,15 @@ auto parameter_forward_constraint(const ir_declaration& declaration,
         is_dependent_parameter_type(declaration, parsed_parameter.type)) {
         return {};
     }
-    return "std::is_convertible_v<CPP2_TYPEOF(" +
-        render_parameter_name(parsed_parameter, ordinal) +
-        "), std::add_const_t<" + render_cpp1_type(parsed_parameter.type) + ">&>";
+    const auto name = render_parameter_name(parsed_parameter, ordinal);
+    // The generated `@struct` constructor initializes its member with braces,
+    // which do not narrow.
+    if (declaration.is_generated) {
+        return "requires { std::type_identity_t<" + render_cpp1_type(parsed_parameter.type) +
+            ">{CPP2_FORWARD(" + name + ")}; }";
+    }
+    return "std::is_convertible_v<CPP2_TYPEOF(" + name + "), std::add_const_t<" +
+        render_cpp1_type(parsed_parameter.type) + ">&>";
 }
 
 // `!std::is_lvalue_reference_v<decltype(x)>` for a `move` parameter whose `&&`
@@ -3043,6 +3049,16 @@ auto function_constraint(
                                    declaration, parsed_parameter, index + 1)}}) {
             if (!condition.text.empty()) conditions.push_back(std::move(condition));
         }
+    }
+    // A converting constructor or assignment from `_` does not take over the
+    // copy and move of its own type; an `out` one is no copy.
+    if ((is_constructor(declaration) || is_assignment(declaration)) &&
+        declaration.parameters.size() == 2 && declaration.parameters[1].type.is_wildcard() &&
+        declaration.parameters[1].passing != passing_style::out &&
+        !is_that_parameter(declaration.parameters[1]) && !declaration.parameters[1].is_variadic) {
+        conditions.push_back({"!std::same_as<std::remove_cvref_t<decltype(" +
+            render_parameter_name(declaration.parameters[1], 2) + ")>, " +
+            render_name(declaration.special_member_owner) + ">"});
     }
     return join_conditions(conditions);
 }
@@ -3271,6 +3287,21 @@ auto is_defaulted_comparison(const ir_declaration& declaration) -> bool {
         declaration.body.empty() && !declaration.function_statements;
 }
 
+// Whether `declaration` is a copy or move function that a metafunction
+// generates memberwise, which `= default` is, constexpr where it can be.
+auto is_defaulted_value_set(const ir_declaration& declaration) -> bool {
+    using kind = ir_declaration::special_member_kind;
+    return declaration.is_generated && declaration.cpp1_body.empty() &&
+        declaration.body.empty() && declaration.contracts.empty() &&
+        (!declaration.function_statements ||
+         declaration.function_statements->statements.empty()) &&
+        declaration.parameters.size() == 2 && is_that_parameter(declaration.parameters[1]) &&
+        (declaration.special_member == kind::copy_constructor ||
+         declaration.special_member == kind::move_constructor ||
+         declaration.special_member == kind::copy_assignment ||
+         declaration.special_member == kind::move_assignment);
+}
+
 // functions.md: a function that returns a value is `[[nodiscard]]`. As upstream,
 // assignment, increment, decrement and stream operators are not, nor are
 // function expressions.
@@ -3299,8 +3330,8 @@ auto render_function_signature(const ir_declaration& declaration, bool with_defa
     const auto owner = std::string{qualifier} + render_name(declaration.special_member_owner);
     if (declaration.special_member ==
         ir_declaration::special_member_kind::user_default_constructor) {
-        return (in_class && !declaration.parameters.front().is_implicit ? "explicit " : "") +
-            owner + "()";
+        // `explicit` would keep `{}` from copy-list-initializing a value.
+        return owner + "()";
     }
     if (declaration.special_member ==
         ir_declaration::special_member_kind::defaulted_default_constructor) {
@@ -3313,8 +3344,9 @@ auto render_function_signature(const ir_declaration& declaration, bool with_defa
     }
     if (declaration.special_member ==
         ir_declaration::special_member_kind::move_constructor) {
+        // One generated from a `throws` copy may throw.
         return owner + "([[maybe_unused]] " + render_name(declaration.special_member_owner) +
-            "&& that) noexcept";
+            "&& that)" + (declaration.throws ? "" : " noexcept");
     }
     if (declaration.special_member ==
         ir_declaration::special_member_kind::destructor) {
@@ -3333,7 +3365,7 @@ auto render_function_signature(const ir_declaration& declaration, bool with_defa
     auto result = "auto " + std::string{qualifier} + render_name(declaration.name) + "(" +
         render_function_parameters(declaration, with_defaults, scopes, true) + ")";
     if (declaration.special_member ==
-        ir_declaration::special_member_kind::move_assignment) {
+        ir_declaration::special_member_kind::move_assignment && !declaration.throws) {
         result += " noexcept";
     }
     const auto specifier = this_specifier(declaration);
@@ -3678,10 +3710,12 @@ struct rendered_member_initializers final {
 
 // The precondition checks `checks`, then the `out` parameter initializations,
 // precede the first value an initializer evaluates, joined to its first
-// element by the comma operator.
+// element by the comma operator; with `after_bases`, the checks precede the
+// first data member's.
 auto render_member_initializers(const ir_declaration& declaration,
                                 lowering_options expression_options,
-                                const line_pieces& checks = {}) -> rendered_member_initializers {
+                                const line_pieces& checks = {},
+                                bool after_bases = false) -> rendered_member_initializers {
     auto output = rendered_member_initializers{};
     if (declaration.member_initializers.empty()) return output;
     auto& pieces = output.pieces;
@@ -3710,7 +3744,9 @@ auto render_member_initializers(const ir_declaration& declaration,
                                               : render_name(initializer.member);
         const auto expansion = is_base_pack(initializer) ? "..." : "";
         const auto from_that = initializer.is_base && is_that_value(initializer.value);
-        auto prefix = output.checked || checks.empty() ? line_pieces{} : checks;
+        const auto checks_here = !output.checked && !checks.empty() &&
+            !(after_bases && initializer.is_base);
+        auto prefix = checks_here ? checks : line_pieces{};
         if (!prefix.empty()) prefix.emplace_back(0, ", ");
         prefix.insert(prefix.end(), out_initializations.begin(), out_initializations.end());
         // A helper base, an aggregate, is given its member constructed as
@@ -3763,7 +3799,7 @@ auto render_member_initializers(const ir_declaration& declaration,
                 rest += (index == 0 ? "" : ", ") + items[index] + (index == 0 ? ")" : "");
             }
             pieces.emplace_back(line, rest + close + expansion);
-            output.checked = !checks.empty();
+            output.checked = output.checked || checks_here;
             out_initializations.clear();
             continue;
         }
@@ -3863,6 +3899,7 @@ auto is_defined_out_of_line(const ir_declaration& declaration, const lowering_op
         declaration.special_member != kind::defaulted_default_constructor &&
         declaration.special_member != kind::deleted_copy_constructor &&
         declaration.special_member != kind::deleted_copy_assignment &&
+        !is_defaulted_value_set(declaration) &&
         (!is_pure_virtual(declaration) || is_pure_virtual_destructor(declaration)) &&
         !is_defaulted_comparison(declaration);
 }
@@ -4292,7 +4329,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             return inline_prefix + std::string{qualifier} +
                 render_name(declaration.special_member_owner) + "() {}";
         }
-        return "explicit " + render_name(declaration.special_member_owner) +
+        return render_name(declaration.special_member_owner) +
             (mode == member_mode::declaration ? "();" : "() {}");
     case ir_declaration::special_member_kind::defaulted_default_constructor:
         // Bases set to `()` are initialized by `= default`, which keeps the
@@ -4307,13 +4344,16 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 " { }";
         }
         return render_name(declaration.special_member_owner) + "() = default;";
-    case ir_declaration::special_member_kind::user_default_constructor:
     case ir_declaration::special_member_kind::copy_constructor:
     case ir_declaration::special_member_kind::move_constructor:
-    case ir_declaration::special_member_kind::converting_constructor:
-        break;
     case ir_declaration::special_member_kind::copy_assignment:
     case ir_declaration::special_member_kind::move_assignment:
+        if (is_defaulted_value_set(declaration)) {
+            return render_function_signature(declaration, false) + " = default;";
+        }
+        break;
+    case ir_declaration::special_member_kind::user_default_constructor:
+    case ir_declaration::special_member_kind::converting_constructor:
     case ir_declaration::special_member_kind::converting_assignment:
         break;
     case ir_declaration::special_member_kind::destructor: {
@@ -4438,12 +4478,16 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             return result;
         }
         // A constructor checks its preconditions before its member initializers
-        // evaluate anything, and an assignment before it assigns the members.
+        // evaluate anything, or, when one names the object, after the bases;
+        // an assignment checks them before it assigns the members.
         const auto initialization = render_member_initializers(declaration,
             expression_options_with_out,
             is_constructor(declaration)
                 ? precondition_expression(declaration, expression_options_with_out)
-                : line_pieces{});
+                : line_pieces{},
+            is_constructor(declaration) && expression_options_with_out.scopes != nullptr &&
+                precondition_names_object(declaration, *expression_options_with_out.scopes,
+                                          expression_options_with_out.point));
         const auto member_initializers = joined_text(initialization.pieces);
         const auto checks_before_assignments = !declaration.that_assignments.empty();
         // Each on the line of the statement it replaces; one that replaces none
@@ -4570,12 +4614,12 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                     body += "\n";
                 }
             }
-            // The contracts follow the named return values they may read.
+            // The preconditions precede the named return values, whose
+            // initializers they guard, and the postconditions follow them.
             const auto add_contracts = [&](bool post) {
                 add_function_contracts(declaration, post, anchor, body, expression_options_with_out);
             };
             const auto contracts = [&] {
-                if (!initialization.checked && !checks_before_assignments) add_contracts(false);
                 if (!initialization.remaining.empty()) {
                     append_pieces(anchor, body, initialization.remaining, "    ");
                     body += ";\n";
@@ -4617,6 +4661,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             // The named return values, the contract checks and the statements
             // keep their lines.
             expression_options_with_out.anchor = &anchor;
+            if (!initialization.checked && !checks_before_assignments) add_contracts(false);
             for (auto index = declaration.initializer_statements; index < statements.size();
                  ++index) {
                 if (index == postconditions) contracts();

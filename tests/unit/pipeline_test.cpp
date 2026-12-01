@@ -1872,7 +1872,8 @@ TEST_CASE("function expressions need = before the body", "[pipeline][function-ex
     CHECK(result.cpp1.find("(*cpp2::impl::assert_not_null(p))()") != std::string::npos);
 }
 
-TEST_CASE("is lowers types and values to cpp2::impl::is", "[pipeline][is]") {
+TEST_CASE("is lowers types and values to cpp2::impl::is, and values outside templates to is_value",
+          "[pipeline][is]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "f: (x: std::any) -> bool = x is i32 && !(x is std::string) && x is *std::vector<int>;\n"
         "g: (x: int) -> bool = x is -1 || x is (2) || x is 3 || x is _;\n"
@@ -1882,8 +1883,8 @@ TEST_CASE("is lowers types and values to cpp2::impl::is", "[pipeline][is]") {
     INFO(result.cpp1);
     CHECK(result.cpp1.find("cpp2::impl::is<cpp2::i32>(x) && !(cpp2::impl::is<std::string>(x)) && "
                            "cpp2::impl::is<std::vector<int>*>(x)") != std::string::npos);
-    CHECK(result.cpp1.find("cpp2::impl::is(x, -1) || cpp2::impl::is(x, (2)) || "
-                           "cpp2::impl::is(x, 3) || true") != std::string::npos);
+    CHECK(result.cpp1.find("cpp2::impl::is_value(x, -1) || cpp2::impl::is_value(x, (2)) || "
+                           "cpp2::impl::is_value(x, 3) || true") != std::string::npos);
     CHECK(result.cpp1.find("cpp2::impl::is(v, ([](cpp2::impl::in<int> x)") != std::string::npos);
 }
 
@@ -2140,7 +2141,9 @@ TEST_CASE("memberwise base copies cast that to the base", "[pipeline][misc-fixes
     CHECK(result.cpp1.find("Base([[maybe_unused]] Base const& that)  {\n    std::cout << \"copy\\n\";") !=
           std::string::npos);
     CHECK(result.cpp1.find(": Base{static_cast<Base const&>(that)}") != std::string::npos);
-    CHECK(result.cpp1.find(": Base{static_cast<Base&&>(that)}") != std::string::npos);
+    // The move constructor generated from the memberwise copy is `= default`.
+    CHECK(result.cpp1.find("Derived([[maybe_unused]] Derived&& that) noexcept = default;") !=
+          std::string::npos);
     CHECK(result.cpp1.find("Base::operator=(static_cast<Base&&>(that));") != std::string::npos);
 }
 
@@ -5098,11 +5101,13 @@ TEST_CASE("each contract check keeps the line of its clause", "[pipeline][contra
         "}\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    // The named return value is on line 1, the precondition follows on line 2,
-    // the postcondition on line 3, and the statement on line 5.
-    const auto pre = result.cpp1.find("#line 1\n    cpp2::impl::deferred_init<int> r;\n"
-                                      "    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater(x,cpp2::impl::zero))");
+    // The precondition is on line 2, the named return value it precedes on
+    // line 1, the postcondition on line 3, and the statement on line 5.
+    const auto pre = result.cpp1.find("#line 2\n    if (cpp2::cpp2_default.is_active() && "
+                                      "!(cpp2::impl::cmp_greater(x,cpp2::impl::zero))");
     REQUIRE(pre != std::string::npos);
+    CHECK(result.cpp1.find("#line 1\n    cpp2::impl::deferred_init<int> r;\n", pre) !=
+          std::string::npos);
     CHECK(result.cpp1.find("\n    cpp2_finally_presuccess.add(", pre) != std::string::npos);
     CHECK(result.cpp1.find("\n\n    r.construct(std::type_identity_t<int>{x});", pre) != std::string::npos);
 }

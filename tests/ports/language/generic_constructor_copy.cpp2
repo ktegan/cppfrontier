@@ -1,0 +1,24 @@
+// Source: types.md "operator=": `(out this, that)` copies. A converting
+// constructor or assignment from `_` takes no value of its own type, so it
+// does not take over the copy of a non-const lvalue.
+Y: type = {
+    public n: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { n = that.n; std::cout << "copy\n"; }
+    operator=: (out this, forward x: _) = { n = 7; std::cout << "generic\n"; }
+}
+Z: <T> type = {
+    public t: T = ();
+    operator=: (out this) = { }
+    operator=: (out this, that) = { t = that.t; std::cout << "Z copy\n"; }
+    operator=: (out this, forward x: _) = { t = 7; std::cout << "Z generic\n"; }
+}
+main: () = {
+    y: Y = ();
+    z: Y = y;
+    z = y;
+    z = 5;
+    a: Z<int> = ();
+    b: Z<int> = a;
+    std::cout << y.n << z.n << a.t << b.t << "\n";
+}

@@ -42,7 +42,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **`: =`.** `:` and `=` with whitespace or comments between are `:=`
   everywhere, in the experiments' declarations as well.
 - **Reserved names.** Names beginning with `__cpp2_` belong to the translator
-  (`reserved-name`). The runtime support names (`unchecked_*`, `finally`,
+  (`reserved-name`), and so does declaring `cpp2_<name>` for a name of the
+  escape set, such as `cpp2_class`, the Cpp1 spelling of `__identifier__class`. The runtime support names (`unchecked_*`, `finally`,
   `cpp1_ref`, `cpp1_rvalue_ref`) cannot be declared
   (`reserved-support-name`): the translator qualifies them unconditionally,
   so a user declaration would give one spelling two meanings. For the same
@@ -556,7 +557,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   satisfies a concept, and constraints on names declared elsewhere, are left
   to the Cpp1 compiler.
 - **Constructors are `explicit`** unless `this` is declared `implicit`, as
-  `operator=: (implicit out this, x: int)`, so a converting constructor
+  `operator=: (implicit out this, x: int)`, except a default constructor
+  `(out this)`, which converts nothing and which `explicit` would keep from
+  copy-list-initializing a value, `{}`. So a converting constructor
   converts neither an argument nor a list `f((a, b))`. A list that
   initializes a declared type names it, so it may call one: `return (a, b);`
   from `-> T` is `return T{a, b};`, a default argument `x: T = (a, b)` or
@@ -600,8 +603,17 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   assignment from its parameter, with its passing style, unless an
   assignment from that type is written, either of them perhaps naming it
   through an alias of this translation unit or naming a function type's
-  parameters otherwise, except in a polymorphic type
-  (one with a base or a virtual function). So a
+  parameters otherwise, or, in a template, naming its template parameters,
+  which match by position, `<T> (x: T)` and `<U> (y: U)`, except in a
+  polymorphic type
+  (one with a base or a virtual function). A `@union`'s converting
+  constructor gives an assignment that assigns a constructed value,
+  `*this = U(x)`, so the active alternative is replaced also on a path where
+  the constructor sets none. A generated move function is `noexcept`, except
+  one generated from a `throws` copy function, whose code it runs. The copy
+  and move functions a metafunction generates memberwise, as `@value`'s,
+  are `= default`, so they are constexpr where the members' are and
+  `k2: pt == k;` copies a constant. So a
   type that writes its copy and move constructors, as `@copy_constructible`
   does, is not assignable, which Cpp2, without `= delete`, says no other way.
   A `@copyable` type has a copy assignment, so one that declares
@@ -618,6 +630,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `@linear` type write the move assignment; in a written assignment, or one
   that a move assignment is generated from, leave the member with `m = _;`;
   a converting constructor's assignment can only be written explicitly.
+  A constructor or assignment whose one parameter after `this` has a deduced
+  type, `x: _` or `forward x: _ is C`, and is not `out`, takes no value of
+  its own type (`requires (!std::same_as<std::remove_cvref_t<decltype(x)>, X>)`), so a
+  copy is always `(out this, that)`.
+  A Cpp2 base without an assignment, a `@polymorphic_base` or a type whose
+  copy assignment is deleted, keeps a copy constructor from
+  giving assignments, so the derived type is copy constructible only; a
+  written assignment that would assign that base is
+  `generated-assignment-member`, and leaves it as it is with `Base = _;`.
 
 ## Functions and parameters
 
@@ -774,28 +795,38 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `xs...: std::tuple<Ts...>`, but not `xs...: Ts` in a class `<Ts...>`) or a deduced parameter type (`x: _`,
   `x := 1`) is a template, which Cpp1 does not allow to be virtual
   (`virtual-template`).
+  A member function with the name and parameters of a virtual function of a
+  Cpp2 base, directly or through that base's bases, says so with
+  `override this` (`missing-override`); a Cpp1 base is not checked.
   `override`, `final` and `@interface` functions are virtual. One without a
   body is pure; a body-less virtual destructor, `operator=: (virtual move
   this);`, is too, and is also defined, empty, after the type, since every
   derived destructor calls it.
 - **`operator=` and `that`.** `that` is the second and last parameter
   (`that-parameter-position`), and a second parameter of the type's own
-  name, `x: X` in `X` or `x: X<T, Ts...>` in the template `X<T, Ts...>`, is
-  `that` (`operator-assignment-that`), as upstream's check for `x: X` says,
+  name, `x: X` in `X` or `x: X<T, Ts...>` in the template `X<T, Ts...>`,
+  also qualified, `x: ::X`, or through an alias, is `that`
+  (`operator-assignment-that`), as upstream's check for `x: X` says,
   though upstream accepts both. An `operator=` sets `this`, so an `in this`
   one is `operator-assignment-this`; a destructor has no template parameters
   (`destructor-template`); and the Cpp1 body `= default;` is
   `operator-assignment-default`, since the body `= { }` is memberwise.
 - **Contracts** are checked by the body, so a function without one (a pure
   virtual or `@interface` function, a defaulted `operator==`) cannot have
-  them (`contract-without-body`). A constructor's preconditions are checked
+  them (`contract-without-body`). A function's preconditions are checked
+  on entry, before its named return values' initializers run, so one cannot
+  read a named return value (`use-before-initialization`), as it cannot an
+  `out` parameter; a postcondition's `r$` capture is taken after. A
+  constructor's preconditions are checked
   on entry, before its member initializers evaluate any value, a member's
   declared initializer `count: int = f();` included (only a base or member
   initialized by `()`, a pack of bases, or a member whose value begins with
   a pack expansion, `v = (xs..., 9);`, which would evaluate the checks once
   for each element, or with a list, `v = ((k, 2), (3, 4));`, before it may
   be constructed first), so
-  `pre(!n.empty())` reads the argument that `name = n;` then moves; an
+  `pre(!n.empty())` reads the argument that `name = n;` then moves; those
+  that name `this` or call a member function with `this`, as `pre(ok())`,
+  are checked after the bases, before the data members; an
   assignment checks them, and takes its postconditions' `$` captures, before
   it assigns the members. A constructor takes the captures after its member
   initializers, as Cpp1 runs those before any statement, so its member
@@ -831,7 +862,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   memberwise, so the Cpp1 body `= default;` is `comparison-default`; a
   non-member one needs a body (`missing-function-body`). A `<=>`
   from `that` without a body also gives the memberwise `==` from `that`
-  unless one is written, also when an `==` from another type is.
+  unless one is written, also when an `==` from another type is; an `==`
+  whose parameter names the type, qualified or through an alias, is from
+  `that`.
 - **`==` functions** with side effects are left to the Cpp1 constexpr rules.
 - **`that$` in a copy constructor** (`operator=: (out this, that)`), also
   grouped, `(that)$`, in a function expression or a postcondition, is
@@ -1100,6 +1133,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `x is 1 && y is 2` is two tests. Upstream takes the rest of the expression
   as the value. An unparenthesized function expression's expression body
   extends to the end of the statement, so `b := x is :(v) = v > 3;` works.
+  A value that can never match the subject, which no `op_is` member, call
+  as a predicate or `==` takes, is a compile error, a `static_assert` that
+  the "value cannot be compared with the subject", also as an `inspect`
+  alternative, except in a template or a requires-expression, where the test
+  is `std::false_type`. A `std::any` matches only a value it holds of the
+  value's own type, by `==`, so `a is ("hi")`, an array, and `a is (b)`, a
+  `std::any`, are errors.
 - **Concept queries.** `x is C` with a concept `C` declared in this
   translation unit tests the type of `x`: `x is C<A>` is
   `C<CPP2_TYPEOF(x), A>`, without evaluating `x`. Any other name is a type or
@@ -1113,8 +1153,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   statically true for a value `x` of type `T`, so it matches the same type,
   a base (`D is B`), a template (`T is std::vector`) and a concept declared
   here (`C<T>`), and is false where `x is X` would test at run time, as for
-  unrelated polymorphic types. It lowers to the constant expression
-  `std::is_same_v<decltype(cpp2::impl::is<X>(std::declval<T const&>())), std::true_type>`.
+  unrelated polymorphic types; `void is void` is true. It lowers to the
+  constant expression `cpp2::impl::type_is<X, T>()`. In a type, as in
+  `std::bool_constant<T is int>`, where the translator does not look names
+  up, a name before `is` lowers to the same, which takes a type or a
+  constant: for a constant `N`, it is `N is X`.
   An `inspect` on such a subject tests each alternative the same way. A value
   or predicate after `is`, as in `T is 0` or `is (0) = ...`, also after `|`,
   is `type-subject-value`, and so is a binding or destructuring of the
@@ -1134,7 +1177,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   requires-expression cannot hold, and which outside a template GCC reports
   as the error of the value itself. An alternative is left out only when its
   pattern cannot match a subject of its type: an `is` test that is
-  statically `std::false_type`, or for a concept, a type subject or an
+  statically `std::false_type`, which a value pattern is only in a template
+  (see "Values after `is`"), or for a concept, a type subject or an
   `inspect constexpr` one that is false; its guard (experiment `patterns`) and value are then not
   checked. A value pattern holding a function expression that captures may
   always match. Leaving out takes effect where the `inspect` is generic: in
@@ -1244,6 +1288,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   one value, so it holds no nested replacement field: a `{` or `}` in it, as
   in `(x:{})$`, is an error, which `std::format` would throw at run time.
   An empty interpolation, `()$` or `( )$`, is `empty-interpolation`.
+  `cpp2::to_string` converts the value: a `std::string` as itself, a `bool`
+  as `true` or `false`, a `std::integral_constant` (such as what `x is T`
+  may return) by its value, also with a format specification, a `char` as
+  itself, a value that converts to `std::string_view` through it, then by
+  the first of a member `to_string()`, `std::to_string` and `operator<<`
+  that applies, so an `@enum` value is its enumerator's name. A
+  `std::optional`, `std::variant`, `std::pair` or `std::tuple` converts its
+  contents. A value of any other type is the text "(customize me - no
+  cpp2::to_string overload exists for this type)".
   An interpolation is a `std::string`, so a prefixed literal (`u8`, `u`,
   `U`, `L`) cannot hold one: `u8"(x)$"` and `$u8R"((x)$)"` are errors.
   Nor can a literal with a suffix, which calls a literal operator:
@@ -1476,7 +1529,8 @@ leaves open.
 - **`move that`.** In a `move that` function, `that` is an ordinary `move`
   parameter: every mention, including `that.m`, is a use, and only the
   definite last use moves (`cpp2::move(that).m`). The generated memberwise
-  default moves each member, and `(move that.m)` moves one explicitly. The
+  default moves each member and base, as does a written `Base = that;`,
+  which reads only the base, and `(move that.m)` moves one explicitly. The
   move variant generated from a copy function follows the same rule.
 - **Member copies.** The warning `member-copied-not-moved` names a member
   read `p.m` of a `move` parameter that copies the member whole: an
@@ -1499,9 +1553,9 @@ leaves open.
   for a local, a statement parameter, a namespace object, the assignment that
   initializes a local declared without an initializer, an `out` parameter or
   a named return value, a member's or base's default initializer and a
-  constructor's member or base initializer
-  (`m(cpp2::impl::braced<M>(v))`, a generated copy `m(that.m)` or
-  `B(static_cast<B const&>(that))`), a base an assignment sets from `(v)`
+  constructor's member initializer (`m(cpp2::impl::braced<M>(v))`, a
+  generated copy `m(that.m)`) or base initializer from `that`
+  (`B(static_cast<B const&>(that))`), a base an assignment sets from `(v)`
   (`B::operator=(cpp2::impl::braced<B>(v))`), an assignment `w = (v)` to a
   local, parameter or member declared `w: T`, as `w` or `this.w`, a default
   argument, a returned `(v)` and `:T = v`, where `T`, possibly `const`, may
@@ -1531,7 +1585,11 @@ leaves open.
   arguments `v` deduces, such as `std::optional`, or an arithmetic alias. So
   a Cpp1 class with a constructor from `std::initializer_list` of itself, or
   a Cpp1 alias such as `using anyvec = std::vector<std::any>;`, still takes
-  a `v` of its own type as the list's element.
+  a `v` of its own type as the list's element. A constructor's base
+  initializer from a value other than `that`, `Base = (v);` or
+  `this: Base = (v);`, is `Base{v}` too, since an abstract `Base` cannot be
+  a `braced` result: a base `std::vector<std::any>` set from such a vector
+  holds it as its one element.
   A same-type `v` that is a temporary of a type that cannot be moved, such as
   `std::atomic<int>`, does not compile through `braced`. A
   list `(a, b)` is `T{a, b}`. `unique.new<T>(v)`, `shared.new<T>(v)` and
@@ -1608,8 +1666,8 @@ leaves open.
 - **Captures.** A capture `x$` of an uninitialized local is reported at the
   capture.
 - **Members in a constructor.** An `operator=: (out this, ...)` checks its
-  preconditions, then initializes the bases and data members in declaration
-  order: by its leading `member = value;` and `Base = value;` statements
+  preconditions (after the bases, those that name the object), then
+  initializes the bases and data members in declaration order: by its leading `member = value;` and `Base = value;` statements
   (`this.member` and `this.Base` too), or by their default initializers. A
   read of a member not yet initialized at that point, `y` or `this.y`, or
   of a member of a base declared here that is not yet initialized, in a
@@ -1617,7 +1675,12 @@ leaves open.
   `grp`), in a leading statement, as in `x = y; y = 2;`, or in a
   default initializer, as in `x: int = y;` before `y` or
   `this: B = (b_member);`, is `use-before-initialization`; a mention in a
-  compile-time context and a member function call are not reads.
+  compile-time context is not a read. In a leading statement or a default
+  initializer, where a member is not yet initialized, `this` whole, as in
+  `g(this)` or `(this).y`, and a call of a member function with `this`,
+  `f()` or `this.f()`, are `use-before-initialization` too, since either may
+  read that member; `this&` and a static function are not. A precondition
+  may call them.
   A skipped `member = _;` or `Base = _;` takes the default initializer, also
   in the assignment generated from the constructor; one
   without a default initializer is `member-not-initialized`, since only a
@@ -1655,12 +1718,18 @@ leaves open.
   reject but a fold cannot call, so it is `comparison-fold`; a fold of a
   test of each element, `(... && (xs < n))`, is not.
 - **Null pointers.** A pointer initialized or assigned from `nullptr`, an
-  integer or `()`, also in grouping parentheses, is rejected, whether it is
+  integer, `()` or a value of type `std::nullptr_t` written as one
+  (`std::nullptr_t()`, `decltype(nullptr){}`), also in grouping parentheses, is rejected, whether it is
   an object, a constant (`p: *int == nullptr;`), a parameter, a template
   parameter or a typed value (`:*int = nullptr`)
   (`pointer-null-initialization`, `pointer-null-assignment`).
 - **Division by zero.** A `/` or `%` is checked when its numerator, everything
-  before the operator, and its denominator are integers. A fold over `/` or
+  before the operator, and its denominator are integers, or convert to one:
+  an enum, or a class such as `std::atomic<int>` or
+  `std::reference_wrapper<int>`, is converted once, and the value it gives is
+  checked and divided by, and a `std::chrono::duration` of an integer is
+  compared with its `zero()`. A subscript's index of such an enum or class is
+  converted once and checked as an integer index is. A fold over `/` or
   `%` is not checked, since its denominators are not single operands, and
   neither is one in a `requires` clause or a type, which is a constant, where
   dividing by zero is an error, or unevaluated. There `x as T` passes no
@@ -1677,7 +1746,8 @@ leaves open.
 - **Placement.** Metafunctions follow a declaration's `:` and are
   separated by spaces, `x: @a @b type`; one before the name, as in a line
   `@value S: type = ...`, is `unexpected-metafunction`, as is one after a
-  `,`, whose message says to separate them by spaces.
+  `,`, whose message says to separate them by spaces. A metafunction takes
+  arguments as `@name<arguments>`, so `@value()` is `metaclass-parentheses`.
 - **Repeated metafunctions.** A metafunction written twice on one type with
   the same arguments is `metafunction-repeated`, since it would generate its
   members twice; `@autodiff<"suffix=_d2">` after `@autodiff` is another use.
@@ -1716,6 +1786,11 @@ leaves open.
   member or a function other than a constructor of that name, as `_value`
   for `@enum` or `set_a` for a `@union` alternative `a`; so may a `@union`
   alternative's, as `_n`, whose generated accessors overload.
+- **`@ordered`, `@weakly_ordered` and `@value`** without an `operator<=>`
+  from `that` generate the memberwise one, which a floating-point data
+  member deletes, since NaN leaves it partially ordered: such a member
+  warns (`ordered-floating-member`), naming `@partially_ordered` or
+  `@partially_ordered_value`.
 - **`@union`.** Two alternatives with the same name are
   `union-duplicate-alternative`, and an alternative named `_`, which its
   accessors cannot name, is `union-anonymous-alternative`. An alternative's
@@ -1737,14 +1812,18 @@ leaves open.
   Any Cpp2 type can be an alternative, a pointer or function pointer
   included. A move-only alternative keeps the generated copy members, since
   constraining them without types would work only in
-  template unions. A union is not `@hashable`, before or after `@union`,
-  since its alternatives share storage (`hashable-union`).
+  template unions. A union is not `@hashable`, nor `@ordered`, `@value` or
+  one of their variants without an `operator<=>` from `that`, before or
+  after `@union`, since its alternatives share storage
+  (`union-memberwise`).
 - **`@enum`** values start at 0, as metafunctions.md's prose ("one higher
   than the previous enumerator") says; the `skat_game` comment that says 1 is
   a documentation error. An enumerator `_;` is `enum-anonymous-enumerator`,
   since a value is spelled with its name, and two `@enum` or `@flag_enum`
   enumerators with the same name are `enum-duplicate-enumerator`, at the
-  second. An enumerator is `name;` or `name := value;`; as for every member,
+  second. Two with the same numeric value, written or implied, as `a := 1;
+  b := 0; c;`, are `enum-duplicate-value`, at the second, since its
+  `to_string` and `from_string` would name the first. An enumerator is `name;` or `name := value;`; as for every member,
   a name followed by anything but `:` or `;` is
   `missing-declaration-separator`, so `b = 5;` and `c == 6;` are rejected.
   An enum named `type` is `enum-named-type`, since its enumerators,

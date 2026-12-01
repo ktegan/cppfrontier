@@ -958,12 +958,15 @@ concept predicate_member_fun = requires (X x, O o) {
     { (o.*mem_fun_ptr)(x) } -> std::convertible_to<bool>;
 };
 
+//  An `op_is` member, or a member template, that takes an `X`
 template <typename F, typename X>
-concept valid_custom_is_operator = predicate_member_fun<X, F, &F::op_is>
+concept valid_custom_is_operator = (predicate_member_fun<X, F, &F::op_is>
                       && ( 
                         !defined<argument_of_op_is_t<F>>
                         || brace_initializable_to<X, argument_of_op_is_t<F>> 
-                      );
+                      ))
+                      || (!requires { &F::op_is; }
+                          && requires (F const& f, X x) { { f.op_is(x) } -> std::convertible_to<bool>; });
 
 template <typename T, typename U>
 concept has_common_type = requires (T t, U u) {
@@ -1182,12 +1185,21 @@ constexpr auto assert_not_null(auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAUL
 //  Notes:
 //      NumType is the Numerator type
 //      arg is the denominator value
-//      Both must be integral to enable the check
+//      Both must be integers, or convert to one as
+//      integer_division_operand says, to enable the check
 //
+
+//  A class or enum that converts to an integer, as std::atomic<int> and
+//  std::reference_wrapper<int> do by the conversion that `+x` applies, or a
+//  std::chrono::duration of an integer, which divides as its count does
+template<typename T>
+concept integer_division_operand =
+    requires (T const& t) { requires std::is_integral_v<decltype(+t)>; }
+    || requires { T::zero(); requires std::is_integral_v<typename T::rep>; };
 
 #define CPP2_ASSERT_NOT_ZERO_IMPL \
     requires (std::is_integral_v<CPP2_TYPEOF(arg)> && \
-              std::is_integral_v<NumType>) \
+              integer_division_operand<NumType>) \
 { \
     if (0 == arg) { \
         type_safety.report_violation("integer division by zero attempt detected"  CPP2_SOURCE_LOCATION_ARG); \
@@ -1212,7 +1224,27 @@ constexpr auto assert_not_zero(auto   arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAUL
 template<typename NumType>
 constexpr auto assert_not_zero(auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
     requires (!std::is_integral_v<CPP2_TYPEOF(arg)>
-              || !std::is_integral_v<NumType>)
+              && integer_division_operand<CPP2_TYPEOF(arg)> && integer_division_operand<NumType>)
+{
+    if constexpr (requires { CPP2_TYPEOF(arg)::zero(); }) {
+        if (arg == CPP2_TYPEOF(arg)::zero()) {
+            type_safety.report_violation("integer division by zero attempt detected"  CPP2_SOURCE_LOCATION_ARG);
+        }
+        return CPP2_FORWARD(arg);
+    }
+    else {
+        //  Converted once, so the value checked is the one divided by
+        auto value = +arg;
+        if (0 == value) {
+            type_safety.report_violation("integer division by zero attempt detected"  CPP2_SOURCE_LOCATION_ARG);
+        }
+        return value;
+    }
+}
+
+template<typename NumType>
+constexpr auto assert_not_zero(auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
+    requires (!integer_division_operand<CPP2_TYPEOF(arg)> || !integer_division_operand<NumType>)
 {
     return CPP2_FORWARD(arg);
 }
@@ -1261,6 +1293,17 @@ constexpr auto assert_in_bounds(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT
 
 constexpr auto assert_in_bounds(auto&& x, auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
     CPP2_ASSERT_IN_BOUNDS_IMPL
+
+//  An index of a class or enum type that converts to an integer is converted
+//  once, so the value checked is the one indexed by
+constexpr auto assert_in_bounds(auto&& x, auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
+    requires (!std::is_integral_v<CPP2_TYPEOF(arg)> &&
+              requires { requires std::is_integral_v<decltype(+arg)>; } &&
+              requires { std::size(x); std::ssize(x); x[+arg]; std::begin(x) + 2; } &&
+              !requires { typename CPP2_TYPEOF(x)::key_type; })
+{
+    return assert_in_bounds(CPP2_FORWARD(x), +arg CPP2_SOURCE_LOCATION_ARG);
+}
 
     constexpr auto assert_in_bounds(auto&& x, auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
 {
@@ -1724,51 +1767,65 @@ constexpr inline nonesuch_ nonesuch;
 #pragma warning( push )
 #pragma warning( disable : 4702 )
 #endif
+//  A std::integral_constant, such as the std::true_type that `x is T` may return
+template< typename X >
+concept integral_constant_like = requires {
+    requires std::is_base_of_v<std::integral_constant<typename X::value_type, X::value>, X>;
+};
+
 inline auto to_string(auto const& x) -> std::string
 {
+    using X = CPP2_TYPEOF(x);
+
     //  Handle degenerate case
-    if constexpr (std::is_same_v<CPP2_TYPEOF(x), std::string>) {
+    if constexpr (std::is_same_v<X, std::string>) {
         return x;
     }
 
-    //  Else customize convertible-to-bool - use { } to avoid narrowing
-    if constexpr( requires{ bool{x}; } ) 
-    {
+    //  Else customize bool
+    else if constexpr (std::is_same_v<X, bool>) {
         return x ? "true" : "false";
     }
 
+    //  Else a std::integral_constant by its value
+    else if constexpr (integral_constant_like<X>) {
+        return cpp2::to_string(X::value);
+    }
+
     //  Else customize char (before int)
-    if constexpr (std::is_same_v<CPP2_TYPEOF(x), char>) {
+    else if constexpr (std::is_same_v<X, char>) {
         return std::string{ x };
     }
 
-    //  Else customize char*
-    if constexpr (std::is_same_v<CPP2_TYPEOF(x), const char*>) {
+    //  Else prefer string_view if available, which includes char*
+    else if constexpr (std::is_convertible_v<X, std::string_view>) {
         return std::string{ x };
     }
 
-    //  Else prefer string_view if available
-    if constexpr (std::is_convertible_v<CPP2_TYPEOF(x), std::string_view>) {
-        return std::string{ x };
+    //  Else prefer a member to_string() if available
+    else if constexpr( requires { { x.to_string() } -> std::convertible_to<std::string>; } ) {
+        return x.to_string();
     }
 
     //  Else prefer std::to_string if available
-    if constexpr( requires { std::to_string(x); } ) {
+    else if constexpr( requires { std::to_string(x); } ) {
         return std::to_string(x);
     }
 
     //  Else prefer streaming << if available
-    if constexpr( requires { { (std::stringstream() << x).str() } -> std::convertible_to<std::string>; } ) {
+    else if constexpr( requires { { (std::stringstream() << x).str() } -> std::convertible_to<std::string>; } ) {
         return (std::stringstream() << x).str();
     }
 
     //  Else complain about a 'nonesuch' result
-    if constexpr( std::is_same_v<CPP2_TYPEOF(x), nonesuch_> ) {
+    else if constexpr( std::is_same_v<X, nonesuch_> ) {
         return "(invalid type)";
     }
 
     //  Else prompt to customize
-    return "(customize me - no cpp2::to_string overload exists for this type)";
+    else {
+        return "(customize me - no cpp2::to_string overload exists for this type)";
+    }
 }
 #ifdef _MSC_VER
 #pragma warning( pop )
@@ -1834,7 +1891,13 @@ inline auto to_string(std::tuple<Ts...> const& t) -> std::string
 #if defined(__cpp_lib_format) || (defined(_MSC_VER) && _MSC_VER >= 1929)
 inline auto to_string(auto&& value, std::string_view fmt) -> std::string
 {
-    return std::vformat(fmt, std::make_format_args(value));
+    if constexpr (integral_constant_like<CPP2_TYPEOF(value)>) {
+        auto v = CPP2_TYPEOF(value)::value;
+        return std::vformat(fmt, std::make_format_args(v));
+    }
+    else {
+        return std::vformat(fmt, std::make_format_args(value));
+    }
 }
 #else
 inline auto to_string(auto&& value, std::string_view) -> std::string
@@ -1892,7 +1955,7 @@ constexpr auto is( X&& ) {
 template< typename C, typename X >
 constexpr auto is( X const& x ) -> auto {
     if constexpr (
-        std::is_same_v<C, X>
+        std::is_same_v<std::remove_cv_t<C>, std::remove_cv_t<X>>
         || std::is_base_of_v<C, X>
     )
     {
@@ -1903,6 +1966,12 @@ constexpr auto is( X const& x ) -> auto {
         && std::is_polymorphic_v<X>
     )
     {
+#ifdef CPP2_NO_RTTI
+        static_assert(
+            dependent_false<C>::value,
+            "'is' cannot test a downcast with -fno-rtti, which disables dynamic_cast"
+            );
+#endif
         return Dynamic_cast<C const*>(&x) != nullptr;
     }
     else if constexpr (
@@ -1916,7 +1985,8 @@ constexpr auto is( X const& x ) -> auto {
         return x == X();
     }
     //  A pointer is tested by its pointee, which the cv-qualifiers of
-    //  C's pointee do not change; a 'void*' is only a 'void*'
+    //  C's pointee do not change; a 'void*' is only a 'void*'. A test that
+    //  is static for the pointee, as for a base, does not depend on null.
     else if constexpr (
         std::is_pointer_v<C>
         && std::is_pointer_v<X>
@@ -1925,6 +1995,10 @@ constexpr auto is( X const& x ) -> auto {
         using P = std::remove_cv_t<std::remove_pointer_t<C>>;
         if constexpr (std::is_void_v<std::remove_pointer_t<X>>) {
             return std::bool_constant<std::is_void_v<P>>{};
+        }
+        else if constexpr (std::is_same_v<decltype(is<P>(*x)), std::true_type>
+                           || std::is_same_v<decltype(is<P>(*x)), std::false_type>) {
+            return decltype(is<P>(*x)){};
         }
         else {
             if (x != nullptr) {
@@ -1939,18 +2013,18 @@ constexpr auto is( X const& x ) -> auto {
 }
 
 
-//  Values
+//  Values: `std::false_type` for a value that can never match `x`
 //
-constexpr auto is( auto const& x, auto&& value ) -> bool
+constexpr auto is( auto const& x, auto&& value ) -> auto
 {
     //  Value with customized operator_is case
-    if constexpr (valid_custom_is_operator<decltype(x), decltype(value)>) {
-        return x.op_is(value);
+    if constexpr (valid_custom_is_operator<CPP2_TYPEOF(x), decltype(value)>) {
+        return static_cast<bool>(x.op_is(value));
     }
 
     //  Predicate case
     else if constexpr (valid_predicate<decltype(value), decltype(x)>) {
-        return value(x);
+        return static_cast<bool>(value(x));
     }
 
     //  Value equality case: C/C++ arrays or individual values
@@ -1961,9 +2035,11 @@ constexpr auto is( auto const& x, auto&& value ) -> bool
         return false;
     }
     else if constexpr (requires{ bool{x == value}; }) {
-        return x == value;
+        return bool{x == value};
     }
-    return false;
+    else {
+        return std::false_type{};
+    }
 }
 
 //-----------------------------------------------------------------------
@@ -1996,27 +2072,39 @@ constexpr auto is_unsafe_pointer_conversion_v =
     ;
 
 //  A pointer to a polymorphic base cast to a pointer to a type derived from
-//  it, which 'as' checks with dynamic_cast
+//  it, or to another polymorphic class (a cross-cast), which 'as' checks with
+//  dynamic_cast
 template< typename To, typename From >
 constexpr auto is_dynamic_pointer_downcast_v =
     std::is_pointer_v<To>
     && std::is_pointer_v<From>
-    && std::is_base_of_v<std::remove_cv_t<std::remove_pointer_t<From>>, std::remove_cv_t<std::remove_pointer_t<To>>>
+    && (std::is_base_of_v<std::remove_cv_t<std::remove_pointer_t<From>>, std::remove_cv_t<std::remove_pointer_t<To>>>
+        || (std::is_polymorphic_v<std::remove_cv_t<std::remove_pointer_t<From>>>
+            && std::is_polymorphic_v<std::remove_cv_t<std::remove_pointer_t<To>>>
+            && !std::is_base_of_v<std::remove_cv_t<std::remove_pointer_t<To>>, std::remove_cv_t<std::remove_pointer_t<From>>>))
     && requires (From f) { dynamic_cast<To>(f); }
     ;
 
-//  A polymorphic class cast to a class derived from it, or a pointer to one
-//  cast to a pointer to a derived class, which 'as' checks with dynamic_cast
+//  A polymorphic class cast to a class derived from it or to another
+//  polymorphic class, or a pointer to one cast to a pointer to such a class,
+//  which 'as' checks with dynamic_cast
 template< typename To, typename From >
 constexpr auto is_polymorphic_downcast_v =
     std::is_pointer_v<To> == std::is_pointer_v<From>
     && std::is_polymorphic_v<std::remove_cv_t<std::remove_pointer_t<From>>>
     && !std::is_same_v<std::remove_cv_t<std::remove_pointer_t<To>>, std::remove_cv_t<std::remove_pointer_t<From>>>
-    && std::is_base_of_v<std::remove_cv_t<std::remove_pointer_t<From>>, std::remove_cv_t<std::remove_pointer_t<To>>>
+    && (std::is_base_of_v<std::remove_cv_t<std::remove_pointer_t<From>>, std::remove_cv_t<std::remove_pointer_t<To>>>
+        || (std::is_polymorphic_v<std::remove_cv_t<std::remove_pointer_t<To>>>
+            && !std::is_base_of_v<std::remove_cv_t<std::remove_pointer_t<To>>, std::remove_cv_t<std::remove_pointer_t<From>>>))
     ;
 
 template <typename... Ts>
 constexpr auto program_violates_type_safety_guarantee = sizeof...(Ts) < 0;
+
+//  An integer other than bool cast to bool, which 'as' rejects for `x != 0`
+template< typename To, typename From >
+constexpr auto is_integer_as_bool_v =
+    std::is_same_v<To, bool> && std::is_integral_v<From> && !std::is_same_v<From, bool>;
 
 //  For literals we can check for safe 'narrowing' at a compile time (e.g., 1 as std::size_t)
 template< typename C, auto x >
@@ -2030,6 +2118,22 @@ constexpr bool is_castable_v =
         )
     );
 
+//  An integer constant that a floating-point type represents exactly
+template< typename C, auto x >
+constexpr bool is_exact_floating_v = [] {
+    using X = CPP2_TYPEOF(x);
+    if constexpr (std::is_floating_point_v<C> && std::is_integral_v<X> && !std::is_same_v<X, bool>) {
+        using U = std::make_unsigned_t<X>;
+        auto magnitude = U(x);
+        if constexpr (std::is_signed_v<X>) { if (x < 0) { magnitude = U(0) - U(x); } }
+        return std::numeric_limits<C>::digits >= std::numeric_limits<U>::digits
+            || magnitude <= (U(1) << std::numeric_limits<C>::digits);
+    }
+    else {
+        return false;
+    }
+}();
+
 //  As
 //
 
@@ -2037,7 +2141,7 @@ template< typename C, auto x >
     requires (std::is_arithmetic_v<C> && std::is_arithmetic_v<CPP2_TYPEOF(x)>)
 constexpr auto as() -> auto
 {
-    if constexpr ( is_castable_v<C, x> ) {
+    if constexpr ( is_castable_v<C, x> || is_exact_floating_v<C, x> ) {
         return static_cast<C>(x);
     } else {
         return nonesuch;
@@ -2102,7 +2206,15 @@ constexpr bool optional_pointer_upcast<C, std::optional<T>> =
     && std::is_convertible_v<T, C>;
 
 template< typename C, typename... Ts >
-constexpr bool can_hold_as<C, std::variant<Ts...>> = (std::is_same_v<std::remove_cv_t<C>, Ts> || ...);
+constexpr bool can_hold_as<C, std::variant<Ts...>> = (std::is_same_v<std::remove_cv_t<C>, std::remove_cv_t<Ts>> || ...);
+
+//  Whether a `std::variant` has a const alternative that `as<C>` may return
+template< typename C, typename X >
+constexpr bool has_const_alternative = false;
+
+template< typename C, typename... Ts >
+constexpr bool has_const_alternative<C, std::variant<Ts...>> =
+    ((std::is_const_v<Ts> && std::is_same_v<std::remove_cv_t<C>, std::remove_cv_t<Ts>>) || ...);
 
 template< typename C >
 constexpr auto as(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(auto)
@@ -2115,9 +2227,11 @@ constexpr auto as(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> declty
             ||  std::is_floating_point_v<CPP2_TYPEOF(x)>
             ||  std::is_base_of_v<C, CPP2_TYPEOF(x)>
             ||  std::is_base_of_v<CPP2_TYPEOF(x), C>
-            //  A std::any, std::optional or std::variant that can hold a `C`
-            //  converts by its own `as`
-            ||  (requires { C{CPP2_FORWARD(x)}; } && !can_hold_as<C, CPP2_TYPEOF(x)>)
+            ||  (std::is_polymorphic_v<C> && std::is_polymorphic_v<CPP2_TYPEOF(x)>)
+            //  A std::any or std::variant that can hold a `C`, and any
+            //  std::optional, converts by its own `as`
+            ||  (requires { C{CPP2_FORWARD(x)}; } && !can_hold_as<C, CPP2_TYPEOF(x)>
+                 && !specialization_of_template<CPP2_TYPEOF(x), std::optional>)
             )
 {
     if constexpr (
@@ -2159,7 +2273,10 @@ constexpr auto as(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> declty
             return cpp2::forward_like<decltype(x)>(static_cast<C&>(x));
         }
     }
-    else if constexpr (std::is_base_of_v<CPP2_TYPEOF(x), C>) {
+    //  A downcast, or a cross-cast to another polymorphic class, checks with
+    //  dynamic_cast, which throws std::bad_cast when `x` is no `C`
+    else if constexpr (std::is_base_of_v<CPP2_TYPEOF(x), C>
+                       || (std::is_polymorphic_v<C> && std::is_polymorphic_v<CPP2_TYPEOF(x)>)) {
         if constexpr (std::is_const_v<std::remove_reference_t<decltype(x)>>) {
             return cpp2::forward_like<decltype(x)>(Dynamic_cast<C const&>(x));
         } else {
@@ -2206,7 +2323,7 @@ template< typename C, specialization_of_template<std::variant> X >
 constexpr auto is( X const& x ) -> auto
 {
     if constexpr (
-        std::is_same_v<C, X>
+        std::is_same_v<std::remove_cv_t<C>, X>
         || std::is_base_of_v<C, X>
     )
     {
@@ -2225,19 +2342,29 @@ constexpr auto is( X const& x ) -> auto
             }
         }
         return type_find_if(x, [&]<typename It>(It const&) -> bool {
-            if (x.index() == It::index) { return std::is_same_v<std::remove_cv_t<C>, std::variant_alternative_t<It::index, X>>;}
+            if (x.index() == It::index) { return std::is_same_v<std::remove_cv_t<C>, std::remove_cv_t<std::variant_alternative_t<It::index, X>>>;}
             return false;
         }) != std::variant_npos;
     }
 }
 
 
+//  Whether `value` can match some alternative of variant X
+template <typename X, typename V>
+constexpr bool variant_value_applies = []<std::size_t... I>(std::index_sequence<I...>) {
+    return (... || (valid_predicate<V, std::variant_alternative_t<I, X> const&>
+                    || requires (std::variant_alternative_t<I, X> const& a, std::remove_reference_t<V>& v) { bool{ a == v }; }));
+}(std::make_index_sequence<std::variant_size_v<X>>{});
+
 template <specialization_of_template<std::variant> X>
-constexpr auto is( X const& x, auto&& value ) -> bool
+constexpr auto is( X const& x, auto&& value ) -> auto
 {
     //  A value of the variant's own type compares as `x == value`
     if constexpr (requires{ bool{ x == value }; }) {
-        return x == value;
+        return bool{ x == value };
+    }
+    else if constexpr (!variant_value_applies<X, decltype(value)>) {
+        return std::false_type{};
     }
     else {
         return type_find_if(x, [&]<typename It>(It const&) -> bool {
@@ -2262,10 +2389,11 @@ constexpr auto as(X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(
 {
     //  Found separately from `ptr`, since GCC cannot compare the address of a
     //  temporary's alternative with null in a constant initializer
-    constness_like_t<C, decltype(x)>* ptr = nullptr;
+    using A = constness_like_t<C, decltype(x)>;
+    std::conditional_t<has_const_alternative<C, std::remove_cvref_t<X>>, A const, A>* ptr = nullptr;
     auto found = false;
     type_find_if(CPP2_FORWARD(x), [&]<typename It>(It const&) -> bool {
-        if constexpr (std::is_same_v< typename It::type, std::remove_cv_t<C> >) { if (CPP2_FORWARD(x).index() ==  It::index) { ptr = &std::get<It::index>(x); found = true; return true; } }; 
+        if constexpr (std::is_same_v< std::remove_cv_t<typename It::type>, std::remove_cv_t<C> >) { if (CPP2_FORWARD(x).index() ==  It::index) { ptr = &std::get<It::index>(x); found = true; return true; } }; 
         return false;
     });
     if (!found) { Throw( std::bad_variant_access(), "'as' cast failed for 'variant'" CPP2_SOURCE_LOCATION_ARG_AS); }
@@ -2281,7 +2409,7 @@ concept adt = requires (X const& x) {
 
 template< typename C, adt X >
 constexpr auto is( X const& x ) -> auto {
-    if constexpr (std::is_same_v<C, X> || std::is_base_of_v<C, X>) {
+    if constexpr (std::is_same_v<std::remove_cv_t<C>, X> || std::is_base_of_v<C, X>) {
         return std::true_type{};
     }
     else {
@@ -2346,7 +2474,7 @@ concept destructurable = destructurable_size<T, N>;
 //  is Type
 //
 template<typename T, std::same_as<std::any> X>
-    requires (!std::is_same_v<T, X>)
+    requires (!std::is_same_v<std::remove_cv_t<T>, X>)
 constexpr auto is( X const& x ) -> bool{
     if (!x.has_value()) {
         return std::is_same_v<T,empty>;
@@ -2360,20 +2488,24 @@ constexpr auto is( X const& x ) -> bool{
 
 //  is Value
 //
-constexpr auto is( std::any const& x, auto&& value ) -> bool
+//  A value matches only a held value of its own type, which is not an array
+//  or a std::any
+constexpr auto is( std::any const& x, auto&& value ) -> auto
 {
     //  Predicate case
     if constexpr (valid_predicate<decltype(value), decltype(x)>) {
-        return value(x);
+        return static_cast<bool>(value(x));
     }
 
     //  Value case
-    else if constexpr (requires{ bool{ *std::any_cast<CPP2_TYPEOF(value)>(&x) == value }; }) {
+    else if constexpr (!std::is_array_v<CPP2_TYPEOF(value)> && !std::is_same_v<CPP2_TYPEOF(value), std::any>
+                       && requires{ bool{ *std::any_cast<CPP2_TYPEOF(value)>(&x) == value }; }) {
         auto pvalue = std::any_cast<CPP2_TYPEOF(value)>(&x);
         return pvalue && *pvalue == value;
     }
-    //  else
-    return false;
+    else {
+        return std::false_type{};
+    }
 }
 
 
@@ -2395,39 +2527,62 @@ constexpr auto as( X && x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> declty
 //  is Type
 //
 template<typename T, specialization_of_template<std::optional> X>
-    requires (!std::is_same_v<T, X> && !std::is_base_of_v<T, X>)
-constexpr auto is( X const& x ) -> bool { 
-    if (!x.has_value()) {
-        return std::same_as<T, empty>;
+    requires (!std::is_same_v<std::remove_cv_t<T>, X> && !std::is_base_of_v<T, X>)
+constexpr auto is( X const& x ) -> auto { 
+    //  A type the optional cannot hold, which `as` rejects
+    if constexpr (!std::same_as<T, empty> && !can_hold_as<T, X> && !optional_pointer_upcast<T, X>) {
+        return std::false_type{};
     }
-    return can_hold_as<T, X> || optional_pointer_upcast<T, X>;
+    else {
+        if (!x.has_value()) {
+            return std::same_as<T, empty>;
+        }
+        return can_hold_as<T, X> || optional_pointer_upcast<T, X>;
+    }
 }
 
 //  is Value
 //
 template<typename T>
-constexpr auto is( std::optional<T> const& x, auto&& value ) -> bool
+constexpr auto is( std::optional<T> const& x, auto&& value ) -> auto
 {
-    //  Predicate case
-    if constexpr (valid_predicate<decltype(value), decltype(x)>) {
-        return value(x);
+    //  Predicate case: of the value held, as of a std::variant's alternative,
+    //  unless the predicate's parameter is the optional
+    if constexpr (requires { requires same_type_as<argument_of_t<decltype(value)>, std::optional<T>>; }) {
+        return static_cast<bool>(value(x));
+    }
+    else if constexpr (valid_predicate<decltype(value), T const&>) {
+        return x.has_value() && static_cast<bool>(value(*x));
+    }
+    else if constexpr (valid_predicate<decltype(value), decltype(x)>) {
+        return static_cast<bool>(value(x));
     }
 
     //  Value case: `x == value`, as for other types, so an empty `x` is `std::nullopt`
     else if constexpr (requires{ bool{ x == value }; }) {
-        return x == value;
+        return bool{ x == value };
     }
-    return false;
+    else {
+        return std::false_type{};
+    }
 }
 
 
 //  as
 //
+//  `as` a type the optional cannot hold, such as `bool`, is an error, as
+//  `is` that type is false
 template<typename T, specialization_of_template<std::optional> X>
-    requires (!std::is_same_v<T, std::remove_cvref_t<X>>
-              && (can_hold_as<T, std::remove_cvref_t<X>> || !requires (X&& x) { T{CPP2_FORWARD(x)}; }))
+    requires (!std::is_same_v<T, std::remove_cvref_t<X>>)
 constexpr auto as( X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltype(auto) { 
-    if constexpr (optional_pointer_upcast<T, std::remove_cvref_t<X>>) {
+    if constexpr (!can_hold_as<T, std::remove_cvref_t<X>> && !optional_pointer_upcast<T, std::remove_cvref_t<X>>) {
+        static_assert(
+            dependent_false<T>::value,
+            "'as' a type the std::optional cannot hold - write o.has_value() to test for a value, or (o as V) as T to convert the V it holds"
+            );
+        return nonesuch;
+    }
+    else if constexpr (optional_pointer_upcast<T, std::remove_cvref_t<X>>) {
         if (!x.has_value()) { Throw( std::bad_optional_access(), "'as' cast failed for 'std::optional'" CPP2_SOURCE_LOCATION_ARG_AS); }
         return static_cast<T>(*x);
     }
@@ -2485,23 +2640,29 @@ constexpr auto is(X const& x) -> bool
 //  is Value
 //
 template<typename T, typename U>
-constexpr auto is(std::expected<T, U> const& x, auto&& value) -> bool
+constexpr auto is(std::expected<T, U> const& x, auto&& value) -> auto
 {
-    //  Predicate case
-    if constexpr (requires{ bool{ value(x) }; }) {
-        return value(x);
+    //  Predicate case: of the value held, as for a std::optional
+    if constexpr (requires { requires same_type_as<argument_of_t<decltype(value)>, std::expected<T, U>>; }) {
+        return static_cast<bool>(value(x));
+    }
+    else if constexpr (requires{ bool{ value(*x) }; }) {
+        return x.has_value() && static_cast<bool>(value(*x));
+    }
+    else if constexpr (requires{ bool{ value(x) }; }) {
+        return static_cast<bool>(value(x));
     }
     else if constexpr (std::is_function_v<decltype(value)> || requires{ &value.operator(); }) {
-        return false;
+        return std::false_type{};
     }
 
     //  Value case: `x == value`, as for other types, so an `x` holding an
     //  error `e` is `std::unexpected(e)`
     else if constexpr (requires{ bool{ x == value }; }) {
-        return x == value;
+        return bool{ x == value };
     }
     else {
-        return false;
+        return std::false_type{};
     }
 }
 
@@ -2534,6 +2695,48 @@ constexpr auto as(X const& x) -> decltype(auto)
     return std::unexpected<typename X::error_type>(x.error());
 }
 #endif
+
+
+//  `T is X` for a type `T`: whether `x is X` is statically true for an `x` of
+//  type `T`, and for `void`, whether `X` is `void`; for a constant `T`, as in
+//  a type, it is `T is X`
+//
+template<typename X, typename T>
+constexpr auto type_is() -> bool {
+    if constexpr (std::is_void_v<T>) { return std::is_void_v<X>; }
+    else { return std::is_same_v<decltype(is<X>(std::declval<T const&>())), std::true_type>; }
+}
+
+template<template<typename...> class X, typename T>
+constexpr auto type_is() -> bool {
+    if constexpr (std::is_void_v<T>) { return false; }
+    else { return std::is_same_v<decltype(is<X>(std::declval<T const&>())), std::true_type>; }
+}
+
+template<template<typename, auto> class X, typename T>
+constexpr auto type_is() -> bool {
+    if constexpr (std::is_void_v<T>) { return false; }
+    else { return std::is_same_v<decltype(is<X>(std::declval<T const&>())), std::true_type>; }
+}
+
+template<typename X, auto V>
+constexpr auto type_is() -> bool { return static_cast<bool>(is<X>(V)); }
+
+template<template<typename...> class X, auto V>
+constexpr auto type_is() -> bool { return static_cast<bool>(is<X>(V)); }
+
+template<template<typename, auto> class X, auto V>
+constexpr auto type_is() -> bool { return static_cast<bool>(is<X>(V)); }
+
+
+//  A value query outside generic code: a value that can never match is an error
+//
+constexpr auto is_value( auto const& x, auto&& value ) -> bool
+{
+    static_assert(!std::is_same_v<decltype(is(x, CPP2_FORWARD(value))), std::false_type>,
+        "value cannot be compared with the subject");
+    return is(x, CPP2_FORWARD(value));
+}
 
 } // impl
 
@@ -2813,13 +3016,23 @@ public:
             }
             ++last; 
         }
+        //  An arithmetic range whose last is before its first is empty
+        if constexpr (std::is_arithmetic_v<T>) {
+            if (last < first) { last = first; }
+        }
+    }
+
+    //  The value of an iterator or subscript out of the range
+    static constexpr auto out_of_range(TT const& last) -> T {
+        if constexpr (std::default_initializable<T>) { return T{}; }
+        else { return last; }
     }
 
     class iterator 
     {
-        TT first = T{};
-        TT last  = T{};
-        TT curr  = T{};
+        TT first;
+        TT last;
+        TT curr;
 
         // Helper type trait to check for the existence of iterator_category
         template <typename I, typename = void>
@@ -2838,7 +3051,7 @@ public:
         using reference         = T&;
         using iterator_category = typename range_iterator_category<T>::tag;
 
-        constexpr iterator() { }
+        constexpr iterator() requires std::default_initializable<TT> : first{}, last{}, curr{} { }
 
         constexpr iterator(TT const& f, TT const& l, TT start) : first{ f }, last{ l }, curr{ start } {}
 
@@ -2860,11 +3073,19 @@ public:
                 }
             }
             else { 
-                return T{};
+                return out_of_range(last);
             }
         }
 
-        constexpr auto operator++()    -> iterator& { if (curr != last ) { ++curr; }  return *this; }
+        //  An arithmetic iterator stops at last, which a floating-point
+        //  range's elements may step past
+        constexpr auto operator++()    -> iterator& {
+            if (curr != last ) {
+                ++curr;
+                if constexpr (std::is_arithmetic_v<T>) { if (last < curr) { curr = last; } }
+            }
+            return *this;
+        }
         constexpr auto operator--()    -> iterator& { if (curr != first) { --curr; }  return *this; }
         constexpr auto operator++(int) -> iterator  { auto old = *this;  ++*this;  return old; }
         constexpr auto operator--(int) -> iterator  { auto old = *this;  --*this;  return old; }
@@ -2882,7 +3103,7 @@ public:
                 }
             }
             else {
-                return T{};
+                return out_of_range(last);
             }
         }
 
@@ -2909,7 +3130,11 @@ public:
     constexpr auto begin()        -> iterator       { return iterator{ first, last, first }; }
     constexpr auto end()          -> iterator       { return iterator{ first, last, last }; }
     constexpr auto size()   const -> std::size_t    { return unchecked_narrow<std::size_t>(ssize()); }
-    constexpr auto ssize()  const -> std::ptrdiff_t { return last - first; }
+    constexpr auto ssize()  const -> std::ptrdiff_t {
+        //  A floating-point range holds each first + i before last
+        if constexpr (std::is_floating_point_v<T>) { return static_cast<std::ptrdiff_t>(std::ceil(last - first)); }
+        else { return last - first; }
+    }
     constexpr auto empty()  const -> bool           { return first == last; }
 
     constexpr auto front() const -> T { 
@@ -2945,7 +3170,7 @@ public:
             }
         }
         else { 
-            return T{}; 
+            return out_of_range(last); 
         }
     }
 };
@@ -3339,7 +3564,13 @@ constexpr auto as() -> auto
 template< typename C >
 constexpr auto as_( auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltype(auto)
 {
-    if constexpr (is_narrowing_v<C, CPP2_TYPEOF(x)>) {
+    if constexpr (is_integer_as_bool_v<C, CPP2_TYPEOF(x)>) {
+        static_assert(
+            program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
+            "'as bool' of an integer is not a test - write x != 0"
+        );
+    }
+    else if constexpr (is_narrowing_v<C, CPP2_TYPEOF(x)>) {
         static_assert(
             program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
             "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use 'unchecked_narrow<T>' to explicitly force the conversion and possibly lose information"
@@ -3393,7 +3624,10 @@ constexpr auto as_( auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> dec
 template< typename C, auto x >
 constexpr auto as_() -> decltype(auto)
 {
-    if constexpr (requires { as<C, x>(); }) {
+    if constexpr (is_integer_as_bool_v<C, CPP2_TYPEOF(x)>) {
+        return as_<C>(x);
+    }
+    else if constexpr (requires { as<C, x>(); }) {
         if constexpr( std::is_same_v< CPP2_TYPEOF((as<C, x>())), nonesuch_ > ) {
             static_assert(
                 program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,

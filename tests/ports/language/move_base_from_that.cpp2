@@ -1,0 +1,21 @@
+// Source: types.md "operator=". In a move function, `Base = that;` reads only
+// the base, so it moves it, as a defaulted move does, while the members
+// still move at their last use; any other use of `that` whole keeps the copy.
+B: type = {
+    public s: std::string = "base";
+    operator=: (out this) = { }
+    operator=: (out this, that) = { s = that.s; std::cout << "B copy\n"; }
+    operator=: (out this, move that) = { s = that.s; std::cout << "B move\n"; }
+}
+D: type = {
+    this: B = ();
+    public t: std::string = "d";
+    operator=: (out this) = { }
+    operator=: (out this, that) = { }
+    operator=: (out this, move that) = { B = that; t = that.t; }
+}
+main: () = {
+    a: D = ();
+    b: D = (move a);
+    std::cout << b.s << b.t << "[" << a.t << "]\n";
+}

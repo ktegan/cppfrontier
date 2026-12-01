@@ -1,0 +1,26 @@
+// Source: types.md "virtual, override, and final": a function that overrides
+// a virtual function of a Cpp2 base, also an `@interface`'s or one through a
+// base's base, says so with `override`.
+// expect-error: (20,12): error: 'area' overrides a virtual function of the base 'Shape' - write 'override this' to say so
+// expect-error: (21,18): error: 'grow' overrides a virtual function of the base 'Shape' - write 'override inout this' to say so
+// expect-error: (22,12): error: 'name' overrides a virtual function of the base 'Base' - write 'override this' to say so
+Shape: @interface type = {
+    area: (this) -> double;
+    grow: (inout this, by: double);
+}
+Base: @polymorphic_base type = {
+    name: (virtual this) -> std::string = "base";
+    id: (this) -> int = 1;
+}
+Mid: type = { this: Base = (); }
+Circle: type = {
+    this: Shape = ();
+    this: Mid = ();
+    r: double = 1;
+    area: (this) -> double = r;
+    grow: (inout this, by: double) = { r += by; }
+    name: (this) -> std::string = "circle";
+    id: (this) -> int = 2;
+    name: (this, x: int) -> std::string = "other";
+}
+main: () = { }

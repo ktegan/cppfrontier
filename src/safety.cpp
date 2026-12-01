@@ -2407,22 +2407,47 @@ auto postcondition_reads(const ir_declaration& declaration, const analysis_state
 }
 
 // Reports a read of an `out` parameter or named return value in what the
-// function evaluates on entry, after declaring its named return values: a
-// precondition and the `x$` captures of a postcondition.
+// function evaluates on entry: a precondition, checked before the named
+// return values are initialized, and the `x$` captures of a postcondition,
+// taken after.
 auto check_entry_contracts(const ir_declaration& declaration, analysis_state& state,
                            const analysis_context& context) -> void {
     auto point = context.scopes.inside(declaration.symbol);
     const auto none = statement_list{};
+    // The named return values a default initializes.
+    auto initialized = std::vector<const scope_entry*>{};
     for (const auto& statement : declaration.function_statements
                                      ? declaration.function_statements->statements : none) {
         const auto* form = std::get_if<statement::declaration_form>(&statement->form);
         if (form == nullptr || !form->declaration || !form->declaration->is_named_return) break;
         if (const auto* entry = context.scopes.declared_by(*statement)) {
-            declare(state, *entry, 0, context);
+            auto& local = declare(state, *entry, 0, context);
+            if (local.initialization == initialization_state::initialized) {
+                local.initialization = initialization_state::uninitialized;
+                local.deferred = true;
+                initialized.push_back(entry);
+            }
         }
         point = context.scopes.at(*statement);
     }
+    auto ordered = std::vector<const function_contract*>{};
     for (const auto& contract : declaration.contracts) {
+        if (!contract.is_post) ordered.push_back(&contract);
+    }
+    const auto preconditions = ordered.size();
+    for (const auto& contract : declaration.contracts) {
+        if (contract.is_post) ordered.push_back(&contract);
+    }
+    const auto initialize = [&] {
+        for (const auto* entry : initialized) {
+            auto& local = state.locals.edit(entry);
+            local.initialization = initialization_state::initialized;
+            local.deferred = false;
+        }
+    };
+    for (std::size_t index = 0; index < ordered.size(); ++index) {
+        if (index == preconditions) initialize();
+        const auto& contract = *ordered[index];
         if (contract.group == "unevaluated") continue;
         auto texts = std::vector<const parsed_expression*>{};
         if (contract.is_post) {
@@ -2453,6 +2478,7 @@ auto check_entry_contracts(const ir_declaration& declaration, analysis_state& st
             }
         }
     }
+    if (preconditions == ordered.size()) initialize();
 }
 
 
@@ -3003,17 +3029,36 @@ private:
         return result;
     }
 
+    // The number of tokens of a value of type std::nullptr_t, `std::nullptr_t()`
+    // or `decltype(nullptr){}`, beginning at token `index`, or zero.
+    auto null_object_length(std::size_t index) const -> std::size_t {
+        auto at = index + (text(index) == "::" ? 1 : 0);
+        if (text(at) == "std::nullptr_t") ++at;
+        else if (text(at) == "decltype" && text(at + 1) == "(" && text(at + 2) == "nullptr" &&
+                 text(at + 3) == ")") {
+            at += 4;
+        }
+        else return 0;
+        if ((text(at) == "(" && text(at + 1) == ")") || (text(at) == "{" && text(at + 1) == "}")) {
+            return at + 2 - index;
+        }
+        return 0;
+    }
+
     // Whether the value beginning at `index` is null or an integer: `nullptr`,
     // an integer literal or `()`, in any number of grouping parentheses.
     auto is_null_value(std::size_t index) const -> bool {
         auto depth = std::size_t{0};
         while (text(index + depth) == "(") ++depth;
         if (depth > 0 && text(index + depth) == ")") return true;
-        if (index + depth >= (*tokens_).size() || !is_null_or_integer((*tokens_)[index + depth])) {
-            return false;
+        if (index + depth >= (*tokens_).size()) return false;
+        auto length = null_object_length(index + depth);
+        if (length == 0) {
+            if (!is_null_or_integer((*tokens_)[index + depth])) return false;
+            length = 1;
         }
-        for (auto close = std::size_t{1}; close <= depth; ++close) {
-            if (text(index + depth + close) != ")") return false;
+        for (auto close = std::size_t{0}; close < depth; ++close) {
+            if (text(index + depth + length + close) != ")") return false;
         }
         return true;
     }
@@ -5779,13 +5824,29 @@ auto check_forward_arguments(const ir_program& program, const scope_model& scope
     });
 }
 
+// Whether the operand that ends before token `after` of `text` has its
+// address taken, `x&`, rather than being an operand of a binary `&`.
+auto address_taken(const expression_text& text, std::size_t after) -> bool {
+    const auto find = [&](const auto& self, const expression& node) -> bool {
+        if (node.kind == expression_kind::postfix && node.op == after &&
+            text.tokens[node.op].text == "&") {
+            return true;
+        }
+        return std::any_of(node.children.begin(), node.children.end(), [&](const expression& child) {
+            return child.first <= after && after <= child.last && self(self, child);
+        });
+    };
+    return find(find, text.root);
+}
+
 // A constructor initializes its bases and data members in declaration order,
 // a member with a default initializer included, after checking its
-// preconditions. A read of a data member that is not yet initialized, as `y`
+// preconditions, or, those that name the object, after the bases. A read of a data member that is not yet initialized, as `y`
 // or `this.y`, or of a data member of a base declared here that is not yet
 // initialized, in a precondition, a leading `member = value;` or
 // `Base = value;` statement or a default initializer is
-// `use-before-initialization`.
+// `use-before-initialization`, and so, in such a statement or initializer,
+// are `this` whole and a call of a member function.
 auto check_member_reads(const ir_program& program, const scope_model& scopes,
                         std::vector<diagnostic>& diagnostics) -> void {
     auto analyzed = std::set<const function_body*>{};
@@ -5821,15 +5882,46 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
         };
         auto initialized = std::set<const ir_declaration*>{};
         auto reported = std::set<const ir_declaration*>{};
-        // The reads in `text` after its token `from`.
+        // The reads in `text` after its token `from`. Where a member is not
+        // yet initialized, which is so in an initializer, `this` whole and a
+        // call of a member function, either of which may read it, are too.
         const auto check = [&](const parsed_expression& text, std::size_t from,
-                               scope_point point, source_span span) {
+                               scope_point point, source_span span, bool in_initializer) {
             if (text.empty()) return;
             for_each_mention(text.tree(), [&](const mention& value) {
                 const auto token = value.path.front();
-                if (value.compile_time || value.function_name || token < from) return;
+                if (value.compile_time || token < from) return;
                 const auto& inner = value.text->tokens;
                 const auto through_this = value.name() == "this";
+                if (in_initializer && through_this &&
+                    (value.token + 1 >= inner.size() ||
+                     (inner[value.token + 1].text != "." &&
+                      !(inner[value.token + 1].text == "&" &&
+                        address_taken(*value.text, value.token + 1))))) {
+                    diagnostics.push_back({"use-before-initialization",
+                        diagnostic_severity::error, mention_span(text, value, span),
+                        "'this' is used before every member was initialized, so a member it "
+                        "reads may not be (members are initialized in the order they are "
+                        "declared)"});
+                    return;
+                }
+                if (in_initializer && (value.function_name || value.callee_of != nullptr)) {
+                    const auto* owner = scopes.enclosing_type(point);
+                    const auto* called = named_at(scopes, value.name(), point);
+                    if (owner != nullptr && called != nullptr &&
+                        called->kind == scope_model::entry_kind::function && called->has_this &&
+                        called->scope == owner->inner &&
+                        (value.callee_of != nullptr ||
+                         (value.token >= 2 && inner[value.token - 2].text == "this"))) {
+                        diagnostics.push_back({"use-before-initialization",
+                            diagnostic_severity::error, mention_span(text, value, span),
+                            "member function " + value.name() + " is called before every "
+                            "member was initialized, so a member it reads may not be (members "
+                            "are initialized in the order they are declared)"});
+                        return;
+                    }
+                }
+                if (value.function_name) return;
                 const auto* entry = through_this ? nullptr
                                                  : named_at(scopes, value.name(), point);
                 const auto* read = [&]() -> const ir_declaration* {
@@ -5878,7 +5970,7 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                 // A base is no declaration of its own.
                 const auto point = scopes.inside(member->symbol);
                 check(member->body, 0, point.valid() ? point : scopes.inside(type.symbol),
-                      member->span);
+                      member->span, true);
             }
             initialized.insert(member);
         }
@@ -5887,14 +5979,21 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
             initialized.clear();
             reported.clear();
             if (!function.is_generated) {
+                // A precondition that names the object is checked after the bases.
+                if (precondition_names_object(function, scopes, scopes.inside(function.symbol))) {
+                    initialized.insert(bases.begin(), bases.end());
+                }
                 for (const auto& contract : function.contracts) {
                     if (contract.is_post || contract.group == "unevaluated") continue;
                     const auto point = scopes.inside(function.symbol);
-                    for (const auto& flag : contract.flags) check(flag, 0, point, function.span);
-                    check(contract_group_text(contract), 0, point, function.span);
-                    check(contract.condition, 0, point, function.span);
-                    check(contract.message, 0, point, function.span);
+                    for (const auto& flag : contract.flags) {
+                        check(flag, 0, point, function.span, false);
+                    }
+                    check(contract_group_text(contract), 0, point, function.span, false);
+                    check(contract.condition, 0, point, function.span, false);
+                    check(contract.message, 0, point, function.span, false);
                 }
+                initialized.clear();
             }
             if (function.initializer_statements == 0 ||
                 !analyzed.insert(function.function_statements.get()).second) {
@@ -5935,27 +6034,12 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                         std::find_if(tokens.begin(), tokens.end(),
                             [](const auto& token) { return token.text == "="; }) -
                         tokens.begin());
-                    check(text, assigned + 1, scopes.at(*source), source->span);
+                    check(text, assigned + 1, scopes.at(*source), source->span, true);
                 }
                 initialized.insert(member);
             }
         }
     });
-}
-
-// Whether the operand that ends before token `after` of `text` has its
-// address taken, `x&`, rather than being an operand of a binary `&`.
-auto address_taken(const expression_text& text, std::size_t after) -> bool {
-    const auto find = [&](const auto& self, const expression& node) -> bool {
-        if (node.kind == expression_kind::postfix && node.op == after &&
-            text.tokens[node.op].text == "&") {
-            return true;
-        }
-        return std::any_of(node.children.begin(), node.children.end(), [&](const expression& child) {
-            return child.first <= after && after <= child.last && self(self, child);
-        });
-    };
-    return find(find, text.root);
 }
 
 // Namespace-scope objects are initialized in the order they are declared, so

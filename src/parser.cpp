@@ -377,7 +377,8 @@ private:
 
     // As upstream, a destructor, move or swap function is noexcept, so it
     // cannot be declared `throws`.
-    auto consume_throws(const declaration& output) -> void {
+    auto consume_throws(declaration& output) -> void {
+        output.throws = true;
         const auto& parameters = output.parameters;
         const auto that_second = parameters.size() == 2 && parameters[1].name == "that";
         if ((output.name == "operator=" && parameters.size() == 1 &&
@@ -667,6 +668,21 @@ private:
                                       [](const token& value) { return value.text == ":"; })) {
                 consume_metaclass_arguments(open, *close, output.metaclass_arguments.back());
                 index_ = *close + 1;
+            }
+        }
+        // `@value()` or `@enum(u8)` is not a call.
+        if (!at_eof() && token_at(index_).text == "(" &&
+            token_at(index_).span.begin.line == token_at(index_ - 1).span.end.line &&
+            token_at(index_).span.begin.column == token_at(index_ - 1).span.end.column) {
+            add_diagnostic("metaclass-parentheses", token_at(index_).span,
+                           "a metafunction takes no '()': write '@" + metaclass +
+                               "', or '@" + metaclass + "<arguments>' to pass arguments");
+            for (auto depth = 0; !at_eof(); ++index_) {
+                depth += token_at(index_).text == "(" ? 1 : token_at(index_).text == ")" ? -1 : 0;
+                if (depth == 0) {
+                    ++index_;
+                    break;
+                }
             }
         }
         // `name: @struct <T: type> type`: template parameters may follow the metaclasses.

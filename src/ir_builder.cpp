@@ -537,7 +537,8 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
                                  : parameter.name) +
                             (parameter.is_variadic ? "..." : "");
                     }
-                    previous.base_helper = output.name + "_" + previous.name + "_as_base" +
+                    previous.base_helper = std::string{generated_name_prefix} + output.name + "_" +
+                        previous.name + "_as_base" +
                         (arguments.empty() ? "" : arguments + ">");
                 }
                 continue;

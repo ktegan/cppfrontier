@@ -160,6 +160,8 @@ struct declaration_signature {
     bool is_entry_point = false;
     // A function declared with `==`.
     bool is_constexpr = false;
+    // A function declared `throws`.
+    bool throws = false;
     // A `final type`.
     bool is_final = false;
     // Experiment `lazy`: a `name: lazy T = init` object, initialized on first use.

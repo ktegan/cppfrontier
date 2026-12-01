@@ -114,7 +114,7 @@ TEST_CASE("@given diagnoses malformed instances", "[experiments][given]") {
         "    other: (y: double) -> int = 0;\n"                    // 7
         "}\n"                                                     // 8
         "D: @given<Show, int> type = { }\n"                       // 9
-        "E: @given<int, int> type = { }\n"                        // 10
+        "E: @given<A, int> type = { }\n"                          // 10
         "n: namespace = {\n"                                      // 11
         "    F: @given<Show, int> type = {\n"                     // 12
         "        show: (x: int) -> std::string = \"\";\n"          // 13
@@ -135,7 +135,7 @@ TEST_CASE("@given diagnoses malformed instances", "[experiments][given]") {
     const auto not_trait = std::find_if(result.diagnostics.begin(), result.diagnostics.end(),
         [](const auto& issue) { return issue.code == "given-not-trait"; });
     REQUIRE(not_trait != result.diagnostics.end());
-    CHECK(not_trait->message == "'int' does not name a trait declared in this translation unit");
+    CHECK(not_trait->message == "'A' does not name a trait declared in this translation unit");
 }
 
 TEST_CASE("a given for int and a member for a type both satisfy the trait at run time",

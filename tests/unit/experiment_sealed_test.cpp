@@ -121,7 +121,7 @@ TEST_CASE("@sealed makes the base's constructors private with its derived types 
     for (const auto& diagnostic : written.diagnostics) INFO(diagnostic.message);
     INFO(written.cpp1);
     REQUIRE(written.diagnostics.empty());
-    CHECK(written.cpp1.find("private: int id;\nexplicit Shape();\n"
+    CHECK(written.cpp1.find("private: int id;\nShape();\n"
                             "public: [[nodiscard]] virtual auto area() const -> double = 0;\n"
                             "#line 2\nvirtual ~Shape() noexcept { }\n"
                             "#line 2\nprivate: Shape(Shape const&) = delete;\n"

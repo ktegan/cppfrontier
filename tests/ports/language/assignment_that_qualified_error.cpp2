@@ -1,0 +1,9 @@
+// Source: types.md "operator=": the parameter after `this` of the type's
+// own type, also spelled qualified, is `that`.
+// expect-error: (7,29): error: an 'operator=' parameter of its own type 'H' after 'this' must be named 'that'
+H: type = {
+    public x: int = 0;
+    operator=: (out this, v: int) = { x = v; }
+    operator=: (inout this, o: ::H) = { x = o.x; }
+}
+main: () = { }

@@ -624,7 +624,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   read of a data member not yet initialized there, as in `x = y; y = 2;`,
   `this.y` or `x: int = y;` before `y`, or of a data member of a base not
   yet initialized, as in `x: int = b_member;` before `this: B`, is
-  `use-before-initialization`, as for a local. Bases and members, those
+  `use-before-initialization`, as for a local, and so, in a leading
+  statement or default initializer, are `this` whole (`g(this)`,
+  `(this).y`) and a call of a member function with `this`. Bases and members, those
   with a default initializer included, are initialized in declaration
   order, after the preconditions. Upstream emits the read of the
   uninitialized member.
@@ -656,8 +658,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A converting constructor generates no assignment from its parameter's
   type when an assignment from that type is written, also when one of them
   names the type through an alias of this translation unit, `x: I` beside
-  `x: int` for `I: type == int;`, or names a function type's parameters
-  otherwise (`converting_assignment_alias` port).
+  `x: int` for `I: type == int;`, names a function type's parameters
+  otherwise (`converting_assignment_alias` port), or names template
+  parameters of another name in the same position, `<T> (out this, x: T)`
+  beside `<U> (inout this, y: U)` (`template_conversion_assignment` port).
   Upstream compares the names, so it generates a second assignment from the
   type, which Cpp1 rejects as a redefinition.
 - An `operator=` parameter after `this` of the type's own type, `x: X` in
@@ -688,6 +692,14 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `m = _;` in the written assignment, or write a converting assignment
   explicitly. Upstream emits the assignment, which the Cpp1 compiler
   rejects inside the generated function.
+- A `@union`'s converting constructor gives an assignment that assigns a
+  constructed value, `*this = U(x)`, which replaces the active alternative
+  also on a path where the constructor sets none; upstream's runs the
+  constructor's body on the assigned object, which keeps the old
+  alternative there.
+- A move function generated from a `throws` copy function is not
+  `noexcept`; upstream's is, so an exception the copy code throws
+  terminates.
 - A capture of `that` whole, `that$`, in a copy constructor
   (`operator=: (out this, that)`), in a function expression or a
   postcondition, is `copy-captures-that`: copying `that`
@@ -834,6 +846,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   or a type, a constant or unevaluated, and an `as` there passes no source
   location; upstream checks it, and Clang cannot mangle the check's default
   source location in a template's signature (`signature_checks` port).
+  An operand that converts to an integer is checked too: an enum or a class
+  such as `std::atomic<int>` by the value it converts to once, which is the
+  value divided by, and a `std::chrono::duration` of an integer against its
+  `zero()`, and so is a subscript's index of such an enum or class; upstream
+  checks only integer operands (`division_class_operands` port).
 - An operand of a division, a subscript or `type_of` that holds a comma
   outside parentheses, such as `f<a, b>()`, is parenthesized in its checking
   macro; upstream passes it as two macro arguments, which does not compile.
@@ -889,7 +906,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   object.
 - A pointer initialized or assigned from `nullptr`, an integer or `()` in
   grouping parentheses, `p = (nullptr);`, is rejected as without them, and so
-  is a constant pointer, `p: *int == nullptr;`; upstream accepts both.
+  is a constant pointer, `p: *int == nullptr;`; upstream accepts both. So is
+  a value of type `std::nullptr_t` written as one, `std::nullptr_t()` or
+  `decltype(nullptr){}`, which upstream accepts (`null_object_error` port).
 - An `@enum` enumerator `_;` is `enum-anonymous-enumerator`; upstream
   accepts it as an enumerator named `_`.
 - A type alias's value takes the checks of a declared type: `A: type ==
@@ -916,7 +935,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   so `operator+: type = { }`, `operator+ := 1;` or a parameter `operator+: int`
   is `operator-name`; upstream emits it. Such a keyword after `.` or `..`,
   `x.this()`, is an error, where upstream emits it. Names
-  beginning with `__cpp2_` are reserved for the translator (`reserved-name`).
+  beginning with `__cpp2_` are reserved for the translator (`reserved-name`),
+  and so is a declaration of `cpp2_<name>` for a name of the escape set,
+  `cpp2_class`, which upstream lets collide with `__identifier__class`.
   A name in the escape set is spelled `cpp2_<name>` in using-declarations,
   using-directives and namespace aliases too; upstream emits `using and::or;`.
 - `_` in a template argument, `h: std::vector<_> = ();`, a template
@@ -1166,7 +1187,23 @@ these differences.
   Upstream moves at every mention of `that`, so `that.id = 0;` assigns to an
   rvalue and a member read twice is moved twice. Generated memberwise defaults
   move, as a Cpp1 defaulted move does, unless the function also reads that
-  part of `that`.
+  part of `that`; a written `Base = that;` moves the base, as upstream's does.
+- A constructor or assignment from a deduced `x: _` takes no value of its own
+  type, so `b: X = a;` copies a non-const lvalue `a` with `(out this, that)`.
+  Upstream's `(out this, forward x: _)` is a better match for it, so it takes
+  over the copy.
+- A copy constructor gives no assignments when a Cpp2 base has none, as a
+  `@polymorphic_base`, so the type is copy constructible only, and a written
+  assignment that would assign that base is `generated-assignment-member`.
+  Upstream generates the assignments, which call the base's deleted
+  `operator=`, so the Cpp1 does not compile.
+- A function that matches a virtual function of a Cpp2 base must say
+  `override` (`missing-override`). Upstream lets it override silently, as Cpp1
+  does.
+- The copy and move functions a metafunction generates memberwise are
+  `= default`, so they are constexpr where the members' are and a constant
+  can copy a `@value` (`generated_copy_constexpr` port). Upstream defines
+  them memberwise, not constexpr.
 
 ### Initialization
 
@@ -1199,8 +1236,13 @@ these differences.
 - A constructor checks its preconditions before its member initializers
   evaluate any value, a member's declared initializer included, and an
   assignment before it assigns the members, so
-  `pre(!n.empty())` reads the argument that `name = n;` then moves. Upstream
-  checks them in the body, after the member initializers.
+  `pre(!n.empty())` reads the argument that `name = n;` then moves; one
+  that names `this` or calls a member function with `this` is checked after
+  the bases, before the data members. Upstream checks them in the body,
+  after the member initializers.
+- A function checks its preconditions before its named return values'
+  initializers run, `-> (r: int = mk(x)) pre(x > 0)`; upstream initializes
+  them first, so `mk` runs with the argument the precondition rejects.
 - An assignment takes its postconditions' `$` captures before it assigns the
   members, so `post(count == count$ + x)` reads the value on entry; a
   constructor's member initializers do not move a parameter or a member of
@@ -1257,9 +1299,11 @@ these differences.
   class, which does not compile.
 - A converting constructor is `explicit` unless `this` is declared
   `implicit`, as types.md says `implicit` reverses the Cpp1 default
-  (`explicit_constructors` port). Upstream marks `explicit` only a
-  constructor with no parameter besides `this`, so its converting
-  constructors convert implicitly. A list `return (a, b);` from `-> T` is
+  (`explicit_constructors` port); a default constructor `(out this)` is
+  never `explicit`, so `{}` copy-list-initializes a value. Upstream marks
+  `explicit` only a constructor with no parameter besides `this`, so its
+  converting constructors convert implicitly and `return {};` from a Cpp1
+  function does not compile. A list `return (a, b);` from `-> T` is
   `return T{a, b};`, where upstream writes `return { a, b };`, and an
   assignment sets a member or base from a list as `m = M{a, b}` or
   `B::operator=(B{a, b})`, where upstream writes the comma operator
@@ -1384,13 +1428,18 @@ these differences.
   metafunctions.md says. A parameter that names the type itself, qualified
   (`o: N::T`), through an alias (in a template, a member alias
   `Self: type == T<U>;` of its specialization) or `const`
-  (`copy o: const T`), is from `that`. Upstream generates none when any `operator<=>` is
-  written.
+  (`copy o: const T`), is from `that`, as it is for an `operator==` beside
+  a memberwise `<=>` and for `operator-assignment-that`. In a template, one
+  from a fixed specialization, `o: X<int>` in `X<T>`, is from another type,
+  so `X<int>` declares two `operator<=>` from `X<int>`, which Cpp1 rejects
+  as overloads that differ only in spelling; write it from `that`. Upstream generates none when any
+  `operator<=>` is written.
 - An `operator<=>` from `that` without a body gives a defaulted `operator==`
   also in a type that writes an `operator==` from another type, as types.md
   says it does. Upstream leaves it to Cpp1, which declares none then.
 - The default constructor `@value` generates is not `explicit`, so an array of
-  values can be list-initialized; upstream's is `explicit`.
+  values can be list-initialized; upstream's is `explicit`. A written one is
+  not either (see the converting constructors above).
 - An `@interface` may have a base, such as another `@interface`; upstream
   counts a base as a data object and rejects it ("interfaces may not contain
   data objects").
@@ -1426,9 +1475,15 @@ these differences.
 - A data member named `_` is copied, moved and hashed by generated members
   under its unique name; upstream's generated members name it `_`, which
   does not compile.
-- A `@union` that is also `@hashable`, in either order, is `hashable-union`,
-  since its alternatives share storage; upstream emits Cpp1 that does not
-  compile, or fails to parse its own generated hash.
+- A `@union` that is also `@hashable`, or `@ordered`, `@value` or one of
+  their variants without an `operator<=>` from `that`, in either order, is
+  `union-memberwise`, since its alternatives share storage; upstream emits
+  Cpp1 that does not compile, or fails to parse its own generated hash.
+- A data member of a floating-point type in an `@ordered`, `@weakly_ordered`
+  or `@value` type without an `operator<=>` from `that` warns
+  (`ordered-floating-member`) that the memberwise `<=>` is deleted, and
+  names the `@partially_ordered` form; upstream emits it, which fails at
+  the first comparison.
 - `@union` move construction and assignment move the active alternative;
   upstream copies it.
 - Two `@union` alternatives with the same name are
@@ -1450,12 +1505,18 @@ these differences.
   ';' before 'x'" or "'X' does not name a type".
 - Two `@enum` or `@flag_enum` enumerators with the same name are
   `enum-duplicate-enumerator`, at the second. Upstream generates both, and
-  the Cpp1 compiler reports the redeclaration in generated code.
+  the Cpp1 compiler reports the redeclaration in generated code. Two with
+  the same numeric value, written or implied (`a := 1; b := 0; c;`), are
+  `enum-duplicate-value`; upstream accepts them, and `c.to_string()` is
+  `"a"`.
 - A `@struct` with a base gets a memberwise constructor that sets the base from
   its initializer or by default, so a base with an explicit default
   constructor works; upstream emits Cpp1 that does not compile for one. A
   const member's parameter is not const, so the member may be const;
-  upstream rejects the `forward` parameter it generates for one.
+  upstream rejects the `forward` parameter it generates for one. It
+  initializes the members with braces, and takes only arguments they
+  brace-initialize from, so `s: S = (5)` for a `double` member is an error
+  at the call rather than a narrowing in the constructor.
 - `@regex` generates its matcher as Cpp1 with inline member definitions rather
   than as Cpp2 source, escapes quotes and control characters in string and
   character literals, and invalidates a capture group on a later failed match
@@ -1670,9 +1731,10 @@ these differences.
 - `@autodiff`'s `rws_suffix=` sets the reverse-mode suffix; upstream sets the
   forward one. Diagnostics inside a derivative point at the function it was
   generated from.
-- `@print` writes upstream's form, but members generated by metafunctions such
-  as a nested `@enum`'s are not printed, and a declaration the printer does not
-  understand is printed as written. Interpolations are expanded as lowering
+- `@print` writes upstream's form, with the members the type's metafunctions
+  generate, but not those built with a body only in Cpp1, as `@union`'s
+  accessors, nor a nested type's, such as a nested `@enum`'s, and a
+  declaration the printer does not understand is printed as written. Interpolations are expanded as lowering
   reads them, so `('\\')$` prints `cpp2::to_string('\\')`.
 - `@sample_traverser` does not print upstream's trace of the reflected
   statement and expression grammar; its effect on generated code is the same.
@@ -1760,11 +1822,11 @@ these differences.
   upstream's is false for an optional or any (`as_same_type` port); and
   `x as T` of such an `x` holding a `T` that `T{x}` would also construct, as
   `std::vector<std::any>{x}` does, is the `T` it holds, and `x as Y` of a
-  `std::optional` or `std::variant` that cannot hold a `Y` is `Y{x}` where
-  that constructs, where upstream's overloads are ambiguous
+  `std::variant` that cannot hold a `Y` is `Y{x}` where that constructs,
+  where upstream's overloads are ambiguous
   (`as_list_from_dynamic` and `as_construct_from_dynamic` ports); and
-  `o as D` of a `std::optional` whose value type is a base of `D` throws
-  `std::bad_optional_access`, as `o is D` is false, where upstream's
+  `o as D` of a `std::optional` whose value type is a base of `D` is a
+  static assertion, as `o is D` is statically false, where upstream's
   `static_cast`s the value to a `D` it is not (`as_optional_derived` port); and
   `o is T` of a `std::optional` holding a value is whether `o as T` returns
   it, so `o is *B` is false for an optional of a `D`, where upstream's
@@ -1774,7 +1836,30 @@ these differences.
   upstream's does not compile for a `std::any` and always throws for a
   `std::variant` (`as_const_target` port), and `x is const T` is true where
   it returns it, where upstream's is false for a `std::variant`
-  (`is_const_target` port); and `x as B` for a base `B`, or a derived class,
+  (`is_const_target` port); and `x is T` ignores the top-level
+  cv-qualifiers of `T` and of the type of `x`, so `x is const int` is true
+  for an `int x`, where upstream's is false, also for an alternative of a
+  `std::variant<const int, double>`, which `v as int` returns, where
+  upstream's does not compile (`is_type_cv` port); and `cpp2::to_string`, which converts an
+  interpolation, converts a `bool` alone as `true` or `false`, a
+  `std::integral_constant` by its value, also with a format, and a class
+  with a member `to_string()` by it, before `std::to_string` and
+  `operator<<`, where upstream's prints a class with an explicit
+  `operator bool` as `true` and an `@enum` value as "(customize me - no
+  cpp2::to_string overload exists for this type)", and does not compile
+  `(x is int:d)$` (`interpolation_conversions` port); and the value query `x is (v)` of a
+  class with an `op_is` member, a function or a member template that takes
+  `v`, is `x.op_is(v)`, where upstream's never calls it (`is_op_is` port);
+  and the predicate query `x is (pred)` of a `std::optional` or
+  `std::expected` tests the value it holds, false when it holds none, as for
+  an alternative of a `std::variant`, unless `pred`'s parameter is the
+  optional or expected type itself, where upstream's passes `x` to `pred`,
+  so a predicate on the value is false (`is_predicate_optional` port); and
+  a value query outside a template whose value can never match, which no
+  `op_is`, predicate call or `==` takes, as `s is (1)` for a class `s` or
+  `a is ("hi")` for a `std::any`, is a `static_assert`, where upstream's is
+  false;
+  and `x as B` for a base `B`, or a derived class,
   of an rvalue `x`, as at a last use, is an rvalue reference, where
   upstream's does not compile (`as_class_rvalue` port); and the value query `x is (v)` of
   a `std::optional` or `std::expected` is `x == v`, so `o is (std::nullopt)`
@@ -1788,15 +1873,35 @@ these differences.
   `dynamic_cast<D*>(pb)`, which upstream's runtime rejects as an unsafe
   pointer conversion (`as_pointer_downcast` port), and with `-fno-rtti` a
   downcast, `pa* as D` or `pa as *D`, is a static assertion that `as` cannot
-  check it, where upstream's `pa* as D` does not compile; and `p is *const int`
-  is true for a non-null `*int`, where upstream's is false
-  (`is_pointer_pointee` port); and `start ..< 5` for an `i64 start`
+  check it, where upstream's `pa* as D` does not compile, and so is a test
+  `pa* is D` or `pa is *D`, which upstream's runtime reports as a violation
+  when it runs; and `p is *const int` is true for a `*int`, and a pointer
+  test that is static for the pointee, as `pd is *B` for a base `B`, is
+  true also for a null pointer, where upstream's is false
+  (`is_pointer_pointee` port); and `x as bool` of an integer other than
+  `bool` is a static assertion that suggests `x != 0`, where upstream's
+  checks an `i8` at run time and rejects a `u8` and an `i32` with other
+  messages; and `as` of a named `==` constant of a fundamental type, or of
+  a value template parameter, is checked at compile time as a literal is,
+  and an integer constant converts to a floating-point type that holds it
+  exactly, so `k as u8` for `k: i32 == 5` and `5 as double` compile, where
+  upstream's rejects both (`as_constant` port); and `x as O` or `p as *O`
+  for unrelated polymorphic classes is a `dynamic_cast`, where upstream's
+  does not compile (`as_cross_cast` port); and `o as T` for a
+  `std::optional` `o` and a `T` it cannot hold, as `o as bool`, is a
+  static assertion that suggests `o.has_value()`, where upstream's
+  constructs `T{o}` or throws; and `start ..< 5` for an `i64 start`
   compiles, where upstream's `range` constructor delegates to itself
   (`range_bound_types` port); and `range`'s iterator gives
   `end - begin` as the size, so a container constructed from two of them
   works, and steps back on `it--`, where upstream's `end - begin` is the
   negated size and its `it--` steps forward (`range_iterator_arithmetic`
-  port). See [runtime/README.md](../runtime/README.md).
+  port); and a range of arithmetic bounds whose last is before its first,
+  `5 ..< 2`, is empty, and a floating-point one, `0.5 ..< 3.0`, ends at its
+  last, where upstream's never end (`range_reversed` port); and a range of
+  a type without a default constructor, such as a user iterator, compiles,
+  where upstream's does not (`range_user_iterator` port). See
+  [runtime/README.md](../runtime/README.md).
 - The runtime also carries additions and headers used only by experiments,
   listed in [runtime/README.md](../runtime/README.md). They do not change
   programs that enable no experiment.

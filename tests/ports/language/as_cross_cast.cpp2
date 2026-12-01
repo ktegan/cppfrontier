@@ -1,0 +1,16 @@
+// Source: expressions.md "as": `x as T` for polymorphic classes that are not
+// a base of one another, a cross-cast, is a `dynamic_cast`, as a downcast
+// is: a pointer is null when the object is no `T`, and a reference throws
+// `std::bad_cast`. Upstream has no `as` for a cross-cast.
+A: @polymorphic_base type = { }
+O: @polymorphic_base type = { public k: int = 7; }
+B: type = { this: A = (); this: O = (); }
+C: type = { this: A = (); }
+main: () = {
+    b: B = ();
+    c: C = ();
+    pa: *A = b&;
+    pc: *A = c&;
+    std::cout << (pa* is O) << (pa* as O).k << ((pa as *O) != nullptr)
+              << (pc* is O) << ((pc as *O) == nullptr) << "\n";
+}

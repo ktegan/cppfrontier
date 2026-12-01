@@ -1,0 +1,19 @@
+// Source: expressions.md "..< and ..=": a range of iterators takes an
+// iterator type that has no default constructor; its iterator, and a value
+// out of the range, need one only when they are used. Upstream's range
+// default-initializes its bounds, which does not compile for such a type.
+cursor: @copyable type = {
+    p: *const int;
+    operator=: (out this, q: *const int) = { p = q; }
+    operator==: (this, that) -> bool = p == that.p;
+    operator*: (this) -> int = p*;
+    operator++: (inout this) -> forward cursor = {
+        p = unchecked_cast<*const int>(std::next(p));
+        return this;
+    }
+}
+main: () = {
+    a: std::array<int, 3> = (7, 8, 9);
+    for cursor(a.data()) ..< cursor(a.data() + 3) do (c) std::cout << c*;
+    std::cout << "\n";
+}

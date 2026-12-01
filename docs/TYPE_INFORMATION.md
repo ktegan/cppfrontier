@@ -47,8 +47,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
 - Experiments: a header's `lazy` objects are not read through `.value()`, so
   a use of one does not compile; an `inspect` of a header's `@sealed` or
   `@adt` type needs `is _`; `try-operator` does not see through a
-  header's alias of `std::expected`; and `@impl` or `@given` of a header's
-  `@trait` is `impl-not-trait` or `given-not-trait`.
+  header's alias of `std::expected`; and `@impl` of a header's `@trait` is
+  checked only by its concept's `static_assert`, and a `@given` of one is not
+  checked against the trait's functions.
 
 ## Moves and last use
 

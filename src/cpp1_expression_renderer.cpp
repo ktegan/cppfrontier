@@ -1137,7 +1137,19 @@ private:
         return result;
     }
 
+    // An integer or character literal, or a constant of a fundamental type
+    // declared with `==` or a value template parameter, which `as` checks at
+    // compile time.
     [[nodiscard]] auto is_as_literal(const expression& node) const -> bool {
+        if (node.kind == expression_kind::name && options_.scopes != nullptr &&
+            options_.point.valid()) {
+            const auto* found = options_.scopes->lookup(raw(node), options_.point);
+            if (found != nullptr) found = options_.scopes->resolve(*found);
+            if (found != nullptr && found->is_constant &&
+                found->type.kind == type_kind::fundamental) {
+                return true;
+            }
+        }
         auto index = node.first;
         if (node.kind == expression_kind::prefix && node.last == node.first + 2 &&
             (token(index) == "-" || token(index) == "+")) {
@@ -1371,6 +1383,13 @@ private:
             if (const auto subject = subject_type(node.children[0])) {
                 return render_is(*subject, node.children[1], true);
             }
+            // In a type, a name may be a type or a constant, and
+            // `cpp2::impl::type_is` takes either.
+            if (options_.type_argument && options_.scopes == nullptr &&
+                node.children[0].kind == expression_kind::name &&
+                node.children[1].kind == expression_kind::sequence) {
+                return render_is(render(node.children[0]), node.children[1], true);
+            }
             return render_is(render(node.children[0]), node.children[1]);
         case expression_kind::inspect:
             return render_inspect(node);
@@ -1423,24 +1442,31 @@ private:
     // `subject is pattern`, where `pattern` is a type-id or a value. A concept
     // declared in this translation unit tests the subject's type: `x is C<A>`
     // is `C<CPP2_TYPEOF(x), A>`. When `type_subject`, `subject` is a Cpp1 type
-    // `T`, and `T is X` is whether `x is X` is statically true for a value `x`
-    // of type `T`, which `cpp2::impl::is` tells by returning `std::true_type`.
+    // `T`, and `T is X` is `cpp2::impl::type_is<X, T>()`, whether `x is X` is
+    // statically true for a value `x` of type `T`, which `cpp2::impl::is`
+    // tells by returning `std::true_type`; for a constant `T`, it is `T is X`.
+    // A value query outside generic code and requires-expressions is
+    // `cpp2::impl::is_value`, which asserts that the value can match the
+    // subject; in generic code, `cpp2::impl::is` returns `std::false_type`
+    // for one that cannot.
     auto render_is(const std::string& subject, const expression& pattern,
                    bool type_subject = false) -> std::string {
         if (pattern.kind != expression_kind::sequence) {
-            return "cpp2::impl::is(" + subject + ", " + render(pattern) + ")";
+            const auto generic = options_.scopes == nullptr || !options_.point.valid() ||
+                requirements_ > 0 || options_.scopes->in_template(options_.point);
+            return std::string{generic ? "cpp2::impl::is(" : "cpp2::impl::is_value("} + subject +
+                ", " + render(pattern) + ")";
         }
         const auto type = type_of(pattern);
         if (names_concept(type)) {
             return render_cpp1_constraint(type,
                 type_subject ? subject : "CPP2_TYPEOF(" + subject + ")");
         }
-        const auto test = "cpp2::impl::is<" + render_cpp1_expression_type(type) + ">(";
         if (type_subject) {
-            return "std::is_same_v<decltype(" + test + "std::declval<" + subject +
-                " const&>())), std::true_type>";
+            return "cpp2::impl::type_is<" + render_cpp1_expression_type(type) + ", " + subject +
+                ">()";
         }
-        return test + subject + ")";
+        return "cpp2::impl::is<" + render_cpp1_expression_type(type) + ">(" + subject + ")";
     }
 
     // The declaration a type's name finds in this translation unit.

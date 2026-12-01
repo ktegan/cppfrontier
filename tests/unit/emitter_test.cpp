@@ -586,7 +586,7 @@ TEST_CASE("a header's definitions outside a class are inline", "[emitter][hunt]"
              "[[nodiscard]] inline auto f(cpp2::impl::in<int> x) -> int { return x; }",
              "template<typename T> [[nodiscard]] inline auto g(T const& x) -> T { return x; }",
              "[[nodiscard]] inline auto v::m() const& -> int { return n; }",
-             "inline v::v([[maybe_unused]] v const& that) : n{that.n} { }",
+             "v([[maybe_unused]] v const& that) = default;",
              "inline auto c::operator++()& -> c&  {",
              "inline auto c::operator++([[maybe_unused]] int unnamed_param_2)& -> c {",
              "inline u::~u() noexcept {",
