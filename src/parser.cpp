@@ -670,6 +670,21 @@ private:
                 index_ = *close + 1;
             }
         }
+        // `@value()` or `@enum(u8)` is not a call.
+        if (!at_eof() && token_at(index_).text == "(" &&
+            token_at(index_).span.begin.line == token_at(index_ - 1).span.end.line &&
+            token_at(index_).span.begin.column == token_at(index_ - 1).span.end.column) {
+            add_diagnostic("metaclass-parentheses", token_at(index_).span,
+                           "a metafunction takes no '()': write '@" + metaclass +
+                               "', or '@" + metaclass + "<arguments>' to pass arguments");
+            for (auto depth = 0; !at_eof(); ++index_) {
+                depth += token_at(index_).text == "(" ? 1 : token_at(index_).text == ")" ? -1 : 0;
+                if (depth == 0) {
+                    ++index_;
+                    break;
+                }
+            }
+        }
         // `name: @struct <T: type> type`: template parameters may follow the metaclasses.
         if (!at_eof() && token_at(index_).text == "<" && output.template_parameters.empty() &&
             !consume_template_parameters(output)) {
