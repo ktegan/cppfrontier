@@ -734,9 +734,15 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
         if (!nested && interpolations.unmatched != std::string_view::npos &&
             word != unescaped_word) {
             const auto at = position_after(line_starts, source_of(interpolations.unmatched));
+            // `"(x /* ) */)$"`: a comment's `)` ends the interpolation early.
+            const auto before = literal.substr(0, interpolations.unmatched);
             diagnostics->push_back({"lexer", diagnostic_severity::error, {at, at},
                 word < begin && word > 0 && data[word - 1] == '"'
                     ? unescaped(std::string_view{data}.substr(word, begin - word))
+                : before.find("/*") != std::string_view::npos ||
+                        before.find("//") != std::string_view::npos
+                    ? "a comment is not allowed in a string interpolation '(...)$', which is "
+                      "text of the string"
                     : "no matching ( for string interpolation ending in )$"});
         }
         // The escapes, numbers, character and string literals in each

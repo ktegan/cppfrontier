@@ -160,6 +160,17 @@ auto validate_captures(const token_list& tokens, std::vector<diagnostic>& diagno
                 [](const std::string&, bool, std::size_t) { return std::string{}; }) !=
                 value.text;
         if ((value.text != "$" && !interpolated) || position < post_end) continue;
+        // `"($)$"`: a `$` that captures nothing is that error first.
+        if (interpolated) {
+            auto problems = parser_detail::interpolated_capture_problems(value, {});
+            std::erase_if(problems, [](const diagnostic& problem) {
+                return problem.code == "nested-capture";
+            });
+            if (!problems.empty()) {
+                diagnostics.insert(diagnostics.end(), problems.begin(), problems.end());
+                continue;
+            }
+        }
         diagnostics.push_back({
             "unsupported-capture", diagnostic_severity::error,
             interpolated

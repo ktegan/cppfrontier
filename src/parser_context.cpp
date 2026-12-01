@@ -1744,6 +1744,18 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                 return found;
             }
             const auto parsed = parse_expression_text(nested, try_operator, comprehension);
+            const auto comment = [](const std::string& space) {
+                return space.find("//") != std::string::npos ||
+                    space.find("/*") != std::string::npos;
+            };
+            if (comment(parsed.trailing) ||
+                std::ranges::any_of(parsed.tokens, [&](const expression_token& value) {
+                    return comment(value.leading);
+                })) {
+                auto found = problem("interpolation-comment", index);
+                found.offset = interpolated_offset(literal, ordinal, 0) - 1;
+                return found;
+            }
             auto inner = find_expression_problem(parsed, false, false, try_operator,
                                                  comprehension);
             // An interpolation is an expression, which no `;` ends.
@@ -2154,6 +2166,9 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                        ? std::string{"a pack expansion '...' ends the list item it expands, so "
                                      "no operator, call or member access follows it - expand "
                                      "the whole item, as '(xs + 1)...'"}
+                   : code == "interpolation-comment"
+                       ? std::string{"a comment is not allowed in a string interpolation "
+                                     "'(...)$', which is text of the string"}
                    : code == "range-dots"
                        ? std::string{"'..' is a member call, as 'x..f()', written without "
                                      "spaces; a range is written '..<' or '..='"}

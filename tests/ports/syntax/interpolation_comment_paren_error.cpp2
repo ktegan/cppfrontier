@@ -1,0 +1,8 @@
+// Source: expressions.md "Capture in string interpolation": a comment is not
+// allowed in an interpolation `(...)$`, also when its `)` ends the
+// interpolation early, which the lexer reports at the `)$`.
+// expect-error: (7,29): error: a comment is not allowed in a string interpolation '(...)$', which is text of the string
+main: () = {
+    x := 1;
+    std::cout << "(x /* ) */)$\n";
+}

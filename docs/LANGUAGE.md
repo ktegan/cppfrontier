@@ -1247,7 +1247,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `(x)$`, and the last `)$` of `(x:>(y)$)$` matches no `(`. It formats
   one value, so it holds no nested replacement field: a `{` or `}` in it, as
   in `(x:{})$`, is an error, which `std::format` would throw at run time.
-  An empty interpolation, `()$` or `( )$`, is `empty-interpolation`.
+  An empty interpolation, `()$` or `( )$`, is `empty-interpolation`, a `$`
+  with no expression before it, `($)$`, is `invalid-capture`, and a comment
+  in an interpolation, `(x /* note */)$`, is `interpolation-comment`; one
+  holding a `)`, which would end the interpolation, is a lexer error.
   `cpp2::to_string` converts the value: a `std::string` as itself, a `bool`
   as `true` or `false`, a `std::integral_constant` (such as what `x is T`
   may return) by its value, also with a format specification, a `char` as
