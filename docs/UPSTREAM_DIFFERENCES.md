@@ -430,8 +430,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A qualified UFCS call is a direct call: `x.N::f(args)` is `N::f(x, args)`,
   or the member call `x.N::f(args)` when `N::f` is a function with a
   `this` parameter of a type declared here or `N` is a base of the enclosing
-  type or an element of its pack of bases whose `f` is not declared here (when `N::f` has overloads both
-  with and without `this`, it is upstream's `CPP2_UFCS(N::f)(x, args)`, but
+  type or an element of its pack of bases, or a class (a type or type
+  template parameter declared here, an alias, or a name with template
+  arguments; `ufcs_qualified_class` port), whose `f` is not declared here (when `N::f` has overloads both
+  with and without `this`, it is `CPP2_UFCS(N::f)(x)(args)`, as upstream's, but
   `CPP2_UFCS(N<T>::template f<U>)` through a dependent qualifier, where
   upstream's `_QUALIFIED_TEMPLATE` macro omits `template` in the free call), and
   `123.u8()` is `cpp2::u8(123)`. Upstream emits `CPP2_UFCS(N::f)(x, args)`,

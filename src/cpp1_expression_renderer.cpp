@@ -1522,6 +1522,23 @@ private:
         });
     }
 
+    // Whether the qualifier of `node`, which ends at `separator`, names a
+    // class: a type or a type template parameter this translation unit
+    // declares, or a name with template arguments, which no namespace has.
+    [[nodiscard]] auto qualifier_names_class(const expression& node, std::size_t separator) const
+        -> bool {
+        const auto qualifier = parse_dependent_type(*tokens_, node.first, separator,
+                                                    options_.scopes, options_.point, {},
+                                                    type_options());
+        if (qualifier.kind != type_kind::name) return false;
+        if (std::ranges::any_of(qualifier.components, &type_name_component::has_arguments)) {
+            return true;
+        }
+        const auto* found = declaration_of(qualifier);
+        return found != nullptr && (found->kind == scope_model::entry_kind::type ||
+            (found->kind == scope_model::entry_kind::template_parameter && found->type.empty()));
+    }
+
     // The Cpp1 type that the subject of an `is` or `inspect` names when it is
     // visibly a type: a fundamental type, a template type parameter, or a type
     // this translation unit declares or an alias of one, plainly or qualified.
@@ -2083,8 +2100,8 @@ private:
     // it is constrained. A qualified name names a non-member, `x.N::f(args)`
     // is `N::f(x, args)`, unless `N::f` is a function with a `this` parameter
     // of a type this translation unit declares, or `N` is a base of the
-    // enclosing type whose `f` is not declared here: then it is the member
-    // call `x.N::f(args)`, as `this.Base::f()`.
+    // enclosing type or a class and `f` is not declared here: then it is the
+    // member call `x.N::f(args)`, as `this.Base::f()`.
     auto render_ufcs(const expression& node) -> std::string {
         const auto& callee = node.children.front();
         const auto& member = callee.children[1];
@@ -2120,7 +2137,8 @@ private:
             if (separator && (overloads == receiver_kind::all ||
                               (overloads == receiver_kind::some && options_.member_calls) ||
                               (overloads == receiver_kind::unknown &&
-                               names_base_member(member, *separator)))) {
+                               (names_base_member(member, *separator) ||
+                                qualifier_names_class(member, *separator))))) {
                 const auto last = name.substr(end + 2);
                 if (last.find('<') != std::string::npos && !last.starts_with("template ")) {
                     name.insert(end + 2, "template ");

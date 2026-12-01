@@ -1207,9 +1207,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `m.scale()` stays a UFCS call where `scale: (this, x: int)` is a member.
 - **Qualified UFCS.** When `N::f` resolves to a function with a `this`
   parameter of a type this translation unit declares (`N` may be an alias
-  of one or of a specialization of one, and the name may begin with `::`), or `N` is a base the
-  enclosing type declares with `this: N` and `N::f` finds no function here, as for
-  a Cpp1 base, either
+  of one or of a specialization of one, and the name may begin with `::`), or `N::f` finds no
+  function here and `N` is a base the enclosing type declares with
+  `this: N`, as for a Cpp1 base, or a class (a type or type template
+  parameter declared here, an alias, or a name with template arguments,
+  which no namespace has, as `x.T::f()` and `v.std::vector<int>::size()`), either
   spelled through an alias of the other, `x.N::f(args)` is the member call `x.N::f(args)`, a
   non-virtual call of that class's function, as `this.Base::f()` in an
   override.
