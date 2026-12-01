@@ -1187,6 +1187,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `size: (this) -> _ = items.size();` is `items.size()`, which Clang also
   compiles, where the fallback would name the `size` being deduced, and
   `m.scale()` stays a UFCS call where `scale: (this, x: int)` is a member.
+  `x..f()` is always the member call. A `..` with a space on either side,
+  or after a number, as `a .. b` or `1..f()`, is meant as a range, which is
+  `..<` or `..=`, and is `range-dots`.
 - **Qualified UFCS.** When `N::f` resolves to a function with a `this`
   parameter of a type this translation unit declares (`N` may be an alias
   of one or of a specialization of one, and the name may begin with `::`), or `N` is a base the

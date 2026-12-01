@@ -1473,6 +1473,14 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         return found;
     }
     if (const auto step = find_address_arithmetic(tree)) return problem("pointer-arithmetic", *step);
+    // `a .. b` and `1..f()`: a spaced `..`, or one after a number, is meant as a range.
+    for (auto index = std::size_t{1}; index + 1 < tree.tokens.size(); ++index) {
+        if (tree.tokens[index].text == ".." &&
+            (!tree.tokens[index].leading.empty() || !tree.tokens[index + 1].leading.empty() ||
+             tree.tokens[index - 1].kind == expression_token_kind::number)) {
+            return problem("range-dots", index);
+        }
+    }
     if (const auto expansion = find_expansion_operand(tree)) {
         return problem("expansion-operand", *expansion);
     }
@@ -2146,6 +2154,9 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                        ? std::string{"a pack expansion '...' ends the list item it expands, so "
                                      "no operator, call or member access follows it - expand "
                                      "the whole item, as '(xs + 1)...'"}
+                   : code == "range-dots"
+                       ? std::string{"'..' is a member call, as 'x..f()', written without "
+                                     "spaces; a range is written '..<' or '..='"}
                    : code == "empty-list" && problem->after.size() > 1
                        ? "a template argument list ends before '&&' or '||', so this '<' "
                          "and '>' compare and '()' is an empty list - to pass the value as a "
