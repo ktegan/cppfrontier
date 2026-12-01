@@ -1,0 +1,17 @@
+// Source: common.md "Lists and commas" and "Packs": a list is written
+// `(1, 2)`, so a `[` cannot begin an expression; a pack expansion is a list,
+// not a statement; and a range's last bound is no range.
+// expect-error: (10,27): error: '[' cannot begin an expression - a list is written '(1, 2)', and a function expression ':(x) = x + 1;'
+// expect-error: (11,10): error: '[' cannot begin an expression - a list is written '(1, 2)', and a function expression ':(x) = x + 1;'
+// expect-error: (12,17): error: a range does not chain: its last bound is no range - parenthesize a range used as a bound
+// expect-error: (15,7): error: a pack expansion is not a statement - write '_ = (xs, ...);' to evaluate each element
+// expect-error: (16,13): error: a pack expansion is not a statement - write '_ = ((xs + 1), ...);' to evaluate each element
+main: () = {
+    v: std::vector<int> = [1, 2];
+    f := [](int x) { return x; };
+    for 1 ..< 3 ..< 5 do (i) { std::cout << i; }
+}
+g: (xs...: int) = {
+    xs...;
+    (xs + 1)...;
+}

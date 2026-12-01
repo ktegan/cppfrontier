@@ -259,6 +259,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 
 ### Statements and expressions
 
+- A `<<` in a template argument list, `f<1 << 2>()`, is a shift in the
+  argument; upstream reads a comparison chain and rejects it.
 - The name before `::` finds only a namespace or a type, as in Cpp1, so a
   local `N` does not hide the namespace in `N::f()` or `x is N::C`. Upstream
   rejects `N::` when `N` names an object ("use 'N.' to refer to an object
@@ -1065,6 +1067,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A loop's `next` clause is one expression, so `next (a += 1, b++)` is
   `next-clause-list`; upstream emits the Cpp1 comma operator. Experiment
   `next-list` runs each item in order.
+- A range whose last bound is a range, `1 ..< 3 ..< 5`, is
+  `chained-range`, and a pack expansion statement `xs...;` is
+  `expansion-statement`; upstream emits each.
 - A function parameter pack before another parameter is
   `parameter-pack-position`; upstream emits it, and Cpp1 deduces it empty.
 - A `(` on a line after the `;` that ends a function expression's

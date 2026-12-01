@@ -1369,6 +1369,18 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             return problem("unmatched-open-brace", at);
         }
     }
+    // `[1, 2]` or `[](int x) { ... }`: a `[` where an operand begins.
+    for (auto index = std::size_t{0}; index < tree.tokens.size(); ++index) {
+        if (tree.tokens[index].text != "[") continue;
+        const auto* previous = index > 0 ? &tree.tokens[index - 1] : nullptr;
+        if (previous == nullptr || (previous->kind == expression_token_kind::punctuation &&
+                                    previous->text != ")" && previous->text != "]" &&
+                                    previous->text != ">" && previous->text != "..." &&
+                                    previous->text != "$" && previous->text != "*" &&
+                                    previous->text != "&" && previous->text != "~")) {
+            return problem("bracket-operand", index);
+        }
+    }
     const auto brace = std::find_if(unparsed.begin(), unparsed.end(),
                                     [&](auto index) { return tree.tokens[index].text == "{"; });
     // With the `comprehension` experiment, a `for` that does not begin one is
@@ -1473,6 +1485,48 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         return found;
     }
     if (const auto step = find_address_arithmetic(tree)) return problem("pointer-arithmetic", *step);
+    // `1 ..< 3 ..< 5`: a range's last bound holds another range.
+    {
+        const auto bound_range = [&](const auto& self, const expression& node)
+            -> std::optional<std::size_t> {
+            if (node.kind == expression_kind::range) return node.op;
+            if (node.kind != expression_kind::binary && node.kind != expression_kind::prefix &&
+                node.kind != expression_kind::is_as) {
+                return std::nullopt;
+            }
+            for (const auto& child : node.children) {
+                if (const auto found = self(self, child)) return found;
+            }
+            return std::nullopt;
+        };
+        const auto chained = [&](const auto& self, const expression& node)
+            -> std::optional<std::size_t> {
+            if (node.kind == expression_kind::range && node.children.size() == 2) {
+                if (const auto found = bound_range(bound_range, node.children[1])) return found;
+            }
+            for (const auto& child : node.children) {
+                if (const auto found = self(self, child)) return found;
+            }
+            return std::nullopt;
+        };
+        if (const auto found = chained(chained, tree.root)) return problem("chained-range", *found);
+    }
+    // `xs...;`: an expansion is a list, which no statement is.
+    if (statement) {
+        const auto& root = tree.root.kind == expression_kind::sequence &&
+                tree.root.children.size() == 1
+            ? tree.root.children.front() : tree.root;
+        if (root.kind == expression_kind::postfix && tree.tokens[root.op].text == "...") {
+            auto found = problem("expansion-statement", root.op);
+            found.word.clear();
+            for (auto at = root.first; at < root.op; ++at) {
+                const auto& value = tree.tokens[at].text;
+                if (at != root.first && value != ")" && found.word.back() != '(') found.word += ' ';
+                found.word += value;
+            }
+            return found;
+        }
+    }
     // `a .. b` and `1..f()`: a spaced `..`, or one after a number, is meant as a range.
     for (auto index = std::size_t{1}; index + 1 < tree.tokens.size(); ++index) {
         if (tree.tokens[index].text == ".." &&
@@ -1711,8 +1765,9 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                            tree.tokens[*group - 1].text == "&")) {
             found.after = tree.tokens[*group - 1].text;
         }
-        // `f<a && b>()`: a template argument list ends before `&&` or `||`,
-        // so the `<` and `>` compare and `()` is left alone.
+        // `f<a && b>()` or `f<8 >> 1>()`: a template argument list ends
+        // before `&&` or `||` and at the first `>`, so the `<` and `>` compare
+        // and `()` is left alone.
         if (found.code == "empty-list" && *group >= 4 && tree.tokens[*group - 1].text == ">") {
             auto open = *group - 1;
             auto logical = false;
@@ -1720,13 +1775,18 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                    !detail::is_close_bracket(tree.tokens[open - 1].text) &&
                    tree.tokens[open - 1].text != ",") {
                 --open;
-                logical = logical || tree.tokens[open].text == "&&" ||
-                    tree.tokens[open].text == "||";
+                const auto& value = tree.tokens[open].text;
+                logical = logical || value == "&&" || value == "||" || value == ">" ||
+                    value == ">>";
             }
             if (logical && open >= 2 &&
                 tree.tokens[open - 2].kind == expression_token_kind::identifier) {
-                found.after = tree.tokens[open - 2].text + "<(" +
-                    spaced_text(tree.tokens, open, *group - 1) + ")>()";
+                found.after = tree.tokens[open - 2].text + "<(";
+                for (auto at = open; at + 1 < *group; ++at) {
+                    if (at != open && !tree.tokens[at].leading.empty()) found.after += ' ';
+                    found.after += written_text(tree.tokens[at]);
+                }
+                found.after += ")>()";
             }
         }
         return found;
@@ -2166,6 +2226,15 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                        ? std::string{"a pack expansion '...' ends the list item it expands, so "
                                      "no operator, call or member access follows it - expand "
                                      "the whole item, as '(xs + 1)...'"}
+                   : code == "chained-range"
+                       ? std::string{"a range does not chain: its last bound is no range - "
+                                     "parenthesize a range used as a bound"}
+                   : code == "expansion-statement"
+                       ? "a pack expansion is not a statement - write '_ = (" + word +
+                         ", ...);' to evaluate each element"
+                   : code == "bracket-operand"
+                       ? std::string{"'[' cannot begin an expression - a list is written "
+                                     "'(1, 2)', and a function expression ':(x) = x + 1;'"}
                    : code == "interpolation-comment"
                        ? std::string{"a comment is not allowed in a string interpolation "
                                      "'(...)$', which is text of the string"}
@@ -2173,9 +2242,10 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                        ? std::string{"'..' is a member call, as 'x..f()', written without "
                                      "spaces; a range is written '..<' or '..='"}
                    : code == "empty-list" && problem->after.size() > 1
-                       ? "a template argument list ends before '&&' or '||', so this '<' "
-                         "and '>' compare and '()' is an empty list - to pass the value as a "
-                         "template argument, parenthesize it: '" + problem->after + "'"
+                       ? "a template argument list ends before '&&' or '||' and at the "
+                         "first '>', so this '<' and '>' compare and '()' is an empty list - "
+                         "to pass the value as a template argument, parenthesize it: '" +
+                         problem->after + "'"
                    : code == "empty-list"
                        ? std::string{"an empty list '()' has no type here - it is a default "
                                      "value where a list of a known type goes, or an argument "

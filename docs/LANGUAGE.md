@@ -972,6 +972,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   it is `comma-operator`, and inside a list it is a nested initializer. A
   sequence in one expression is a function expression, as in the fold
   `((:(_) = f(x$))(Is), ...)`.
+  A `[` cannot begin an expression, so `[1, 2]` and the Cpp1 lambda
+  `[](int x) { ... }` are `bracket-operand`; a list is `(1, 2)` and a
+  function expression `:(x) = x + 1;`.
 - **`()` is a default value** where a list goes, and as an argument, where
   it takes the parameter's type. As an operand, condition or index it has
   no type, and as a `for` range no element type: `1 + ()`, `x is ()`,
@@ -1000,9 +1003,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `f(a < b, c >> 1)` shift, and `std::vector<std::vector<int>> + 1` closes
   two lists; write `v<int> > 0`, not `v<int>>0`, whose message suggests it.
   A template argument list also ends before `&&` and `||`, which keeps
-  `x < 10 && y > -1` two comparisons, so a logical template argument is
-  parenthesized: `f<(a && b)>()`, which the message for `f<a && b>()`
-  suggests.
+  `x < 10 && y > -1` two comparisons, and at its first `>`, so a logical or
+  `>>` template argument is parenthesized: `f<(a && b)>()` and
+  `f<(8 >> 1)>()`, which the messages for `f<a && b>()` and `f<8 >> 1>()`
+  suggest. A `<<` does not end one, so `f<1 << 2>()` passes `4`.
 - **Template arguments.** A template argument list after a name makes
   `a<b>(c)` a call of `a<b>` with `c`. An object
   that is not a variable template, a parameter or a statement parameter is no
@@ -1037,7 +1041,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   after it, `xs... + 1`, `xs... is int` or `xs....size()`, is
   `expansion-operand`, and a parenthesized expansion `(xs...)` is a list,
   which an operand or argument is not (`comma-operator`). `xs...[i]` indexes
-  the pack. `move xs...` and `forward xs...` pass each element so.
+  the pack. `move xs...` and `forward xs...` pass each element so. An
+  expansion is no statement, so `xs...;` is `expansion-statement`, which
+  suggests the comma fold `_ = (xs, ...);`.
 - **A fold has its own parentheses**, which may be a call's when it is the
   call's only argument: `f(xs + ...)` is `f((xs + ...))`, but
   `return xs + ...;` and `pre(xs && ...)` are `fold-parentheses`, and
@@ -1194,6 +1200,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `x..f()` is always the member call. A `..` with a space on either side,
   or after a number, as `a .. b` or `1..f()`, is meant as a range, which is
   `..<` or `..=`, and is `range-dots`.
+  A range does not chain: a range as the last bound of another, as in
+  `1 ..< 3 ..< 5`, is `chained-range` unless parenthesized.
 - **Qualified UFCS.** When `N::f` resolves to a function with a `this`
   parameter of a type this translation unit declares (`N` may be an alias
   of one or of a specialization of one, and the name may begin with `::`), or `N` is a base the
