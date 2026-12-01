@@ -296,10 +296,15 @@ auto split_type_closes(token_list& tokens) -> void {
 }
 
 // What is wrong with the number `text`, or empty: a `0x` or `0b` prefix must
-// be followed by a digit of its base, or for `0x` by `.` and one, `0x.8p0`.
+// be followed by a digit of its base, or for `0x` by `.` and one, `0x.8p0`,
+// and `0o` is no prefix.
 auto number_problem(std::string_view text) -> std::string {
     if (text.size() < 2 || text[0] != '0') return {};
     const auto base = static_cast<char>(std::tolower(static_cast<unsigned char>(text[1])));
+    if (base == 'o') {
+        return "'" + std::string{text.substr(0, 2)} + "' is not a C++ prefix - write 0" +
+            std::string{text.substr(2)} + " for octal";
+    }
     if (base != 'x' && base != 'b') return {};
     const auto first = base == 'x' && text.size() > 2 && text[2] == '.' ? std::size_t{3} : 2;
     const auto digit = text.size() > first ? text[first] : '\0';

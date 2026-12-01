@@ -379,6 +379,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `-> *const char` (#724).
 - A hexadecimal floating literal whose fraction follows `0x` directly, such as
   `0x.8p0`, is accepted; upstream reports the literal empty.
+- A number beginning `0o`, as `0o7`, is an error, since `0o` is no prefix;
+  upstream passes it to the Cpp1 code, which reads the suffix `o7`.
 - A floating literal whose `.` is followed by its exponent, `1.e5` or
   `0x1.p3`, or in a hexadecimal literal by a fraction beginning with a letter,
   `0x1.ap3`, is one literal; upstream reports the decimal one and reads the

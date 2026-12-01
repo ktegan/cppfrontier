@@ -1145,7 +1145,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   in a decimal literal and `p` in a hexadecimal one, so `0x1e+2` is
   `0x1e + 2`, as upstream reads it. A `0x` or `0b` prefix must be followed
   by a digit of its base, or `0x` by a `.` and one, as in `0x.8p0`: `0x;`,
-  `0x.p0` and `0b2` are errors.
+  `0x.p0` and `0b2` are errors, and so is `0o7`, since `0o` is no prefix
+  (octal is `07`).
 - **Character literals** hold exactly one character or escape sequence, so
   `'ab'`, `'\\n'` and `''` are errors; Cpp1 gives a multi-character literal
   an implementation-defined `int` value. An unprefixed or `u8` literal holds
