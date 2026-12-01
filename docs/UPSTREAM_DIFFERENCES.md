@@ -379,11 +379,19 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `-> *const char` (#724).
 - A hexadecimal floating literal whose fraction follows `0x` directly, such as
   `0x.8p0`, is accepted; upstream reports the literal empty.
+- A floating literal whose `.` is followed by its exponent, `1.e5` or
+  `0x1.p3`, or in a hexadecimal literal by a fraction beginning with a letter,
+  `0x1.ap3`, is one literal; upstream reports the decimal one and reads the
+  hexadecimal ones as UFCS calls.
 - A character literal with an octal escape of more than one digit, such as
   `'\101'`, is accepted; upstream reports it unterminated.
 - A character literal whose universal character name names a code point that
   needs more than one code unit, such as `'\u00e9'` or `u'\U0001F600'`, is an
-  error, as `'é'` is; upstream accepts it.
+  error, as `'é'` is; upstream accepts it. A named character `'\N{...}'` in an
+  unprefixed or `u8` literal is an error, and so is a universal character
+  name above `10FFFF` or naming a surrogate in any literal, such as
+  `U'\U00110000'` or `"\uD800"`; upstream reports the first unterminated and
+  accepts the second, which GCC warns about or rejects in the Cpp1 code.
 - A character or string literal whose numeric escape names a value that does
   not fit its code unit, such as `'\x100'`, `"\400"`, `u'\x10000'` or
   `U"\x100000000"`, is an

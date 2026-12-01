@@ -1139,7 +1139,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   drops a trailing backslash.
 - **Numbers** are Cpp1 literals, user-defined literals included. A `.`
   before a name, `::` or another `.` ends one, so `1.f()` and `1.::f()` are
-  UFCS calls and `0..<n` a range. A sign continues a number only after its exponent, `e`
+  UFCS calls and `0..<n` a range, unless an exponent follows it, or in a
+  hexadecimal literal hexadecimal digits and an exponent: `1.e5`, `0x1.p3`
+  and `0x1.ap3` are one literal each. A sign continues a number only after its exponent, `e`
   in a decimal literal and `p` in a hexadecimal one, so `0x1e+2` is
   `0x1e + 2`, as upstream reads it. A `0x` or `0b` prefix must be followed
   by a digit of its base, or `0x` by a `.` and one, as in `0x.8p0`: `0x;`,
@@ -1153,7 +1155,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `'\u00e9'` is an error too, which upstream accepts, and a numeric escape
   names a value that fits the code unit, 32 bits for `U` and `L`, so
   `'\x100'`, `'\400'`, `u'\x10000'` and `U'\x100000000'` are errors, which GCC truncates with a warning, as is one in
-  a string literal, such as `"\x100"`. A user-defined suffix
+  a string literal, such as `"\x100"`. A named character `'\N{...}'` may need
+  more than one UTF-8 code unit, so it is an error in an unprefixed or `u8`
+  literal. In every literal, a universal character name names a code point,
+  at most `10FFFF` and not a surrogate, so `U'\U00110000'` and `"\uD800"` are
+  errors. A user-defined suffix
   is part of the literal, so `'a'_c as long` converts `'a'_c`.
 - **`not`.** `not` followed by whitespace or a comment is the operator `!`,
   so `not b` and `not/**/b` are `!b`. Otherwise `not` is an ordinary name: `not(b)` calls a function `not`

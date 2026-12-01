@@ -405,6 +405,30 @@ TEST_CASE("lexer reports a character literal that is not one character",
                   "write U'\\u{1F600}' for one code point, or a string literal for text"});
     CHECK(lexer_messages("x := '\\u0041' + u8'\\u{7f}' + u'\\uffff' + L'\\u00e9' + "
                          "U'\\U0001F600';\n").empty());
+    // A named character may need more than one UTF-8 code unit.
+    CHECK(lexer_messages("x := '\\N{LATIN SMALL LETTER A}' + u8'\\N{DIGIT ONE}';\n") ==
+          strings{"character literal '\\N{LATIN SMALL LETTER A}' names a character, which may "
+                  "need more than one UTF-8 code unit - write U'\\N{LATIN SMALL LETTER A}' for "
+                  "one code point, or a string literal for text",
+                  "character literal u8'\\N{DIGIT ONE}' names a character, which may need more "
+                  "than one UTF-8 code unit - write U'\\N{DIGIT ONE}' for one code point, or a "
+                  "string literal for text"});
+    CHECK(lexer_messages("x := U'\\N{LATIN SMALL LETTER A}' + L'\\N{DIGIT ONE}';\n").empty());
+}
+
+TEST_CASE("lexer reports a universal character name that names no code point",
+          "[lexer][lexy][diagnostics][hunt]") {
+    using strings = std::vector<std::string>;
+    const auto message = [](const std::string& name) {
+        return "the universal character name '" + name + "' names no character - a code point "
+            "is at most 10FFFF and is not a surrogate, D800 to DFFF";
+    };
+    CHECK(lexer_messages("x := U'\\U00110000' + U'\\uD800' + u'\\u{DFFF}';\n") ==
+          strings{message("\\U00110000"), message("\\uD800"), message("\\u{DFFF}")});
+    CHECK(lexer_messages("x := \"a\\U00110000\" U\"\\u{dc00}\";\n") ==
+          strings{message("\\U00110000"), message("\\u{dc00}")});
+    CHECK(lexer_messages("x := U'\\U0010FFFF' + U'\\uD7FF' + \"\\uE000\" + R\"(\\uD800)\";\n")
+              .empty());
 }
 
 TEST_CASE("lexer reports a brace in an interpolation's format specification",
