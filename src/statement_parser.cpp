@@ -660,6 +660,35 @@ auto is_function_signature(const token_list& tokens, std::size_t begin, std::siz
     return begin < end && tokens[begin].text == "(";
 }
 
+// The statement keyword that the identifier `word` misspells, within two
+// edits (a swap of neighbors is one), or none.
+auto misspelled_keyword(const token& word) -> std::string_view {
+    static constexpr auto keywords = std::array<std::string_view, 7>{
+        "return", "break", "continue", "while", "throw", "inspect", "assert"};
+    if (word.kind != token_kind::identifier || word.text.size() < 4) return {};
+    const std::string_view text = word.text;
+    for (const auto keyword : keywords) {
+        // Optimal string alignment distance.
+        auto rows = std::vector<std::vector<std::size_t>>(
+            text.size() + 1, std::vector<std::size_t>(keyword.size() + 1));
+        for (auto i = std::size_t{0}; i <= text.size(); ++i) rows[i][0] = i;
+        for (auto j = std::size_t{0}; j <= keyword.size(); ++j) rows[0][j] = j;
+        for (auto i = std::size_t{1}; i <= text.size(); ++i) {
+            for (auto j = std::size_t{1}; j <= keyword.size(); ++j) {
+                const auto cost = text[i - 1] == keyword[j - 1] ? 0u : 1u;
+                rows[i][j] = std::min({rows[i - 1][j] + 1, rows[i][j - 1] + 1,
+                                       rows[i - 1][j - 1] + cost});
+                if (i > 1 && j > 1 && text[i - 1] == keyword[j - 2] &&
+                    text[i - 2] == keyword[j - 1]) {
+                    rows[i][j] = std::min(rows[i][j], rows[i - 2][j - 2] + 1);
+                }
+            }
+        }
+        if (rows[text.size()][keyword.size()] <= 2) return keyword;
+    }
+    return {};
+}
+
 auto block_parser::flush() -> void {
     if (statement_begin == index && !saw_expression_start) return;
     if (context.diagnose_incomplete_function_expression(statement_begin, index)) {
@@ -680,9 +709,22 @@ auto block_parser::flush() -> void {
             *operand == statement_begin + 1 && !statements.empty() &&
             statements.back()->is<statement::loop_form>() &&
             statements.back()->kind != statement_kind::do_statement;
+        const auto& first = tokens[statement_begin].text;
+        if (first == "co_yield" || first == "co_await" || first == "co_return") {
+            context.add_diagnostic("coroutine", diagnostic_severity::error,
+                                   tokens[statement_begin].span,
+                                   "coroutines are not supported in Cpp2 - write a Cpp1 "
+                                   "function for '" + first + "'");
+            statement_begin = index;
+            saw_expression_start = false;
+            return;
+        }
+        const auto keyword = misspelled_keyword(tokens[statement_begin]);
         context.add_diagnostic(
             "invalid-statement-expression", diagnostic_severity::error,
-            tokens[statement_begin].span, misplaced_next
+            tokens[statement_begin].span, !keyword.empty()
+                ? "invalid statement expression - did you mean '" + std::string{keyword} + "'?"
+                : misplaced_next
                 ? std::string{"a loop's 'next' clause goes before its body, as in "} +
                       (statements.back()->kind == statement_kind::for_statement
                            ? "'for r next i++ do (x) { ... }'"

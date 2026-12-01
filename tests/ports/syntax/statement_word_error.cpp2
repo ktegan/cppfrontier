@@ -1,0 +1,13 @@
+// Source: common.md "Keywords": a statement begins with a statement keyword
+// or an expression, so a misspelled keyword, as `retrun y;`, is named, and
+// Cpp2 has no coroutines, so `co_yield`, `co_await` and `co_return` belong
+// to a Cpp1 function.
+// expect-error: (8,5): error: invalid statement expression - did you mean 'return'?
+// expect-error: (11,5): error: coroutines are not supported in Cpp2 - write a Cpp1 function for 'co_yield'
+f: (y: int) -> int = {
+    retrun y;
+}
+g: () -> int = {
+    co_yield 1;
+}
+main: () = { }

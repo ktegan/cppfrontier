@@ -424,7 +424,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `a * b = c;` are reported too; a product is discarded as `_ = a * b;`. A
   name followed by a name and `;`, as `S s;`, is `invalid-statement-expression`
   unless the type is qualified, a template or fundamental, since it is as
-  often a misspelled keyword. In a function body, a Cpp1 `for (init;
+  often a misspelled keyword, which the message names when the first name is
+  within two edits of `return`, `break`, `continue`, `while`, `throw`,
+  `inspect` or `assert`, as in `retrun y;`. A statement beginning with
+  `co_yield`, `co_await` or `co_return` is `coroutine`: Cpp2 has no
+  coroutines, so one is a Cpp1 function. In a function body, a Cpp1 `for (init;
   condition; step)` or `for (x : range)` is `cpp1-for`, which names the Cpp2
   loop, a Cpp1 `new T` is `cpp1-new` (`new` is otherwise a name, as in
   `unique.new<T>(args)`), `switch` and `goto` are `cpp1-statement`, and
