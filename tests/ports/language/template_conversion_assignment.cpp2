@@ -1,0 +1,14 @@
+// Source: types.md "operator=": a converting constructor gives no assignment
+// when one from the same type is written, also a template one whose
+// parameters are named differently.
+X: type = {
+    public n: int = 0;
+    operator=: (out this) = { }
+    operator=: <T> (out this, x: T) = { n = 1; std::cout << "ctor\n"; }
+    operator=: <U> (inout this, y: U) = { n = 2; std::cout << "assign\n"; }
+}
+main: () = {
+    a: X = 3;
+    a = 4;
+    std::cout << a.n << "\n";
+}

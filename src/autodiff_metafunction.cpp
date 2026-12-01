@@ -2969,7 +2969,8 @@ auto apply_additions(ir_program& program, const std::vector<addition>& additions
             position = std::find_if(declarations.begin(), declarations.end(),
                 [&](const ir_declaration& member) { return member.symbol == value.before; });
         }
-        auto generated = ir_declaration::generated_member{value.text, std::nullopt};
+        auto generated = ir_declaration::generated_member{value.text, std::nullopt, {}};
+        for (const auto& member : members) generated.symbols.push_back(member.symbol);
         if (position != declarations.end() && !position->is_generated) {
             generated.before = position->span.begin;
         }

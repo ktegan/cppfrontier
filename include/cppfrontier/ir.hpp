@@ -84,11 +84,13 @@ struct ir_declaration final : declaration_signature {
     std::string base_helper;
     // Leading body statements already lowered into `member_initializers`.
     std::size_t initializer_statements = 0;
-    // The Cpp2 text of members `@autodiff` generated, for `@print`. Each is
+    // The Cpp2 text of members metafunctions generated, for `@print`. Each is
     // inserted before the source member at `before`, or else at the end.
     struct generated_member final {
         std::string text;
         std::optional<source_position> before;
+        // The members parsed from `text`.
+        std::vector<symbol_id> symbols;
     };
     std::vector<generated_member> generated_members;
     // Cpp1 text emitted verbatim for a generated member, such as the `@enum` conversion.

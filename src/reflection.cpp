@@ -139,9 +139,9 @@ auto comparison_return_error(const ir_declaration& function) -> std::string {
            "std::partial_ordering";
 }
 
-// Whether `value` names `type` itself: `C` or, in a template, `C` with its own
-// parameters.
-auto names_own_type(const ir_declaration& type, const type_id& value) -> bool {
+// Whether `value` spells `type` itself: `C` or, in a template, `C` with its
+// own parameters.
+auto spells_own_type(const ir_declaration& type, const type_id& value) -> bool {
     const auto& components = value.components;
     if (value.kind != type_kind::name || value.is_global || components.size() != 1 ||
         components[0].identifier != type.name) {
@@ -160,10 +160,39 @@ auto names_own_type(const ir_declaration& type, const type_id& value) -> bool {
     return true;
 }
 
+auto find_type_declaration(const ir_program& program, const ir_declaration& type_scope,
+                           const ir_declaration* parent, const type_id& type, int depth = 0,
+                           bool keep_alias = false) -> const ir_declaration*;
+
+// Whether `value` names `type`, whose enclosing declaration is `parent`: as
+// spelled, through a member alias of it, as `Self: type == T<U>;`, or
+// qualified, as `N::T` or `::T`, or, in a template, `N::T<U>` with its own
+// parameters, or, outside a template, through another alias.
+auto names_own_type(const ir_program& program, const ir_declaration& type,
+                    const ir_declaration* parent, const type_id& value) -> bool {
+    if (spells_own_type(type, value)) return true;
+    if (value.kind != type_kind::name || value.components.empty()) return false;
+    if (!value.is_global && value.components.size() == 1 &&
+        !value.components.front().has_arguments &&
+        std::ranges::any_of(type.members, [&](const ir_declaration& other) {
+            return other.kind == declaration_kind::type && !other.alias.empty() &&
+                other.name == value.components.front().identifier &&
+                spells_own_type(type, parse_type(other.alias));
+        })) {
+        return true;
+    }
+    auto last = value;
+    last.is_global = false;
+    last.components = {value.components.back()};
+    return (type.template_parameters.empty() || spells_own_type(type, last)) &&
+        find_type_declaration(program, type, parent, value) == &type;
+}
+
 // Marks an `operator=` member of `type` as a constructor, an assignment, or a
 // destructor, and rejects malformed receivers. A member already marked, such
 // as a generated one, is kept.
-auto classify_special_member(const ir_declaration& type, ir_declaration& member,
+auto classify_special_member(const ir_program& program, const ir_declaration* parent,
+                             const ir_declaration& type, ir_declaration& member,
                              std::vector<diagnostic>& diagnostics) -> void {
     using kind = ir_declaration::special_member_kind;
     if (member.kind == declaration_kind::function && member.name == "operator=" &&
@@ -184,7 +213,7 @@ auto classify_special_member(const ir_declaration& type, ir_declaration& member,
         // types.md: the parameter after `this` of the type's own type is `that`.
         if (const auto* self = receiver(member); self != nullptr && member.parameters.size() >= 2) {
             const auto& second = member.parameters[1];
-            if (second.name != "that" && names_own_type(type, second.type)) {
+            if (second.name != "that" && names_own_type(program, type, parent, second.type)) {
                 diagnostics.push_back({
                     "operator-assignment-that", diagnostic_severity::error, second.name_span,
                     "an 'operator=' parameter of its own type '" + type.name +
@@ -247,9 +276,12 @@ auto classify_special_member(const ir_declaration& type, ir_declaration& member,
     }
 }
 
-auto classify_special_members(ir_declaration& type, std::vector<diagnostic>& diagnostics)
+auto classify_special_members(const ir_program& program, const ir_declaration* parent,
+                              ir_declaration& type, std::vector<diagnostic>& diagnostics)
     -> void {
-    for (auto& member : type.members) classify_special_member(type, member, diagnostics);
+    for (auto& member : type.members) {
+        classify_special_member(program, parent, type, member, diagnostics);
+    }
 }
 
 // Adds a generated member with its own symbol.
@@ -421,22 +453,55 @@ auto without_aliases(const ir_program& program, const alias_names& aliases,
 // through an alias of this translation unit or names a function type's
 // parameters otherwise.
 auto has_assignment_from(const ir_program& program, const alias_names& aliases,
-                         const ir_declaration& type, const type_id& source) -> bool {
+                         const ir_declaration& type, const ir_declaration& conversion) -> bool {
     const auto unnamed = [](const auto& self, type_id& named) -> void {
         for (auto& parameter : named.parameters) parameter.name.clear();
         for (auto& child : named.children) self(self, child);
     };
-    const auto rendered = [&](const type_id& named) {
+    // The Cpp1 spelling of `named`, with the template parameters of `function`
+    // renamed by position, so `<T> (x: T)` and `<U> (y: U)` take one type.
+    const auto rendered = [&](const ir_declaration& function, const type_id& named) {
         auto resolved = without_aliases(program, aliases, type, named);
         unnamed(unnamed, resolved);
-        return render_cpp1_type(resolved);
+        const auto text = render_cpp1_type(resolved);
+        auto result = std::string{};
+        for (std::size_t index = 0; index < text.size();) {
+            const auto identifier = [&](char c) {
+                return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+            };
+            auto end = index;
+            while (end < text.size() && identifier(text[end])) ++end;
+            if (end == index) {
+                result += text[index++];
+                continue;
+            }
+            const auto word = std::string_view{text}.substr(index, end - index);
+            const auto& parameters = function.template_parameters;
+            const auto found = std::find_if(parameters.begin(), parameters.end(),
+                [&](const template_parameter& parameter) { return parameter.name == word; });
+            result += found == parameters.end() ? std::string{word}
+                : "CPP2_TP" + std::to_string(found - parameters.begin());
+            index = end;
+        }
+        return result;
     };
-    const auto source_type = rendered(source);
+    const auto head = [&](const ir_declaration& function) {
+        auto result = std::vector<std::string>{};
+        for (const auto& parameter : function.template_parameters) {
+            result.push_back(std::string{parameter.is_variadic ? "..." : ""} +
+                (parameter.type.empty() ? "" : rendered(function, parameter.type)) + ":" +
+                (parameter.constraint.empty() ? "" : rendered(function, parameter.constraint)));
+        }
+        return result;
+    };
+    const auto source_type = rendered(conversion, conversion.parameters[1].type);
+    const auto source_head = head(conversion);
     return std::any_of(type.members.begin(), type.members.end(),
         [&](const ir_declaration& member) {
             return is_assignment(member) && member.parameters.size() == 2 &&
                 !is_assignment_with_that(member) &&
-                rendered(member.parameters[1].type) == source_type;
+                rendered(member, member.parameters[1].type) == source_type &&
+                head(member) == source_head;
         });
 }
 
@@ -453,8 +518,28 @@ auto is_polymorphic(const ir_declaration& type) -> bool {
     });
 }
 
-auto generate_value_set(ir_program& program, const alias_names& aliases, ir_declaration& type)
-    -> void {
+// The spelling of the base of `type`, whose enclosing declaration is `parent`,
+// that is a Cpp2 type without an assignment, as a `@polymorphic_base`.
+auto base_without_assignment(const ir_program& program, const ir_declaration& type,
+                             const ir_declaration* parent) -> std::string {
+    for (const auto& member : type.members) {
+        if (!is_base_member(member)) continue;
+        const auto* base = find_type_declaration(program, type, parent, member.type);
+        if (base != nullptr &&
+            (has_metaclass(*base, "polymorphic_base") ||
+             std::ranges::any_of(base->members, [](const ir_declaration& other) {
+                 return other.special_member ==
+                     ir_declaration::special_member_kind::deleted_copy_assignment;
+             }))) {
+            return member.type.text;
+        }
+    }
+    return {};
+}
+
+// A base without an assignment keeps the copy constructor from generating them.
+auto generate_value_set(ir_program& program, const alias_names& aliases, ir_declaration& type,
+                        bool assignable_bases) -> void {
     const auto declared = declared_value_set_of(type);
     const auto* general_constructor = declared.copy_constructor;
     auto conversions = std::vector<const ir_declaration*>{};
@@ -483,7 +568,7 @@ auto generate_value_set(ir_program& program, const alias_names& aliases, ir_decl
                 ir_declaration::special_member_kind::move_constructor));
         }
         if (!declared.move_constructor && !declared.copy_assignment &&
-            !declared.move_assignment) {
+            !declared.move_assignment && assignable_bases) {
             generated.push_back(make_value_set_member(
                 *general_constructor, type,
                 ir_declaration::special_member_kind::copy_assignment));
@@ -517,7 +602,7 @@ auto generate_value_set(ir_program& program, const alias_names& aliases, ir_decl
     // Each converting constructor gives its own assignment, so constructors
     // that differ in passing style or constraints give overloads.
     for (const auto* conversion : conversions) {
-        if (!has_assignment_from(program, aliases, type, conversion->parameters[1].type)) {
+        if (!has_assignment_from(program, aliases, type, *conversion)) {
             auto& assignment = generated.emplace_back(make_value_set_member(
                 *conversion, type,
                 ir_declaration::special_member_kind::copy_assignment));
@@ -1138,10 +1223,13 @@ auto add_generated_members(ir_program& program, ir_declaration& type, const std:
                                    "):\n" + text});
         return;
     }
+    auto printed = ir_declaration::generated_member{text, std::nullopt, {}};
     for (auto& member : parsed.members) {
-        classify_special_member(type, member, diagnostics);
+        classify_special_member(program, nullptr, type, member, diagnostics);
+        printed.symbols.push_back(member.symbol);
         type.members.push_back(std::move(member));
     }
+    if (has_metaclass(type, "print")) type.generated_members.push_back(std::move(printed));
 }
 
 // A dependent name, `T::x`, which a template argument names as a type only
@@ -1694,9 +1782,6 @@ auto is_empty_list(const parsed_expression& value) -> bool {
                                   (tokens[0].text == "{" && tokens[1].text == "}"));
 }
 
-auto find_type_declaration(const ir_program& program, const ir_declaration& type_scope,
-                           const ir_declaration* parent, const type_id& type, int depth = 0,
-                           bool keep_alias = false) -> const ir_declaration*;
 auto declaration_path(const std::vector<ir_declaration>& declarations,
                       const ir_declaration& target) -> std::vector<const ir_declaration*>;
 
@@ -2103,6 +2188,8 @@ struct that_mentions final {
     const std::vector<function_expression>& expressions;
     std::set<std::string, std::less<>> members;
     bool whole = false;
+    // The `Base = that;` statements, which read only the base.
+    std::set<statement_id> skipped;
 };
 
 auto add_that_mentions(const expression_text& parsed, that_mentions& output) -> void {
@@ -2141,6 +2228,7 @@ auto add_that_mentions(const expression_text& parsed, that_mentions& output) -> 
 
 auto add_that_mentions(const statement_list& statements, that_mentions& output) -> void {
     ir_detail::visit_statements(statements, [&](const statement& value) {
+        if (output.skipped.contains(value.id)) return;
         std::visit([&](const auto& form) {
             using form_type = std::remove_cvref_t<decltype(form)>;
             if constexpr (std::is_same_v<form_type, statement::expression_form> ||
@@ -2172,10 +2260,11 @@ auto add_that_mentions(const statement_list& statements, that_mentions& output) 
     });
 }
 
-// A move function's generated `member = that.member` and `Base = that` move from
-// `that`, as a Cpp1 defaulted move does, unless the function also reads that
-// part of `that`: a mention of `that.member` keeps that member's copy, and any
-// other use of `that` keeps all of them.
+// A move function's generated `member = that.member` and its generated or
+// written `Base = that` move from `that`, as a Cpp1 defaulted move does,
+// unless the function also reads that part of `that`: a mention of
+// `that.member` keeps that member's copy, and any other use of `that` keeps
+// all of them.
 auto apply_moves_from_that(const ir_program& program, ir_declaration& type) -> void {
     auto own_members = std::set<std::string, std::less<>>{};
     for (const auto& member : type.members) {
@@ -2186,6 +2275,16 @@ auto apply_moves_from_that(const ir_program& program, ir_declaration& type) -> v
             ? that_parameter(function) : nullptr;
         if (that == nullptr || that->passing != passing_style::move) continue;
         auto mentions = that_mentions{program.function_expressions};
+        const auto base_from_that = [](const ir_declaration::member_initializer& initializer) {
+            return initializer.is_base && initializer.value == "that";
+        };
+        for (const auto* list : {&function.member_initializers, &function.that_assignments}) {
+            for (const auto& initializer : *list) {
+                if (initializer.source && base_from_that(initializer)) {
+                    mentions.skipped.insert(*initializer.source);
+                }
+            }
+        }
         if (function.function_statements) {
             add_that_mentions(function.function_statements->statements, mentions);
         }
@@ -2206,8 +2305,8 @@ auto apply_moves_from_that(const ir_program& program, ir_declaration& type) -> v
             mentions.members.end(), [&](const auto& name) { return own_members.contains(name); });
         for (auto* list : {&function.member_initializers, &function.that_assignments}) {
             for (auto& initializer : *list) {
-                if (initializer.source) continue;
-                if (initializer.is_base && initializer.value == "that") {
+                if (initializer.source && !base_from_that(initializer)) continue;
+                if (base_from_that(initializer)) {
                     // A data member held in a helper base is read by its own name.
                     const auto helper = std::find_if(type.members.begin(), type.members.end(),
                         [&](const auto& member) {
@@ -2403,9 +2502,11 @@ auto compared_type(const ir_declaration& member) -> const type_id& {
 
 // Whether the member function `member` of `type` takes `that`, or a parameter
 // of the type, after `this`.
-auto compares_with_that(const ir_declaration& type, const ir_declaration& member) -> bool {
+auto compares_with_that(const ir_program& program, const ir_declaration& type,
+                        const ir_declaration* parent, const ir_declaration& member) -> bool {
     return member.kind == declaration_kind::function && member.parameters.size() == 2 &&
-        (that_parameter(member) != nullptr || names_own_type(type, compared_type(member)));
+        (that_parameter(member) != nullptr ||
+         names_own_type(program, type, parent, compared_type(member)));
 }
 
 // `@ordered` and its variants: a user-written `operator<=>` must return the
@@ -2418,29 +2519,8 @@ auto apply_ordered(ir_program& program, ir_declaration& declaration,
                    const experiment_set& experiments, std::vector<diagnostic>& diagnostics)
     -> void {
     const auto ordering = ordering_of(name);
-    // Also a parameter whose type names this one qualified, as `o: N::T` or
-    // `o: N::T<U>` in a template, through a member alias of it, as
-    // `Self: type == T<U>;`, or, outside a template, through another alias.
     const auto from_that = [&](const ir_declaration& member) {
-        if (compares_with_that(declaration, member)) return true;
-        if (member.parameters.size() != 2 || compared_type(member).components.empty()) {
-            return false;
-        }
-        const auto& type = compared_type(member);
-        if (type.kind == type_kind::name && !type.is_global && type.components.size() == 1 &&
-            !type.components.front().has_arguments &&
-            std::ranges::any_of(declaration.members, [&](const ir_declaration& other) {
-                return other.kind == declaration_kind::type && !other.alias.empty() &&
-                    other.name == type.components.front().identifier &&
-                    names_own_type(declaration, parse_type(other.alias));
-            })) {
-            return true;
-        }
-        auto last = type;
-        last.is_global = false;
-        last.components = {type.components.back()};
-        return (declaration.template_parameters.empty() || names_own_type(declaration, last)) &&
-            find_type_declaration(program, declaration, parent, type) == &declaration;
+        return compares_with_that(program, declaration, parent, member);
     };
     auto has_spaceship = false;
     auto has_equality = false;
@@ -2464,6 +2544,32 @@ auto apply_ordered(ir_program& program, ir_declaration& declaration,
                               experiments, diagnostics);
     }
     if (has_spaceship) return;
+    // Its alternatives share storage, which a memberwise comparison cannot read.
+    if (has_metaclass(declaration, "union")) {
+        diagnostics.push_back({"union-memberwise", diagnostic_severity::error, declaration.span,
+            "a @union cannot be @" + std::string{name} + " without an operator<=> from "
+            "'that': its alternatives share storage, which a memberwise comparison cannot "
+            "read"});
+        return;
+    }
+    // A floating-point member, which NaN leaves partially ordered, deletes the
+    // memberwise strong or weak `<=>`.
+    if (ordering != "partial_ordering") {
+        for (const auto& member : declaration.members) {
+            static const auto floating = std::set<std::string_view>{
+                "float", "double", "long double", "f32", "f64"};
+            if (!is_data_member(member) || !floating.contains(member.type.text)) continue;
+            const auto partial = name.ends_with("value") ? "@partially_ordered_value"
+                                                         : "@partially_ordered";
+            diagnostics.push_back({"ordered-floating-member", diagnostic_severity::warning,
+                member.span,
+                "'" + member.name + "' is a " + member.type.text + ", which is only "
+                "partially ordered, so the memberwise operator<=> of this @" +
+                std::string{name} + " type is deleted - use " + partial +
+                ", or write operator<=>"});
+            break;
+        }
+    }
     auto spaceship = ir_declaration{};
     spaceship.kind = declaration_kind::function;
     spaceship.name = "operator<=>";
@@ -2485,7 +2591,7 @@ auto apply_hashable(ir_program& program, ir_declaration& declaration,
     // Its alternatives share storage, which a memberwise hash cannot read.
     if (has_metaclass(declaration, "union")) {
         diagnostics.push_back({
-            "hashable-union", diagnostic_severity::error, declaration.span,
+            "union-memberwise", diagnostic_severity::error, declaration.span,
             "a @union cannot be @hashable: its alternatives share storage"});
         return;
     }
@@ -2554,16 +2660,18 @@ enum class member_generation : std::uint8_t {
 // types.md: a memberwise `operator<=>` from `that`, without a body and not
 // virtual, also gives `==`. Cpp1 declares it only when the type declares no
 // other `operator==`, so then the defaulted one is written.
-auto add_defaulted_equality(ir_program& program, ir_declaration& declaration) -> void {
+auto add_defaulted_equality(ir_program& program, ir_declaration& declaration,
+                            const ir_declaration* parent) -> void {
     const ir_declaration* spaceship = nullptr;
     auto has_equality = false;
     for (const auto& member : declaration.members) {
         if (member.name == "operator==") {
-            if (compares_with_that(declaration, member)) return;
+            if (compares_with_that(program, declaration, parent, member)) return;
             has_equality = true;
         }
         if (member.name == "operator<=>" && member.body.empty() &&
-            !member.function_statements && compares_with_that(declaration, member) &&
+            !member.function_statements &&
+            compares_with_that(program, declaration, parent, member) &&
             member.parameters.front().this_specifier == virtual_specifier::none) {
             spaceship = &member;
         }
@@ -2580,8 +2688,11 @@ auto add_defaulted_equality(ir_program& program, ir_declaration& declaration) ->
 // The members every type gets after its metafunctions, unless one of them
 // leaves the special member functions to Cpp1.
 auto finish_type(ir_program& program, const alias_names& aliases, ir_declaration& declaration,
-                 std::vector<diagnostic>& diagnostics) -> void {
-    if (!has_metaclass(declaration, "singleton")) generate_value_set(program, aliases, declaration);
+                 const ir_declaration* parent, std::vector<diagnostic>& diagnostics) -> void {
+    const auto unassignable = base_without_assignment(program, declaration, parent);
+    if (!has_metaclass(declaration, "singleton")) {
+        generate_value_set(program, aliases, declaration, unassignable.empty());
+    }
     if (has_metaclass(declaration, "interface")) {
         for (auto& member : declaration.members) {
             if (is_copy_or_move(member)) member.access = access_kind::protected_access;
@@ -2592,6 +2703,20 @@ auto finish_type(ir_program& program, const alias_names& aliases, ir_declaration
     }
     apply_implicit_special_members(program, declaration);
     apply_member_initialization(program, aliases, declaration, diagnostics);
+    if (!unassignable.empty()) {
+        for (const auto& function : declaration.members) {
+            const auto assigns = std::ranges::any_of(function.that_assignments,
+                [&](const auto& initializer) {
+                    return initializer.is_base && initializer.member == unassignable;
+                });
+            if (!is_assignment(function) || !assigns) continue;
+            diagnostics.push_back({"generated-assignment-member", diagnostic_severity::error,
+                function.span,
+                "the base '" + unassignable + "' has no assignment, so the '" +
+                    assignment_signature(function) + "' cannot assign it - leave it as it is "
+                    "with '" + unassignable + " = _;'"});
+        }
+    }
     apply_moves_from_that(program, declaration);
     mark_postfix_counterparts(declaration);
 }
@@ -4140,6 +4265,123 @@ auto check_generated_names(const ir_declaration& type,
 // Classifies the special members of the type `declaration`, applies its
 // metafunctions in the order written, each to the type as the ones before it
 // left it, and then generates what they leave to be generated.
+// A member function of `type`, whose enclosing declaration is `parent`, that
+// overrides a virtual function of a Cpp2 base, directly or through the base's
+// bases, says so with `override` (`missing-override`). An `@interface`'s
+// functions are virtual, also before it is reflected.
+auto check_overrides(const ir_program& program, const ir_declaration& type,
+                     const ir_declaration* parent, std::vector<diagnostic>& diagnostics) -> void {
+    const auto candidate = [](const ir_declaration& function) {
+        const auto* self = receiver(function);
+        return !function.is_generated && self != nullptr &&
+            self->this_specifier == virtual_specifier::none &&
+            function.special_member == ir_declaration::special_member_kind::none &&
+            function.template_parameters.empty();
+    };
+    if (std::ranges::none_of(type.members, candidate) ||
+        std::ranges::none_of(type.members, is_base_member)) {
+        return;
+    }
+    auto bases = std::vector<const ir_declaration*>{};
+    const auto add_bases = [&](const ir_declaration& derived, const ir_declaration* scope) {
+        for (const auto& member : derived.members) {
+            if (!is_base_member(member) || bases.size() >= 64) continue;
+            const auto* base = find_type_declaration(program, derived, scope, member.type);
+            if (base != nullptr && base != &type &&
+                std::find(bases.begin(), bases.end(), base) == bases.end()) {
+                bases.push_back(base);
+            }
+        }
+    };
+    add_bases(type, parent);
+    for (std::size_t index = 0; index < bases.size(); ++index) {
+        if (std::ranges::none_of(bases[index]->members, is_base_member)) continue;
+        const auto path = declaration_path(program.declarations, *bases[index]);
+        add_bases(*bases[index], path.size() > 1 ? path[path.size() - 2] : nullptr);
+    }
+    const auto signature = [](const ir_declaration& function) {
+        auto result = std::vector<std::pair<passing_style, std::string>>{};
+        for (const auto& parameter : function.parameters) {
+            result.emplace_back(parameter.passing,
+                                parameter.name == "this" ? "" : parameter.type.text);
+        }
+        return result;
+    };
+    for (const auto& function : type.members) {
+        if (!candidate(function)) continue;
+        const auto* self = receiver(function);
+        for (const auto* base : bases) {
+            const auto overridden = std::ranges::any_of(base->members, [&](const auto& other) {
+                const auto* other_self = receiver(other);
+                return other.kind == declaration_kind::function && other.name == function.name &&
+                    other_self != nullptr &&
+                    (other_self->this_specifier == virtual_specifier::virtual_function ||
+                     other_self->this_specifier == virtual_specifier::override_function ||
+                     (has_metaclass(*base, "interface") && other.special_member ==
+                          ir_declaration::special_member_kind::none)) &&
+                    signature(other) == signature(function);
+            });
+            if (!overridden) continue;
+            diagnostics.push_back({"missing-override", diagnostic_severity::error, self->name_span,
+                "'" + function.name + "' overrides a virtual function of the base '" +
+                    base->name + "' - write '" +
+                    (self->passing == passing_style::inout ? "override inout this"
+                     : self->passing == passing_style::move ? "override move this"
+                                                            : "override this") +
+                    "' to say so"});
+            break;
+        }
+    }
+}
+
+// For `@print`, the Cpp2 text of the functions without a body that the
+// metafunctions built rather than parsed, as the memberwise
+// `operator=: (out this, that) = { }` and the defaulted `operator<=>`.
+auto add_printed_members(ir_declaration& type) -> void {
+    auto parsed = std::set<symbol_id>{};
+    for (const auto& printed : type.generated_members) {
+        parsed.insert(printed.symbols.begin(), printed.symbols.end());
+    }
+    const auto passing = [](passing_style value) -> std::string_view {
+        switch (value) {
+        case passing_style::in: return "in";
+        case passing_style::in_ref: return "in_ref";
+        case passing_style::copy: return "copy";
+        case passing_style::inout: return "inout";
+        case passing_style::out: return "out";
+        case passing_style::move: return "move";
+        case passing_style::forward: return "forward";
+        }
+        return "in";
+    };
+    for (const auto& member : type.members) {
+        if (member.generated_by.empty() || member.kind != declaration_kind::function ||
+            parsed.contains(member.symbol) ||
+            (member.function_statements && !member.function_statements->statements.empty()) ||
+            !member.body.empty() || !member.cpp1_body.empty() || !member.cpp1_text.empty()) {
+            continue;
+        }
+        const auto special = member.special_member != ir_declaration::special_member_kind::none;
+        auto text = (special ? std::string{"operator="} : member.name) + ": (";
+        // A default constructor is built without its `this`.
+        if (special && member.parameters.empty()) text += "out this";
+        auto separator = "";
+        for (const auto& parameter : member.parameters) {
+            text += std::exchange(separator, ", ") +
+                std::string{passing(parameter.passing)} + " " + parameter.name;
+            if (parameter.name != "this" && parameter.name != "that") {
+                text += ": " + parameter.type.text;
+            }
+        }
+        text += ")";
+        if (!member.type.text.empty() && member.type.text != "void") {
+            text += " -> " + member.type.text;
+        }
+        text += special || member.name == "operator=" ? " = { }" : ";";
+        type.generated_members.push_back({std::move(text), std::nullopt, {member.symbol}});
+    }
+}
+
 auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declaration* parent,
                   std::vector<std::pair<ir_declaration*, ir_declaration>>& namespace_members,
                   std::vector<std::pair<symbol_id, surrounding_declarations>>& surrounding,
@@ -4150,7 +4392,7 @@ auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declarati
     if (declaration.symbol != invalid_symbol && !reflected.insert(declaration.symbol).second) {
         return;
     }
-    classify_special_members(declaration, diagnostics);
+    classify_special_members(program, parent, declaration, diagnostics);
     auto context = metafunction_context{program, declaration, parent, {}, diagnostics,
                                         member_generation::all, {}, namespace_members,
                                         surrounding, reflected, traits, aliases, experiments};
@@ -4223,10 +4465,12 @@ auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declarati
         return member.generated_by == "delegate" && generated_names.contains(member.name);
     });
     check_generated_names(declaration, generated_by, diagnostics);
-    add_defaulted_equality(program, declaration);
+    check_overrides(program, declaration, parent, diagnostics);
+    add_defaulted_equality(program, declaration, parent);
+    if (has_metaclass(declaration, "print")) add_printed_members(declaration);
     switch (context.generation) {
     case member_generation::all:
-        finish_type(program, context.aliases, declaration, diagnostics);
+        finish_type(program, context.aliases, declaration, parent, diagnostics);
         break;
     case member_generation::initialization:
         apply_member_initialization(program, context.aliases, declaration, diagnostics);
@@ -4242,7 +4486,7 @@ auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declarati
                              is_base_member)) {
                 add_memberwise_constructor(program, declaration);
             }
-            finish_type(program, context.aliases, declaration, diagnostics);
+            finish_type(program, context.aliases, declaration, parent, diagnostics);
         }
         else apply_member_initialization(program, context.aliases, declaration, diagnostics);
         break;

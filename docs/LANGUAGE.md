@@ -575,7 +575,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   assignment from its parameter, with its passing style, unless an
   assignment from that type is written, either of them perhaps naming it
   through an alias of this translation unit or naming a function type's
-  parameters otherwise, except in a polymorphic type
+  parameters otherwise, or, in a template, naming its template parameters,
+  which match by position, `<T> (x: T)` and `<U> (y: U)`, except in a
+  polymorphic type
   (one with a base or a virtual function). A `@union`'s converting
   constructor gives an assignment that assigns a constructed value,
   `*this = U(x)`, so the active alternative is replaced also on a path where
@@ -600,6 +602,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `@linear` type write the move assignment; in a written assignment, or one
   that a move assignment is generated from, leave the member with `m = _;`;
   a converting constructor's assignment can only be written explicitly.
+  A constructor or assignment whose one parameter after `this` has a deduced
+  type, `x: _` or `forward x: _ is C`, takes no value of its own type
+  (`requires (!std::same_as<std::remove_cvref_t<decltype(x)>, X>)`), so a
+  copy is always `(out this, that)`.
+  A Cpp2 base without an assignment, a `@polymorphic_base` or a type whose
+  copy assignment is deleted, keeps a copy constructor from
+  giving assignments, so the derived type is copy constructible only; a
+  written assignment that would assign that base is
+  `generated-assignment-member`, and leaves it as it is with `Base = _;`.
 
 ## Functions and parameters
 
@@ -754,14 +765,18 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `xs...: std::tuple<Ts...>`, but not `xs...: Ts` in a class `<Ts...>`) or a deduced parameter type (`x: _`,
   `x := 1`) is a template, which Cpp1 does not allow to be virtual
   (`virtual-template`).
+  A member function with the name and parameters of a virtual function of a
+  Cpp2 base, directly or through that base's bases, says so with
+  `override this` (`missing-override`); a Cpp1 base is not checked.
   `override`, `final` and `@interface` functions are virtual. One without a
   body is pure; a body-less virtual destructor, `operator=: (virtual move
   this);`, is too, and is also defined, empty, after the type, since every
   derived destructor calls it.
 - **`operator=` and `that`.** `that` is the second and last parameter
   (`that-parameter-position`), and a second parameter of the type's own
-  name, `x: X` in `X` or `x: X<T, Ts...>` in the template `X<T, Ts...>`, is
-  `that` (`operator-assignment-that`), as upstream's check for `x: X` says,
+  name, `x: X` in `X` or `x: X<T, Ts...>` in the template `X<T, Ts...>`,
+  also qualified, `x: ::X`, or through an alias, is `that`
+  (`operator-assignment-that`), as upstream's check for `x: X` says,
   though upstream accepts both. An `operator=` sets `this`, so an `in this`
   one is `operator-assignment-this`; a destructor has no template parameters
   (`destructor-template`); and the Cpp1 body `= default;` is
@@ -817,7 +832,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   memberwise, so the Cpp1 body `= default;` is `comparison-default`; a
   non-member one needs a body (`missing-function-body`). A `<=>`
   from `that` without a body also gives the memberwise `==` from `that`
-  unless one is written, also when an `==` from another type is.
+  unless one is written, also when an `==` from another type is; an `==`
+  whose parameter names the type, qualified or through an alias, is from
+  `that`.
 - **`==` functions** with side effects are left to the Cpp1 constexpr rules.
 - **`that$` in a copy constructor** (`operator=: (out this, that)`), also
   grouped, `(that)$`, in a function expression or a postcondition, is
@@ -1422,7 +1439,8 @@ leaves open.
 - **`move that`.** In a `move that` function, `that` is an ordinary `move`
   parameter: every mention, including `that.m`, is a use, and only the
   definite last use moves (`cpp2::move(that).m`). The generated memberwise
-  default moves each member, and `(move that.m)` moves one explicitly. The
+  default moves each member and base, as does a written `Base = that;`,
+  which reads only the base, and `(move that.m)` moves one explicitly. The
   move variant generated from a copy function follows the same rule.
 - **Member copies.** The warning `member-copied-not-moved` names a member
   read `p.m` of a `move` parameter that copies the member whole: an
@@ -1632,7 +1650,8 @@ leaves open.
 - **Placement.** Metafunctions follow a declaration's `:` and are
   separated by spaces, `x: @a @b type`; one before the name, as in a line
   `@value S: type = ...`, is `unexpected-metafunction`, as is one after a
-  `,`, whose message says to separate them by spaces.
+  `,`, whose message says to separate them by spaces. A metafunction takes
+  arguments as `@name<arguments>`, so `@value()` is `metaclass-parentheses`.
 - **Repeated metafunctions.** A metafunction written twice on one type with
   the same arguments is `metafunction-repeated`, since it would generate its
   members twice; `@autodiff<"suffix=_d2">` after `@autodiff` is another use.
@@ -1671,6 +1690,11 @@ leaves open.
   member or a function other than a constructor of that name, as `_value`
   for `@enum` or `set_a` for a `@union` alternative `a`; so may a `@union`
   alternative's, as `_n`, whose generated accessors overload.
+- **`@ordered`, `@weakly_ordered` and `@value`** without an `operator<=>`
+  from `that` generate the memberwise one, which a floating-point data
+  member deletes, since NaN leaves it partially ordered: such a member
+  warns (`ordered-floating-member`), naming `@partially_ordered` or
+  `@partially_ordered_value`.
 - **`@union`.** Two alternatives with the same name are
   `union-duplicate-alternative`, and an alternative named `_`, which its
   accessors cannot name, is `union-anonymous-alternative`. An alternative's
@@ -1692,8 +1716,10 @@ leaves open.
   Any Cpp2 type can be an alternative, a pointer or function pointer
   included. A move-only alternative keeps the generated copy members, since
   constraining them without types would work only in
-  template unions. A union is not `@hashable`, before or after `@union`,
-  since its alternatives share storage (`hashable-union`).
+  template unions. A union is not `@hashable`, nor `@ordered`, `@value` or
+  one of their variants without an `operator<=>` from `that`, before or
+  after `@union`, since its alternatives share storage
+  (`union-memberwise`).
 - **`@enum`** values start at 0, as metafunctions.md's prose ("one higher
   than the previous enumerator") says; the `skat_game` comment that says 1 is
   a documentation error. An enumerator `_;` is `enum-anonymous-enumerator`,

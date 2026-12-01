@@ -657,8 +657,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A converting constructor generates no assignment from its parameter's
   type when an assignment from that type is written, also when one of them
   names the type through an alias of this translation unit, `x: I` beside
-  `x: int` for `I: type == int;`, or names a function type's parameters
-  otherwise (`converting_assignment_alias` port).
+  `x: int` for `I: type == int;`, names a function type's parameters
+  otherwise (`converting_assignment_alias` port), or names template
+  parameters of another name in the same position, `<T> (out this, x: T)`
+  beside `<U> (inout this, y: U)` (`template_conversion_assignment` port).
   Upstream compares the names, so it generates a second assignment from the
   type, which Cpp1 rejects as a redefinition.
 - An `operator=` parameter after `this` of the type's own type, `x: X` in
@@ -1174,7 +1176,23 @@ these differences.
   Upstream moves at every mention of `that`, so `that.id = 0;` assigns to an
   rvalue and a member read twice is moved twice. Generated memberwise defaults
   move, as a Cpp1 defaulted move does, unless the function also reads that
-  part of `that`.
+  part of `that`; a written `Base = that;` moves the base, as upstream's does.
+- A constructor or assignment from a deduced `x: _` takes no value of its own
+  type, so `b: X = a;` copies a non-const lvalue `a` with `(out this, that)`.
+  Upstream's `(out this, forward x: _)` is a better match for it, so it takes
+  over the copy.
+- A copy constructor gives no assignments when a Cpp2 base has none, as a
+  `@polymorphic_base`, so the type is copy constructible only, and a written
+  assignment that would assign that base is `generated-assignment-member`.
+  Upstream generates the assignments, which call the base's deleted
+  `operator=`, so the Cpp1 does not compile.
+- A function that matches a virtual function of a Cpp2 base must say
+  `override` (`missing-override`). Upstream lets it override silently, as Cpp1
+  does.
+- The copy and move functions a metafunction generates memberwise are
+  `= default`, so they are constexpr where the members' are and a constant
+  can copy a `@value` (`generated_copy_constexpr` port). Upstream defines
+  them memberwise, not constexpr.
 
 ### Initialization
 
@@ -1399,8 +1417,12 @@ these differences.
   metafunctions.md says. A parameter that names the type itself, qualified
   (`o: N::T`), through an alias (in a template, a member alias
   `Self: type == T<U>;` of its specialization) or `const`
-  (`copy o: const T`), is from `that`. Upstream generates none when any `operator<=>` is
-  written.
+  (`copy o: const T`), is from `that`, as it is for an `operator==` beside
+  a memberwise `<=>` and for `operator-assignment-that`. In a template, one
+  from a fixed specialization, `o: X<int>` in `X<T>`, is from another type,
+  so `X<int>` declares two `operator<=>` from `X<int>`, which Cpp1 rejects
+  as overloads that differ only in spelling; write it from `that`. Upstream generates none when any
+  `operator<=>` is written.
 - An `operator<=>` from `that` without a body gives a defaulted `operator==`
   also in a type that writes an `operator==` from another type, as types.md
   says it does. Upstream leaves it to Cpp1, which declares none then.
@@ -1442,9 +1464,15 @@ these differences.
 - A data member named `_` is copied, moved and hashed by generated members
   under its unique name; upstream's generated members name it `_`, which
   does not compile.
-- A `@union` that is also `@hashable`, in either order, is `hashable-union`,
-  since its alternatives share storage; upstream emits Cpp1 that does not
-  compile, or fails to parse its own generated hash.
+- A `@union` that is also `@hashable`, or `@ordered`, `@value` or one of
+  their variants without an `operator<=>` from `that`, in either order, is
+  `union-memberwise`, since its alternatives share storage; upstream emits
+  Cpp1 that does not compile, or fails to parse its own generated hash.
+- A data member of a floating-point type in an `@ordered`, `@weakly_ordered`
+  or `@value` type without an `operator<=>` from `that` warns
+  (`ordered-floating-member`) that the memberwise `<=>` is deleted, and
+  names the `@partially_ordered` form; upstream emits it, which fails at
+  the first comparison.
 - `@union` move construction and assignment move the active alternative;
   upstream copies it.
 - Two `@union` alternatives with the same name are
@@ -1474,7 +1502,10 @@ these differences.
   its initializer or by default, so a base with an explicit default
   constructor works; upstream emits Cpp1 that does not compile for one. A
   const member's parameter is not const, so the member may be const;
-  upstream rejects the `forward` parameter it generates for one.
+  upstream rejects the `forward` parameter it generates for one. It
+  initializes the members with braces, and takes only arguments they
+  brace-initialize from, so `s: S = (5)` for a `double` member is an error
+  at the call rather than a narrowing in the constructor.
 - `@regex` generates its matcher as Cpp1 with inline member definitions rather
   than as Cpp2 source, escapes quotes and control characters in string and
   character literals, and invalidates a capture group on a later failed match
@@ -1689,9 +1720,10 @@ these differences.
 - `@autodiff`'s `rws_suffix=` sets the reverse-mode suffix; upstream sets the
   forward one. Diagnostics inside a derivative point at the function it was
   generated from.
-- `@print` writes upstream's form, but members generated by metafunctions such
-  as a nested `@enum`'s are not printed, and a declaration the printer does not
-  understand is printed as written. Interpolations are expanded as lowering
+- `@print` writes upstream's form, with the members the type's metafunctions
+  generate, but not those built with a body only in Cpp1, as `@union`'s
+  accessors, nor a nested type's, such as a nested `@enum`'s, and a
+  declaration the printer does not understand is printed as written. Interpolations are expanded as lowering
   reads them, so `('\\')$` prints `cpp2::to_string('\\')`.
 - `@sample_traverser` does not print upstream's trace of the reflected
   statement and expression grammar; its effect on generated code is the same.

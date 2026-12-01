@@ -2874,9 +2874,15 @@ auto parameter_forward_constraint(const ir_declaration& declaration,
         is_dependent_parameter_type(declaration, parsed_parameter.type)) {
         return {};
     }
-    return "std::is_convertible_v<CPP2_TYPEOF(" +
-        render_parameter_name(parsed_parameter, ordinal) +
-        "), std::add_const_t<" + render_cpp1_type(parsed_parameter.type) + ">&>";
+    const auto name = render_parameter_name(parsed_parameter, ordinal);
+    // The generated `@struct` constructor initializes its member with braces,
+    // which do not narrow.
+    if (declaration.is_generated) {
+        return "requires { std::type_identity_t<" + render_cpp1_type(parsed_parameter.type) +
+            ">{CPP2_FORWARD(" + name + ")}; }";
+    }
+    return "std::is_convertible_v<CPP2_TYPEOF(" + name + "), std::add_const_t<" +
+        render_cpp1_type(parsed_parameter.type) + ">&>";
 }
 
 // `!std::is_lvalue_reference_v<decltype(x)>` for a `move` parameter whose `&&`
@@ -3004,6 +3010,15 @@ auto function_constraint(
                                    declaration, parsed_parameter, index + 1)}}) {
             if (!condition.text.empty()) conditions.push_back(std::move(condition));
         }
+    }
+    // A converting constructor or assignment from `_` does not take over the
+    // copy and move of its own type.
+    if ((is_constructor(declaration) || is_assignment(declaration)) &&
+        declaration.parameters.size() == 2 && declaration.parameters[1].type.is_wildcard() &&
+        !is_that_parameter(declaration.parameters[1]) && !declaration.parameters[1].is_variadic) {
+        conditions.push_back({"!std::same_as<std::remove_cvref_t<decltype(" +
+            render_parameter_name(declaration.parameters[1], 2) + ")>, " +
+            render_name(declaration.special_member_owner) + ">"});
     }
     return join_conditions(conditions);
 }

@@ -1149,6 +1149,46 @@ TEST_CASE("@print pretty-prints the type", "[reflection][print]") {
     CHECK(rejected.printed.empty());
 }
 
+TEST_CASE("@print shows the members the metafunctions generate", "[reflection][print][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "pt: @value @print type = {\n    public x: int = 0;\n}\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.printed);
+    CHECK(result.printed.find("    operator<=>:(\n        in this, \n        in that, \n    ) -> "
+                              "move std::strong_ordering;\n") != std::string::npos);
+    CHECK(result.printed.find("    operator=:(\n        out this, \n        in that, \n    ) = \n"
+                              "    {\n    }\n") != std::string::npos);
+    CHECK(result.printed.find("    operator=:(out this, ) = \n    {\n    }\n") != std::string::npos);
+}
+
+TEST_CASE("a totally ordered @value type warns of a floating-point member",
+          "[reflection][ordered][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "v: @value type = {\n    public n: int = 0;\n    public d: double = 0;\n}\n"
+        "w: @partially_ordered_value type = { public d: double = 0; }\n");
+    REQUIRE_FALSE(result.has_errors());
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().code == "ordered-floating-member");
+    CHECK(result.diagnostics.front().span.begin.line == 3);
+    CHECK(result.diagnostics.front().message ==
+          "'d' is a double, which is only partially ordered, so the memberwise operator<=> of "
+          "this @value type is deleted - use @partially_ordered_value, or write operator<=>");
+}
+
+TEST_CASE("a @struct with a base takes only values its members brace-initialize from",
+          "[reflection][struct][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "B: type = { public k: int = 0; }\n"
+        "S: @struct type = {\n    this: B = ();\n    d: double;\n    n: int;\n}\n"
+        "static_assert(!std::is_constructible_v<S, int, int>);\n"
+        "static_assert(std::is_constructible_v<S, double, short>);\n");
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    CHECK(result.cpp1.find("requires { std::type_identity_t<double>{CPP2_FORWARD(d_)}; }") !=
+          std::string::npos);
+    CHECK(compile_check(result.cpp1));
+}
+
 TEST_CASE("@print shows metafunction arguments apart from template parameters",
           "[reflection][print][hunt]") {
     const auto result = cppfrontier::translator{}.translate_source(
