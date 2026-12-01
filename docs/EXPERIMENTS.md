@@ -515,7 +515,9 @@ entry here is the reference for its exact rules and implementation.
   under `||`, `!` or parentheses, and in `do`-`while`, `next`, `if
   constexpr` and `for`; a binding that is not a name, `as _` and a name
   bound twice are `invalid-condition-binding`. The subject is evaluated
-  once and never moved, and while a binding is used the names the subject
+  once and never moved, after each temporary it refers into is held as a
+  statement parameter's are, so in `if make().get() is T as t` the
+  `make()` result lives as long as `t`, and while a binding is used the names the subject
   mentions are not moved either; an `as` binding's definite last use
   forwards it. A chain lowers to nested `if`s, with a flag when there is an
   `else`; a `while` to `for (;; next) { ...; if (!(test)) break; ... }`.
@@ -547,7 +549,8 @@ entry here is the reference for its exact rules and implementation.
   not moved while they are used, `name` is forwarded at its last use and
   destructured names are never moved. It lowers to `auto&& __cpp2_let_L_C =
   value; if (!cpp2::impl::is<T>(...)) { ... } auto&& name =
-  cpp2::impl::as<T>(...);`. Without the experiment the form keeps its
+  cpp2::impl::as<T>(...);`, after each temporary `value` refers into is held
+  as a statement parameter's are. Without the experiment the form keeps its
   `incomplete-expression` error. Touches `src/statement_parser.cpp`,
   `ast.hpp`, `src/ir_builder.cpp`, `src/scope_model.cpp`, `src/safety.cpp`
   (`let_else_initializer`), `src/cpp1_expression_renderer.cpp`

@@ -12,6 +12,7 @@
 #include <optional>
 #include <memory>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -405,11 +406,24 @@ public:
     [[nodiscard]] static auto passes_inout(const mention& value,
                                            const call_candidates& candidates) -> bool {
         const auto inout = [&](const parameter& found) {
-            return found.passing == passing_style::inout && (found.is_variadic || !value.spread) &&
+            return found.passing == passing_style::inout &&
                 (found.name != "this" || found.this_specifier == virtual_specifier::none);
         };
+        const auto argument = value.callee_of != nullptr ? 0 : value.argument;
         return !candidates.unseen_function &&
-            candidates.all_bind(value.callee_of != nullptr ? 0 : value.argument, inout);
+            (value.spread ? candidates.all_bind_spread(argument, inout)
+                          : candidates.all_bind(argument, inout));
+    }
+
+    // Whether a candidate of the call whose receiver is `value` takes it as
+    // `inout this`, which an rvalue receiver would not call: unless every
+    // candidate does, which is `inout-last-use`, the receiver is not moved.
+    [[nodiscard]] static auto may_take_inout_this(const mention& value,
+                                                  const call_candidates& candidates) -> bool {
+        return (value.callee_of != nullptr || value.argument == 0) &&
+            candidates.any_binds(0, [](const parameter& found) {
+                return found.name == "this" && found.passing == passing_style::inout;
+            });
     }
 
 private:
@@ -1056,6 +1070,8 @@ struct analysis_context final {
     const std::vector<std::pair<const scope_entry*, source_span>>* postcondition_reads = nullptr;
     // The function returns a value, so no path may fall off the end of its body.
     bool returns_value = false;
+    // A constructor's leading member statements `m = x;`, which initialize `m`.
+    const std::set<statement_id>* member_initializations = nullptr;
 
     // Whether moves are followed: for every tracked name under experiment
     // `use-after-move`, and for values of `@linear` types under `linear`.
@@ -1243,15 +1259,53 @@ auto report_copy_capture(const parsed_expression& capture, source_span at,
     }
 }
 
+// The initializer of the local `entry` when it is a for-comprehension over a
+// source that is visibly a range, a view of what the comprehension mentions.
+auto viewing_comprehension(const scope_entry& entry, const analysis_context& context)
+    -> const parsed_expression* {
+    const auto* declaring = entry.declaring_statement;
+    const auto* form = declaring != nullptr
+        ? std::get_if<statement::declaration_form>(&declaring->form) : nullptr;
+    if (form == nullptr || !form->declaration || form->declaration->initializer.empty()) {
+        return nullptr;
+    }
+    const auto& initializer = form->declaration->initializer;
+    const auto* range = whole_expression(initializer.tree());
+    if (range == nullptr || range->kind != expression_kind::comprehension) return nullptr;
+    while (range->kind == expression_kind::comprehension ||
+           (range->kind == expression_kind::group && range->children.size() == 1)) {
+        range = &range->children.front();
+    }
+    return context.callees.types().is_range(initializer.tree(), *range,
+                                            context.scopes.at(*declaring))
+        ? &initializer : nullptr;
+}
+
 // The uses in `text` of the locals of `state` its mentions name at `point`,
 // in declaration order. With `initializer`, the text initializes a value, as
-// a capture `x$` initializes the capture. At `loop_depth`, a local declared
-// outside the loop has no definite last use, and a let-else name's last use
-// leaves it a reference.
+// a capture `x$` initializes the capture, and so does the right operand of a
+// constructor's leading member statement `m = x;` with `member_initialization`,
+// or of the first assignment `d = x;` of a deferred local. At `loop_depth`, a
+// local declared outside the loop has no definite last use, and a let-else
+// name's last use leaves it a reference.
 auto uses_of_locals(const parsed_expression& text, const analysis_state& state,
                     const analysis_context& context, scope_point point, bool initializer,
-                    int loop_depth = 0) -> local_uses {
+                    int loop_depth = 0, bool member_initialization = false) -> local_uses {
     auto result = local_uses{};
+    const auto* initialized = [&]() -> const expression* {
+        const auto* whole = whole_expression(text.tree());
+        if (initializer || whole == nullptr || whole->kind != expression_kind::assignment ||
+            text.tree().tokens[whole->op].text != "=" || whole->children.size() != 2) {
+            return nullptr;
+        }
+        if (member_initialization) return &whole->children.back();
+        const auto& target = whole->children.front();
+        if (!is_single_name(target)) return nullptr;
+        const auto* entry = context.scopes.lookup(text.tree().tokens[target.first].text, point);
+        return entry != nullptr && state.locals.contains(entry) &&
+                state.locals.at(entry).initialization == initialization_state::uninitialized
+            ? &whole->children.back() : nullptr;
+    }();
     for_each_mention(text.tree(), [&](const mention& value) {
         if (value.compile_time || value.function_name) return;
         const auto* entry = context.scopes.lookup(value.name(), point);
@@ -1270,6 +1324,8 @@ auto uses_of_locals(const parsed_expression& text, const analysis_state& state,
             const auto* whole = whole_expression(*value.text);
             passes = whole != nullptr && whole->first == value.token && is_single_name(*whole) &&
                 (value.capture || (initializer && value.text == &text.tree()));
+            passes = passes || (initialized != nullptr && value.text == &text.tree() &&
+                                is_single_name(*initialized) && initialized->first == value.token);
             if (!passes) passes = context.callees.passes_by_value(value, point);
         }
         auto& use = result[entry].emplace_back(local_use{value.role, value.path.front(), passes});
@@ -1280,6 +1336,22 @@ auto uses_of_locals(const parsed_expression& text, const analysis_state& state,
         locate_use(text.tree(), value.path.front(), use);
         if (value.capture == nullptr && value.path.size() >= 3) use.interpolated = &text;
         use.span = captured;
+        // A local that a for-comprehension over a range initializes is a view
+        // that reads the locals the comprehension mentions where it is used.
+        if (const auto* view = viewing_comprehension(*entry, context)) {
+            const auto at = context.scopes.at(*entry->declaring_statement);
+            for_each_mention(view->tree(), [&](const mention& inner) {
+                const auto* target = context.scopes.lookup(inner.name(), at);
+                if (inner.compile_time || target == nullptr || target == entry ||
+                    !state.locals.contains(target)) {
+                    return;
+                }
+                auto read = use;
+                read.role = mention_role::read;
+                read.passes = read.unmoved = false;
+                result[target].push_back(std::move(read));
+            });
+        }
         // A name that refers into a local, a let-else name, a condition
         // binding or a reference, reads that local where it is used.
         for (const auto* from = entry; from->declaring_statement != nullptr;) {
@@ -1738,7 +1810,8 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
                         analysis_state& state, const analysis_context& context, int loop_depth,
                         text_kind kind, scope_point point) -> void {
     auto uses = uses_of_locals(text, state, context, point, kind == text_kind::initializer,
-                               loop_depth);
+                               loop_depth, context.member_initializations != nullptr &&
+                                   context.member_initializations->contains(statement.id));
     for (const auto& [entry, local_uses] : uses) {
         report_repeated_out(*entry, state.locals.at(entry), local_uses, text, statement.span,
                             context);
@@ -2388,7 +2461,7 @@ auto check_entry_contracts(const ir_declaration& declaration, analysis_state& st
 // return the value a `std::variant`, `std::any` or `std::optional` holds,
 // through parentheses and `move` and `forward`, up to a postfix `*`, which
 // dereferences and so leaves the name.
-auto returned_name(const expression_text& tree, const expression* value) -> std::string_view {
+auto returned_value(const expression_text& tree, const expression* value) -> const expression* {
     while (value != nullptr &&
            (value->kind == expression_kind::call || value->kind == expression_kind::subscript ||
             value->kind == expression_kind::member ||
@@ -2398,6 +2471,11 @@ auto returned_name(const expression_text& tree, const expression* value) -> std:
             (value->kind == expression_kind::group && value->children.size() == 1))) {
         value = &value->children.front();
     }
+    return value;
+}
+
+auto returned_name(const expression_text& tree, const expression* value) -> std::string_view {
+    value = returned_value(tree, value);
     if (value == nullptr || value->kind != expression_kind::name ||
         tree.tokens[value->first].kind != expression_token_kind::identifier) {
         return {};
@@ -2448,22 +2526,33 @@ auto add_parameter_referents(const statement_list& statements, const scope_model
     }
 }
 
-// The name that the local `entry` refers into when it is a reference: a
+// The value that the local `entry` is bound to when it is a reference: a
 // condition binding's subject, a let-else name's initializer, or the
-// initializer of a local whose type is visibly a reference; else empty.
-auto bound_name(const scope_model::entry& entry, const scope_model& scopes) -> std::string_view {
+// initializer of a local whose type is visibly a reference; else null.
+auto bound_value(const scope_model::entry& entry, const scope_model& scopes)
+    -> std::pair<const expression_text*, const expression*> {
     const auto& declaring = *entry.declaring_statement;
     if (const auto* condition = condition_of(declaring)) {
         const auto& tree = condition->tree();
-        return returned_name(tree, bound_subject(tree, tree.root, entry.name).first);
+        return {&tree, bound_subject(tree, tree.root, entry.name).first};
     }
     if (const auto* initializer = let_else_initializer(declaring)) {
-        return returned_name(*initializer);
+        return {&initializer->tree(), whole_expression(initializer->tree())};
     }
     const auto* form = std::get_if<statement::declaration_form>(&declaring.form);
-    return form != nullptr && form->declaration && !form->declaration->initializer.empty() &&
-            is_reference_type(form->declaration->type, scopes, scopes.at(declaring))
-        ? returned_name(form->declaration->initializer) : std::string_view{};
+    if (form != nullptr && form->declaration && !form->declaration->initializer.empty() &&
+        is_reference_type(form->declaration->type, scopes, scopes.at(declaring))) {
+        const auto& tree = form->declaration->initializer.tree();
+        return {&tree, whole_expression(tree)};
+    }
+    return {nullptr, nullptr};
+}
+
+// The name that the local `entry` refers into when it is a reference (see
+// `bound_value`); else empty.
+auto bound_name(const scope_model::entry& entry, const scope_model& scopes) -> std::string_view {
+    const auto [tree, value] = bound_value(entry, scopes);
+    return tree == nullptr ? std::string_view{} : returned_name(*tree, value);
 }
 
 // Whether a value returned from `function` that leads with `name`, looked up
@@ -2479,7 +2568,60 @@ auto bound_name(const scope_model::entry& entry, const scope_model& scopes) -> s
 auto refers_into_function(std::string_view name, const ir_declaration& function,
                           const scope_model& scopes, scope_point at, bool reference,
                           const parameter_referents& referents = {},
-                          std::set<const scope_model::entry*> followed = {}) -> bool {
+                          std::set<const scope_model::entry*> followed = {}) -> bool;
+
+// Whether a reference bound to `value` of `tree`, looked up at `at`, refers
+// into an object `function` owns: what its leading name does
+// (`refers_into_function`); for a dereference `p*`, the pointee, which is
+// owned only where `p` is a local or statement parameter initialized with the
+// address `x&` of an owned `x`; and for a value that names nothing, as a
+// literal, the temporary it binds.
+auto binds_into_function(const expression_text& tree, const expression* value,
+                         const ir_declaration& function, const scope_model& scopes,
+                         scope_point at, bool reference, const parameter_referents& referents,
+                         std::set<const scope_model::entry*>& followed) -> bool {
+    const auto* leading = returned_value(tree, value);
+    if (leading == nullptr) return false;
+    if (leading->kind == expression_kind::postfix) {
+        const auto pointer = returned_name(tree, &leading->children.front());
+        const auto* found = pointer.empty() || !at.valid() ? nullptr : scopes.lookup(pointer, at);
+        if (found == nullptr || found->kind != scope_model::entry_kind::object ||
+            found->is_static_or_alias || !followed.insert(found).second) {
+            return false;
+        }
+        const parsed_expression* initializer = nullptr;
+        auto point = scope_point{};
+        if (const auto referent = referents.find(found->declared_parameter);
+            referent != referents.end()) {
+            initializer = referent->second.text;
+            point = referent->second.at;
+        }
+        else if (const auto* form = found->declared_parameter != nullptr ||
+                         found->declaring_statement == nullptr ? nullptr
+                     : std::get_if<statement::declaration_form>(&found->declaring_statement->form);
+                 form != nullptr && form->declaration) {
+            initializer = &form->declaration->initializer;
+            point = scopes.at(*found->declaring_statement);
+        }
+        const auto* address = initializer == nullptr || initializer->empty() ? nullptr
+            : whole_expression(initializer->tree());
+        return address != nullptr && address->kind == expression_kind::postfix &&
+            initializer->tree().tokens[address->op].text == "&" &&
+            refers_into_function(returned_name(*initializer), function, scopes, point, reference,
+                                 referents, followed);
+    }
+    if (leading->kind != expression_kind::name ||
+        tree.tokens[leading->first].kind != expression_token_kind::identifier) {
+        return true;
+    }
+    return refers_into_function(tree.tokens[leading->first].text, function, scopes, at,
+                                reference, referents, followed);
+}
+
+auto refers_into_function(std::string_view name, const ir_declaration& function,
+                          const scope_model& scopes, scope_point at, bool reference,
+                          const parameter_referents& referents,
+                          std::set<const scope_model::entry*> followed) -> bool {
     if (name.empty()) return false;
     const auto* parameter = scopes.parameter_of(function.symbol, name);
     const auto* found = !at.valid() ? parameter : scopes.lookup(name, at);
@@ -2490,7 +2632,10 @@ auto refers_into_function(std::string_view name, const ir_declaration& function,
             return false;
         }
         const auto passing = found->declared_parameter->passing;
-        return (reference && passing == passing_style::in) || passing == passing_style::copy ||
+        const auto& type = found->declared_parameter->type;
+        return (reference && passing == passing_style::in && !type.core().is_wildcard() &&
+                !known_types::is_owning_standard(type)) ||
+            passing == passing_style::copy ||
             passing == passing_style::move;
     }
     if (const auto referent = referents.find(found->declared_parameter);
@@ -2501,20 +2646,95 @@ auto refers_into_function(std::string_view name, const ir_declaration& function,
         return text == nullptr ||
             (reference && declared.passing == passing_style::in &&
              !declared.type.core().is_wildcard() &&
+             !known_types::is_owning_standard(declared.type) &&
              !is_reference_type(declared.type, scopes, point)) ||
             (followed.insert(found).second &&
-             refers_into_function(returned_name(*text), function, scopes, point, reference,
-                                  referents, std::move(followed)));
+             binds_into_function(text->tree(), whole_expression(text->tree()), function, scopes,
+                                 point, reference, referents, followed));
     }
     if (found->kind != scope_model::entry_kind::object || found->declaring_statement == nullptr ||
         found->is_static_or_alias) {
         return false;
     }
-    const auto bound = bound_name(*found, scopes);
-    return bound.empty() ||
+    const auto [tree, bound] = bound_value(*found, scopes);
+    return tree == nullptr ||
         (followed.insert(found).second &&
-         refers_into_function(bound, function, scopes, scopes.at(*found->declaring_statement),
-                              reference, referents, std::move(followed)));
+         binds_into_function(*tree, bound, function, scopes,
+                             scopes.at(*found->declaring_statement), reference, referents,
+                             followed));
+}
+
+// Whether `value` is a call `f(args)` of a function not declared here whose
+// arguments, at least one, are each an object `function` owns, as
+// `std::max(a, b)` of `in` parameters, or a cast `x as T` of one, which may
+// return a reference to one.
+auto returns_owned_call(const expression_text& tree, const expression* value,
+                        const ir_declaration& function, const scope_model& scopes,
+                        scope_point at, const parameter_referents& referents) -> bool {
+    if (value == nullptr) return false;
+    const auto cast = value->kind == expression_kind::is_as &&
+        tree.tokens[value->op].text == "as" && !value->children.empty();
+    if (!cast && (value->kind != expression_kind::call || tree.tokens[value->op].text != "(" ||
+                  value->children.size() < 2 ||
+                  value->children.front().kind != expression_kind::name)) {
+        return false;
+    }
+    const auto point = at.valid() ? at : scopes.inside(function.symbol);
+    if (!cast &&
+        scopes.lookup(name_spelling(tree, value->children.front()), point) != nullptr) {
+        return false;
+    }
+    const auto arguments = cast ? std::span{value->children}.first(1)
+                                : std::span{value->children}.subspan(1);
+    return std::all_of(arguments.begin(), arguments.end(),
+                       [&](const expression& argument) {
+        auto followed = std::set<const scope_model::entry*>{};
+        return binds_into_function(tree, &argument, function, scopes, at, true, referents,
+                                   followed);
+    });
+}
+
+// Whether the returned `value` of `tree` refers into an object `function`
+// owns, as `refers_into_function` for its leading name; for an `inspect`,
+// whether any alternative's value does, where a name the alternative binds
+// refers into what the subject does.
+auto returns_into_function(const expression_text& tree, const expression* value,
+                           const ir_declaration& function, const scope_model& scopes,
+                           scope_point at, bool reference,
+                           const parameter_referents& referents = {}) -> bool {
+    while (value != nullptr && value->kind == expression_kind::group &&
+           value->children.size() == 1) {
+        value = &value->children.front();
+    }
+    if (value == nullptr || value->kind != expression_kind::inspect) {
+        return (!reference && returns_owned_call(tree, value, function, scopes, at, referents)) ||
+            refers_into_function(returned_name(tree, value), function, scopes, at, reference,
+                                 referents);
+    }
+    const auto& subject = value->children.front();
+    return std::any_of(value->children.begin() + 2, value->children.end(),
+                       [&](const expression& alternative) {
+        if (alternative.kind != expression_kind::alternative) return false;
+        const auto parts = inspect_alternative_of(tree.tokens, alternative);
+        const auto name = returned_name(tree, parts.value);
+        const auto binds = [&](const expression* bound) {
+            return bound != nullptr && !name.empty() && tree.tokens[bound->first].text == name;
+        };
+        const auto bound = binds(parts.binding) ||
+            (parts.destructuring != nullptr &&
+             std::any_of(parts.destructuring->children.begin(),
+                         parts.destructuring->children.end(),
+                         [&](const expression& item) { return binds(&item); }));
+        return returns_into_function(tree, bound ? &subject : parts.value, function, scopes, at,
+                                     reference, referents);
+    });
+}
+
+auto returns_into_function(const parsed_expression& text, const ir_declaration& function,
+                           const scope_model& scopes, scope_point at, bool reference,
+                           const parameter_referents& referents = {}) -> bool {
+    return returns_into_function(text.tree(), whole_expression(text.tree()), function, scopes, at,
+                                 reference, referents);
 }
 
 // Whether a returned `text` is a list, `()`, `(a, b)` or `(xs...)`, which
@@ -2523,6 +2743,41 @@ auto is_returned_list(const parsed_expression& text) -> bool {
     const auto& tree = text.tree();
     const auto* value = whole_expression(tree);
     return value != nullptr && is_list_group(tree.tokens, *value);
+}
+
+// The declaration of the reference local that a returned `text`, looked up
+// at `at`, leads with, when its initializer is a call `f(args)` of what is
+// not an object, as `r` in `r: cpp1_ref<const int> = make(); return r;`, so
+// that it refers into the call's result; else null.
+auto returned_call_binding(const parsed_expression& text, const scope_model& scopes,
+                           scope_point at) -> const statement* {
+    const auto name = returned_name(text);
+    const auto* found = name.empty() ? nullptr : scopes.lookup(name, at);
+    if (found == nullptr || found->kind != scope_model::entry_kind::object ||
+        found->declared_parameter != nullptr || found->declaring_statement == nullptr ||
+        found->is_static_or_alias) {
+        return nullptr;
+    }
+    const auto& declaring = *found->declaring_statement;
+    const auto* form = std::get_if<statement::declaration_form>(&declaring.form);
+    if (form == nullptr || !form->declaration || form->is_let_else ||
+        form->declaration->initializer.empty() ||
+        !is_reference_type(form->declaration->type, scopes, scopes.at(declaring))) {
+        return nullptr;
+    }
+    const auto& tree = form->declaration->initializer.tree();
+    const auto* call = whole_expression(tree);
+    while (call != nullptr && call->kind == expression_kind::group && call->children.size() == 1) {
+        call = &call->children.front();
+    }
+    if (call == nullptr || call->kind != expression_kind::call ||
+        call->children.front().kind != expression_kind::name) {
+        return nullptr;
+    }
+    const auto* callee = scopes.lookup(tree.tokens[call->children.front().first].text,
+                                       scopes.at(declaring));
+    return callee != nullptr && callee->kind == scope_model::entry_kind::object ? nullptr
+                                                                                : &declaring;
 }
 
 // The forwarding returns of `function` that refer into it: an error when the
@@ -2537,13 +2792,17 @@ auto check_forward_returns(const statement_list& statements, const ir_declaratio
         const auto& statement = *statement_ptr;
         const auto* text = statement.kind == statement_kind::return_statement
             ? &statement.as<statement::expression_form>().text : nullptr;
+        if (const auto* bound = text == nullptr ? nullptr
+                : returned_call_binding(*text, scopes, scopes.at(statement))) {
+            plan.reference_results.insert(statement_key(*bound, text_key::part::initializer));
+        }
         if (text != nullptr && reference && is_returned_list(*text)) {
             diagnostics.push_back({"forward-return-reference", diagnostic_severity::error,
                 statement.span, std::string{forward_temporary_message}});
         }
         else if (text != nullptr &&
-                 refers_into_function(returned_name(*text), function, scopes,
-                                      scopes.at(statement), reference, referents)) {
+                 returns_into_function(*text, function, scopes, scopes.at(statement),
+                                       reference, referents)) {
             if (reference) {
                 diagnostics.push_back({"forward-return-reference", diagnostic_severity::error,
                     statement.span, std::string{forward_return_message}});
@@ -3520,6 +3779,12 @@ struct use_site final {
     std::vector<std::pair<const expression*, const expression*>> alternatives;
     // A whole argument every candidate callee takes `inout`: where.
     std::optional<source_span> inout_argument;
+    // The innermost inspect expression whose subject holds the mention.
+    const expression* subject_of = nullptr;
+    // The inspects of `alternatives` whose alternative holding the mention
+    // binds no names, so that their subject is evaluated before the mention
+    // and not read after it.
+    std::vector<const expression*> after_subject;
 };
 
 // Whether at most one of two mentions is evaluated: they are in the values of
@@ -3616,8 +3881,11 @@ struct last_use_candidate final {
 // from the end of its scope and tracking whether the name may be mentioned
 // later (it is "live"). A mention where it is not live is a definite last use.
 // A `return`, `throw`, `break` or `continue` leaves the scope, so the name is
-// not live before it; nothing in a loop is a last use; an `if` condition is
-// live when either branch is; a `try` body is live wherever a handler is.
+// not live before it; a loop that the name outlives may run again, so its
+// condition and next clause are never a last use, and its body is live at its
+// end and at a `break` or `continue`, but not at a `return` or `throw`; an
+// `if` condition is live when either branch is; a `try` body is live wherever
+// a handler is.
 class last_use_finder final {
 public:
     last_use_finder(const ir_program& program, const scope_model& scopes,
@@ -3674,9 +3942,12 @@ private:
     bool comprehension_;
     std::unordered_map<std::string, symbol_id> function_expressions_;
     const last_use_candidate* candidate_ = nullptr;
-    // Whether the name is live after a `return`, `throw`, `break` or
-    // `continue`: inside a loop, or in a `try` body whose handler is live.
+    // Whether the name is live after a `return` or `throw`: in a `try` body
+    // whose handler is live, or while probing.
     bool live_at_exit_ = false;
+    // Whether the name is live after a `break` or `continue`: also inside a
+    // loop that it outlives.
+    bool live_at_jump_ = false;
     // The mentions found, so that a probe can tell whether it found one.
     std::size_t mentions_found_ = 0;
     // The mentions in a text, and the indices of those of each declaration.
@@ -3726,6 +3997,13 @@ private:
             }
         }
         const auto passes_inout = [&](const mention& value, const scope_entry* target) {
+            // A member path `x.m` passed `inout` passes a part of `x`.
+            if (value.member_call != nullptr) {
+                auto whole = value;
+                whole.call = value.member_call;
+                whole.argument = value.member_argument;
+                return known_callees::passes_inout(whole, candidates(whole));
+            }
             const auto found = arguments.find(value.token);
             const auto declaration = value.text == &text.tree() && found != arguments.end();
             const auto& called = declaration ? constructors : candidates(value);
@@ -3762,13 +4040,23 @@ private:
                 const auto& tokens = value.text->tokens;
                 const auto indexed = value.token + 2 < tokens.size() &&
                     tokens[value.token + 1].text == "..." && tokens[value.token + 2].text == "[";
+                const auto inout = passes_inout(value, target);
                 output.push_back({key, value.path, value.name(), target, value.expanded,
                                   value.function_name, false,
                                   value.subject || indexed || value.operand ||
                                       (move_only_to_known_callees_ &&
-                                                    unmoved(value, target, candidates(value))),
+                                                    unmoved(value, target, candidates(value))) ||
+                                      (!inout && known_callees::may_take_inout_this(
+                                                     value, candidates(value))),
                                   value.alternatives});
-                if (passes_inout(value, target)) {
+                output.back().subject_of = value.subject_of;
+                for (const auto& [inspect, alternative] : value.alternatives) {
+                    const auto parts = inspect_alternative_of(tokens, *alternative);
+                    if (parts.binding == nullptr && parts.destructuring == nullptr) {
+                        output.back().after_subject.push_back(inspect);
+                    }
+                }
+                if (inout) {
                     if (const auto at = text.position_of(value.path.front())) {
                         const auto begin = interpolated_span(text, value.path)
                             .value_or(source_span{*at, *at}).begin;
@@ -4010,10 +4298,15 @@ private:
                             [&](const use_site* later) { return !exclusive(*later, *use); })) {
                 continue;
             }
+            // The subject of an inspect whose alternative holds the use is
+            // evaluated before it.
             const auto alone = std::ranges::none_of(of_target(use->target),
                 [&](std::size_t index) {
                     const auto& site = sites[index];
-                    return &site != use && !site.compile_time && !exclusive(site, *use);
+                    return &site != use && !site.compile_time && !exclusive(site, *use) &&
+                        !(site.subject_of != nullptr &&
+                          std::ranges::find(use->after_subject, site.subject_of) !=
+                              use->after_subject.end());
                 });
             // A pack parameter in its own expansion names each element once.
             const auto pack = use->target->declared_parameter != nullptr &&
@@ -4156,11 +4449,22 @@ private:
 
     // Whether `statements` mention the name, recording no last use there.
     auto probe(const statement_list& statements) -> bool {
-        const auto saved = live_at_exit_;
+        const auto saved = std::pair{live_at_exit_, live_at_jump_};
         const auto before = mentions_found_;
-        live_at_exit_ = true;
+        live_at_exit_ = live_at_jump_ = true;
         static_cast<void>(scan(statements, 0, true));
-        live_at_exit_ = saved;
+        std::tie(live_at_exit_, live_at_jump_) = saved;
+        return mentions_found_ != before;
+    }
+
+    // Returns whether the body of a loop the name outlives mentions it. The
+    // body is live at its end and at a `break` or `continue`.
+    auto scan_loop_body(const statement_list& body) -> bool {
+        const auto saved = live_at_jump_;
+        const auto before = mentions_found_;
+        live_at_jump_ = true;
+        static_cast<void>(scan(body, 0, true));
+        live_at_jump_ = saved;
         return mentions_found_ != before;
     }
 
@@ -4336,10 +4640,11 @@ private:
             for (const auto& handler : form.handlers) {
                 handler_live = scan(handler.body, 0, live) || handler_live;
             }
-            const auto saved = live_at_exit_;
+            const auto saved = std::pair{live_at_exit_, live_at_jump_};
             live_at_exit_ = live_at_exit_ || handler_live;
+            live_at_jump_ = live_at_jump_ || handler_live;
             live = scan(form.body, 0, live || handler_live);
-            live_at_exit_ = saved;
+            std::tie(live_at_exit_, live_at_jump_) = saved;
             return live;
         }
         case statement_kind::if_statement: {
@@ -4352,11 +4657,11 @@ private:
         case statement_kind::do_statement: {
             const auto& form = value.as<statement::loop_form>();
             return probe(key(condition), form.condition, point) ||
-                probe(key(next), form.next, point) || probe(form.body) || live;
+                probe(key(next), form.next, point) || scan_loop_body(form.body) || live;
         }
         case statement_kind::for_statement: {
             const auto& form = value.as<statement::loop_form>();
-            if (probe(key(next), form.next, point) || probe(form.body)) return true;
+            if (probe(key(next), form.next, point) || scan_loop_body(form.body)) return true;
             return scan_text(key(condition), form.condition, point, live);
         }
         case statement_kind::contract_statement: {
@@ -4372,7 +4677,7 @@ private:
         }
         case statement_kind::break_statement:
         case statement_kind::continue_statement:
-            return live_at_exit_;
+            return live_at_jump_;
         case statement_kind::using_declaration:
             break;
         }
@@ -5863,9 +6168,24 @@ auto check_namespace_names(const ir_program& program, const scope_model& scopes,
         });
 }
 
+// Whether the name at `token` of `text` is the operand of a postfix `&`, `x&`.
+auto is_address_operand(const expression_text& text, std::size_t token) -> bool {
+    const auto find = [&](const auto& self, const expression& node) -> bool {
+        if (node.kind == expression_kind::postfix && node.children.size() == 1 &&
+            text.tokens[node.op].text == "&" && node.children.front().first == token &&
+            node.children.front().last == token + 1) {
+            return true;
+        }
+        return std::ranges::any_of(node.children, [&](const expression& child) {
+            return child.first <= token && token < child.last && self(self, child);
+        });
+    };
+    return find(find, text.root);
+}
+
 // Rejects an object, object alias, local or statement parameter whose
 // initializer uses its own name: the mention finds the declaration being
-// initialized.
+// initialized. Its address `x&`, also captured as `x&$`, is no use.
 auto check_own_initializers(const ir_program& program, const scope_model& scopes,
                             std::vector<diagnostic>& diagnostics) -> void {
     const auto check = [&](const parsed_expression& initializer, const scope_entry* entry,
@@ -5874,7 +6194,8 @@ auto check_own_initializers(const ir_program& program, const scope_model& scopes
         auto reported = false;
         for_each_mention(initializer.tree(), [&](const mention& value) {
             if (reported || value.compile_time || value.function_name ||
-                scopes.lookup(value.name(), point) != entry) {
+                scopes.lookup(value.name(), point) != entry ||
+                is_address_operand(*value.text, value.token)) {
                 return;
             }
             reported = true;
@@ -6305,8 +6626,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
                 std::string{forward_temporary_message}});
         }
         else if (forwards && expression_body && !discards &&
-                 refers_into_function(returned_name(declaration.body), declaration, scopes, {},
-                                      reference)) {
+                 returns_into_function(declaration.body, declaration, scopes, {}, reference)) {
             if (reference) {
                 diagnostics.push_back({"forward-return-reference", diagnostic_severity::error,
                     token_span(declaration.body, 0, declaration.span),
@@ -6366,6 +6686,11 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
         const auto reads = postcondition_reads(declaration, state, context);
         context.postcondition_reads = &reads;
         context.returns_value = returns_value(declaration);
+        auto member_initializations = std::set<statement_id>{};
+        for (const auto& initializer : declaration.member_initializers) {
+            if (initializer.source) member_initializations.insert(*initializer.source);
+        }
+        context.member_initializations = &member_initializations;
         if (expression_body) {
             analyze_expression_body(declaration, state, context);
             report_uninitialized(state, diagnostics);

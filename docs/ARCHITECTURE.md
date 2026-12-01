@@ -759,7 +759,8 @@ absence of Cpp1 type information.
   local, or of a `copy`, `move` or `forward` parameter or statement
   parameter, on each path becomes `cpp2::move(x)` or `CPP2_FORWARD(x)`, and a
   member's last use in a `move this` function becomes `cpp2::move(*this).m`.
-  Mentions inside a loop are never last uses for names declared outside it,
+  Mentions inside a loop are last uses for names declared outside it only
+  where every path from one reaches a `return` or `throw` without another,
   both branches of an `if` are searched, a capture `x$` is a mention where its
   function expression appears, and two mentions separated by a binary
   operator are both left unchanged. Assignment targets, `out`, `inout` and

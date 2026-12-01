@@ -654,3 +654,53 @@ TEST_CASE("a name a for-comprehension initializes is an element of its range",
     CHECK(at(result, 7, 63));
     CHECK(found.size() == 2);
 }
+
+TEST_CASE("an integer-literal subscript is a part of its object", "[experiments][exclusivity][hunt]") {
+    const auto result = translate(std::string{callees} +
+        "P: type = { public x: int = 0; public y: int = 0; }\n"
+        "f: (inout v: std::vector<P>) = {\n"
+        "    two(v[0].x, v[0].y);\n"
+        "    two(v[0].x, v[1].x);\n"
+        "    two(v[0].x, v[0].x);\n"
+        "    (inout e := v[0]) two(e.x, v[0].y);\n"
+        "    (inout g := v[0]) two(g.x, v[0].x);\n"
+        "}\n");
+    const auto line = [&](std::uint32_t row) {
+        return std::ranges::any_of(violations(result),
+            [&](const auto& issue) { return issue.span.begin.line == row; });
+    };
+    const auto first = static_cast<std::uint32_t>(
+        std::ranges::count(callees, '\n') + 3);
+    CHECK_FALSE(line(first));
+    CHECK(line(first + 1));
+    CHECK(line(first + 2));
+    CHECK_FALSE(line(first + 3));
+    CHECK(line(first + 4));
+}
+
+TEST_CASE("a comprehension over an optional holds a value of its own",
+          "[experiments][exclusivity][comprehension][hunt]") {
+    const auto result = translate(
+        "two: (inout a: std::optional<int>, inout b: std::optional<int>) = { }\n"
+        "f: (inout o: std::optional<int>) = {\n"
+        "    q: std::optional<int> = for o do (i) yield i + 1;\n"
+        "    two(o, q);\n"
+        "    _ = q;\n"
+        "}\n", true, "comprehension");
+    CHECK(violations(result).empty());
+}
+
+TEST_CASE("a pointee is a part of its pointer", "[experiments][exclusivity][hunt]") {
+    const auto result = translate(std::string{callees} +
+        "P: type = { public x: int = 0; public y: int = 0; }\n"
+        "repoint: (inout p: *P, inout x: int) = { x++; }\n"
+        "f: (inout pp: *P) = {\n"
+        "    two(pp*.x, pp*.y);\n"
+        "    two(pp*.x, pp*.x);\n"
+        "    repoint(pp, pp*.x);\n"
+        "}\n");
+    const auto found = violations(result);
+    for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
+    CHECK(at(result, 9, 16));
+    CHECK(found.size() == 1);
+}

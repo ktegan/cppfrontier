@@ -75,7 +75,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   enclosing namespace declares none.
 - **Own initializer.** An object, `==` constant, local or statement parameter
   whose initializer names itself, `g: int = g + 1;` or `k: int == k + 1;`, is
-  `own-initializer` in every scope.
+  `own-initializer` in every scope. Its address `x&`, also captured as
+  `x&$`, and a compile-time mention such as `sizeof(x)` are no use, so a
+  recursive function expression calls itself as `(fib&$*)(n - 1)`
+  (`recursive_function_expression` port).
 - **Namespace-scope objects** need a declared type unless they are `==`
   constants, since a deduced type cannot be declared before its definition,
   and their initializer is an expression: `x: int = { return 1; }` is
@@ -586,6 +589,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   type that it names, or `cpp2::impl::braced_constant<T>{x}` for a constant
   `x` (see "One initializer"), which binds a reference as `braced` does and
   is `T{x}` for another type, whose narrowing checks the constant's value.
+  A data member of a type that may be a reference set from one value, by
+  its default initializer or a constructor, is `cpp2::impl::braced<T>(x)`,
+  also for a literal, which rejects binding a temporary that the member
+  would outlive, as `m: cpp1_ref<const S> = make();`.
 - **Generated assignments** follow types.md's graphic. A copy constructor
   `(out this, that)` gives the move constructor, and also both assignments
   when no more specific copy or move function is written; a copy assignment
@@ -754,7 +761,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   that a token the expression parser does not place in an expression names
   counts too. Any other use reads it: an operand of another operator
   (postfix `~` included), `is`, an interpolation, a condition, any other
-  assignment's value, or the capture of a nested function expression. A `==` function expression is never `mutable`.
+  assignment's value, or the capture of a nested function expression. A `==` function expression is never `mutable`,
+  so Cpp1 rejects one whose body changes a capture (g++: "assignment of
+  read-only variable '_0'").
 - **Virtual functions** may have an expression body. One that deduces its
   return type is `virtual-deduced-return`, since Cpp1 forbids it, and one
   with named returns is `virtual-named-returns`: each class would declare
@@ -870,7 +879,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `-> _`, `-> forward _` or `-> forward_ref _`, whose `if constexpr`
   branches may each return. The paths are those the initialization
   check follows: an `if` without `else` and a loop may fall through, and a
-  `catch` handler starts where its `try` block may throw. A path ends at
+  `catch` handler starts where its `try` block may throw, also after a block
+  that cannot, since what a call throws is not known. A path ends at
   `return`, at `throw`, at an expression statement that is one call of a
   function that does not return, and after a `while` or `do` loop whose
   condition is the literal `true`, possibly parenthesized, and that no
@@ -924,8 +934,20 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   into what its initializer or range refers into, and a function parameter
   of such a type is the caller's object; so do a condition binding
   and a let-else name, into their subject (experiments `condition-bindings`
-  and `let-else`); one whose initializer names nothing, as
-  `r: cpp1_ref<const int> = 1;`, which binds a temporary, is a local.
+  and `let-else`). One of these bound to what names nothing, as
+  `r: cpp1_ref<const int> = 1;` or `(e := x + 1)`, which binds a temporary,
+  is a local; one bound to a dereference `p*` refers into the pointee, which
+  is a local only where `p` is a local or statement parameter initialized
+  with the address `x&` of one. A returned `inspect` refers into what each
+  alternative's value refers into, where a name the alternative binds
+  refers into the subject. A reference local initialized with a call
+  `f(args)` of a function refers into the call's result: when a forwarding
+  return returns it, the generated Cpp1 holds
+  `static_assert(std::is_reference_v<decltype(f(args))>)` beside it, so a
+  call that returns a value is rejected by the Cpp1 compiler. A returned
+  member or element of a call's result, as `make().v` or `make_vec()[0]`,
+  refers into a temporary when the call returns a value; the translator,
+  which does not know the call's return type, does not reject it.
 - **Forwarding returns.** A reference return may not refer into an object the
   function owns: a local or a `copy` or `move` parameter, but never `this`,
   which is the caller's object. A `-> forward T` or
@@ -943,10 +965,17 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   and `(move s: std::string) = s`, a `std::string&&`, is rejected by the Cpp1
   compiler with the translator's message. An `in` parameter is the caller's
   object, or a copy that `decltype` returns by value, so `(x) = x` is
-  accepted in every function, named or not.
+  accepted in every function, named or not. A call of a function not
+  declared here whose arguments are each owned, an `in` parameter not passed
+  by reference, a literal or a local, as `(a: int, b: int) = std::max(a, b)`,
+  may return a reference to one, so the same `static_assert` holds for it,
+  and for a cast `x as T` of one, as `(x: int) = x as int`.
 - **Returned addresses.** A return of the address of an object the
   function owns, `return x&;` or `= x&;` for a local or an `in`, `copy` or
-  `move` parameter (an `in` one may be passed by value), is
+  `move` parameter (an `in` one may be passed by value, unless its type is
+  deduced or a standard string, container, smart pointer, `std::function`
+  or `std::any`, which `in` passes by reference, so `(v: std::vector<int>) =
+  v[0]&` and `(x) = std::max(x, 0)` are accepted), is
   `owned-address-return` in every function, as the pointer dangles. What
   it refers into is found as above, so `return v[0]&;` of a local `v` is
   rejected and `return p*&;` is not (`owned_address_return_error`,
@@ -1253,7 +1282,17 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `for v do (move x)` over an lvalue `v` does not compile
   (`std::views::as_rvalue` gives rvalue elements), and a typed `forward` one
   takes an lvalue or an rvalue convertible to its type, as function
-  parameters do.
+  parameters do. A typed `in` statement parameter whose initializer is
+  parenthesized constructs a `T const` from it, and a typed `move` or
+  `forward` one whose initializer is a list, `()`, `(a, b)` or `(xs...)`,
+  constructs a `T`, as a `copy` one does; `(forward g: T = (q))` binds `q`
+  as `= q` does. A statement parameter that binds a reference, one neither
+  `copy` nor constructed from a list, first holds each temporary its
+  initializer refers into through member accesses, subscripts, member calls
+  and `as` casts in an `auto&&` reference, so in `(s := mk()[1])` the
+  vector `mk()` lives as long as `s`, as does the subject of a condition
+  binding and a let-else value (experiments `condition-bindings` and
+  `let-else`) and a `?` operand (experiment `try-operator`).
 - **Statement parameter lists.** A parenthesized list that a block or loop
   follows is statement parameters, since it cannot be an expression: `()`
   declares none, and a name without an initializer, as in `(x) { }`, is
@@ -1324,7 +1363,9 @@ leaves open.
   in `f(x, x)`, is not its definite last use, except that the values of an
   inspect's alternatives are exclusive paths: in
   `inspect v -> T { is 1 = take(x); is _ = x; }` each mention is a last use,
-  as is a capture `x$` in an alternative. A mention in the subject, a pattern or a guard is evaluated with them.
+  as is a capture `x$` in an alternative. A mention in the subject, a pattern or a guard is evaluated with them,
+  but a mention in an alternative that binds no name follows the subject, so
+  in `inspect p -> T { is _ = p; }` the alternative's `p` is the last use.
 - **Statement parameters.** An `in`, `inout` or `forward` statement
   parameter refers to the object its initializer names, so a mention of it
   is a use of the names the initializer mentions that is never moved: in
@@ -1336,7 +1377,10 @@ leaves open.
   and `(copy r: cpp1_ref<std::string> = s)`.
 - **Leaving the scope.** A `return`, `throw`, `break` or `continue` leaves the
   name's scope, so the last mention before it is a definite last use
-  (`if b { g(x); return; }`), unless it is inside a loop the name outlives. A
+  (`if b { g(x); return; }`), also inside a loop the name outlives for a
+  `return` or `throw`; a loop may run again after `break`, `continue` or the
+  end of its body, so the last mention before those, and a mention in its
+  condition or `next` clause, is not one (`loop_return_last_use` port). A
   `catch` handler's last mention is a last use; a mention in the `try` body
   is not when a handler may mention the name after it.
 - **Postconditions** are checked after a `return`'s value is computed, and a
@@ -1355,7 +1399,9 @@ leaves open.
   from being the last use. When every candidate of the call in this file
   takes the argument in an `inout` parameter, other than the `this` of a
   virtual function, which has no ref-qualifier, as `grow(x)` for
-  `grow: (inout s: std::string)`, the call is `inout-last-use`, which
+  `grow: (inout s: std::string)`, or one of the parameters from its
+  position on for a pack expansion `xs...`, also for a member path `grow(a.v)`
+  of the name, the call is `inout-last-use`, which
   names the fix (also for a name whose last use forwards it, such as a
   `std::string` local or a name destructured from a known element type,
   `std::string` of a `std::pair<std::string, int>`, unless it is a
@@ -1374,11 +1420,14 @@ leaves open.
   adds the functions of that name of the namespace of each argument's type,
   also those a using-declaration there names:
   of a fundamental type none, of a type declared here without bases or
-  template arguments its namespace, and of any other type every namespace,
+  template arguments its namespace, of a standard type `std::T<args>` those
+  of its template arguments, and of any other type every namespace,
   or, where ordinary lookup finds none, functions the translator cannot see. A UFCS call `x.f()` or `x.f<T>()` is diagnosed only for `x` of a
   fundamental or pointer type or a type this translation unit declares
   with bases it declares: another type, such as `std::string`, may have a
-  member `f`. A
+  member `f`. A receiver is not moved when a candidate takes it as
+  `inout this`, which an rvalue would not call, as in `s.f(5)` with overloads
+  `f: (inout this, x: int)` and `f: (this, x: std::string)`. A
   qualified call `x.N::f()` passes `x` to the `N::f` it names, as its
   `this` or first argument. An operator is a call when its operand's type
   is declared here: `a(x)` and `a[i]` call the members `operator()` and

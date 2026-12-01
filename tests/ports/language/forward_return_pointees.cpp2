@@ -1,0 +1,24 @@
+// Source: functions.md `-> forward T`: a reference local or statement
+// parameter bound to `p*` refers into the pointee, which is the caller's
+// object unless `p` holds the address of a local, so it may be returned; a
+// returned `inspect` may return what each alternative's value refers to
+// (`forward_return_referents_error` port). A reference local bound to a call
+// that returns a reference may be returned too. Upstream rejects the
+// `inspect` expression body.
+g: int = 1;
+get_ref: () -> forward int = g;
+local: (p: *int) -> forward int = { r: cpp1_ref<int> = p*; return r; }
+parameter: (p: *int) -> forward int = { (inout e := p*) { return e; } }
+call: () -> forward int = { r: cpp1_ref<int> = get_ref(); return r; }
+pick: (n: int, inout v: std::vector<int>) -> forward const int = inspect n -> cpp1_ref<const int> {
+    is 0 = v[0];
+    is _ = v[1];
+};
+main: () = {
+    x := 2;
+    local(x&) = 3;
+    parameter(x&) += 1;
+    call() = 5;
+    v: std::vector<int> = (6, 7);
+    std::cout << x << g << pick(0, v) << pick(1, v) << "\n";
+}

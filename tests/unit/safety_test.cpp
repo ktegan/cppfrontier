@@ -1617,3 +1617,53 @@ TEST_CASE("a local initialized with a member or an address of any operand takes 
                 "    c := fp(1);\n    c++;\n"
                 "}\n") == "7 12 ");
 }
+
+TEST_CASE("a reference bound to a temporary is checked where it would dangle",
+          "[safety][returns][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "S: @struct type = { v: int = 5; }\n"
+        "make: () -> S = S();\n"
+        "value: () -> int = 1;\n"
+        "H: type = {\n"
+        "    m: cpp1_ref<const S> = make();\n"
+        "    n: cpp1_ref<const S>;\n"
+        "    operator=: (out this) = { n = make(); }\n"
+        "}\n"
+        "f: () -> forward const int = { r: cpp1_ref<const int> = value(); return r; }\n"
+        "g: () -> int = { r: cpp1_ref<const int> = value(); return r; }\n");
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    CHECK(result.cpp1.find("cpp2::cpp1_ref<S const > m = "
+                           "cpp2::impl::braced<cpp2::cpp1_ref<S const >>(make());") !=
+          std::string::npos);
+    CHECK(result.cpp1.find(": n(cpp2::impl::braced<cpp2::cpp1_ref<S const >>(make()))") !=
+          std::string::npos);
+    // Only the reference local that a forwarding return returns is checked.
+    const auto check = std::string{"static_assert(std::is_reference_v<decltype(value())>, "
+                                   "\"a 'forward' return cannot return a temporary\");"};
+    const auto first = result.cpp1.find(check);
+    CHECK(first != std::string::npos);
+    CHECK(result.cpp1.find(check, first + 1) == std::string::npos);
+}
+
+TEST_CASE("a deduced return of an unknown call of owned arguments must be a value",
+          "[safety][returns][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "g: (a: int, b: int) -> forward _ = std::max(a, b);\n"
+        "h: (copy a: std::string, copy b: std::string) = std::max(a, b);\n"
+        "k: (a: std::string, b: std::string) = std::max(a, b);\n"
+        "m: (a: int) = std::max(a, 0);\n"
+        "n: (x) = std::max(x, x);\n"
+        "p: (x: int) = x as int;\n");
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    const auto check = std::string{"static_assert(!std::is_reference_v<decltype(std::max("};
+    CHECK(result.cpp1.find(check + "a, b))>") != std::string::npos);
+    CHECK(result.cpp1.find(check + "CPP2_FORWARD(a), CPP2_FORWARD(b)))>") != std::string::npos);
+    CHECK(result.cpp1.find(check + "a, 0))>") != std::string::npos);
+    CHECK(result.cpp1.find("static_assert(!std::is_reference_v<decltype(cpp2::impl::as_<int>(x))>") !=
+          std::string::npos);
+    // `in` passes a std::string or a deduced type by reference, so `k` and `n`
+    // return the caller's object.
+    CHECK(std::ranges::count(result.cpp1, '!') == 4);
+}

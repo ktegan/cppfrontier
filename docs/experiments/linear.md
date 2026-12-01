@@ -20,7 +20,9 @@ type declared in this translation unit. A value is consumed only by:
   `Holder(c)` or
   `pool.release(c)`, including `this` of a UFCS call, `c.close()` for
   `close: (move this)`;
-- being a whole initializer, `d: Conn = c;`, or a capture `c$`;
+- being a whole initializer, `d: Conn = c;`, including the first assignment
+  `d = c;` of a deferred local and a constructor's member initialization
+  `m = c;`, or a capture `c$`;
 - `return x;`;
 - an explicit `move x`.
 

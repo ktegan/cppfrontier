@@ -33,14 +33,21 @@ struct access_path final {
     // the access of that whole path.
     std::vector<access_path> within;
 
-    // Whether one access is the other or contains it. Distinct parts of one
+    // Whether one access is the other or contains it. Distinct members of one
     // element are disjoint, and an element overlaps any part of its container.
+    // A constant subscript `[0]` is a part: the same one is the same element,
+    // and two others may be too. A pointer's pointee `p*` is a part of `p`
+    // that does not overlap the pointer itself.
     [[nodiscard]] auto overlaps(const access_path& other) const -> bool {
         if (object == nullptr || other.object == nullptr) return false;
         if (object == other.object) {
             const auto common = std::min(parts.size(), other.parts.size());
-            return std::equal(parts.begin(), parts.begin() + static_cast<std::ptrdiff_t>(common),
-                              other.parts.begin());
+            for (auto index = std::size_t{0}; index < common; ++index) {
+                if (parts[index] == other.parts[index]) continue;
+                return parts[index].starts_with('[') && other.parts[index].starts_with('[');
+            }
+            const auto& longer = parts.size() > common ? parts : other.parts;
+            return longer.size() == common || longer[common] != "*";
         }
         return (!within.empty() && within.front().overlaps(other)) ||
             (!other.within.empty() && overlaps(other.within.front()));
@@ -51,20 +58,39 @@ struct access_path final {
 // outermost text.
 using argument_mention = std::pair<access_path, std::size_t>;
 
-// The members of each path `x.a.b` of a text, by the token of `x`, without a
-// member function it calls.
+// The parts of each path `x.a.b`, `x[0].a` or `p*.a` of a text, by the token
+// of `x`, without a member function it calls: members, integer-literal
+// subscripts `[0]` and dereferences `*`.
 using member_paths = std::unordered_map<std::size_t, std::vector<std::string>>;
 
 auto paths_of(const expression_text& text) -> member_paths {
     auto result = member_paths{};
     const auto& tokens = text.tokens;
+    const auto part = [&](const expression& node) -> std::optional<std::string> {
+        if (node.kind == expression_kind::member && tokens[node.op].text == "." &&
+            node.children.size() == 2 && is_single_name(node.children[1])) {
+            return tokens[node.children[1].first].text;
+        }
+        if (node.kind == expression_kind::postfix && node.children.size() == 1 &&
+            tokens[node.op].text == "*") {
+            return "*";
+        }
+        if (node.kind == expression_kind::subscript && node.children.size() == 2) {
+            const auto& index = node.children[1];
+            if (index.kind == expression_kind::literal && index.last == index.first + 1 &&
+                tokens[index.first].kind == expression_token_kind::number) {
+                return "[" + tokens[index.first].text + "]";
+            }
+        }
+        return std::nullopt;
+    };
     const auto visit = [&](const auto& self, const expression& node, bool callee) -> void {
-        if (node.kind == expression_kind::member) {
+        if (node.kind == expression_kind::member || node.kind == expression_kind::subscript ||
+            node.kind == expression_kind::postfix) {
             auto names = std::vector<std::string>{};
             const auto* object = &node;
-            while (object->kind == expression_kind::member && tokens[object->op].text == "." &&
-                   object->children.size() == 2 && is_single_name(object->children[1])) {
-                names.insert(names.begin(), tokens[object->children[1].first].text);
+            for (auto name = part(*object); name; name = part(*object)) {
+                names.insert(names.begin(), std::move(*name));
                 object = &object->children[0];
             }
             if (object != &node && is_single_name(*object)) {
@@ -531,7 +557,7 @@ private:
             for (const auto& found : form->parameters) {
                 if (&found.value != parameter) continue;
                 const auto point = scopes_.at(found);
-                if (const auto* range = comprehension_range(found.initializer)) {
+                if (const auto* range = comprehension_range(found.initializer, point)) {
                     return referred_text{&found.initializer, point, false, range};
                 }
                 if (constructs_from_list(found) || !refers(found.value, point)) return std::nullopt;
@@ -567,18 +593,19 @@ private:
         if (data.kind != declaration_kind::object || data.is_alias || data.initializer.empty()) {
             return std::nullopt;
         }
-        if (const auto* range = comprehension_range(data.initializer)) {
+        if (const auto* range = comprehension_range(data.initializer, point)) {
             return referred_text{&data.initializer, point, false, range};
         }
         if (!is_reference_type(data.type, scopes_, point)) return std::nullopt;
         return referred_text{&data.initializer, point};
     }
 
-    // The range of `text` when it is a for-comprehension, a view whose
-    // elements are those of the range, through a range that is itself one;
-    // else null.
-    [[nodiscard]] static auto comprehension_range(const parsed_expression& text)
-        -> const expression* {
+    // The range of `text` at `point` when it is a for-comprehension over a
+    // source that is visibly a range, a view whose elements are those of the
+    // range, through a range that is itself one; else null, as for an
+    // optional source, whose comprehension holds a value of its own.
+    [[nodiscard]] auto comprehension_range(const parsed_expression& text,
+                                           scope_point point) const -> const expression* {
         const auto ungrouped = [](const expression* value) {
             while (value != nullptr && value->kind == expression_kind::group &&
                    value->children.size() == 1) {
@@ -591,20 +618,30 @@ private:
         while (range->kind == expression_kind::comprehension) {
             range = ungrouped(&range->children.front());
         }
-        return range;
+        return types_.is_range(text.tree(), *range, point) ? range : nullptr;
     }
 
     // The object a name, member path or subscript path binds as a whole.
-    // `exact` is cleared when the path holds a subscript.
+    // `exact` is cleared when the path holds a subscript other than a part `[0]`.
     [[nodiscard]] auto bound_object(const expression_text& text, const expression& node,
                                     scope_point point, const member_paths& paths,
                                     bool* exact = nullptr) const -> access_path {
         const auto* root = &node;
+        auto subscripts = std::ptrdiff_t{0};
         while (root->kind == expression_kind::member || root->kind == expression_kind::subscript ||
-               root->kind == expression_kind::group) {
+               root->kind == expression_kind::group ||
+               (root->kind == expression_kind::postfix && text.tokens[root->op].text == "*")) {
             if (root->children.empty()) return {};
-            if (root->kind == expression_kind::subscript && exact != nullptr) *exact = false;
+            if (root->kind == expression_kind::subscript) ++subscripts;
             root = &root->children.front();
+        }
+        if (exact != nullptr && subscripts > 0) {
+            const auto path = paths.find(root->first);
+            if (path == paths.end() || std::ranges::count_if(path->second, [](const auto& part) {
+                    return part.starts_with('[');
+                }) != subscripts) {
+                *exact = false;
+            }
         }
         if (single_name(text, *root)) return access_at(text, root->first, point, paths);
         const auto name = qualified_name(text, *root);
@@ -736,7 +773,9 @@ private:
     [[nodiscard]] static auto spell(const access_path& access) -> std::string {
         auto result = access.object->kind == scope_model::entry_kind::type ? std::string{}
                                                                            : access.object->name;
-        for (const auto& part : access.parts) result += (result.empty() ? "" : ".") + part;
+        for (const auto& part : access.parts) {
+            result += (result.empty() || part.starts_with('[') || part == "*" ? "" : ".") + part;
+        }
         return result.empty() ? "this" : result;
     }
 

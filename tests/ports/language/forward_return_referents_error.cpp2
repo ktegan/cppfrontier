@@ -1,0 +1,26 @@
+// Source: functions.md `-> forward T`: a statement parameter or reference
+// local bound to a value that names nothing, as a literal, binds a temporary,
+// one bound to `p*` refers into the pointee, which is the function's own
+// where `p` holds the address of a local, and a returned `inspect` refers
+// into each alternative's value (`forward_return_pointees` port). Upstream
+// accepts each and returns a dangling reference.
+// expect-error: (13,49): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (15,64): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (16,67): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (19,5): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (23,5): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (25,58): error: a 'forward' return cannot return a reference into a local variable
+literal: () -> forward const int = { (e := 1) { return e; } }
+g: int = 1;
+sum: (x: int) -> forward const int = { for (x + 1, x) do (e) { return e; } return g; }
+pointee: () -> forward int = { x := 1; p := x&; (inout e := p*) { return e; } }
+element: (n: int) -> forward const int = {
+    v: std::vector<int> = (1, 2);
+    return inspect n -> cpp1_ref<const int> { is 0 = v[0]; is _ = v[1]; };
+}
+bound: (v: std::variant<int, long>) -> forward const int = {
+    w := v;
+    return inspect w -> cpp1_ref<const int> { is int = w as int; is _ = 0; };
+}
+owned: (copy v: std::vector<int>) -> forward const int = inspect v -> cpp1_ref<const int> { is _ = v[0]; };
+main: () = { }

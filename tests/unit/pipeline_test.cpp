@@ -3222,7 +3222,7 @@ TEST_CASE("a local's initializer calls its member", "[ufcs]") {
         "}\n");
     INFO(cpp1);
     CHECK(cpp1.find("auto f = t().f();") != std::string::npos);
-    CHECK(cpp1.find("g = t().g()") != std::string::npos);
+    CHECK(cpp1.find("g = CPP2_FORWARD(__cpp2_parameter_4_5_0_root_0).g()") != std::string::npos);
     CHECK(cpp1.find("static_cast<void>(t().h());") != std::string::npos);
     CHECK(cpp1.find("static_cast<void>(CPP2_UFCS(k)(t()));") != std::string::npos);
     CHECK(cpp1.find("static_cast<void>(CPP2_UFCS(m)(t()));") != std::string::npos);
@@ -4224,8 +4224,9 @@ TEST_CASE("last uses in contracts, inspect and statement parameters", "[last-use
                     "    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater(x,cpp2::impl::zero)) )") !=
           std::string::npos);
     CHECK(cpp1.find("return int{0}; }(CPP2_FORWARD(x));") != std::string::npos);
-    // The subject and an alternative's value are in one statement.
-    CHECK(cpp1.find("return cpp2::i64{CPP2_UFCS(ssize)(x)}; }(x);") != std::string::npos);
+    // An alternative that binds no name follows the subject, so it may move it.
+    CHECK(cpp1.find("return cpp2::i64{CPP2_UFCS(ssize)(CPP2_FORWARD(x))}; }(x);") !=
+          std::string::npos);
     CHECK(cpp1.find("g(CPP2_FORWARD(y));\n        }") != std::string::npos);
     CHECK(cpp1.find("g(CPP2_FORWARD(z));") != std::string::npos);
     CHECK(cpp1.find("g(s);") != std::string::npos);

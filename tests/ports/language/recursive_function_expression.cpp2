@@ -1,0 +1,11 @@
+// Source: written for cppfrontier. A local's address and a compile-time
+// mention are no use in its own initializer, so a function expression
+// captures its own object's address, `fib&$`, to call itself.
+main: () = {
+    fib: std::function<int(int)> = :(n: int) -> int = {
+        if n < 2 { return n; }
+        return (fib&$*)(n - 1) + (fib&$*)(n - 2);
+    };
+    s: int = sizeof(s);
+    std::cout << fib(10) << " " << s << "\n";
+}

@@ -615,7 +615,9 @@ TEST_CASE("a last use of that moves a reference member through that",
         "}\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(result.cpp1.find(": k{that.k}, r{cpp2::move(that).r}") != std::string::npos);
+    CHECK(result.cpp1.find(": k{that.k}, "
+                           "r(cpp2::impl::braced<cpp2::cpp1_ref<std::string>>(cpp2::move(that).r))") !=
+          std::string::npos);
     CHECK(compile_check(result.cpp1));
 }
 

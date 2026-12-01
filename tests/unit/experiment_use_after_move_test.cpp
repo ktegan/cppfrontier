@@ -662,3 +662,20 @@ TEST_CASE("a let-else name or a condition binding reads the local it refers into
     CHECK(has_diagnostic(result, "use-after-move", 18));
     CHECK(count_of(result, "use-after") == 3);
 }
+
+TEST_CASE("a standard class made by a constructor call is followed",
+          "[experiments][use-after-move][hunt]") {
+    const auto result = translate(
+        "take: (move s: std::string) = { std::cout << s; }\n"
+        "takev: (move v: std::vector<int>) = { }\n"
+        "main: () = {\n"
+        "    s := std::string(\"a\");\n"
+        "    take(move s);\n"
+        "    std::cout << s.size();\n"
+        "    v := std::vector<int>(3);\n"
+        "    takev(move v);\n"
+        "    std::cout << v.size();\n"
+        "}\n");
+    CHECK(has_diagnostic(result, "use-after-move", 6));
+    CHECK(has_diagnostic(result, "use-after-move", 9));
+}
