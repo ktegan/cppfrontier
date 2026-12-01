@@ -5507,6 +5507,86 @@ auto check_comparisons(const ir_program& program, const known_types& types,
     });
 }
 
+// Whether `text` is one string literal with an interpolation, which makes a
+// temporary std::string.
+auto is_interpolated_literal(const parsed_expression& text) -> bool {
+    const auto* node = whole_expression(text.tree());
+    if (node == nullptr || node->kind != expression_kind::literal) return false;
+    auto interpolates = false;
+    for (auto index = node->first; index < node->last; ++index) {
+        const auto& tree = text.tree();
+        const auto& token = tree.tokens[index];
+        if (token.kind != expression_token_kind::string) return false;
+        interpolates = interpolates || token.text.starts_with('$') ||
+            !interpolated_expressions(token.text).empty();
+    }
+    return interpolates;
+}
+
+// Whether the type `type` names a view, as `std::string_view` or `std::span<T>`.
+auto is_view_type(const type_id& type) -> bool {
+    const auto* core = &type;
+    while (core->kind == type_kind::constant && !core->children.empty()) {
+        core = &core->children.front();
+    }
+    if (core->kind != type_kind::name || core->components.empty()) return false;
+    const auto& name = core->components.back().identifier;
+    return name.ends_with("string_view") || name == "span";
+}
+
+// An interpolation makes a temporary std::string, which a `==` constant cannot
+// hold and a view initialized or returned from it outlives.
+auto check_interpolation_lifetimes(const ir_program& program,
+                                   std::vector<diagnostic>& diagnostics) -> void {
+    const auto report = [&](const parsed_expression& text, source_span span, bool constant) {
+        if (!is_interpolated_literal(text)) return;
+        if (const auto begin = text.position_of(0)) span = {*begin, *begin};
+        diagnostics.push_back({"interpolation-lifetime", diagnostic_severity::error, span,
+            constant ? "a '==' constant cannot hold a string interpolation '(...)$', which "
+                       "makes a std::string at run time - declare it with '='"
+                     : "a string interpolation '(...)$' makes a temporary std::string, which "
+                       "this view would outlive - use std::string"});
+    };
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        if (declaration.is_generated) return;
+        if (declaration.kind == declaration_kind::object) {
+            if (!declaration.alias.empty()) {
+                report(parsed_expression{declaration.alias, false, false, false,
+                                         declaration.alias_begin},
+                       declaration.span, true);
+            }
+            else if (is_view_type(declaration.type)) {
+                report(declaration.body, declaration.span, false);
+            }
+            return;
+        }
+        if (declaration.kind != declaration_kind::function) return;
+        const auto view = is_view_type(declaration.type);
+        if (!declaration.function_statements) {
+            if (view) report(expression_body_text(declaration.body), declaration.span, false);
+            return;
+        }
+        ir_detail::visit_statements(declaration.function_statements->statements,
+                                    [&](const statement& value) {
+            if (const auto* form = std::get_if<statement::declaration_form>(&value.form);
+                form != nullptr && form->declaration) {
+                const auto& local = *form->declaration;
+                if (local.is_alias && local.kind == declaration_kind::object) {
+                    report(local.initializer, value.span, true);
+                }
+                else if (is_view_type(local.type)) {
+                    report(local.initializer, value.span, false);
+                }
+            }
+            const auto* returned = std::get_if<statement::expression_form>(&value.form);
+            if (view && returned != nullptr &&
+                value.kind == statement_kind::return_statement) {
+                report(returned->text, value.span, false);
+            }
+        });
+    });
+}
+
 // A `forward` argument forwards a `forward` parameter, so it begins with the
 // name of one, as in `forward x` or `forward x.member` (functions.md).
 auto check_forward_arguments(const ir_program& program, const scope_model& scopes,
@@ -6440,6 +6520,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
     });
     cppfrontier::check_comparisons(program, types, check_comparisons, experiments, diagnostics);
     check_forward_arguments(program, scopes, diagnostics);
+    check_interpolation_lifetimes(program, diagnostics);
     auto copies = member_copy_checker{scopes, output.plan, diagnostics};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         copies.check(declaration);

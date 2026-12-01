@@ -396,6 +396,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   not fit its code unit, such as `'\x100'`, `"\400"`, `u'\x10000'` or
   `U"\x100000000"`, is an
   error; upstream accepts it, and GCC truncates the value with a warning.
+- A string interpolation held by a `==` constant, or initializing or returned
+  as a `std::string_view` or `std::span`, is `interpolation-lifetime`; upstream
+  emits a constant that does not compile, or a view of a destroyed temporary.
 - A pointer of known type compared with a string literal, `p == "abc"` or
   `inspect p { is "abc" = ...; }`, is `pointer-string-comparison`; upstream
   compares the addresses.

@@ -1250,6 +1250,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `"(x)$"sv` is an error. Adjacent string literals are one literal, as in
   Cpp1, also when a piece has a suffix (`"a"sv "b"sv`), so neither can join
   an interpolated one: `"(x)$" L"b"` and `"a"s "(x)$"` are errors too.
+  The `std::string` is a temporary made at run time, so a `==` constant
+  cannot hold an interpolation, `k: std::string == "(x)$"`, and an object of
+  a view type written as a name ending in `string_view` or `span` cannot be
+  initialized from one, nor a function with such a result type return one,
+  as in `-> std::string_view = "(x)$"` (`interpolation-lifetime`).
   A string literal in an interpolation interpolates and is checked as one
   outside it, except that it may hold a `)$` with no `(`, as text:
   `(std::string(\")$\"))$` is `)$`.
