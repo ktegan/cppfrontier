@@ -710,7 +710,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   and statement parameters, `(copy k := 4) :(y) = f(y);(k);`, but not after
   a member access `.` or `..`. After an expression
   body, `:(x) = f(x);(a)` invokes the function when the parenthesized text is an
-  expression list. Before `)`, `]`, `,`, `.`, `is`, `as`, a template argument
+  expression list; a `(` on a later line than the `;`, as in `f := :() = 1;`
+  followed by the line `(g(x));`, is `function-expression-call`. Before `)`, `]`, `,`, `.`, `is`, `as`, a template argument
   list's `>` or a braced initializer's `}`, the `;` ends only the function
   expression, as in `f(:() = 0;)`; otherwise, also before an `is` or `as`
   that a `:` follows, which declares that name, it ends the statement. An

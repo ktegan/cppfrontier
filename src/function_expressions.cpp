@@ -1113,6 +1113,16 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
         }
         const auto found = function_expression_extent(rewritten, position);
         if (!found) continue;
+        // `f := :() -> int = 1;` and `(g(x));` on the next line read as a call.
+        if (found->end < rewritten.size() && rewritten[found->end - 1].text == ";" &&
+            rewritten[found->end].text == "(" &&
+            rewritten[found->end].span.begin.line > rewritten[found->end - 1].span.end.line) {
+            result.diagnostics.push_back({"function-expression-call",
+                diagnostic_severity::error, rewritten[found->end].span,
+                "this '(' calls the function expression whose body ends with the ';' on the "
+                "line before - end the statement with another ';', or put the call's '(' "
+                "right after the ';' to call it"});
+        }
         auto expression = function_expression{};
         expression.name = "__cpp2_function_expression_" +
             std::to_string(first_index + result.expressions.size());
