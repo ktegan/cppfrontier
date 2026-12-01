@@ -1508,17 +1508,6 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         marked.after = tree.tokens[*found].text;
         return marked;
     }
-    // `f(xs + ...)`: a fold after a callee lacks its own parentheses.
-    if (found && code == "juxtaposed-operands" && *found >= 1 &&
-        tree.tokens[*found - 1].kind != expression_token_kind::punctuation) {
-        const auto fold = [&](const auto& self, const expression& node) -> bool {
-            if (node.first == *found && node.kind == expression_kind::fold) return true;
-            return node.first <= *found && *found < node.last &&
-                std::ranges::any_of(node.children,
-                                    [&](const expression& child) { return self(self, child); });
-        };
-        if (fold(fold, tree.root)) return problem("fold-parentheses", *found);
-    }
     if (found) return problem(code, *found);
     // Otherwise the first token outside every parsed expression. An
     // assignment whose right operand does not parse, or an operator whose
@@ -2099,8 +2088,9 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                                      "with 'is' or 'as' - parenthesize a binary one, as "
                                      "'((xs > 0) && ...)'"}
                    : code == "fold-parentheses"
-                       ? std::string{"a fold expression has its own parentheses, also as a "
-                                     "call's argument: write '(xs + ...)', as in 'f((xs + ...))'"}
+                       ? std::string{"a fold expression is written in parentheses, '(xs + "
+                                     "...)', which may be a call's own when it is the only "
+                                     "argument, 'f(xs + ...)'"}
                    : code == "expansion-operand"
                        ? std::string{"a pack expansion '...' ends the list item it expands, so "
                                      "no operator, call or member access follows it - expand "

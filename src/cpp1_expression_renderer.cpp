@@ -1265,6 +1265,9 @@ private:
         }
         case expression_kind::call:
             return render_call(node);
+        // A fold that shares a call's parentheses, `f(xs + ...)`, gets its own.
+        case expression_kind::fold:
+            return token(node.first) == "(" ? verbatim(node) : "(" + verbatim(node) + ")";
         case expression_kind::subscript:
             return render_subscript(node);
         case expression_kind::conditional:

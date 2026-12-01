@@ -5024,7 +5024,7 @@ private:
         // next element, which `cpp2::impl::cmp_*` would reject, but a fold
         // cannot call it.
         if (check_signedness_ && node.kind == expression_kind::fold && !node.children.empty()) {
-            const auto left = node.op == node.first + 1;
+            const auto left = node.op < node.children.front().first;
             const auto at = left ? node.op + 1 : node.children.front().last;
             auto op = std::string{};
             for (auto index = at; index < (left ? node.children.front().first : node.op); ++index) {

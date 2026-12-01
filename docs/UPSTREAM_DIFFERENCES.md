@@ -1046,8 +1046,7 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   them, so `xs... is int` passes every element to one `is` test and the
   rest do not compile. `f(xs as long...)` expands `xs as long`, which
   upstream rejects.
-  A fold written as a call's argument list, `f(xs + ...)`, is
-  `fold-parentheses`; upstream emits `f((xs + ...))`. A binary operand of a
+  A binary operand of a
   fold, `(xs > 0 && ...)`, is `fold-operand`; upstream emits it, which
   compiles only where it lowers the operand to a call, as a comparison.
 - An empty list `()` is a value where a list is, and as an argument; as an

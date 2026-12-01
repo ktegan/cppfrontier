@@ -622,6 +622,16 @@ private:
             }
             else if (value == "(" || value == "[" || value == "{") {
                 auto items = list();
+                // `f(0 + ... + xs)`: a call's parentheses may be its one
+                // argument's fold's, which then spans what is inside them.
+                if (!items && value == "(") {
+                    position_ = op;
+                    if (auto folded = fold()) {
+                        ++folded->first;
+                        --folded->last;
+                        items.emplace().push_back(*std::move(folded));
+                    }
+                }
                 if (!items) break;
                 const auto kind = value == "[" ? expression_kind::subscript : expression_kind::call;
                 const auto first = operand->first;
