@@ -82,6 +82,9 @@ public:
         // An object declared with `==`, or a value template parameter: a
         // constant expression.
         bool is_constant = false;
+        // An object of deduced type initialized by a function expression with
+        // template parameters, whose `operator()` is a template.
+        bool holds_generic_function = false;
         const statement* declaring_statement = nullptr;
         const parameter* declared_parameter = nullptr;
     };
@@ -244,6 +247,8 @@ private:
 
     std::vector<scope> scopes_;
     std::vector<entry> entries_;
+    // The names of the function expressions that have template parameters.
+    std::unordered_set<std::string, name_hash, std::equal_to<>> generic_function_expressions_;
     // The names declared in any type scope, which a search of bases can find.
     std::unordered_set<std::string, name_hash, std::equal_to<>> member_names_;
     std::unordered_map<const void*, scope_point> statement_points_;
@@ -257,6 +262,10 @@ private:
     std::map<std::tuple<std::string, std::uint32_t, std::uint32_t>, std::vector<const symbol*>>
         parameter_symbols_;
 
+    // Whether a declaration of `kind`, `type` and `initializer` is an object
+    // that holds a generic function expression, see `entry::holds_generic_function`.
+    [[nodiscard]] auto holds_generic_function(declaration_kind kind, const type_id& type,
+                                              std::string_view initializer) const -> bool;
     auto add_scope(scope_kind kind, std::size_t parent, std::size_t anchor,
                    std::vector<source_span> spans, bool generated) -> std::size_t;
     auto add_item(std::size_t scope, source_span span) -> std::size_t;

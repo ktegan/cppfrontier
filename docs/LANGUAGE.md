@@ -1035,6 +1035,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   than a member name after `.`, are `object-template-arguments`, where Cpp1
   would read `(a < b) > (c)`, unless lookup of an unqualified name reaches a
   type with a base not declared here first, which may declare a template.
+  An object of deduced type that a function expression with template
+  parameters initializes, `l := :<T> (x: T) -> T = x + 1;`, takes them for
+  its `operator()` template: `l<int>(2)` is
+  `l.template operator()<int>(2)`.
 - **Postfix `*`, `&` and `~`.** After an operand, `*` and `&` are binary
   when the next token begins an operand (a name, literal, `(`, `::`, `!`, or
   the `:` of a typed value or function expression)

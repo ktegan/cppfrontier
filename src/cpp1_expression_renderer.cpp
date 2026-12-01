@@ -1522,6 +1522,19 @@ private:
         });
     }
 
+    // Whether `node`, as `l<T>`, is an unqualified name with template
+    // arguments that finds an object holding a generic function expression.
+    [[nodiscard]] auto holds_generic_function(const expression& node) const -> bool {
+        if (options_.scopes == nullptr || node.kind != expression_kind::name ||
+            last_separator(node) || !has_template_arguments(node) ||
+            (*tokens_)[node.first].kind != expression_token_kind::identifier) {
+            return false;
+        }
+        const auto* found = options_.scopes->lookup(token(node.first), options_.point);
+        if (found != nullptr) found = options_.scopes->resolve(*found);
+        return found != nullptr && found->holds_generic_function;
+    }
+
     // Whether the qualifier of `node`, which ends at `separator`, names a
     // class: a type or a type template parameter this translation unit
     // declares, or a name with template arguments, which no namespace has.
@@ -2226,6 +2239,12 @@ private:
                 callee.children.front().kind == expression_kind::name &&
                 keyword(callee.children.front().first) == "type") {
                 return render(callee.children.front());
+            }
+            // `l<T>(args)` calls the `operator()` template of the generic
+            // function expression that the object `l` holds.
+            if (holds_generic_function(callee)) {
+                auto text = receiver(callee);
+                return text.insert(text.find('<'), ".template operator()");
             }
             // `x.template f<T>()`, since `x` may be dependent and `f` is a member.
             if (kind == call_kind::member_template) {

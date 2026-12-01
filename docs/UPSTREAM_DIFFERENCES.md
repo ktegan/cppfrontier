@@ -1008,7 +1008,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - Template arguments after a name that names an object, a parameter or a
   statement parameter, as `a<b>(c)` for a local `a` or `N::v<1>(2)`, are
   `object-template-arguments`; upstream emits `a<b>(c)`, which Cpp1 reads as
-  the comparisons `(a < b) > (c)`.
+  the comparisons `(a < b) > (c)`. When the object holds a generic function
+  expression, `l := :<T> (x: T) -> T = x + 1;`, `l<int>(2)` is
+  `l.template operator()<int>(2)` (`generic_function_object_call` port);
+  upstream's `l<int>(2)` does not compile.
 - An `inspect` result type that is deduced (`-> _`, `-> *const _`) or `void`
   is diagnosed, since each value converts to it; upstream emits Cpp1 that does
   not compile.

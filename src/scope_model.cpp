@@ -70,6 +70,11 @@ scope_model::scope_model(const ir_program& program) {
     }
     auto function_expressions = std::vector<const ir_declaration*>{};
     for (const auto& declaration : program.declarations) {
+        if (is_function_expression(declaration) && !declaration.template_parameters.empty()) {
+            generic_function_expressions_.insert(declaration.name);
+        }
+    }
+    for (const auto& declaration : program.declarations) {
         if (is_function_expression(declaration)) function_expressions.push_back(&declaration);
         else add_declaration(declaration, 0, false);
     }
@@ -183,6 +188,15 @@ auto scope_model::add_entry(entry value) -> std::size_t {
     return index;
 }
 
+auto scope_model::holds_generic_function(declaration_kind kind, const type_id& type,
+                                         std::string_view initializer) const -> bool {
+    const auto first = initializer.find_first_not_of(" \t\n");
+    const auto last = initializer.find_last_not_of(" \t\n;");
+    return kind == declaration_kind::object && type.is_wildcard() &&
+        first != std::string_view::npos &&
+        generic_function_expressions_.contains(initializer.substr(first, last + 1 - first));
+}
+
 auto scope_model::add_function_scope(const ir_declaration& declaration, scope_kind kind,
                                      std::size_t parent, std::size_t anchor, bool generated)
     -> std::size_t {
@@ -253,6 +267,10 @@ auto scope_model::add_declaration(const ir_declaration& declaration, std::size_t
         receiver(declaration) != nullptr;
     value.is_static_or_alias = !declaration.alias.empty();
     value.is_constant = declaration.kind == declaration_kind::object && !declaration.alias.empty();
+    value.holds_generic_function =
+        holds_generic_function(declaration.kind, declaration.type,
+                               declaration.alias.empty() ? declaration.body.source()
+                                                         : declaration.alias);
     if (declaration.kind == declaration_kind::type) value.alias = declaration.alias;
     if (declaration.kind == declaration_kind::using_declaration) {
         const auto separator = declaration.using_name.rfind("::");
@@ -363,6 +381,9 @@ auto scope_model::add_statement(const statement& value, std::size_t scope, bool 
             local.is_template = !data.template_parameters.empty();
             local.is_static_or_alias = data.is_static || data.is_alias;
             local.is_constant = data.kind == declaration_kind::object && data.is_alias;
+            local.holds_generic_function =
+                holds_generic_function(data.kind, data.type,
+                                       data.is_alias ? data.alias : data.initializer.source());
             if (data.kind == declaration_kind::type) local.alias = data.alias;
             local.declaring_statement = &value;
             statement_entries_.try_emplace(&value, add_entry(std::move(local)));
