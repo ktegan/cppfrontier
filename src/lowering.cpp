@@ -3232,6 +3232,20 @@ auto is_defaulted_comparison(const ir_declaration& declaration) -> bool {
         declaration.body.empty() && !declaration.function_statements;
 }
 
+// Whether `declaration` is a copy or move function that a metafunction
+// generates memberwise, which `= default` is, constexpr where it can be.
+auto is_defaulted_value_set(const ir_declaration& declaration) -> bool {
+    using kind = ir_declaration::special_member_kind;
+    return declaration.is_generated && declaration.cpp1_body.empty() &&
+        declaration.body.empty() && declaration.contracts.empty() &&
+        (!declaration.function_statements ||
+         declaration.function_statements->statements.empty()) &&
+        (declaration.special_member == kind::copy_constructor ||
+         declaration.special_member == kind::move_constructor ||
+         declaration.special_member == kind::copy_assignment ||
+         declaration.special_member == kind::move_assignment);
+}
+
 // functions.md: a function that returns a value is `[[nodiscard]]`. As upstream,
 // assignment, increment, decrement and stream operators are not, nor are
 // function expressions.
@@ -3822,6 +3836,7 @@ auto is_defined_out_of_line(const ir_declaration& declaration, const lowering_op
         declaration.special_member != kind::defaulted_default_constructor &&
         declaration.special_member != kind::deleted_copy_constructor &&
         declaration.special_member != kind::deleted_copy_assignment &&
+        !is_defaulted_value_set(declaration) &&
         (!is_pure_virtual(declaration) || is_pure_virtual_destructor(declaration)) &&
         !is_defaulted_comparison(declaration);
 }
@@ -4266,13 +4281,16 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 " { }";
         }
         return render_name(declaration.special_member_owner) + "() = default;";
-    case ir_declaration::special_member_kind::user_default_constructor:
     case ir_declaration::special_member_kind::copy_constructor:
     case ir_declaration::special_member_kind::move_constructor:
-    case ir_declaration::special_member_kind::converting_constructor:
-        break;
     case ir_declaration::special_member_kind::copy_assignment:
     case ir_declaration::special_member_kind::move_assignment:
+        if (is_defaulted_value_set(declaration)) {
+            return render_function_signature(declaration, false) + " = default;";
+        }
+        break;
+    case ir_declaration::special_member_kind::user_default_constructor:
+    case ir_declaration::special_member_kind::converting_constructor:
     case ir_declaration::special_member_kind::converting_assignment:
         break;
     case ir_declaration::special_member_kind::destructor: {

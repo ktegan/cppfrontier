@@ -2140,7 +2140,9 @@ TEST_CASE("memberwise base copies cast that to the base", "[pipeline][misc-fixes
     CHECK(result.cpp1.find("Base([[maybe_unused]] Base const& that)  {\n    std::cout << \"copy\\n\";") !=
           std::string::npos);
     CHECK(result.cpp1.find(": Base{static_cast<Base const&>(that)}") != std::string::npos);
-    CHECK(result.cpp1.find(": Base{static_cast<Base&&>(that)}") != std::string::npos);
+    // The move constructor generated from the memberwise copy is `= default`.
+    CHECK(result.cpp1.find("Derived([[maybe_unused]] Derived&& that) noexcept = default;") !=
+          std::string::npos);
     CHECK(result.cpp1.find("Base::operator=(static_cast<Base&&>(that));") != std::string::npos);
 }
 

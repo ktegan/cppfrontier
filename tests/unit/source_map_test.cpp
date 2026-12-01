@@ -376,7 +376,8 @@ TEST_CASE("the members generated in a type body are on the type's line", "[sourc
     CHECK(lines_of("int t {0};") == std::vector<std::uint32_t>{5});
     CHECK(lines_of("operator<=>") == std::vector<std::uint32_t>{4});
     CHECK(lines_of("point() = default;") == std::vector<std::uint32_t>{4});
-    CHECK(lines_of("point::point([[maybe_unused]] point&& that)") == std::vector<std::uint32_t>{4});
+    CHECK(lines_of("point([[maybe_unused]] point&& that) noexcept = default;") ==
+          std::vector<std::uint32_t>{4});
     CHECK(lines_of("point p {};") == std::vector<std::uint32_t>{8});
     check_source_map("generated members", 9, result, translate(source, false));
 }

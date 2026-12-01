@@ -82,9 +82,10 @@ TEST_CASE("@linear deletes the copy functions and keeps memberwise moves",
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find("Token(Token const&) = delete;") != std::string::npos);
     CHECK(result.cpp1.find("auto operator=(Token const&) -> void = delete;") != std::string::npos);
-    CHECK(result.cpp1.find("Token([[maybe_unused]] Token&& that) noexcept") != std::string::npos);
-    CHECK(result.cpp1.find("auto operator=([[maybe_unused]] Token&& that) noexcept -> Token&") != std::string::npos);
-    CHECK(result.cpp1.find("id{cpp2::move(that).id}") != std::string::npos);
+    CHECK(result.cpp1.find("Token([[maybe_unused]] Token&& that) noexcept = default;") !=
+          std::string::npos);
+    CHECK(result.cpp1.find("auto operator=([[maybe_unused]] Token&& that) noexcept -> Token& = default;") !=
+          std::string::npos);
 
     const auto copying = translate(
         "Token: @linear type = {\n"

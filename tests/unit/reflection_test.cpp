@@ -694,7 +694,7 @@ TEST_CASE("@basic_value types are copyable and default constructible", "[reflect
         "main: () -> int = { a: V = (); b: V = (3); c := b; a = c; return a.x - 3; }\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(result.cpp1.find("V([[maybe_unused]] V const& that) : x{that.x} { }") != std::string::npos);
+    CHECK(result.cpp1.find("V([[maybe_unused]] V const& that) = default;") != std::string::npos);
     CHECK(result.cpp1.find("V() = default;") != std::string::npos);
     CHECK(compile_check(result.cpp1));
 
@@ -925,7 +925,8 @@ TEST_CASE("base types are initialized, copied, and assigned", "[reflection][base
     CHECK(result.cpp1.find("named([[maybe_unused]] named const& that) : base{static_cast<base const&>(that)}, tag{that.tag} {") !=
           std::string::npos);
     CHECK(result.cpp1.find("operator=(cpp2::impl::in<int> v) -> named&") == std::string::npos);
-    CHECK(result.cpp1.find("base::operator=(static_cast<base&&>(that)); ") != std::string::npos);
+    CHECK(result.cpp1.find("auto operator=([[maybe_unused]] named&& that) noexcept -> named& = default;") !=
+          std::string::npos);
     CHECK(compile_check(result.cpp1));
 }
 
@@ -1207,8 +1208,9 @@ TEST_CASE("@copyable generates the copy and move functions", "[reflection][copya
         "main: () = { a: C = 5; b := a; c: C = (move b); d: C = 0; d = c; }\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(result.cpp1.find("C([[maybe_unused]] C const& that);") != std::string::npos);
-    CHECK(result.cpp1.find("auto operator=([[maybe_unused]] C&& that) noexcept -> C&;") != std::string::npos);
+    CHECK(result.cpp1.find("C([[maybe_unused]] C const& that) = default;") != std::string::npos);
+    CHECK(result.cpp1.find("auto operator=([[maybe_unused]] C&& that) noexcept -> C& = default;") !=
+          std::string::npos);
     CHECK(compile_check(result.cpp1));
 
     const auto partial = cppfrontier::translator{}.translate_source(

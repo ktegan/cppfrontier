@@ -580,7 +580,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   constructor gives an assignment that assigns a constructed value,
   `*this = U(x)`, so the active alternative is replaced also on a path where
   the constructor sets none. A generated move function is `noexcept`, except
-  one generated from a `throws` copy function, whose code it runs. So a
+  one generated from a `throws` copy function, whose code it runs. The copy
+  and move functions a metafunction generates memberwise, as `@value`'s,
+  are `= default`, so they are constexpr where the members' are and
+  `k2: pt == k;` copies a constant. So a
   type that writes its copy and move constructors, as `@copy_constructible`
   does, is not assignable, which Cpp2, without `= delete`, says no other way.
   A `@copyable` type has a copy assignment, so one that declares
