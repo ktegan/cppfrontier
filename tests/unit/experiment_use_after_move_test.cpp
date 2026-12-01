@@ -384,7 +384,7 @@ TEST_CASE("move xs... moves each element of a pack", "[experiments][use-after-mo
         "    sink(move xs...);\n"                                           // 5
         "    look(xs...);\n"                                                // 6
         "}\n"
-        "g: (copy xs...: std::string, flag: bool) = {\n"                    // 8
+        "g: (flag: bool, copy xs...: std::string) = {\n"                    // 8
         "    if flag { sink(move xs...); }\n"                               // 9
         "    look(xs...);\n"                                                // 10
         "}\n"

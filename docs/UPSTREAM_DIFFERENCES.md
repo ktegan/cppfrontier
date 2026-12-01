@@ -1065,6 +1065,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A loop's `next` clause is one expression, so `next (a += 1, b++)` is
   `next-clause-list`; upstream emits the Cpp1 comma operator. Experiment
   `next-list` runs each item in order.
+- A function parameter pack before another parameter is
+  `parameter-pack-position`; upstream emits it, and Cpp1 deduces it empty.
 - A `(` on a line after the `;` that ends a function expression's
   expression body, as `(g(x));` after `f := :() -> int = 1;`, is
   `function-expression-call`; upstream calls the function expression.

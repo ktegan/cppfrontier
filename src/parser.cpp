@@ -564,9 +564,14 @@ private:
             begin = comma + 1;
         }
         // `this` is the first parameter of a type-scope function, and `that`, `in` or
-        // `move`, the second and last.
+        // `move`, the second and last. A pack is the last parameter, which a call
+        // can give elements.
         for (auto position = std::size_t{0}; position < output.parameters.size(); ++position) {
             const auto& value = output.parameters[position];
+            if (value.is_variadic && position + 1 != output.parameters.size()) {
+                add_diagnostic("parameter-pack-position", value.name_span,
+                               "a parameter pack must be the last parameter");
+            }
             if (value.name != "this" && value.name != "that") continue;
             const auto ordinal = value.name == "this" ? "first" : "second";
             if (output.scope != declaration_scope::type_scope) {

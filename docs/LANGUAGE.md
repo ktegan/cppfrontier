@@ -630,6 +630,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   initializers may initialize it before any prolog: there it is `auto x`.
   A function with a body must initialize it, so it cannot be named `_`
   (`unnamed-out-parameter`) or be a pack (`out-parameter-pack`).
+- **Parameter packs.** A function parameter pack is the last parameter
+  (`parameter-pack-position`): one before another parameter could only be
+  deduced empty.
 - **Typed `forward` parameters** are `auto&& x` with the constraint
   `std::is_convertible_v<CPP2_TYPEOF(x), std::add_const_t<T>&>`, combined with
   any written `requires` clause. One whose type names a template parameter of
