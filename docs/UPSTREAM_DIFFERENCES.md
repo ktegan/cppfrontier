@@ -396,6 +396,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   not fit its code unit, such as `'\x100'`, `"\400"`, `u'\x10000'` or
   `U"\x100000000"`, is an
   error; upstream accepts it, and GCC truncates the value with a warning.
+- A pointer of known type compared with a string literal, `p == "abc"` or
+  `inspect p { is "abc" = ...; }`, is `pointer-string-comparison`; upstream
+  compares the addresses.
 - A character or string literal with an escape sequence Cpp1 does not have,
   such as `'\q'`, `"\e"` or `"\("`, is an error; upstream passes it to the
   Cpp1 code, where GCC warns and drops the backslash.

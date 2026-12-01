@@ -1,0 +1,20 @@
+// Source: LANGUAGE.md "Comparisons": a pointer compared with a string literal
+// compares addresses, in a comparison, an `is` test and an inspect pattern;
+// upstream compares the addresses. An interpolation is a std::string, and a
+// std::string compares text.
+// expect-error: (13,8): error: comparing the pointer 'p' with a string literal compares addresses - write 'std::string_view(p)' to compare the text with "abc"
+// expect-error: (14,21): error: comparing the pointer 'q'
+// expect-error: (15,9): error: comparing the pointer 'p'
+// expect-error: (16,17): error: comparing the pointer 'p'
+main: () = {
+    p: *const char = "abc";
+    q: const *const char = p;
+    s: std::string = "abc";
+    if p == "abc" { }
+    _ = "a" "bc" != q;
+    _ = p is "abc";
+    _ = inspect p -> int { is "abc" = 1; is _ = 0; };
+    _ = s == "abc";
+    _ = p == "(s)$";
+    _ = std::string_view(p) == "abc";
+}

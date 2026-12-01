@@ -1634,6 +1634,11 @@ leaves open.
   result of one comparison with the next element, which `cmp_*` would
   reject but a fold cannot call, so it is `comparison-fold`; a fold of a
   test of each element, `(... && (xs < n))`, is not.
+  A comparison, or an `is` test or inspect pattern, of an operand of known
+  pointer type with a string literal compares addresses, so `p == "abc"`
+  for `p: *const char` is `pointer-string-comparison`, whose message
+  suggests `std::string_view(p) == "abc"`; an interpolation is a
+  `std::string`, which compares text.
 - **Null pointers.** A pointer initialized or assigned from `nullptr`, an
   integer, `()` or a value of type `std::nullptr_t` written as one
   (`std::nullptr_t()`, `decltype(nullptr){}`), also in grouping parentheses, is rejected, whether it is

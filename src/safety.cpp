@@ -5004,6 +5004,10 @@ private:
                     check_signedness(text, node.children[index - 1], node.children[index], op,
                                      span, point);
                 }
+                if (kinds.back() != '\0') {
+                    check_address_comparison(text, node.children[index - 1],
+                                             node.children[index], span, point);
+                }
             }
             const auto has = [&](char kind) { return kinds.find(kind) != std::string::npos; };
             const auto* message = kinds.size() < 2 ? nullptr
@@ -5131,6 +5135,7 @@ private:
                             const expression& pattern, source_span span, scope_point point)
         -> void {
         if (!point.valid()) return;
+        check_address_comparison(text, subject, pattern, span, point);
         if (pattern.kind == expression_kind::sequence) {
             check_value_after_is(text, pattern, span, point);
             return;
@@ -5290,6 +5295,42 @@ private:
             result += token;
         }
         return result;
+    }
+
+    // Whether `node` is a string literal without an interpolation, an array.
+    static auto is_array_literal(const expression_text& text, const expression& node) -> bool {
+        if (node.kind != expression_kind::literal || node.first == node.last) return false;
+        for (auto index = node.first; index < node.last; ++index) {
+            const auto& token = text.tokens[index];
+            if (token.kind != expression_token_kind::string || token.text.starts_with('$') ||
+                !interpolated_expressions(token.text).empty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // A pointer compared with a string literal compares addresses.
+    auto check_address_comparison(const expression_text& text, const expression& left,
+                                  const expression& right, source_span span,
+                                  scope_point point) -> void {
+        const auto left_literal = is_array_literal(text, left);
+        if (left_literal == is_array_literal(text, right)) return;
+        const auto& value = left_literal ? right : left;
+        const auto type = types_.type_of(text, value, point);
+        if (!type) return;
+        const auto unaliased_type = unaliased(type->type, scopes_, type->point);
+        const auto* pointer = &unaliased_type;
+        while (pointer->kind == type_kind::constant && !pointer->children.empty()) {
+            pointer = &pointer->children.front();
+        }
+        if (pointer->kind != type_kind::pointer) return;
+        const auto& literal = left_literal ? left : right;
+        diagnostics_.push_back({"pointer-string-comparison", diagnostic_severity::error,
+            span_of(value.first, span),
+            "comparing the pointer '" + spelled(text, value) + "' with a string literal "
+            "compares addresses - write 'std::string_view(" + spelled(text, value) + ")' to "
+            "compare the text with " + spelled(text, literal)});
     }
 
     auto check_signedness(const expression_text& text, const expression& left,
