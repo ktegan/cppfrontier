@@ -994,7 +994,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   name opens a template argument list only when an operand does not follow
   its close, and a joined `>>` is one token, so `x < y >> 1` and
   `f(a < b, c >> 1)` shift, and `std::vector<std::vector<int>> + 1` closes
-  two lists; write `v<int> > 0`, not `v<int>>0`.
+  two lists; write `v<int> > 0`, not `v<int>>0`, whose message suggests it.
 - **Template arguments.** A template argument list after a name makes
   `a<b>(c)` a call of `a<b>` with `c`. An object
   that is not a variable template, a parameter or a statement parameter is no

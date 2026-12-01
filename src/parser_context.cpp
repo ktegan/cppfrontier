@@ -1239,7 +1239,8 @@ struct expression_problem final {
     // The token after a misleadingly spaced postfix operator, the binary `*`
     // or `&` before a list, the name a misplaced statement parameter declares
     // or a `move` or `forward` outside an argument list marks, or `...` for an
-    // assignment in a fold, or `)` for a C cast `(T) x`.
+    // assignment in a fold, or `)` for a C cast `(T) x`, or for a type operand
+    // before a joined `>>` or `>=`, the spelling that ends its template list.
     std::string after;
     // The fold to write for a fold over a misleadingly spaced `*` or `&`.
     std::string fold;
@@ -1472,6 +1473,22 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             (tree.tokens[at + 2].kind != expression_token_kind::punctuation ||
              tree.tokens[at + 2].text == "(")) {
             found.after = ")";
+        }
+        // `v<int>>0`: the `>` that would close `v<int` joins the next `>` or `=`.
+        const auto text = [&](std::size_t index) {
+            return index < tree.tokens.size() ? std::string_view{tree.tokens[index].text}
+                                              : std::string_view{};
+        };
+        const auto joined = [&](std::size_t index) {
+            return (text(index) == ">" || text(index) == "=") && tree.tokens[index].leading.empty();
+        };
+        if (!type->after_is && at >= 2 && text(at - 1) == "<" && text(at + 1) == ">" &&
+            joined(at + 2) && tree.tokens[at - 2].kind == expression_token_kind::identifier) {
+            auto rest = std::string{};
+            auto index = at + 2;
+            while (joined(index)) rest += text(index++);
+            found.after = tree.tokens[at - 2].text + "<" + tree.tokens[at].text + "> " + rest +
+                (index < tree.tokens.size() ? " " + std::string{text(index)} : std::string{});
         }
         return found;
     }
@@ -2040,6 +2057,10 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                    : code == "type-as-operand"
                        ? problem->after.empty()
                            ? "'" + word + "' is a type, not a value"
+                           : problem->after != ")"
+                           ? "'" + word + "' is a type, not a value - a '>' joined to the "
+                             "next token does not end a template argument list; write '" +
+                             problem->after + "'"
                            : "'(" + word + ")' is a C-style cast, which is not supported in "
                              "Cpp2 - use 'expr as " + word + "' instead, which allows only "
                              "type-safe conversions; to opt into possibly-lossy narrowing "
