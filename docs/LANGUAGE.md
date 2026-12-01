@@ -1159,7 +1159,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   more than one UTF-8 code unit, so it is an error in an unprefixed or `u8`
   literal. In every literal, a universal character name names a code point,
   at most `10FFFF` and not a surrogate, so `U'\U00110000'` and `"\uD800"` are
-  errors. A user-defined suffix
+  errors. Every escape sequence in a character or string literal is one of
+  Cpp1's, so `'\q'` and `"\e"` are errors (write `\x1b` for the escape
+  character), which GCC accepts with a warning, dropping the backslash, and
+  `\x` needs hexadecimal digits. A user-defined suffix
   is part of the literal, so `'a'_c as long` converts `'a'_c`.
 - **`not`.** `not` followed by whitespace or a comment is the operator `!`,
   so `not b` and `not/**/b` are `!b`. Otherwise `not` is an ordinary name: `not(b)` calls a function `not`

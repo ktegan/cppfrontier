@@ -398,6 +398,35 @@ auto universal_name_problem(std::string_view text, std::size_t at) -> std::strin
         "D800 to DFFF";
 }
 
+// What is wrong with the escape sequence at `at` of `text`, a string literal's
+// when `string`, or empty: it is a Cpp1 escape sequence, and `\x` has digits.
+auto escape_sequence_problem(std::string_view text, std::size_t at, bool string) -> std::string {
+    if (at + 1 >= text.size() || text[at] != '\\') return {};
+    const auto kind = text[at + 1];
+    if (kind == 'x') {
+        const auto first = at + 2 + (at + 2 < text.size() && text[at + 2] == '{');
+        const auto digit = first < text.size() ? text[first] : '\0';
+        return std::isxdigit(static_cast<unsigned char>(digit)) != 0
+            ? std::string{} : std::string{"\\x needs hexadecimal digits"};
+    }
+    if (std::string_view{"'\"?\\abfnrtvouUN"}.find(kind) != std::string_view::npos ||
+        (kind >= '0' && kind <= '7')) {
+        return {};
+    }
+    if (kind == 'e') {
+        return "'\\e' is not an escape sequence - write '\\x1b' for the escape character";
+    }
+    // The character after the backslash, with its UTF-8 continuation bytes.
+    auto end = at + 2;
+    while (end < text.size() && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) ++end;
+    const auto escape = std::string{text.substr(at, end - at)};
+    const auto character = escape.substr(1);
+    return "'" + escape + "' is not an escape sequence - write '\\\\" +
+        (string ? character + "' for a backslash and '" + character +
+                      "', or use a raw string literal R\"(...)\""
+                : std::string{"' for a backslash"});
+}
+
 // What is wrong with the character literal `literal`, or empty. An unprefixed
 // or `u8` literal holds one UTF-8 code unit, and a `u` literal one UTF-16
 // code unit.
@@ -407,6 +436,9 @@ auto character_literal_problem(std::string_view literal) -> std::string {
             "character or escape sequence - use a string literal for text";
     }
     const auto prefix = detail::encoding_prefix_size(literal, 0);
+    if (auto problem = escape_sequence_problem(literal, prefix + 1, false); !problem.empty()) {
+        return problem;
+    }
     if (auto problem = universal_name_problem(literal, prefix + 1); !problem.empty()) {
         return problem;
     }
@@ -670,7 +702,9 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                     at = part++->second;
                 }
                 else if (literal[at] == '\\') {
-                    if (auto problem = universal_name_problem(literal, at); !problem.empty()) {
+                    if (auto problem = escape_sequence_problem(literal, at, true);
+                        !problem.empty() ||
+                        !(problem = universal_name_problem(literal, at)).empty()) {
                         diagnostics->push_back({"lexer", diagnostic_severity::error,
                             {position_after(line_starts, source_of(at)),
                              position_after(line_starts, source_of(at + 2))},

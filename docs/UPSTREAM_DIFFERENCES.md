@@ -396,6 +396,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   not fit its code unit, such as `'\x100'`, `"\400"`, `u'\x10000'` or
   `U"\x100000000"`, is an
   error; upstream accepts it, and GCC truncates the value with a warning.
+- A character or string literal with an escape sequence Cpp1 does not have,
+  such as `'\q'`, `"\e"` or `"\("`, is an error; upstream passes it to the
+  Cpp1 code, where GCC warns and drops the backslash.
 - In a string interpolation's expression, outside its literals, a backslash
   before a character other than `"` and `\` is an error; upstream drops the
   backslash, so `(\n)$` reads the name `n`.
