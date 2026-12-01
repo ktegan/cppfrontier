@@ -422,6 +422,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   between two names declares as in Cpp1, which reads `S * p;` and
   `S * p = q;` as declarations when `S` is a type, so `a * b;` and
   `a * b = c;` are reported too; a product is discarded as `_ = a * b;`. A
+  multi-word fundamental type, as `unsigned int` in `unsigned int* p`, is
+  `cpp1-multiword-type`, which names its Cpp2 spelling (`uint`). A
   name followed by a name and `;`, as `S s;`, is `invalid-statement-expression`
   unless the type is qualified, a template or fundamental, since it is as
   often a misspelled keyword, which the message names when the first name is
