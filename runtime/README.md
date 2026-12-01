@@ -246,6 +246,13 @@ Differences from upstream in `cpp2util.h`. The first thirty-nine are collected i
 - `destructurable<T, N>`, which experiment `patterns` tests before a tuple
   pattern of `N` names `is (a, b)` takes the subject apart: `T` is
   tuple-like, an array or an aggregate with `N` elements.
+- `CPP2_UFCS(f)(obj)(args...)` is curried: `ufcs_function` holds the lambda
+  that `CPP2_UFCS(f)` generates and `ufcs_receiver` the object, so the
+  object is evaluated before the arguments, as in a member call. A checked
+  subscript `CPP2_ASSERT_IN_BOUNDS(x, i)` is `in_bounds(x)[i]`, evaluating
+  `x` before `i` as `x[i]` does. Upstream's `CPP2_UFCS(f)(obj, args...)`
+  and `assert_in_bounds(x, i)` leave the order unspecified; code it
+  generates does not compile with this `CPP2_UFCS`.
 - `bound_value<P>(x)`, the value that experiment `patterns` binds for
   `is P as c` and `is P(a, b)`: `x as P` for a type `P`, and `x` itself
   for a template `P`, whose `is` tests the type of `x`. Without RTTI, a
@@ -253,7 +260,7 @@ Differences from upstream in `cpp2util.h`. The first thirty-nine are collected i
 
 Differences in `cpp2regex.h`, collected in `regex.patch`, which follow Perl's
 matching rules and go with the matchers that
-`src/regex_metafunction.cpp` generates:
+`src/regex_metafunction.cpp` generates, and call `CPP2_UFCS` curried:
 
 - A lazy quantifier backtracks into its repetitions as a greedy one does, and a
   possessive one takes the first greedy match; upstream's take each
@@ -304,6 +311,9 @@ matching rules and go with the matchers that
   violation "no group named '...'"; upstream's returns the first group of the
   name and reads index -1 for an unknown name.
 
+`cpp2taylor.h` differs only in calling `CPP2_UFCS` curried, collected in
+`taylor.patch`.
+
 `cpp2units.h` is this project's own: the `cpp2::quantity` template that `@unit`
 types alias (docs/EXPERIMENTS.md), included when a file uses `@unit`.
 
@@ -321,4 +331,4 @@ This project's headers include no standard header after `cpp2util.h`'s
 `import std.compat;` (`-import-std`), which GCC cannot compile.
 
 To update, copy upstream's `include/*.h` here and run `patch -p2 < upstream.patch`,
-`patch -p2 < experiments.patch` and `patch -p2 < regex.patch` in this directory.
+`patch -p2 < experiments.patch`, `patch -p2 < regex.patch` and `patch -p2 < taylor.patch` in this directory.

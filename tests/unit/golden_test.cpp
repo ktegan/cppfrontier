@@ -92,7 +92,7 @@ TEST_CASE("ssize keeps its signed result", "[golden][expressions]") {
         "auto main() -> int  {\n"
         "    std::vector<int> v {1};\n"
         "    auto p = &(v);\n"
-        "    auto n = CPP2_UFCS(ssize)(CPP2_FORWARD(v)) + CPP2_UFCS(ssize)((*cpp2::impl::assert_not_null(cpp2::move(p))));\n"
+        "    auto n = CPP2_UFCS(ssize)(CPP2_FORWARD(v))() + CPP2_UFCS(ssize)((*cpp2::impl::assert_not_null(cpp2::move(p))))();\n"
         "}\n");
 }
 

@@ -101,7 +101,7 @@ TEST_CASE("main expression bodies follow the declared return semantics",
     INFO(args_default_return.cpp1);
     REQUIRE_FALSE(args_default_return.has_errors());
     CHECK(args_default_return.cpp1.find(
-        "auto const args = cpp2::make_args(argc_, argv_); CPP2_UFCS(ssize)(args);") !=
+        "auto const args = cpp2::make_args(argc_, argv_); CPP2_UFCS(ssize)(args)();") !=
         std::string::npos);
 
     const auto args_explicit_value = cppfrontier::translator{}.translate_source(
@@ -109,7 +109,7 @@ TEST_CASE("main expression bodies follow the declared return semantics",
     INFO(args_explicit_value.cpp1);
     REQUIRE_FALSE(args_explicit_value.has_errors());
     CHECK(args_explicit_value.cpp1.find(
-        "auto const args = cpp2::make_args(argc_, argv_); return CPP2_UFCS(ssize)(args);") !=
+        "auto const args = cpp2::make_args(argc_, argv_); return CPP2_UFCS(ssize)(args)();") !=
         std::string::npos);
 }
 
@@ -419,7 +419,7 @@ TEST_CASE("namespace type aliases preserve nested template arguments",
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find(
-        "template<t<CPP2_UFCS_NONLOCAL(f)(o)> UnnamedTemplateParam1> using t1 = bool;") !=
+        "template<t<CPP2_UFCS_NONLOCAL(f)(o)()> UnnamedTemplateParam1> using t1 = bool;") !=
           std::string::npos);
     CHECK(result.cpp1.find("using A::t1;") != std::string::npos);
 }
@@ -1781,7 +1781,7 @@ TEST_CASE("unnamed function expressions are lambdas", "[pipeline][function-expre
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("std::count_if(CPP2_UFCS(begin)(v), CPP2_UFCS(end)(v), [_0 = cpp2::move(n)](auto const& e) "
+    CHECK(result.cpp1.find("std::count_if(CPP2_UFCS(begin)(v)(), CPP2_UFCS(end)(v)(), [_0 = cpp2::move(n)](auto const& e) "
                            "-> decltype(auto) { return cpp2::impl::cmp_greater(e,_0); })") != std::string::npos);
     CHECK(result.cpp1.find("auto g = []() -> void") != std::string::npos);
     CHECK(result.cpp1.find("[]<typename T>(T const& t) -> T") != std::string::npos);
@@ -2763,11 +2763,11 @@ TEST_CASE("mixed programs keep source lines, chained comparisons, and contracts"
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("cpp2_finally_presuccess.add([&, _0 = CPP2_UFCS(ssize)(vec)]{") !=
+    CHECK(result.cpp1.find("cpp2_finally_presuccess.add([&, _0 = CPP2_UFCS(ssize)(vec)()]{") !=
           std::string::npos);
     CHECK(result.cpp1.find("[](auto&& _1){ return [&](auto&& _2){ return "
                            "cpp2::impl::cmp_less_eq(cpp2::impl::zero,_1) && "
-                           "cpp2::impl::cmp_less_eq(_1,_2); }; }(where)(CPP2_UFCS(ssize)(vec))") !=
+                           "cpp2::impl::cmp_less_eq(_1,_2); }; }(where)(CPP2_UFCS(ssize)(vec)())") !=
           std::string::npos);
     CHECK(result.cpp1.find("cpp2::impl::cmp_greater_eq(_0,_1) && cpp2::impl::cmp_greater(_1,_2)") !=
           std::string::npos);
@@ -3181,15 +3181,15 @@ TEST_CASE("member calls lower to UFCS macros", "[ufcs]") {
     INFO(cpp1);
     CHECK(cpp1.find("return (*this).f() + f();") != std::string::npos);
     CHECK(cpp1.find("o.f() + o.f()") != std::string::npos);
-    CHECK(cpp1.find("CPP2_UFCS(push_back)(x, 3);") != std::string::npos);
-    CHECK(cpp1.find("CPP2_UFCS_TEMPLATE(front<int>)(x)") != std::string::npos);
+    CHECK(cpp1.find("CPP2_UFCS(push_back)(x)(3);") != std::string::npos);
+    CHECK(cpp1.find("CPP2_UFCS_TEMPLATE(front<int>)(x)()") != std::string::npos);
     CHECK(cpp1.find("ns::g(x)") != std::string::npos);
     CHECK(cpp1.find("ns::h<int>(x)") != std::string::npos);
-    CHECK(cpp1.find("CPP2_UFCS(foo)((*cpp2::impl::assert_not_null(CPP2_UFCS(begin)(x))), 1, 2)") !=
+    CHECK(cpp1.find("CPP2_UFCS(foo)((*cpp2::impl::assert_not_null(CPP2_UFCS(begin)(x)())))(1, 2)") !=
           std::string::npos);
     CHECK(cpp1.find("auto e = x.data;") != std::string::npos);
-    CHECK(cpp1.find("CPP2_UFCS_TEMPLATE(cpp2_new<int>)(cpp2::unique, 1)") != std::string::npos);
-    CHECK(cpp1.find("CPP2_UFCS(size)(CPP2_FORWARD(x))") != std::string::npos);
+    CHECK(cpp1.find("CPP2_UFCS_TEMPLATE(cpp2_new<int>)(cpp2::unique)(1)") != std::string::npos);
+    CHECK(cpp1.find("CPP2_UFCS(size)(CPP2_FORWARD(x))()") != std::string::npos);
 }
 
 TEST_CASE("UFCS outside function bodies uses the nonlocal macros", "[ufcs]") {
@@ -3203,12 +3203,12 @@ TEST_CASE("UFCS outside function bodies uses the nonlocal macros", "[ufcs]") {
         "main: () = { }\n");
     INFO(cpp1);
     CHECK(cpp1.find("extern int n;") != std::string::npos);
-    CHECK(cpp1.find("int n {CPP2_UFCS_NONLOCAL(size)(v)};") != std::string::npos);
-    CHECK(cpp1.find("int auto_3_1 {CPP2_UFCS_NONLOCAL(size)(v)};") != std::string::npos);
-    CHECK(cpp1.find("a = (CPP2_UFCS_NONLOCAL(size)(v))") != std::string::npos);
+    CHECK(cpp1.find("int n {CPP2_UFCS_NONLOCAL(size)(v)()};") != std::string::npos);
+    CHECK(cpp1.find("int auto_3_1 {CPP2_UFCS_NONLOCAL(size)(v)()};") != std::string::npos);
+    CHECK(cpp1.find("a = (CPP2_UFCS_NONLOCAL(size)(v)())") != std::string::npos);
     CHECK(cpp1.find("requires ((cpp2::impl::cmp_greater(x.size(),cpp2::impl::zero)))") != std::string::npos);
-    CHECK(cpp1.find("int m {CPP2_UFCS(size)(v)};") != std::string::npos);
-    CHECK(cpp1.find("a {CPP2_UFCS_NONLOCAL(size)(v)}") != std::string::npos);
+    CHECK(cpp1.find("int m {CPP2_UFCS(size)(v)()};") != std::string::npos);
+    CHECK(cpp1.find("a {CPP2_UFCS_NONLOCAL(size)(v)()}") != std::string::npos);
 }
 
 TEST_CASE("a local's initializer calls its member", "[ufcs]") {
@@ -3227,8 +3227,8 @@ TEST_CASE("a local's initializer calls its member", "[ufcs]") {
     CHECK(cpp1.find("auto f = t().f();") != std::string::npos);
     CHECK(cpp1.find("g = t().g()") != std::string::npos);
     CHECK(cpp1.find("static_cast<void>(t().h());") != std::string::npos);
-    CHECK(cpp1.find("static_cast<void>(CPP2_UFCS(k)(t()));") != std::string::npos);
-    CHECK(cpp1.find("static_cast<void>(CPP2_UFCS(m)(t()));") != std::string::npos);
+    CHECK(cpp1.find("static_cast<void>(CPP2_UFCS(k)(t())());") != std::string::npos);
+    CHECK(cpp1.find("static_cast<void>(CPP2_UFCS(m)(t())());") != std::string::npos);
     CHECK(cpp1.find("int n {t().n()};") != std::string::npos);
 }
 
@@ -3237,8 +3237,8 @@ TEST_CASE("UFCS moves a receiver or function name at its last use", "[ufcs][last
         "f: (copy r: std::string, copy size: int) = { _ = r.size(); }\n"
         "g: (copy s: std::string) -> _ = s.substr(1);\n");
     INFO(cpp1);
-    CHECK(cpp1.find("CPP2_UFCS_MOVE(size)(CPP2_FORWARD(r))") != std::string::npos);
-    CHECK(cpp1.find("CPP2_UFCS(substr)(CPP2_FORWARD(s), 1)") != std::string::npos);
+    CHECK(cpp1.find("CPP2_UFCS_MOVE(size)(CPP2_FORWARD(r))()") != std::string::npos);
+    CHECK(cpp1.find("CPP2_UFCS(substr)(CPP2_FORWARD(s))(1)") != std::string::npos);
 }
 
 TEST_CASE("UFCS calls members and falls back to free functions", "[ufcs][mixed]") {
@@ -3876,9 +3876,9 @@ TEST_CASE("UFCS calls an operator function by its full name", "[review][ufcs]") 
         "}\n"
         "g: (x: X, y: X) -> bool = x.operator()(5) == 5 && x.operator==(y);\n");
     INFO(cpp1);
-    CHECK(cpp1.find("CPP2_UFCS(operator())((*this), 2) + operator()(3)") != std::string::npos);
-    CHECK(cpp1.find("CPP2_UFCS(operator())(x, 5)") != std::string::npos);
-    CHECK(cpp1.find("CPP2_UFCS(operator==)(x, y)") != std::string::npos);
+    CHECK(cpp1.find("CPP2_UFCS(operator())((*this))(2) + operator()(3)") != std::string::npos);
+    CHECK(cpp1.find("CPP2_UFCS(operator())(x)(5)") != std::string::npos);
+    CHECK(cpp1.find("CPP2_UFCS(operator==)(x)(y)") != std::string::npos);
 }
 
 TEST_CASE("a qualified member template call takes template before its name", "[pipeline][hunt]") {
@@ -3950,14 +3950,14 @@ TEST_CASE("a UFCS call of a name that finds only member functions with this is a
     CHECK(result.cpp1.find("{ return o.get(1); }") != std::string::npos);
     CHECK(result.cpp1.find("{ return items.size(); }") != std::string::npos);
     // An overload without `this` keeps the fallback.
-    CHECK(result.cpp1.find("CPP2_UFCS(make)((1))") != std::string::npos);
+    CHECK(result.cpp1.find("CPP2_UFCS(make)((1))()") != std::string::npos);
     // The function expression calls `v.size()` and needs no `this`.
     CHECK(result.cpp1.find("[](cpp2::impl::in<std::vector<int>> v) -> auto { return v.size(); }") !=
           std::string::npos);
     // `scale(m)`, `scale(m, 2)` and `sum(m, 1, 2)` call the members.
-    CHECK(result.cpp1.find("CPP2_UFCS(scale)(m) + CPP2_UFCS(scale)(m, 2) + [this](cpp2::impl::in<int> n) "
-                           "-> auto { return CPP2_UFCS(scale)(n); }(m)") != std::string::npos);
-    CHECK(result.cpp1.find("return CPP2_UFCS(sum)(m, 1, 2);") != std::string::npos);
+    CHECK(result.cpp1.find("CPP2_UFCS(scale)(m)() + CPP2_UFCS(scale)(m)(2) + [this](cpp2::impl::in<int> n) "
+                           "-> auto { return CPP2_UFCS(scale)(n)(); }(m)") != std::string::npos);
+    CHECK(result.cpp1.find("return CPP2_UFCS(sum)(m)(1, 2);") != std::string::npos);
 }
 
 TEST_CASE("a UFCS function name is not a member of a move this receiver", "[review][last-use]") {
@@ -3992,7 +3992,7 @@ TEST_CASE("a UFCS template argument's qualified name does not qualify the call",
         "f: <B: bool, T> (x: int) -> int = x + B;\n"
         "g: (x: int) -> int = x.f<(cpp2::impl::cmp_greater(1,0)), std::string>() + x.N::f<(cpp2::impl::cmp_greater(1,0)), std::string>();\n");
     INFO(cpp1);
-    CHECK(cpp1.find("CPP2_UFCS_TEMPLATE(f<(cpp2::impl::cmp_greater(1,0)), std::string>)(x)") != std::string::npos);
+    CHECK(cpp1.find("CPP2_UFCS_TEMPLATE(f<(cpp2::impl::cmp_greater(1,0)), std::string>)(x)()") != std::string::npos);
     CHECK(cpp1.find("N::f<(cpp2::impl::cmp_greater(1,0)), std::string>(x)") != std::string::npos);
 }
 
@@ -4042,7 +4042,7 @@ TEST_CASE("a mention in a compile-time context is not a use and is never moved",
         "f: (copy x: std::string) = { g(x, sizeof(x)); }\n");
     INFO(cpp1);
     CHECK(cpp1.find("g(CPP2_FORWARD(x));\n    auto n = sizeof(x);\n    auto m = alignof(decltype(x));\n"
-                    "    auto e = noexcept(g(x));\n    auto r = requires { CPP2_UFCS_NONLOCAL(size)(x); };\n"
+                    "    auto e = noexcept(g(x));\n    auto r = requires { CPP2_UFCS_NONLOCAL(size)(x)(); };\n"
                     "    auto s = requires (int const& i) { x + i; };\n    h<decltype(x)>();") !=
           std::string::npos);
     CHECK(cpp1.find("auto n = sizeof...(x);") != std::string::npos);
@@ -4063,8 +4063,8 @@ TEST_CASE("the operand of typeid is a use", "[last-use]") {
         "a: (copy x: std::string) = { g(x); n := typeid(x).name(); }\n"
         "b: (copy x: std::string) = { n := typeid(x).name(); g(x); }\n");
     INFO(cpp1);
-    CHECK(cpp1.find("g(x);\n#line 2\n    auto n = CPP2_UFCS(name)(typeid(CPP2_FORWARD(x)));") != std::string::npos);
-    CHECK(cpp1.find("auto n = CPP2_UFCS(name)(typeid(x));\n#line 3\n    g(CPP2_FORWARD(x));") != std::string::npos);
+    CHECK(cpp1.find("g(x);\n#line 2\n    auto n = CPP2_UFCS(name)(typeid(CPP2_FORWARD(x)))();") != std::string::npos);
+    CHECK(cpp1.find("auto n = CPP2_UFCS(name)(typeid(x))();\n#line 3\n    g(CPP2_FORWARD(x));") != std::string::npos);
 }
 
 TEST_CASE("an assignment target is never moved", "[last-use]") {
@@ -4111,8 +4111,8 @@ TEST_CASE("a definite last use is the only use of the name in its statement", "[
         "k: (copy x: std::string) = { g(\"(x)$ (x)$\"); }\n");
     INFO(cpp1);
     CHECK(cpp1.find("g2(x, x);") != std::string::npos);
-    CHECK(cpp1.find("g2(x, CPP2_UFCS(size)(x));") != std::string::npos);
-    CHECK(cpp1.find("CPP2_UFCS(substr)(x, CPP2_UFCS(size)(x))") != std::string::npos);
+    CHECK(cpp1.find("g2(x, CPP2_UFCS(size)(x)());") != std::string::npos);
+    CHECK(cpp1.find("CPP2_UFCS(substr)(x)(CPP2_UFCS(size)(x)())") != std::string::npos);
     CHECK(cpp1.find("g2(CPP2_FORWARD(x), CPP2_FORWARD(y));") != std::string::npos);
     CHECK(cpp1.find("g(x + x);") != std::string::npos);
     CHECK(cpp1.find("CPP2_ASSERT_IN_BOUNDS(v, CPP2_ASSERT_IN_BOUNDS_LITERAL(v, 0))") !=
@@ -4135,7 +4135,7 @@ TEST_CASE("last uses in loop conditions, next clauses and loop parameters", "[la
         "    for v do (inout i) { g(i); }\n"
         "}\n");
     INFO(cpp1);
-    CHECK(cpp1.find("while (CPP2_UFCS(empty)(x))") != std::string::npos);
+    CHECK(cpp1.find("while (CPP2_UFCS(empty)(x)())") != std::string::npos);
     CHECK(cpp1.find("g(x);\n    }") != std::string::npos);
     CHECK(cpp1.find("    }\n#line 4\n    while (cpp2::impl::cmp_less(i,x));") != std::string::npos);
     CHECK(cpp1.find("while (cpp2::impl::cmp_less(i,x)) {\n#line 6\n        ++i;\n    }\n"
@@ -4228,7 +4228,7 @@ TEST_CASE("last uses in contracts, inspect and statement parameters", "[last-use
           std::string::npos);
     CHECK(cpp1.find("return int{0}; }(CPP2_FORWARD(x));") != std::string::npos);
     // The subject and an alternative's value are in one statement.
-    CHECK(cpp1.find("return cpp2::i64{CPP2_UFCS(ssize)(x)}; }(x);") != std::string::npos);
+    CHECK(cpp1.find("return cpp2::i64{CPP2_UFCS(ssize)(x)()}; }(x);") != std::string::npos);
     CHECK(cpp1.find("g(CPP2_FORWARD(y));\n        }") != std::string::npos);
     CHECK(cpp1.find("g(CPP2_FORWARD(z));") != std::string::npos);
     CHECK(cpp1.find("g(s);") != std::string::npos);
@@ -4316,7 +4316,7 @@ TEST_CASE("a templated call whose name finds an object is a member call",
     INFO(cpp1);
     CHECK(cpp1.find("t().template g<int>() + cpp2::move(g)") != std::string::npos);
     CHECK(cpp1.find("int f {t().f()};") != std::string::npos);
-    CHECK(cpp1.find("CPP2_UFCS_TEMPLATE(g<int>)(t())") != std::string::npos);
+    CHECK(cpp1.find("CPP2_UFCS_TEMPLATE(g<int>)(t())()") != std::string::npos);
     CHECK(run_mixed_program(cpp1, "templated-member-call-object-name") == "717");
 }
 

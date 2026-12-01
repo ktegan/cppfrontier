@@ -149,8 +149,8 @@ TEST_CASE("next is an ordinary name outside a loop's next clause", "[regex][stat
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find("for (; cpp2::impl::cmp_less(i,3); ++i)") != std::string::npos);
-    CHECK(result.cpp1.find("if (next != CPP2_UFCS(end)(s)) {") != std::string::npos);
-    CHECK(result.cpp1.find("for (; next != CPP2_UFCS(end)(s); ++next)") != std::string::npos);
+    CHECK(result.cpp1.find("if (next != CPP2_UFCS(end)(s)()) {") != std::string::npos);
+    CHECK(result.cpp1.find("for (; next != CPP2_UFCS(end)(s)(); ++next)") != std::string::npos);
 }
 
 TEST_CASE("a == function expression keeps a const call operator", "[regex][function-expressions]") {

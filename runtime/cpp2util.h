@@ -1310,7 +1310,23 @@ constexpr auto assert_in_bounds(auto&& x, auto&& arg CPP2_SOURCE_LOCATION_PARAM_
     return CPP2_FORWARD(x) [ CPP2_FORWARD(arg) ];
 }
 
-#define CPP2_ASSERT_IN_BOUNDS(x,arg)         (cpp2::impl::assert_in_bounds((x),(arg)))
+//  The container is evaluated before the index, as in x[arg]
+template<typename X>
+struct in_bounds_subscript {
+    X&& x;
+#ifdef CPP2_USE_SOURCE_LOCATION
+    std::source_location where;
+#endif
+    constexpr auto operator[](auto&& arg) const -> decltype(auto) {
+        return assert_in_bounds(CPP2_FORWARD(x), CPP2_FORWARD(arg) CPP2_SOURCE_LOCATION_ARG);
+    }
+};
+
+constexpr auto in_bounds(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) {
+    return in_bounds_subscript<decltype(x)>{CPP2_FORWARD(x) CPP2_SOURCE_LOCATION_ARG};
+}
+
+#define CPP2_ASSERT_IN_BOUNDS(x,arg)         (cpp2::impl::in_bounds((x))[(arg)])
 #define CPP2_ASSERT_IN_BOUNDS_LITERAL(x,arg) (cpp2::impl::assert_in_bounds<(arg)>(x))
 
 #ifdef CPP2_NO_RTTI
@@ -3677,6 +3693,33 @@ constexpr auto bound_value( X& x ) -> decltype(auto) {
     }
 }
 
+//  A UFCS call CPP2_UFCS(f)(obj)(params...): ufcs_function holds the lambda
+//  that CPP2_UFCS(f) generates, and ufcs_receiver the object, so the object
+//  is evaluated before the arguments, as in a member call obj.f(params...)
+template<typename F, typename Obj>
+struct ufcs_receiver {
+    F f;
+    Obj&& obj;
+
+    template<typename... Params>
+    [[nodiscard]] constexpr auto operator()(Params&&... params) const
+        noexcept(noexcept(f(CPP2_FORWARD(obj), CPP2_FORWARD(params)...))) -> decltype(auto)
+        requires requires { f(CPP2_FORWARD(obj), CPP2_FORWARD(params)...); }
+    {
+        return f(CPP2_FORWARD(obj), CPP2_FORWARD(params)...);
+    }
+};
+
+template<typename F>
+struct ufcs_function {
+    F f;
+
+    template<typename Obj>
+    constexpr auto operator()(Obj&& obj) const noexcept -> ufcs_receiver<F, Obj> {
+        return {f, CPP2_FORWARD(obj)};
+    }
+};
+
 } // impl
 
 
@@ -3747,7 +3790,9 @@ using cpp2::cpp2_new;
     #define CPP2_UFCS_CONSTRAINT_ARG(...)                 IsViable
 #endif
 
+//  CPP2_UFCS(f)(obj)(params...): see ufcs_function
 #define CPP2_UFCS_(LAMBDADEFCAPT,SFINAE,MVFWD,QUALID,TEMPKW,...) \
+cpp2::impl::ufcs_function{ \
 [LAMBDADEFCAPT]< \
     typename Obj, typename... Params \
     CPP2_UFCS_IS_NOTHROW_PARAM(MVFWD,QUALID,TEMPKW,__VA_ARGS__) \
@@ -3778,7 +3823,8 @@ using cpp2::cpp2_new;
         CPP2_FORWARD(obj).CPP2_UFCS_REMPARENS QUALID TEMPKW __VA_ARGS__(CPP2_FORWARD(params)...); \
         MVFWD(CPP2_UFCS_REMPARENS QUALID __VA_ARGS__)(CPP2_FORWARD(obj), CPP2_FORWARD(params)...); \
     } \
-  }
+  } \
+}
 
 #define CPP2_UFCS(...)                                    CPP2_UFCS_(&,CPP2_UFCS_EMPTY,CPP2_UFCS_IDENTITY,(),,__VA_ARGS__)
 #define CPP2_UFCS_MOVE(...)                               CPP2_UFCS_(&,CPP2_UFCS_EMPTY,std::move,(),,__VA_ARGS__)

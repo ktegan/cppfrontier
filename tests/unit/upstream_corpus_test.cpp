@@ -531,7 +531,7 @@ TEST_CASE("ssize member call lowers to UFCS", "[corpus][upstream][ufcs]") {
     const auto source = std::string{"f: (s: std::span<int>) = { _ = s.ssize(); }"};
     const auto result = cppfrontier::translator{}.translate_source(source);
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("CPP2_UFCS(ssize)(s)") != std::string::npos);
+    CHECK(result.cpp1.find("CPP2_UFCS(ssize)(s)()") != std::string::npos);
 
     const auto compiler = std::string{CPPFRONTIER_GXX};
     if (compiler.empty()) SKIP("g++ is unavailable");

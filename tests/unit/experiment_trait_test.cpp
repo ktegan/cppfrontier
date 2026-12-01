@@ -91,10 +91,10 @@ TEST_CASE("@trait generates a concept, an archetype and a dyn type", "[experimen
     CHECK(cpp1.find("template<typename __cpp2_T> struct Shape_calls;\n") < concept_at);
     // Each function is a member or a free function that UFCS reaches.
     CHECK(cpp1.find("requires (__cpp2_T const& __cpp2_self) { "
-                    "{ CPP2_UFCS_NONLOCAL(area)(__cpp2_self) } -> std::convertible_to<double>; }")
+                    "{ CPP2_UFCS_NONLOCAL(area)(__cpp2_self)() } -> std::convertible_to<double>; }")
           != std::string::npos);
     CHECK(cpp1.find("requires (__cpp2_T& __cpp2_self, double const& __cpp2_arg0) { "
-                    "CPP2_UFCS_NONLOCAL(scale)(__cpp2_self, __cpp2_arg0); }") != std::string::npos);
+                    "CPP2_UFCS_NONLOCAL(scale)(__cpp2_self)(__cpp2_arg0); }") != std::string::npos);
     // The requirements are defined before the types that use the trait.
     const auto calls = cpp1.find("template<typename __cpp2_T> struct Shape_calls {");
     REQUIRE(calls != std::string::npos);

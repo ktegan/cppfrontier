@@ -191,7 +191,7 @@ TEST_CASE("source maps follow #line directives that go back", "[source-map]") {
         }
         return 0;
     };
-    CHECK(line_of("auto n = CPP2_UFCS(ssize)(v);") == 1);
+    CHECK(line_of("auto n = CPP2_UFCS(ssize)(v)();") == 1);
     CHECK(line_of("return CPP2_ASSERT_IN_BOUNDS_LITERAL(v, 0) + cpp2::move(n);") == 1);
     CHECK(line_of("i += e;") == 5);
     CHECK(line_of("++i;") == 4);

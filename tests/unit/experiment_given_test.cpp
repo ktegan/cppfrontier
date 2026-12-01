@@ -88,7 +88,7 @@ TEST_CASE("a trait admits a given through UFCS", "[experiments][given]") {
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
     const auto& cpp1 = result.cpp1;
-    CHECK(cpp1.find("{ CPP2_UFCS_NONLOCAL(show)(__cpp2_self) } -> std::convertible_to<std::string>;")
+    CHECK(cpp1.find("{ CPP2_UFCS_NONLOCAL(show)(__cpp2_self)() } -> std::convertible_to<std::string>;")
           != std::string::npos);
     // `dyn_Show` calls through `Show_calls`, defined after the given's functions
     // are declared.

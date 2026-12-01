@@ -437,6 +437,14 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `123.u8()` is `cpp2::u8(123)`. Upstream emits `CPP2_UFCS(N::f)(x, args)`,
   whose member test GCC 15 rejects, so `vec.std::ranges::sort()` does not
   compile with GCC 15.
+- The object of a UFCS call `x.f(args)` is evaluated before the arguments,
+  as in a member call: the call is curried, `CPP2_UFCS(f)(x)(args)`. The
+  object of a checked subscript `x[i]` is evaluated before the index, as in
+  Cpp1, through `cpp2::impl::in_bounds(x)[i]`. Upstream's
+  `CPP2_UFCS(f)(x, args)` and `assert_in_bounds(x, i)` pass both as
+  arguments of one call, whose order is unspecified; GCC evaluates the
+  arguments first. Code that upstream generated does not compile against
+  this runtime's `CPP2_UFCS`.
 - A call `y.f()` in the initializer of an object named `f` is a member call
   whatever the object's declared type (#863, #864); upstream does this only for
   deduced types. So is `x.f()` in a function expression when `f` finds an

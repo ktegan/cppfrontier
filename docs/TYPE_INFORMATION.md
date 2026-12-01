@@ -186,7 +186,7 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
 
 ## Calls and lookup
 
-- **UFCS.** `x.f(args)` lowers to `CPP2_UFCS(f)(x, args)`, so the Cpp1
+- **UFCS.** `x.f(args)` lowers to `CPP2_UFCS(f)(x)(args)`, so the Cpp1
   compiler chooses the member or the free function. In a type's `decltype`,
   a template's `requires` clause, a call named after the object it
   initializes or, in a function expression, after a local of an enclosing

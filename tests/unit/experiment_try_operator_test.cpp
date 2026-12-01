@@ -131,7 +131,7 @@ TEST_CASE("try operator hoists in evaluation order, inner first, and once per op
     CHECK(result.cpp1.find(
         "auto&& __cpp2_try_2 = cpp2::try_hold(cpp2::move(r)); if (!__cpp2_try_2) "
         "return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_2)); "
-        "return CPP2_UFCS(value_or)((*CPP2_FORWARD(__cpp2_try_2)), 0);") != std::string::npos);
+        "return CPP2_UFCS(value_or)((*CPP2_FORWARD(__cpp2_try_2)))(0);") != std::string::npos);
 }
 
 TEST_CASE("try operator applies to expression bodies and function expressions",

@@ -8,12 +8,12 @@
 
 TEST_CASE("expression renderer applies text lowering in a fixed order", "[emitter][expressions]") {
     const auto text = cppfrontier::render_cpp1_expression("v[i](p*) = s.ssize();");
-    CHECK(text == "CPP2_ASSERT_IN_BOUNDS(v, i)(*cpp2::impl::assert_not_null(p)) = CPP2_UFCS(ssize)(s);");
+    CHECK(text == "CPP2_ASSERT_IN_BOUNDS(v, i)(*cpp2::impl::assert_not_null(p)) = CPP2_UFCS(ssize)(s)();");
 }
 
 TEST_CASE("expression renderer leaves identifiers containing ssize intact", "[emitter][expressions]") {
     const auto text = cppfrontier::render_cpp1_expression("possessive = s . ssize ( );");
-    CHECK(text == "possessive = CPP2_UFCS(ssize)(s);");
+    CHECK(text == "possessive = CPP2_UFCS(ssize)(s)();");
 }
 
 TEST_CASE("expression renderer handles nested pointer suffixes and indexed calls", "[emitter][expressions]") {
@@ -35,13 +35,13 @@ TEST_CASE("allocation rendering respects nested template arguments", "[emitter][
 
 TEST_CASE("allocator-qualified allocation keeps its allocator", "[emitter][expressions][allocation]") {
     CHECK(cppfrontier::render_cpp1_expression("unique.new<widget>(1, 2)") ==
-          "CPP2_UFCS_TEMPLATE(cpp2_new<widget>)(cpp2::unique, 1, 2)");
+          "CPP2_UFCS_TEMPLATE(cpp2_new<widget>)(cpp2::unique)(1, 2)");
     CHECK(cppfrontier::render_cpp1_expression("cpp2::shared.new<widget>()") ==
-          "CPP2_UFCS_TEMPLATE(cpp2_new<widget>)(cpp2::shared)");
+          "CPP2_UFCS_TEMPLATE(cpp2_new<widget>)(cpp2::shared)()");
     CHECK(cppfrontier::render_cpp1_expression("allocator.new<std::vector<int>>(3)") ==
-          "CPP2_UFCS_TEMPLATE(cpp2_new<std::vector<int>>)(allocator, 3)");
+          "CPP2_UFCS_TEMPLATE(cpp2_new<std::vector<int>>)(allocator)(3)");
     CHECK(cppfrontier::render_cpp1_expression("unique . new<int>(1)") ==
-          "CPP2_UFCS_TEMPLATE(cpp2_new<int>)(cpp2::unique, 1)");
+          "CPP2_UFCS_TEMPLATE(cpp2_new<int>)(cpp2::unique)(1)");
 }
 
 TEST_CASE("multiplying an operand is distinct from postfix dereference", "[emitter][expressions][pointers]") {
@@ -84,7 +84,7 @@ TEST_CASE("binary and compound ampersands are not address-of suffixes",
 TEST_CASE("as expressions retain spaced template types", "[emitter][expressions][templates]") {
     CHECK(cppfrontier::render_cpp1_expression("v as X< 1>") == "cpp2::impl::as_<X<1>>(v)");
     CHECK(cppfrontier::render_cpp1_expression("(v as std::vector<X< 1>>).size()") ==
-          "CPP2_UFCS(size)((cpp2::impl::as_<std::vector<X<1>>>(v)))");
+          "CPP2_UFCS(size)((cpp2::impl::as_<std::vector<X<1>>>(v)))()");
 }
 
 TEST_CASE("expression rewrites leave string contents untouched", "[emitter][expressions][literals]") {
@@ -141,7 +141,7 @@ TEST_CASE("Cpp2 move expressions lower to std::move",
     CHECK(cppfrontier::render_cpp1_expression("f(\"move x\", move y)") ==
           "f(\"move x\", std::move(y))");
     CHECK(cppfrontier::render_cpp1_expression("std::move(x)") == "std::move(x)");
-    CHECK(cppfrontier::render_cpp1_expression("object.move(x)") == "CPP2_UFCS(move)(object, x)");
+    CHECK(cppfrontier::render_cpp1_expression("object.move(x)") == "CPP2_UFCS(move)(object)(x)");
     CHECK(cppfrontier::render_cpp1_expression("move_name + move(x)") ==
           "move_name + move(x)");
 }
@@ -266,7 +266,7 @@ TEST_CASE("unchecked utility names receive their support namespace",
 TEST_CASE("explicit this receiver access lowers to a dereferenced pointer",
           "[emitter][expressions][this]") {
     CHECK(cppfrontier::render_cpp1_expression("this.value") == "(*this).value");
-    CHECK(cppfrontier::render_cpp1_expression("this.get()") == "CPP2_UFCS(get)((*this))");
+    CHECK(cppfrontier::render_cpp1_expression("this.get()") == "CPP2_UFCS(get)((*this))()");
     CHECK(cppfrontier::render_cpp1_expression("f(this)") == "f((*this))");
     CHECK(cppfrontier::render_cpp1_expression("object.this") == "object.this");
     CHECK(cppfrontier::render_cpp1_expression("\"this.value\"") == "\"this.value\"");
@@ -280,9 +280,9 @@ TEST_CASE("range expressions lower to the Cpp2 range helper",
     CHECK(cppfrontier::render_cpp1_expression("first ..< last") ==
           "cpp2::range(first,last)");
     CHECK(cppfrontier::render_cpp1_expression("(1 ..= 20).sum()") ==
-          "CPP2_UFCS(sum)((cpp2::range(1,20,true)))");
+          "CPP2_UFCS(sum)((cpp2::range(1,20,true)))()");
     CHECK(cppfrontier::render_cpp1_expression("\"((1 ..= 20).sum())$\"") ==
-          "\"\" + cpp2::to_string(CPP2_UFCS(sum)((cpp2::range(1,20,true)))) + \"\"");
+          "\"\" + cpp2::to_string(CPP2_UFCS(sum)((cpp2::range(1,20,true)))()) + \"\"");
 }
 
 TEST_CASE("out parameters construct and explicit out arguments take addresses",
@@ -435,7 +435,7 @@ TEST_CASE("expression tree bounds operands by precedence",
           "assert( cpp2::impl::as_<cpp2::i32, 10>() == 10 );");
     CHECK(cppfrontier::render_cpp1_expression("x as std::string + y") ==
           "cpp2::impl::as_<std::string>(x) + y");
-    CHECK(cppfrontier::render_cpp1_expression("a.f*.g()") == "CPP2_UFCS(g)((*cpp2::impl::assert_not_null(a.f)))");
+    CHECK(cppfrontier::render_cpp1_expression("a.f*.g()") == "CPP2_UFCS(g)((*cpp2::impl::assert_not_null(a.f)))()");
     CHECK(cppfrontier::render_cpp1_expression("f(s* is Shape)") ==
           "f(cpp2::impl::is<Shape>(*cpp2::impl::assert_not_null(s)))");
     CHECK(cppfrontier::render_cpp1_expression("0 ..< n - 1") == "cpp2::range(0,n - 1)");
@@ -456,22 +456,22 @@ TEST_CASE("postfix increments lower to Cpp1 prefix operators",
     CHECK(cppfrontier::render_cpp1_expression("i++;") == "++i;");
     CHECK(cppfrontier::render_cpp1_expression("p*++;") == "++*cpp2::impl::assert_not_null(p);");
     CHECK(cppfrontier::render_cpp1_expression("x = i--;") == "x = --i;");
-    CHECK(cppfrontier::render_cpp1_expression("i++.f()") == "CPP2_UFCS(f)((++i))");
+    CHECK(cppfrontier::render_cpp1_expression("i++.f()") == "CPP2_UFCS(f)((++i))()");
 }
 
 TEST_CASE("UFCS template calls are recognized from the parsed name", "[review][ufcs]") {
     using cppfrontier::render_cpp1_expression;
-    CHECK(render_cpp1_expression("a.operator<(b)") == "CPP2_UFCS(operator<)(a, b)");
-    CHECK(render_cpp1_expression("a.operator<=(b)") == "CPP2_UFCS(operator<=)(a, b)");
-    CHECK(render_cpp1_expression("a.f<>()") == "CPP2_UFCS_TEMPLATE(f<>)(a)");
+    CHECK(render_cpp1_expression("a.operator<(b)") == "CPP2_UFCS(operator<)(a)(b)");
+    CHECK(render_cpp1_expression("a.operator<=(b)") == "CPP2_UFCS(operator<=)(a)(b)");
+    CHECK(render_cpp1_expression("a.f<>()") == "CPP2_UFCS_TEMPLATE(f<>)(a)()");
     CHECK(render_cpp1_expression("a.N::M::f<*int, (x::y)>()") ==
           "N::M::f<int*, (x::y)>(a)");
     CHECK(render_cpp1_expression("a.::N::f<int>()") == "::N::f<int>(a)");
     CHECK(render_cpp1_expression("a.N::f(b)") == "N::f(a, b)");
     CHECK(render_cpp1_expression("a.::f()") == "::f(a)");
-    CHECK(render_cpp1_expression("a.f<N::T>()") == "CPP2_UFCS_TEMPLATE(f<N::T>)(a)");
+    CHECK(render_cpp1_expression("a.f<N::T>()") == "CPP2_UFCS_TEMPLATE(f<N::T>)(a)()");
     CHECK(render_cpp1_expression("a.unique.new<int>(1)") ==
-          "CPP2_UFCS_TEMPLATE(cpp2_new<int>)(a.unique, 1)");
+          "CPP2_UFCS_TEMPLATE(cpp2_new<int>)(a.unique)(1)");
 }
 
 namespace {

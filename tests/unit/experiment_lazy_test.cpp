@@ -78,7 +78,7 @@ TEST_CASE("a lazy namespace-scope object lowers to a cpp2::lazy holder", "[exper
     CHECK(result.cpp1.find("cpp2::lazy<int> count{[]{ return int{42}; }};") != std::string::npos);
     // Uses read the object through `.value()`.
     CHECK(result.cpp1.find("CPP2_ASSERT_IN_BOUNDS(config.value(), \"x\") = 1;") != std::string::npos);
-    CHECK(result.cpp1.find("CPP2_UFCS(size)(config.value())") != std::string::npos);
+    CHECK(result.cpp1.find("CPP2_UFCS(size)(config.value())()") != std::string::npos);
     CHECK(result.cpp1.find("N::count.value()") != std::string::npos);
 }
 
@@ -97,8 +97,8 @@ TEST_CASE("a lazy type-scope object is a static member defined after its type",
           std::string::npos);
     CHECK(result.cpp1.find("inline cpp2::lazy<std::string> T::table{[]{ return "
                            "std::string{\"tbl\"}; }};") != std::string::npos);
-    CHECK(result.cpp1.find("CPP2_UFCS(size)(table.value())") != std::string::npos);
-    CHECK(result.cpp1.find("CPP2_UFCS(size)(T::table.value())") != std::string::npos);
+    CHECK(result.cpp1.find("CPP2_UFCS(size)(table.value())()") != std::string::npos);
+    CHECK(result.cpp1.find("CPP2_UFCS(size)(T::table.value())()") != std::string::npos);
 }
 
 TEST_CASE("a local that hides a lazy object is not rewritten", "[experiments][lazy]") {

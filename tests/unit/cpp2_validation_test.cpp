@@ -877,9 +877,9 @@ TEST_CASE("a requires expression is part of a condition", "[validation][conditio
         "}\n");
     INFO(result.cpp1);
     CHECK(result.diagnostics.empty());
-    CHECK(result.cpp1.find("if constexpr (requires { CPP2_UFCS_NONLOCAL(size)(x); }) {") !=
+    CHECK(result.cpp1.find("if constexpr (requires { CPP2_UFCS_NONLOCAL(size)(x)(); }) {") !=
           std::string::npos);
-    CHECK(result.cpp1.find("else if ((requires (int const& y) { CPP2_UFCS_NONLOCAL(at)(x, y); })) {") !=
+    CHECK(result.cpp1.find("else if ((requires (int const& y) { CPP2_UFCS_NONLOCAL(at)(x)(y); })) {") !=
           std::string::npos);
 }
 

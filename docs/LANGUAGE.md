@@ -1216,8 +1216,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   Otherwise, as for a namespace or a static function, it is the free call
   `N::f(x, args)` (`vec.std::ranges::sort(...)` in the docs). When the
   type declares `f` both with and without `this`, the call is
-  `CPP2_UFCS(N::f)(x, args)`, which tries the member call first, as
+  `CPP2_UFCS(N::f)(x)(args)`, which tries the member call first, as
   upstream.
+- **UFCS and subscript order.** The object of a UFCS call `x.f(args)` is
+  evaluated before its arguments, as in a member call, whichever function
+  the call finds, and the object of a checked subscript `x[i]` before its
+  index, as C++17 sequences `x[i]`: `CPP2_UFCS(f)(x)(args)` and
+  `CPP2_ASSERT_IN_BOUNDS(x, i)` call `x`'s function or subscript only after
+  evaluating `x`.
 - **Casts.** `unchecked_cast` is the one spelling for every type-unsafe cast:
   it reinterprets when no `static_cast` exists (expressions.md "Casts").
   `reinterpret_cast`, `const_cast`, prefix `*` and the other Cpp1-only forms

@@ -728,9 +728,10 @@ absence of Cpp1 type information.
   In a `==` function each check has a `std::is_constant_evaluated()` branch
   that tests the flags and the condition and calls
   `cpp2::contract_violation_in_constant_evaluation()`.
-- UFCS: a call `x.f(args)` lowers to `CPP2_UFCS(f)(x, args)` (with
+- UFCS: a call `x.f(args)` lowers to `CPP2_UFCS(f)(x)(args)` (with
   `_TEMPLATE`, `_MOVE`/`_FORWARD` and `_NONLOCAL` variants, as upstream),
-  which calls a member `f` if there is one and otherwise `f(x, args)`. A
+  which calls a member `f` if there is one and otherwise `f(x, args)`, and
+  evaluates `x` before `args`, as a member call does. A
   qualified name names a non-member, `x.N::f(args)` is `N::f(x, args)`,
   unless `N::f` is a function with a `this` parameter of a
   type declared here, or `N` is a base of the enclosing type whose `f` is not

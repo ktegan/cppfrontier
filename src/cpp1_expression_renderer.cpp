@@ -2077,7 +2077,7 @@ private:
             (member.last == member.first + 1 || token(member.first + 1) == "<");
     }
 
-    // `CPP2_UFCS(f)(x, args)`, with `_TEMPLATE` for template arguments,
+    // `CPP2_UFCS(f)(x)(args)`, with `_TEMPLATE` for template arguments,
     // `_MOVE` or `_FORWARD` when `f` names a local at its last use, and
     // `_NONLOCAL` outside function bodies and in requires-expressions, where
     // it is constrained. A qualified name names a non-member, `x.N::f(args)`
@@ -2138,10 +2138,11 @@ private:
                             ? "CPP2_UFCS_QUALIFIED_TEMPLATE" + std::string{nonlocal} + "((" +
                                   qualifier + "::), " + name.substr(end + 2) + ")"
                             : "CPP2_UFCS" + std::string{nonlocal} + "(" + name + ")") +
-                    "(" + object + call_arguments(node, true) + ")";
+                    "(" + object + ")(" + call_arguments(node, true) + ")";
             }
             if (support || token(member.first) == "::" || separator) {
-                return (support ? "cpp2::" : "") + name + "(" + object + call_arguments(node, true) + ")";
+                return (support ? "cpp2::" : "") + name + "(" + object +
+                    after_object(call_arguments(node, true)) + ")";
             }
         }
         if (is_allocation(member) || has_template_arguments(member)) macro += "_TEMPLATE";
@@ -2151,18 +2152,18 @@ private:
                 macro += use->kind == last_use_kind::forward ? "_FORWARD" : "_MOVE";
             }
         }
-        return macro + "(" + name + ")(" + object + call_arguments(node, true) + ")";
+        return macro + "(" + name + ")(" + object + ")(" + call_arguments(node, true) + ")";
     }
 
-    // The rendered arguments of call `node`, each after a comma if `leading`,
-    // as in UFCS, where they follow the object.
-    auto call_arguments(const expression& node, bool leading) -> std::string {
+    // The rendered arguments of call `node`, with the line breaks before the
+    // first one, from the object's end if `ufcs`.
+    auto call_arguments(const expression& node, bool ufcs) -> std::string {
         auto texts = render_children(node, {});
         const auto end = has_trailing_comma(node) ? node.last - 2 : node.last - 1;
         // A first argument on a later line than the call, or in UFCS than the
         // object, keeps the line breaks before it.
         auto before = std::string{};
-        for (auto index = leading ? node.children.front().children[0].last : node.op + 1;
+        for (auto index = ufcs ? node.children.front().children[0].last : node.op + 1;
              index <= node.op + 1 && index < node.last; ++index) {
             before += this->leading(index);
         }
@@ -2171,8 +2172,15 @@ private:
             : std::string(static_cast<std::size_t>(std::ranges::count(before, '\n')), '\n') +
                 before.substr(last + 1);
         if (node.children.size() <= 1) return breaks;
-        return (leading ? "," : "") + (breaks.empty() && leading ? " " : breaks) +
-            splice(node.op + 1, end, node.children, texts);
+        return breaks + splice(node.op + 1, end, node.children, texts);
+    }
+
+    // `arguments`, from `call_arguments`, after the object in `f(x, args)`.
+    static auto after_object(const std::string& arguments) -> std::string {
+        if (arguments.empty() || arguments.find_first_not_of(" \t\n") == std::string::npos) {
+            return arguments;
+        }
+        return "," + (arguments.starts_with('\n') ? arguments : " " + arguments);
     }
 
     auto render_call(const expression& node) -> std::string {

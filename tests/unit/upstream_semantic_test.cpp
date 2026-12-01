@@ -99,7 +99,7 @@ TEMPLATE_TEST_CASE("generated Cpp1 preserves normalized upstream declarations an
         test_support::write_file(generated_path, translation.cpp1);
 
         const auto expected = cppfrontier::test::read_semantic_program(
-            expected_path.string(), CPPFRONTIER_RUNTIME_INCLUDE);
+            expected_path.string(), CPPFRONTIER_UPSTREAM_DIR "/include");
         const auto generated = cppfrontier::test::read_semantic_program(
             generated_path.string(), CPPFRONTIER_RUNTIME_INCLUDE);
         const auto expected_description = describe(expected);
