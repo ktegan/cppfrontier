@@ -1297,7 +1297,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Statement parameter lists.** A parenthesized list that a block or loop
   follows is statement parameters, since it cannot be an expression: `()`
   declares none, and a name without an initializer, as in `(x) { }`, is
-  `statement-parameter-initializer`.
+  `statement-parameter-initializer`. A statement takes one list, so
+  `(copy i := 0) (copy j := 2) while ...` is
+  `statement-parameter-declaration`; write `(copy i := 0, copy j := 2)`. A
+  parameter of any kind that is a fundamental type alone, as `do (i8)` or
+  `:(i8)`, has no name (`cpp1-keyword-name`).
 - **Conditions.** An `if`, `while` or `do` condition is not an assignment
   (`assignment-condition`); the `=` of an unnamed object `:T = v` in it is
   the object's initializer, so `if b > :int = 0 { }` compares.

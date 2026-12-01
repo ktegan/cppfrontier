@@ -1,10 +1,17 @@
 // Source: Cpp1 `for (int i = 0; i < n; ++i)` ported as a statement parameter
 // with Cpp1's `=`. declarations.md "From functions to local scopes, and back
-// again": a statement parameter is declared as any parameter, `(copy i := 0)`.
-// expect-error: statement_parameter_declaration_error.cpp2(8,13): error: a statement parameter is declared 'name := value' or 'name: type = value'
-// expect-error: statement_parameter_declaration_error.cpp2(9,14): error: a statement parameter is declared 'name := value' or 'name: type = value'
+// again": a statement parameter is declared as any parameter, `(copy i := 0)`,
+// in one list, and a parameter written as a type alone has no name.
+// expect-error: statement_parameter_declaration_error.cpp2(12,13): error: a statement parameter is declared 'name := value' or 'name: type = value'
+// expect-error: statement_parameter_declaration_error.cpp2(13,14): error: a statement parameter is declared 'name := value' or 'name: type = value'
+// expect-error: statement_parameter_declaration_error.cpp2(14,19): error: a statement takes one list of statement parameters - write one list: '(copy i := 0, copy j := 2)'
+// expect-error: statement_parameter_declaration_error.cpp2(15,15): error: 'i8' is a fundamental type, so it cannot be declared as a name - a parameter is written 'name: i8'
+// expect-error: statement_parameter_declaration_error.cpp2(16,12): error: 'i8' is a fundamental type, so it cannot be declared as a name - a parameter is written 'name: i8'
 main: () = {
     n := 3;
     (copy i = 0) while i < n next i++ { }
     (inout m = n) { m++; }
+    (copy i := 0) (copy j := 2) while i < j next i++ { }
+    for n do (i8) { }
+    f := :(i8) = { };
 }

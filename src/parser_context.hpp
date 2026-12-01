@@ -340,6 +340,9 @@ public:
     // spelling, and returns the index of its name.
     auto diagnose_cpp1_declaration(std::size_t begin, std::size_t end, bool parameter = false)
         -> std::optional<std::size_t>;
+    // Reports a parameter [begin, end) that is a fundamental type alone, as
+    // `(i8)`, which has no name, and returns whether it is one.
+    auto diagnose_type_as_parameter(std::size_t begin, std::size_t end) -> bool;
     // Reports a parameter declared with a function type, which declares a function.
     auto check_function_parameter(const type_id& type) -> void;
     // Reports the expression problems of the value template arguments in

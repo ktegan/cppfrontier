@@ -738,6 +738,18 @@ auto token_cursor::parameter_passing_style(const token& value) const
     return std::nullopt;
 }
 
+auto token_cursor::diagnose_type_as_parameter(std::size_t begin, std::size_t end) -> bool {
+    auto name = begin;
+    if (name + 1 < end && parameter_passing_style(token_at(name))) ++name;
+    if (name + 1 != end) return false;
+    const auto& word = token_at(name);
+    if (word.escaped_identifier || !is_fundamental_type_name(word.text)) return false;
+    add_diagnostic("cpp1-keyword-name", diagnostic_severity::error, word.span,
+                   "'" + word.text + "' is a fundamental type, so it cannot be declared as a "
+                   "name - a parameter is written 'name: " + word.text + "'");
+    return true;
+}
+
 auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
                                          parameter& output, std::string_view style) -> bool {
     if (begin >= end) return false;

@@ -1373,10 +1373,12 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
             auto range_parameter_value = parameter{};
             if (!context.parse_parameter_range(parameter_begin + 1, index,
                                                range_parameter_value)) {
-                context.add_diagnostic(
-                    "invalid-for-parameter", diagnostic_severity::error,
-                    context.token_at(parameter_begin).span,
-                    "expected a loop parameter name with an optional type");
+                if (!context.diagnose_type_as_parameter(parameter_begin + 1, index)) {
+                    context.add_diagnostic(
+                        "invalid-for-parameter", diagnostic_severity::error,
+                        context.token_at(parameter_begin).span,
+                        "expected a loop parameter name with an optional type");
+                }
                 return step::stop;
             }
             check_statement_parameter(context, range_parameter_value,
@@ -1988,6 +1990,19 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
                                context.token_at(close + 1).span,
                                "expected a statement after the statement parameters");
         return step::stop;
+    }
+    // `(copy i := 0) (copy j := 2) while ...`: one statement takes one list.
+    const auto& first = *form.body.front();
+    const auto& second = context.token_at(close + 1).span.begin;
+    if (!form.parameters.empty() && first.kind == statement_kind::block &&
+        first.span.begin.line == second.line && first.span.begin.column == second.column &&
+        !first.as<statement::block_form>().parameters.empty()) {
+        const auto next = bracket_close(tokens, close + 1, tokens.size() - 1);
+        context.add_diagnostic("statement-parameter-declaration", diagnostic_severity::error,
+            context.token_at(close + 1).span,
+            "a statement takes one list of statement parameters - write one list: '(" +
+                context.syntax_text(index + 1, close) + ", " +
+                context.syntax_text(close + 2, next ? *next : close + 2) + ")'");
     }
     index = body_index;
     current_statement->span.end = context.token_at(index - 1).span.end;

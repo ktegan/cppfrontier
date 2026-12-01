@@ -550,7 +550,8 @@ private:
             const auto reported = context_.diagnostic_count();
             if (!consume_parameter_range(begin, comma, parsed_parameter)) {
                 if (context_.diagnostic_count() == reported &&
-                    !context_.diagnose_cpp1_declaration(begin, comma, true)) {
+                    !context_.diagnose_cpp1_declaration(begin, comma, true) &&
+                    !context_.diagnose_type_as_parameter(begin, comma)) {
                     add_diagnostic("invalid-parameter-declaration",
                                    token_at(begin < comma ? begin : comma).span,
                                    "expected a parameter name with an optional type");
