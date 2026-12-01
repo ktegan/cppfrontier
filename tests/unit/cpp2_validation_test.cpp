@@ -1588,7 +1588,7 @@ TEST_CASE("a problem in a parenthesized operand is reported inside it",
     CHECK(rejects_once(in_body("std::cout << (sizeof(x +));"), "incomplete-expression",
                        3, 28));
     CHECK(rejects_once(in_body("f(1 << (x +));"), "incomplete-expression", 3, 15));
-    CHECK(rejects_once(in_body("y := x + [1];"), "incomplete-expression", 3, 12));
+    CHECK(rejects_once(in_body("y := x + [1];"), "bracket-operand", 3, 14));
 }
 
 TEST_CASE("a globally qualified name after an operand is juxtaposed",
