@@ -624,8 +624,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   that a move assignment is generated from, leave the member with `m = _;`;
   a converting constructor's assignment can only be written explicitly.
   A constructor or assignment whose one parameter after `this` has a deduced
-  type, `x: _` or `forward x: _ is C`, takes no value of its own type
-  (`requires (!std::same_as<std::remove_cvref_t<decltype(x)>, X>)`), so a
+  type, `x: _` or `forward x: _ is C`, and is not `out`, takes no value of
+  its own type (`requires (!std::same_as<std::remove_cvref_t<decltype(x)>, X>)`), so a
   copy is always `(out this, that)`.
   A Cpp2 base without an assignment, a `@polymorphic_base` or a type whose
   copy assignment is deleted, keeps a copy constructor from

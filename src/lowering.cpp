@@ -3014,9 +3014,10 @@ auto function_constraint(
         }
     }
     // A converting constructor or assignment from `_` does not take over the
-    // copy and move of its own type.
+    // copy and move of its own type; an `out` one is no copy.
     if ((is_constructor(declaration) || is_assignment(declaration)) &&
         declaration.parameters.size() == 2 && declaration.parameters[1].type.is_wildcard() &&
+        declaration.parameters[1].passing != passing_style::out &&
         !is_that_parameter(declaration.parameters[1]) && !declaration.parameters[1].is_variadic) {
         conditions.push_back({"!std::same_as<std::remove_cvref_t<decltype(" +
             render_parameter_name(declaration.parameters[1], 2) + ")>, " +
@@ -3257,6 +3258,7 @@ auto is_defaulted_value_set(const ir_declaration& declaration) -> bool {
         declaration.body.empty() && declaration.contracts.empty() &&
         (!declaration.function_statements ||
          declaration.function_statements->statements.empty()) &&
+        declaration.parameters.size() == 2 && is_that_parameter(declaration.parameters[1]) &&
         (declaration.special_member == kind::copy_constructor ||
          declaration.special_member == kind::move_constructor ||
          declaration.special_member == kind::copy_assignment ||
