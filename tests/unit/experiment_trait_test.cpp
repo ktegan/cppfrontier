@@ -201,7 +201,8 @@ TEST_CASE("@trait and @impl diagnose malformed traits and uses", "[experiments][
         "G: @impl<std::regular> type = { }\n"           // 16
         "Outer: type = {\n"                             // 17
         "    Inner: @trait type = { f: (this); }\n"     // 18
-        "}\n");                                         // 19
+        "}\n"                                           // 19
+        "H: @impl<C> type = { }\n");                    // 20
     CHECK(has_diagnostic(result, "trait-function-body", 3));
     CHECK(has_diagnostic(result, "trait-member-kind", 4));
     CHECK(has_diagnostic(result, "trait-function-this", 5));
@@ -214,13 +215,25 @@ TEST_CASE("@trait and @impl diagnose malformed traits and uses", "[experiments][
     CHECK(has_diagnostic(result, "impl-template-type", 13));
     CHECK(has_diagnostic(result, "trait-as-type", 14));
     CHECK(has_diagnostic(result, "trait-as-type", 15));
-    CHECK(has_diagnostic(result, "impl-not-trait", 16));
+    CHECK_FALSE(has_diagnostic(result, "impl-not-trait", 16));
+    CHECK(has_diagnostic(result, "impl-not-trait", 20));
     CHECK(has_diagnostic(result, "trait-scope", 18));
     const auto as_type = std::find_if(result.diagnostics.begin(), result.diagnostics.end(),
         [](const auto& issue) { return issue.code == "trait-as-type"; });
     REQUIRE(as_type != result.diagnostics.end());
     CHECK(as_type->message == "'Shape' is a trait, not a type; use 'dyn_Shape' for a value of "
                               "any type satisfying it, or constrain a template parameter with it");
+}
+
+TEST_CASE("@impl of a trait this translation unit does not declare checks the concept",
+          "[experiments][trait][hunt]") {
+    const auto result = translate(
+        "V: @impl<std::regular> @value type = { public n: int = 0; }\n"
+        "main: () = { }\n");
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    CHECK(result.cpp1.find("static_assert(std::regular<::V>, \"V does not satisfy std::regular\");") !=
+          std::string::npos);
 }
 
 TEST_CASE("a malformed trait's functions are not reported as missing bodies",

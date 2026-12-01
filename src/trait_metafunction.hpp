@@ -1,6 +1,7 @@
 #pragma once
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,9 @@ struct trait_info final {
 struct trait_table final {
     std::map<symbol_id, trait_info> traits;
     std::map<symbol_id, symbol_id> named;
+    // The `@impl` and `@given` types whose trait this translation unit does
+    // not declare, as one from an included `.h2` file.
+    std::set<symbol_id> undeclared;
 
     [[nodiscard]] auto named_by(const ir_declaration& type) const -> const trait_info*;
 };

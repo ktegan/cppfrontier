@@ -361,7 +361,7 @@ auto collect_traits(const ir_program& program) -> trait_table {
             }
         }
     });
-    if (result.traits.empty() || !names_trait) return result;
+    if (!names_trait) return result;
     const auto scopes = scope_model{program};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         for (const auto* metaclass : {"impl", "given"}) {
@@ -373,7 +373,10 @@ auto collect_traits(const ir_program& program) -> trait_table {
             const auto* entry = scopes.lookup(unescaped_names(arguments->front()),
                                               scopes.outside(declaration.symbol));
             if (entry != nullptr) entry = scopes.resolve(*entry);
-            if (entry != nullptr && result.traits.contains(entry->symbol)) {
+            if (entry == nullptr) {
+                result.undeclared.insert(declaration.symbol);
+            }
+            else if (result.traits.contains(entry->symbol)) {
                 result.named[declaration.symbol] = entry->symbol;
             }
         }
@@ -467,7 +470,9 @@ auto apply_impl(ir_program& program, ir_declaration& type, bool in_template,
         return true;
     }
     const auto* trait = traits.named_by(type);
-    if (trait == nullptr) {
+    // A trait this translation unit does not declare is checked as a concept.
+    const auto undeclared = trait == nullptr && traits.undeclared.contains(type.symbol);
+    if (trait == nullptr && !undeclared) {
         error("impl-not-trait", "'" + arguments[0] +
               "' does not name a trait declared in this translation unit");
         return is_marker;
@@ -482,9 +487,13 @@ auto apply_impl(ir_program& program, ir_declaration& type, bool in_template,
         }
         std::ranges::move(parsed.members, std::back_inserter(type.members));
     }
-    type.trailing_cpp1 = "static_assert(" + trait->qualified_name + "<" +
+    const auto trait_name = undeclared
+        ? render_cpp1_type(parse_type(metaclass_arguments_of(type, "impl")->front()))
+        : trait->qualified_name;
+    type.trailing_cpp1 = "static_assert(" + trait_name + "<" +
         qualified_name(program, type.symbol) + (is_marker ? "::__cpp2_type" : "") + ">, \"" +
-        (is_marker ? arguments[1] : type.name) + " does not satisfy " + trait->name + "\");";
+        (is_marker ? arguments[1] : type.name) + " does not satisfy " +
+        (undeclared ? arguments[0] : trait->name) + "\");";
     return is_marker;
 }
 
@@ -505,15 +514,16 @@ auto apply_given(ir_program& program, ir_declaration& type, const ir_declaration
         error(type.span, "given-template-type", "a given cannot be a template");
         return {};
     }
+    // The functions of a trait this translation unit does not declare are not checked.
     const auto* trait = traits.named_by(type);
-    if (trait == nullptr) {
+    if (trait == nullptr && !traits.undeclared.contains(type.symbol)) {
         error(type.span, "given-not-trait", "'" + arguments[0] +
               "' does not name a trait declared in this translation unit");
         return {};
     }
     auto failed = false;
     if ((parent != nullptr && parent->kind != declaration_kind::namespace_node) ||
-        scope_name(program, type.symbol) != trait->scope_name) {
+        (trait != nullptr && scope_name(program, type.symbol) != trait->scope_name)) {
         error(type.span, "given-scope", "a given of '" + arguments[0] +
               "' must be declared in the namespace that declares the trait");
         failed = true;
@@ -540,7 +550,7 @@ auto apply_given(ir_program& program, ir_declaration& type, const ir_declaration
             failed = true;
         }
     }
-    for (const auto& name : trait->functions) {
+    for (const auto& name : trait != nullptr ? trait->functions : std::vector<std::string>{}) {
         if (std::none_of(type.members.begin(), type.members.end(),
                          [&](const ir_declaration& member) { return member.name == name; })) {
             error(type.span, "given-missing-function", "the given of '" + arguments[0] +
