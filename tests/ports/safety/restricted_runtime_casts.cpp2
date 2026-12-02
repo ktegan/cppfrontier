@@ -5,7 +5,7 @@
 // tests), and without exceptions a failed `as` reports a type-safety
 // violation and exits with status 1. Upstream's `a is int` does not compile
 // with -fno-rtti.
-// flags: -fno-rtti -fno-exceptions
+// flags: -fno-r -fno-exceptions
 // exit: 1
 base: @polymorphic_base type = { }
 derived: type = { this: base = (); }
