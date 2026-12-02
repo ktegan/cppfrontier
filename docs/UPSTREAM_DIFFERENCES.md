@@ -1803,7 +1803,10 @@ these differences.
   A call of a function the program declares with the name of a special
   function, such as `sin`, is differentiated as that function.
   A function with an unnamed return cannot declare `r`, the name of its
-  differentiated return value. An `assert` in the function is checked by
+  differentiated return value, nor a name a derivative gives another name's
+  derivative, `x_d` beside `x`, where upstream's derivative redeclares it.
+  An expression of an experiment, a for-comprehension or `?`, is an alpha
+  limitation. An `assert` in the function is checked by
   its derivatives where the function checks it: in the forward derivative,
   and in the reverse derivative's primal pass, which a block's rerun in the
   backprop pass does not repeat (`autodiff_assertions` port); upstream drops

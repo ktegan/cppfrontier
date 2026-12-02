@@ -190,6 +190,26 @@ TEST_CASE("@autodiff diagnoses values whose derivatives would be lost", "[autodi
                                "`std::vector<double>`"));
 }
 
+TEST_CASE("@autodiff diagnoses a name of a derivative and experiment syntax", "[autodiff][hunt]") {
+    const auto clash = cppfrontier::translator{}.translate_source(
+        "ad: @autodiff type = {\n"
+        "    f: (x: double) -> (r: double) = { x_d: double = 2.0; r = x * x_d; }\n"
+        "}\n");
+    CHECK(has_message(clash, "AD: `x_d` is also the name of the derivative of `x` - rename it"));
+    auto options = cppfrontier::translation_options{};
+    REQUIRE(options.experiments.enable("comprehension"));
+    const auto experiment = cppfrontier::translator{}.translate_source(
+        "ad: @autodiff type = {\n"
+        "    f: (x: double, v: std::vector<double>) -> (r: double) = {\n"
+        "        w := for v do (e) yield e * 2.0;\n"
+        "        r = x;\n"
+        "    }\n"
+        "}\n", options);
+    REQUIRE(experiment.diagnostics.size() == 1);
+    CHECK(experiment.diagnostics.front().message ==
+          "AD: Alpha limitation: experiment syntax is not differentiated: for v do (e) yield e * 2.0");
+}
+
 TEST_CASE("@autodiff diagnoses a next expression with an active value", "[autodiff][hunt]") {
     // `next y = y * x` would update `y` without its derivative; `next i++` is passive.
     const auto result = cppfrontier::translator{}.translate_source(

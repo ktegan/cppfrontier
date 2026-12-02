@@ -381,6 +381,12 @@ public:
                 return node{&tree, &only};
             }
         }
+        // The postfix `?` and a for-comprehension of experiments.
+        if (std::ranges::any_of(tree.tokens, [](const auto& token) { return token.text == "?"; }) ||
+            (!tree.tokens.empty() && tree.tokens.front().text == "for")) {
+            error("AD: Alpha limitation: experiment syntax is not differentiated: " + text.source());
+            return std::nullopt;
+        }
         error("AD: Could not parse expression: " + text.source());
         return std::nullopt;
     }
@@ -1034,6 +1040,24 @@ public:
         unnamed_return = false;
         out_parameters.clear();
         stack.back().variables.emplace_back();
+    }
+
+    // A name of the function that a derivative also declares for another
+    // name's derivative, `x_d` beside `x`.
+    auto check_derivative_names() -> void {
+        auto names = function_names_;
+        if (unnamed_return) names.push_back("r");
+        for (const auto& name : function_names_) {
+            for (const auto* suffix : {&fwd_suffix, &rws_suffix}) {
+                if (suffix == &rws_suffix && !reverse_) continue;
+                if (!name.ends_with(*suffix) || name.size() == suffix->size()) continue;
+                const auto base = name.substr(0, name.size() - suffix->size());
+                if (std::ranges::find(names, base) != names.end()) {
+                    error("AD: `" + name + "` is also the name of the derivative of `" + base +
+                          "` - rename it");
+                }
+            }
+        }
     }
 
     // A variable whose value the backprop pass restores to an earlier one.
@@ -2697,6 +2721,7 @@ private:
         const auto unnamed_return = f.named_returns.empty() && !f.type.empty() && !f.type.is_void();
         ctx.unnamed_return = unnamed_return;
         ctx.passive_return = unnamed_return && !ctx.is_object_active(f.type.text, {});
+        ctx.check_derivative_names();
         diff.add_forward("    " + f.name + ctx.fwd_suffix + ": (");
         diff.add_reverse_primal("    " + f.name + ctx.rws_suffix + ": (");
 
