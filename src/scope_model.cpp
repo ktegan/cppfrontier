@@ -124,6 +124,12 @@ scope_model::scope_model(const ir_program& program) {
         value.type = {};
         value.is_constant = false;
     }
+    unseen_bases_.assign(scopes_.size(), false);
+    for (auto scope = std::size_t{0}; scope < scopes_.size(); ++scope) {
+        if (scopes_[scope].kind == scope_kind::type && scopes_[scope].owner != none) {
+            unseen_bases_[scope] = has_unseen_base(scope);
+        }
+    }
 }
 
 auto scope_model::add_scope(scope_kind kind, std::size_t parent, std::size_t anchor,
@@ -846,6 +852,12 @@ auto scope_model::has_unseen_base(std::size_t scope) const -> bool {
 }
 
 auto scope_model::in_unseen_base(std::string_view name, scope_point point) const -> bool {
+    auto unseen = false;
+    for (auto scope = point.scope; point.valid() && scope != none && !unseen;
+         scope = scopes_[scope].parent) {
+        unseen = unseen_bases_[scope];
+    }
+    if (!unseen) return false;
     for (auto scope = point.scope, ordinal = point.ordinal;
          point.valid() && scope != none && scopes_[scope].kind != scope_kind::namespace_scope;
          ordinal = scopes_[scope].anchor, scope = scopes_[scope].parent) {
@@ -853,8 +865,7 @@ auto scope_model::in_unseen_base(std::string_view name, scope_point point) const
             find_in_bases(scope, name, finds::any, 0) != nullptr) {
             return false;
         }
-        if (scopes_[scope].kind == scope_kind::type && scopes_[scope].owner != none &&
-            has_unseen_base(scope)) {
+        if (unseen_bases_[scope]) {
             return true;
         }
     }

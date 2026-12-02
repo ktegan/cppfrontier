@@ -257,6 +257,8 @@ private:
     std::vector<entry> entries_;
     // The names of the function expressions that have template parameters.
     std::unordered_set<std::string, name_hash, std::equal_to<>> generic_function_expressions_;
+    // Whether each type scope has a base of Cpp1 code; see `has_unseen_base`.
+    std::vector<bool> unseen_bases_;
     // The names declared in any type scope, which a search of bases can find.
     std::unordered_set<std::string, name_hash, std::equal_to<>> member_names_;
     std::unordered_map<const void*, scope_point> statement_points_;
