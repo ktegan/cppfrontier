@@ -323,15 +323,25 @@ auto with_thousands(std::uint64_t value) -> std::string {
     return result;
 }
 
-// As upstream, the output path in upper case with `_` for each other
-// character, then `_CPP2`, and `_` first when it would begin with a digit.
-auto header_guard(std::string_view output) -> std::string {
-    auto result = std::string{output};
-    for (auto& value : result) {
-        value = std::isalnum(static_cast<unsigned char>(value))
-            ? static_cast<char>(std::toupper(static_cast<unsigned char>(value))) : '_';
+// The header guard of a `.h2` input, from its file name: each lowercase
+// letter and digit in upper case, and each other byte, and a leading digit,
+// as `_` and two hexadecimal digits, then `_CPP2`, so distinct names have
+// distinct guards (`a-b.h2` is `A_2DB_2EH2_CPP2`, `a_b.h2` `A_5FB_2EH2_CPP2`).
+auto header_guard(std::string_view input) -> std::string {
+    constexpr auto digits = std::string_view{"0123456789ABCDEF"};
+    auto result = std::string{};
+    for (const auto value : std::filesystem::path{input}.filename().string()) {
+        const auto byte = static_cast<unsigned char>(value);
+        const auto digit = byte >= '0' && byte <= '9';
+        if ((byte >= 'a' && byte <= 'z') || (digit && !result.empty())) {
+            result += static_cast<char>(std::toupper(byte));
+        }
+        else {
+            result += '_';
+            result += digits[byte >> 4];
+            result += digits[byte & 15];
+        }
     }
-    if (std::isdigit(static_cast<unsigned char>(result.front()))) result.insert(0, "_");
     return result + "_CPP2";
 }
 
@@ -532,7 +542,7 @@ int main(int argc, char** argv) {
         auto options = values.translation;
         options.source_path = values.line_paths && input.name != "stdin"
             ? std::filesystem::absolute(input.name).string() : input.name;
-        if (input.output.ends_with('h')) options.header_guard = header_guard(input.output);
+        if (input.name.ends_with(".h2")) options.header_guard = header_guard(input.name);
         requests.push_back({index, input.source, std::move(options)});
     }
     // Verbose output reports each file's own translation time.

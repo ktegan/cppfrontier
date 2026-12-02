@@ -1946,7 +1946,11 @@ leaves open.
   translator reads only its input, so "declared here" and "this translation
   unit" exclude an included `.h2` header, whose declarations are known as
   Cpp1 ones are ([TYPE_INFORMATION.md](TYPE_INFORMATION.md#included-h2-headers)).
-- **Headers.** In a header (an output named `x.h`, as for `x.h2`), every
+- **Headers.** A `.h2` input is a header, whatever its output is named. Its
+  guard comes from the input's file name, with each lowercase letter and
+  digit in upper case and each other byte, and a leading digit, as `_` and
+  two hexadecimal digits, then `_CPP2`, so `a-b.h2` is `A_2DB_2EH2_CPP2` and
+  `a_b.h2` `A_5FB_2EH2_CPP2`. In a header every
   function defined outside its class, other than `main`, and every
   namespace-scope object is `inline`, so each translation unit that includes
   the header may define it and the program has one of each.

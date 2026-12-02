@@ -1973,8 +1973,15 @@ these differences.
   and each namespace-scope object is `inline`, so two translation units may
   include the header; upstream defines them non-inline, so such a program
   does not link.
-- The header guard of an output name that begins with a digit (`3d.h`)
-  begins with `_` (`_3D_H_CPP2`); upstream's is not an identifier.
+- A `.h2` input is a header whatever its output is named, so `-o x.hpp`
+  and `-o stdout` keep the guard and the inline definitions; upstream's
+  header is an output whose name ends in `h`. The guard comes from the
+  input's file name, with each lowercase letter and digit in upper case and
+  each other byte, and a leading digit, as `_` and two hexadecimal digits,
+  then `_CPP2` (`a-b.h2` is `A_2DB_2EH2_CPP2`), so distinct names have
+  distinct guards; upstream's, from the output name with `_` for each other
+  character, is `A_B_H_CPP2` for both `a-b.h` and `a_b.h`, and is no
+  identifier for `3d.h`.
 - A deferred local that is never initialized reports
   `local variable x is never initialized`, where upstream reports a use
   before initialization (#1288), and one initialized on only some paths

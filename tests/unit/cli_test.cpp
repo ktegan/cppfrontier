@@ -79,18 +79,36 @@ TEST_CASE("CLI writes the default output in the current directory", "[cli]") {
                            "sources/lib.h2... ok (all Cpp2, passes safety checks)\n\n");
     CHECK_FALSE(test_support::read_file(scratch.directory / "input.cpp").empty());
     const auto header = test_support::read_file(scratch.directory / "lib.h");
-    CHECK(header.starts_with("#ifndef LIB_H_CPP2\n#define LIB_H_CPP2\n"));
+    CHECK(header.starts_with("#ifndef LIB_2EH2_CPP2\n#define LIB_2EH2_CPP2\n"));
     CHECK(header.ends_with("#endif\n"));
 
     test_support::write_file(sources / "3d.h2", "f: () -> int = 1;\n");
     CHECK(run_cli(scratch, {"-cwd", scratch.directory.string(), "sources/3d.h2"}).exit_status == 0);
     CHECK(test_support::read_file(scratch.directory / "3d.h").starts_with(
-        "#ifndef _3D_H_CPP2\n#define _3D_H_CPP2\n"));
+        "#ifndef _33D_2EH2_CPP2\n#define _33D_2EH2_CPP2\n"));
 
     const auto rejected = run_cli(scratch, {"-cwd", sources.string(), "input"});
     CHECK(rejected.exit_status == 1);
     CHECK(rejected.output.find("error: source filename must end with .cpp2 or .h2") !=
           std::string::npos);
+}
+
+TEST_CASE("CLI gives a .h2 input a distinct header guard for every output name", "[cli][hunt]") {
+    const auto scratch = cli_scratch{};
+    test_support::write_file(scratch.directory / "a-b.h2", "f: () -> int = 1;\n");
+    test_support::write_file(scratch.directory / "a_b.h2", "g: () -> int = 2;\n");
+    CHECK(run_cli(scratch, {"-cwd", scratch.directory.string(), "a-b.h2", "a_b.h2"}).exit_status ==
+          0);
+    CHECK(test_support::read_file(scratch.directory / "a-b.h").starts_with(
+        "#ifndef A_2DB_2EH2_CPP2\n"));
+    CHECK(test_support::read_file(scratch.directory / "a_b.h").starts_with(
+        "#ifndef A_5FB_2EH2_CPP2\n"));
+    // An output not named `x.h` is a header too, with inline definitions.
+    CHECK(run_cli(scratch, {"-cwd", scratch.directory.string(), "a-b.h2", "-o", "x.hpp"})
+              .exit_status == 0);
+    const auto header = test_support::read_file(scratch.directory / "x.hpp");
+    CHECK(header.starts_with("#ifndef A_2DB_2EH2_CPP2\n"));
+    CHECK(header.find("inline auto f()") != std::string::npos);
 }
 
 TEST_CASE("CLI rejects a directory as its input", "[cli][hunt]") {
