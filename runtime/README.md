@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first forty are collected in
+Differences from upstream in `cpp2util.h`. The first forty-one are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -219,6 +219,10 @@ Differences from upstream in `cpp2util.h`. The first forty are collected in
   literal from one braced list, which evaluates them left to right, so
   `"(next())$ (next())$"` is `1 2`; upstream's `a + b + c` leaves their
   order unspecified, and GCC gives `2 1`.
+- `to_string(x)` of a type with no conversion to text calls
+  `no_text_conversion<X>()`, which is `[[deprecated]]`, so the compiler warns
+  where the value is converted, and still returns the "(customize me ...)"
+  text; upstream's returns it silently.
 - `CPP2_SOURCE_LOCATION_NONE_AS` passes an empty location to `as_`, which
   lowering emits for an `as` in a `requires` clause or a type: Clang cannot
   mangle the default `std::source_location::current()` in a template's

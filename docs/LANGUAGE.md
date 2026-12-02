@@ -1385,7 +1385,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   that applies, so an `@enum` value is its enumerator's name. A
   `std::optional`, `std::variant`, `std::pair` or `std::tuple` converts its
   contents. A value of any other type is the text "(customize me - no
-  cpp2::to_string overload exists for this type)".
+  cpp2::to_string overload exists for this type)", and the Cpp1 compiler
+  warns where it is converted (`-Wdeprecated-declarations`).
   A literal's interpolations are evaluated left to right, so
   `"(next())$ (next())$"` is `1 2`: the pieces are joined by one braced
   list, `cpp2::impl::concat({cpp2::to_string(next()), " ", ...})`.

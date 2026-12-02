@@ -48,6 +48,7 @@ FAST="pure2-hello pure2-types-basics pure2-types-inheritance pure2-types-orderin
 # and null checks) print upstream's output without a sanitizer report.
 KNOWN=$(cat << 'EOF'
 ports/syntax/postfix_star_template_arguments cfail g++: g++ -fsanitize=undefined rejects comparing an inline variable's address with null in a constant expression
+mixed-string-interpolation -Wdeprecated-declarations: user text: a type with no conversion to text, converted on purpose
 pure2-type-constraints -Wunused-parameter: user text: `r` is unused; upstream's requires clause names it
 ports/compiletime/concept-order -Wunused-parameter: user text: an unused named parameter
 ports/compiletime/concept-overloads -Wunused-parameter: user text: an unused named parameter
@@ -159,7 +160,9 @@ set -- "${args[@]}"
 mkdir -p "$OUT"; OUT=$(realpath "$OUT"); cd "$OUT" || exit 1
 rm -rf ./*.result ./*.warnings ./*/
 [ "${1:-}" = --fast ] && WERROR=${WERROR-1}
-FLAGS="-Wall -Wextra -Wpedantic${WERROR:+ -Werror} ${OPT:--O0 -g1}
+# A deprecation warning names user text, such as a value with no conversion to
+# text, so it is listed in KNOWN rather than failing the compilation.
+FLAGS="-Wall -Wextra -Wpedantic${WERROR:+ -Werror -Wno-error=deprecated-declarations} ${OPT:--O0 -g1}
   -fsanitize=address,undefined -D_GLIBCXX_ASSERTIONS -pthread${STDLIB:+ -stdlib=$STDLIB}"
 SANITIZER_REPORT='runtime error:|==[0-9]+==ERROR:|Sanitizer|Assertion .* failed'
 

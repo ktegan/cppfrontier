@@ -2886,6 +2886,26 @@ TEST_CASE("a loop over an empty pack iterates nothing", "[mixed][packs][hunt]") 
     CHECK(run_mixed_program(result.cpp1, "empty-pack-loop") == "0|1 2 1 2 2|");
 }
 
+TEST_CASE("a value with no conversion to text warns where it is converted",
+          "[mixed][interpolation][hunt]") {
+    const auto compiler = std::string{CPPFRONTIER_GXX};
+    if (compiler.empty()) SKIP("g++ is unavailable");
+    const auto result = cppfrontier::translator{}.translate_source(
+        "S: type = { public n: int = 1; }\n"
+        "main: () = { s: S = (); std::cout << \"(s)$\"; }\n");
+    REQUIRE_FALSE(result.has_errors());
+    const auto scratch = test_support::scratch_directory("cppfrontier-no-text-conversion");
+    std::filesystem::create_directories(scratch);
+    test_support::write_file(scratch / "a.cpp", result.cpp1);
+    const auto compiled = test_support::run_process({compiler, "-std=c++23", "-fsyntax-only",
+        "-I", CPPFRONTIER_RUNTIME_INCLUDE, (scratch / "a.cpp").string()}, scratch,
+        std::chrono::seconds{60});
+    INFO(compiled.output);
+    CHECK(compiled.exit_status == 0);
+    CHECK(compiled.output.find("no conversion to text exists for this type") != std::string::npos);
+    std::filesystem::remove_all(scratch);
+}
+
 TEST_CASE("forward arguments, member calls, out parameters, and increments lower as upstream",
           "[mixed]") {
     const auto result = cppfrontier::translator{}.translate_source(

@@ -1807,6 +1807,15 @@ concept integral_constant_like = requires {
     requires std::is_base_of_v<std::integral_constant<typename X::value_type, X::value>, X>;
 };
 
+//  The text of a value with no conversion to text, which warns where an
+//  interpolation or a to_string call converts it
+template<typename X>
+[[deprecated("no conversion to text exists for this type - give it a to_string() member, a cpp2::to_string overload or an operator<<")]]
+inline auto no_text_conversion() -> std::string
+{
+    return "(customize me - no cpp2::to_string overload exists for this type)";
+}
+
 inline auto to_string(auto const& x) -> std::string
 {
     using X = CPP2_TYPEOF(x);
@@ -1858,7 +1867,7 @@ inline auto to_string(auto const& x) -> std::string
 
     //  Else prompt to customize
     else {
-        return "(customize me - no cpp2::to_string overload exists for this type)";
+        return no_text_conversion<X>();
     }
 }
 #ifdef _MSC_VER
