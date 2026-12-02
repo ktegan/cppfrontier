@@ -1241,7 +1241,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   override.
   Otherwise, as for a namespace or a static function, it is the free call
   `N::f(x, args)` (`vec.std::ranges::sort(...)` in the docs). When the
-  type declares `f` both with and without `this`, the call is
+  type declares `f` both with and without `this`, or `N` names the declared
+  type of `x` and no declaration here, as a type from a `.h2` header, so it
+  is a class whose `f` may be static, the call is
   `CPP2_UFCS(N::f)(x)(args)`, which tries the member call first, as
   upstream.
 - **UFCS and subscript order.** The object of a UFCS call `x.f(args)` is

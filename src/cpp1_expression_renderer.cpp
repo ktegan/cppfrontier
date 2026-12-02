@@ -1552,6 +1552,24 @@ private:
             (found->kind == scope_model::entry_kind::template_parameter && found->type.empty()));
     }
 
+    // Whether the qualifier of `node`, which ends at `separator`, names the
+    // declared type of the receiver `object` and no declaration here, as a type
+    // from a `.h2` header, which is a class whose function may be static.
+    [[nodiscard]] auto qualifier_names_unknown_receiver_type(
+        const expression& node, std::size_t separator, const expression& object) const -> bool {
+        const auto* type = receiver_type(object);
+        if (type == nullptr || type->kind != type_kind::name) return false;
+        const auto qualifier = parse_dependent_type(*tokens_, node.first, separator,
+                                                    options_.scopes, options_.point, {},
+                                                    type_options());
+        const auto spelling = [](const type_id& value) {
+            auto text = render_cpp1_expression_type(value);
+            return text.starts_with("::") ? text.substr(2) : text;
+        };
+        return qualifier.kind == type_kind::name && declaration_of(qualifier) == nullptr &&
+            spelling(qualifier) == spelling(*type);
+    }
+
     // The Cpp1 type that the subject of an `is` or `inspect` names when it is
     // visibly a type: a fundamental type, a template type parameter, or a type
     // this translation unit declares or an alias of one, plainly or qualified.
@@ -2109,22 +2127,32 @@ private:
             value = &value->children.front();
         }
         if (value->kind == expression_kind::literal) return true;
-        if (value->kind != expression_kind::name || value->last != value->first + 1) return false;
         if (options_.scopes == nullptr) {
-            return std::ranges::find(options_.fundamental_names, token(value->first)) !=
-                options_.fundamental_names.end();
+            return value->kind == expression_kind::name && value->last == value->first + 1 &&
+                std::ranges::find(options_.fundamental_names, token(value->first)) !=
+                    options_.fundamental_names.end();
         }
-        const auto* found = options_.scopes->lookup(token(value->first), options_.point);
+        const auto* type = receiver_type(*value);
+        return type != nullptr && type->kind == type_kind::fundamental;
+    }
+
+    // The declared type, without `const`, of the object, parameter or value
+    // template parameter that the receiver `node`, a name, finds.
+    [[nodiscard]] auto receiver_type(const expression& node) const -> const type_id* {
+        if (options_.scopes == nullptr || node.kind != expression_kind::name ||
+            node.last != node.first + 1) {
+            return nullptr;
+        }
+        const auto* found = options_.scopes->lookup(token(node.first), options_.point);
         if (found != nullptr) found = options_.scopes->resolve(*found);
         using kind = scope_model::entry_kind;
         if (found == nullptr ||
             (found->kind != kind::object && found->kind != kind::parameter &&
              found->kind != kind::statement_parameter && found->kind != kind::template_parameter)) {
-            return false;
+            return nullptr;
         }
-        const auto& type = found->type.kind == type_kind::constant && !found->type.children.empty()
-            ? found->type.children.front() : found->type;
-        return type.kind == type_kind::fundamental;
+        return found->type.kind == type_kind::constant && !found->type.children.empty()
+            ? &found->type.children.front() : &found->type;
     }
 
     // Whether the name `member` of `x.member(args)` is a support name or a
@@ -2187,10 +2215,14 @@ private:
                 }
                 return object + "." + name + "(" + call_arguments(node, false) + ")";
             }
-            // Member and non-member overloads: the call tries each, as upstream.
-            // A name that already has `template`, after a dependent qualifier,
-            // needs it in both calls.
-            if (overloads == receiver_kind::some) {
+            // Member and non-member overloads, or a class this translation unit
+            // does not declare: the call tries each, as upstream. A name
+            // that already has `template`, after a dependent qualifier, needs
+            // it in both calls.
+            if (overloads == receiver_kind::some ||
+                (overloads == receiver_kind::unknown && separator &&
+                 qualifier_names_unknown_receiver_type(member, *separator,
+                                                       callee.children[0]))) {
                 const auto qualifier = name.substr(0, end);
                 const auto nonlocal = options_.nonlocal || requirements_ > 0 ? "_NONLOCAL" : "";
                 return (has_template_arguments(member, *separator) &&
