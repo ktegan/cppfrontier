@@ -75,7 +75,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - Pack indexing `xs...[0]` and `Ts...[0]` passes through as C++26 pack
   indexing and is not bounds-checked. Upstream does not parse `Ts...[0]` as a
   return type and wraps `xs...[0]` in `CPP2_ASSERT_IN_BOUNDS_LITERAL`, which
-  does not compile.
+  does not compile. GCC 15 cannot mangle a pack index in a function's
+  signature ("sorry, unimplemented: mangling type pack index"), so a
+  function template returning `Ts...[0]` is written `-> _`.
 - A constrained parameter `x: _ is C<>` is `C<> auto const& x`, and a pack
   `xs...: _ is C` is `C auto const& ...xs`. Upstream emits
   `C<CPP2_TYPEOF(x), >` and an unexpanded pack.
