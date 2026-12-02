@@ -131,8 +131,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - In a type, a template argument may hold a shift, as in
   `x: std::array<int, 1 << 3> = ();` and the unnamed object
   `u := :std::array<int, 1 << 3> = ();`; upstream rejects both.
-- A parameter with a deduced default, `y := 2`, gets a defaulted template
-  parameter (`template<typename __cpp2_type_y = std::remove_cvref_t<decltype(2)>>`)
+- A parameter with a deduced default, `y := 2`, also `x: *_ = g&` and
+  `copy y: const _ = 2`, gets a defaulted template
+  parameter (`template<typename __cpp2_type_y = std::remove_cvref_t<decltype(2)>>`,
+  the pointee type for `*_`)
   so the argument can be omitted, and so does a typed `forward` parameter,
   `forward s: std::string = "c"`, with its declared type as the default. Upstream
   emits `auto const& y = 2` and `auto&& s = "c"`, from which Cpp1 cannot deduce

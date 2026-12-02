@@ -690,7 +690,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   check `C<CPP2_TYPEOF(x)>`, in a `requires` clause or a `static_assert`.
 - **Deduced defaults.** `y := 2` lowers to an invented template parameter
   `__cpp2_type_y` whose default is the default argument's type, so the
-  argument can be omitted. A default that is a function expression,
+  argument can be omitted. With `*` and `const` around the `_`, it is the
+  type below them: `x: *_ = g&` is `__cpp2_type_x*` defaulting to the
+  pointee type, `std::remove_cv_t<std::remove_pointer_t<...>>`, and
+  `copy y: const _ = 2` is `__cpp2_type_y const`. A default that is a function expression,
   `f := :(x) = x;`, is the value `__cpp2_type_f{}` of the closure type, since
   a second lambda would have another type, so one that captures, which
   would leave that value without its captures, is `deduced-default-capture`.

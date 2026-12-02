@@ -263,7 +263,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   is). A deduced `move` parameter is `cpp2::not_lvalue_reference auto&& x`,
   or gets `requires (cpp2::not_lvalue_reference<T>)` for a template or
   invented type `T` (`<decltype(xs)>` for a typed pack). A deduced default
-  is a defaulted template argument `std::remove_cvref_t<decltype(value)>`.
+  is a defaulted template argument `std::remove_cvref_t<decltype(value)>`,
+  below one `std::remove_cv_t<std::remove_pointer_t<...>>` for each `*` in
+  `*_`.
 - **Constrained parameters** are `C auto` for `in`, `copy` and `inout`, so
   Cpp1 orders overloads by subsumption; a `move` or `forward` one, since
   `C auto&&` would check `C<T&>`, and one with an operator constraint take an

@@ -2564,8 +2564,9 @@ auto is_assignment_operator(const ir_declaration& declaration) -> bool {
     return declaration.scope == declaration_scope::type_scope && is_assignment(declaration);
 }
 
-// A deduced parameter with a default, `y := 2`, deduces its type from an
-// explicit template parameter whose default is the default argument's type,
+// A deduced parameter with a default, `y := 2`, `x: *_ = g&` or
+// `y: const _ = 2`, deduces its type from an explicit template parameter whose
+// default is the default argument's type below the written `*` and `const`,
 // since Cpp1 deduces nothing from a default argument. A typed `forward`
 // parameter's default is of its declared type, `forward s: std::string = "c"`.
 auto has_defaulted_type(const declaration_signature& declaration,
@@ -2574,7 +2575,7 @@ auto has_defaulted_type(const declaration_signature& declaration,
         parsed_parameter.passing == passing_style::out) {
         return false;
     }
-    return parsed_parameter.type.is_wildcard() ||
+    return has_deduced_type(parsed_parameter.type) ||
         (parsed_parameter.passing == passing_style::forward &&
          !is_dependent_parameter_type(declaration, parsed_parameter.type));
 }
@@ -3072,11 +3073,21 @@ auto cpp1_template_parameters(const ir_declaration& declaration, const scope_mod
                 ? render_cpp1_type(*parameter.type.constraint())
                 : pointee != nullptr ? render_cpp1_type(*pointee)
                 : "typename";
-            if (has_defaulted_type(declaration, parameter)) {
-                added.default_argument = parameter.type.is_wildcard()
-                    ? "std::remove_cvref_t<decltype(" +
-                        render_default_argument(parameter.default_value, parameter.type) + ")>"
-                    : render_cpp1_type(parameter.type);
+            if (has_defaulted_type(declaration, parameter) &&
+                !has_deduced_type(parameter.type)) {
+                added.default_argument = render_cpp1_type(parameter.type);
+            }
+            else if (has_defaulted_type(declaration, parameter)) {
+                auto type = "std::remove_cvref_t<decltype(" +
+                    render_default_argument(parameter.default_value, parameter.type) + ")>";
+                // Each `*` takes the pointee, whose `const` the pattern gives.
+                for (const auto* layer = &parameter.type; !layer->is_wildcard();
+                     layer = &layer->children.front()) {
+                    if (layer->kind == type_kind::pointer) {
+                        type = "std::remove_cv_t<std::remove_pointer_t<" + type + ">>";
+                    }
+                }
+                added.default_argument = std::move(type);
             }
             parameters.push_back(std::move(added));
         }

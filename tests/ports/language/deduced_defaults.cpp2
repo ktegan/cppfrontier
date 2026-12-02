@@ -4,6 +4,8 @@
 // default is a value of its closure type, also in a function expression, a
 // class template's member and before a later deduced default. A grouped
 // default `(2)` is its value, as is that of a deduced template parameter.
+// Below `*` and `const`, `x: *_ = g&` and `copy y: const _ = 2`, the type is
+// the default's below them, the pointee type for `*_`.
 #include <concepts>
 #include <iostream>
 #include <string>
@@ -17,6 +19,10 @@ S: type = {
     n: <T> (this, v: T, w := 1.5) -> double = v + w;
 }
 apply: (x: int, f := :(z: int) -> int = z + 1;, y := 2) -> int = f(x) * y;
+global: int = 5;
+pointee: (x: *_ = global&) -> int = x*;
+constant: (copy y: const _ = 2) -> int = y + 1;
+const_pointee: (x: *const _ = global&) -> int = x* + 10;
 Box: <T> type = {
     run: (this, f := :(z: T) -> T = z * 2;) -> T = f(T(3));
 }
@@ -31,4 +37,7 @@ main: () = {
     call := :(forward g := :() -> int = 4;) -> int = g();
     std::cout << b.run() << " " << call() << " " << call(:() -> int = 5;) << "\n";
     std::cout << grouped() << " " << grouped(4) << " " << grouped<2>(1) << "\n";
+    local: int = 7;
+    std::cout << pointee() << " " << pointee(local&) << " " << constant() << " " << constant(3)
+        << " " << const_pointee() << "\n";
 }
