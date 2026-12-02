@@ -3000,17 +3000,13 @@ auto decltype_operand(std::string_view text) -> std::optional<std::pair<std::str
 }
 
 // The base, declared here, of a type in a template at `point` or of a type
-// enclosing it, that declares the nested type `name` where lookup does not
-// find it in that type, since Cpp1 does not look into a dependent base.
+// enclosing it, that declares the nested type `name`, which lookup does not
+// find, since Cpp1 does not look into a dependent base.
 auto dependent_base_declaring(const scope_model& scopes, scope_point point,
                               std::string_view name) -> const type_id* {
-    const auto* found = scopes.lookup(name, point);
+    if (scopes.lookup(name, point) != nullptr) return nullptr;
     for (const auto* type = scopes.enclosing_type(point); type != nullptr;
          type = scopes.enclosing_type({type->scope, type->ordinal})) {
-        if (found != nullptr && found != scopes.lookup(name, {type->scope, type->ordinal}) &&
-            (found != scopes.member(*type, name) || scopes.declared_in(*found, *type))) {
-            return nullptr;
-        }
         if (type->bases.empty()) continue;
         auto in_template = false;
         for (const auto* outer = type; outer != nullptr && !in_template;

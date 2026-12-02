@@ -46,7 +46,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   member template called with template arguments is `this->template f<1>()`;
   upstream emits the bare name, which does not compile or names the
   namespace's (`dependent_base_members`, `template_base_member_templates` ports).
-  A nested type or type alias of such a base, used unqualified, is
+  A nested type or type alias of such a base, used unqualified where lookup
+  finds no other declaration, is
   `typename b<T>::vt`; upstream emits `vt`, which does not compile
   (`dependent_base_nested_types` port).
 - The value of a type alias marks dependent names as other type positions do:

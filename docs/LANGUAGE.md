@@ -527,8 +527,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   is declared, so a local or parameter with the base's name does not hide
   it. A name in a type, as `k` in
   `std::array<int, k>`, is named qualified, `b<T>::k`, and a dependent base's
-  nested type or type alias, in a signature, a data member or a local, is
-  `typename b<T>::vt` (`typename b<T>::template bt<int>` for a type template).
+  nested type or type alias that lookup finds nowhere else, in a signature,
+  a data member or a local, is `typename b<T>::vt`
+  (`typename b<T>::template bt<int>` for a type template).
   A base is dependent when a
   template argument names a template parameter or a member of a type
   template, also in an expression (`N + 1`), directly or through an alias;
