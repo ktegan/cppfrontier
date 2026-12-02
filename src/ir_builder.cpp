@@ -236,6 +236,8 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
     // The qualified names of the types nested in the types of enclosing
     // templates, `nest::deep`; see `mark_dependent_names`.
     auto template_types = std::vector<std::string>{};
+    // The value template parameters of fundamental type of the enclosing types.
+    auto template_fundamentals = std::vector<std::string>{};
     // The template parameters of each written declaration. A function
     // expression is built at file scope, but its types may name those of the
     // declarations it is written in.
@@ -271,6 +273,7 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
         output.special_member = ir_declaration::special_member_kind::none;
         const auto enclosing_names = template_names.size();
         const auto enclosing_types = template_types.size();
+        const auto enclosing_fundamentals = template_fundamentals.size();
         const auto enclosing_packs = type_packs.size();
         if (output.kind == declaration_kind::function) output.enclosing_packs = type_packs;
         if (output.kind == declaration_kind::type) {
@@ -316,14 +319,22 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
         for (auto& named : output.named_returns) {
             mark_dependent_names(named.value.type, template_names, template_types);
         }
-        // The value template parameters and parameters of fundamental type.
-        auto fundamental_names = std::vector<std::string>{};
+        // The value template parameters, also of enclosing types, and
+        // parameters of fundamental type.
         const auto fundamental = [](const type_id& type) {
             return (type.kind == type_kind::constant && !type.children.empty()
                         ? type.children.front() : type).kind == type_kind::fundamental;
         };
         for (const auto& parameter : output.template_parameters) {
-            if (fundamental(parameter.type)) fundamental_names.push_back(parameter.name);
+            if (output.kind == declaration_kind::type && fundamental(parameter.type)) {
+                template_fundamentals.push_back(parameter.name);
+            }
+        }
+        auto fundamental_names = template_fundamentals;
+        for (const auto& parameter : output.template_parameters) {
+            if (output.kind != declaration_kind::type && fundamental(parameter.type)) {
+                fundamental_names.push_back(parameter.name);
+            }
         }
         for (const auto& parameter : output.parameters) {
             if (fundamental(parameter.type)) fundamental_names.push_back(parameter.name);
@@ -604,6 +615,7 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
         }
         template_names.resize(enclosing_names);
         template_types.resize(enclosing_types);
+        template_fundamentals.resize(enclosing_fundamentals);
         type_packs.resize(enclosing_packs);
         return output;
     };
