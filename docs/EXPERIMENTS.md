@@ -278,8 +278,9 @@ entry here is the reference for its exact rules and implementation.
   `@hashable` and `@delegate` after them and `@print`, and `@unit` only
   with `@print` (`newtype-composition`). The safety pass reports `x as T` between two such
   types, for a name declared with one or a deduced local initialized with
-  `x as T` or `T(...)`, qualified or through an alias, as
-  `newtype-conversion`. The runtime gains
+  `x as T` or `T(...)`, qualified or through an alias, the name in
+  parentheses, `(a)`, or an element `v[i]` of a `std::vector`, `std::array`,
+  `std::deque` or `std::span` of one, as `newtype-conversion`. The runtime gains
   `as<C, literal>()` for a type that declares `cpp2_newtype_rep` (only these
   types do), so `7 as Count` works, and `as_<U>(x)` converts such an `x` to
   its `cpp2_newtype_rep` `U` by the conversion function, which `U{x}` would

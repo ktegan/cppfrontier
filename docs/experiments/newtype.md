@@ -189,7 +189,10 @@ exponent-list:
   type, or is a deduced local initialized with `y as S` or `S(...)` of
   one, and `T` is another that is not its underlying type and does not
   have it as its underlying type. Any of these names may be qualified, as
-  `lib::x` or `lib::T`, or an alias of the type.
+  `lib::x` or `lib::T`, or an alias of the type, and `x` may be in
+  parentheses, `(x)`, or an element `v[i]` of a `std::vector`,
+  `std::array`, `std::deque` or `std::span` of a distinct type. A capture
+  `x$` is not checked.
 - `newtype-member-name`: a `@newtype` or `@quantity` type declares a
   member named `value`.
 - `newtype-composition`: a metafunction other than those listed above is

@@ -5463,6 +5463,7 @@ private:
     auto distinct_type(const expression_text& text, const expression& node, scope_point point,
                        bool declared_type) const -> const scope_entry* {
         if (!point.valid()) return nullptr;
+        if (declared_type && !is_name(text, node)) return distinct_value_type(text, node, point);
         auto name = std::string{};
         for (auto index = node.first; index < node.last; ++index) {
             const auto& token = text.tokens[index];
@@ -5489,6 +5490,45 @@ private:
         }
         return found != nullptr && found->kind == kind::type && distinct_types_.contains(found->symbol)
             ? found : nullptr;
+    }
+
+    static auto is_name(const expression_text& text, const expression& node) -> bool {
+        return std::all_of(text.tokens.begin() + static_cast<std::ptrdiff_t>(node.first),
+                           text.tokens.begin() + static_cast<std::ptrdiff_t>(node.last),
+                           [](const expression_token& token) {
+            return token.kind == expression_token_kind::identifier || token.text == "::";
+        });
+    }
+
+    // The distinct type of a value that is not a name: `(a)` or an element
+    // `v[i]` of a standard sequence of known type.
+    auto distinct_value_type(const expression_text& text, const expression& node,
+                             scope_point point) const -> const scope_entry* {
+        const auto* value = &node;
+        while (value->kind == expression_kind::group && value->children.size() == 1) {
+            value = &value->children.front();
+        }
+        if (value != &node) return distinct_type(text, *value, point, true);
+        if (value->kind != expression_kind::subscript || value->children.size() != 2) {
+            return nullptr;
+        }
+        const auto sequence = types_.type_of(text, value->children.front(), point);
+        if (!sequence || pointer_depth(sequence->type) != 0) return nullptr;
+        const auto& core = sequence->type.core();
+        static constexpr auto sequences =
+            std::array<std::string_view, 4>{"vector", "array", "deque", "span"};
+        if (core.kind != type_kind::name || core.components.size() != 2 ||
+            core.components.front().identifier != "std" ||
+            std::ranges::find(sequences, core.components.back().identifier) == sequences.end() ||
+            core.components.back().arguments.empty()) {
+            return nullptr;
+        }
+        const auto* found = types_.declared_type(
+            known_type{core.components.back().arguments.front(), sequence->point});
+        if (const auto* aliased = found != nullptr ? scopes_.aliased(*found) : nullptr) {
+            found = aliased;
+        }
+        return found != nullptr && distinct_types_.contains(found->symbol) ? found : nullptr;
     }
 
     // `T is 0`: a value after `is` whose subject is visibly a type.

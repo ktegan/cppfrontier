@@ -418,3 +418,20 @@ TEST_CASE("@newtype, @quantity and @unit are unsupported unless the experiment i
     CHECK(unsupported == std::vector<std::uint32_t>{1, 2, 3});
     CHECK_FALSE(has(result.cpp1, "cpp2units.h"));
 }
+
+TEST_CASE("as from a parenthesized value or a sequence element of a distinct type is checked",
+          "[experiments][newtype][hunt]") {
+    const auto result = translate(
+        "Length: @newtype<float> type = { }\n"
+        "Area: @quantity<float> type = { }\n"
+        "f: (a: Length, v: std::vector<Length>, w: std::vector<float>) = {\n"
+        "    x := (a) as Area;\n"
+        "    y := v[0] as Area;\n"
+        "    z := w[0] as Area;\n"
+        "}\n");
+    REQUIRE(result.diagnostics.size() == 2);
+    CHECK(result.diagnostics[0].span.begin.line == 4);
+    CHECK(result.diagnostics[1].message ==
+          "no conversion between distinct types Length and Area - convert through the "
+          "underlying type, as in '(v[0] as float) as Area'");
+}
