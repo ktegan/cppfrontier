@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <set>
 #include <string_view>
 #include <variant>
 
@@ -51,19 +52,23 @@ auto binds_receiver(const ir_declaration& function, bool receiver) -> bool {
 }
 
 // The candidates of `found` viable for `arguments` arguments besides the receiver.
-auto viable(const call_candidates& found, std::size_t arguments) -> call_candidates {
+// With `spread`, the last of the `arguments` is a pack expansion `xs...`,
+// which passes any number of arguments.
+auto viable(const call_candidates& found, std::size_t arguments, bool spread = false)
+    -> call_candidates {
     auto result = found;
     result.functions.clear();
     for (const auto* function : found.functions) {
         const auto& parameters = function->parameters;
-        const auto count = arguments + (binds_receiver(*function, found.receiver) ? 1 : 0);
+        const auto count = arguments - (spread ? 1 : 0) +
+            (binds_receiver(*function, found.receiver) ? 1 : 0);
         const auto variadic = std::any_of(parameters.begin(), parameters.end(),
             [](const parameter& value) { return value.is_variadic; });
         const auto required = static_cast<std::size_t>(std::count_if(
             parameters.begin(), parameters.end(), [](const parameter& value) {
                 return value.default_value.empty() && !value.is_variadic;
             }));
-        if (count >= required && (variadic || count <= parameters.size())) {
+        if ((spread || count >= required) && (variadic || count <= parameters.size())) {
             result.functions.push_back(function);
         }
     }
@@ -251,6 +256,12 @@ auto known_types::type_of(const expression_text& text, const expression& node, s
             if (found != nullptr && found->kind == entry_kind::type) {
                 return known_type{parse_type(tokens, callee.first, callee.last), point};
             }
+            // `std::string(...)` constructs a standard class.
+            auto constructed = parse_type(tokens, callee.first, callee.last);
+            if (found == nullptr && is_owning_standard(constructed) &&
+                scopes_.lookup("std", point) == nullptr) {
+                return known_type{std::move(constructed), point};
+            }
         }
         const auto found =
             viable(callee_functions(text, node, point, depth + 1), node.children.size() - 1);
@@ -306,6 +317,32 @@ auto known_types::declared_type(const known_type& type) const -> const scope_mod
     return found != nullptr && found->kind == entry_kind::type &&
             !scopes_.cpp1_specialized(*found, core, cpp1_words_)
         ? found : nullptr;
+}
+
+auto known_types::is_owning_standard(const type_id& type) -> bool {
+    const auto& core = type.core();
+    return core.kind == type_kind::name && core.components.size() == 2 &&
+        core.components.front().identifier == "std" &&
+        std::set<std::string_view>{"string", "wstring", "u8string", "u16string", "u32string",
+            "basic_string", "vector", "deque", "list", "forward_list", "map", "multimap",
+            "set", "multiset", "unordered_map", "unordered_multimap", "unordered_set",
+            "unordered_multiset", "function", "any", "unique_ptr", "shared_ptr",
+            "weak_ptr"}.contains(core.components.back().identifier);
+}
+
+auto known_types::is_range(const expression_text& text, const expression& node,
+                           scope_point point) const -> bool {
+    if (node.kind == expression_kind::range || is_list_group(text.tokens, node)) return true;
+    const auto type = type_of(text, node, point);
+    if (!type) return false;
+    const auto& core = type->type.core();
+    return core.kind == type_kind::name && pointer_depth(type->type) == 0 &&
+        core.components.size() == 2 && core.components.front().identifier == "std" &&
+        (std::ranges::find(containers, core.components.back().identifier) !=
+             containers.end() ||
+         std::set<std::string_view>{"map", "multimap", "unordered_map", "unordered_multimap",
+             "string", "string_view", "basic_string", "basic_string_view"}.contains(
+             core.components.back().identifier));
 }
 
 auto known_types::is_scalar(const known_type& type) -> bool {
@@ -387,20 +424,33 @@ auto known_types::associated_namespaces(const expression_text& text, const expre
         arguments.push_back(node);
     }
     auto result = std::vector<std::size_t>{};
-    for (const auto* argument : arguments) {
-        const auto type = type_of(text, *argument, point, depth + 1);
-        if (!type) return std::nullopt;
-        if (type->type.core().kind == type_kind::fundamental) continue;
+    // Adds the namespaces of `written`, or returns false when they are not known.
+    const auto add = [&](const auto& self, const type_id& written, scope_point at) -> bool {
+        const auto& core = written.core();
+        if (core.kind == type_kind::fundamental || core.kind == type_kind::expression) return true;
+        // A standard type's namespace `std` holds no function of this
+        // program, and its template arguments add theirs.
+        if (core.kind == type_kind::name && core.components.size() >= 2 &&
+            core.components.front().identifier == "std" && scopes_.lookup("std", at) == nullptr) {
+            return std::ranges::all_of(core.components, [&](const type_name_component& part) {
+                return std::ranges::all_of(part.arguments,
+                    [&](const type_id& argument) { return self(self, argument, at); });
+            });
+        }
         // A type of Cpp1 code may alias any type, and a template's arguments
         // and a type's bases add their namespaces; a pointer, its pointee's.
-        const auto* declared = declared_type({type->type.core(), type->point});
+        const auto* declared = declared_type({core, at});
         if (declared != nullptr) declared = scopes_.aliased(*declared);
         if (declared == nullptr || declared->is_template || !declared->bases.empty() ||
-            std::ranges::any_of(type->type.core().components,
-                                &type_name_component::has_arguments)) {
-            return std::nullopt;
+            std::ranges::any_of(core.components, &type_name_component::has_arguments)) {
+            return false;
         }
         result.push_back(scopes_.enclosing_namespace(declared->scope));
+        return true;
+    };
+    for (const auto* argument : arguments) {
+        const auto type = type_of(text, *argument, point, depth + 1);
+        if (!type || !add(add, type->type, type->point)) return std::nullopt;
     }
     return result;
 }
@@ -660,7 +710,11 @@ auto known_types::callees(const expression_text& text, const expression& call,
         found.functions.front()->scope != declaration_scope::type_scope &&
         cpp1_words_.contains(found.functions.front()->name);
     found.unseen_function = found.unseen_function || found.cpp1_named;
-    return viable(found, call.children.size() - 1);
+    const auto& last = call.children.back();
+    const auto& expanded = last.kind == expression_kind::argument ? last.children.front() : last;
+    const auto spread = call.children.size() > 1 && expanded.kind == expression_kind::postfix &&
+        text.tokens[expanded.op].text == "..." && expanded.children.size() == 1;
+    return viable(found, call.children.size() - 1, spread);
 }
 
 }

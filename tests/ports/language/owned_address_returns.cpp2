@@ -1,7 +1,8 @@
 // Source: functions.md parameter passing: a returned pointer may point into
 // the caller's objects, an `inout` parameter, `this` or its members, a
-// namespace object, an `inout` statement or range parameter, or what a
-// pointer points to, `p*&` (`owned_address_return_error` port).
+// namespace object, an `inout` statement or range parameter, what a
+// pointer points to, `p*&`, or an `in` parameter of a standard container or
+// string, which `in` passes by reference (`owned_address_return_error` port).
 g: int = 1;
 S: type = {
     public m: int = 2;
@@ -15,6 +16,8 @@ element: (inout v: std::vector<int>) -> * int = {
     (inout first := v[0]) { return first&; }
 }
 pointee: (p: * int) -> * int = { return p*&; }
+first: (v: std::vector<int>) -> * const int = v[0]&;
+text: (s: std::string) -> * const char = { return s[1]&; }
 main: () = {
     s: S = ();
     s.member()* = 5;
@@ -25,4 +28,6 @@ main: () = {
     v: std::vector<int> = (8, 3);
     element(v)* = 9;
     std::cout << x << g << v[1] << pointee(v[0]&)* << "\n";
+    t: std::string = "ab";
+    std::cout << (first(v) == v[0]&) << (text(t) == t[1]&) << "\n";
 }

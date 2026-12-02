@@ -408,3 +408,20 @@ TEST_CASE("a call on a receiver of a type with unseen members has no known resul
         "}\n");
     CHECK(count_of(result, "linear") == 0);
 }
+
+TEST_CASE("a member initialization and a deferred first assignment consume",
+          "[experiments][linear][hunt]") {
+    const auto result = translate(prelude +
+        "Holder: type = {\n"                                     // 8
+        "    m: Token;\n"                                        // 9
+        "    operator=: (out this, move x: Token) = { m = x; }\n"  // 10
+        "    operator=: (move this) = { m.release(); }\n"        // 11
+        "}\n"                                                    // 12
+        "f: (move x: Token) = {\n"                               // 13
+        "    d: Token;\n"                                        // 14
+        "    d = x;\n"                                           // 15
+        "    consume(move d);\n"                                 // 16
+        "}\n");
+    INFO(result.cpp1);
+    CHECK(count_of(result, "linear-") == 0);
+}

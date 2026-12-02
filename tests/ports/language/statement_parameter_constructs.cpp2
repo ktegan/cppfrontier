@@ -2,7 +2,8 @@
 // statement parameter whose initializer is a parenthesized list constructs
 // a new object from it, as a declaration `x: T = (args)` does, also through
 // a type's explicit constructors: `in` a `T const`, `move` and `forward` a
-// `T` that it holds, as a `copy` one does, which its last use moves.
+// `T` that it holds, as a `copy` one does, which its last use moves. A
+// `move` or `forward` one with one value `(q)` binds it as `= q` does.
 point: type = {
     public x: int;
     public y: int;

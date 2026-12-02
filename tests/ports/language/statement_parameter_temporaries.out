@@ -1,0 +1,8 @@
+use b
+destroy a
+destroy b
+destroy a
+destroy b
+use a
+destroy a
+end

@@ -174,6 +174,11 @@ struct cpp1_expression_options {
     const std::vector<construction>* constructions = nullptr;
     // The `try-operator` experiment: where `?` operands are hoisted.
     try_hoisting* try_hoists = nullptr;
+    // Where `render_cpp1_expression` declares each value that the whole text
+    // refers into (see `cpp1_condition_operand::roots`), named after
+    // `held_roots_name`, so that a reference bound to the text keeps it alive.
+    std::string* held_roots = nullptr;
+    std::string held_roots_name;
     // The function expressions whose lambdas capture nothing; any other may
     // capture.
     const std::set<std::string, std::less<>>* capture_free_lambdas = nullptr;
@@ -274,6 +279,11 @@ inline auto disable_runtime_checks(cpp1_expression_options& options) -> void {
 // subject, its test of the name that holds it, its bindings' declarations,
 // and the compile-time conditions, nested in turn, under which they are valid.
 struct cpp1_condition_operand final {
+    // The declarations `auto&& name_root_k = value;`, before the subject's,
+    // of each temporary the subject refers into through member accesses,
+    // subscripts, member calls and `as` casts, as `mk()` in `mk()[1]`, which
+    // the subject reads through them, so that they live as long as it does.
+    std::string roots;
     std::string subject;
     std::string test;
     std::string bindings;

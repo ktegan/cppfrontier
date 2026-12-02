@@ -482,7 +482,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A typed `in` statement parameter whose initializer is a parenthesized list
   constructs a `T const` object, so `(_: std::unique_lock = (m))` deduces its
   template arguments (#1003); a typed `move` or `forward` one constructs a
-  `T` object, as a `copy` one does (`statement_parameter_constructs` port).
+  `T` object from a list `()` or `(a, b)`, as a `copy` one does, and binds
+  one value `(x)` as `= x` does (`statement_parameter_constructs` port).
 - `uint` is a Cpp2 fundamental type alias like `ushort` and `ulong`. Upstream
   emits it unchanged, which compiles only where the C library declares a
   global `uint`.
@@ -916,7 +917,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   reference.
 - A return of the address of a local or of an `in`, `copy` or `move`
   parameter, `return x&;`, is `owned-address-return` in every function
-  (`owned_address_return_error` port). Upstream emits the dangling pointer.
+  (`owned_address_return_error` port), unless the `in` parameter's type is
+  one `in` passes by reference, a standard string, container or smart
+  pointer (`owned_address_returns` port). Upstream emits the dangling pointer.
 - A namespace-scope object whose initializer reads one declared later,
   `a: int = b + 1;` before `b: int = f();`, is `use-before-initialization`,
   as a data member's default initializer is; upstream reads the object
@@ -949,8 +952,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   compiler to reject (`namespace_alias_cycle_error`,
   `using_namespace_kind_error` ports).
 - An object or `==` constant whose initializer names itself, `g: int = g + 1;`,
-  is `own-initializer` in every scope; upstream rejects it only for a local
-  object.
+  is `own-initializer` in every scope, but its address `x&` and a
+  compile-time mention are no use; upstream rejects every mention, only for
+  a local object.
 - A declaration name that is reserved in Cpp1 and outside the `cpp2_<name>`
   escape set, such as `mutable` or `__identifier__namespace`, is `cpp1-keyword-name`; upstream emits it
   as is or reports a parse error. An operator name declares only a function,

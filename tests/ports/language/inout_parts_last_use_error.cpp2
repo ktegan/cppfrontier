@@ -1,0 +1,31 @@
+// Source: written for cppfrontier. A pack expansion `xs...` passes its
+// elements to the parameters from its position on, so at its last use it is
+// diagnosed as `inout_last_use_error.cpp2` describes when every candidate
+// takes one of them `inout`: `two(xs...)` and `first(xs...)` take fixed
+// `inout` parameters, and `both(xs...)` has no candidate that takes one.
+// A member path `grow_n(p.n)` passes a part of `p` likewise.
+// Upstream reports a Cpp1 binding error.
+// expect-error: inout_parts_last_use_error.cpp2(19,38): error: 'xs' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = (xs, ...);' after the call
+// expect-error: inout_parts_last_use_error.cpp2(20,46): error: 'xs' is passed 'inout' at its last use
+// expect-error: inout_parts_last_use_error.cpp2(29,12): error: 'p' is passed 'inout' at its last use
+holder: type = {
+    public n: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { n = that.n; }
+}
+two: (inout a: holder, inout b: holder) = { a.n++; b.n++; }
+first: (inout a: holder, b: holder) = { a.n += b.n; }
+both: (a: holder, b: holder) = { std::cout << a.n + b.n; }
+spread: (copy xs...: holder) = { two(xs...); }
+spread_first: (copy xs...: holder) = { first(xs...); }
+spread_both: (copy xs...: holder) = { both(xs...); }
+main: () = {
+    spread(holder(), holder());
+    spread_first(holder(), holder());
+    spread_both(holder(), holder());
+}
+member: () = {
+    p: holder = ();
+    grow_n(p.n);
+}
+grow_n: (inout n: int) = { n++; }

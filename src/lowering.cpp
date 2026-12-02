@@ -1039,6 +1039,20 @@ auto render_declared_initializer(const parsed_expression& text, const type_id& t
     return "{" + value.text + "}";
 }
 
+// The default initializer of a data member of `type`, as for an object,
+// except that one value of a type that may be a reference is
+// `= cpp2::impl::braced<T>(x)`, which rejects binding a temporary that the
+// member would outlive.
+auto render_member_initializer(const parsed_expression& text, const type_id& type,
+                               cpp1_expression_options options) -> std::string {
+    if (text.empty() || is_list_initializer(text) ||
+        !may_be_reference_type(type, options.scopes, options.point)) {
+        return render_declared_initializer(text, type, std::move(options));
+    }
+    auto value = render_initializer(text, options);
+    return value.single ? "= " + braced_call(type, value.text) : std::move(value.text);
+}
+
 // The value `T{x}` of `type`, spelled `spelling{x}`, from `text`: as
 // `cpp2::impl::braced<T>(x)` for one value where `T{x}` may take an `x` of
 // type `T` as an initializer_list's element.
@@ -1925,8 +1939,10 @@ auto render_bound_if(const statement& statement, const cpp1_expression_options& 
          form.body.back()->kind == statement_kind::break_statement ||
          form.body.back()->kind == statement_kind::continue_statement);
     const auto flagged = has_else && !body_jumps;
-    // An else-if continues the enclosing `} else ` line.
-    const auto wrap = has_else || form.is_else_if;
+    // An else-if continues the enclosing `} else ` line. The temporaries a
+    // subject refers into live in the wrapping block.
+    const auto wrap = has_else || form.is_else_if ||
+        std::ranges::any_of(operands, [](const auto& operand) { return !operand.roots.empty(); });
     if (wrap) output += (form.is_else_if ? std::string{} : indent(depth)) + "{\n";
     const auto base = wrap ? depth + 1 : depth;
     if (flagged) output += indent(base) + "bool " + flag + " = false;\n";
@@ -1952,7 +1968,8 @@ auto render_bound_if(const statement& statement, const cpp1_expression_options& 
             std::to_string(&operand - operands.data());
         begin_condition_operand(expression_options, output, statement, form.condition, operand,
                                 line, indent(level++));
-        output += "if (auto&& " + name + " = " + operand.subject + "; " + operand.test + ") {";
+        output += operand.roots + "if (auto&& " + name + " = " + operand.subject + "; " +
+            operand.test + ") {";
         if (!operand.guards.empty()) {
             ++level;
             for (const auto& guard : operand.guards) output += " if constexpr (" + guard + ")";
@@ -2012,7 +2029,8 @@ auto render_bound_while(const statement& statement,
         begin_condition_operand(expression_options, output, statement, form.condition, operand,
                                 line, indent());
         if (!operand.subject.empty()) {
-            output += "auto&& " + prefix + std::to_string(&operand - operands.data()) +
+            output += operand.roots + "auto&& " + prefix +
+                std::to_string(&operand - operands.data()) +
                 " = " + operand.subject + "; ";
         }
         output += "if (!(" + operand.test + ")) break;";
@@ -2046,7 +2064,8 @@ auto render_let_else(const statement& statement, const parsed_expression& initia
     const auto indent = std::string(depth * 4, ' ');
     const auto name = std::string{generated_name_prefix} + "let_" + generated_suffix(statement);
     const auto parts = render_cpp1_let_else(initializer, initializer_options, name);
-    output += indent + take_try_hoists(initializer_options) + "auto&& " + name + " = " +
+    output += indent + take_try_hoists(initializer_options) + parts.roots + "auto&& " + name +
+        " = " +
         breaks_before(statement, initializer) + parts.subject + "; if (!" + parts.test + ") {\n";
     auto else_options = expression_options;
     for (const auto& nested : else_body) {
@@ -2139,6 +2158,16 @@ auto render_statement_text(const statement& statement, line_text& output, int de
                 !assertion.empty() && !data.initializer.empty()) {
                 output += " " + assertion;
             }
+            if (expression_options.plan != nullptr &&
+                expression_options.plan->reference_results.contains(
+                    statement_key(statement, text_key::part::initializer))) {
+                // The call is rendered again, unevaluated, hoisting no `?`.
+                auto call_options = text_options_for(text_key::part::initializer);
+                call_options.try_hoists = nullptr;
+                output += " static_assert(std::is_reference_v<decltype(" +
+                    render_cpp1_expression(data.initializer, call_options) + ")>, \"" +
+                    std::string{forward_temporary_message} + "\");";
+            }
             output += "\n";
         }
         else {
@@ -2215,15 +2244,23 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             place_on_line(expression_options, output, statement, value.name_span.begin.line);
             // A deduced, constructed or `copy` parameter is an object declared
             // from its initializer; any other binds a reference or `in<T>`.
-            const auto initializer_options = text_options(options_at(block_options, point),
+            auto initializer_options = text_options(options_at(block_options, point),
                 statement_key(statement, text_key::part::parameter, index));
+            // A parameter that binds a reference holds the temporaries its
+            // value refers into, declared before it.
+            auto roots = std::string{};
+            if (!constructs && value.passing != passing_style::copy) {
+                initializer_options.held_roots = &roots;
+                initializer_options.held_roots_name = std::string{generated_name_prefix} +
+                    "parameter_" + generated_suffix(statement) + "_" + std::to_string(index);
+            }
             const auto deduced = !constructs && (value.type.is_wildcard() || is_typed_forward(value));
             auto initializer = deduced || constructs || value.passing == passing_style::copy
                 ? render_declared_initializer(parameter.initializer,
                                               deduced ? type_id{} : value.type, initializer_options)
                 : render_object_initializer(parameter.initializer, initializer_options);
             if (initializer.starts_with('=')) initializer.insert(0, " ");
-            output += indent + "    " + declarator + initializer + ";";
+            output += indent + "    " + roots + declarator + initializer + ";";
             if (const auto assertion = constructs ? std::string{} : statement_parameter_assertions(value);
                 !assertion.empty()) {
                 output += " " + assertion;
@@ -3772,9 +3809,13 @@ auto render_member_initializers(const ir_declaration& declaration,
         const auto copies_that = from_that || (!initializer.is_base && !initializer.source &&
             (initializer.value == "that." + render_name(initializer.member) ||
              initializer.value == "cpp2::move(that)." + render_name(initializer.member)));
+        // So is a member whose type may be a reference, which
+        // `cpp2::impl::braced` rejects binding a temporary that it would outlive.
         const auto direct = (!initializer.is_base || !initializer.type.empty() || from_that) &&
             !held_type.empty() && !is_list_initializer(value) &&
-            initializes_through_braced(held_type, value, options);
+            (initializes_through_braced(held_type, value, options) ||
+             (!initializer.is_base && !value.empty() &&
+              may_be_reference_type(held_type, options.scopes, options.point)));
         const auto open = !direct ? "{" + (held.empty() ? "" : held + "{")
             : !held.empty() ? "{cpp2::impl::braced<" + render_cpp1_type(held_type) + ">("
             : copies_that ? std::string{"("}
@@ -5068,8 +5109,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                     : render_cpp1_type_declaration(member.type, render_name(member.name)));
                 if (!member.body.empty() && !default_holds_incomplete(member, scopes,
                         expression_options.enclosing_types)) {
-                    fields += " " + render_declared_initializer(member.body, member.type,
-                                                                expression_options);
+                    fields += " " + render_member_initializer(member.body, member.type,
+                                                              expression_options);
                 }
                 fields += ";";
             }
