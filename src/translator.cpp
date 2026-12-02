@@ -644,6 +644,7 @@ translation_result translator::translate_source(const std::string& source_data,
     std::sort(result.diagnostics.begin(), result.diagnostics.end(), compare_by_source);
 
     if (!result.has_errors()) {
+        qualify_dependent_base_types(result.program, scopes);
         auto emitted = emit_cpp1(result.program, scopes, source, result.tokens, result.options,
                                  safety.plan);
         result.cpp1 = std::move(emitted.cpp1);

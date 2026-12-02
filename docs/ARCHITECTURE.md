@@ -662,8 +662,11 @@ absence of Cpp1 type information.
   satisfaction checking, or complete scope/visibility analysis. Types are
   modeled structurally and dependence on enclosing template type parameters
   is tracked, including through a local or member alias of a dependent type,
-  but types are not resolved to declarations, so a member of a dependent base
-  is not marked; such names still need `type T::member`. Concept satisfaction is
+  but types are not resolved to declarations, so a member of a dependent
+  type is not marked; such names still need `type T::member`. The exception
+  is an unqualified name of a nested type of a dependent base declared here,
+  which `qualify_dependent_base_types` qualifies through the scope model
+  before lowering, in the IR's declarations and in the types of statements. Concept satisfaction is
   left to the Cpp1 compiler.
 - Reflection is limited to `@value` and `@basic_value` (copy/move set, default
   constructor, and for `@value` a strong `operator<=>`), `@ordered`,

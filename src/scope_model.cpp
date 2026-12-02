@@ -915,6 +915,20 @@ auto scope_model::member(const entry& owner, std::string_view name) const -> con
 
 auto scope_model::base_member(const type_id& base, std::string_view name,
                               scope_point point) const -> const entry* {
+    const auto* value = base_declaration(base, name, point);
+    return value != nullptr &&
+            (value->kind == entry_kind::object || value->kind == entry_kind::function)
+        ? value : nullptr;
+}
+
+auto scope_model::base_nested_type(const type_id& base, std::string_view name,
+                                   scope_point point) const -> const entry* {
+    const auto* value = base_declaration(base, name, point);
+    return value != nullptr && value->kind == entry_kind::type ? value : nullptr;
+}
+
+auto scope_model::base_declaration(const type_id& base, std::string_view name,
+                                   scope_point point) const -> const entry* {
     // Each base with the point its names are found at.
     auto searched = std::vector<std::pair<const type_id*, scope_point>>{{&base, point}};
     for (auto index = std::size_t{0}; index < searched.size() && index < 16; ++index) {
@@ -922,10 +936,7 @@ auto scope_model::base_member(const type_id& base, std::string_view name,
         auto dependent = false;
         const auto* found = base_type(*type, at, {}, dependent, 0);
         if (found == nullptr) continue;
-        if (const auto* value = member(*found, name); value != nullptr) {
-            return value->kind == entry_kind::object || value->kind == entry_kind::function
-                ? value : nullptr;
-        }
+        if (const auto* value = member(*found, name); value != nullptr) return value;
         for (const auto& next : found->bases) {
             searched.emplace_back(&next, scope_point{found->scope, found->ordinal});
         }

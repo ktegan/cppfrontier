@@ -122,6 +122,9 @@ public:
     // `this` in Cpp1.
     [[nodiscard]] auto base_member(const type_id& base, std::string_view name,
                                    scope_point point) const -> const entry*;
+    // The nested type or type alias `name` of the base `base`, as for `base_member`.
+    [[nodiscard]] auto base_nested_type(const type_id& base, std::string_view name,
+                                        scope_point point) const -> const entry*;
     // The declaration a using-declaration or namespace alias names, else `value`.
     [[nodiscard]] auto resolve(const entry& value) const -> const entry*;
     // The type declared here that the type alias `value` names, through
@@ -303,6 +306,9 @@ private:
     // set when the base, or an alias in a type template, is written with a
     // template argument that depends on a template parameter, looked up at
     // `arguments_at` for the base; none outside a template.
+    // The first member `name` of `base` or of its bases, of any kind.
+    [[nodiscard]] auto base_declaration(const type_id& base, std::string_view name,
+                                        scope_point point) const -> const entry*;
     [[nodiscard]] auto base_type(const type_id& base, scope_point point, scope_point arguments_at,
                                  bool& dependent, int depth) const -> const entry*;
     // A member of a base of the type whose scope is `scope`; `dependent`, if

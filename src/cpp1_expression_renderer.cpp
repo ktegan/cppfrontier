@@ -1,6 +1,7 @@
 #include "cpp1_expression_renderer.hpp"
 #include "brackets.hpp"
 #include "cpp1_text.hpp"
+#include "ir_walk.hpp"
 
 #include <cppfrontier/ast.hpp>
 #include <cppfrontier/expression.hpp>
@@ -2924,6 +2925,34 @@ auto decltype_operand(std::string_view text) -> std::optional<std::pair<std::str
     return std::pair{tokens[2].text, std::string{text.substr(close + 1)}};
 }
 
+// The base, declared here, of a type in a template at `point` or of a type
+// enclosing it, that declares the nested type `name` where lookup does not
+// find it in that type, since Cpp1 does not look into a dependent base.
+auto dependent_base_declaring(const scope_model& scopes, scope_point point,
+                              std::string_view name) -> const type_id* {
+    const auto* found = scopes.lookup(name, point);
+    for (const auto* type = scopes.enclosing_type(point); type != nullptr;
+         type = scopes.enclosing_type({type->scope, type->ordinal})) {
+        if (found != nullptr && found != scopes.lookup(name, {type->scope, type->ordinal}) &&
+            (found != scopes.member(*type, name) || scopes.declared_in(*found, *type))) {
+            return nullptr;
+        }
+        if (type->bases.empty()) continue;
+        auto in_template = false;
+        for (const auto* outer = type; outer != nullptr && !in_template;
+             outer = scopes.enclosing_type({outer->scope, outer->ordinal})) {
+            in_template = outer->is_template;
+        }
+        if (!in_template) return nullptr;
+        for (const auto& base : type->bases) {
+            if (scopes.base_nested_type(base, name, {type->scope, type->ordinal}) != nullptr) {
+                return &base;
+            }
+        }
+    }
+    return nullptr;
+}
+
 auto declared_types(type_id type,
                     const wrapped_parameter_list& wrapped,
                     const scope_model* scopes, scope_point point, int depth) -> type_id {
@@ -2973,8 +3002,44 @@ auto with_declared_types(
 }
 
 auto with_declared_types(type_id type, const cpp1_expression_options& options) -> type_id {
+    if (options.scopes != nullptr && options.point.valid()) {
+        qualify_dependent_base_types(type, *options.scopes, options.point);
+    }
     return declared_types(std::move(type), options.wrapped_parameters, options.scopes,
                           options.point, 0);
+}
+
+auto qualify_dependent_base_types(type_id& type, const scope_model& scopes, scope_point point)
+    -> void {
+    if (type.kind == type_kind::name && !type.is_global && !type.components.empty()) {
+        const auto& name = type.components.front().identifier;
+        if (const auto* base = dependent_base_declaring(scopes, point, name)) {
+            auto scope = *base;
+            scope.components.push_back({name, {}, false, false});
+            qualify_name(type, name, scope, true);
+        }
+    }
+    for (auto& child : type.children) qualify_dependent_base_types(child, scopes, point);
+    for (auto& component : type.components) {
+        for (auto& argument : component.arguments) {
+            qualify_dependent_base_types(argument, scopes, point);
+        }
+    }
+}
+
+auto qualify_dependent_base_types(ir_program& program, const scope_model& scopes) -> void {
+    ir_detail::visit_declarations(program.declarations, [&](ir_declaration& declaration) {
+        if (declaration.symbol == invalid_symbol) return;
+        const auto point = scopes.inside(declaration.symbol);
+        if (!point.valid()) return;
+        qualify_dependent_base_types(declaration.type, scopes, point);
+        for (auto& parameter : declaration.parameters) {
+            qualify_dependent_base_types(parameter.type, scopes, point);
+        }
+        for (auto& named : declaration.named_returns) {
+            qualify_dependent_base_types(named.value.type, scopes, point);
+        }
+    });
 }
 
 auto with_body_expressions(type_id type, const cpp1_expression_options& options) -> type_id {

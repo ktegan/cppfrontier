@@ -309,15 +309,24 @@ struct cpp1_condition_operand final {
 [[nodiscard]] auto with_declared_types(
     type_id type, const wrapped_parameter_list& wrapped)
     -> type_id;
-// `type` with each `decltype(x)`, or `decltype(x)::member`, whose `x` finds a
-// deferred local or `out` parameter at `options.point` replaced by its declared
-// type; without a point, those in `options.wrapped_parameters`.
 // `type` with each `decltype(e)` and value argument rendered as in a function
 // body with `options`, where `x.f()` is a UFCS call, not a member call.
 [[nodiscard]] auto with_body_expressions(type_id type, const cpp1_expression_options& options)
     -> type_id;
+// `type` with each `decltype(x)`, or `decltype(x)::member`, whose `x` finds a
+// deferred local or `out` parameter at `options.point` replaced by its declared
+// type; without a point, those in `options.wrapped_parameters`; and qualified
+// as by `qualify_dependent_base_types`.
 [[nodiscard]] auto with_declared_types(type_id type, const cpp1_expression_options& options)
     -> type_id;
+// Qualifies each name in `type` that names, at `point`, a nested type of a
+// dependent base declared here, `vt` as `typename b<T>::vt`, since Cpp1 does
+// not look into a dependent base.
+auto qualify_dependent_base_types(type_id& type, const scope_model& scopes, scope_point point)
+    -> void;
+// Qualifies the types of the declarations, parameters and named returns in
+// `program` so.
+auto qualify_dependent_base_types(ir_program& program, const scope_model& scopes) -> void;
 
 struct interpolation final {
     std::string expression;
