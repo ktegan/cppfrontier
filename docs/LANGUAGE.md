@@ -1901,7 +1901,8 @@ leaves open.
   `=` or `;`, is an unnamed Cpp1 enum or class, and `module :private;`
   begins a private module fragment.
 - **Declaration ends.** A Cpp2 declaration ends at the end of a line that
-  closes its brackets with `;`, or with a `}` that does not close a
+  closes its braces with `;`, though a `(` or `[` is left open (which is
+  reported), or with a `}` that does not close a
   requires-expression of its `requires` clause (a `{` that does not follow
   `=`), so its body may begin on the next line. Cpp1 code after it on the
   same line, as in `f: () = { } int g();`, is reported as Cpp1 that must

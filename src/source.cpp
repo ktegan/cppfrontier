@@ -420,12 +420,12 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
             cpp2_depth += scanned.depth_delta;
             cpp2_braces += scanned.brace_delta;
             if (scanned.has_code()) cpp2_last_code = scanned.last_code;
-            // A `}` that closes a requires-expression does not end it; one that
-            // closes its body does, though a `(` or `[` is left open in it, and
-            // so does one that closes no `{` of it.
+            // A `;` outside its braces ends it, as does a `}` that closes its
+            // body or no `{` of it, though a `(` or `[` is left open in it; a
+            // `}` that closes a requires-expression does not.
             if (cpp2_braces < 0 ||
                 (cpp2_braces == 0 &&
-                 ((cpp2_depth <= 0 && scanned.last_code == ';') ||
+                 (scanned.last_code == ';' ||
                   (scanned.last_code == '}' && braces.initializer)))) {
                 in_cpp2 = false;
                 cpp2_depth = 0;
