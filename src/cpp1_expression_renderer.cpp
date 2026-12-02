@@ -14,6 +14,7 @@
 #include <cctype>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -3295,6 +3296,22 @@ auto is_literal_value(const std::vector<expression_token>& tokens, const express
             if (tokens[at].text == ")" && --depth == 0) return at + 1 == node->last;
         }
         return false;
+    }
+    // A call of a function declared with `==`, every overload of it, with
+    // constant arguments.
+    if (node->kind == expression_kind::call && scopes != nullptr && point.valid() &&
+        node->children.front().kind == expression_kind::name) {
+        const auto& callee = node->children.front();
+        auto name = std::string{};
+        for (auto at = callee.first; at < callee.last; ++at) name += tokens[at].text;
+        const auto overloads = scopes->lookup_overloads(name, point);
+        return !overloads.empty() &&
+            std::ranges::all_of(overloads, [](const auto* entry) {
+                return entry->is_constexpr_function;
+            }) &&
+            std::ranges::all_of(std::span{node->children}.subspan(1), [&](const expression& argument) {
+                return is_literal_value(tokens, argument, scopes, point);
+            });
     }
     if (node->kind != expression_kind::name) return false;
     if (scopes != nullptr && point.valid()) {

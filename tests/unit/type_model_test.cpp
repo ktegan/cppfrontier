@@ -401,3 +401,20 @@ TEST_CASE("a type of many prefix qualifiers parses in linear time", "[type-model
     INFO(small << " s for 2000 qualifiers, " << large << " s for 8000");
     CHECK(large < 12 * small);
 }
+
+TEST_CASE("a call of a == function with constant arguments is a constant", "[type-model][hunt]") {
+    const auto cpp1 = translate(
+        "sq: (x: int) -> int == x * x;\n"
+        "g: (x: int) -> int = x * x;\n"
+        "N: int == 2;\n"
+        "f: (y: int) = {\n"
+        "    a: std::vector<short> = (sq(N));\n"
+        "    b: std::vector<short> = (sq(y));\n"
+        "    c: std::vector<short> = (g(2));\n"
+        "}\n");
+    CHECK(cpp1.find("std::vector<short> a {sq(N)};") != std::string::npos);
+    CHECK(cpp1.find("std::vector<short> b = cpp2::impl::braced<std::vector<short>>(sq(y));") !=
+          std::string::npos);
+    CHECK(cpp1.find("std::vector<short> c = cpp2::impl::braced<std::vector<short>>(g(2));") !=
+          std::string::npos);
+}

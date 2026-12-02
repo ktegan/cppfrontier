@@ -1689,7 +1689,9 @@ leaves open.
   `cpp2::impl::braced_constant<T>{v}`, which binds a reference as `braced`
   does and is `T{v}` for another type. Any other type keeps `T{v}`, as does a constant value, a literal, a
   `sizeof`, `sizeof...` or `alignof`, a name of an object declared with `==`
-  or of a value template parameter, or binary operators applied to these,
+  or of a value template parameter, a call of a function whose overloads are
+  all declared with `==` with such arguments, `sq(2)`, or binary operators
+  applied to these,
   which does not narrow where its value fits `T`, a grouped list
   `((a, b))` and a pack expansion `(xs...)`: an arithmetic type, a pointer,
   a reference, another type of this translation unit (whose private

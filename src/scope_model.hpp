@@ -82,6 +82,8 @@ public:
         // An object declared with `==`, or a value template parameter: a
         // constant expression.
         bool is_constant = false;
+        // A function declared with `==`.
+        bool is_constexpr_function = false;
         // An object of deduced type initialized by a function expression with
         // template parameters, whose `operator()` is a template.
         bool holds_generic_function = false;

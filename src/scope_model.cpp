@@ -278,6 +278,8 @@ auto scope_model::add_declaration(const ir_declaration& declaration, std::size_t
         receiver(declaration) != nullptr;
     value.is_static_or_alias = !declaration.alias.empty();
     value.is_constant = declaration.kind == declaration_kind::object && !declaration.alias.empty();
+    value.is_constexpr_function =
+        declaration.kind == declaration_kind::function && declaration.is_constexpr;
     value.holds_generic_function =
         holds_generic_function(declaration.kind, declaration.type,
                                declaration.alias.empty() ? declaration.body.source()
