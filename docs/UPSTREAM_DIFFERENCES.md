@@ -1753,7 +1753,10 @@ these differences.
   with its data members and the file-scope functions it calls. A member
   function may read a data member declared after it, and a type in a
   reopened namespace may use what the namespace's other blocks declare,
-  which upstream cannot find. A local of an alias of a type's name,
+  which upstream cannot find. A called function declared outside the types
+  and namespaces that enclose the `@autodiff` type, as in a sibling
+  namespace, is an alpha limitation, since its derivative would be
+  generated in a namespace the metafunction does not modify. A local of an alias of a type's name,
   `point: type == point_t;`, is differentiated as one of that type, and one
   of a class template's specialization, such as `point_t<int>` or an alias
   of one, with a derivative template specialized with the same arguments,
