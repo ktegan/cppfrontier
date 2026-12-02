@@ -195,7 +195,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   constrains. So is a concept that names a type a concept constrains,
   `requires { wide<T>::k; }` where `wide: <T> type requires big<T>`, which
   is declared after the concepts it does not name, and a concept that names
-  such a concept.
+  such a concept. A nested type's default member initializers cannot be
+  used before the end of the enclosing class (CWG 1397), so a default
+  argument of the enclosing type that value-initializes it from them,
+  `f: (this, i: inner = ())` for `inner: @struct type = { k: int = 1; }`,
+  is the Cpp1 compiler's "default member initializer ... required before
+  the end of its enclosing class"; a constructor `operator=: (out this)` in
+  the nested type, which is defined after the class, avoids it.
 - **Using and namespace aliases.** A using-directive and a namespace alias
   name a namespace, and a using-declaration names a member that is not one;
   naming a Cpp2 declaration of another kind is `invalid-using-declaration` or
