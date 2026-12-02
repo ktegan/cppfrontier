@@ -250,7 +250,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   global initialized from it reads its value, unless it or an earlier
   object names what is defined after the types, such as a function whose
   return type is deduced, which defines it and the objects after it with
-  the function definitions, after the Cpp1 lines. An initializer that reads
+  the function definitions, after the Cpp1 lines; a Cpp1 line then reads
+  such an object before its initialization, as `int h = g + 1;` for
+  `g: int = f() + 1;` and `f: () -> _ = 42;`, which is not diagnosed, since
+  Cpp1 lines are not parsed. An initializer that reads
   one declared later, `a: int = b + 1;` or `N::b + 1` before `b`, is
   `use-before-initialization`; its address `b&`, a compile-time context and
   a function expression's body are not reads, and its capture `b$` is. A function that calls its own name
