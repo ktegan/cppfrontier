@@ -51,7 +51,12 @@ done
 # assignment generated from a constructor that initializes `diff = (ctx)`; a
 # parenthesized value is assigned as a braced list there as in any assignment
 # (docs/UPSTREAM_DIFFERENCES.md), where upstream writes `diff = ctx`.
-comm -13 ref/warnings self/warnings | grep -v -- '-Wbraced-scalar-init' > warnings.txt
+# Known: -Wdeprecated-declarations for reflect.h2's interpolation of a
+# `passing_style`, which has no conversion to text and prints "(customize me
+# ...)" in both builds; cppfrontier's runtime warns where such a value is
+# converted (runtime/README.md).
+comm -13 ref/warnings self/warnings |
+  grep -v -e '-Wbraced-scalar-init' -e 'no_text_conversion() \[with X = passing_style;' > warnings.txt
 
 # Translates one test with both binaries, as upstream's run-tests.sh does.
 translate() {
