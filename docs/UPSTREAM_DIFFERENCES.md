@@ -999,7 +999,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `std::pair` base; upstream rejects it.
 - `[]`, `+`, `-`, `++` and `--` on a `*T` data member, named in a member
   function with or without `this.`, are pointer arithmetic, as on a `*T` local
-  or parameter. Upstream checks only locals and parameters.
+  or parameter, as are they on a capture of a pointer, `p$` or `(p)$`, on a
+  member of a captured `this$`, and on a member of a dereferenced pointer,
+  `px*.p`. Upstream checks only locals and parameters.
 - A postfix `*` or `&` with whitespace before it and a prefix-looking
   operator after it, `a * -1`, `a * *p` or `x & -x`, is
   `misleading-postfix-spacing`. Upstream reads the same postfix operator

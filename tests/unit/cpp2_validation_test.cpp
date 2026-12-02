@@ -1793,6 +1793,24 @@ TEST_CASE("arithmetic on an address is pointer arithmetic", "[validation][pointe
     }
 }
 
+TEST_CASE("a capture or a dereference keeps the pointer-ness of its operand",
+          "[validation][pointers][hunt]") {
+    const auto in_member = [](const std::string& statement) {
+        return translates("g: int = 0;\nH: type = { public p: *int = g&; }\n"
+                          "S: type = {\n    public p: *int = g&;\n"
+                          "    f: (this, px: *H) = {\n        " + statement + "\n    }\n}\n");
+    };
+    for (const auto* statement : {"l := :() = { q := this$.p + 1; _ = q; };",
+                                  "l := :() -> *int = (p)$ + 1;", "q := px*.p + 1;"}) {
+        INFO(statement);
+        CHECK(has_diagnostic(in_member(statement), "pointer-arithmetic"));
+    }
+    for (const auto* statement : {"q := px*.p;", "l := :() -> *int = (p)$;"}) {
+        INFO(statement);
+        CHECK_FALSE(in_member(statement).has_errors());
+    }
+}
+
 TEST_CASE("a fundamental type is not an operand", "[validation][types]") {
     const auto in_body = [](const std::string& statement) {
         return translates("f: (v) = {\n    " + statement + "\n}\n");

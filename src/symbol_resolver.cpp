@@ -82,13 +82,18 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
     auto capture_names = std::unordered_map<const function_expression*,
         std::unordered_map<std::string_view, const function_expression::capture*>>{};
     // A capture `x$` reads as its name `_N` in the innermost function expression
-    // containing it, and names what `x` names where that expression appears. A
-    // capture of a longer expression, such as `p*$` or `v.size()$`, names nothing.
-    const auto captured = [&](std::string_view name,
-                              const token& value) -> const scope_model::entry* {
+    // containing it: the name of the captured expression, `x` or one in
+    // grouping parentheses `(x)`, empty for a longer expression, such as `p*$` or
+    // `v.size()$`, and where that expression appears.
+    struct capture_info final {
+        std::string_view name;
+        scope_point outside;
+    };
+    const auto capture_of = [&](std::string_view name,
+                                const token& value) -> std::optional<capture_info> {
         if (name.size() < 2 || name.front() != '_' ||
             name.find_first_not_of("0123456789", 1) != std::string_view::npos) {
-            return nullptr;
+            return std::nullopt;
         }
         // The last function expression beginning at or before `value`, then
         // the ones enclosing it.
@@ -96,7 +101,7 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
             key(value.span.begin), [&](const auto& position, const auto& candidate) {
                 return position < key(candidate.declaration->span.begin);
             });
-        if (at == function_expressions.begin()) return nullptr;
+        if (at == function_expressions.begin()) return std::nullopt;
         const ir_declaration* innermost = nullptr;
         for (auto index = static_cast<std::size_t>(at - function_expressions.begin()) - 1;
              index != none; index = function_expressions[index].parent) {
@@ -105,25 +110,39 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
                 break;
             }
         }
-        if (innermost == nullptr) return nullptr;
+        if (innermost == nullptr) return std::nullopt;
         const auto* expression = find_function_expression(program.function_expressions,
                                                           innermost->name);
-        if (expression == nullptr) return nullptr;
+        if (expression == nullptr) return std::nullopt;
         auto [names, added] = capture_names.try_emplace(expression);
         if (added) {
             for (const auto& capture : expression->captures) {
                 names->second.try_emplace(capture.name, &capture);
             }
         }
-        if (const auto found = names->second.find(name); found != names->second.end()) {
-            const auto& parsed = found->second->expression.tree();
-            if (parsed.tokens.size() != 1 ||
-                parsed.tokens.front().kind != expression_token_kind::identifier) {
-                return nullptr;
-            }
-            return scopes.lookup(parsed.tokens.front().text, scopes.outside(innermost->symbol));
+        const auto found = names->second.find(name);
+        if (found == names->second.end()) return std::nullopt;
+        const auto& parsed = found->second->expression.tree();
+        auto first = std::size_t{0};
+        auto last = parsed.tokens.size();
+        while (last - first > 2 && parsed.tokens[first].text == "(" &&
+               parsed.tokens[last - 1].text == ")") {
+            ++first;
+            --last;
         }
-        return nullptr;
+        const auto outside = scopes.outside(innermost->symbol);
+        if (last - first != 1 || parsed.tokens[first].kind != expression_token_kind::identifier) {
+            return capture_info{{}, outside};
+        }
+        return capture_info{parsed.tokens[first].text, outside};
+    };
+    // What a capture `x$` or `(x)$` names: what `x` names where its function
+    // expression appears.
+    const auto captured = [&](std::string_view name,
+                              const token& value) -> const scope_model::entry* {
+        const auto capture = capture_of(name, value);
+        return capture && !capture->name.empty() ? scopes.lookup(capture->name, capture->outside)
+                                                 : nullptr;
     };
 
     // The names in `tokens`, and in the interpolations of its string literals.
@@ -177,8 +196,10 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
         const auto member_of_object = [&](const auto& self, std::size_t object,
                                           std::string_view name,
                                           scope_point point) -> const scope_model::entry* {
-            if (tokens[object].text == "this" || tokens[object].text == "that") {
-                const auto* type = scopes.enclosing_type(point);
+            const auto capture = capture_of(tokens[object].text, tokens[object]);
+            const auto object_name = capture ? capture->name : std::string_view{tokens[object].text};
+            if (object_name == "this" || object_name == "that") {
+                const auto* type = scopes.enclosing_type(capture ? capture->outside : point);
                 return type == nullptr ? nullptr : scopes.member(*type, name);
             }
             const auto declared = object_type(object, point, self);

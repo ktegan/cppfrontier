@@ -3108,14 +3108,26 @@ private:
     // qualified, an alias or a template's specialization, which has that
     // member and, for a function, no overload of it.
     auto member_referenced(std::size_t index) const -> const symbol* {
+        const auto& object_token = (*tokens_)[index - 2];
+        // A member of a captured `this$` is the one the resolver finds.
+        if (is_capture_name(object_token.text)) {
+            if (const auto* member = referenced(index)) return member;
+        }
         const auto* object = referenced(index - 2);
         if (object == nullptr || object->kind != declaration_kind::object) return nullptr;
         const auto type = written_type(*object);
         const auto* core = &type;
-        while (core->kind == type_kind::constant && !core->children.empty()) {
+        // A dereference `p*.m` names a member of the pointee.
+        auto dereferences = object_token.kind == token_kind::pointer_dereference ? 1 : 0;
+        while ((core->kind == type_kind::constant ||
+                (dereferences != 0 && core->kind == type_kind::pointer)) &&
+               !core->children.empty()) {
+            if (core->kind == type_kind::pointer) --dereferences;
             core = &core->children.front();
         }
-        if (core->kind != type_kind::name || core->components.empty()) return nullptr;
+        if (dereferences != 0 || core->kind != type_kind::name || core->components.empty()) {
+            return nullptr;
+        }
         auto name = std::string{core->is_global ? "::" : ""};
         for (auto part = std::size_t{0}; part < core->components.size(); ++part) {
             if (part != 0) name += "::";
@@ -3133,6 +3145,12 @@ private:
             return nullptr;
         }
         return find_symbol(program_, member->symbol);
+    }
+
+    // Whether `name` is a capture's `_N`, which replaces it in a function expression.
+    static auto is_capture_name(std::string_view name) -> bool {
+        return name.size() >= 2 && name.front() == '_' &&
+            name.find_first_not_of("0123456789", 1) == std::string_view::npos;
     }
 
     auto all_text(std::size_t index) const -> std::string_view {
