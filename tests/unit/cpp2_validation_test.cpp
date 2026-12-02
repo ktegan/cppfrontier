@@ -1249,13 +1249,13 @@ TEST_CASE("a Cpp1 local declaration is named as one", "[validation][recovery][hu
         const auto result = translates("main: () = {\n    " + std::string{statement} + "\n}\n");
         return result.diagnostics.size() == 1 ? result.diagnostics.front().message : "";
     };
-    CHECK(message("int y = 3;") == "to define a variable y of type int, write 'y: int = /* initializer */'");
+    CHECK(message("int y = 3;") == "to define a variable y of type int, write 'y: int = 3'");
     CHECK(message("int y;") == "to define a variable y of type int, write 'y: int = /* initializer */'");
     CHECK(message("std::string s(\"a\");") ==
           "to define a variable s of type std::string, write 's: std::string = /* initializer */'");
     CHECK(message("auto y = 3;") ==
-          "to define a variable y with deduced type, write 'y := /* initializer */'");
-    CHECK(message("retrun y;") == "invalid statement expression");
+          "to define a variable y with deduced type, write 'y := 3'");
+    CHECK(message("retrun y;") == "invalid statement expression - did you mean 'return'?");
     // A call, a member access or a following operator is not a Cpp1 declaration.
     CHECK(message("std::cout f() << 1;") == "invalid statement expression");
     CHECK(message("v.size size();") == "invalid statement expression");
@@ -1279,11 +1279,11 @@ TEST_CASE("a Cpp1 declaration with specifiers or a declarator is named with its 
             ? result.diagnostics.front().message : "";
     };
     CHECK(message("const int c = 1;") ==
-          "to define a variable c of type const int, write 'c: const int = /* initializer */'");
+          "to define a variable c of type const int, write 'c: const int = 1'");
     CHECK(message("static int c = 1;") ==
-          "to define a variable c of type int, write 'static c: int = /* initializer */'");
+          "to define a variable c of type int, write 'static c: int = 1'");
     CHECK(message("constexpr int c = 1;") ==
-          "to define a compile-time constant c of type int, write 'c: int == /* value */'");
+          "to define a compile-time constant c of type int, write 'c: int == 1'");
     const auto binding = std::string{"a structured binding is Cpp1 - declare one object, as "
                                      "'value := /* initializer */', and use its elements"};
     CHECK(message("auto [a, b] = std::pair(1, 2);") == binding);
@@ -1292,16 +1292,16 @@ TEST_CASE("a Cpp1 declaration with specifiers or a declarator is named with its 
     CHECK(rejects_once("main: () = {\n    static auto [a, b] = std::pair(1, 2);\n}\n",
                        "cpp1-declaration", 2, 5));
     CHECK(message("constexpr auto c = 1;") ==
-          "to define a compile-time constant c with deduced type, write 'c :== /* value */'");
+          "to define a compile-time constant c with deduced type, write 'c :== 1'");
     CHECK(message("int* p = nullptr;") ==
-          "to define a variable p of type *int, write 'p: *int = /* initializer */'");
+          "to define a variable p of type *int, write 'p: *int = nullptr'");
     CHECK(message("S* p;") == "to define a variable p of type *S, write 'p: *S = /* initializer */'");
     CHECK(message("std::string const* p;") ==
           "to define a variable p of type *const std::string, "
           "write 'p: *const std::string = /* initializer */'");
     CHECK(message("const std::string* const p = nullptr;") ==
           "to define a variable p of type const *const std::string, "
-          "write 'p: const *const std::string = /* initializer */'");
+          "write 'p: const *const std::string = nullptr'");
     CHECK(message("auto& r = s;") ==
           "to define a variable r with deduced type, write 'r := /* initializer */' - Cpp2 has no "
           "reference variables; to refer to an object, take its address, as 'r := obj&'");

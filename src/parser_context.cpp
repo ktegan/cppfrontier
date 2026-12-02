@@ -1185,10 +1185,20 @@ auto token_cursor::diagnose_cpp1_declaration(std::size_t begin, std::size_t end,
     else {
         const auto deduced = cpp2 == "_";
         const auto prefix = std::string{is_static ? "static " : ""} + declared;
-        const auto value = is_constexpr ? std::string{" == /* value */"}
-                                        : std::string{" = /* initializer */"};
-        const auto form = deduced ? prefix + (is_constexpr ? " :== /* value */"
-                                                           : " := /* initializer */")
+        // `const int c = 1;` keeps its one initializer; a reference's would copy.
+        auto stop = name + 2;
+        while (stop < end && text(stop) != ";" && text(stop) != ",") {
+            const auto close = detail::is_open_bracket(text(stop))
+                ? bracket_close(*tokens_, stop, end) : std::nullopt;
+            stop = close ? *close + 1 : stop + 1;
+        }
+        auto written = next == "=" && name + 2 < stop && !reference && text(stop) != ","
+            ? syntax_text(name + 2, stop) : std::string{};
+        const auto initializer = written.empty() ? std::string{"/* initializer */"} : written;
+        const auto constant = written.empty() ? std::string{"/* value */"} : written;
+        const auto value = is_constexpr ? " == " + constant : " = " + initializer;
+        const auto form = deduced ? prefix + (is_constexpr ? " :== " + constant
+                                                           : " := " + initializer)
                                   : prefix + ": " + cpp2 + value;
         message = std::string{"to define "} +
             (is_constexpr ? "a compile-time constant " : "a variable ") + declared +
