@@ -2906,6 +2906,32 @@ TEST_CASE("a value with no conversion to text warns where it is converted",
     std::filesystem::remove_all(scratch);
 }
 
+TEST_CASE("a variant as a type that is no alternative but constructs from it is an error",
+          "[mixed][as][hunt]") {
+    const auto compiler = std::string{CPPFRONTIER_GXX};
+    if (compiler.empty()) SKIP("g++ is unavailable");
+    const auto compile = [&](const std::string& body) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            "main: () = {\n    v: std::variant<int, std::string> = 3;\n    " + body + "\n}\n");
+        REQUIRE_FALSE(result.has_errors());
+        const auto scratch = test_support::scratch_directory("cppfrontier-variant-as");
+        std::filesystem::create_directories(scratch);
+        test_support::write_file(scratch / "a.cpp", result.cpp1);
+        auto compiled = test_support::run_process({compiler, "-std=c++23", "-fsyntax-only", "-I",
+            CPPFRONTIER_RUNTIME_INCLUDE, (scratch / "a.cpp").string()}, scratch,
+            std::chrono::seconds{60});
+        std::filesystem::remove_all(scratch);
+        return compiled;
+    };
+    const auto any = compile("a := v as std::any;");
+    CHECK(any.exit_status != 0);
+    CHECK(any.output.find("'as' a type that is no alternative of the std::variant") !=
+          std::string::npos);
+    const auto never = compile("static_assert(!(v is double));");
+    INFO(never.output);
+    CHECK(never.exit_status == 0);
+}
+
 TEST_CASE("forward arguments, member calls, out parameters, and increments lower as upstream",
           "[mixed]") {
     const auto result = cppfrontier::translator{}.translate_source(

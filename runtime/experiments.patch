@@ -99,8 +99,8 @@
  //  Whether `as<C>` of a `std::any`, `std::optional` or `std::variant` `x` can
  //  return a `C` it holds: any `C` of a `std::any`, the value type or a base of
  //  it of a `std::optional`, and an alternative of a `std::variant`, whatever
-@@ -2408,6 +2459,73 @@
-     return cpp2::forward_like<decltype(x)>(*ptr);
+@@ -2422,6 +2473,73 @@
+     }
  }
  
 +//  An `@adt` type (cppfrontier experiment `adt`): `is` and `as` look through
@@ -173,7 +173,7 @@
  //-------------------------------------------------------------------------------------------------------------
  //  std::any is and as
  //
-@@ -2777,19 +2895,38 @@
+@@ -2791,19 +2909,38 @@
      }
  
      //  In compiled Cpp2 code, this function will be called
@@ -221,7 +221,7 @@
      }
  
      finally_presuccess(finally_presuccess const&) = delete;
-@@ -2797,7 +2934,19 @@
+@@ -2811,7 +2948,19 @@
      void operator=    (finally_presuccess &&)     = delete;
  
  private:
@@ -241,7 +241,7 @@
      int  ecount = 0;
      bool invoke = true;
  };
-@@ -3382,6 +3531,28 @@
+@@ -3396,6 +3545,28 @@
  }
  
  
@@ -270,7 +270,7 @@
  
  //  The literal 0 as an operand of a checked comparison, which a comparison
  //  category, such as the result of <=>, compares with only as a literal; any
-@@ -3412,6 +3583,10 @@
+@@ -3426,6 +3597,10 @@
  CPP2_CMP_ZERO(cmp_less_eq, <=)
  CPP2_CMP_ZERO(cmp_greater, >)
  CPP2_CMP_ZERO(cmp_greater_eq, >=)
@@ -281,7 +281,7 @@
  #undef CPP2_CMP_ZERO
  
  
-@@ -3421,6 +3596,7 @@
+@@ -3435,6 +3610,7 @@
          !std::is_arithmetic_v<C> && !std::is_same_v<C, std::string>
          && requires { as<C>(x); }
          && !std::is_same_v<CPP2_TYPEOF(as<C>(x)), nonesuch_>
@@ -289,7 +289,7 @@
      )
  constexpr auto as() -> auto
  {
-@@ -3477,6 +3653,12 @@
+@@ -3491,6 +3667,12 @@
              "'as' does not allow unsafe pointer conversions - if you're sure you want this, use `unchecked_cast<T>()` to explicitly force the cast"
              );
      }
@@ -302,7 +302,7 @@
      else if constexpr( !requires { as<C>(CPP2_FORWARD(x)); } ) {
          static_assert(
              program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
-@@ -3518,6 +3700,69 @@
+@@ -3532,6 +3714,69 @@
      }
  }
  
@@ -372,7 +372,7 @@
  } // impl
  
  
-@@ -3588,7 +3833,9 @@
+@@ -3602,7 +3847,9 @@
      #define CPP2_UFCS_CONSTRAINT_ARG(...)                 IsViable
  #endif
  
@@ -382,7 +382,7 @@
  [LAMBDADEFCAPT]< \
      typename Obj, typename... Params \
      CPP2_UFCS_IS_NOTHROW_PARAM(MVFWD,QUALID,TEMPKW,__VA_ARGS__) \
-@@ -3619,7 +3866,8 @@
+@@ -3633,7 +3880,8 @@
          CPP2_FORWARD(obj).CPP2_UFCS_REMPARENS QUALID TEMPKW __VA_ARGS__(CPP2_FORWARD(params)...); \
          MVFWD(CPP2_UFCS_REMPARENS QUALID __VA_ARGS__)(CPP2_FORWARD(obj), CPP2_FORWARD(params)...); \
      } \

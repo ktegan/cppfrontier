@@ -2287,10 +2287,11 @@ constexpr auto as(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> declty
             ||  std::is_base_of_v<C, CPP2_TYPEOF(x)>
             ||  std::is_base_of_v<CPP2_TYPEOF(x), C>
             ||  (std::is_polymorphic_v<C> && std::is_polymorphic_v<CPP2_TYPEOF(x)>)
-            //  A std::any or std::variant that can hold a `C`, and any
+            //  A std::any that can hold a `C`, and any std::variant or
             //  std::optional, converts by its own `as`
             ||  (requires { C{CPP2_FORWARD(x)}; } && !can_hold_as<C, CPP2_TYPEOF(x)>
-                 && !specialization_of_template<CPP2_TYPEOF(x), std::optional>)
+                 && !specialization_of_template<CPP2_TYPEOF(x), std::optional>
+                 && !specialization_of_template<CPP2_TYPEOF(x), std::variant>)
             )
 {
     if constexpr (
@@ -2388,6 +2389,10 @@ constexpr auto is( X const& x ) -> auto
     {
         return std::true_type{};
     }
+    //  A type that is no alternative never matches, so an `inspect` leaves it out
+    else if constexpr (!can_hold_as<C, X> && !std::is_same_v<C, empty>) {
+        return std::false_type{};
+    }
     else {
         if (x.valueless_by_exception()) {
             return std::is_same_v<C, empty>;
@@ -2439,24 +2444,33 @@ constexpr auto is( X const& x, auto&& value ) -> auto
     }
 }
 
-//  `as` the variant type itself is the general `as`, as for std::any and std::optional,
-//  and so is `as` a type that is no alternative and that `C{x}` constructs
+//  `as` the variant type itself is the general `as`, as for std::any and std::optional;
+//  `as` a type that is no alternative and that `C{x}` would construct from the
+//  variant is an error, and any other such type throws
 template< typename C, specialization_of_template<std::variant> X >
-    requires (!std::is_same_v<C, std::remove_cvref_t<X>>
-              && (can_hold_as<C, std::remove_cvref_t<X>> || !requires (X&& x) { C{CPP2_FORWARD(x)}; }))
+    requires (!std::is_same_v<C, std::remove_cvref_t<X>>)
 constexpr auto as(X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(auto)
 {
-    //  Found separately from `ptr`, since GCC cannot compare the address of a
-    //  temporary's alternative with null in a constant initializer
-    using A = constness_like_t<C, decltype(x)>;
-    std::conditional_t<has_const_alternative<C, std::remove_cvref_t<X>>, A const, A>* ptr = nullptr;
-    auto found = false;
-    type_find_if(CPP2_FORWARD(x), [&]<typename It>(It const&) -> bool {
-        if constexpr (std::is_same_v< std::remove_cv_t<typename It::type>, std::remove_cv_t<C> >) { if (CPP2_FORWARD(x).index() ==  It::index) { ptr = &std::get<It::index>(x); found = true; return true; } }; 
-        return false;
-    });
-    if (!found) { Throw( std::bad_variant_access(), "'as' cast failed for 'variant'" CPP2_SOURCE_LOCATION_ARG_AS); }
-    return cpp2::forward_like<decltype(x)>(*ptr);
+    if constexpr (!can_hold_as<C, std::remove_cvref_t<X>> && requires { C{CPP2_FORWARD(x)}; }) {
+        static_assert(
+            dependent_false<C>::value,
+            "'as' a type that is no alternative of the std::variant - write (v as A) as T to convert the alternative A it holds"
+            );
+        return nonesuch;
+    }
+    else {
+        //  Found separately from `ptr`, since GCC cannot compare the address of a
+        //  temporary's alternative with null in a constant initializer
+        using A = constness_like_t<C, decltype(x)>;
+        std::conditional_t<has_const_alternative<C, std::remove_cvref_t<X>>, A const, A>* ptr = nullptr;
+        auto found = false;
+        type_find_if(CPP2_FORWARD(x), [&]<typename It>(It const&) -> bool {
+            if constexpr (std::is_same_v< std::remove_cv_t<typename It::type>, std::remove_cv_t<C> >) { if (CPP2_FORWARD(x).index() ==  It::index) { ptr = &std::get<It::index>(x); found = true; return true; } }; 
+            return false;
+        });
+        if (!found) { Throw( std::bad_variant_access(), "'as' cast failed for 'variant'" CPP2_SOURCE_LOCATION_ARG_AS); }
+        return cpp2::forward_like<decltype(x)>(*ptr);
+    }
 }
 
 //  An `@adt` type (cppfrontier experiment `adt`): `is` and `as` look through

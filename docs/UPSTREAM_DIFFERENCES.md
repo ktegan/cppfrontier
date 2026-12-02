@@ -1917,10 +1917,13 @@ these differences.
   upstream's overloads are ambiguous, and `x is T` is statically true, where
   upstream's is false for an optional or any (`as_same_type` port); and
   `x as T` of such an `x` holding a `T` that `T{x}` would also construct, as
-  `std::vector<std::any>{x}` does, is the `T` it holds, and `x as Y` of a
-  `std::variant` that cannot hold a `Y` is `Y{x}` where that constructs,
-  where upstream's overloads are ambiguous
-  (`as_list_from_dynamic` and `as_construct_from_dynamic` ports); and
+  `std::vector<std::any>{x}` does, is the `T` it holds, where upstream's
+  overloads are ambiguous (`as_list_from_dynamic` port); and `v as Y` of a
+  `std::variant` with no alternative `Y`, as `v as bool` or
+  `v as std::any`, is a static assertion that suggests `(v as A) as Y`, as
+  `v is Y` is statically false, where upstream's overloads are ambiguous
+  where `Y{v}` constructs and it throws otherwise
+  (`as_construct_from_dynamic` port); and
   `o as D` of a `std::optional` whose value type is a base of `D` is a
   static assertion, as `o is D` is statically false, where upstream's
   `static_cast`s the value to a `D` it is not (`as_optional_derived` port); and

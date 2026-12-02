@@ -37,15 +37,16 @@ Differences from upstream in `cpp2util.h`. The first forty-one are collected in
 - `as` for `std::variant`, `std::any` and `std::optional` does not apply when
   the target is the operand's own type, so `v as V` is the general `as`,
   which returns `v`; upstream finds both overloads and the call is ambiguous.
-  Nor does the general `as` construct `C{x}` from such an `x` that can hold
-  a `C`, so `a as std::vector<std::any>` is the vector `a` holds, while `as`
-  a type that a `std::variant` cannot hold is the general `as` where `C{x}`
-  constructs it; upstream's call is ambiguous in both. `as` a type that a
-  `std::optional` cannot hold, as `o as bool` or `o as std::any`, is a
-  static assertion that suggests `o.has_value()` or `(o as V) as T`, and
-  `o is bool` is `std::false_type`, so an `inspect` leaves out such an
-  alternative; upstream's call is ambiguous where `C{o}`
-  constructs and throws otherwise.
+  Nor does the general `as` construct `C{x}` from a `std::any` that can hold
+  a `C`, so `a as std::vector<std::any>` is the vector `a` holds; upstream's
+  call is ambiguous. `as` a type that a `std::optional` cannot hold, as
+  `o as bool` or `o as std::any`, is a static assertion that suggests
+  `o.has_value()` or `(o as V) as T`, and `o is bool` is `std::false_type`,
+  so an `inspect` leaves out such an alternative; so is `as` a type that is
+  no alternative of a `std::variant`, as `v as bool` or `v as std::any`,
+  which suggests `(v as A) as T`, and `v is T` for such a `T` is
+  `std::false_type`. Upstream's call is ambiguous where `C{x}` constructs
+  and throws otherwise.
   A `std::optional` holds its value type and its bases, so `o as D` for a
   class `D` derived from the value type is such a static assertion; upstream's
   `static_cast`s the value to a `D`, which it never is. Nor does `is` for `std::any` and `std::optional` (nor, for
