@@ -1854,8 +1854,8 @@ these differences.
   `bool` is a static assertion that suggests `x != 0`, where upstream's
   checks an `i8` at run time and rejects a `u8` and an `i32` with other
   messages; and `as` of a named `==` constant of a fundamental type, or of
-  a value template parameter, is checked at compile time as a literal is,
-  and an integer constant converts to a floating-point type that holds it
+  a value template parameter, or of either in parentheses, `(1) as u8`, is
+  checked at compile time as a literal is, and an integer constant converts to a floating-point type that holds it
   exactly, so `k as u8` for `k: i32 == 5` and `5 as double` compile, where
   upstream's rejects both (`as_constant` port); and `x as O` or `p as *O`
   for unrelated polymorphic classes is a `dynamic_cast`, where upstream's

@@ -1108,6 +1108,10 @@ private:
     // declared with `==` or a value template parameter, which `as` checks at
     // compile time.
     [[nodiscard]] auto is_as_literal(const expression& node) const -> bool {
+        // `(-1)` is its one element.
+        if (node.kind == expression_kind::group && node.children.size() == 1) {
+            return is_as_literal(node.children.front());
+        }
         if (node.kind == expression_kind::name && options_.scopes != nullptr &&
             options_.point.valid()) {
             const auto* found = options_.scopes->lookup(raw(node), options_.point);
