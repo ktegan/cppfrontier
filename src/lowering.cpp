@@ -2108,21 +2108,22 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             const auto name = render_object_name(data.name, statement.span.begin);
             const auto declared =
                 with_declared_types(data.type, expression_options);
+            const auto written = with_body_expressions(declared, expression_options);
             if (!data.is_alias && data.initializer.empty()) {
                 const auto type = declared.is_wildcard() ? std::string{"auto"} :
-                    render_cpp1_type(declared);
+                    render_cpp1_type(written);
                 output += "cpp2::impl::deferred_init<" + type + "> " + name;
             }
             else if (data.type.is_wildcard()) {
                 output += render_deduced_type(data.type) + " " + name;
             }
             else {
-                output += render_cpp1_type_declaration(declared, name);
+                output += render_cpp1_type_declaration(written, name);
             }
             if (!data.is_alias && data.initializer.empty()) {
                 expression_options.wrapped_parameters.push_back({
                     data.name,
-                    declared.is_wildcard() ? "auto" : render_cpp1_type(declared),
+                    declared.is_wildcard() ? "auto" : render_cpp1_type(written),
                     false,
                     expression_options.scopes == nullptr ? nullptr
                         : expression_options.scopes->declared_by(statement)});
@@ -2202,7 +2203,9 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             const auto point = block_options.scopes == nullptr ? scope_point{}
                 : block_options.scopes->at(parameter);
             auto value = parameter.value;
-            value.type = with_declared_types(std::move(value.type), options_at(block_options, point));
+            value.type = with_body_expressions(
+                with_declared_types(std::move(value.type), options_at(block_options, point)),
+                options_at(block_options, point));
             const auto constructs = constructs_from_list(parameter);
             const auto declarator = constructs
                 ? std::string{parameter_unused_prefix(value)} + render_cpp1_type(value.type) +
@@ -2269,10 +2272,12 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         }
         output += indent + "}";
         for (const auto& handler : form.handlers) {
+            auto caught = handler.caught;
+            caught.type = with_body_expressions(std::move(caught.type), expression_options);
             output += (continue_on_line(expression_options, output, statement,
                                         handler.caught.name_span.begin.line)
                            ? indent + "catch (" : std::string{" catch ("}) +
-                render_catch_parameter(handler.caught) + ") {\n";
+                render_catch_parameter(caught) + ") {\n";
             auto handler_options = expression_options;
             for (const auto& nested : handler.body) {
                 render_statement(*nested, output, depth + 1, handler_options, loop);
@@ -2404,8 +2409,9 @@ auto render_statement_text(const statement& statement, line_text& output, int de
                                             text_options_for(text_key::part::condition));
         auto range_parameter = form.range_parameter;
         if (range_parameter) {
-            range_parameter->type = with_declared_types(std::move(range_parameter->type),
-                                                        expression_options);
+            range_parameter->type = with_body_expressions(
+                with_declared_types(std::move(range_parameter->type), expression_options),
+                expression_options);
         }
         const auto parameter = range_parameter ? render_range_parameter(*range_parameter)
                                                : std::string{"auto"};

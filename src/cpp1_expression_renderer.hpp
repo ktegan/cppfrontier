@@ -164,6 +164,8 @@ struct cpp1_expression_options {
     // Template parameters the text names as dependent scopes, for text that
     // has no `scopes`, as an expression in a type.
     std::vector<std::string> dependent_names;
+    // Values of fundamental type the text names, for text that has no `scopes`.
+    std::vector<std::string> fundamental_names;
     wrapped_parameter_list wrapped_parameters;
     // Definite last uses in the rendered text, which render as rvalues.
     const std::vector<last_use>* last_uses = nullptr;
@@ -310,6 +312,10 @@ struct cpp1_condition_operand final {
 // `type` with each `decltype(x)`, or `decltype(x)::member`, whose `x` finds a
 // deferred local or `out` parameter at `options.point` replaced by its declared
 // type; without a point, those in `options.wrapped_parameters`.
+// `type` with each `decltype(e)` and value argument rendered as in a function
+// body with `options`, where `x.f()` is a UFCS call, not a member call.
+[[nodiscard]] auto with_body_expressions(type_id type, const cpp1_expression_options& options)
+    -> type_id;
 [[nodiscard]] auto with_declared_types(type_id type, const cpp1_expression_options& options)
     -> type_id;
 

@@ -370,9 +370,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `requires T::value == 3 = 6` would leave the body `3 = 6`, and
   `requires R == C == { ... }` the body `C == { ... }`; each is
   `requires-comparison`. In it,
-  `x.f()` is the member call `x.f()`, as in `decltype`, since the template is
+  `x.f()` is the member call `x.f()`, as in `decltype` and in a value
+  template argument in a template's signature, since the template is
   declared and defined separately and a UFCS call is a lambda, which would
-  differ between them; a call that needs no lambda, of a support name, a
+  differ between them; a receiver of visibly fundamental type, a literal or
+  a name declared with one (`N: int`, `(2).sq()`), has no members, so its
+  call is the free call `sq(N)`. In a function body, a type's calls are
+  UFCS calls, as elsewhere in it. A call that needs no lambda, of a support name, a
   fundamental alias (`t.u8()`), `unique.new<T>()` or a qualified name, is
   rendered as elsewhere, except that in `decltype` in a type, rendered
   without lookup, `x.N::f()` is the member call. For the same reason a function expression or an

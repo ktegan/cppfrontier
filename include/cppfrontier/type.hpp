@@ -80,6 +80,9 @@ struct type_id final {
     // The template parameters in scope that an expression or `decltype` names,
     // whose qualified names it renders as dependent.
     std::vector<std::string> dependent_names;
+    // The values of fundamental type that an expression or `decltype` in a
+    // signature names, whose calls `x.f()` are `f(x)`, as no member is.
+    std::vector<std::string> fundamental_names;
 
     [[nodiscard]] auto empty() const noexcept -> bool { return kind == type_kind::none; }
     // No type, `_`, `auto`, or a constrained `_ is C`: the type is deduced.
@@ -148,6 +151,10 @@ struct type_parse_options final {
 // not type positions, since a dependent name there may be a value, unless
 // marked `type`.
 auto mark_dependent_names(type_id& type, const std::vector<std::string>& names) -> void;
+
+// Marks the names in `names`, of values of fundamental type, that each
+// expression and `decltype` in `type` mentions.
+auto mark_fundamental_names(type_id& type, const std::vector<std::string>& names) -> void;
 
 // Marks the parameters of the function types in `type` whose types mention
 // one of the function template parameters `names`.

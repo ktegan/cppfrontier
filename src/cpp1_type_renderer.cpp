@@ -100,11 +100,13 @@ auto render_argument(const type_id& argument, bool aliases) -> std::string {
     if (argument.kind == type_kind::expression || argument.kind == type_kind::decltype_of) {
         auto options = cpp1_expression_options{};
         options.nonlocal = true;
-        options.member_calls = argument.kind == type_kind::decltype_of;
+        options.member_calls =
+            argument.kind == type_kind::decltype_of || !argument.dependent_names.empty();
         options.constant = true;
         options.type_argument = argument.kind == type_kind::expression;
         if (argument.type_operators) options.experiments.enable("type-operators");
         options.dependent_names = argument.dependent_names;
+        options.fundamental_names = argument.fundamental_names;
         return render_cpp1_expression(argument.text, options);
     }
     return render(argument, aliases);

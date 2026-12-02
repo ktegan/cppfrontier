@@ -635,6 +635,19 @@ auto mentions_decltype(const type_id& type) -> bool {
                        [](const type_id& child) { return mentions_decltype(child); });
 }
 
+auto mark_fundamental_names(type_id& type, const std::vector<std::string>& names) -> void {
+    if (type.kind == type_kind::expression || type.kind == type_kind::decltype_of) {
+        for (const auto& name : names) {
+            if (token_mentions(type.text, name)) type.fundamental_names.push_back(name);
+        }
+        return;
+    }
+    for (auto& child : type.children) mark_fundamental_names(child, names);
+    for (auto& component : type.components) {
+        for (auto& argument : component.arguments) mark_fundamental_names(argument, names);
+    }
+}
+
 auto mark_dependent_names(type_id& type, const std::vector<std::string>& names) -> void {
     switch (type.kind) {
     case type_kind::name: {

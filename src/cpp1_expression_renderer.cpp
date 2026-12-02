@@ -2063,9 +2063,11 @@ private:
         const auto templated = member.kind == expression_kind::name &&
             !last_separator(member) && has_template_arguments(member);
         // A support name, and a qualified name that lookup can resolve, is
-        // called directly, not through a lambda.
+        // called directly, not through a lambda, and so is `f(x, args)` for a
+        // receiver of fundamental type.
         if (options_.member_calls && !names_support(member) &&
             (options_.scopes == nullptr || !last_separator(member))) {
+            if (fundamental_receiver(callee.children[0])) return call_kind::ufcs;
             return templated ? call_kind::member_template : call_kind::member;
         }
         if (options_.scopes == nullptr || member.kind != expression_kind::name ||
@@ -2096,6 +2098,33 @@ private:
             return templated ? call_kind::member_template : call_kind::member;
         }
         return call_kind::ufcs;
+    }
+
+    // Whether `node`, the receiver of a call, is visibly of a type that is not
+    // a class, which has no members: a literal, or a name declared with a
+    // fundamental type, also a value template parameter.
+    [[nodiscard]] auto fundamental_receiver(const expression& node) const -> bool {
+        const auto* value = &node;
+        while (value->kind == expression_kind::group && value->children.size() == 1) {
+            value = &value->children.front();
+        }
+        if (value->kind == expression_kind::literal) return true;
+        if (value->kind != expression_kind::name || value->last != value->first + 1) return false;
+        if (options_.scopes == nullptr) {
+            return std::ranges::find(options_.fundamental_names, token(value->first)) !=
+                options_.fundamental_names.end();
+        }
+        const auto* found = options_.scopes->lookup(token(value->first), options_.point);
+        if (found != nullptr) found = options_.scopes->resolve(*found);
+        using kind = scope_model::entry_kind;
+        if (found == nullptr ||
+            (found->kind != kind::object && found->kind != kind::parameter &&
+             found->kind != kind::statement_parameter && found->kind != kind::template_parameter)) {
+            return false;
+        }
+        const auto& type = found->type.kind == type_kind::constant && !found->type.children.empty()
+            ? found->type.children.front() : found->type;
+        return type.kind == type_kind::fundamental;
     }
 
     // Whether the name `member` of `x.member(args)` is a support name or a
@@ -2171,7 +2200,8 @@ private:
                             : "CPP2_UFCS" + std::string{nonlocal} + "(" + name + ")") +
                     "(" + object + ")(" + call_arguments(node, true) + ")";
             }
-            if (support || token(member.first) == "::" || separator) {
+            if (support || token(member.first) == "::" || separator ||
+                options_.member_calls) {
                 return (support ? "cpp2::" : "") + name + "(" + object +
                     after_object(call_arguments(node, true)) + ")";
             }
@@ -2946,6 +2976,29 @@ auto with_declared_types(
 auto with_declared_types(type_id type, const cpp1_expression_options& options) -> type_id {
     return declared_types(std::move(type), options.wrapped_parameters, options.scopes,
                           options.point, 0);
+}
+
+auto with_body_expressions(type_id type, const cpp1_expression_options& options) -> type_id {
+    if (type.kind == type_kind::decltype_of || type.kind == type_kind::expression) {
+        auto body = options;
+        body.member_calls = false;
+        body.constant = true;
+        body.type_argument = type.kind == type_kind::expression;
+        if (type.type_operators) body.experiments.enable("type-operators");
+        body.dependent_names = type.dependent_names;
+        auto result = type_id{};
+        result.kind = type_kind::cpp1;
+        result.text = render_cpp1_expression(type.text, body);
+        result.span = type.span;
+        return result;
+    }
+    for (auto& child : type.children) child = with_body_expressions(std::move(child), options);
+    for (auto& component : type.components) {
+        for (auto& argument : component.arguments) {
+            argument = with_body_expressions(std::move(argument), options);
+        }
+    }
+    return type;
 }
 
 auto read_interpolations(std::string_view literal) -> std::vector<interpolation> {

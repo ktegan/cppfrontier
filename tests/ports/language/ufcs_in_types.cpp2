@@ -1,0 +1,26 @@
+// Source: Cpp1 `decltype` and array bounds over calls, ported. In a function
+// body, `x.f()` in a type, `decltype(s.v.sq())` or `std::array<int, n.sq()>`,
+// is a UFCS call, as elsewhere in the body. In a signature and a `requires`
+// clause it is the member call `x.f()`, since a template is declared and
+// defined separately and a UFCS lambda would differ between them, except
+// that a receiver of visibly fundamental type, a literal or a name declared
+// with one (`N: int`), is the free call `f(N)`, as it has no members.
+// Upstream emits UFCS lambdas in signatures, so the declaration and the
+// definition do not match.
+sq: (x: int) -> int == x * x;
+S: type = { public v: int = 3; get: (this) -> int = v; }
+body: (s: S) = {
+    x: decltype(s.get()) = 5;
+    y: decltype(s.v.sq()) = 6;
+    n: int == 2;
+    a: std::array<int, n.sq()> = ();
+    std::cout << x << " " << y << " " << a.size() << "\n";
+}
+bound: <N: int> (a: std::array<int, N.sq()>) -> std::ptrdiff_t = a.ssize();
+literal: <T> (x: T) -> T requires ((2).sq() == 4) = x;
+result: <N: int> () -> decltype(N.sq()) requires (N.sq() == 4) = N;
+main: () = {
+    body(S());
+    a: std::array<int, 4> = ();
+    std::cout << bound<2>(a) << " " << literal(3) << " " << result<2>() << "\n";
+}

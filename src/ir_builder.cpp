@@ -311,6 +311,27 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
         for (auto& named : output.named_returns) {
             mark_dependent_names(named.value.type, template_names);
         }
+        // The value template parameters and parameters of fundamental type.
+        auto fundamental_names = std::vector<std::string>{};
+        const auto fundamental = [](const type_id& type) {
+            return (type.kind == type_kind::constant && !type.children.empty()
+                        ? type.children.front() : type).kind == type_kind::fundamental;
+        };
+        for (const auto& parameter : output.template_parameters) {
+            if (fundamental(parameter.type)) fundamental_names.push_back(parameter.name);
+        }
+        for (const auto& parameter : output.parameters) {
+            if (fundamental(parameter.type)) fundamental_names.push_back(parameter.name);
+        }
+        if (!fundamental_names.empty()) {
+            mark_fundamental_names(output.type, fundamental_names);
+            for (auto& parameter : output.parameters) {
+                mark_fundamental_names(parameter.type, fundamental_names);
+            }
+            for (auto& named : output.named_returns) {
+                mark_fundamental_names(named.value.type, fundamental_names);
+            }
+        }
         auto function_names = output.enclosing_function_template_names;
         if (output.kind == declaration_kind::function) {
             for (auto& name : template_parameter_names(output)) function_names.push_back(std::move(name));

@@ -742,9 +742,14 @@ absence of Cpp1 type information.
   to typed locals for #863 and #864), and a call in a function expression
   named after a local of an enclosing function, stay member accesses, as
   does a call whose `f` finds only member functions of an enclosing type
-  or a base that is not dependent that cannot take `x, args`. A member call inside `decltype` in a type or
-  in a template's `requires` clause, and calls in metafunction-generated
-  members, are emitted unchanged.
+  or a base that is not dependent that cannot take `x, args`. A member call inside `decltype` in a type,
+  in a value template argument in a template's signature, or in a
+  template's `requires` clause, outside function bodies, is emitted
+  unchanged, or as `f(x)` for a receiver of visibly fundamental type (a
+  literal, or a name the scope model or the signature's
+  `type_id::fundamental_names` gives a fundamental type); so are calls in
+  metafunction-generated members. Types in a function body render their
+  expressions with the body's options (`with_body_expressions`).
 - Whole-file cancellation is the only cancellation mode. Requests are checked
   between files; a translation already in progress is not interrupted.
 - Typed `out` parameters use `cpp2::impl::out<T>`. Assignment to an out
