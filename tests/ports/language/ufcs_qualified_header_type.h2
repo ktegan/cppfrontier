@@ -1,0 +1,4 @@
+hb: type = {
+    public n: int = 4;
+    get: (this) -> int = n;
+}

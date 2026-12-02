@@ -82,6 +82,9 @@ public:
         // An object declared with `==`, or a value template parameter: a
         // constant expression.
         bool is_constant = false;
+        // An object of deduced type initialized by a function expression with
+        // template parameters, whose `operator()` is a template.
+        bool holds_generic_function = false;
         const statement* declaring_statement = nullptr;
         const parameter* declared_parameter = nullptr;
     };
@@ -119,6 +122,9 @@ public:
     // `this` in Cpp1.
     [[nodiscard]] auto base_member(const type_id& base, std::string_view name,
                                    scope_point point) const -> const entry*;
+    // The nested type or type alias `name` of the base `base`, as for `base_member`.
+    [[nodiscard]] auto base_nested_type(const type_id& base, std::string_view name,
+                                        scope_point point) const -> const entry*;
     // The declaration a using-declaration or namespace alias names, else `value`.
     [[nodiscard]] auto resolve(const entry& value) const -> const entry*;
     // The type declared here that the type alias `value` names, through
@@ -162,6 +168,11 @@ public:
     // included.
     [[nodiscard]] auto declared(std::size_t scope, std::string_view name) const
         -> std::vector<const entry*>;
+    // The qualified name, as `::N::f`, of `value` declared in a namespace, or
+    // empty for one declared elsewhere.
+    [[nodiscard]] auto qualified_name(const entry& value) const -> std::string;
+    // Whether the type template `value` has a value template parameter.
+    [[nodiscard]] auto has_value_template_parameter(const entry& value) const -> bool;
     // Whether `value` is declared directly in the scope `owner` opens.
     [[nodiscard]] auto declared_in(const entry& value, const entry& owner) const -> bool;
     // Whether the function `value` or an overload of it in its scope has `this`.
@@ -244,6 +255,10 @@ private:
 
     std::vector<scope> scopes_;
     std::vector<entry> entries_;
+    // The names of the function expressions that have template parameters.
+    std::unordered_set<std::string, name_hash, std::equal_to<>> generic_function_expressions_;
+    // Whether each type scope has a base of Cpp1 code; see `has_unseen_base`.
+    std::vector<bool> unseen_bases_;
     // The names declared in any type scope, which a search of bases can find.
     std::unordered_set<std::string, name_hash, std::equal_to<>> member_names_;
     std::unordered_map<const void*, scope_point> statement_points_;
@@ -257,6 +272,10 @@ private:
     std::map<std::tuple<std::string, std::uint32_t, std::uint32_t>, std::vector<const symbol*>>
         parameter_symbols_;
 
+    // Whether a declaration of `kind`, `type` and `initializer` is an object
+    // that holds a generic function expression, see `entry::holds_generic_function`.
+    [[nodiscard]] auto holds_generic_function(declaration_kind kind, const type_id& type,
+                                              std::string_view initializer) const -> bool;
     auto add_scope(scope_kind kind, std::size_t parent, std::size_t anchor,
                    std::vector<source_span> spans, bool generated) -> std::size_t;
     auto add_item(std::size_t scope, source_span span) -> std::size_t;
@@ -292,6 +311,9 @@ private:
     // set when the base, or an alias in a type template, is written with a
     // template argument that depends on a template parameter, looked up at
     // `arguments_at` for the base; none outside a template.
+    // The first member `name` of `base` or of its bases, of any kind.
+    [[nodiscard]] auto base_declaration(const type_id& base, std::string_view name,
+                                        scope_point point) const -> const entry*;
     [[nodiscard]] auto base_type(const type_id& base, scope_point point, scope_point arguments_at,
                                  bool& dependent, int depth) const -> const entry*;
     // A member of a base of the type whose scope is `scope`; `dependent`, if

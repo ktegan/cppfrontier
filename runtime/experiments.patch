@@ -1,6 +1,43 @@
 --- a/include/cpp2util.h
 +++ b/include/cpp2util.h
-@@ -1715,8 +1715,11 @@
+@@ -925,6 +925,11 @@
+ template <typename X>
+ concept bounded_array = std::is_bounded_array_v<std::remove_cvref_t<X>>;
+ 
++//  The type of a `move` parameter, whose forwarding reference binds only
++//  rvalues: a concept, so overloads that differ by another constraint subsume
++template <typename X>
++concept not_lvalue_reference = !std::is_lvalue_reference_v<X>;
++
+ template <typename X>
+ concept pointer_like = dereferencable<X> && default_constructible<X> && std::equality_comparable<X>
+                        && !bounded_array<X>;
+@@ -1310,7 +1315,23 @@
+     return CPP2_FORWARD(x) [ CPP2_FORWARD(arg) ];
+ }
+ 
+-#define CPP2_ASSERT_IN_BOUNDS(x,arg)         (cpp2::impl::assert_in_bounds((x),(arg)))
++//  The container is evaluated before the index, as in x[arg]
++template<typename X>
++struct in_bounds_subscript {
++    X&& x;
++#ifdef CPP2_USE_SOURCE_LOCATION
++    std::source_location where;
++#endif
++    constexpr auto operator[](auto&& arg) const -> decltype(auto) {
++        return assert_in_bounds(CPP2_FORWARD(x), CPP2_FORWARD(arg) CPP2_SOURCE_LOCATION_ARG);
++    }
++};
++
++constexpr auto in_bounds(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) {
++    return in_bounds_subscript<decltype(x)>{CPP2_FORWARD(x) CPP2_SOURCE_LOCATION_ARG};
++}
++
++#define CPP2_ASSERT_IN_BOUNDS(x,arg)         (cpp2::impl::in_bounds((x))[(arg)])
+ #define CPP2_ASSERT_IN_BOUNDS_LITERAL(x,arg) (cpp2::impl::assert_in_bounds<(arg)>(x))
+ 
+ #ifdef CPP2_NO_RTTI
+@@ -1715,8 +1736,11 @@
  using braced_constant = std::conditional_t<std::is_reference_v<T>, braced_reference<T>, T>;
  
  //  Assigns one value `m = (x)`: `m = x` when `x` is an `M` or of a class
@@ -14,7 +51,7 @@
  //
  template<typename M, typename X>
  constexpr auto assign_one(M& m, X&& x) -> void
-@@ -1725,6 +1728,16 @@
+@@ -1725,6 +1749,16 @@
                    std::is_base_of_v<M, std::remove_cvref_t<X>>) {
          m = CPP2_FORWARD(x);
      }
@@ -31,7 +68,7 @@
      else {
          m = {CPP2_FORWARD(x)};
      }
-@@ -2171,6 +2184,15 @@
+@@ -2171,6 +2205,15 @@
      return cpp2::to_string(CPP2_FORWARD(x));
  }
  
@@ -47,7 +84,7 @@
  //  Work around MSVC modules bugs: source_location doesn't work correctly if imported via a module
  #if defined(_MSC_VER) && defined(CPP2_IMPORT_STD)
      #define CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS
-@@ -2179,6 +2201,14 @@
+@@ -2179,6 +2222,14 @@
      #define CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS    CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT
      #define CPP2_SOURCE_LOCATION_ARG_AS                   CPP2_SOURCE_LOCATION_ARG
  #endif
@@ -62,7 +99,7 @@
  //  Whether `as<C>` of a `std::any`, `std::optional` or `std::variant` `x` can
  //  return a `C` it holds: any `C` of a `std::any`, the value type or a base of
  //  it of a `std::optional`, and an alternative of a `std::variant`, whatever
-@@ -2399,6 +2429,73 @@
+@@ -2399,6 +2450,73 @@
      return cpp2::forward_like<decltype(x)>(*ptr);
  }
  
@@ -136,7 +173,7 @@
  //-------------------------------------------------------------------------------------------------------------
  //  std::any is and as
  //
-@@ -2768,19 +2865,38 @@
+@@ -2768,19 +2886,38 @@
      }
  
      //  In compiled Cpp2 code, this function will be called
@@ -184,7 +221,7 @@
      }
  
      finally_presuccess(finally_presuccess const&) = delete;
-@@ -2788,7 +2904,19 @@
+@@ -2788,7 +2925,19 @@
      void operator=    (finally_presuccess &&)     = delete;
  
  private:
@@ -204,7 +241,7 @@
      int  ecount = 0;
      bool invoke = true;
  };
-@@ -3373,6 +3501,28 @@
+@@ -3373,6 +3522,28 @@
  }
  
  
@@ -233,7 +270,7 @@
  
  //  The literal 0 as an operand of a checked comparison, which a comparison
  //  category, such as the result of <=>, compares with only as a literal; any
-@@ -3403,6 +3553,10 @@
+@@ -3403,6 +3574,10 @@
  CPP2_CMP_ZERO(cmp_less_eq, <=)
  CPP2_CMP_ZERO(cmp_greater, >)
  CPP2_CMP_ZERO(cmp_greater_eq, >=)
@@ -244,7 +281,7 @@
  #undef CPP2_CMP_ZERO
  
  
-@@ -3412,6 +3566,7 @@
+@@ -3412,6 +3587,7 @@
          !std::is_arithmetic_v<C> && !std::is_same_v<C, std::string>
          && requires { as<C>(x); }
          && !std::is_same_v<CPP2_TYPEOF(as<C>(x)), nonesuch_>
@@ -252,7 +289,7 @@
      )
  constexpr auto as() -> auto
  {
-@@ -3468,6 +3623,12 @@
+@@ -3468,6 +3644,12 @@
              "'as' does not allow unsafe pointer conversions - if you're sure you want this, use `unchecked_cast<T>()` to explicitly force the cast"
              );
      }
@@ -265,7 +302,7 @@
      else if constexpr( !requires { as<C>(CPP2_FORWARD(x)); } ) {
          static_assert(
              program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
-@@ -3509,6 +3670,42 @@
+@@ -3509,6 +3691,69 @@
      }
  }
  
@@ -305,6 +342,53 @@
 +    }
 +}
 +
++//  A UFCS call CPP2_UFCS(f)(obj)(params...): ufcs_function holds the lambda
++//  that CPP2_UFCS(f) generates, and ufcs_receiver the object, so the object
++//  is evaluated before the arguments, as in a member call obj.f(params...)
++template<typename F, typename Obj>
++struct ufcs_receiver {
++    F f;
++    Obj&& obj;
++
++    template<typename... Params>
++    [[nodiscard]] constexpr auto operator()(Params&&... params) const
++        noexcept(noexcept(f(CPP2_FORWARD(obj), CPP2_FORWARD(params)...))) -> decltype(auto)
++        requires requires { f(CPP2_FORWARD(obj), CPP2_FORWARD(params)...); }
++    {
++        return f(CPP2_FORWARD(obj), CPP2_FORWARD(params)...);
++    }
++};
++
++template<typename F>
++struct ufcs_function {
++    F f;
++
++    template<typename Obj>
++    constexpr auto operator()(Obj&& obj) const noexcept -> ufcs_receiver<F, Obj> {
++        return {f, CPP2_FORWARD(obj)};
++    }
++};
++
  } // impl
  
  
+@@ -3579,7 +3824,9 @@
+     #define CPP2_UFCS_CONSTRAINT_ARG(...)                 IsViable
+ #endif
+ 
++//  CPP2_UFCS(f)(obj)(params...): see ufcs_function
+ #define CPP2_UFCS_(LAMBDADEFCAPT,SFINAE,MVFWD,QUALID,TEMPKW,...) \
++cpp2::impl::ufcs_function{ \
+ [LAMBDADEFCAPT]< \
+     typename Obj, typename... Params \
+     CPP2_UFCS_IS_NOTHROW_PARAM(MVFWD,QUALID,TEMPKW,__VA_ARGS__) \
+@@ -3610,7 +3857,8 @@
+         CPP2_FORWARD(obj).CPP2_UFCS_REMPARENS QUALID TEMPKW __VA_ARGS__(CPP2_FORWARD(params)...); \
+         MVFWD(CPP2_UFCS_REMPARENS QUALID __VA_ARGS__)(CPP2_FORWARD(obj), CPP2_FORWARD(params)...); \
+     } \
+-  }
++  } \
++}
+ 
+ #define CPP2_UFCS(...)                                    CPP2_UFCS_(&,CPP2_UFCS_EMPTY,CPP2_UFCS_IDENTITY,(),,__VA_ARGS__)
+ #define CPP2_UFCS_MOVE(...)                               CPP2_UFCS_(&,CPP2_UFCS_EMPTY,std::move,(),,__VA_ARGS__)

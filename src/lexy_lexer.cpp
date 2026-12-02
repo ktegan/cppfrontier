@@ -10,6 +10,7 @@
 #include <array>
 #include <cctype>
 #include <charconv>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -585,6 +586,15 @@ auto file_name_tag(std::string_view path) -> std::string {
     for (auto& value : result) {
         if (!std::isalnum(static_cast<unsigned char>(value))) value = '_';
     }
+    if (result.empty()) return result;
+    // FNV-1a, which is the same on every platform.
+    auto hash = std::uint32_t{2166136261u};
+    for (const auto value : path) {
+        hash = (hash ^ static_cast<unsigned char>(value)) * 16777619u;
+    }
+    constexpr auto digits = std::string_view{"0123456789abcdef"};
+    result += '_';
+    for (auto shift = 28; shift >= 0; shift -= 4) result += digits[(hash >> shift) & 0xfu];
     return result;
 }
 

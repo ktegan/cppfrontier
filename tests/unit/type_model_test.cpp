@@ -238,7 +238,7 @@ TEST_CASE("a parameter constraint on a deduced value type orders overloads",
     CHECK(cpp1.find("auto b(std::integral auto& x) -> void;") != std::string::npos);
     CHECK(cpp1.find("template<typename __cpp2_type_x> auto c(__cpp2_type_x&& x) -> void "
                     "requires (std::integral<__cpp2_type_x> && "
-                    "!std::is_lvalue_reference_v<decltype(x)>);") != std::string::npos);
+                    "cpp2::not_lvalue_reference<__cpp2_type_x>);") != std::string::npos);
     CHECK(cpp1.find("template<typename __cpp2_type_x> auto d(__cpp2_type_x&& x) -> void "
                     "requires (std::integral<std::remove_cvref_t<__cpp2_type_x>>);") !=
           std::string::npos);

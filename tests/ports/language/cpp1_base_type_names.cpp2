@@ -1,0 +1,17 @@
+// Source: a type name in a type with a Cpp1 base, ported. `value_type` in
+// `d` may name `cb::value_type`, which Cpp1 lookup finds before the
+// file-scope alias, so its type is not known and `x < y` is not rejected as
+// mixed-sign.
+struct cb { using value_type = int; };
+value_type: type == unsigned;
+d: type = {
+    this: cb = ();
+    f: (this) -> bool = {
+        x: value_type = 1;
+        y: int = -2;
+        return x < y;
+    }
+}
+main: () = {
+    std::cout << d().f() << "\n";
+}

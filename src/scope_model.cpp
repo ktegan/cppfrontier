@@ -70,6 +70,11 @@ scope_model::scope_model(const ir_program& program) {
     }
     auto function_expressions = std::vector<const ir_declaration*>{};
     for (const auto& declaration : program.declarations) {
+        if (is_function_expression(declaration) && !declaration.template_parameters.empty()) {
+            generic_function_expressions_.insert(declaration.name);
+        }
+    }
+    for (const auto& declaration : program.declarations) {
         if (is_function_expression(declaration)) function_expressions.push_back(&declaration);
         else add_declaration(declaration, 0, false);
     }
@@ -87,6 +92,11 @@ scope_model::scope_model(const ir_program& program) {
                                              point.scope, point.ordinal, false));
     }
     parameter_symbols_.clear();
+    // A Cpp1 using-directive applies to the whole file; one that names no
+    // namespace declared here nominates Cpp1 code's names.
+    for (const auto& target : program.cpp1_using_directives) {
+        scopes_[0].using_namespaces.push_back({0, target, none});
+    }
     // Each using-directive names the namespace its target finds where it
     // appears, through the directives resolved before it.
     for (auto changed = true; changed;) {
@@ -113,6 +123,12 @@ scope_model::scope_model(const ir_program& program) {
         if (found == nullptr || found->kind != entry_kind::concept_declaration) continue;
         value.type = {};
         value.is_constant = false;
+    }
+    unseen_bases_.assign(scopes_.size(), false);
+    for (auto scope = std::size_t{0}; scope < scopes_.size(); ++scope) {
+        if (scopes_[scope].kind == scope_kind::type && scopes_[scope].owner != none) {
+            unseen_bases_[scope] = has_unseen_base(scope);
+        }
     }
 }
 
@@ -181,6 +197,15 @@ auto scope_model::add_entry(entry value) -> std::size_t {
     }
     entries_.push_back(std::move(value));
     return index;
+}
+
+auto scope_model::holds_generic_function(declaration_kind kind, const type_id& type,
+                                         std::string_view initializer) const -> bool {
+    const auto first = initializer.find_first_not_of(" \t\n");
+    const auto last = initializer.find_last_not_of(" \t\n;");
+    return kind == declaration_kind::object && type.is_wildcard() &&
+        first != std::string_view::npos &&
+        generic_function_expressions_.contains(initializer.substr(first, last + 1 - first));
 }
 
 auto scope_model::add_function_scope(const ir_declaration& declaration, scope_kind kind,
@@ -253,6 +278,10 @@ auto scope_model::add_declaration(const ir_declaration& declaration, std::size_t
         receiver(declaration) != nullptr;
     value.is_static_or_alias = !declaration.alias.empty();
     value.is_constant = declaration.kind == declaration_kind::object && !declaration.alias.empty();
+    value.holds_generic_function =
+        holds_generic_function(declaration.kind, declaration.type,
+                               declaration.alias.empty() ? declaration.body.source()
+                                                         : declaration.alias);
     if (declaration.kind == declaration_kind::type) value.alias = declaration.alias;
     if (declaration.kind == declaration_kind::using_declaration) {
         const auto separator = declaration.using_name.rfind("::");
@@ -363,6 +392,9 @@ auto scope_model::add_statement(const statement& value, std::size_t scope, bool 
             local.is_template = !data.template_parameters.empty();
             local.is_static_or_alias = data.is_static || data.is_alias;
             local.is_constant = data.kind == declaration_kind::object && data.is_alias;
+            local.holds_generic_function =
+                holds_generic_function(data.kind, data.type,
+                                       data.is_alias ? data.alias : data.initializer.source());
             if (data.kind == declaration_kind::type) local.alias = data.alias;
             local.declaring_statement = &value;
             statement_entries_.try_emplace(&value, add_entry(std::move(local)));
@@ -820,6 +852,12 @@ auto scope_model::has_unseen_base(std::size_t scope) const -> bool {
 }
 
 auto scope_model::in_unseen_base(std::string_view name, scope_point point) const -> bool {
+    auto unseen = false;
+    for (auto scope = point.scope; point.valid() && scope != none && !unseen;
+         scope = scopes_[scope].parent) {
+        unseen = unseen_bases_[scope];
+    }
+    if (!unseen) return false;
     for (auto scope = point.scope, ordinal = point.ordinal;
          point.valid() && scope != none && scopes_[scope].kind != scope_kind::namespace_scope;
          ordinal = scopes_[scope].anchor, scope = scopes_[scope].parent) {
@@ -827,8 +865,7 @@ auto scope_model::in_unseen_base(std::string_view name, scope_point point) const
             find_in_bases(scope, name, finds::any, 0) != nullptr) {
             return false;
         }
-        if (scopes_[scope].kind == scope_kind::type && scopes_[scope].owner != none &&
-            has_unseen_base(scope)) {
+        if (unseen_bases_[scope]) {
             return true;
         }
     }
@@ -894,6 +931,20 @@ auto scope_model::member(const entry& owner, std::string_view name) const -> con
 
 auto scope_model::base_member(const type_id& base, std::string_view name,
                               scope_point point) const -> const entry* {
+    const auto* value = base_declaration(base, name, point);
+    return value != nullptr &&
+            (value->kind == entry_kind::object || value->kind == entry_kind::function)
+        ? value : nullptr;
+}
+
+auto scope_model::base_nested_type(const type_id& base, std::string_view name,
+                                   scope_point point) const -> const entry* {
+    const auto* value = base_declaration(base, name, point);
+    return value != nullptr && value->kind == entry_kind::type ? value : nullptr;
+}
+
+auto scope_model::base_declaration(const type_id& base, std::string_view name,
+                                   scope_point point) const -> const entry* {
     // Each base with the point its names are found at.
     auto searched = std::vector<std::pair<const type_id*, scope_point>>{{&base, point}};
     for (auto index = std::size_t{0}; index < searched.size() && index < 16; ++index) {
@@ -901,10 +952,7 @@ auto scope_model::base_member(const type_id& base, std::string_view name,
         auto dependent = false;
         const auto* found = base_type(*type, at, {}, dependent, 0);
         if (found == nullptr) continue;
-        if (const auto* value = member(*found, name); value != nullptr) {
-            return value->kind == entry_kind::object || value->kind == entry_kind::function
-                ? value : nullptr;
-        }
+        if (const auto* value = member(*found, name); value != nullptr) return value;
         for (const auto& next : found->bases) {
             searched.emplace_back(&next, scope_point{found->scope, found->ordinal});
         }
@@ -1045,6 +1093,31 @@ auto scope_model::declared(std::size_t scope, std::string_view name) const
         for (const auto index : found->second) result.push_back(&entries_[index]);
     }
     return result;
+}
+
+auto scope_model::qualified_name(const entry& value) const -> std::string {
+    auto result = "::" + value.name;
+    for (auto scope = value.scope; scope != none; scope = scopes_[scope].parent) {
+        if (scopes_[scope].kind != scope_kind::namespace_scope) return {};
+        const auto owner = scopes_[scope].owner;
+        if (owner != none && entries_[owner].name != "_") {
+            result = "::" + entries_[owner].name + result;
+        }
+    }
+    return result;
+}
+
+auto scope_model::has_value_template_parameter(const entry& value) const -> bool {
+    if (value.inner >= scopes_.size()) return false;
+    for (const auto& [name, indexes] : scopes_[value.inner].names) {
+        for (const auto index : indexes) {
+            if (entries_[index].kind == entry_kind::template_parameter &&
+                !entries_[index].type.empty()) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 auto scope_model::declared_in(const entry& value, const entry& owner) const -> bool {
@@ -1219,6 +1292,11 @@ auto unaliased(type_id type, const scope_model& scopes, scope_point point) -> ty
             }
             if (index != 0) name += "::";
             name += core.components[index].identifier;
+        }
+        // A base of Cpp1 code may declare a type of an unqualified name.
+        if (!core.is_global && core.components.size() == 1 &&
+            scopes.in_unseen_base(name, point)) {
+            break;
         }
         const auto* entry = scopes.lookup(name, point);
         if (entry != nullptr) entry = scopes.resolve(*entry);

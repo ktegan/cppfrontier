@@ -289,7 +289,7 @@ auto k{1};
 
 #line 101 "cpp2taylor.h2"
         for( ; cpp2::impl::cmp_less_eq(k,dim); k += 1 ) {
-            CPP2_ASSERT_IN_BOUNDS(r.v, k - 1) = get(k, v0) + CPP2_UFCS(get)(o, k, o0);
+            CPP2_ASSERT_IN_BOUNDS(r.v, k - 1) = get(k, v0) + CPP2_UFCS(get)(o)(k, o0);
         }
 }
 
@@ -305,7 +305,7 @@ auto k{1};
 
 #line 112 "cpp2taylor.h2"
         for( ; cpp2::impl::cmp_less_eq(k,dim); k += 1 ) {
-            CPP2_ASSERT_IN_BOUNDS(r.v, k - 1) = get(k, v0) - CPP2_UFCS(get)(o, k, o0);
+            CPP2_ASSERT_IN_BOUNDS(r.v, k - 1) = get(k, v0) - CPP2_UFCS(get)(o)(k, o0);
         }
 }
 
@@ -354,7 +354,7 @@ auto j{0};
 
 #line 143 "cpp2taylor.h2"
             for( ; cpp2::impl::cmp_less(j,k); j += 1 ) {
-                CPP2_ASSERT_IN_BOUNDS(r.v, k - 1) -= CPP2_UFCS(get)(r, j, r0) * o.get(k - j, o0);
+                CPP2_ASSERT_IN_BOUNDS(r.v, k - 1) -= CPP2_UFCS(get)(r)(j, r0) * o.get(k - j, o0);
             }
 }
 #line 146 "cpp2taylor.h2"

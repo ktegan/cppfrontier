@@ -1,6 +1,7 @@
 #include "cpp1_expression_renderer.hpp"
 #include "brackets.hpp"
 #include "cpp1_text.hpp"
+#include "ir_walk.hpp"
 
 #include <cppfrontier/ast.hpp>
 #include <cppfrontier/expression.hpp>
@@ -797,8 +798,8 @@ private:
         const auto member = previous == "." || previous == ".." || previous == "->";
         // `type T::member` marks a dependent type.
         if (keyword && value.text == "type" && !member && previous != "::" &&
-            (next == "::" || (index + 1 < tokens_->size() &&
-                              (*tokens_)[index + 1].kind == expression_token_kind::identifier))) {
+            index + 1 < tokens_->size() &&
+            (*tokens_)[index + 1].kind == expression_token_kind::identifier) {
             return "typename";
         }
         if (keyword && value.text == "this" && !member) return "(*this)";
@@ -1179,8 +1180,7 @@ private:
     // A name marked `type` is a type: `type T::y<int>` is `typename T::template y<int>`.
     [[nodiscard]] auto is_marked_type(std::size_t index) const -> bool {
         return keyword(index) == "type" && index + 1 < tokens_->size() &&
-            (token(index + 1) == "::" ||
-             (*tokens_)[index + 1].kind == expression_token_kind::identifier);
+            (*tokens_)[index + 1].kind == expression_token_kind::identifier;
     }
 
     // The member templates of a dependent scope in a qualified name, which take
@@ -1568,6 +1568,54 @@ private:
             return spelling(base.kind == type_kind::pack ? base.children.front() : base) ==
                 qualifier;
         });
+    }
+
+    // Whether `node`, as `l<T>`, is an unqualified name with template
+    // arguments that finds an object holding a generic function expression.
+    [[nodiscard]] auto holds_generic_function(const expression& node) const -> bool {
+        if (options_.scopes == nullptr || node.kind != expression_kind::name ||
+            last_separator(node) || !has_template_arguments(node) ||
+            (*tokens_)[node.first].kind != expression_token_kind::identifier) {
+            return false;
+        }
+        const auto* found = options_.scopes->lookup(token(node.first), options_.point);
+        if (found != nullptr) found = options_.scopes->resolve(*found);
+        return found != nullptr && found->holds_generic_function;
+    }
+
+    // Whether the qualifier of `node`, which ends at `separator`, names a
+    // class: a type or a type template parameter this translation unit
+    // declares, or a name with template arguments, which no namespace has.
+    [[nodiscard]] auto qualifier_names_class(const expression& node, std::size_t separator) const
+        -> bool {
+        const auto qualifier = parse_dependent_type(*tokens_, node.first, separator,
+                                                    options_.scopes, options_.point, {},
+                                                    type_options());
+        if (qualifier.kind != type_kind::name) return false;
+        if (std::ranges::any_of(qualifier.components, &type_name_component::has_arguments)) {
+            return true;
+        }
+        const auto* found = declaration_of(qualifier);
+        return found != nullptr && (found->kind == scope_model::entry_kind::type ||
+            (found->kind == scope_model::entry_kind::template_parameter && found->type.empty()));
+    }
+
+    // Whether the qualifier of `node`, which ends at `separator`, names the
+    // declared type of the receiver `object` and no declaration here, as a type
+    // from a `.h2` header, which is a class whose function may be static.
+    [[nodiscard]] auto qualifier_names_unknown_receiver_type(
+        const expression& node, std::size_t separator, const expression& object) const -> bool {
+        const auto* type = receiver_type(object);
+        if (type == nullptr || type->kind != type_kind::name) return false;
+        const auto qualifier = parse_dependent_type(*tokens_, node.first, separator,
+                                                    options_.scopes, options_.point, {},
+                                                    type_options());
+        const auto spelling = [](const type_id& value) {
+            auto text = render_cpp1_expression_type(value);
+            return text.starts_with("::") ? text.substr(2) : text;
+        };
+        return qualifier.kind == type_kind::name && declaration_of(qualifier) == nullptr &&
+            spelling(qualifier) == spelling(*type);
     }
 
     // The Cpp1 type that the subject of an `is` or `inspect` names when it is
@@ -2077,9 +2125,11 @@ private:
         const auto templated = member.kind == expression_kind::name &&
             !last_separator(member) && has_template_arguments(member);
         // A support name, and a qualified name that lookup can resolve, is
-        // called directly, not through a lambda.
+        // called directly, not through a lambda, and so is `f(x, args)` for a
+        // receiver of fundamental type.
         if (options_.member_calls && !names_support(member) &&
             (options_.scopes == nullptr || !last_separator(member))) {
+            if (fundamental_receiver(callee.children[0])) return call_kind::ufcs;
             return templated ? call_kind::member_template : call_kind::member;
         }
         if (options_.scopes == nullptr || member.kind != expression_kind::name ||
@@ -2106,10 +2156,93 @@ private:
             });
         // Cpp1 lookup of `f(x, args)` skips a dependent base.
         if (!expands && options_.scopes->no_member_takes(*found, node.children.size()) &&
-            !options_.scopes->in_dependent_base(token(member.first), options_.point)) {
+            !options_.scopes->in_dependent_base(token(member.first), options_.point) &&
+            hidden_free_function(node).empty()) {
             return templated ? call_kind::member_template : call_kind::member;
         }
         return call_kind::ufcs;
+    }
+
+    // The qualified name of the namespace's function `f` that the member
+    // functions of an enclosing type hide from the fallback `f(x, args)` of
+    // the call `x.f(args)` when none of them takes `x, args`, else empty; and
+    // empty when `x` is `this` or of a type declared here that has a member
+    // `f`, which the call calls.
+    [[nodiscard]] auto hidden_free_function(const expression& node) const -> std::string {
+        const auto& member = node.children.front().children[1];
+        if (options_.scopes == nullptr || !options_.point.valid() ||
+            member.kind != expression_kind::name || last_separator(member)) {
+            return {};
+        }
+        const auto& scopes = *options_.scopes;
+        const auto name = token(member.first);
+        const auto* found = scopes.lookup(name, options_.point);
+        if (found != nullptr) found = scopes.resolve(*found);
+        const auto expands = std::any_of(node.children.begin() + 1, node.children.end(),
+            [&](const expression& argument) {
+                return argument.kind == expression_kind::postfix && token(argument.op) == "...";
+            });
+        if (found == nullptr || expands || !scopes.no_member_takes(*found, node.children.size()) ||
+            scopes.in_dependent_base(name, options_.point)) {
+            return {};
+        }
+        const auto& object = node.children.front().children[0];
+        if (object.kind == expression_kind::name && object.last == object.first + 1 &&
+            token(object.first) == "this") {
+            return {};
+        }
+        if (const auto* type = receiver_type(object); type != nullptr) {
+            const auto* declared = declaration_of(*type);
+            const auto* own = declared == nullptr ? nullptr : scopes.member(*declared, name);
+            if (own != nullptr && own->kind == scope_model::entry_kind::function) return {};
+        }
+        const auto* outermost = scopes.enclosing_type(options_.point);
+        for (const auto* outer = outermost; outer != nullptr;
+             outer = scopes.enclosing_type({outer->scope, outer->ordinal})) {
+            outermost = outer;
+        }
+        if (outermost == nullptr) return {};
+        const auto* hidden = scopes.lookup(name, {outermost->scope, outermost->ordinal});
+        if (hidden != nullptr) hidden = scopes.resolve(*hidden);
+        return hidden != nullptr && hidden->kind == scope_model::entry_kind::function
+            ? scopes.qualified_name(*hidden) : std::string{};
+    }
+
+    // Whether `node`, the receiver of a call, is visibly of a type that is not
+    // a class, which has no members: a literal, or a name declared with a
+    // fundamental type, also a value template parameter.
+    [[nodiscard]] auto fundamental_receiver(const expression& node) const -> bool {
+        const auto* value = &node;
+        while (value->kind == expression_kind::group && value->children.size() == 1) {
+            value = &value->children.front();
+        }
+        if (value->kind == expression_kind::literal) return true;
+        if (options_.scopes == nullptr) {
+            return value->kind == expression_kind::name && value->last == value->first + 1 &&
+                std::ranges::find(options_.fundamental_names, token(value->first)) !=
+                    options_.fundamental_names.end();
+        }
+        const auto* type = receiver_type(*value);
+        return type != nullptr && type->kind == type_kind::fundamental;
+    }
+
+    // The declared type, without `const`, of the object, parameter or value
+    // template parameter that the receiver `node`, a name, finds.
+    [[nodiscard]] auto receiver_type(const expression& node) const -> const type_id* {
+        if (options_.scopes == nullptr || node.kind != expression_kind::name ||
+            node.last != node.first + 1) {
+            return nullptr;
+        }
+        const auto* found = options_.scopes->lookup(token(node.first), options_.point);
+        if (found != nullptr) found = options_.scopes->resolve(*found);
+        using kind = scope_model::entry_kind;
+        if (found == nullptr ||
+            (found->kind != kind::object && found->kind != kind::parameter &&
+             found->kind != kind::statement_parameter && found->kind != kind::template_parameter)) {
+            return nullptr;
+        }
+        return found->type.kind == type_kind::constant && !found->type.children.empty()
+            ? &found->type.children.front() : &found->type;
     }
 
     // Whether the name `member` of `x.member(args)` is a support name or a
@@ -2121,14 +2254,14 @@ private:
             (member.last == member.first + 1 || token(member.first + 1) == "<");
     }
 
-    // `CPP2_UFCS(f)(x, args)`, with `_TEMPLATE` for template arguments,
+    // `CPP2_UFCS(f)(x)(args)`, with `_TEMPLATE` for template arguments,
     // `_MOVE` or `_FORWARD` when `f` names a local at its last use, and
     // `_NONLOCAL` outside function bodies and in requires-expressions, where
     // it is constrained. A qualified name names a non-member, `x.N::f(args)`
     // is `N::f(x, args)`, unless `N::f` is a function with a `this` parameter
     // of a type this translation unit declares, or `N` is a base of the
-    // enclosing type whose `f` is not declared here: then it is the member
-    // call `x.N::f(args)`, as `this.Base::f()`.
+    // enclosing type or a class and `f` is not declared here: then it is the
+    // member call `x.N::f(args)`, as `this.Base::f()`.
     auto render_ufcs(const expression& node) -> std::string {
         const auto& callee = node.children.front();
         const auto& member = callee.children[1];
@@ -2164,17 +2297,22 @@ private:
             if (separator && (overloads == receiver_kind::all ||
                               (overloads == receiver_kind::some && options_.member_calls) ||
                               (overloads == receiver_kind::unknown &&
-                               names_base_member(member, *separator)))) {
+                               (names_base_member(member, *separator) ||
+                                qualifier_names_class(member, *separator))))) {
                 const auto last = name.substr(end + 2);
                 if (last.find('<') != std::string::npos && !last.starts_with("template ")) {
                     name.insert(end + 2, "template ");
                 }
                 return object + "." + name + "(" + call_arguments(node, false) + ")";
             }
-            // Member and non-member overloads: the call tries each, as upstream.
-            // A name that already has `template`, after a dependent qualifier,
-            // needs it in both calls.
-            if (overloads == receiver_kind::some) {
+            // Member and non-member overloads, or a class this translation unit
+            // does not declare: the call tries each, as upstream. A name
+            // that already has `template`, after a dependent qualifier, needs
+            // it in both calls.
+            if (overloads == receiver_kind::some ||
+                (overloads == receiver_kind::unknown && separator &&
+                 qualifier_names_unknown_receiver_type(member, *separator,
+                                                       callee.children[0]))) {
                 const auto qualifier = name.substr(0, end);
                 const auto nonlocal = options_.nonlocal || requirements_ > 0 ? "_NONLOCAL" : "";
                 return (has_template_arguments(member, *separator) &&
@@ -2182,10 +2320,12 @@ private:
                             ? "CPP2_UFCS_QUALIFIED_TEMPLATE" + std::string{nonlocal} + "((" +
                                   qualifier + "::), " + name.substr(end + 2) + ")"
                             : "CPP2_UFCS" + std::string{nonlocal} + "(" + name + ")") +
-                    "(" + object + call_arguments(node, true) + ")";
+                    "(" + object + ")(" + call_arguments(node, true) + ")";
             }
-            if (support || token(member.first) == "::" || separator) {
-                return (support ? "cpp2::" : "") + name + "(" + object + call_arguments(node, true) + ")";
+            if (support || token(member.first) == "::" || separator ||
+                options_.member_calls) {
+                return (support ? "cpp2::" : "") + name + "(" + object +
+                    after_object(call_arguments(node, true)) + ")";
             }
         }
         if (is_allocation(member) || has_template_arguments(member)) macro += "_TEMPLATE";
@@ -2195,18 +2335,26 @@ private:
                 macro += use->kind == last_use_kind::forward ? "_FORWARD" : "_MOVE";
             }
         }
-        return macro + "(" + name + ")(" + object + call_arguments(node, true) + ")";
+        auto call = macro + "(" + name + ")(" + object + ")(" + call_arguments(node, true) + ")";
+        // The fallback finds a namespace's function that a member hides
+        // through a using-declaration in a block around the call.
+        if (const auto hidden = hidden_free_function(node); !hidden.empty()) {
+            const auto nonlocal = options_.nonlocal || requirements_ > 0;
+            return std::string{nonlocal ? "[]" : "[&]"} + "() -> decltype(auto) { using " +
+                hidden + "; return " + call + "; }()";
+        }
+        return call;
     }
 
-    // The rendered arguments of call `node`, each after a comma if `leading`,
-    // as in UFCS, where they follow the object.
-    auto call_arguments(const expression& node, bool leading) -> std::string {
+    // The rendered arguments of call `node`, with the line breaks before the
+    // first one, from the object's end if `ufcs`.
+    auto call_arguments(const expression& node, bool ufcs) -> std::string {
         auto texts = render_children(node, {});
         const auto end = has_trailing_comma(node) ? node.last - 2 : node.last - 1;
         // A first argument on a later line than the call, or in UFCS than the
         // object, keeps the line breaks before it.
         auto before = std::string{};
-        for (auto index = leading ? node.children.front().children[0].last : node.op + 1;
+        for (auto index = ufcs ? node.children.front().children[0].last : node.op + 1;
              index <= node.op + 1 && index < node.last; ++index) {
             before += this->leading(index);
         }
@@ -2215,8 +2363,15 @@ private:
             : std::string(static_cast<std::size_t>(std::ranges::count(before, '\n')), '\n') +
                 before.substr(last + 1);
         if (node.children.size() <= 1) return breaks;
-        return (leading ? "," : "") + (breaks.empty() && leading ? " " : breaks) +
-            splice(node.op + 1, end, node.children, texts);
+        return breaks + splice(node.op + 1, end, node.children, texts);
+    }
+
+    // `arguments`, from `call_arguments`, after the object in `f(x, args)`.
+    static auto after_object(const std::string& arguments) -> std::string {
+        if (arguments.empty() || arguments.find_first_not_of(" \t\n") == std::string::npos) {
+            return arguments;
+        }
+        return "," + (arguments.starts_with('\n') ? arguments : " " + arguments);
     }
 
     auto render_call(const expression& node) -> std::string {
@@ -2244,6 +2399,12 @@ private:
                 callee.children.front().kind == expression_kind::name &&
                 keyword(callee.children.front().first) == "type") {
                 return render(callee.children.front());
+            }
+            // `l<T>(args)` calls the `operator()` template of the generic
+            // function expression that the object `l` holds.
+            if (holds_generic_function(callee)) {
+                auto text = receiver(callee);
+                return text.insert(text.find('<'), ".template operator()");
             }
             // `x.template f<T>()`, since `x` may be dependent and `f` is a member.
             if (kind == call_kind::member_template) {
@@ -2905,6 +3066,30 @@ auto decltype_operand(std::string_view text) -> std::optional<std::pair<std::str
     return std::pair{tokens[2].text, std::string{text.substr(close + 1)}};
 }
 
+// The base, declared here, of a type in a template at `point` or of a type
+// enclosing it, that declares the nested type `name`, which lookup does not
+// find, since Cpp1 does not look into a dependent base.
+auto dependent_base_declaring(const scope_model& scopes, scope_point point,
+                              std::string_view name) -> const type_id* {
+    if (scopes.lookup(name, point) != nullptr) return nullptr;
+    for (const auto* type = scopes.enclosing_type(point); type != nullptr;
+         type = scopes.enclosing_type({type->scope, type->ordinal})) {
+        if (type->bases.empty()) continue;
+        auto in_template = false;
+        for (const auto* outer = type; outer != nullptr && !in_template;
+             outer = scopes.enclosing_type({outer->scope, outer->ordinal})) {
+            in_template = outer->is_template;
+        }
+        if (!in_template) return nullptr;
+        for (const auto& base : type->bases) {
+            if (scopes.base_nested_type(base, name, {type->scope, type->ordinal}) != nullptr) {
+                return &base;
+            }
+        }
+    }
+    return nullptr;
+}
+
 auto declared_types(type_id type,
                     const wrapped_parameter_list& wrapped,
                     const scope_model* scopes, scope_point point, int depth) -> type_id {
@@ -2954,8 +3139,67 @@ auto with_declared_types(
 }
 
 auto with_declared_types(type_id type, const cpp1_expression_options& options) -> type_id {
+    if (options.scopes != nullptr && options.point.valid()) {
+        qualify_dependent_base_types(type, *options.scopes, options.point);
+    }
     return declared_types(std::move(type), options.wrapped_parameters, options.scopes,
                           options.point, 0);
+}
+
+auto qualify_dependent_base_types(type_id& type, const scope_model& scopes, scope_point point)
+    -> void {
+    if (type.kind == type_kind::name && !type.is_global && !type.components.empty()) {
+        const auto& name = type.components.front().identifier;
+        if (const auto* base = dependent_base_declaring(scopes, point, name)) {
+            auto scope = *base;
+            scope.components.push_back({name, {}, false, false});
+            qualify_name(type, name, scope, true);
+        }
+    }
+    for (auto& child : type.children) qualify_dependent_base_types(child, scopes, point);
+    for (auto& component : type.components) {
+        for (auto& argument : component.arguments) {
+            qualify_dependent_base_types(argument, scopes, point);
+        }
+    }
+}
+
+auto qualify_dependent_base_types(ir_program& program, const scope_model& scopes) -> void {
+    ir_detail::visit_declarations(program.declarations, [&](ir_declaration& declaration) {
+        if (declaration.symbol == invalid_symbol) return;
+        const auto point = scopes.inside(declaration.symbol);
+        if (!point.valid()) return;
+        qualify_dependent_base_types(declaration.type, scopes, point);
+        for (auto& parameter : declaration.parameters) {
+            qualify_dependent_base_types(parameter.type, scopes, point);
+        }
+        for (auto& named : declaration.named_returns) {
+            qualify_dependent_base_types(named.value.type, scopes, point);
+        }
+    });
+}
+
+auto with_body_expressions(type_id type, const cpp1_expression_options& options) -> type_id {
+    if (type.kind == type_kind::decltype_of || type.kind == type_kind::expression) {
+        auto body = options;
+        body.member_calls = false;
+        body.constant = true;
+        body.type_argument = type.kind == type_kind::expression;
+        if (type.type_operators) body.experiments.enable("type-operators");
+        body.dependent_names = type.dependent_names;
+        auto result = type_id{};
+        result.kind = type_kind::cpp1;
+        result.text = render_cpp1_expression(type.text, body);
+        result.span = type.span;
+        return result;
+    }
+    for (auto& child : type.children) child = with_body_expressions(std::move(child), options);
+    for (auto& component : type.components) {
+        for (auto& argument : component.arguments) {
+            argument = with_body_expressions(std::move(argument), options);
+        }
+    }
+    return type;
 }
 
 auto read_interpolations(std::string_view literal) -> std::vector<interpolation> {

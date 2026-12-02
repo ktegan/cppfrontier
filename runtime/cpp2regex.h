@@ -929,7 +929,7 @@ template <typename Iter> match_return<Iter>::match_return(){}
 
 #line 148 "cpp2regex.h2"
     template <typename CharT, typename Iter, int max_groups> auto reverse_match_context<CharT,Iter,max_groups>::set_group_end(auto const& group, auto const& pos) & -> void{
-        (*cpp2::impl::assert_not_null(forward_context)).set_group_end(group, CPP2_UFCS(base)((pos)));
+        (*cpp2::impl::assert_not_null(forward_context)).set_group_end(group, CPP2_UFCS(base)((pos))());
     }
 
 #line 152 "cpp2regex.h2"
@@ -939,13 +939,13 @@ template <typename Iter> match_return<Iter>::match_return(){}
 
 #line 156 "cpp2regex.h2"
     template <typename CharT, typename Iter, int max_groups> auto reverse_match_context<CharT,Iter,max_groups>::set_group_start(auto const& group, auto const& pos) & -> void{
-        (*cpp2::impl::assert_not_null(forward_context)).set_group_start(group, CPP2_UFCS(base)((pos)));
+        (*cpp2::impl::assert_not_null(forward_context)).set_group_start(group, CPP2_UFCS(base)((pos))());
     }
     template <typename CharT, typename Iter, int max_groups> auto reverse_match_context<CharT,Iter,max_groups>::open_group(auto const& group, auto const& pos) & -> void{
-        (*cpp2::impl::assert_not_null(forward_context)).open_group(group, CPP2_UFCS(base)((pos)));
+        (*cpp2::impl::assert_not_null(forward_context)).open_group(group, CPP2_UFCS(base)((pos))());
     }
     template <typename CharT, typename Iter, int max_groups> auto reverse_match_context<CharT,Iter,max_groups>::close_group(auto const& group, auto const& pos) & -> void{
-        (*cpp2::impl::assert_not_null(forward_context)).close_group_backward(group, CPP2_UFCS(base)((pos)));
+        (*cpp2::impl::assert_not_null(forward_context)).close_group_backward(group, CPP2_UFCS(base)((pos))());
     }
 
 #line 162 "cpp2regex.h2"
@@ -976,7 +976,7 @@ template<typename CharT, typename Iter, int max_groups> [[nodiscard]] auto make_
 #line 186 "cpp2regex.h2"
 template                    <typename Iter> [[nodiscard]] auto cpp2_make_forward_iterator(Iter const& pos) -> auto { return pos; }
 #line 187 "cpp2regex.h2"
-template<typename Iter> [[nodiscard]] auto cpp2_make_forward_iterator(std::reverse_iterator<Iter> const& pos) -> auto { return CPP2_UFCS(base)(pos);  }
+template<typename Iter> [[nodiscard]] auto cpp2_make_forward_iterator(std::reverse_iterator<Iter> const& pos) -> auto { return CPP2_UFCS(base)(pos)();  }
 #line 188 "cpp2regex.h2"
 template                    <typename Iter> [[nodiscard]] auto cpp2_make_reverse_iterator(Iter const& pos) -> auto { return std::make_reverse_iterator(pos); }
 #line 189 "cpp2regex.h2"
@@ -1460,7 +1460,7 @@ template<typename CharT, bool negate> [[nodiscard]] auto word_boundary_token_mat
             if (cont) {
                 after_empty = sr.ctx.get_group_end(0) == sr.ctx.get_group_start(0);
                 cur = begin + sr.ctx.get_group_end(0);
-                CPP2_UFCS(reset)(sr.ctx);
+                CPP2_UFCS(reset)(sr.ctx)();
             }
         }
     }

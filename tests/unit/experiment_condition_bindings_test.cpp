@@ -162,10 +162,10 @@ TEST_CASE("a while condition's pattern tests leave the loop when one fails",
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
     CHECK(contains(result,
-        "    for (;; CPP2_UFCS(pop)(q)) {\n"
+        "    for (;; CPP2_UFCS(pop)(q)()) {\n"
         "#line 3\n"
-        "        if (!(!CPP2_UFCS(empty)(q))) break; "
-        "auto&& __cpp2_subject_3_5_1 = CPP2_UFCS(front)(q); "
+        "        if (!(!CPP2_UFCS(empty)(q)())) break; "
+        "auto&& __cpp2_subject_3_5_1 = CPP2_UFCS(front)(q)(); "
         "if (!(cpp2::impl::is<int>(__cpp2_subject_3_5_1))) break; "
         "if constexpr (!(requires{cpp2::impl::bound_value<int>(__cpp2_subject_3_5_1);})) break; "
         "else if constexpr (!(!std::is_same_v<CPP2_TYPEOF((cpp2::impl::bound_value<int>("
@@ -277,7 +277,7 @@ TEST_CASE("a pattern test's subject is not moved while a binding refers to it",
         "}\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(contains(result, "use(CPP2_UFCS(value)(v));"));
+    CHECK(contains(result, "use(CPP2_UFCS(value)(v)());"));
     CHECK(contains(result, "use(CPP2_FORWARD(s));"));
     CHECK(contains(result, "auto&& __cpp2_subject_9_5_0 = w;"));
 }
@@ -345,7 +345,7 @@ TEST_CASE("a condition binding holds each temporary its subject refers into",
     REQUIRE_FALSE(result.has_errors());
     CHECK(contains(result, "auto&& __cpp2_subject_8_5_0_root_0 = Tracked(); if (auto&& "
                            "__cpp2_subject_8_5_0 = CPP2_UFCS(get)(CPP2_FORWARD("
-                           "__cpp2_subject_8_5_0_root_0));"));
+                           "__cpp2_subject_8_5_0_root_0))();"));
     CHECK(run(result, "condition_binding_temporaries") ==
           "held destroy held destroy end\n");
 }

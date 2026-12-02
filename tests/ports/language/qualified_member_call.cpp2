@@ -6,10 +6,10 @@
 // `x.N::f(args)`, a non-virtual call of that class's function, also when the
 // name begins with `::`; otherwise,
 // for a namespace or a static function, it is the free call `N::f(x, args)`.
-// When `N::f` has overloads of both kinds, the call is `CPP2_UFCS(N::f)(x,
-// args)`, which tries the member call and then the free call. Upstream emits
-// `CPP2_UFCS(N::f)(x, args)`, the same member call for a type, which GCC
-// rejects for a namespace.
+// When `N::f` has overloads of both kinds, the call is
+// `CPP2_UFCS(N::f)(x)(args)`, which tries the member call and then the free
+// call. Upstream emits `CPP2_UFCS(N::f)(x, args)`, the same member call for a
+// type, which GCC rejects for a namespace.
 Base: @polymorphic_base type = {
     name: (virtual this) -> std::string = "Base";
 }

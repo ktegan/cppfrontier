@@ -124,7 +124,7 @@ TEST_CASE("move-only-to-known-callees moves call arguments only into known param
     REQUIRE_FALSE(standard.has_errors());
     for (const auto* text : {"by_copy(CPP2_FORWARD(x))",
                              "overloaded(CPP2_FORWARD(x))", "std::exchange(CPP2_FORWARD(x), \"\")",
-                             "CPP2_UFCS(size)(CPP2_FORWARD(x))", "CPP2_FORWARD(x) + \"\""}) {
+                             "CPP2_UFCS(size)(CPP2_FORWARD(x))()", "CPP2_FORWARD(x) + \"\""}) {
         CAPTURE(text);
         CHECK(contains(standard, text));
     }
@@ -132,10 +132,10 @@ TEST_CASE("move-only-to-known-callees moves call arguments only into known param
     const auto experiment = translate(source, "move-only-to-known-callees");
     REQUIRE_FALSE(experiment.has_errors());
     for (const auto* text : {"by_copy(CPP2_FORWARD(x))", "by_ref(x)", "overloaded(CPP2_FORWARD(x))",
-                             "std::exchange(x, \"\")", "CPP2_UFCS(size)(x)",
-                             "CPP2_FORWARD(x) + \"\"", "(v, std::move(CPP2_FORWARD(x)))",
-                             "CPP2_UFCS(release)(cpp2::move(x))", "CPP2_UFCS(peek)(x)",
-                             "CPP2_UFCS(consume)(CPP2_FORWARD(x))", "CPP2_UFCS(consume_h)(cpp2::move(x))"}) {
+                             "std::exchange(x, \"\")", "CPP2_UFCS(size)(x)()",
+                             "CPP2_FORWARD(x) + \"\"", "(v)(std::move(CPP2_FORWARD(x)))",
+                             "CPP2_UFCS(release)(cpp2::move(x))()", "CPP2_UFCS(peek)(x)()",
+                             "CPP2_UFCS(consume)(CPP2_FORWARD(x))()", "CPP2_UFCS(consume_h)(cpp2::move(x))()"}) {
         CAPTURE(text);
         CHECK(contains(experiment, text));
     }

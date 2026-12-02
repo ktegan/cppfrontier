@@ -139,7 +139,7 @@ TEST_CASE("intersection and union constraints lower to requires clauses",
     CHECK(contains(result.cpp1, "template<typename __cpp2_type_x> [[nodiscard]] auto "
                                 "k(__cpp2_type_x&& x) -> int requires "
                                 "((std::integral<__cpp2_type_x> || std::floating_point<__cpp2_type_x>) "
-                                "&& !std::is_lvalue_reference_v<decltype(x)>);"));
+                                "&& cpp2::not_lvalue_reference<__cpp2_type_x>);"));
     CHECK(contains(result.cpp1, "template<typename __cpp2_type_x = std::remove_cvref_t<decltype(1)>> "
                                 "[[nodiscard]] auto m(__cpp2_type_x const& x = 1) -> int requires "
                                 "(std::integral<__cpp2_type_x> && small<__cpp2_type_x>);"));

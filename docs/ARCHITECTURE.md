@@ -662,8 +662,11 @@ absence of Cpp1 type information.
   satisfaction checking, or complete scope/visibility analysis. Types are
   modeled structurally and dependence on enclosing template type parameters
   is tracked, including through a local or member alias of a dependent type,
-  but types are not resolved to declarations, so a member of a dependent base
-  is not marked; such names still need `type T::member`. Concept satisfaction is
+  but types are not resolved to declarations, so a member of a dependent
+  type is not marked; such names still need `type T::member`. The exception
+  is an unqualified name of a nested type of a dependent base declared here,
+  which `qualify_dependent_base_types` qualifies through the scope model
+  before lowering, in the IR's declarations and in the types of statements. Concept satisfaction is
   left to the Cpp1 compiler.
 - Reflection is limited to `@value` and `@basic_value` (copy/move set, default
   constructor, and for `@value` a strong `operator<=>`), `@ordered`,
@@ -728,22 +731,28 @@ absence of Cpp1 type information.
   In a `==` function each check has a `std::is_constant_evaluated()` branch
   that tests the flags and the condition and calls
   `cpp2::contract_violation_in_constant_evaluation()`.
-- UFCS: a call `x.f(args)` lowers to `CPP2_UFCS(f)(x, args)` (with
+- UFCS: a call `x.f(args)` lowers to `CPP2_UFCS(f)(x)(args)` (with
   `_TEMPLATE`, `_MOVE`/`_FORWARD` and `_NONLOCAL` variants, as upstream),
-  which calls a member `f` if there is one and otherwise `f(x, args)`. A
+  which calls a member `f` if there is one and otherwise `f(x, args)`, and
+  evaluates `x` before `args`, as a member call does. A
   qualified name names a non-member, `x.N::f(args)` is `N::f(x, args)`,
   unless `N::f` is a function with a `this` parameter of a
-  type declared here, or `N` is a base of the enclosing type whose `f` is not
-  declared here, which makes it
+  type declared here, or `N` is a base of the enclosing type or a class whose
+  `f` is not declared here, which makes it
   the member call
   `x.N::f(args)`. `x..f()`, data members, and a call named after the local
   being initialized, as in `f := y.f()` (upstream's #550 lookup rule, extended
   to typed locals for #863 and #864), and a call in a function expression
   named after a local of an enclosing function, stay member accesses, as
   does a call whose `f` finds only member functions of an enclosing type
-  or a base that is not dependent that cannot take `x, args`. A member call inside `decltype` in a type or
-  in a template's `requires` clause, and calls in metafunction-generated
-  members, are emitted unchanged.
+  or a base that is not dependent that cannot take `x, args`. A member call inside `decltype` in a type,
+  in a value template argument in a template's signature, or in a
+  template's `requires` clause, outside function bodies, is emitted
+  unchanged, or as `f(x)` for a receiver of visibly fundamental type (a
+  literal, or a name the scope model or the signature's
+  `type_id::fundamental_names` gives a fundamental type); so are calls in
+  metafunction-generated members. Types in a function body render their
+  expressions with the body's options (`with_body_expressions`).
 - Whole-file cancellation is the only cancellation mode. Requests are checked
   between files; a translation already in progress is not interrupted.
 - Typed `out` parameters use `cpp2::impl::out<T>`. Assignment to an out

@@ -1,0 +1,18 @@
+// Source: cppfront UFCS, a member that hides a free function, ported. In
+// `run`, `size2` finds the member `size2: (this)`, which cannot take `v`, so
+// the fallback of `v.size2()` calls the namespace's `size2` that the member
+// hides; `v.ssize()` still calls the vector's member. Upstream's fallback
+// finds the member, so the call does not compile.
+size2: (v: std::vector<int>) -> int = v.ssize() * 2;
+N: namespace = {
+    S: type = {
+        size2: (this) -> int = 0;
+        run: (this) -> int = {
+            v: std::vector<int> = (1, 2, 3);
+            return v.size2() + v.ssize() + size2();
+        }
+    }
+}
+main: () = {
+    std::cout << N::S().run() << "\n";
+}

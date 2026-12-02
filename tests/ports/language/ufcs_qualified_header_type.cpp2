@@ -1,0 +1,12 @@
+// Source: cppfront "x.T::f()" qualified UFCS on a type from a `.h2` header,
+// ported. `hb` names the declared type of `h` and no declaration here, so
+// it is a class, whose function may be a member or static:
+// `CPP2_UFCS(hb::get)(h)()` tries each, as upstream. A qualifier this
+// translation unit does not declare is otherwise a namespace, `cn::twice(x)`.
+#include "ufcs_qualified_header_type.h2"
+namespace cn { inline int twice(int x) { return 2 * x; } }
+main: () = {
+    h: hb = ();
+    x := 5;
+    std::cout << h.hb::get() << " " << x.cn::twice() << "\n";
+}

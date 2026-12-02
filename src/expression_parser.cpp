@@ -935,12 +935,13 @@ private:
                     std::move(type), *std::move(value));
     }
 
-    // `type` before a name marks it a dependent type, `type T::x`.
+    // `type` before a name marks it a dependent type, `type T::x`; before
+    // `::`, `type::x`, it names a namespace.
     [[nodiscard]] auto is_type_marker(std::size_t index) const -> bool {
         const auto previous = index == 0 ? std::string_view{} : text(index - 1);
         return text(index) == "type" && previous != "." && previous != ".." &&
             previous != "->" && previous != "::" &&
-            (text(index + 1) == "::" || kind(index + 1) == expression_token_kind::identifier);
+            kind(index + 1) == expression_token_kind::identifier;
     }
 
     // An id-expression with template argument lists, possibly marked a type:

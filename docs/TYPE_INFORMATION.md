@@ -198,7 +198,7 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
 
 ## Calls and lookup
 
-- **UFCS.** `x.f(args)` lowers to `CPP2_UFCS(f)(x, args)`, so the Cpp1
+- **UFCS.** `x.f(args)` lowers to `CPP2_UFCS(f)(x)(args)`, so the Cpp1
   compiler chooses the member or the free function. In a type's `decltype`,
   a template's `requires` clause, a call named after the object it
   initializes or, in a function expression, after a local of an enclosing
@@ -224,7 +224,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   as Cpp1 does: a type's scope includes its bases declared here, directly or
   through an alias, their template arguments ignored, and of a base with
   template arguments in a template only the data members and functions, which
-  are reached through `this->`; a namespace that a Cpp2 using-directive names
+  are reached through `this->`; an unqualified name in a type with a base
+  of Cpp1 code, which may declare it, also a type, finds nothing known; a
+  namespace that a Cpp2 using-directive names
   is searched where Cpp1 searches it, its functions joining the overload set
   of the namespace where its names are visible, as a using-declaration's join
   its scope's, and the name before `::` finds only a namespace or a type,
@@ -274,9 +276,12 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   an enclosing class, is a Cpp1 pack expansion instead, `Ts const& ...xs`
   (an `in` pack of an enclosing class's pack in a member function other than
   a constructor is `cpp2::impl::in<Ts> ...xs`, as a single `in` parameter
-  is). A deduced `move` parameter gets
-  `requires (!std::is_lvalue_reference_v<decltype(x)>)`. A deduced default
-  is a defaulted template argument `std::remove_cvref_t<decltype(value)>`.
+  is). A deduced `move` parameter is `cpp2::not_lvalue_reference auto&& x`,
+  or gets `requires (cpp2::not_lvalue_reference<T>)` for a template or
+  invented type `T` (`<decltype(xs)>` for a typed pack). A deduced default
+  is a defaulted template argument `std::remove_cvref_t<decltype(value)>`,
+  below one `std::remove_cv_t<std::remove_pointer_t<...>>` for each `*` in
+  `*_`.
 - **Constrained parameters** are `C auto` for `in`, `copy` and `inout`, so
   Cpp1 orders overloads by subsumption; a `move` or `forward` one, since
   `C auto&&` would check `C<T&>`, and one with an operator constraint take an
@@ -446,7 +451,8 @@ known in this translation unit:
   or a name or member of known type. A call of a namespace function is not
   known when a Cpp1 line holds its name, which may declare another
   overload, or a using-declaration or using-directive of Cpp1 code's names
-  may add one, nor when it is unqualified and an argument's type may be of
+  may add one (also a Cpp1 line's `using namespace std;`, which applies to
+  the whole file), nor when it is unqualified and an argument's type may be of
   another namespace, whose functions of Cpp1 code argument-dependent lookup
   may find, as `std::distance` for iterators. Range-for and destructuring know only standard containers, `std::pair` and
   `std::tuple`. `n := args.ssize()` is not followed, and

@@ -1,0 +1,19 @@
+// Source: Cpp1 qualified member calls `x.T::f()` and
+// `v.std::vector<int>::size()`, ported. A qualified UFCS call whose
+// qualifier names a class, a type template parameter, an alias of a Cpp1
+// type, or a name with template arguments, which no namespace has, and whose
+// function is not declared here, is the member call `x.T::f()`; a namespace
+// qualifier keeps the free call `N::f(x)`. Upstream emits the member call for
+// all of them, so `x.std::size()` does not compile there.
+S: type = {
+    f: (this) -> int = 1;
+}
+VI: type == std::vector<int>;
+call_f: <T> (x: T) -> int = x.T::f();
+size_of: <T> (x: T) -> std::size_t = x.T::size();
+main: () = {
+    s: S = ();
+    v: std::vector<int> = (1, 2, 3);
+    std::cout << call_f(s) << " " << size_of(v) << "\n";
+    std::cout << v.std::vector<int>::size() << " " << v.VI::size() << " " << v.std::size() << "\n";
+}

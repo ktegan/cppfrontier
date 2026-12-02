@@ -108,8 +108,7 @@ public:
             }
         }
         const auto marked = word(first, "type") && first + 1 < last &&
-            (tokens_[first + 1].kind == expression_token_kind::identifier ||
-             text(first + 1) == "::");
+            tokens_[first + 1].kind == expression_token_kind::identifier;
         if (marked) {
             result = parse(first + 1, last);
             result.core().has_type_marker = true;
@@ -635,7 +634,36 @@ auto mentions_decltype(const type_id& type) -> bool {
                        [](const type_id& child) { return mentions_decltype(child); });
 }
 
-auto mark_dependent_names(type_id& type, const std::vector<std::string>& names) -> void {
+auto mark_fundamental_names(type_id& type, const std::vector<std::string>& names) -> void {
+    if (type.kind == type_kind::expression || type.kind == type_kind::decltype_of) {
+        for (const auto& name : names) {
+            if (token_mentions(type.text, name)) type.fundamental_names.push_back(name);
+        }
+        return;
+    }
+    for (auto& child : type.children) mark_fundamental_names(child, names);
+    for (auto& component : type.components) {
+        for (auto& argument : component.arguments) mark_fundamental_names(argument, names);
+    }
+}
+
+namespace {
+
+// Whether `type`, unqualified by `::`, is one of the qualified names `types`
+// with any template arguments, as `nest::deep<int>` for `nest::deep`.
+auto names_type(const type_id& type, const std::vector<std::string>& types) -> bool {
+    if (type.is_global || type.components.size() < 2) return false;
+    auto name = std::string{};
+    for (const auto& component : type.components) {
+        name += (name.empty() ? "" : "::") + component.identifier;
+    }
+    return std::ranges::find(types, name) != types.end();
+}
+
+}
+
+auto mark_dependent_names(type_id& type, const std::vector<std::string>& names,
+                          const std::vector<std::string>& types) -> void {
     switch (type.kind) {
     case type_kind::name: {
         const auto is_name = [&](const std::string& identifier) {
@@ -671,8 +699,9 @@ auto mark_dependent_names(type_id& type, const std::vector<std::string>& names) 
         // within it is a type: `std::map<int, type T::y<int>>`.
         for (auto& component : type.components) {
             for (auto& argument : component.arguments) {
-                mark_dependent_names(argument, names);
-                if (argument.kind == type_kind::name && !argument.has_type_marker) {
+                mark_dependent_names(argument, names, types);
+                if (argument.kind == type_kind::name && !argument.has_type_marker &&
+                    !names_type(argument, types)) {
                     argument.is_dependent = false;
                 }
             }
@@ -695,7 +724,7 @@ auto mark_dependent_names(type_id& type, const std::vector<std::string>& names) 
     case type_kind::function:
     case type_kind::union_type:
     case type_kind::intersection_type:
-        for (auto& child : type.children) mark_dependent_names(child, names);
+        for (auto& child : type.children) mark_dependent_names(child, names, types);
         break;
     default:
         break;

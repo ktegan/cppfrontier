@@ -35,7 +35,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   then `A::x`), with a nested type of an enclosing template (`nest::deep` in
   `outer<T>`), or with a scope whose template arguments name one
   (`std::vector<T>::size_type`), and to a member of a `decltype(e)` scope.
-  Upstream omits them. Template arguments still need the `type` marker.
+  Upstream omits them. Template arguments still need the `type` marker,
+  except a type nested in a type of an enclosing template
+  (`std::vector<nest::deep>` in `outer<T>`, `nested_type_template_argument`
+  port).
 - In a template, an unqualified name of a data member or function of a
   Cpp2 base is `this->name`, or `Base::name` for a static one, as Cpp1 does
   not look into a dependent base, so
@@ -43,6 +46,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   member template called with template arguments is `this->template f<1>()`;
   upstream emits the bare name, which does not compile or names the
   namespace's (`dependent_base_members`, `template_base_member_templates` ports).
+  A nested type or type alias of such a base, used unqualified where lookup
+  finds no other declaration, is
+  `typename b<T>::vt`; upstream emits `vt`, which does not compile
+  (`dependent_base_nested_types` port).
 - The value of a type alias marks dependent names as other type positions do:
   `a: <H> type == H::rebind<int>;` is
   `using a = typename H::template rebind<int>;`, where upstream emits
@@ -131,8 +138,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - In a type, a template argument may hold a shift, as in
   `x: std::array<int, 1 << 3> = ();` and the unnamed object
   `u := :std::array<int, 1 << 3> = ();`; upstream rejects both.
-- A parameter with a deduced default, `y := 2`, gets a defaulted template
-  parameter (`template<typename __cpp2_type_y = std::remove_cvref_t<decltype(2)>>`)
+- A parameter with a deduced default, `y := 2`, also `x: *_ = g&` and
+  `copy y: const _ = 2`, gets a defaulted template
+  parameter (`template<typename __cpp2_type_y = std::remove_cvref_t<decltype(2)>>`,
+  the pointee type for `*_`)
   so the argument can be omitted, and so does a typed `forward` parameter,
   `forward s: std::string = "c"`, with its declared type as the default. Upstream
   emits `auto const& y = 2` and `auto&& s = "c"`, from which Cpp1 cannot deduce
@@ -451,13 +460,25 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A qualified UFCS call is a direct call: `x.N::f(args)` is `N::f(x, args)`,
   or the member call `x.N::f(args)` when `N::f` is a function with a
   `this` parameter of a type declared here or `N` is a base of the enclosing
-  type or an element of its pack of bases whose `f` is not declared here (when `N::f` has overloads both
-  with and without `this`, it is upstream's `CPP2_UFCS(N::f)(x, args)`, but
+  type or an element of its pack of bases, or a class (a type or type
+  template parameter declared here, an alias, or a name with template
+  arguments; `ufcs_qualified_class` port), whose `f` is not declared here (when `N::f` has overloads both
+  with and without `this`, or `N` names `x`'s declared type and no
+  declaration here, as a type from a `.h2` header
+  (`ufcs_qualified_header_type` port), it is `CPP2_UFCS(N::f)(x)(args)`, as upstream's, but
   `CPP2_UFCS(N<T>::template f<U>)` through a dependent qualifier, where
   upstream's `_QUALIFIED_TEMPLATE` macro omits `template` in the free call), and
   `123.u8()` is `cpp2::u8(123)`. Upstream emits `CPP2_UFCS(N::f)(x, args)`,
   whose member test GCC 15 rejects, so `vec.std::ranges::sort()` does not
   compile with GCC 15.
+- The object of a UFCS call `x.f(args)` is evaluated before the arguments,
+  as in a member call: the call is curried, `CPP2_UFCS(f)(x)(args)`. The
+  object of a checked subscript `x[i]` is evaluated before the index, as in
+  Cpp1, through `cpp2::impl::in_bounds(x)[i]`. Upstream's
+  `CPP2_UFCS(f)(x, args)` and `assert_in_bounds(x, i)` pass both as
+  arguments of one call, whose order is unspecified; GCC evaluates the
+  arguments first. Code that upstream generated does not compile against
+  this runtime's `CPP2_UFCS`.
 - A call `y.f()` in the initializer of an object named `f` is a member call
   whatever the object's declared type (#863, #864); upstream does this only for
   deduced types. So is `x.f()` in a function expression when `f` finds an
@@ -471,6 +492,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   by count, so that the fallback `f(x, args)` could not call them. Upstream
   emits `CPP2_UFCS(f)(x, args)`, which Clang rejects when that `f` has a
   deduced return type not yet deduced, as in `size: (this) -> _ = items.size();`.
+  When those members hide a namespace's function `f`, and `x` may lack a
+  member `f`, the fallback calls
+  that function through a using-declaration in a lambda around the call;
+  upstream's fallback finds the member, so the call does not compile
+  (`ufcs_hidden_free_function` port).
 - A body-less virtual destructor, `operator=: (virtual move this);`, is pure
   and is defined, empty, after the type (`pure_virtual_destructor` port);
   upstream declares it pure without a definition, so a derived type does not
@@ -797,9 +823,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   (`named_return_anonymous_namespace` port); upstream emits an `f_ret` in
   each, which lookup finds as ambiguous.
 - A namespace function's result struct is in an inline namespace named
-  after its file (`inline namespace cpp2_returns_main_cpp2 { struct f_ret
+  after its file and a hash of its path as given
+  (`inline namespace cpp2_returns_main_cpp2_1b2c3d4e { struct f_ret
   {...}; }`), so the structs of functions of one name in two translation
-  units are distinct types (`named_return_link` port). Upstream declares
+  units, also of two files of one name in two directories, are distinct types (`named_return_link` port). Upstream declares
   `struct f_ret` in each, two definitions of one class, whose inline
   destructors the linker merges.
 - A member function's result struct that names a type incomplete where the
@@ -1035,7 +1062,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - Template arguments after a name that names an object, a parameter or a
   statement parameter, as `a<b>(c)` for a local `a` or `N::v<1>(2)`, are
   `object-template-arguments`; upstream emits `a<b>(c)`, which Cpp1 reads as
-  the comparisons `(a < b) > (c)`.
+  the comparisons `(a < b) > (c)`. When the object holds a generic function
+  expression, `l := :<T> (x: T) -> T = x + 1;`, `l<int>(2)` is
+  `l.template operator()<int>(2)` (`generic_function_object_call` port);
+  upstream's `l<int>(2)` does not compile.
 - An `inspect` result type that is deduced (`-> _`, `-> *const _`) or `void`
   is diagnosed, since each value converts to it; upstream emits Cpp1 that does
   not compile.
@@ -1339,8 +1369,9 @@ these differences.
 
 - A using-declaration in a type, `using Base::f;`, is public; upstream makes
   it private. One of a nested type of a dependent base, `using B<T>::Inner;`,
-  is `using typename B<T>::Inner;`; upstream omits `typename`, so it does not
-  compile. A using-directive in a type, `using std::_;`, is
+  is `using typename B<T>::Inner;`, and one of a member template an alias
+  template of it; upstream omits `typename` and emits `using B<T>::Inner;`
+  for a member template, so neither compiles. A using-directive in a type, `using std::_;`, is
   `using-directive-in-type`; upstream emits `using namespace std;` in the
   class, which does not compile.
 - A converting constructor is `explicit` unless `this` is declared
@@ -1834,9 +1865,13 @@ these differences.
   as a `@value`'s `operator<=>` or a deleted copy constructor, is also on the
   type's line, after a `#line` of its own, so a compiler note on it names the
   type; upstream's run on to the lines after the type's last member.
-- UFCS details: `x.f()` inside `decltype(...)` in a type stays a member call; a
-  non-type template argument in a type uses the `_NONLOCAL` UFCS macros even
-  inside a function body; calls to members generated by metafunctions, such as
+- UFCS details: outside function bodies, `x.f()` inside `decltype(...)` in a
+  type, or in a value template argument in a template's signature, is the
+  member call `x.f()`, or the free call `f(x)` when `x` is a literal or a name
+  declared with a fundamental type, which has no members
+  (`ufcs_in_types` port); upstream's UFCS lambdas make a template's
+  declaration and definition differ. In a function body a type's calls are
+  UFCS calls, as elsewhere in it. Calls to members generated by metafunctions, such as
   `@union` accessors, are emitted as member calls. A default argument that
   holds a UFCS call or a function expression is parenthesized, since GCC ends
   a member's default argument in a type body at a `, name =` in the lambda's
@@ -1846,8 +1881,9 @@ these differences.
   another lambda, since `[[` begins an attribute
   (`unchecked_subscript_calls` port); upstream's does not compile.
 - Unused-warning attributes: an object named `_` is `auto_<line>_<column>`
-  in every scope, and `auto_<file>_<line>_<column>` at namespace scope, with
-  each character of its file's name other than a letter or digit as `_`
+  in every scope, and `auto_<file>_<hash>_<line>_<column>` at namespace scope, with
+  each character of its file's name other than a letter or digit as `_` and
+  a hash of its path as given
   (upstream numbers them `auto_1`, `auto_2`, ... in each file, so the unnamed
   objects of a header and of a file that includes it, or of two translation
   units, have one name; `header_anonymous_objects` port), and a local one is

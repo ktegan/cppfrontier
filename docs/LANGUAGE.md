@@ -373,9 +373,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `requires T::value == 3 = 6` would leave the body `3 = 6`, and
   `requires R == C == { ... }` the body `C == { ... }`; each is
   `requires-comparison`. In it,
-  `x.f()` is the member call `x.f()`, as in `decltype`, since the template is
+  `x.f()` is the member call `x.f()`, as in `decltype` and in a value
+  template argument in a template's signature, since the template is
   declared and defined separately and a UFCS call is a lambda, which would
-  differ between them; a call that needs no lambda, of a support name, a
+  differ between them; a receiver of visibly fundamental type, a literal or
+  a name declared with one (`N: int`, `(2).sq()`), has no members, so its
+  call is the free call `sq(N)`. In a function body, a type's calls are
+  UFCS calls, as elsewhere in it. A call that needs no lambda, of a support name, a
   fundamental alias (`t.u8()`), `unique.new<T>()` or a qualified name, is
   rendered as elsewhere, except that in `decltype` in a type, rendered
   without lookup, `x.N::f()` is the member call. For the same reason a function expression or an
@@ -404,7 +408,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   nested types it names are by default, so an access-specifier before one is
   `invalid-member-start`. One that names a nested type or type alias, not a
   template, of a dependent base declared here, `using B<T>::Inner;`, is `using typename
-  B<T>::Inner;`. A using-directive `using N::_;` in a
+  B<T>::Inner;`. One that names a member template of such a base is an alias
+  template, `template<typename... U> using Inner = typename B<T>::template
+  Inner<U...>;`, so a member template with a value template parameter is
+  `invalid-using-declaration`. A using-directive `using N::_;` in a
   type is `using-directive-in-type`, since Cpp1 allows one only in a
   namespace or a function.
 - **Cpp1 specifiers.** A Cpp1 specifier before a declaration's name in a
@@ -499,8 +506,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   templated component); a base, in the base list and a constructor's member
   initializers, takes only `template`, `outer<T>::template inner<int>`. Template arguments are not marked, since Cpp2 does
   not say whether `T::x` there is a type or a value; the `type` marker
-  decides. A marked name that is not qualified, `type T` or `type int`,
-  lowers without `typename`, which Cpp1 allows only before a qualified name.
+  decides, except for a type nested in a type of an enclosing template,
+  `nest::deep` in `outer<T>`, which is known to be a type. `type` marks a
+  type only before a name; `type::x` names a member of a namespace `type`.
+  A marked name that is not qualified, `type T` or `type int`, lowers
+  without `typename`, which Cpp1 allows only before a qualified name.
   The Cpp1 `typename` begins only a requires-expression's type requirement,
   `typename T::x;`, where it is kept also before a name that is not
   qualified, `typename v<T>;`; elsewhere it is `cpp1-typename`. A template argument in
@@ -525,8 +535,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   template arguments takes `template` there, `this->template f<1>()`. A base is named where its type
   is declared, so a local or parameter with the base's name does not hide
   it. A name in a type, as `k` in
-  `std::array<int, k>`, and a dependent base's nested type or type alias are
-  named qualified, `b<T>::k`, `b<T>::vt`. A base is dependent when a
+  `std::array<int, k>`, is named qualified, `b<T>::k`, and a dependent base's
+  nested type or type alias that lookup finds nowhere else, in a signature,
+  a data member or a local, is `typename b<T>::vt`
+  (`typename b<T>::template bt<int>` for a type template).
+  A base is dependent when a
   template argument names a template parameter or a member of a type
   template, also in an expression (`N + 1`), directly or through an alias;
   in a template, `b<int>` and `b<k + 1>` are not, so their nested types and
@@ -692,8 +705,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Deduced `move` parameters** take only rvalues, as every `move` parameter
   does: one whose `&&` is a forwarding reference (`x: _`, a typed pack
   `xs...: X`, or `x: T` with `T` a template parameter of the function) adds the
-  constraint `!std::is_lvalue_reference_v<decltype(x)>`, so an lvalue
-  argument is rejected rather than moved from at the parameter's last use.
+  concept `cpp2::not_lvalue_reference` on its type (`x: _` is
+  `cpp2::not_lvalue_reference auto&& x`), so an lvalue
+  argument is rejected rather than moved from at the parameter's last use,
+  and overloads that differ by another constraint are ordered by
+  subsumption.
 - **Constrained parameters.** `x: _ is C` lowers to `C auto` for `in`, `copy`
   and `inout`, so overloads are ordered by subsumption. Any other, a `move`
   or `forward` one or one with an operator constraint (`_ is A & B`), takes
@@ -707,7 +723,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   check `C<CPP2_TYPEOF(x)>`, in a `requires` clause or a `static_assert`.
 - **Deduced defaults.** `y := 2` lowers to an invented template parameter
   `__cpp2_type_y` whose default is the default argument's type, so the
-  argument can be omitted. A default that is a function expression,
+  argument can be omitted. With `*` and `const` around the `_`, it is the
+  type below them: `x: *_ = g&` is `__cpp2_type_x*` defaulting to the
+  pointee type, `std::remove_cv_t<std::remove_pointer_t<...>>`, and
+  `copy y: const _ = 2` is `__cpp2_type_y const`. A default that is a function expression,
   `f := :(x) = x;`, is the value `__cpp2_type_f{}` of the closure type, since
   a second lambda would have another type, so one that captures, which
   would leave that value without its captures, is `deduced-default-capture`.
@@ -954,9 +973,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   each later overload of `f` with named return values in the same namespace
   or type, `f_ret_2`, `f_ret_3`, and so on, skipping a name that the
   namespace or type declares (a function `f_ret` beside `f`). A namespace
-  shares these names with the anonymous namespaces in it, whose names its
-  lookup also finds. A namespace function's struct is declared in an inline
-  namespace named after its file, `cpp2_returns_main_cpp2` for `main.cpp2`,
+  shares these names with the anonymous namespaces in it and the namespaces
+  its using-directives (`using A::_;`) nominate, whose names its lookup
+  also finds. A namespace function's struct is declared in an inline
+  namespace named after its file and a hash of its path as given,
+  `cpp2_returns_main_cpp2_1b2c3d4e` for `main.cpp2`,
   so that the `f_ret` structs of two translation units are distinct types. A member
   function's named return values may have its own type, an enclosing type or
   a later nested type, also in a template argument, as in
@@ -1091,6 +1112,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   than a member name after `.`, are `object-template-arguments`, where Cpp1
   would read `(a < b) > (c)`, unless lookup of an unqualified name reaches a
   type with a base not declared here first, which may declare a template.
+  An object of deduced type that a function expression with template
+  parameters initializes, `l := :<T> (x: T) -> T = x + 1;`, takes them for
+  its `operator()` template: `l<int>(2)` is
+  `l.template operator()<int>(2)`.
 - **Postfix `*`, `&` and `~`.** After an operand, `*` and `&` are binary
   when the next token begins an operand (a name, literal, `(`, `::`, `!`, or
   the `:` of a typed value or function expression)
@@ -1274,6 +1299,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `size: (this) -> _ = items.size();` is `items.size()`, which Clang also
   compiles, where the fallback would name the `size` being deduced, and
   `m.scale()` stays a UFCS call where `scale: (this, x: int)` is a member.
+  When those members hide a namespace's function `f`, and `x` is not `this`
+  or of a type declared here with a member `f`, the call stays a UFCS
+  call whose fallback calls that function, `v.size2()` with a member
+  `size2: (this)` and a free `size2: (v: std::vector<int>)`, through a
+  using-declaration in a lambda around the call:
+  `[&]() -> decltype(auto) { using ::size2; return CPP2_UFCS(size2)(v)(); }()`.
   `x..f()` is always the member call. A `..` with a space on either side,
   or after a number, as `a .. b` or `1..f()`, is meant as a range, which is
   `..<` or `..=`, and is `range-dots`.
@@ -1281,17 +1312,27 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `1 ..< 3 ..< 5`, is `chained-range` unless parenthesized.
 - **Qualified UFCS.** When `N::f` resolves to a function with a `this`
   parameter of a type this translation unit declares (`N` may be an alias
-  of one or of a specialization of one, and the name may begin with `::`), or `N` is a base the
-  enclosing type declares with `this: N` and `N::f` finds no function here, as for
-  a Cpp1 base, either
+  of one or of a specialization of one, and the name may begin with `::`), or `N::f` finds no
+  function here and `N` is a base the enclosing type declares with
+  `this: N`, as for a Cpp1 base, or a class (a type or type template
+  parameter declared here, an alias, or a name with template arguments,
+  which no namespace has, as `x.T::f()` and `v.std::vector<int>::size()`), either
   spelled through an alias of the other, `x.N::f(args)` is the member call `x.N::f(args)`, a
   non-virtual call of that class's function, as `this.Base::f()` in an
   override.
   Otherwise, as for a namespace or a static function, it is the free call
   `N::f(x, args)` (`vec.std::ranges::sort(...)` in the docs). When the
-  type declares `f` both with and without `this`, the call is
-  `CPP2_UFCS(N::f)(x, args)`, which tries the member call first, as
+  type declares `f` both with and without `this`, or `N` names the declared
+  type of `x` and no declaration here, as a type from a `.h2` header, so it
+  is a class whose `f` may be static, the call is
+  `CPP2_UFCS(N::f)(x)(args)`, which tries the member call first, as
   upstream.
+- **UFCS and subscript order.** The object of a UFCS call `x.f(args)` is
+  evaluated before its arguments, as in a member call, whichever function
+  the call finds, and the object of a checked subscript `x[i]` before its
+  index, as C++17 sequences `x[i]`: `CPP2_UFCS(f)(x)(args)` and
+  `CPP2_ASSERT_IN_BOUNDS(x, i)` call `x`'s function or subscript only after
+  evaluating `x`.
 - **Casts.** `unchecked_cast` is the one spelling for every type-unsafe cast:
   it reinterprets when no `static_cast` exists (expressions.md "Casts").
   `reinterpret_cast`, `const_cast`, prefix `*` and the other Cpp1-only forms

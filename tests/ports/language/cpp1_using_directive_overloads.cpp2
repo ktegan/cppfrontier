@@ -1,0 +1,11 @@
+// Source: a Cpp1 `using namespace std;` line beside a Cpp2 overload,
+// ported. The directive nominates Cpp1 code's names in the whole file, so
+// `abs(n)` may call `std::abs(int)`, whose result is signed, and its type is
+// not known: the comparison is not rejected as mixed-sign.
+#include <cstdlib>
+using namespace std;
+abs: (x: long) -> unsigned = 3u;
+main: () = {
+    n: int = -4;
+    std::cout << (abs(n) < n) << "\n";
+}

@@ -287,6 +287,8 @@ struct ir_program final {
     // The words of the Cpp1 lines and directives, which may declare
     // overloads of a Cpp2 function.
     std::set<std::string, std::less<>> cpp1_words;
+    // The namespaces that Cpp1 lines nominate, `using namespace N;`, as written.
+    std::vector<std::string> cpp1_using_directives;
     // The unqualified names of the functions the Cpp1 lines declare `[[noreturn]]`.
     std::set<std::string, std::less<>> no_return_functions;
 };

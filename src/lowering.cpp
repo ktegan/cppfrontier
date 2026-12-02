@@ -2144,21 +2144,22 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             const auto name = render_object_name(data.name, statement.span.begin);
             const auto declared =
                 with_declared_types(data.type, expression_options);
+            const auto written = with_body_expressions(declared, expression_options);
             if (!data.is_alias && data.initializer.empty()) {
                 const auto type = declared.is_wildcard() ? std::string{"auto"} :
-                    render_cpp1_type(declared);
+                    render_cpp1_type(written);
                 output += "cpp2::impl::deferred_init<" + type + "> " + name;
             }
             else if (data.type.is_wildcard()) {
                 output += render_deduced_type(data.type) + " " + name;
             }
             else {
-                output += render_cpp1_type_declaration(declared, name);
+                output += render_cpp1_type_declaration(written, name);
             }
             if (!data.is_alias && data.initializer.empty()) {
                 expression_options.wrapped_parameters.push_back({
                     data.name,
-                    declared.is_wildcard() ? "auto" : render_cpp1_type(declared),
+                    declared.is_wildcard() ? "auto" : render_cpp1_type(written),
                     false,
                     expression_options.scopes == nullptr ? nullptr
                         : expression_options.scopes->declared_by(statement)});
@@ -2248,7 +2249,9 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             const auto point = block_options.scopes == nullptr ? scope_point{}
                 : block_options.scopes->at(parameter);
             auto value = parameter.value;
-            value.type = with_declared_types(std::move(value.type), options_at(block_options, point));
+            value.type = with_body_expressions(
+                with_declared_types(std::move(value.type), options_at(block_options, point)),
+                options_at(block_options, point));
             const auto constructs = constructs_from_list(parameter);
             const auto declarator = constructs
                 ? std::string{parameter_unused_prefix(value)} + render_cpp1_type(value.type) +
@@ -2323,10 +2326,12 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         }
         output += indent + "}";
         for (const auto& handler : form.handlers) {
+            auto caught = handler.caught;
+            caught.type = with_body_expressions(std::move(caught.type), expression_options);
             output += (continue_on_line(expression_options, output, statement,
                                         handler.caught.name_span.begin.line)
                            ? indent + "catch (" : std::string{" catch ("}) +
-                render_catch_parameter(handler.caught) + ") {\n";
+                render_catch_parameter(caught) + ") {\n";
             auto handler_options = expression_options;
             for (const auto& nested : handler.body) {
                 render_statement(*nested, output, depth + 1, handler_options, loop);
@@ -2459,8 +2464,9 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         const auto empty_guard = empty_pack_range_guard(form.condition, condition);
         auto range_parameter = form.range_parameter;
         if (range_parameter) {
-            range_parameter->type = with_declared_types(std::move(range_parameter->type),
-                                                        expression_options);
+            range_parameter->type = with_body_expressions(
+                with_declared_types(std::move(range_parameter->type), expression_options),
+                expression_options);
         }
         const auto parameter = range_parameter ? render_range_parameter(*range_parameter)
                                                : std::string{"auto"};
@@ -2621,8 +2627,9 @@ auto is_assignment_operator(const ir_declaration& declaration) -> bool {
     return declaration.scope == declaration_scope::type_scope && is_assignment(declaration);
 }
 
-// A deduced parameter with a default, `y := 2`, deduces its type from an
-// explicit template parameter whose default is the default argument's type,
+// A deduced parameter with a default, `y := 2`, `x: *_ = g&` or
+// `y: const _ = 2`, deduces its type from an explicit template parameter whose
+// default is the default argument's type below the written `*` and `const`,
 // since Cpp1 deduces nothing from a default argument. A typed `forward`
 // parameter's default is of its declared type, `forward s: std::string = "c"`.
 auto has_defaulted_type(const declaration_signature& declaration,
@@ -2631,7 +2638,7 @@ auto has_defaulted_type(const declaration_signature& declaration,
         parsed_parameter.passing == passing_style::out) {
         return false;
     }
-    return parsed_parameter.type.is_wildcard() ||
+    return has_deduced_type(parsed_parameter.type) ||
         (parsed_parameter.passing == passing_style::forward &&
          !is_dependent_parameter_type(declaration, parsed_parameter.type));
 }
@@ -2686,6 +2693,18 @@ auto has_invented_type(const declaration_signature& declaration,
     }
     return std::any_of(&parsed_parameter + 1, parameters.data() + parameters.size(),
         [&](const parameter& later) { return needs_invented_type(declaration, later); });
+}
+
+// Whether `parsed_parameter` is a deduced `move x: _` without an invented type,
+// whose type `cpp2::not_lvalue_reference auto` binds only rvalues. GCC
+// matches the atom of the concept on a placeholder across overloads, though
+// not one on `decltype(x)`.
+auto is_move_placeholder(const declaration_signature& declaration,
+                         const parameter& parsed_parameter) -> bool {
+    return parsed_parameter.passing == passing_style::move &&
+        parsed_parameter.type.is_wildcard() && !is_this_parameter(parsed_parameter) &&
+        !is_that_parameter(parsed_parameter) &&
+        !has_invented_type(declaration, parsed_parameter);
 }
 
 // The invented template parameter of the parameter at `ordinal`. A function
@@ -2754,6 +2773,9 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
         }
         else if (is_constrained_auto(parsed_parameter)) {
             type = render_cpp1_type(*parsed_parameter.type.constraint()) + " auto";
+        }
+        else if (is_move_placeholder(declaration, parsed_parameter)) {
+            type = "cpp2::not_lvalue_reference auto";
         }
         if (is_special_member_that(parsed_parameter, index) ||
             (is_member_that(declaration, index) && !declaration.special_member_owner.empty())) {
@@ -2944,10 +2966,12 @@ auto parameter_forward_constraint(const ir_declaration& declaration,
         render_cpp1_type(parsed_parameter.type) + ">&>";
 }
 
-// `!std::is_lvalue_reference_v<decltype(x)>` for a `move` parameter whose `&&`
-// is a forwarding reference, as for `x: _`, a typed pack `xs...: X` and `x: T`
-// with `T` a type parameter of the function, since a `move` parameter takes
-// only rvalues.
+// `cpp2::not_lvalue_reference<T>` for a `move` parameter whose `&&` is a
+// forwarding reference, as for `x: T` with `T` a type parameter of the
+// function or an invented one, or `<decltype(xs)>` for a typed pack
+// `xs...: X`, since a `move` parameter takes only rvalues. A concept, so it
+// subsumes itself in another overload; GCC matches its atoms only for a
+// named type.
 auto parameter_move_constraint(const ir_declaration& declaration,
                                const parameter& parsed_parameter,
                                std::size_t ordinal) -> std::string {
@@ -2956,16 +2980,21 @@ auto parameter_move_constraint(const ir_declaration& declaration,
         return {};
     }
     const auto& type = parsed_parameter.type;
-    const auto forwarding = type.is_wildcard() ||
-        is_typed_pack(declaration, parsed_parameter) ||
-        (type.kind == type_kind::name && type.components.size() == 1 && !type.is_global &&
-         !type.components.front().has_arguments &&
-         std::ranges::any_of(declaration.template_parameters, [&](const auto& value) {
-             return value.name == type.components.front().identifier;
-         }));
-    if (!forwarding) return {};
-    const auto check = "!std::is_lvalue_reference_v<decltype(" +
-        render_parameter_name(parsed_parameter, ordinal) + ")>";
+    if (is_move_placeholder(declaration, parsed_parameter)) return {};
+    const auto type_parameter = type.kind == type_kind::name && type.components.size() == 1 &&
+        !type.is_global && !type.components.front().has_arguments &&
+        std::ranges::any_of(declaration.template_parameters, [&](const auto& value) {
+            return value.name == type.components.front().identifier;
+        });
+    const auto invented = type.is_wildcard() && has_invented_type(declaration, parsed_parameter);
+    if (!type_parameter && !type.is_wildcard() && !is_typed_pack(declaration, parsed_parameter)) {
+        return {};
+    }
+    const auto check = "cpp2::not_lvalue_reference<" +
+        (type_parameter ? render_cpp1_type(type)
+         : invented     ? invented_type_name(declaration, parsed_parameter, ordinal)
+                        : "decltype(" + render_parameter_name(parsed_parameter, ordinal) + ")") +
+        ">";
     return parsed_parameter.is_variadic ? "(" + check + " && ...)" : check;
 }
 
@@ -3107,11 +3136,21 @@ auto cpp1_template_parameters(const ir_declaration& declaration, const scope_mod
                 ? render_cpp1_type(*parameter.type.constraint())
                 : pointee != nullptr ? render_cpp1_type(*pointee)
                 : "typename";
-            if (has_defaulted_type(declaration, parameter)) {
-                added.default_argument = parameter.type.is_wildcard()
-                    ? "std::remove_cvref_t<decltype(" +
-                        render_default_argument(parameter.default_value, parameter.type) + ")>"
-                    : render_cpp1_type(parameter.type);
+            if (has_defaulted_type(declaration, parameter) &&
+                !has_deduced_type(parameter.type)) {
+                added.default_argument = render_cpp1_type(parameter.type);
+            }
+            else if (has_defaulted_type(declaration, parameter)) {
+                auto type = "std::remove_cvref_t<decltype(" +
+                    render_default_argument(parameter.default_value, parameter.type) + ")>";
+                // Each `*` takes the pointee, whose `const` the pattern gives.
+                for (const auto* layer = &parameter.type; !layer->is_wildcard();
+                     layer = &layer->children.front()) {
+                    if (layer->kind == type_kind::pointer) {
+                        type = "std::remove_cv_t<std::remove_pointer_t<" + type + ">>";
+                    }
+                }
+                added.default_argument = std::move(type);
             }
             parameters.push_back(std::move(added));
         }
@@ -4434,7 +4473,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
     }
     if (declaration.kind == declaration_kind::using_declaration) {
         // A nested type of a dependent base, `using B<T>::Inner;`, is a
-        // `typename`, but for a template, which Cpp1 cannot name this way.
+        // `typename`, and a nested type template, which Cpp1 cannot name this
+        // way, an alias template of it.
         if (const auto* scopes = expression_options.scopes;
             scopes != nullptr && declaration.scope == declaration_scope::type_scope &&
             parse_dependent_type(declaration.using_name, scopes, expression_options.point)
@@ -4444,6 +4484,16 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             if (found != nullptr && found->kind == scope_model::entry_kind::type &&
                 !found->is_template) {
                 return "using typename " + render_qualified_name(declaration.using_name) + ";";
+            }
+            if (found != nullptr && found->kind == scope_model::entry_kind::type &&
+                !scopes->has_value_template_parameter(*found)) {
+                const auto separator = declaration.using_name.rfind("::");
+                const auto arguments = std::string{generated_name_prefix} + "arguments";
+                return "template<typename... " + arguments + "> using " +
+                    render_name(declaration.using_name.substr(separator + 2)) + " = typename " +
+                    render_qualified_name(declaration.using_name.substr(0, separator)) +
+                    "::template " + render_name(declaration.using_name.substr(separator + 2)) +
+                    "<" + arguments + "...>;";
             }
         }
         return render_using(declaration.using_name);

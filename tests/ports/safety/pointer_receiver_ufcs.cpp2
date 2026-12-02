@@ -1,5 +1,5 @@
 // Source: safety.md "Integer mixed-sign <, <=, >, and >=": `p.f()` for a
-// pointer `p: *S` is CPP2_UFCS(f)(p), which cannot call the member S::f
+// pointer `p: *S` is CPP2_UFCS(f)(p)(), which cannot call the member S::f
 // through a pointer and calls the free `f(p)`, whose `int` result is signed.
 #include <iostream>
 S: type = {

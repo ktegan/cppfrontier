@@ -1,0 +1,16 @@
+// Source: Cpp1 `l.template operator()<int>(2)` on a generic lambda, ported.
+// An object of deduced type that a function expression with template
+// parameters initializes, as `l := :<T> (x: T) -> T = x + 1;`, takes
+// template arguments in a call, `l<int>(2)`, which calls its `operator()`
+// template, `l.template operator()<int>(2)`; a local, a namespace-scope
+// constant and a member constant alike. Upstream emits `l<int>(2)`, which
+// does not compile.
+twice: _ == :<T> (x: T) -> T = x * 2;
+S: type = {
+    conv: _ == :<T> (x) -> T = x;
+    run: (this) -> int = conv<int>(2.7);
+}
+main: () = {
+    l := :<T> (x: T) -> T = x + 1;
+    std::cout << l<int>(2) << " " << twice<double>(1.25) << " " << S().run() << "\n";
+}

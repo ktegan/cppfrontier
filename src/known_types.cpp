@@ -307,6 +307,11 @@ auto known_types::declared_type(const known_type& type) const -> const scope_mod
     for (const auto& component : core.components) {
         name += (name.empty() ? "" : "::") + component.identifier;
     }
+    // A base of Cpp1 code may declare a type of an unqualified name.
+    if (!core.is_global && core.components.size() == 1 &&
+        scopes_.in_unseen_base(name, type.point)) {
+        return nullptr;
+    }
     const auto* found = scopes_.lookup(name, type.point);
     if (found != nullptr) found = scopes_.resolve(*found);
     return found != nullptr && found->kind == entry_kind::type &&
