@@ -4,7 +4,7 @@
 // namespace, type and function scope. `const int&` would otherwise lower to
 // `int& const`. Upstream rejects these as parse errors.
 // expect-error: (12,14): error: 'int&' is a Cpp1 reference type
-// expect-error: (13,21): error: 'int&' is a Cpp1 reference type
+// expect-error: (13,15): error: 'const int&' is a Cpp1 reference type
 // expect-error: (14,24): error: 'T&&' is a Cpp1 reference type
 // expect-error: (15,29): error: 'int&' is a Cpp1 reference type
 // expect-error: (16,4): error: 'decltype(x)&' is a Cpp1 reference type

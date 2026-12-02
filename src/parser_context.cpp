@@ -683,8 +683,11 @@ auto token_cursor::check_type_parts(const type_id& type, bool placeholder, bool 
                            type.text + " -> void'");
         return;
     }
-    // A generated `-> forward_ref _` return is a reference not written `&`.
-    if (type.kind == type_kind::reference && type.text.ends_with('&')) {
+    // A generated `-> forward_ref _` return is a reference not written `&`;
+    // `const int&` is reported whole.
+    const auto& referred = type.kind == type_kind::constant && type.children.size() == 1
+        ? type.children.front() : type;
+    if (referred.kind == type_kind::reference && referred.text.ends_with('&')) {
         add_diagnostic("cpp1-reference-type", diagnostic_severity::error, type.span,
                        "'" + type.text + "' is a Cpp1 reference type; Cpp2 types have no "
                        "references - use a passing style such as 'inout' instead");
