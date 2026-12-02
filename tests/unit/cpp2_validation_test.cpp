@@ -1092,8 +1092,9 @@ TEST_CASE("a parenthesis left open in an expression is reported at it",
           "[validation][recovery][hunt]") {
     CHECK(rejects_once("main: () = {\n    x := 1;\n    if (x > 0 {\n        x = 2;\n    }\n}\n",
                        "unmatched-open-parenthesis", 3, 8));
+    // A closer of the other kind is reported at it.
     CHECK(rejects_once("main: () = {\n    v: std::vector<int> = ();\n    x := v[(1 + 2];\n}\n",
-                       "unmatched-open-parenthesis", 3, 12));
+                       "mismatched-closer", 3, 18));
     // A closed group holds the error.
     CHECK(rejects_once("main: () = {\n    x := (1 + );\n}\n", "incomplete-expression", 2, 13));
 }

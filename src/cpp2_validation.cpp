@@ -743,6 +743,30 @@ auto roles_of(const token_list& tokens, bool try_operator, bool type_operators) 
 
 // Cpp2 has only the prefix operators `!`, `+` and `-`; `*`, `&`, `~`, `++`
 // and `--` are postfix.
+// A `)` or `]` where the other one is open, as in `(1 + 2]`, closes it.
+auto validate_mismatched_closers(const token_list& tokens, std::vector<diagnostic>& diagnostics)
+    -> void {
+    auto open = std::vector<std::string_view>{};
+    for (const auto& value : tokens) {
+        const auto& text = value.text;
+        if (text == "(" || text == "[" || text == "{") open.push_back(text);
+        else if (text == "}") {
+            while (!open.empty() && open.back() != "{") open.pop_back();
+            if (!open.empty()) open.pop_back();
+        }
+        else if ((text == ")" || text == "]") && !open.empty() && open.back() != "{") {
+            const auto expected = open.back() == "(" ? ")" : "]";
+            if (text != expected) {
+                diagnostics.push_back({"mismatched-closer", diagnostic_severity::error,
+                                       value.span, "'" + text + "' does not match the open '" +
+                                           std::string{open.back()} + "' - expected '" +
+                                           expected + "'"});
+            }
+            open.pop_back();
+        }
+    }
+}
+
 auto validate_prefix_operators(const token_list& tokens, const token_roles& roles,
                                std::vector<diagnostic>& diagnostics) -> void {
     const auto unary = [&](std::size_t index) {
@@ -1819,6 +1843,7 @@ auto validate_cpp2(const token_list& tokens, const experiment_set& experiments,
     if (validate_nesting_depth(tokens)) return diagnostics;
     const auto try_operator = experiments.enabled("try-operator");
     const auto roles = roles_of(tokens, try_operator, experiments.enabled("type-operators"));
+    validate_mismatched_closers(tokens, diagnostics);
     validate_prefix_operators(tokens, roles, diagnostics);
     validate_is_as_chains(tokens, roles, diagnostics);
     validate_metafunction_markers(tokens, roles, diagnostics);
