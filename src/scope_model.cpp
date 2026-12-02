@@ -754,6 +754,8 @@ auto scope_model::find_in_bases(std::size_t scope, std::string_view name, finds 
 auto scope_model::find_member(std::size_t scope, std::string_view name, finds kind,
                               int depth) const -> const entry* {
     auto searched = std::vector<std::size_t>{scope};
+    auto seen = std::vector<bool>(scopes_.size());
+    seen[scope] = true;
     for (auto index = std::size_t{0}; index < searched.size(); ++index) {
         if (const auto* found = find_in(searched[index], none, name, kind, depth)) return found;
         if (const auto* found = find_in_bases(searched[index], name, kind, depth)) {
@@ -761,8 +763,8 @@ auto scope_model::find_member(std::size_t scope, std::string_view name, finds ki
         }
         if (scopes_[searched[index]].kind != scope_kind::namespace_scope) continue;
         for (const auto& directive : scopes_[searched[index]].using_namespaces) {
-            if (directive.named != none &&
-                std::ranges::find(searched, directive.named) == searched.end()) {
+            if (directive.named != none && !seen[directive.named]) {
+                seen[directive.named] = true;
                 searched.push_back(directive.named);
             }
         }
