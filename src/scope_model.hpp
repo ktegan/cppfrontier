@@ -168,6 +168,9 @@ public:
     // included.
     [[nodiscard]] auto declared(std::size_t scope, std::string_view name) const
         -> std::vector<const entry*>;
+    // The qualified name, as `::N::f`, of `value` declared in a namespace, or
+    // empty for one declared elsewhere.
+    [[nodiscard]] auto qualified_name(const entry& value) const -> std::string;
     // Whether the type template `value` has a value template parameter.
     [[nodiscard]] auto has_value_template_parameter(const entry& value) const -> bool;
     // Whether `value` is declared directly in the scope `owner` opens.

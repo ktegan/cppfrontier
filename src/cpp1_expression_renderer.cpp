@@ -2112,10 +2112,44 @@ private:
             });
         // Cpp1 lookup of `f(x, args)` skips a dependent base.
         if (!expands && options_.scopes->no_member_takes(*found, node.children.size()) &&
-            !options_.scopes->in_dependent_base(token(member.first), options_.point)) {
+            !options_.scopes->in_dependent_base(token(member.first), options_.point) &&
+            hidden_free_function(node).empty()) {
             return templated ? call_kind::member_template : call_kind::member;
         }
         return call_kind::ufcs;
+    }
+
+    // The qualified name of the namespace's function `f` that the member
+    // functions of an enclosing type hide from the fallback `f(x, args)` of
+    // the call `x.f(args)` when none of them takes `x, args`, else empty.
+    [[nodiscard]] auto hidden_free_function(const expression& node) const -> std::string {
+        const auto& member = node.children.front().children[1];
+        if (options_.scopes == nullptr || !options_.point.valid() ||
+            member.kind != expression_kind::name || last_separator(member)) {
+            return {};
+        }
+        const auto& scopes = *options_.scopes;
+        const auto name = token(member.first);
+        const auto* found = scopes.lookup(name, options_.point);
+        if (found != nullptr) found = scopes.resolve(*found);
+        const auto expands = std::any_of(node.children.begin() + 1, node.children.end(),
+            [&](const expression& argument) {
+                return argument.kind == expression_kind::postfix && token(argument.op) == "...";
+            });
+        if (found == nullptr || expands || !scopes.no_member_takes(*found, node.children.size()) ||
+            scopes.in_dependent_base(name, options_.point)) {
+            return {};
+        }
+        const auto* outermost = scopes.enclosing_type(options_.point);
+        for (const auto* outer = outermost; outer != nullptr;
+             outer = scopes.enclosing_type({outer->scope, outer->ordinal})) {
+            outermost = outer;
+        }
+        if (outermost == nullptr) return {};
+        const auto* hidden = scopes.lookup(name, {outermost->scope, outermost->ordinal});
+        if (hidden != nullptr) hidden = scopes.resolve(*hidden);
+        return hidden != nullptr && hidden->kind == scope_model::entry_kind::function
+            ? scopes.qualified_name(*hidden) : std::string{};
     }
 
     // Whether `node`, the receiver of a call, is visibly of a type that is not
@@ -2245,7 +2279,15 @@ private:
                 macro += use->kind == last_use_kind::forward ? "_FORWARD" : "_MOVE";
             }
         }
-        return macro + "(" + name + ")(" + object + ")(" + call_arguments(node, true) + ")";
+        auto call = macro + "(" + name + ")(" + object + ")(" + call_arguments(node, true) + ")";
+        // The fallback finds a namespace's function that a member hides
+        // through a using-declaration in a block around the call.
+        if (const auto hidden = hidden_free_function(node); !hidden.empty()) {
+            const auto nonlocal = options_.nonlocal || requirements_ > 0;
+            return std::string{nonlocal ? "[]" : "[&]"} + "() -> decltype(auto) { using " +
+                hidden + "; return " + call + "; }()";
+        }
+        return call;
     }
 
     // The rendered arguments of call `node`, with the line breaks before the

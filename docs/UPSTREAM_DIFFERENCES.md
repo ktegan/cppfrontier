@@ -470,6 +470,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   by count, so that the fallback `f(x, args)` could not call them. Upstream
   emits `CPP2_UFCS(f)(x, args)`, which Clang rejects when that `f` has a
   deduced return type not yet deduced, as in `size: (this) -> _ = items.size();`.
+  When those members hide a namespace's function `f`, the fallback calls
+  that function through a using-declaration in a lambda around the call;
+  upstream's fallback finds the member, so the call does not compile
+  (`ufcs_hidden_free_function` port).
 - A body-less virtual destructor, `operator=: (virtual move this);`, is pure
   and is defined, empty, after the type (`pure_virtual_destructor` port);
   upstream declares it pure without a definition, so a derived type does not

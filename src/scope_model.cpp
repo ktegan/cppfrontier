@@ -1079,6 +1079,18 @@ auto scope_model::declared(std::size_t scope, std::string_view name) const
     return result;
 }
 
+auto scope_model::qualified_name(const entry& value) const -> std::string {
+    auto result = "::" + value.name;
+    for (auto scope = value.scope; scope != none; scope = scopes_[scope].parent) {
+        if (scopes_[scope].kind != scope_kind::namespace_scope) return {};
+        const auto owner = scopes_[scope].owner;
+        if (owner != none && entries_[owner].name != "_") {
+            result = "::" + entries_[owner].name + result;
+        }
+    }
+    return result;
+}
+
 auto scope_model::has_value_template_parameter(const entry& value) const -> bool {
     if (value.inner >= scopes_.size()) return false;
     for (const auto& [name, indexes] : scopes_[value.inner].names) {
