@@ -632,6 +632,14 @@ auto block_parser::parse_statement(const token& current) -> step {
             return step::next;
         }
     }
+    // As upstream, `pre(...)` and `post(...)` begin a function's contracts only.
+    if ((current.text == "pre" || current.text == "post") && statement_word &&
+        statement_begin == index && !saw_expression_start &&
+        (context.token_at(index + 1).text == "(" || context.token_at(index + 1).text == "<")) {
+        context.add_diagnostic("invalid-contract", diagnostic_severity::error, current.span,
+                               "only 'assert' contracts are allowed at statement scope - '" +
+                                   current.text + "' goes after a function's parameters");
+    }
     if (statement_begin == index && !saw_expression_start &&
         context.experiment_enabled("let-else")) {
         if (const auto result = parse_let_else(current); result != step::unhandled) return result;

@@ -1,0 +1,13 @@
+// Source: contracts.md: 'pre' and 'post' follow a function's parameters, and
+// only 'assert' is a statement. Upstream reports "only 'assert' contracts are
+// allowed at statement scope".
+// expect-error: (9,5): error: only 'assert' contracts are allowed at statement scope - 'pre' goes after a function's parameters
+// expect-error: (10,5): error: only 'assert' contracts are allowed at statement scope - 'post' goes after a function's parameters
+f: (x: int) pre(x > 0) = { }
+main: () = {
+    x := 1;
+    pre(x > 0);
+    post<true>(x > 0, "x is positive");
+    assert(x > 0);
+    f(x);
+}

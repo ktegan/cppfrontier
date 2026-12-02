@@ -789,7 +789,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `operator-assignment-default`, since the body `= { }` is memberwise.
 - **Contracts** are checked by the body, so a function without one (a pure
   virtual or `@interface` function, a defaulted `operator==`) cannot have
-  them (`contract-without-body`). A constructor's preconditions are checked
+  them (`contract-without-body`); in a body, `assert(...)` is the only
+  contract statement, and a statement `pre(...)` or `post(...)` is
+  `invalid-contract`, as upstream. A constructor's preconditions are checked
   on entry, before its member initializers evaluate any value, a member's
   declared initializer `count: int = f();` included (only a base or member
   initialized by `()`, a pack of bases, or a member whose value begins with
