@@ -1906,7 +1906,7 @@ TEST_CASE("typed temporaries construct braced values", "[pipeline][typed-tempora
     INFO(result.cpp1);
     CHECK(result.cpp1.find("std::integral_constant<u, u{17, 29}>") != std::string::npos);
     CHECK(result.cpp1.find("return cpp2::i32{0};") != std::string::npos);
-    CHECK(result.cpp1.find("v = { 2, 3 };") != std::string::npos);
+    CHECK(result.cpp1.find("v = CPP2_TYPEOF(v){2, 3};") != std::string::npos);
     CHECK(result.cpp1.find("print(std::vector<int>{1, 2, 3}, std::string{\"s\"})") !=
           std::string::npos);
     CHECK(result.cpp1.find("CPP2_ASSERT_IN_BOUNDS(w, ([]() -> auto { return 0; }))") !=
@@ -2803,6 +2803,52 @@ TEST_CASE("a literal's interpolations are evaluated left to right", "[mixed][int
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
     CHECK(run_mixed_program(result.cpp1, "interpolation-order") == "1 2 3");
+}
+
+TEST_CASE("an assignment from a group follows one rule for every target",
+          "[mixed][assignment][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "P: type = {\n"
+        "    public n: int = 7;\n"
+        "    operator=: (out this) = { }\n"
+        "    operator=: (out this, x: int, y: int = 2) = { n = x + y; }\n"
+        "    operator=: (out this, that) = { n = that.n; }\n"
+        "}\n"
+        "O: @struct type = { m: std::vector<int> = (); }\n"
+        "main: () = {\n"
+        "    v: std::vector<int> = (1, 2, 3);\n"
+        "    v = ();\n"
+        "    std::cout << v.size() << \"\\n\";\n"
+        "    w: std::vector<int> = (4, 5);\n"
+        "    o: O = ();\n"
+        "    o.m = (w);\n"
+        "    std::cout << o.m.size() << \"\\n\";\n"
+        "    a: std::array<std::vector<int>, 2> = ();\n"
+        "    a[0] = (w);\n"
+        "    std::cout << a[0].size() << \"\\n\";\n"
+        "    p: P = ();\n"
+        "    p = (3);\n"
+        "    std::cout << p.n << \"\\n\";\n"
+        "    s: std::string = \"abc\";\n"
+        "    t: std::string = \"x\";\n"
+        "    t = (move s);\n"
+        "    std::cout << t << s.size() << \"\\n\";\n"
+        "    i: int = 1;\n"
+        "    i = (cpp2::unchecked_narrow<int>(2.5));\n"
+        "    std::cout << i << \"\\n\";\n"
+        "    pv: *std::vector<int> = v&;\n"
+        "    pv* = (9, 9);\n"
+        "    std::cout << v.size() << \"\\n\";\n"
+        "    v = (5);\n"
+        "    std::cout << v.size() << \"\\n\";\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("v = CPP2_TYPEOF(v){};") != std::string::npos);
+    CHECK(result.cpp1.find("cpp2::impl::assign_one(o.m, w);") != std::string::npos);
+    CHECK(result.cpp1.find("cpp2::impl::assign_one(p, 3);") != std::string::npos);
+    CHECK(run_mixed_program(result.cpp1, "assignment-targets") == "0\n2\n2\n5\nabc0\n2\n2\n1\n");
 }
 
 TEST_CASE("forward arguments, member calls, out parameters, and increments lower as upstream",

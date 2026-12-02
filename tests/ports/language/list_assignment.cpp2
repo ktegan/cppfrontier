@@ -1,12 +1,12 @@
 // Source: types.md "implicit" and LANGUAGE.md "Constructors are explicit".
-// Exercises: a list assigned to a local, parameter or member of a Cpp2 type
-// `T` that is assigned from itself names it, also through an alias, so
-// `v = (a, b)` may call an explicit constructor and `v = ()` assigns the
-// default value, not the `0` that `{}` gives a converting assignment from
-// `int`; `v = (x)`, and a list for a Cpp1 type or a type with no assignment
-// from itself, such as one whose only `that` function is the move constructor
-// `(out this, move that)`, is braced for a converting assignment. Upstream
-// writes `v = { a, b }` and `v = {}`.
+// Exercises: a list assigned to any target names the target's type,
+// `CPP2_TYPEOF(v){a, b}`, also through an alias, so `v = (a, b)` may call an
+// explicit constructor and `v = ()` assigns the default value, not the `0`
+// that `{}` gives a converting assignment from `int`; a list for a Cpp2 type
+// with no assignment from itself, such as one whose only `that` function is
+// the move constructor `(out this, move that)`, is braced for a converting
+// assignment, and `v = (x)` is `cpp2::impl::assign_one(v, x)`, which takes
+// a converting assignment. Upstream writes `v = { a, b }` and `v = {}`.
 #include <iostream>
 #include <map>
 #include <vector>

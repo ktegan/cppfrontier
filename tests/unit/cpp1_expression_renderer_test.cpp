@@ -116,7 +116,7 @@ TEST_CASE("empty call arguments become default-initialized values",
           "[emitter][expressions][initializers]") {
     CHECK(cppfrontier::render_cpp1_expression("f((), x)") == "f({}, x)");
     CHECK(cppfrontier::render_cpp1_expression("f(x, ())") == "f(x, {})");
-    CHECK(cppfrontier::render_cpp1_expression("T = ()") == "T = {}");
+    CHECK(cppfrontier::render_cpp1_expression("T = ()") == "T = CPP2_TYPEOF(T){}");
 }
 
 TEST_CASE("ordinary empty calls and repeated calls are unchanged",

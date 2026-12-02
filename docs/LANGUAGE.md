@@ -576,19 +576,23 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   when `M` is assignable from it (so a
   `std::atomic<int> = (4)` member is set), else `M{x}`
   (`cpp2::impl::assign_braced`); a grouped list `((a, b))` is the one
-  element `M{{a, b}}`. Elsewhere an assignment `v = (a, b)` or `v = ()` to a local,
-  parameter or member `v: T`, also as `this.v`, or to `this` in a member of
-  `T`, where `T` is a Cpp2 type, or
-  an alias of one, with an `operator=` that takes `that` other than a move
-  constructor `(out this, move that)`, or with no `operator=`, is
-  `v = T{a, b}` or `v = T{}`, so `()` assigns the default value rather than
-  what `{}` converts to; otherwise, and for `v = (x)`, the list is braced,
-  `v = {x}`, which a converting assignment takes, except that where `T` may
-  have an initializer_list constructor `v = (x)` is
-  `cpp2::impl::assign_one(v, x)`, which is `v = x` when `x` is a `T`, or of
-  a class derived from `T`, as `v: T = (x)` copies it (see "One
-  initializer"), and `v = {x}` otherwise, also in a later assignment of a
-  deferred local.
+  element `M{{a, b}}`. Elsewhere an assignment `v = (a, b)` or `v = ()` to
+  any target, a name, a member, a subscript or a dereference, is
+  `v = CPP2_TYPEOF(v){a, b}` or `v = CPP2_TYPEOF(v){}`, so `()` assigns the
+  default value rather than what `{}` converts to, except that a target
+  declared with a Cpp2 type `T`, or an alias of one, that has no assignment
+  from itself (its `operator=`s take no `that`, other than a move
+  constructor `(out this, move that)`) takes the braced list `v = {a, b}`
+  by a converting assignment. One value, `v = (x)`, is
+  `cpp2::impl::assign_one(v, x)`: `v = x` when `x` is of `v`'s type or of a
+  class derived from it, as `v: T = (x)` copies it (see "One
+  initializer"), else `v = {x}` when that compiles, which rejects
+  narrowing, else `v = x` for an `x` not of arithmetic type, as for an
+  assignment template, else `v = T{x}`, which may call an explicit
+  constructor, as `v: T = (x)` does; a constant `x` assigned to a target
+  not declared with a Cpp2 type is `v = {x}`, whose narrowing checks its
+  value. The same holds for a later assignment of a
+  deferred local or an `out` parameter.
   A returned or default `(x)` is `T{x}` too, or `cpp2::impl::braced<T>(x)`
   (see "One initializer"). A type that may be a reference that it binds,
   `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of one, a `decltype` type

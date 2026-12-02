@@ -153,9 +153,12 @@ Differences from upstream in `cpp2util.h`. The first forty are collected in
   `m = M{x}`, so a generated assignment sets a `std::atomic<int> = (4)` and a
   `std::chrono::seconds = (2)` member alike.
 - `assign_one(m, x)` assigns one value `m = (x)`: `m = x` when `x` is an
-  `M` or of a class derived from `M`, as `braced<M>(x)` copies it, else
-  `m = {x}`, so `v = (w)` for a `std::vector<std::any>` `w` copies it rather
-  than assigning a one-element list.
+  `M` or of a class derived from `M`, as `braced<M>(x)` copies it, so
+  `v = (w)` for a `std::vector<std::any>` `w` copies it rather than
+  assigning a one-element list; else `m = {x}` when it compiles, which
+  rejects narrowing; else `m = x` for an `x` not of arithmetic type, as for
+  an assignment template; else `m = M{x}`, which may call an explicit
+  constructor, as `m: M = (x)` does.
 - `braced<T>(x)` initializes a `T` from one value: `T(x)` when `x` is a `T`
   or of a class derived from `T`, else `T{x}`, so `x: std::vector<std::any> = v` copies `v` rather than
   making a one-element vector, while narrowing stays rejected and an explicit

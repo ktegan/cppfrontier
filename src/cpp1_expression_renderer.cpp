@@ -1613,12 +1613,8 @@ private:
     // list `(a, b)`, `()` or `((a, b))` is `T{a, b}`, `T{}` or `T{{a, b}}`, and
     // `(xs...)` is `T{xs...}`.
     auto alternative_value(const expression& value, const type_id& type) -> std::string {
-        const auto is_list = [&](const auto& self, const expression& node) -> bool {
-            return is_list_group(*tokens_, node) ||
-                (node.kind == expression_kind::group && self(self, node.children.front()));
-        };
-        return is_list(is_list, value) ? value_initialized(type, inner(value))
-                                       : one_value_initialized(type, value, render(value));
+        return is_list_value(value) ? value_initialized(type, inner(value))
+                                    : one_value_initialized(type, value, render(value));
     }
 
     // An alternative's value with the `static_assert` that it initializes the
@@ -2555,18 +2551,19 @@ private:
                 if (!reassigned && value.kind == expression_kind::group && value.children.empty()) {
                     return cpp1_identifier(name) + ".construct()";
                 }
+                // A later `(x)` assigns as any other target's does,
+                // `cpp2::impl::assign_one(x.value(), x)`.
+                if (reassigned && value.kind == expression_kind::group && !is_list_value(value) &&
+                    !is_literal_value(*tokens_, value, options_.scopes, options_.point)) {
+                    return "cpp2::impl::assign_one(" + cpp1_identifier(name) + ".value(), " +
+                        operator_line_breaks(node, 1) + inner(value) + ")";
+                }
                 // One value `x` or `(x)` that may be a `T` constructs as
-                // `x: T = x` does, `cpp2::impl::braced<T>(x)`, and a later `(x)`
-                // assigns as a local's does, `cpp2::impl::assign_one(x.value(), x)`.
-                if ((!reassigned || value.kind == expression_kind::group) &&
-                    !parameter->type.empty() && parameter->entry != nullptr &&
+                // `x: T = x` does, `cpp2::impl::braced<T>(x)`.
+                if (!reassigned && !parameter->type.empty() && parameter->entry != nullptr &&
                     initializes_through_braced(parameter->entry->type, *tokens_, value,
                                                options_.scopes, options_.point)) {
                     if (value.kind == expression_kind::group) text = text.substr(1, text.size() - 2);
-                    if (reassigned) {
-                        return "cpp2::impl::assign_one(" + cpp1_identifier(name) + ".value(), " +
-                            operator_line_breaks(node, 1) + text + ")";
-                    }
                     return cpp1_identifier(name) + ".construct_from([&]{ return " +
                         operator_line_breaks(node, 1) + "cpp2::impl::braced<" + parameter->type +
                         ">(" + text + "); })";
@@ -2609,52 +2606,47 @@ private:
                 : op == "/=" ? "cpp2::checked_div_assign(" : "cpp2::checked_mod_assign("} +
                 texts[0] + ", " + texts[1] + ")";
         }
-        // `v = (1, 2)` assigns a braced initializer list, or `T{1, 2}` to an
-        // object declared `v: T` of a Cpp2 type assigned from itself, whose
-        // constructor may be explicit; `v = ()` is `T{}` too, not a `{}` that a
-        // converting assignment takes, and `v = (x)` is `{ x }`, which one
-        // does, or `cpp2::impl::assign_one(v, x)`, which assigns an `x` that is
-        // already a `T` as `v = x`, where `{x}` may take it as an
-        // initializer_list's element. `v: T = (1, 2)` is a declaration.
+        // An assignment from a list, `v = (1, 2)`, `v = ()` or `v = ((1, 2))`, to
+        // any target assigns a value of the target's type, `CPP2_TYPEOF(v){1, 2}`,
+        // so `()` assigns the default value rather than what `{}` converts to,
+        // except that a target declared with a Cpp2 type without an assignment
+        // from itself takes the braced list `{1, 2}` by a converting assignment.
+        // One value, `v = (x)`, is `cpp2::impl::assign_one(v, x)`, and a constant
+        // assigned to a target not declared with a Cpp2 type `{x}`, whose
+        // narrowing checks its value. `v: T = (1, 2)` is a declaration.
         if (op == "=" && value.kind == expression_kind::group &&
             (target.first == 0 || token(target.first - 1) != ":")) {
-            const auto* assigned = value.children.size() == 1 ? assigned_object(target) : nullptr;
-            if (const auto type = value.children.size() != 1 ? list_target_type(target)
-                                                              : std::nullopt) {
-                texts[1] = value_initialized(*type, inner(value));
+            const auto* type = target_cpp2_type(target);
+            if (is_list_value(value)) {
+                texts[1] = type == nullptr || assigned_from_itself(*type)
+                    ? "CPP2_TYPEOF(" + texts[0] + "){" + inner(value) + "}"
+                    : "{ " + inner(value) + " }";
             }
-            else if (assigned != nullptr &&
-                     initializes_through_braced(assigned->type, *tokens_, value,
-                                                options_.scopes, options_.point)) {
+            else if (type != nullptr ||
+                     !is_literal_value(*tokens_, value, options_.scopes, options_.point)) {
                 return "cpp2::impl::assign_one(" + texts[0] + ", " + inner(value) + ")";
             }
-            else if (!value.children.empty() && texts[1].size() >= 2 &&
-                     texts[1].front() == '(' && texts[1].back() == ')') {
-                texts[1] = "{ " + texts[1].substr(1, texts[1].size() - 2) + " }";
+            else {
+                texts[1] = "{ " + inner(value) + " }";
             }
         }
         return verbatim(node, texts);
     }
 
-    // The declared type of the object a list assigned to `target`, a name,
-    // `this.name` or `this` (its type), initializes, when it names a Cpp2
-    // type, directly or by an alias, that has an assignment from itself: an
-    // `operator=` with `that`, or none written, which leaves Cpp1's.
-    [[nodiscard]] auto list_target_type(const expression& target) const
-        -> std::optional<type_id> {
-        if (options_.scopes == nullptr || !options_.point.valid()) return std::nullopt;
+    // The Cpp2 type, named directly or by an alias, that `target`, a name,
+    // `this.name` or `this`, is declared with.
+    [[nodiscard]] auto target_cpp2_type(const expression& target) const
+        -> const scope_model::entry* {
+        if (options_.scopes == nullptr || !options_.point.valid()) return nullptr;
         const auto& scopes = *options_.scopes;
-        const auto single = [](const expression& node) {
-            return node.kind == expression_kind::name && node.last == node.first + 1;
-        };
-        if (single(target) && token(target.first) == "this") {
+        if (target.kind == expression_kind::name && target.last == target.first + 1 &&
+            token(target.first) == "this") {
             const auto* type = scopes.enclosing_type(options_.point);
-            if (type == nullptr) return std::nullopt;
-            return assigned_from_itself(parse_type(type->name), {type->scope, type->ordinal});
+            return type == nullptr ? nullptr
+                                   : cpp2_type(parse_type(type->name), {type->scope, type->ordinal});
         }
         const auto* found = assigned_object(target);
-        if (found == nullptr) return std::nullopt;
-        return assigned_from_itself(found->type, {found->scope, found->ordinal});
+        return found == nullptr ? nullptr : cpp2_type(found->type, {found->scope, found->ordinal});
     }
 
     // The object or parameter `target`, a name or `this.name`, declares, other
@@ -2687,50 +2679,60 @@ private:
         return found;
     }
 
-    // `declared`, a type named at `at`, when it names a Cpp2 type, directly or
-    // by an alias, that has an assignment from itself.
-    [[nodiscard]] auto assigned_from_itself(const type_id& declared, scope_point at) const
-        -> std::optional<type_id> {
+    // The Cpp2 type that `declared`, a type named at `at`, names directly or by
+    // an alias.
+    [[nodiscard]] auto cpp2_type(const type_id& declared, scope_point at) const
+        -> const scope_model::entry* {
         const auto& scopes = *options_.scopes;
         auto type = declared;
         auto point = at;
         for (auto depth = 0; depth < 8; ++depth) {
-            if (type.kind != type_kind::name || type.components.empty()) return std::nullopt;
+            if (type.kind != type_kind::name || type.components.empty()) return nullptr;
             auto name = std::string{type.is_global ? "::" : ""};
             for (auto index = std::size_t{0}; index < type.components.size(); ++index) {
                 if (index + 1 < type.components.size() && type.components[index].has_arguments) {
-                    return std::nullopt;
+                    return nullptr;
                 }
                 if (index != 0) name += "::";
                 name += type.components[index].identifier;
             }
             const auto* named = scopes.lookup(name, point);
             if (named != nullptr) named = scopes.resolve(*named);
-            if (named == nullptr || named->kind != scope_model::entry_kind::type) return std::nullopt;
-            if (!named->alias.empty()) {
-                type = parse_type(named->alias);
-                point = {named->scope, named->ordinal};
-                continue;
-            }
-            const auto* assignment = scopes.member(*named, "operator=");
-            if (assignment == nullptr) return declared;
-            const auto passing = [&](const auto* overload, std::string_view name) {
-                const auto* parameter = scopes.parameter_of(overload->symbol, name);
-                return parameter == nullptr || parameter->declared_parameter == nullptr
-                    ? std::optional<passing_style>{}
-                    : parameter->declared_parameter->passing;
-            };
-            for (const auto* overload : scopes.overloads(*assignment)) {
-                // `(out this, move that)` is only a move constructor.
-                const auto that = passing(overload, "that");
-                if (that && (that != passing_style::move ||
-                             passing(overload, "this") != passing_style::out)) {
-                    return declared;
-                }
-            }
-            return std::nullopt;
+            if (named == nullptr || named->kind != scope_model::entry_kind::type) return nullptr;
+            if (named->alias.empty()) return named;
+            type = parse_type(named->alias);
+            point = {named->scope, named->ordinal};
         }
-        return std::nullopt;
+        return nullptr;
+    }
+
+    // Whether the Cpp2 type `type` has an assignment from itself: an
+    // `operator=` that takes `that`, other than a move constructor, or none.
+    [[nodiscard]] auto assigned_from_itself(const scope_model::entry& type) const -> bool {
+        const auto& scopes = *options_.scopes;
+        const auto* assignment = scopes.member(type, "operator=");
+        if (assignment == nullptr) return true;
+        const auto passing = [&](const auto* overload, std::string_view name) {
+            const auto* parameter = scopes.parameter_of(overload->symbol, name);
+            return parameter == nullptr || parameter->declared_parameter == nullptr
+                ? std::optional<passing_style>{}
+                : parameter->declared_parameter->passing;
+        };
+        for (const auto* overload : scopes.overloads(*assignment)) {
+            // `(out this, move that)` is only a move constructor.
+            const auto that = passing(overload, "that");
+            if (that && (that != passing_style::move ||
+                         passing(overload, "this") != passing_style::out)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // A list `(a, b)`, `()` or `(xs...)`, or a group holding one, `((a, b))`.
+    [[nodiscard]] auto is_list_value(const expression& value) const -> bool {
+        return is_list_group(*tokens_, value) ||
+            (value.kind == expression_kind::group && is_list_value(value.children.front()));
     }
 };
 
