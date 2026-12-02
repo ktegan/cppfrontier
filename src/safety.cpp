@@ -4042,8 +4042,20 @@ private:
             }
         }
         const auto passes_inout = [&](const mention& value, const scope_entry* target) {
-            // A member path `x.m` passed `inout` passes a part of `x`.
+            // A member path `x.m` passed `inout` passes a part of `x`, unless
+            // a member on it is of unknown type or may be a reference, which
+            // refers elsewhere.
             if (value.member_call != nullptr) {
+                for (const auto* node = value.member_path;
+                     node != nullptr && node->kind == expression_kind::member;
+                     node = &node->children.front()) {
+                    const auto type = callees_.types().type_of(*value.text, *node, point);
+                    if (!type || (may_be_reference(type->type, callees_.types().scopes(),
+                                                   type->point) &&
+                                  !known_types::is_owning_standard(type->type))) {
+                        return false;
+                    }
+                }
                 auto whole = value;
                 whole.call = value.member_call;
                 whole.argument = value.member_argument;

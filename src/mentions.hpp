@@ -154,6 +154,8 @@ struct mention final {
     // of, as its child `member_argument`.
     const expression* member_call = nullptr;
     std::size_t member_argument = 0;
+    // That member path, the argument.
+    const expression* member_path = nullptr;
 
     [[nodiscard]] auto name() const -> const std::string& { return text->tokens[token].text; }
 };
@@ -179,6 +181,7 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
         // The call a member path holding this node is a whole argument of.
         const expression* member_call = nullptr;
         std::size_t member_argument = 0;
+        const expression* member_path = nullptr;
     };
     // The pattern test subjects being walked.
     auto subjects = 0;
@@ -209,7 +212,8 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
         visit(mention{&text, index, std::move(path), where.role, where.compile_time,
                       where.expanded, function_name, capture, where.call, where.argument,
                       where.spread, subjects > 0, alternatives, subject_of, where.callee_of,
-                      bound, operands > 0, where.member_call, where.member_argument});
+                      bound, operands > 0, where.member_call, where.member_argument,
+                      where.member_path});
     };
     const auto walk = [&](const auto& self, const expression& node, const context& where) -> void {
         // A context that is not a whole argument, callee or assignment target.
@@ -251,6 +255,7 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
                 object.member_call = where.call != nullptr ? where.call : where.member_call;
                 object.member_argument = where.call != nullptr ? where.argument
                                                                : where.member_argument;
+                object.member_path = where.call != nullptr ? &node : where.member_path;
             }
             self(self, node.children[0], object);
             if (ufcs && tokens[where.callee_of->op].text == "(" && is_single_name(member)) {

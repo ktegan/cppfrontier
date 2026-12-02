@@ -1670,3 +1670,22 @@ TEST_CASE("a deduced return of an unknown call of owned arguments must be a valu
     // return the caller's object.
     CHECK(std::ranges::count(result.cpp1, '!') == 4);
 }
+
+TEST_CASE("a member path through a reference member passed inout is not a last use",
+          "[safety][last-use][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "f_inout: (inout x: int) = { x++; }\n"
+        "grow: (inout s: std::string) = { s += \"!\"; }\n"
+        "A: @struct type = { c: std::add_lvalue_reference_t<int>; v: int = 0; s: std::string = \"a\"; }\n"
+        "g: (move a: A) = f_inout(a.c);\n"
+        "h: (move a: A) = f_inout(a.v);\n"
+        "k: (move a: A) = grow(a.s);\n");
+    const auto at = [&](std::uint32_t line) {
+        return std::ranges::any_of(result.diagnostics, [&](const auto& issue) {
+            return issue.code == "inout-last-use" && issue.span.begin.line == line;
+        });
+    };
+    CHECK_FALSE(at(4));
+    CHECK(at(5));
+    CHECK(at(6));
+}

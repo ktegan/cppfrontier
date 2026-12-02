@@ -1454,7 +1454,8 @@ leaves open.
   virtual function, which has no ref-qualifier, as `grow(x)` for
   `grow: (inout s: std::string)`, or one of the parameters from its
   position on for a pack expansion `xs...`, also for a member path `grow(a.v)`
-  of the name, the call is `inout-last-use`, which
+  of the name whose members have known types that are not references, the
+  call is `inout-last-use`, which
   names the fix (also for a name whose last use forwards it, such as a
   `std::string` local or a name destructured from a known element type,
   `std::string` of a `std::pair<std::string, int>`, unless it is a
