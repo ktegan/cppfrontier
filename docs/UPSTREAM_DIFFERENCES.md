@@ -482,6 +482,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - `uint` is a Cpp2 fundamental type alias like `ushort` and `ulong`. Upstream
   emits it unchanged, which compiles only where the C library declares a
   global `uint`.
+- A fundamental type after the global `::`, `::int` or `::i32`, is
+  `global-fundamental-type`, since no namespace holds it; upstream emits
+  `::int`, which does not compile (`global_fundamental_type_error` port).
 - `x is C` with a concept `C` declared in the same file is
   `C<CPP2_TYPEOF(x)>` (with any written arguments after it), also in an
   `inspect` alternative; upstream emits `cpp2::impl::is<C>(x)`, which does not

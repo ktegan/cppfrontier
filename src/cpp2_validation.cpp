@@ -286,6 +286,15 @@ auto validate_cpp1_words(const token_list& tokens, std::vector<diagnostic>& diag
             add(value, "invalid-decltype",
                 "'decltype' must be followed by a single parenthesized expression");
         }
+        // `::int`: the global `::` qualifies no fundamental type.
+        else if (text(position - 1) == "::" && is_fundamental_type_name(value.text) &&
+                 (position < 2 || text(position - 2) == "is" || text(position - 2) == "as" ||
+                  (tokens[position - 2].kind != token_kind::identifier &&
+                   text(position - 2) != ">"))) {
+            add(tokens[position - 1], "global-fundamental-type",
+                "'" + value.text + "' is a fundamental type, which is in no namespace - write '" +
+                    value.text + "', not '::" + value.text + "'");
+        }
     }
 }
 
