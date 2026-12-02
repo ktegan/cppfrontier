@@ -832,7 +832,7 @@ private:
         return cpp1_identifier(value.text);
     }
 
-    // `$R"d(text (expr)$ text)d"` concatenates raw pieces and `cpp2::to_string(expr)`
+    // `$R"d(text (expr)$ text)d"` joins raw pieces and `cpp2::to_string(expr)`
     // (or `cpp2::to_string(expr,"{:spec}")` for `(expr:spec)$`),
     // omitting empty pieces.
     auto render_raw_interpolation(std::string_view text) -> std::string {
@@ -863,13 +863,23 @@ private:
             chunk_begin = end + 2;
         }
         add_raw(text.substr(chunk_begin, close - chunk_begin));
-        if (pieces.empty()) return "R\"" + std::string{delimiter} + "()" + std::string{delimiter} + "\"";
-        auto result = std::string{};
+        if (ordinal == 0) {
+            return pieces.empty() ? "R\"" + std::string{delimiter} + "()" + std::string{delimiter} + "\""
+                                  : pieces.front();
+        }
+        return join_interpolation(pieces);
+    }
+
+    // The pieces of an interpolated literal, joined by one braced list so they
+    // are evaluated left to right.
+    static auto join_interpolation(const std::vector<std::string>& pieces) -> std::string {
+        if (pieces.size() == 1) return pieces.front();
+        auto result = std::string{"cpp2::impl::concat({"};
         for (const auto& piece : pieces) {
-            if (!result.empty()) result += " + ";
+            if (&piece != &pieces.front()) result += ", ";
             result += piece;
         }
-        return result;
+        return result + "})";
     }
 
     auto render_string(std::string_view text) -> std::string {
@@ -884,7 +894,7 @@ private:
         auto chunk_begin = quote + 1;
         auto ordinal = std::size_t{0};
         for (const auto& [open, close] : parts) {
-            if (open != chunk_begin || pieces.empty()) {
+            if (open != chunk_begin) {
                 pieces.push_back("\"" + std::string{text.substr(chunk_begin, open - chunk_begin)} +
                                  "\"");
             }
@@ -897,14 +907,12 @@ private:
             pieces.push_back(piece + ")");
             chunk_begin = close + 2;
         }
-        pieces.push_back("\"" +
-                         std::string{text.substr(chunk_begin, text.size() - 1 - chunk_begin)} + "\"");
-        auto result = std::string{text.substr(0, quote)};
-        for (auto index = std::size_t{0}; index < pieces.size(); ++index) {
-            if (index != 0) result += " + ";
-            result += pieces[index];
+        if (chunk_begin != text.size() - 1) {
+            pieces.push_back("\"" +
+                             std::string{text.substr(chunk_begin, text.size() - 1 - chunk_begin)} +
+                             "\"");
         }
-        return result;
+        return join_interpolation(pieces);
     }
 
     [[nodiscard]] auto raw(const expression& node) const -> std::string {

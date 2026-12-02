@@ -607,6 +607,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A `{` or `}` in a string interpolation's format specification, as in
   `"(x:{})$"`, is an error; upstream emits a format string that `std::format`
   rejects at run time.
+- A string literal's interpolations are evaluated left to right, joined by
+  one braced list, `cpp2::impl::concat({...})`; upstream joins them with
+  `+`, whose operands are unsequenced, so `"(next())$ (next())$"` prints
+  `2 1` under g++.
 - An empty string interpolation, `"()$"` or `"( )$"`, is
   `empty-interpolation`; upstream emits `cpp2::to_string()`, which does not
   compile.

@@ -455,7 +455,30 @@
  }
  #else
  inline auto to_string(auto&& value, std::string_view) -> std::string
-@@ -1764,7 +1955,7 @@
+@@ -1721,6 +1912,22 @@
+ 
+ namespace impl {
+ 
++//  An interpolated string literal joins its pieces with one braced list,
++//  which evaluates them left to right
++constexpr auto concat(std::initializer_list<std::string_view> pieces) -> std::string
++{
++    auto size = std::size_t{0};
++    for (auto piece : pieces) {
++        size += piece.size();
++    }
++    auto result = std::string{};
++    result.reserve(size);
++    for (auto piece : pieces) {
++        result += piece;
++    }
++    return result;
++}
++
+ //-----------------------------------------------------------------------
+ //
+ //  is and as
+@@ -1764,7 +1971,7 @@
  template< typename C, typename X >
  constexpr auto is( X const& x ) -> auto {
      if constexpr (
@@ -464,7 +487,7 @@
          || std::is_base_of_v<C, X>
      )
      {
-@@ -1775,6 +1966,12 @@
+@@ -1775,6 +1982,12 @@
          && std::is_polymorphic_v<X>
      )
      {
@@ -477,7 +500,7 @@
          return Dynamic_cast<C const*>(&x) != nullptr;
      }
      else if constexpr (
-@@ -1787,15 +1984,28 @@
+@@ -1787,15 +2000,28 @@
      {
          return x == X();
      }
@@ -509,7 +532,7 @@
      }
      else {
          return std::false_type{};
-@@ -1803,18 +2013,18 @@
+@@ -1803,18 +2029,18 @@
  }
  
  
@@ -533,7 +556,7 @@
      }
  
      //  Value equality case: C/C++ arrays or individual values
-@@ -1825,9 +2035,11 @@
+@@ -1825,9 +2051,11 @@
          return false;
      }
      else if constexpr (requires{ bool{x == value}; }) {
@@ -547,7 +570,7 @@
  }
  
  //-----------------------------------------------------------------------
-@@ -1859,9 +2071,41 @@
+@@ -1859,9 +2087,41 @@
  #endif
      ;
  
@@ -589,7 +612,7 @@
  //  For literals we can check for safe 'narrowing' at a compile time (e.g., 1 as std::size_t)
  template< typename C, auto x >
  constexpr bool is_castable_v =
-@@ -1874,6 +2118,22 @@
+@@ -1874,6 +2134,22 @@
          )
      );
  
@@ -612,7 +635,7 @@
  //  As
  //
  
-@@ -1881,7 +2141,7 @@
+@@ -1881,7 +2157,7 @@
      requires (std::is_arithmetic_v<C> && std::is_arithmetic_v<CPP2_TYPEOF(x)>)
  constexpr auto as() -> auto
  {
@@ -621,7 +644,7 @@
          return static_cast<C>(x);
      } else {
          return nonesuch;
-@@ -1903,6 +2163,42 @@
+@@ -1903,6 +2179,42 @@
      #define CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS    CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT
      #define CPP2_SOURCE_LOCATION_ARG_AS                   CPP2_SOURCE_LOCATION_ARG
  #endif
@@ -664,7 +687,7 @@
  template< typename C >
  constexpr auto as(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(auto)
      //  This "requires" list may need to be tweaked further. The idea is to have
-@@ -1914,7 +2210,11 @@
+@@ -1914,7 +2226,11 @@
              ||  std::is_floating_point_v<CPP2_TYPEOF(x)>
              ||  std::is_base_of_v<C, CPP2_TYPEOF(x)>
              ||  std::is_base_of_v<CPP2_TYPEOF(x), C>
@@ -677,7 +700,7 @@
              )
  {
      if constexpr (
-@@ -1948,25 +2248,25 @@
+@@ -1948,25 +2264,25 @@
      else if constexpr (std::is_same_v<C, CPP2_TYPEOF(x)>) {
          return CPP2_FORWARD(x);
      }
@@ -713,7 +736,7 @@
      {
          return Dynamic_cast<C>(CPP2_FORWARD(x));
      }
-@@ -1984,8 +2284,13 @@
+@@ -1984,8 +2300,13 @@
              if constexpr( is_narrowing_v<typename C::value_type, CPP2_TYPEOF(x)>) {
                  return nonesuch;
              }
@@ -728,7 +751,7 @@
      }
      else {
          return nonesuch;
-@@ -2001,7 +2306,7 @@
+@@ -2001,7 +2322,7 @@
  constexpr auto is( X const& x ) -> auto
  {
      if constexpr (
@@ -737,7 +760,7 @@
          || std::is_base_of_v<C, X>
      )
      {
-@@ -2020,37 +2325,61 @@
+@@ -2020,37 +2341,61 @@
              }
          }
          return type_find_if(x, [&]<typename It>(It const&) -> bool {
@@ -815,7 +838,7 @@
      return cpp2::forward_like<decltype(x)>(*ptr);
  }
  
-@@ -2061,38 +2390,48 @@
+@@ -2061,38 +2406,48 @@
  //  is Type
  //
  template<typename T, std::same_as<std::any> X>
@@ -873,7 +896,7 @@
      return cpp2::forward_like<X>(*ptr);
  }
  
-@@ -2104,44 +2443,78 @@
+@@ -2104,44 +2459,78 @@
  //  is Type
  //
  template<typename T, specialization_of_template<std::optional> X>
@@ -972,7 +995,7 @@
  }
  
  
-@@ -2183,22 +2556,29 @@
+@@ -2183,22 +2572,29 @@
  //  is Value
  //
  template<typename T, typename U>
@@ -1011,7 +1034,7 @@
      }
  }
  
-@@ -2232,6 +2612,48 @@
+@@ -2232,6 +2628,48 @@
  }
  #endif
  
@@ -1060,7 +1083,7 @@
  } // impl
  
  
-@@ -2306,24 +2728,43 @@
+@@ -2306,24 +2744,43 @@
  
  class finally_presuccess
  {
@@ -1111,7 +1134,7 @@
      }
  
      finally_presuccess(finally_presuccess const&) = delete;
-@@ -2331,8 +2772,8 @@
+@@ -2331,8 +2788,8 @@
      void operator=    (finally_presuccess &&)     = delete;
  
  private:
@@ -1122,7 +1145,7 @@
      bool invoke = true;
  };
  
-@@ -2370,7 +2811,7 @@
+@@ -2370,7 +2827,7 @@
          constexpr auto operator++()     -> iterator& { curr = std::min(curr+1, argc);  return *this; }
          constexpr auto operator--()     -> iterator& { curr = std::max(curr-1, 0   );  return *this; }
          constexpr auto operator++(int)  -> iterator  { auto old = *this;  ++*this;  return old; }
@@ -1131,7 +1154,7 @@
  
          constexpr auto operator<=>(iterator const&) const = default;
  
-@@ -2460,26 +2901,23 @@
+@@ -2460,26 +2917,23 @@
              }
              ++last; 
          }
@@ -1170,7 +1193,7 @@
  
          // Helper type trait to check for the existence of iterator_category
          template <typename I, typename = void>
-@@ -2498,7 +2936,7 @@
+@@ -2498,7 +2952,7 @@
          using reference         = T&;
          using iterator_category = typename range_iterator_category<T>::tag;
  
@@ -1179,7 +1202,7 @@
  
          constexpr iterator(TT const& f, TT const& l, TT start) : first{ f }, last{ l }, curr{ start } {}
  
-@@ -2520,14 +2958,22 @@
+@@ -2520,14 +2974,22 @@
                  }
              }
              else { 
@@ -1205,7 +1228,7 @@
  
          //  And now all the random-access operations which can use relational
          //  comparisons (these functions are valid if T is random-access)
-@@ -2542,7 +2988,7 @@
+@@ -2542,7 +3004,7 @@
                  }
              }
              else {
@@ -1214,7 +1237,7 @@
              }
          }
  
-@@ -2553,11 +2999,11 @@
+@@ -2553,11 +3015,11 @@
  
          friend 
          constexpr auto operator+ (difference_type i, iterator const& iter) -> iterator 
@@ -1228,7 +1251,7 @@
      };
  
      using const_iterator = typename range<const T>::iterator;
-@@ -2569,7 +3015,11 @@
+@@ -2569,7 +3031,11 @@
      constexpr auto begin()        -> iterator       { return iterator{ first, last, first }; }
      constexpr auto end()          -> iterator       { return iterator{ first, last, last }; }
      constexpr auto size()   const -> std::size_t    { return unchecked_narrow<std::size_t>(ssize()); }
@@ -1241,7 +1264,7 @@
      constexpr auto empty()  const -> bool           { return first == last; }
  
      constexpr auto front() const -> T { 
-@@ -2605,13 +3055,14 @@
+@@ -2605,13 +3071,14 @@
              }
          }
          else { 
@@ -1259,7 +1282,7 @@
  template <typename T, typename U>
      requires has_common_type<T, U>
  range(
-@@ -2907,6 +3358,51 @@
+@@ -2907,6 +3374,51 @@
  
  
  
@@ -1311,7 +1334,7 @@
  //-----------------------------------------------------------------------
  //
  //  A static-asserting "as" for better diagnostics than raw 'nonesuch'
-@@ -2924,50 +3420,77 @@
+@@ -2924,50 +3436,77 @@
  //-----------------------------------------------------------------------
  //
  template< typename C >

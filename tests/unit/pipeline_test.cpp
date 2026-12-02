@@ -1924,11 +1924,11 @@ TEST_CASE("string interpolations capture and expand raw strings", "[pipeline][in
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("R\"d(a )d\" + cpp2::to_string(x) + R\"d( b)d\"") != std::string::npos);
-    CHECK(result.cpp1.find("[_0 = x]() -> std::string { return \"x=\" + "
-                           "cpp2::to_string(_0 + 1) + \" \" + cpp2::to_string(_0,\"{:>3}\") + \"\"; }") !=
+    CHECK(result.cpp1.find("cpp2::impl::concat({R\"d(a )d\", cpp2::to_string(x), R\"d( b)d\"})") != std::string::npos);
+    CHECK(result.cpp1.find("[_0 = x]() -> std::string { return cpp2::impl::concat({\"x=\", "
+                           "cpp2::to_string(_0 + 1), \" \", cpp2::to_string(_0,\"{:>3}\")}); }") !=
           std::string::npos);
-    CHECK(result.cpp1.find("{ return cpp2::to_string(_0) + R\"(!)\"; }") != std::string::npos);
+    CHECK(result.cpp1.find("{ return cpp2::impl::concat({cpp2::to_string(_0), R\"(!)\"}); }") != std::string::npos);
 }
 
 TEST_CASE("an inspect's values cast with the checking as", "[pipeline][inspect][hunt]") {
@@ -2795,6 +2795,16 @@ TEST_CASE("a lossy as reports the source line of the cast", "[mixed][as][hunt]")
           std::string::npos);
 }
 
+TEST_CASE("a literal's interpolations are evaluated left to right", "[mixed][interpolation][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "n: int = 0;\n"
+        "next: () -> int = { n++; return n; }\n"
+        "main: () = { std::cout << \"(next())$ (next())$ (next())$\"; }\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(run_mixed_program(result.cpp1, "interpolation-order") == "1 2 3");
+}
+
 TEST_CASE("forward arguments, member calls, out parameters, and increments lower as upstream",
           "[mixed]") {
     const auto result = cppfrontier::translator{}.translate_source(
@@ -2908,17 +2918,17 @@ TEST_CASE("function expressions inside string interpolations become lambdas",
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("\"\" + cpp2::to_string([](auto const& x) -> decltype(auto) "
-                           "{ return x + 1; }(2)) + \" \" + cpp2::to_string([_0 = y](auto const& x) "
+    CHECK(result.cpp1.find("cpp2::impl::concat({cpp2::to_string([](auto const& x) -> decltype(auto) "
+                           "{ return x + 1; }(2)), \" \", cpp2::to_string([_0 = y](auto const& x) "
                            "-> decltype(auto) { return x + _0; }(2))") != std::string::npos);
     CHECK(result.cpp1.find("cpp2::to_string([]() -> decltype(auto) { return 42; }(),\"{:>4}\")") !=
           std::string::npos);
     // A `y$` outside the inner lambda is a capture of `f`.
     CHECK(result.cpp1.find("cpp2::to_string([](auto const& x) -> decltype(auto) { return x; }(_0))") !=
           std::string::npos);
-    CHECK(result.cpp1.find("R\"(raw )\" + cpp2::to_string([](auto const& x) -> decltype(auto) "
-                           "{ return x * 2; }(4)) + R\"( \\n)\"") != std::string::npos);
-    CHECK(result.cpp1.find("cpp2::to_string(std::string(\"a\") + 'b') + cpp2::to_string('\\n')") !=
+    CHECK(result.cpp1.find("cpp2::impl::concat({R\"(raw )\", cpp2::to_string([](auto const& x) -> decltype(auto) "
+                           "{ return x * 2; }(4)), R\"( \\n)\"})") != std::string::npos);
+    CHECK(result.cpp1.find("cpp2::to_string(std::string(\"a\") + 'b'), cpp2::to_string('\\n')") !=
           std::string::npos);
     CHECK(run_mixed_program(result.cpp1, "interpolated-lambdas") == "3 12   42\n3 10\nraw 8 \\n\nab\n");
 }
@@ -3618,8 +3628,8 @@ TEST_CASE("raw string interpolations accept format specifications", "[audit-gaps
         "    std::cout << s << R\"( (x)$)\";\n"
         "}\n");
     INFO(cpp1);
-    CHECK(cpp1.find("R\"(x=)\" + cpp2::to_string(x,\"{:04}\") + R\"( // /* )\" + "
-                    "cpp2::to_string(x) + R\"( */ \"q\")\"") != std::string::npos);
+    CHECK(cpp1.find("cpp2::impl::concat({R\"(x=)\", cpp2::to_string(x,\"{:04}\"), R\"( // /* )\", "
+                    "cpp2::to_string(x), R\"( */ \"q\")\"})") != std::string::npos);
     CHECK(run_mixed_program(cpp1, "raw-interpolation") == "x=0042 // /* 42 */ \"q\" (x)$");
 }
 
@@ -4115,7 +4125,7 @@ TEST_CASE("a definite last use is the only use of the name in its statement", "[
     CHECK(cpp1.find("g(x + x);") != std::string::npos);
     CHECK(cpp1.find("CPP2_ASSERT_IN_BOUNDS(v, CPP2_ASSERT_IN_BOUNDS_LITERAL(v, 0))") !=
           std::string::npos);
-    CHECK(cpp1.find("cpp2::to_string(x) + \" \" + cpp2::to_string(x)") != std::string::npos);
+    CHECK(cpp1.find("cpp2::to_string(x), \" \", cpp2::to_string(x)") != std::string::npos);
 }
 
 TEST_CASE("last uses in loop conditions, next clauses and loop parameters", "[last-use]") {

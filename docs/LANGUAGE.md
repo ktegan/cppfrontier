@@ -1338,6 +1338,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `std::optional`, `std::variant`, `std::pair` or `std::tuple` converts its
   contents. A value of any other type is the text "(customize me - no
   cpp2::to_string overload exists for this type)".
+  A literal's interpolations are evaluated left to right, so
+  `"(next())$ (next())$"` is `1 2`: the pieces are joined by one braced
+  list, `cpp2::impl::concat({cpp2::to_string(next()), " ", ...})`.
   An interpolation is a `std::string`, so a prefixed literal (`u8`, `u`,
   `U`, `L`) cannot hold one: `u8"(x)$"` and `$u8R"((x)$)"` are errors.
   Nor can a literal with a suffix, which calls a literal operator:

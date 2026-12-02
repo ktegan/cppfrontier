@@ -1912,6 +1912,22 @@ inline auto to_string(auto&& value, std::string_view) -> std::string
 
 namespace impl {
 
+//  An interpolated string literal joins its pieces with one braced list,
+//  which evaluates them left to right
+constexpr auto concat(std::initializer_list<std::string_view> pieces) -> std::string
+{
+    auto size = std::size_t{0};
+    for (auto piece : pieces) {
+        size += piece.size();
+    }
+    auto result = std::string{};
+    result.reserve(size);
+    for (auto piece : pieces) {
+        result += piece;
+    }
+    return result;
+}
+
 //-----------------------------------------------------------------------
 //
 //  is and as

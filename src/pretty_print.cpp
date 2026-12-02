@@ -32,9 +32,8 @@ auto contains(const std::array<std::string_view, N>& values, std::string_view va
 
 auto pre(int indent) -> std::string { return std::string(static_cast<std::size_t>(indent) * 4, ' '); }
 
-// Upstream's lexer expansion of an interpolated string literal, read as
-// lowering reads it: `"a(x)$b"` is `"a" + cpp2::to_string(x) + "b"`, and
-// `$R"(a(x)$)"` is `R"(a)" + cpp2::to_string(x)`.
+// Upstream's lexer expansion of an interpolated string literal: `"a(x)$b"` is
+// `"a" + cpp2::to_string(x) + "b"`, and `$R"(a(x)$)"` is `R"(a)" + cpp2::to_string(x)`.
 auto expand_interpolation(const std::string& text) -> std::string {
     const auto parts = detail::scan_interpolations(text).parts;
     if (parts.empty()) return text;

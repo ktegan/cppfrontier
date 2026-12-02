@@ -149,25 +149,25 @@ TEST_CASE("Cpp2 move expressions lower to std::move",
 TEST_CASE("ordinary string interpolation lowers to cpp2::to_string",
           "[emitter][expressions][interpolation]") {
     CHECK(cppfrontier::render_cpp1_expression("\"a (x)$ b\"") ==
-          "\"a \" + cpp2::to_string(x) + \" b\"");
+          "cpp2::impl::concat({\"a \", cpp2::to_string(x), \" b\"})");
     CHECK(cppfrontier::render_cpp1_expression("\"(x)$\"") ==
-          "\"\" + cpp2::to_string(x) + \"\"");
+          "cpp2::to_string(x)");
     CHECK(cppfrontier::render_cpp1_expression("\"(x)$(y)$\"") ==
-          "\"\" + cpp2::to_string(x) + cpp2::to_string(y) + \"\"");
+          "cpp2::impl::concat({cpp2::to_string(x), cpp2::to_string(y)})");
     CHECK(cppfrontier::render_cpp1_expression("\"(value:04d)$\"") ==
-          "\"\" + cpp2::to_string(value,\"{:04d}\") + \"\"");
+          "cpp2::to_string(value,\"{:04d}\")");
     CHECK(cppfrontier::render_cpp1_expression("\"(value:)$\"") ==
-          "\"\" + cpp2::to_string(value,\"{:}\") + \"\"");
+          "cpp2::to_string(value,\"{:}\")");
     CHECK(cppfrontier::render_cpp1_expression("\"(std::pair<int, int>(1, 2):)$\"") ==
-          "\"\" + cpp2::to_string(std::pair<int, int>(1, 2),\"{:}\") + \"\"");
+          "cpp2::to_string(std::pair<int, int>(1, 2),\"{:}\")");
     CHECK(cppfrontier::render_cpp1_expression("\"(ns::value)$\"") ==
-          "\"\" + cpp2::to_string(ns::value) + \"\"");
+          "cpp2::to_string(ns::value)");
     CHECK(cppfrontier::render_cpp1_expression("\"((x + (1)))$\"") ==
-          "\"\" + cpp2::to_string((x + (1))) + \"\"");
+          "cpp2::to_string((x + (1)))");
     CHECK(cppfrontier::render_cpp1_expression("\"cost $5: (x)$\"") ==
-          "\"cost $5: \" + cpp2::to_string(x) + \"\"");
+          "cpp2::impl::concat({\"cost $5: \", cpp2::to_string(x)})");
     CHECK(cppfrontier::render_cpp1_expression("\"\\\"(x)$\\\"\"") ==
-          "\"\\\"\" + cpp2::to_string(x) + \"\\\"\"");
+          "cpp2::impl::concat({\"\\\"\", cpp2::to_string(x), \"\\\"\"})");
     const auto raw_text = std::string{R"cpp2(R"(a (x)$)")cpp2"};
     CHECK(cppfrontier::render_cpp1_expression(raw_text) == raw_text);
     CHECK(cppfrontier::render_cpp1_expression("\"plain\"") == "\"plain\"");
@@ -176,11 +176,11 @@ TEST_CASE("ordinary string interpolation lowers to cpp2::to_string",
 TEST_CASE("an interpolation's format specification follows no colon inside a literal",
           "[emitter][expressions][interpolation][hunt]") {
     CHECK(cppfrontier::render_cpp1_expression("\"(\\\"a:b\\\")$\"") ==
-          "\"\" + cpp2::to_string(\"a:b\") + \"\"");
+          "cpp2::to_string(\"a:b\")");
     CHECK(cppfrontier::render_cpp1_expression("\"(f(':', 1'000):>4)$\"") ==
-          "\"\" + cpp2::to_string(f(':', 1'000),\"{:>4}\") + \"\"");
+          "cpp2::to_string(f(':', 1'000),\"{:>4}\")");
     CHECK(cppfrontier::render_cpp1_expression(R"cpp2($R"(a ("x:y" + s)$)")cpp2") ==
-          R"cpp2(R"(a )" + cpp2::to_string("x:y" + s))cpp2");
+          R"cpp2(cpp2::impl::concat({R"(a )", cpp2::to_string("x:y" + s)}))cpp2");
 }
 
 TEST_CASE("integer division and modulo operands receive runtime checks",
@@ -282,7 +282,7 @@ TEST_CASE("range expressions lower to the Cpp2 range helper",
     CHECK(cppfrontier::render_cpp1_expression("(1 ..= 20).sum()") ==
           "CPP2_UFCS(sum)((cpp2::range(1,20,true)))");
     CHECK(cppfrontier::render_cpp1_expression("\"((1 ..= 20).sum())$\"") ==
-          "\"\" + cpp2::to_string(CPP2_UFCS(sum)((cpp2::range(1,20,true)))) + \"\"");
+          "cpp2::to_string(CPP2_UFCS(sum)((cpp2::range(1,20,true))))");
 }
 
 TEST_CASE("out parameters construct and explicit out arguments take addresses",
