@@ -49,6 +49,14 @@ inline auto write_file(const std::filesystem::path& path, std::string_view text)
     REQUIRE(output.good());
 }
 
+// The line of a compiler's output that holds its first error at or after
+// `from`, which any compiler's wording of it holds.
+inline auto first_error_line(const std::string& output, std::size_t from = 0) -> std::string {
+    const auto at = output.find("error:", from);
+    if (at == std::string::npos) return {};
+    return output.substr(at, output.find('\n', at) - at);
+}
+
 struct process_result final {
     int exit_status = -1;
     bool timed_out = false;

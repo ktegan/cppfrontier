@@ -156,7 +156,7 @@ TEST_CASE("@sealed hierarchies run with an exhaustive inspect and reject outside
     INFO(other.output);
     REQUIRE_FALSE(other.compiled);
     CHECK(other.output.find("Shape::Shape()") != std::string::npos);
-    CHECK(other.output.find("is private within this context") != std::string::npos);
+    CHECK(other.output.find("private") != std::string::npos);
 }
 
 TEST_CASE("@sealed inspect lists the missing derived types",

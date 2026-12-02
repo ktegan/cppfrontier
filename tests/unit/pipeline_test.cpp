@@ -1983,8 +1983,7 @@ TEST_CASE("an inspect value that does not initialize the result type is an error
     }
     // A lossy `as` in a value whose pattern can match is checked.
     CHECK(compiler_result.output.find("input.cpp2:4:") != std::string::npos);
-    CHECK(compiler_result.output.find("error: static assertion failed: " + message,
-                                      compiler_result.output.find("input.cpp2:4:")) !=
+    CHECK(compiler_result.output.find(message, compiler_result.output.find("input.cpp2:4:")) !=
           std::string::npos);
     CHECK(compiler_result.output.find("'as' does not allow unsafe possibly-lossy narrowing") !=
           std::string::npos);
@@ -2535,8 +2534,8 @@ TEST_CASE("a reference return of a temporary is rejected", "[pipeline][returns][
         CAPTURE(line);
         const auto at = compiler_result.output.find(line);
         REQUIRE(at != std::string::npos);
-        CHECK(compiler_result.output.find("error: static assertion failed: " + message, at) ==
-              compiler_result.output.find("error:", at));
+        CHECK(test_support::first_error_line(compiler_result.output, at).find(message) !=
+              std::string::npos);
     }
 }
 
@@ -5385,14 +5384,14 @@ TEST_CASE("a deduced move statement or loop parameter takes only an rvalue, and 
     for (const auto* line : {"input.cpp2:4:", "input.cpp2:5:", "input.cpp2:6:"}) {
         const auto at = compiler_result.output.find(line);
         REQUIRE(at != std::string::npos);
-        CHECK(compiler_result.output.find("error: static assertion failed: a 'move' parameter",
-                                          at) == compiler_result.output.find("error:", at));
+        CHECK(test_support::first_error_line(compiler_result.output, at).find(
+                  "a 'move' parameter") != std::string::npos);
     }
     for (const auto* line : {"input.cpp2:7:", "input.cpp2:8:"}) {
         const auto at = compiler_result.output.find(line);
         REQUIRE(at != std::string::npos);
-        CHECK(compiler_result.output.find("error: static assertion failed: a 'forward' parameter",
-                                          at) == compiler_result.output.find("error:", at));
+        CHECK(test_support::first_error_line(compiler_result.output, at).find(
+                  "a 'forward' parameter") != std::string::npos);
     }
 }
 

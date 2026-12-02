@@ -1134,10 +1134,9 @@ TEST_CASE("an as or is downcast of a polymorphic type without RTTI says it canno
         REQUIRE_FALSE(compiled.timed_out);
         CHECK(compiled.exit_status != 0);
         // The first error is a static assertion of 'as' or 'is'.
-        const auto first = compiled.output.find("error:");
-        const auto line = compiled.output.substr(first, compiled.output.find('\n', first) - first);
-        CHECK((line.starts_with("error: static assertion failed: 'as' cannot check a downcast with -fno-rtti") ||
-               line.starts_with("error: static assertion failed: 'is' cannot test a downcast with -fno-rtti")));
+        const auto line = test_support::first_error_line(compiled.output);
+        CHECK((line.find("'as' cannot check a downcast with -fno-rtti") != std::string::npos ||
+               line.find("'is' cannot test a downcast with -fno-rtti") != std::string::npos));
     }
 }
 
@@ -1196,8 +1195,8 @@ TEST_CASE("an as with no conversion, or narrowing to a class with a value_type, 
         REQUIRE_FALSE(compiled.timed_out);
         CHECK(compiled.exit_status != 0);
         // The first error is the static assertion.
-        CHECK(compiled.output.find("error:") ==
-              compiled.output.find("error: static assertion failed: No safe 'as' cast available"));
+        CHECK(test_support::first_error_line(compiled.output).find(
+                  "No safe 'as' cast available") != std::string::npos);
         CHECK(compiled.output.find("inconsistent deduction") == std::string::npos);
     }
 }
@@ -1270,7 +1269,6 @@ TEST_CASE("is and as that cannot apply are static assertions",
         REQUIRE_FALSE(compiled.timed_out);
         CHECK(compiled.exit_status != 0);
         // The first error is the static assertion.
-        CHECK(compiled.output.find("error:") ==
-              compiled.output.find(std::string{"error: static assertion failed: "} + message));
+        CHECK(test_support::first_error_line(compiled.output).find(message) != std::string::npos);
     }
 }
