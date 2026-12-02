@@ -3069,7 +3069,8 @@ auto is_literal_value(const std::vector<expression_token>& tokens, const express
 // The type part of `initializes_through_braced`: a class type that may have
 // an initializer_list constructor, which is a specialization such as
 // `std::vector<T>`, a type declared in the translation unit that declares one
-// (`operator=: (out this, l: std::initializer_list<T>)`), an alias of one, or
+// (`operator=: (out this, l: std::initializer_list<T>)`), an alias of one, a
+// `decltype` type, which may also be a reference that `braced` binds, or
 // a type template parameter other than one that a function's `forward`
 // parameter may deduce as a reference, which `braced` would not extend the
 // lifetime of a temporary through. Any other name, such as a Cpp1 one or a
@@ -3083,6 +3084,7 @@ auto names_braced_type(const type_id& type, const scope_model* scopes, scope_poi
     while (core->kind == type_kind::constant && !core->children.empty()) {
         core = &core->children.front();
     }
+    if (core->kind == type_kind::decltype_of) return true;
     if (core->kind != type_kind::name || core->components.empty() || depth > 8 ||
         is_arithmetic_type(render_cpp1_type(*core))) {
         return false;

@@ -255,7 +255,7 @@ TEST_CASE("a parameter whose type is a pack is diagnosed", "[type-model][review]
 TEST_CASE("a member of a decltype scope takes typename", "[type-model][review]") {
     const auto cpp1 = translate("f: (x) = { y: decltype(x)::value_type = 0; z: type_of(x) = x; }\n");
     CHECK(cpp1.find("typename decltype(x)::value_type y {0};") != std::string::npos);
-    CHECK(cpp1.find("CPP2_TYPEOF(x) z {x};") != std::string::npos);
+    CHECK(cpp1.find("CPP2_TYPEOF(x) z = cpp2::impl::braced<CPP2_TYPEOF(x)>(x);") != std::string::npos);
 }
 
 TEST_CASE("a function type can return forward_ref _", "[type-model][review]") {

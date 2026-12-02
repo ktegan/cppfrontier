@@ -1614,14 +1614,16 @@ leaves open.
   constructor's member initializer (`m(cpp2::impl::braced<M>(v))`, a
   generated copy `m(that.m)`) or base initializer from `that`
   (`B(static_cast<B const&>(that))`), a base an assignment sets from `(v)`
-  (`B::operator=(cpp2::impl::braced<B>(v))`), an assignment `w = (v)` to a
-  local, parameter or member declared `w: T`, as `w` or `this.w`, a default
-  argument, a returned `(v)` and `:T = v`, where `T`, possibly `const`, may
-  have an initializer_list constructor: a class template's specialization
-  such as `std::vector<T>`, a type of this translation unit that declares
-  one (`operator=: (out this, l: std::initializer_list<T>)`), a type
-  template parameter other than one that a `forward` parameter deduces (as a
-  reference), or an alias of one of these. A reference `T` (a Cpp1 alias
+  (`B::operator=(cpp2::impl::braced<B>(v))`), a default argument, a
+  returned `(v)` and `:T = v`, where `T`, possibly `const`, may have an
+  initializer_list constructor: a class template's specialization such as
+  `std::vector<T>`, a type of this translation unit that declares one
+  (`operator=: (out this, l: std::initializer_list<T>)`), a type template
+  parameter other than one that a `forward` parameter deduces (as a
+  reference), a `decltype` type, so `w: decltype(v) = v` copies `v`, or an
+  alias of one of these. An assignment `w = (v)` to any target is
+  `cpp2::impl::assign_one(w, v)`, which copies a `v` of `w`'s type (see
+  "Constructors are `explicit`"). A reference `T` (a Cpp1 alias
   template) binds only an lvalue there, as a temporary would not outlive the
   call; an rvalue reference binds an rvalue too. A `:T = v` or an inspect
   value of a `T` that may be a reference (`cpp1_ref<U>`, `cpp1_rvalue_ref<U>`,

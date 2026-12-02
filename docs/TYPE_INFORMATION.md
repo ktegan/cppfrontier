@@ -108,12 +108,13 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   which copies a `v` of type `T` instead of making it the one element of an
   `std::initializer_list`, only where `T` may visibly have an
   initializer_list constructor: a specialization such as `std::vector<U>`,
-  a type declared here that declares one, a type template parameter, or an
-  alias of one. Elsewhere it is `T x {v};`, so a Cpp1 class not spelled with
-  template arguments, such as a `J` with `J(std::initializer_list<J>)`,
-  makes `v` its one element; `x := v` copies it. An assignment `w = (v)`
-  copies a `v` of `w`'s type only where `w` is a name or `this.w`, whose
-  declared type is visible: `o.m = (v)` is `o.m = {v}`.
+  a type declared here that declares one, a type template parameter, a
+  `decltype` type, or an alias of one. Elsewhere it is `T x {v};`, so a Cpp1
+  class not spelled with template arguments, such as a `J` with
+  `J(std::initializer_list<J>)`, makes `v` its one element; `x := v` copies
+  it. An assignment `w = (v)` to any target is
+  `cpp2::impl::assign_one(w, v)`, which tests the types in Cpp1 and copies a
+  `v` of `w`'s type.
 - **First assignment of a deferred local.** The construction form is chosen
   by syntax: a braced list is `construct_from` a lambda that returns
   `std::type_identity_t<T>{...}`,

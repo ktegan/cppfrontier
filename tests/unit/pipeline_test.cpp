@@ -2851,6 +2851,26 @@ TEST_CASE("an assignment from a group follows one rule for every target",
     CHECK(run_mixed_program(result.cpp1, "assignment-targets") == "0\n2\n2\n5\nabc0\n2\n2\n1\n");
 }
 
+TEST_CASE("a decltype type initializes from one value through braced",
+          "[mixed][initializers][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "main: () = {\n"
+        "    v: std::vector<std::any> = (1, 2);\n"
+        "    w: decltype(v) = v;\n"
+        "    std::cout << w.size() << \"\\n\";\n"
+        "    g: int = 5;\n"
+        "    rr: cpp1_ref<int> = g;\n"
+        "    q := :decltype(rr) = (g);\n"
+        "    q = 7;\n"
+        "    std::cout << g << \"\\n\";\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("decltype(v) w = cpp2::impl::braced<decltype(v)>(") != std::string::npos);
+    CHECK(run_mixed_program(result.cpp1, "decltype-braced") == "2\n5\n");
+}
+
 TEST_CASE("forward arguments, member calls, out parameters, and increments lower as upstream",
           "[mixed]") {
     const auto result = cppfrontier::translator{}.translate_source(
