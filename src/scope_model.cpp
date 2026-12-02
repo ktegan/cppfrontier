@@ -92,6 +92,11 @@ scope_model::scope_model(const ir_program& program) {
                                              point.scope, point.ordinal, false));
     }
     parameter_symbols_.clear();
+    // A Cpp1 using-directive applies to the whole file; one that names no
+    // namespace declared here nominates Cpp1 code's names.
+    for (const auto& target : program.cpp1_using_directives) {
+        scopes_[0].using_namespaces.push_back({0, target, none});
+    }
     // Each using-directive names the namespace its target finds where it
     // appears, through the directives resolved before it.
     for (auto changed = true; changed;) {
@@ -1276,6 +1281,11 @@ auto unaliased(type_id type, const scope_model& scopes, scope_point point) -> ty
             }
             if (index != 0) name += "::";
             name += core.components[index].identifier;
+        }
+        // A base of Cpp1 code may declare a type of an unqualified name.
+        if (!core.is_global && core.components.size() == 1 &&
+            scopes.in_unseen_base(name, point)) {
+            break;
         }
         const auto* entry = scopes.lookup(name, point);
         if (entry != nullptr) entry = scopes.resolve(*entry);

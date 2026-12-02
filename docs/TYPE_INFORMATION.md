@@ -212,7 +212,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   as Cpp1 does: a type's scope includes its bases declared here, directly or
   through an alias, their template arguments ignored, and of a base with
   template arguments in a template only the data members and functions, which
-  are reached through `this->`; a namespace that a Cpp2 using-directive names
+  are reached through `this->`; an unqualified name in a type with a base
+  of Cpp1 code, which may declare it, also a type, finds nothing known; a
+  namespace that a Cpp2 using-directive names
   is searched where Cpp1 searches it, its functions joining the overload set
   of the namespace where its names are visible, as a using-declaration's join
   its scope's, and the name before `::` finds only a namespace or a type,
@@ -435,7 +437,8 @@ known in this translation unit:
   or a name or member of known type. A call of a namespace function is not
   known when a Cpp1 line holds its name, which may declare another
   overload, or a using-declaration or using-directive of Cpp1 code's names
-  may add one, nor when it is unqualified and an argument's type may be of
+  may add one (also a Cpp1 line's `using namespace std;`, which applies to
+  the whole file), nor when it is unqualified and an argument's type may be of
   another namespace, whose functions of Cpp1 code argument-dependent lookup
   may find, as `std::distance` for iterators. Range-for and destructuring know only standard containers, `std::pair` and
   `std::tuple`. `n := args.ssize()` is not followed, and

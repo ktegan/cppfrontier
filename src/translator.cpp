@@ -574,7 +574,18 @@ translation_result translator::translate_source(const std::string& source_data,
         detail::for_each_word(line.text, [&](std::string_view word) {
             result.program.cpp1_words.emplace(word);
         });
-        if (line.category == source_category::cpp1) cpp1_text += std::string{line.text} + "\n";
+        if (line.category == source_category::cpp1) {
+            cpp1_text += std::string{line.text} + "\n";
+            auto text = std::string_view{line.text};
+            text.remove_prefix(std::min(text.find_first_not_of(" \t"), text.size()));
+            if (text.starts_with("using namespace ")) {
+                text.remove_prefix(16);
+                const auto end = text.find(';');
+                auto target = std::string{text.substr(0, end)};
+                std::erase_if(target, [](char value) { return value == ' ' || value == '\t'; });
+                result.program.cpp1_using_directives.push_back(std::move(target));
+            }
+        }
     }
     result.program.no_return_functions = no_return_declarations(cpp1_text);
     name_named_return_types(result.program);
