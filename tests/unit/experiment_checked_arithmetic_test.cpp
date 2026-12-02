@@ -424,3 +424,13 @@ TEST_CASE("a program that names arithmetic_safety includes its header without a 
     CHECK(ran.exit_status == 0);
     CHECK(ran.output == "ok\n");
 }
+
+TEST_CASE("a value template parameter of integer type is a known integer",
+          "[experiments][checked-arithmetic][hunt]") {
+    const auto result = translate(
+        "f: <N: int, T: type> (x: int) -> int = x + N;\n"
+        "g: <N: i8> () -> i8 = N * 2;\n");
+    REQUIRE_FALSE(result.has_errors());
+    CHECK(result.cpp1.find("return cpp2::checked_add(x, N); }") != std::string::npos);
+    CHECK(result.cpp1.find("return cpp2::checked_mul(N, 2); }") != std::string::npos);
+}

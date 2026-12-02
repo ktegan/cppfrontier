@@ -162,8 +162,8 @@ auto is_integer_literal_token(std::string_view text) -> bool {
 
 // Decides which expressions of a statement are known to have an integer
 // type, for the `checked-arithmetic` experiment. Known are an integer
-// literal; a local, parameter or data member declared with an integer type
-// or an alias of one, a data member named `x`, `this.x` or `that.x`, a local
+// literal; a local, parameter, value template parameter or data member
+// declared with an integer type or an alias of one, a data member named `x`, `this.x` or `that.x`, a local
 // or statement parameter whose deduced type comes from a known integer
 // initializer, or a capture of a known integer; `x as T` and `: T = x` with
 // an integer `T`; and the arithmetic, shift, bitwise, sign, `~`, `++` and
@@ -315,6 +315,11 @@ private:
         // A using-declaration names the object it declares.
         found = scopes_->resolve(*found);
         using kind = scope_model::entry_kind;
+        // A value template parameter `N: int`.
+        if (found->kind == kind::template_parameter) {
+            return !found->type.empty() && !found->type.is_wildcard() &&
+                integer_type(found->type, {found->scope, found->ordinal});
+        }
         if (found->kind != kind::object && found->kind != kind::parameter &&
             found->kind != kind::statement_parameter) {
             return false;

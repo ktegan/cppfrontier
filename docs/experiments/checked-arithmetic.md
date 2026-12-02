@@ -8,7 +8,7 @@ Explores: a new feature.
 Integer `+`, `-`, `*`, `/`, `%`, unary `-`, `+=`, `-=`, `*=`, `/=`, `%=`, `++`
 and `--` are checked for overflow at run time, when the translator knows that every operand is an
 integer: declared with an integer type or an alias of one declared here
-(`I: type == i32`), deduced from a known integer (`x := n`, a statement
+(`I: type == i32`), also a value template parameter (`<N: int>`), deduced from a known integer (`x := n`, a statement
 parameter `(copy i := n)`, `c := n$`), or a `$` capture of a known integer.
 They lower to the `cpp2::checked_*` helpers of `runtime/cpp2checked.h`, which compute the same result as the plain operator
 and report a violation of the `cpp2::arithmetic_safety` contract group when
@@ -118,6 +118,7 @@ p2.cpp2(8) unsigned int fnv1a(cpp2::impl::in<std::basic_string_view<char> >): Ar
   - names declared with an integer type, or locals deduced from a known
     integer initializer (`i := 1`), also when qualified (`limits::max`) or
     named by a using-declaration (`using limits::max;`);
+  - value template parameters of an integer type (`<N: int>`);
   - data members declared with an integer type, named in a member function
     as `x`, `this.x` or `that.x`, so the compound assignments that
     `@quantity` generates, and through them its other operators, are
