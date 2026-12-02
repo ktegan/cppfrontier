@@ -157,7 +157,10 @@ vector it is iterating over.
   the first parameter of the function that lookup finds, as in
   [`linear`](linear.md#rules-and-diagnostics). Its type is known as in
   [`use-after-move`](use-after-move.md#rules-and-diagnostics), so a
-  deduced `q := P();` is a `P`.
+  deduced `q := P();` is a `P`. A receiver conflicts with a member of its
+  own also when the function is a base's, `dd.inc(dd.d)` for a member
+  `inc` of `B` and `d` of a `D` derived from it, since a virtual call in
+  `inc` may reach `d`.
 - The texts of a statement are checked once each: an expression, an
   initializer, including a named return value's and a destructuring
   declaration's, a condition and a statement parameter's initializer. A

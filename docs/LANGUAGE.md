@@ -363,7 +363,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   using-declaration, is `type-and-function` at the using-declaration.
   Overloaded functions, and a type and a
   function or object with one name in different scopes, are accepted.
-- **Templates.** Metafunctions come before template parameters, and a
+- **Templates.** Cpp2 has no explicit specialization; one is written as
+  Cpp1, `template<> struct X<int> { ... };`. Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list; any other empty
   template parameter or argument is diagnosed, as is a `=` without a
   default. A pack is declared `Ts...: type`, never `Ts: type...`
@@ -1326,7 +1327,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or after a number, as `a .. b` or `1..f()`, is meant as a range, which is
   `..<` or `..=`, and is `range-dots`.
   A range does not chain: a range as the last bound of another, as in
-  `1 ..< 3 ..< 5`, is `chained-range` unless parenthesized.
+  `1 ..< 3 ..< 5`, is `chained-range` unless parenthesized. A range steps
+  its first value with `++` until it equals the last, as upstream, so its
+  last value must be reachable: `5 ..< 2` and `0.5 ..< 3.0` do not end.
 - **Qualified UFCS.** When `N::f` resolves to a function with a `this`
   parameter of a type this translation unit declares (`N` may be an alias
   of one or of a specialization of one, and the name may begin with `::`), or `N::f` finds no
