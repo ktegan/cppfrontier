@@ -186,6 +186,17 @@ auto scope_model::parameter_symbol(const parameter& value,
     return invalid_symbol;
 }
 
+auto scope_model::template_parameter_symbol(const template_parameter& value,
+                                            symbol_id parent) const -> symbol_id {
+    const auto found = parameter_symbols_.find(
+        {value.name, value.name_span.begin.line, value.name_span.begin.column});
+    if (found == parameter_symbols_.end()) return invalid_symbol;
+    for (const auto* candidate : found->second) {
+        if (candidate->parent == parent) return candidate->id;
+    }
+    return invalid_symbol;
+}
+
 auto scope_model::add_entry(entry value) -> std::size_t {
     const auto index = entries_.size();
     if (!value.name.empty()) {
@@ -220,6 +231,7 @@ auto scope_model::add_function_scope(const ir_declaration& declaration, scope_ki
         value.type = parameter.type;
         value.is_constant = !parameter.type.empty();
         value.span = declaration.span;
+        value.symbol = template_parameter_symbol(parameter, declaration.symbol);
         value.scope = scope;
         value.ordinal = signature;
         static_cast<void>(add_entry(std::move(value)));
@@ -354,6 +366,7 @@ auto scope_model::add_declaration(const ir_declaration& declaration, std::size_t
         template_value.type = parameter.type;
         template_value.is_constant = !parameter.type.empty();
         template_value.span = declaration.span;
+        template_value.symbol = template_parameter_symbol(parameter, declaration.symbol);
         template_value.scope = inner;
         static_cast<void>(add_entry(std::move(template_value)));
     }

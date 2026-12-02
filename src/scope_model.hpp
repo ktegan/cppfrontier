@@ -286,6 +286,8 @@ private:
     // The symbol of `value`, declared in `parent` when one is given.
     [[nodiscard]] auto parameter_symbol(const parameter& value,
                                         std::optional<symbol_id> parent) const -> symbol_id;
+    [[nodiscard]] auto template_parameter_symbol(const template_parameter& value,
+                                                 symbol_id parent) const -> symbol_id;
     auto add_declaration(const ir_declaration& declaration, std::size_t scope, bool generated)
         -> void;
     auto add_function_scope(const ir_declaration& declaration, scope_kind kind,

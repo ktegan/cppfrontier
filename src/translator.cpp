@@ -441,27 +441,6 @@ translation_result translator::translate_source(const std::string& source_data,
             reserve_namespace(declaration.name, declaration.span);
         }
     }
-    // Template parameters have no symbol.
-    const auto reserve_template_parameters = [&](const auto& self,
-                                                 const ir_declaration& declaration) -> void {
-        for (const auto& parameter : declaration.template_parameters) {
-            reserve(parameter.name, declaration.span);
-            if (parameter.type.empty()) reserve_namespace(parameter.name, declaration.span);
-        }
-        for (const auto& member : declaration.members) self(self, member);
-        if (!declaration.function_statements) return;
-        ir_detail::visit_statements(declaration.function_statements->statements,
-                                    [&](const statement& value) {
-            const auto* form = std::get_if<statement::declaration_form>(&value.form);
-            if (form == nullptr || !form->declaration) return;
-            for (const auto& parameter : form->declaration->template_parameters) {
-                reserve(parameter.name, value.span);
-            }
-        });
-    };
-    for (const auto& declaration : program.declarations) {
-        reserve_template_parameters(reserve_template_parameters, declaration);
-    }
     // A declaration has the tokens up to the next one, which recovery from
     // its error skips; the declarations generated for function expressions
     // follow the source, within the declarations that hold them.

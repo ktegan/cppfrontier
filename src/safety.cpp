@@ -2967,14 +2967,21 @@ public:
     }
 
     auto check() -> std::vector<diagnostic> {
+        // A template parameter's default is checked with its declaration's.
+        auto template_parameters = std::set<std::pair<std::uint32_t, std::uint32_t>>{};
+        ir_detail::visit_declarations(program_.declarations, [&](const ir_declaration& value) {
+            check_null_defaults(value.template_parameters);
+            for (const auto& parameter : value.template_parameters) {
+                template_parameters.insert(
+                    {parameter.name_span.begin.line, parameter.name_span.begin.column});
+            }
+        });
         for (const auto& value : program_.symbols) {
-            if (value.kind == declaration_kind::object && !value.name.empty()) {
+            if (value.kind == declaration_kind::object && !value.name.empty() &&
+                !template_parameters.contains({value.span.begin.line, value.span.begin.column})) {
                 check_null_initializer(value);
             }
         }
-        ir_detail::visit_declarations(program_.declarations, [&](const ir_declaration& value) {
-            check_null_defaults(value.template_parameters);
-        });
         check_uses(*tokens_);
         for (const auto& expression : program_.function_expressions) {
             for (const auto& capture : expression.captures) {

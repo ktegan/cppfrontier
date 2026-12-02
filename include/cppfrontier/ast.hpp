@@ -97,6 +97,7 @@ enum class return_deduction : std::uint8_t {
 
 struct template_parameter final {
     std::string name;
+    source_span name_span;
     // A value parameter's type, such as `i32` in `N: i32`, or `_`; empty for a
     // type parameter, `T` or `T: type`.
     type_id type;

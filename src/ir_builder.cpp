@@ -464,6 +464,14 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
         if (output.kind == declaration_kind::object && output.name == "_") {
             output.name = anonymous_object_name(output.span.begin);
         }
+        for (const auto& input_parameter : input.template_parameters) {
+            if (input_parameter.name.empty()) continue;
+            static_cast<void>(add_symbol(result.program, {
+                invalid_symbol, input_parameter.name,
+                input_parameter.is_type_parameter() ? declaration_kind::type
+                                                    : declaration_kind::object,
+                output.symbol, 0, input_parameter.type, input_parameter.name_span}));
+        }
         for (const auto& input_parameter : input.parameters) {
             static_cast<void>(add_symbol(result.program, {
                 invalid_symbol, input_parameter.name, declaration_kind::object, output.symbol, 0,

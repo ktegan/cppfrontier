@@ -2495,6 +2495,7 @@ auto token_cursor::template_parameters(std::size_t& index,
                 return false;
             }
             parsed.name = current.text;
+            parsed.name_span = current.span;
             name_token = position;
             if (position + 1 < *close && token_at(position + 1).text == "...") {
                 parsed.is_variadic = true;

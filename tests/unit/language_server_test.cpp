@@ -519,3 +519,22 @@ TEST_CASE("language server lists symbols in source order", "[language-server][sy
     for (const auto& value : symbols.symbols) names.push_back(value.name);
     CHECK(names == std::vector<std::string>{"f", "g", "c", "d", "h"});
 }
+
+TEST_CASE("language server lists and resolves template parameters", "[language-server][symbols][hunt]") {
+    cppfrontier::language_server server;
+    const auto symbols = server.open_document({"file:///templates.cpp2", 1,
+        "k: <U: type, V: int> (u: U) -> int = V;\n"
+        "box: <T: type> type = { t: T = (); }\n"});
+    auto names = std::vector<std::string>{};
+    for (const auto& value : symbols.symbols) names.push_back(value.name);
+    CHECK(names == std::vector<std::string>{"k", "U", "V", "u", "box", "T", "t"});
+    const auto u = server.goto_definition("file:///templates.cpp2", 1, {1, 26});
+    REQUIRE(u.found);
+    CHECK(u.span.begin.column == 5);
+    const auto v = server.goto_definition("file:///templates.cpp2", 1, {1, 38});
+    REQUIRE(v.found);
+    CHECK(v.span.begin.column == 14);
+    const auto current = server.goto_definition("file:///templates.cpp2", 1, {2, 28});
+    REQUIRE(current.found);
+    CHECK(current.span.begin.column == 7);
+}
