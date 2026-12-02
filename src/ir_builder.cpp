@@ -158,12 +158,13 @@ auto is_dependent_alias(const std::string& alias, const std::vector<std::string>
 // `function_names` are the template parameters of the function, which its
 // locals' function types mark; see `mark_dependent_function_parameters`.
 auto mark_statement_types(statement_list& statements, std::vector<std::string> names,
-                          const std::vector<std::string>& function_names) -> void {
+                          const std::vector<std::string>& function_names,
+                          const std::vector<std::string>& types) -> void {
     for (auto& value : statements) {
         if (auto* form = std::get_if<statement::declaration_form>(&value->form);
             form != nullptr && form->declaration) {
             const auto& data = *form->declaration;
-            mark_dependent_names(form->declaration->type, names);
+            mark_dependent_names(form->declaration->type, names, types);
             mark_dependent_function_parameters(form->declaration->type, function_names);
             if (data.kind == declaration_kind::type && is_dependent_alias(data.alias, names)) {
                 names.push_back(data.name);
@@ -171,21 +172,21 @@ auto mark_statement_types(statement_list& statements, std::vector<std::string> n
         }
         else if (auto* block = std::get_if<statement::block_form>(&value->form)) {
             for (auto& parameter : block->parameters) {
-                mark_dependent_names(parameter.value.type, names);
+                mark_dependent_names(parameter.value.type, names, types);
                 mark_dependent_function_parameters(parameter.value.type, function_names);
             }
             for (auto& handler : block->handlers) {
-                mark_dependent_names(handler.caught.type, names);
+                mark_dependent_names(handler.caught.type, names, types);
                 mark_dependent_function_parameters(handler.caught.type, function_names);
             }
         }
         else if (auto* loop = std::get_if<statement::loop_form>(&value->form);
                  loop != nullptr && loop->range_parameter) {
-            mark_dependent_names(loop->range_parameter->type, names);
+            mark_dependent_names(loop->range_parameter->type, names, types);
             mark_dependent_function_parameters(loop->range_parameter->type, function_names);
         }
         for_each_nested_list(*value, [&](statement_list& nested) {
-            mark_statement_types(nested, names, function_names);
+            mark_statement_types(nested, names, function_names, types);
         });
     }
 }
@@ -232,6 +233,9 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
     // The template parameters of the declarations being built, and the packs
     // of the types among them.
     auto type_packs = std::vector<std::string>{};
+    // The qualified names of the types nested in the types of enclosing
+    // templates, `nest::deep`; see `mark_dependent_names`.
+    auto template_types = std::vector<std::string>{};
     // The template parameters of each written declaration. A function
     // expression is built at file scope, but its types may name those of the
     // declarations it is written in.
@@ -266,6 +270,7 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
         output.using_name = input.using_name;
         output.special_member = ir_declaration::special_member_kind::none;
         const auto enclosing_names = template_names.size();
+        const auto enclosing_types = template_types.size();
         const auto enclosing_packs = type_packs.size();
         if (output.kind == declaration_kind::function) output.enclosing_packs = type_packs;
         if (output.kind == declaration_kind::type) {
@@ -294,7 +299,7 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
         // A base is not a dependent name, since Cpp1 base lists do not take
         // `typename`, also for `this: type T::base`, but its member templates
         // take `template`.
-        mark_dependent_names(output.type, template_names);
+        mark_dependent_names(output.type, template_names, template_types);
         if (output.name == "this") {
             auto& base = output.type.kind == type_kind::pack && !output.type.children.empty()
                 ? output.type.children.front() : output.type;
@@ -302,14 +307,14 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
             base.has_type_marker = false;
         }
         for (auto& parameter : output.template_parameters) {
-            mark_dependent_names(parameter.type, template_names);
-            mark_dependent_names(parameter.default_type, template_names);
+            mark_dependent_names(parameter.type, template_names, template_types);
+            mark_dependent_names(parameter.default_type, template_names, template_types);
         }
         for (auto& parameter : output.parameters) {
-            mark_dependent_names(parameter.type, template_names);
+            mark_dependent_names(parameter.type, template_names, template_types);
         }
         for (auto& named : output.named_returns) {
-            mark_dependent_names(named.value.type, template_names);
+            mark_dependent_names(named.value.type, template_names, template_types);
         }
         // The value template parameters and parameters of fundamental type.
         auto fundamental_names = std::vector<std::string>{};
@@ -457,7 +462,8 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
         if (input.block_body) {
             auto body = std::make_unique<function_body>();
             body->statements = build_statements(input.block_body->statements, result.program, output.symbol);
-            mark_statement_types(body->statements, template_names, function_names);
+            mark_statement_types(body->statements, template_names, function_names,
+                                 template_types);
             output.function_statements = std::move(body);
         }
         if (output.is_entry_point) check_main(output, result.diagnostics);
@@ -469,6 +475,22 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
                 ((in_template && member->alias.empty()) ||
                  is_dependent_alias(member->alias, template_names))) {
                 template_names.push_back(member->name);
+            }
+        }
+        // The types nested in those, `nest::deep`, are types as template arguments.
+        if (in_template) {
+            const auto nested = [&](const auto& recurse, const declaration& type,
+                                    const std::string& prefix) -> void {
+                for (const auto& member : type.members) {
+                    if (member->kind != declaration_kind::type) continue;
+                    template_types.push_back(prefix + "::" + member->name);
+                    recurse(recurse, *member, prefix + "::" + member->name);
+                }
+            };
+            for (const auto& member : input.members) {
+                if (member->kind == declaration_kind::type && member->alias.empty()) {
+                    nested(nested, *member, member->name);
+                }
             }
         }
         output.members.reserve(input.members.size());
@@ -581,6 +603,7 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
             }
         }
         template_names.resize(enclosing_names);
+        template_types.resize(enclosing_types);
         type_packs.resize(enclosing_packs);
         return output;
     };

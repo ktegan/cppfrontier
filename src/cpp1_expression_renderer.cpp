@@ -779,8 +779,8 @@ private:
         const auto member = previous == "." || previous == ".." || previous == "->";
         // `type T::member` marks a dependent type.
         if (keyword && value.text == "type" && !member && previous != "::" &&
-            (next == "::" || (index + 1 < tokens_->size() &&
-                              (*tokens_)[index + 1].kind == expression_token_kind::identifier))) {
+            index + 1 < tokens_->size() &&
+            (*tokens_)[index + 1].kind == expression_token_kind::identifier) {
             return "typename";
         }
         if (keyword && value.text == "this" && !member) return "(*this)";
@@ -1134,8 +1134,7 @@ private:
     // A name marked `type` is a type: `type T::y<int>` is `typename T::template y<int>`.
     [[nodiscard]] auto is_marked_type(std::size_t index) const -> bool {
         return keyword(index) == "type" && index + 1 < tokens_->size() &&
-            (token(index + 1) == "::" ||
-             (*tokens_)[index + 1].kind == expression_token_kind::identifier);
+            (*tokens_)[index + 1].kind == expression_token_kind::identifier;
     }
 
     // The member templates of a dependent scope in a qualified name, which take

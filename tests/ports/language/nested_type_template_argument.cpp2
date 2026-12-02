@@ -1,0 +1,21 @@
+// Source: Cpp1 `std::vector<typename nest::deep>` in a class template,
+// ported. A template argument that names a type nested in a type of an
+// enclosing template, `nest::deep` in `outer<T>`, is a type, so it lowers
+// with `typename`; another dependent qualified name in a template argument
+// needs the `type` marker, as a value is also possible. Upstream emits
+// `std::vector<nest::deep>`, a type/value mismatch.
+outer: <T> type = {
+    nest: type = {
+        deep: @struct type = { v: int = 4; }
+    }
+    items: std::vector<nest::deep> = ();
+    count: (inout this) -> int = {
+        items.push_back((type nest::deep)());
+        return items[0].v + items.ssize();
+    }
+}
+main: () = {
+    o: outer<int> = ();
+    std::cout << o.count() << "\n";
+    _ = o;
+}

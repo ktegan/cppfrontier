@@ -494,8 +494,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   templated component); a base, in the base list and a constructor's member
   initializers, takes only `template`, `outer<T>::template inner<int>`. Template arguments are not marked, since Cpp2 does
   not say whether `T::x` there is a type or a value; the `type` marker
-  decides. A marked name that is not qualified, `type T` or `type int`,
-  lowers without `typename`, which Cpp1 allows only before a qualified name.
+  decides, except for a type nested in a type of an enclosing template,
+  `nest::deep` in `outer<T>`, which is known to be a type. `type` marks a
+  type only before a name; `type::x` names a member of a namespace `type`.
+  A marked name that is not qualified, `type T` or `type int`, lowers
+  without `typename`, which Cpp1 allows only before a qualified name.
   The Cpp1 `typename` begins only a requires-expression's type requirement,
   `typename T::x;`, where it is kept also before a name that is not
   qualified, `typename v<T>;`; elsewhere it is `cpp1-typename`. A template argument in

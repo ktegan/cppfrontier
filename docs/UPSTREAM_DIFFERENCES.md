@@ -35,7 +35,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   then `A::x`), with a nested type of an enclosing template (`nest::deep` in
   `outer<T>`), or with a scope whose template arguments name one
   (`std::vector<T>::size_type`), and to a member of a `decltype(e)` scope.
-  Upstream omits them. Template arguments still need the `type` marker.
+  Upstream omits them. Template arguments still need the `type` marker,
+  except a type nested in a type of an enclosing template
+  (`std::vector<nest::deep>` in `outer<T>`, `nested_type_template_argument`
+  port).
 - In a template, an unqualified name of a data member or function of a
   Cpp2 base is `this->name`, or `Base::name` for a static one, as Cpp1 does
   not look into a dependent base, so

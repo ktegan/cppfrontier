@@ -149,8 +149,10 @@ struct type_parse_options final {
 // components with template arguments take `template`; and members of a
 // `decltype` scope, such as `decltype(x)::value_type`. Template arguments are
 // not type positions, since a dependent name there may be a value, unless
-// marked `type`.
-auto mark_dependent_names(type_id& type, const std::vector<std::string>& names) -> void;
+// marked `type` or one of `types`, the qualified names of the types that an
+// enclosing template declares, as `nest::deep`.
+auto mark_dependent_names(type_id& type, const std::vector<std::string>& names,
+                          const std::vector<std::string>& types = {}) -> void;
 
 // Marks the names in `names`, of values of fundamental type, that each
 // expression and `decltype` in `type` mentions.
