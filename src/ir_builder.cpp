@@ -577,10 +577,18 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
 
 auto name_named_return_types(ir_program& program) -> void {
     // The names taken in each Cpp1 scope: a namespace is one scope wherever
-    // it is reopened, and shares it with an anonymous namespace in it, whose
-    // names its lookup also finds; each type is its own.
+    // it is reopened, and shares it with an anonymous namespace in it and a
+    // namespace that a using-directive in it nominates, whose names its lookup
+    // also finds; each type is its own.
     using scope_name = std::pair<std::string, const ir_declaration*>;
     auto taken = std::set<scope_name>{};
+    auto shared = std::map<std::string, std::string>{};
+    const auto find = [&](std::string space) {
+        for (auto found = shared.find(space); found != shared.end(); found = shared.find(space)) {
+            space = found->second;
+        }
+        return space;
+    };
     const auto walk = [&](const auto& self, std::vector<ir_declaration>& members,
                           const std::string& space, const ir_declaration* type,
                           const auto& action) -> void {
@@ -595,9 +603,38 @@ auto name_named_return_types(ir_program& program) -> void {
             }
         }
     };
+    // A nominated namespace `A` of `using A::_;` in `::N` is the innermost
+    // of `::N::A` and `::A` that is declared.
+    auto spaces = std::set<std::string>{};
+    auto directives = std::vector<std::pair<std::string, std::string>>{};
     walk(walk, program.declarations, {}, nullptr,
          [&](const ir_declaration& member, const std::string& space, const ir_declaration* type) {
-             taken.insert({space + "::" + member.name, type});
+             if (type != nullptr) return;
+             if (member.kind == declaration_kind::namespace_node && member.alias.empty()) {
+                 spaces.insert(member.name == "_" ? space : space + "::" + member.name);
+             }
+             if (member.kind == declaration_kind::using_declaration &&
+                 member.using_name.ends_with("::_")) {
+                 directives.emplace_back(space,
+                     member.using_name.substr(0, member.using_name.size() - 3));
+             }
+         });
+    for (const auto& [space, target] : directives) {
+        auto outer = target.starts_with("::") ? std::string{} : space;
+        const auto name = target.starts_with("::") ? target : "::" + target;
+        for (;; outer.resize(outer.rfind("::"))) {
+            if (spaces.contains(outer + name)) {
+                if (const auto from = find(outer + name), to = find(space); from != to) {
+                    shared[from] = to;
+                }
+                break;
+            }
+            if (outer.empty()) break;
+        }
+    }
+    walk(walk, program.declarations, {}, nullptr,
+         [&](const ir_declaration& member, const std::string& space, const ir_declaration* type) {
+             taken.insert({(type == nullptr ? find(space) : space) + "::" + member.name, type});
          });
     // Each result type is `f_ret`, else `f_ret_2`, `f_ret_3`, ..., the first
     // name its scope does not declare or give an overload's result type.
@@ -608,11 +645,12 @@ auto name_named_return_types(ir_program& program) -> void {
                  return;
              }
              const auto base = member.type.text;
+             const auto scope = type == nullptr ? find(space) : space;
              auto name = base;
-             for (auto count = 2; taken.contains({space + "::" + name, type}); ++count) {
+             for (auto count = 2; taken.contains({scope + "::" + name, type}); ++count) {
                  name = base + "_" + std::to_string(count);
              }
-             taken.insert({space + "::" + name, type});
+             taken.insert({scope + "::" + name, type});
              if (name != base) member.type = parse_type(name);
          });
 }

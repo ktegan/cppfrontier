@@ -5336,3 +5336,27 @@ TEST_CASE("An #else is reported once: as unmatched, or as the second of its #if"
     CHECK(error_lines("#if 1\n#else\n#else\n#endif\nmain: () = {}\n") ==
           std::vector<std::string>{"3:1: #else already encountered for this #if"});
 }
+
+TEST_CASE("file tags of two files of one name in two directories differ", "[hunt]") {
+    const auto translate = [](const char* path) {
+        auto options = cppfrontier::translation_options{};
+        options.source_path = path;
+        return cppfrontier::translator{}
+            .translate_source("_: int = 1;\nf: () -> (r: int, s: int) = { r = 1; s = 2; }\n",
+                              options)
+            .cpp1;
+    };
+    const auto first = translate("a/util.cpp2");
+    const auto second = translate("b/util.cpp2");
+    INFO(first);
+    INFO(second);
+    const auto tag = [](const std::string& text, std::string_view prefix) {
+        const auto begin = text.find(prefix);
+        return begin == std::string::npos ? std::string{}
+            : text.substr(begin, text.find_first_of(" ;{", begin) - begin);
+    };
+    CHECK(tag(first, "cpp2_returns_util_cpp2_").size() > 23);
+    CHECK(tag(first, "cpp2_returns_util_cpp2_") != tag(second, "cpp2_returns_util_cpp2_"));
+    CHECK(tag(first, "auto_util_cpp2_") != tag(second, "auto_util_cpp2_"));
+    CHECK(translate("a/util.cpp2") == first);
+}

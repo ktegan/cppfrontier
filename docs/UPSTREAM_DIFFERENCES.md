@@ -777,9 +777,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   (`named_return_anonymous_namespace` port); upstream emits an `f_ret` in
   each, which lookup finds as ambiguous.
 - A namespace function's result struct is in an inline namespace named
-  after its file (`inline namespace cpp2_returns_main_cpp2 { struct f_ret
+  after its file and a hash of its path as given
+  (`inline namespace cpp2_returns_main_cpp2_1b2c3d4e { struct f_ret
   {...}; }`), so the structs of functions of one name in two translation
-  units are distinct types (`named_return_link` port). Upstream declares
+  units, also of two files of one name in two directories, are distinct types (`named_return_link` port). Upstream declares
   `struct f_ret` in each, two definitions of one class, whose inline
   destructors the linker merges.
 - A member function's result struct that names a type incomplete where the
@@ -1799,8 +1800,9 @@ these differences.
   another lambda, since `[[` begins an attribute
   (`unchecked_subscript_calls` port); upstream's does not compile.
 - Unused-warning attributes: an object named `_` is `auto_<line>_<column>`
-  in every scope, and `auto_<file>_<line>_<column>` at namespace scope, with
-  each character of its file's name other than a letter or digit as `_`
+  in every scope, and `auto_<file>_<hash>_<line>_<column>` at namespace scope, with
+  each character of its file's name other than a letter or digit as `_` and
+  a hash of its path as given
   (upstream numbers them `auto_1`, `auto_2`, ... in each file, so the unnamed
   objects of a header and of a file that includes it, or of two translation
   units, have one name; `header_anonymous_objects` port), and a local one is

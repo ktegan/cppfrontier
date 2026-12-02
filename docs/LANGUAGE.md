@@ -934,9 +934,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   each later overload of `f` with named return values in the same namespace
   or type, `f_ret_2`, `f_ret_3`, and so on, skipping a name that the
   namespace or type declares (a function `f_ret` beside `f`). A namespace
-  shares these names with the anonymous namespaces in it, whose names its
-  lookup also finds. A namespace function's struct is declared in an inline
-  namespace named after its file, `cpp2_returns_main_cpp2` for `main.cpp2`,
+  shares these names with the anonymous namespaces in it and the namespaces
+  its using-directives (`using A::_;`) nominate, whose names its lookup
+  also finds. A namespace function's struct is declared in an inline
+  namespace named after its file and a hash of its path as given,
+  `cpp2_returns_main_cpp2_1b2c3d4e` for `main.cpp2`,
   so that the `f_ret` structs of two translation units are distinct types. A member
   function's named return values may have its own type, an enclosing type or
   a later nested type, also in a template argument, as in
