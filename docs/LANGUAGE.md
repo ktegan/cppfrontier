@@ -1292,7 +1292,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `size: (this) -> _ = items.size();` is `items.size()`, which Clang also
   compiles, where the fallback would name the `size` being deduced, and
   `m.scale()` stays a UFCS call where `scale: (this, x: int)` is a member.
-  When those members hide a namespace's function `f`, the call stays a UFCS
+  When those members hide a namespace's function `f`, and `x` is not `this`
+  or of a type declared here with a member `f`, the call stays a UFCS
   call whose fallback calls that function, `v.size2()` with a member
   `size2: (this)` and a free `size2: (v: std::vector<int>)`, through a
   using-declaration in a lambda around the call:

@@ -492,7 +492,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   by count, so that the fallback `f(x, args)` could not call them. Upstream
   emits `CPP2_UFCS(f)(x, args)`, which Clang rejects when that `f` has a
   deduced return type not yet deduced, as in `size: (this) -> _ = items.size();`.
-  When those members hide a namespace's function `f`, the fallback calls
+  When those members hide a namespace's function `f`, and `x` may lack a
+  member `f`, the fallback calls
   that function through a using-declaration in a lambda around the call;
   upstream's fallback finds the member, so the call does not compile
   (`ufcs_hidden_free_function` port).
