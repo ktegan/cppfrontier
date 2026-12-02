@@ -2161,7 +2161,9 @@ private:
 
     // The qualified name of the namespace's function `f` that the member
     // functions of an enclosing type hide from the fallback `f(x, args)` of
-    // the call `x.f(args)` when none of them takes `x, args`, else empty.
+    // the call `x.f(args)` when none of them takes `x, args`, else empty; and
+    // empty when `x` is `this` or of a type declared here that has a member
+    // `f`, which the call calls.
     [[nodiscard]] auto hidden_free_function(const expression& node) const -> std::string {
         const auto& member = node.children.front().children[1];
         if (options_.scopes == nullptr || !options_.point.valid() ||
@@ -2179,6 +2181,16 @@ private:
         if (found == nullptr || expands || !scopes.no_member_takes(*found, node.children.size()) ||
             scopes.in_dependent_base(name, options_.point)) {
             return {};
+        }
+        const auto& object = node.children.front().children[0];
+        if (object.kind == expression_kind::name && object.last == object.first + 1 &&
+            token(object.first) == "this") {
+            return {};
+        }
+        if (const auto* type = receiver_type(object); type != nullptr) {
+            const auto* declared = declaration_of(*type);
+            const auto* own = declared == nullptr ? nullptr : scopes.member(*declared, name);
+            if (own != nullptr && own->kind == scope_model::entry_kind::function) return {};
         }
         const auto* outermost = scopes.enclosing_type(options_.point);
         for (const auto* outer = outermost; outer != nullptr;
