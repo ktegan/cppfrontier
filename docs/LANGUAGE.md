@@ -1743,7 +1743,10 @@ leaves open.
   of an enclosing block, and an `out` parameter, which the caller owns, and a
   named return value are not ordered against a local or each other:
   `f: (out o: int) -> (r: int) = { x: int; x = 1; r = x; o = r; }`.
-- **`out` arguments** initialize only where they are evaluated on every
+- **`out` arguments** are written `f(out a)`; a UFCS receiver is never an
+  `out` argument, so `a.init()` for `init: (out x: int)` reads `a`, which
+  before its initialization is a use before initialization, and is written
+  `init(out a)`. They initialize only where they are evaluated on every
   path, as an assignment does, in every expression, a returned value
   included; a `throw` ends a path. Every operand of a chain of `&&` is
   evaluated where it is true, and of `||` where it is false, so an `if`
