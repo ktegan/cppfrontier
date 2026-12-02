@@ -370,6 +370,10 @@ struct input_file final {
 };
 
 auto report_flag(const std::vector<flag>& flags, std::string_view argument) -> int {
+    if (argument.size() == 1) {
+        std::cerr << argument << " - missing compiler flag name (try " << argument << "help)\n";
+        return 1;
+    }
     auto candidates = std::vector<std::string>{};
     for (const auto& value : flags) {
         if (value.name.starts_with(argument.substr(1))) candidates.push_back(value.display_name());

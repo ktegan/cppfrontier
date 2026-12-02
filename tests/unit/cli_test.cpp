@@ -146,6 +146,10 @@ TEST_CASE("CLI rejects unknown and ambiguous flags as upstream", "[cli]") {
     CHECK(ambiguous.output == "-ver - ambiguous compiler flag name, did you mean one of these?\n"
                               "  -vers[ion]\n  -verb[ose]\n");
 
+    const auto lone = run_cli(scratch, {"-", "x.cpp2"});
+    CHECK(lone.exit_status == 1);
+    CHECK(lone.output == "- - missing compiler flag name (try -help)\n");
+
     const auto unsupported = run_cli(scratch, {"-debug", "x.cpp2"});
     CHECK(unsupported.exit_status == 1);
     CHECK(unsupported.output.find("-debug is not supported") != std::string::npos);

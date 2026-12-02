@@ -2008,6 +2008,8 @@ these differences.
 - When an output goes to stdout (`-output stdout`, or the input `stdin`),
   status lines and `@print` listings go to stderr, so stdout holds only the
   Cpp1; upstream writes them to stdout with it.
+- A lone `-` is `- - missing compiler flag name`; upstream lists every
+  flag as a candidate, its hidden `-_gen_build` and `-_debug` too.
 - Messages do not end with upstream's `(at 'token')`.
 - When a constructor's statement where a member's `member = ...` is expected
   sets an earlier member, `member-not-initialized` says that statement comes
