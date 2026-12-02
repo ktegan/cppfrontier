@@ -95,10 +95,10 @@ TEST_CASE("@regex reports invalid patterns and initializers", "[regex]") {
     CHECK(message("t: @regex type = { regex: std::string = std::string(); }\n") ==
           "Unknown string format 'std::string()'");
     CHECK(message("t: @regex type = { regex := \"a\\d\"; }\n") ==
-          "'\\d' is not an escape sequence of a string literal; write '\\\\d' for the pattern "
-          "'\\d', or use a raw string literal R\"(...)\"");
+          "'\\d' is not an escape sequence - write '\\\\d' for a backslash and 'd', or use a "
+          "raw string literal R\"(...)\"");
     CHECK(message("t: @regex type = { regex := \"\\x\"; }\n") ==
-          "the escape sequence '\\x' in this string needs hex digits for a value of at most 0xff");
+          "\\x needs hexadecimal digits");
     CHECK(message("t: @regex type = { regex := \"\\u12\"; }\n") ==
           "the escape sequence '\\u' in this string needs 4 hex digits naming a character");
     // Only `regex` and `regex_*` members are replaced.
@@ -262,10 +262,13 @@ TEST_CASE("@regex joins adjacent string literals, each decoded on its own",
     REQUIRE_FALSE(run.timed_out);
     CHECK(run.exit_status == 0);
     const auto errors = cppfrontier::translator{}.translate_source(
-        "t: @regex type = { regex := \"a\" \"(x)$\"; regex_d := \"a\" \"\\d\"; }\n");
-    REQUIRE(errors.diagnostics.size() == 2);
+        "t: @regex type = { regex := \"a\" \"(x)$\"; }\n");
+    REQUIRE(errors.diagnostics.size() == 1);
     CHECK(errors.diagnostics[0].message.starts_with("a regular expression cannot hold a string interpolation"));
-    CHECK(errors.diagnostics[1].message.starts_with("'\\d' is not an escape sequence"));
+    const auto escape = cppfrontier::translator{}.translate_source(
+        "t: @regex type = { regex_d := \"a\" \"\\d\"; }\n");
+    REQUIRE(escape.diagnostics.size() == 1);
+    CHECK(escape.diagnostics[0].message.starts_with("'\\d' is not an escape sequence"));
 }
 
 TEST_CASE("@regex reads Perl's POSIX classes and numbers groups in nested branch resets",
@@ -612,8 +615,8 @@ TEST_CASE("@regex reads an escape's argument without skipping x-mode whitespace"
             "t: @regex type = { regex := R\"(" + pattern + ")\"; }\n");
         return result.diagnostics.empty() ? std::string{} : result.diagnostics.front().message;
     };
-    CHECK(message("/\\x 41/x").ends_with("Missing hexadecimal digits after \\x."));
-    CHECK(message("/[\\x 41]/x").ends_with("Missing hexadecimal digits after \\x."));
+    CHECK(message("/\\x 41/x").ends_with("\\x needs hexadecimal digits"));
+    CHECK(message("/[\\x 41]/x").ends_with("\\x needs hexadecimal digits"));
     CHECK(message("/\\o {101}/x").ends_with("Missing opening bracket for \\o."));
     CHECK(message("/(?<n>a)\\k <n>/x").ends_with("Group escape has wrong operator."));
     CHECK_FALSE(message("/(a)\\g {1}/x").empty());

@@ -33,6 +33,15 @@ TEST_CASE("multi-word fundamental types are rejected", "[validation][types]") {
     }
 }
 
+TEST_CASE("a multi-word type ending in a joined '*' is rejected as one",
+          "[validation][types][hunt]") {
+    const auto result = translates("main: () = {\n    unsigned int* p = nullptr;\n}\n");
+    REQUIRE_FALSE(result.diagnostics.empty());
+    CHECK(result.diagnostics.front().code == "cpp1-multiword-type");
+    CHECK(result.diagnostics.front().message ==
+          "'unsigned int' is an old-style C/C++ multi-word type - did you mean 'uint'?");
+}
+
 TEST_CASE("single-word fundamental types remain valid", "[validation][types]") {
     for (const auto& type : {"char", "short", "int", "long", "double", "signed", "unsigned"}) {
         CAPTURE(type);
@@ -1083,8 +1092,9 @@ TEST_CASE("a parenthesis left open in an expression is reported at it",
           "[validation][recovery][hunt]") {
     CHECK(rejects_once("main: () = {\n    x := 1;\n    if (x > 0 {\n        x = 2;\n    }\n}\n",
                        "unmatched-open-parenthesis", 3, 8));
+    // A closer of the other kind is reported at it.
     CHECK(rejects_once("main: () = {\n    v: std::vector<int> = ();\n    x := v[(1 + 2];\n}\n",
-                       "unmatched-open-parenthesis", 3, 12));
+                       "mismatched-closer", 3, 18));
     // A closed group holds the error.
     CHECK(rejects_once("main: () = {\n    x := (1 + );\n}\n", "incomplete-expression", 2, 13));
 }
@@ -1240,18 +1250,22 @@ TEST_CASE("a Cpp1 local declaration is named as one", "[validation][recovery][hu
         const auto result = translates("main: () = {\n    " + std::string{statement} + "\n}\n");
         return result.diagnostics.size() == 1 ? result.diagnostics.front().message : "";
     };
-    CHECK(message("int y = 3;") == "to define a variable y of type int, write 'y: int = /* initializer */'");
+    CHECK(message("int y = 3;") == "to define a variable y of type int, write 'y: int = 3'");
     CHECK(message("int y;") == "to define a variable y of type int, write 'y: int = /* initializer */'");
     CHECK(message("std::string s(\"a\");") ==
           "to define a variable s of type std::string, write 's: std::string = /* initializer */'");
     CHECK(message("auto y = 3;") ==
-          "to define a variable y with deduced type, write 'y := /* initializer */'");
-    CHECK(message("retrun y;") == "invalid statement expression");
+          "to define a variable y with deduced type, write 'y := 3'");
+    CHECK(message("retrun y;") == "invalid statement expression - did you mean 'return'?");
     // A call, a member access or a following operator is not a Cpp1 declaration.
     CHECK(message("std::cout f() << 1;") == "invalid statement expression");
     CHECK(message("v.size size();") == "invalid statement expression");
-    CHECK(message("f(1)\n    g(2);") == "invalid statement expression");
-    CHECK(message("f(1)\n    x = 2;") == "invalid statement expression");
+    CHECK(message("f(1)\n    g(2);") ==
+          "unexpected text 'g' after an expression - is an operator or ';' missing?");
+    CHECK(message("f(1)\n    x = 2;") ==
+          "unexpected text 'x' after an expression - is an operator or ';' missing?");
+    CHECK(message("f(1) g;") ==
+          "unexpected text 'g' after an expression - is an operator or ';' missing?");
     CHECK(message("std::string s;") ==
           "to define a variable s of type std::string, write 's: std::string = /* initializer */'");
     CHECK(message("std::vector<int> v;") == "to define a variable v of type std::vector<int>, "
@@ -1270,11 +1284,11 @@ TEST_CASE("a Cpp1 declaration with specifiers or a declarator is named with its 
             ? result.diagnostics.front().message : "";
     };
     CHECK(message("const int c = 1;") ==
-          "to define a variable c of type const int, write 'c: const int = /* initializer */'");
+          "to define a variable c of type const int, write 'c: const int = 1'");
     CHECK(message("static int c = 1;") ==
-          "to define a variable c of type int, write 'static c: int = /* initializer */'");
+          "to define a variable c of type int, write 'static c: int = 1'");
     CHECK(message("constexpr int c = 1;") ==
-          "to define a compile-time constant c of type int, write 'c: int == /* value */'");
+          "to define a compile-time constant c of type int, write 'c: int == 1'");
     const auto binding = std::string{"a structured binding is Cpp1 - declare one object, as "
                                      "'value := /* initializer */', and use its elements"};
     CHECK(message("auto [a, b] = std::pair(1, 2);") == binding);
@@ -1283,16 +1297,16 @@ TEST_CASE("a Cpp1 declaration with specifiers or a declarator is named with its 
     CHECK(rejects_once("main: () = {\n    static auto [a, b] = std::pair(1, 2);\n}\n",
                        "cpp1-declaration", 2, 5));
     CHECK(message("constexpr auto c = 1;") ==
-          "to define a compile-time constant c with deduced type, write 'c :== /* value */'");
+          "to define a compile-time constant c with deduced type, write 'c :== 1'");
     CHECK(message("int* p = nullptr;") ==
-          "to define a variable p of type *int, write 'p: *int = /* initializer */'");
+          "to define a variable p of type *int, write 'p: *int = nullptr'");
     CHECK(message("S* p;") == "to define a variable p of type *S, write 'p: *S = /* initializer */'");
     CHECK(message("std::string const* p;") ==
           "to define a variable p of type *const std::string, "
           "write 'p: *const std::string = /* initializer */'");
     CHECK(message("const std::string* const p = nullptr;") ==
           "to define a variable p of type const *const std::string, "
-          "write 'p: const *const std::string = /* initializer */'");
+          "write 'p: const *const std::string = nullptr'");
     CHECK(message("auto& r = s;") ==
           "to define a variable r with deduced type, write 'r := /* initializer */' - Cpp2 has no "
           "reference variables; to refer to an object, take its address, as 'r := obj&'");
@@ -1588,7 +1602,7 @@ TEST_CASE("a problem in a parenthesized operand is reported inside it",
     CHECK(rejects_once(in_body("std::cout << (sizeof(x +));"), "incomplete-expression",
                        3, 28));
     CHECK(rejects_once(in_body("f(1 << (x +));"), "incomplete-expression", 3, 15));
-    CHECK(rejects_once(in_body("y := x + [1];"), "incomplete-expression", 3, 12));
+    CHECK(rejects_once(in_body("y := x + [1];"), "bracket-operand", 3, 14));
 }
 
 TEST_CASE("a globally qualified name after an operand is juxtaposed",

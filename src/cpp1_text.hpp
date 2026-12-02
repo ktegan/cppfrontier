@@ -86,10 +86,32 @@ auto for_each_operator_name(std::string_view text, const Function& function) -> 
     }
 }
 
+// Whether the text at `position`, after a number's `.`, is a fraction and an
+// exponent with digits: `e5` and `e-5` in a decimal literal, `p3` and `ap3` in
+// a hexadecimal one.
+inline auto is_fraction_and_exponent(std::string_view text, std::size_t position,
+                                     bool hexadecimal) -> bool {
+    if (hexadecimal) {
+        while (position < text.size() &&
+               (std::isxdigit(static_cast<unsigned char>(text[position])) != 0 ||
+                text[position] == '\'')) {
+            ++position;
+        }
+    }
+    if (position >= text.size() ||
+        std::string_view{hexadecimal ? "pP" : "eE"}.find(text[position]) == std::string_view::npos) {
+        return false;
+    }
+    ++position;
+    if (position < text.size() && (text[position] == '+' || text[position] == '-')) ++position;
+    return position < text.size() && std::isdigit(static_cast<unsigned char>(text[position])) != 0;
+}
+
 // End of the pp-number starting at `position`. `..` is excluded because it
 // begins a Cpp2 range operator, and `.` before an identifier or `::` because
-// `0.f()` and `0.::f()` are UFCS calls. A sign follows only an exponent, which is `e` in a decimal
-// literal and `p` in a hexadecimal one, so `0x1e+2` is `0x1e + 2`.
+// `0.f()` and `0.::f()` are UFCS calls, unless a fraction and exponent follow,
+// as in `1.e5` and `0x1.ap3`. A sign follows only an exponent, which is `e` in
+// a decimal literal and `p` in a hexadecimal one, so `0x1e+2` is `0x1e + 2`.
 inline auto pp_number_end(std::string_view text, std::size_t position) -> std::size_t {
     const auto hexadecimal = text.substr(position, 2) == "0x" || text.substr(position, 2) == "0X";
     const auto start = position;
@@ -110,6 +132,7 @@ inline auto pp_number_end(std::string_view text, std::size_t position) -> std::s
         // `0x.8p0` and `0x.ap0`: a `.` right after `0x` begins a hexadecimal
         // fraction, since `0x` alone is no number.
         else if (value == '.' && ((hexadecimal && position == start + 2) ||
+                                  is_fraction_and_exponent(text, position + 1, hexadecimal) ||
                                   (next != '.' && next != '_' &&
                                    !std::isalpha(static_cast<unsigned char>(next)) &&
                                    text.substr(position + 1, 2) != "::"))) {

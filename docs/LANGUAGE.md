@@ -433,9 +433,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   between two names declares as in Cpp1, which reads `S * p;` and
   `S * p = q;` as declarations when `S` is a type, so `a * b;` and
   `a * b = c;` are reported too; a product is discarded as `_ = a * b;`. A
+  multi-word fundamental type, as `unsigned int` in `unsigned int* p`, is
+  `cpp1-multiword-type`, which names its Cpp2 spelling (`uint`). A
   name followed by a name and `;`, as `S s;`, is `invalid-statement-expression`
   unless the type is qualified, a template or fundamental, since it is as
-  often a misspelled keyword. In a function body, a Cpp1 `for (init;
+  often a misspelled keyword, which the message names when the first name is
+  within two edits of `return`, `break`, `continue`, `while`, `throw`,
+  `inspect` or `assert`, as in `retrun y;`. A statement beginning with
+  `co_yield`, `co_await` or `co_return` is `coroutine`: Cpp2 has no
+  coroutines, so one is a Cpp1 function. In a function body, a Cpp1 `for (init;
   condition; step)` or `for (x : range)` is `cpp1-for`, which names the Cpp2
   loop, a Cpp1 `new T` is `cpp1-new` (`new` is otherwise a name, as in
   `unique.new<T>(args)`), `switch` and `goto` are `cpp1-statement`, and
@@ -671,6 +677,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   initializers may initialize it before any prolog: there it is `auto x`.
   A function with a body must initialize it, so it cannot be named `_`
   (`unnamed-out-parameter`) or be a pack (`out-parameter-pack`).
+- **Parameter packs.** A function parameter pack is the last parameter
+  (`parameter-pack-position`): one before another parameter could only be
+  deduced empty.
 - **Typed `forward` parameters** are `auto&& x` with the constraint
   `std::is_convertible_v<CPP2_TYPEOF(x), std::add_const_t<T>&>`, combined with
   any written `requires` clause. One whose type names a template parameter of
@@ -757,7 +766,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   and statement parameters, `(copy k := 4) :(y) = f(y);(k);`, but not after
   a member access `.` or `..`. After an expression
   body, `:(x) = f(x);(a)` invokes the function when the parenthesized text is an
-  expression list. Before `)`, `]`, `,`, `.`, `is`, `as`, a template argument
+  expression list; a `(` on a later line than the `;`, as in `f := :() = 1;`
+  followed by the line `(g(x));`, is `function-expression-call`. Before `)`, `]`, `,`, `.`, `is`, `as`, a template argument
   list's `>` or a braced initializer's `}`, the `;` ends only the function
   expression, as in `f(:() = 0;)`; otherwise, also before an `is` or `as`
   that a `:` follows, which declares that name, it ends the statement. An
@@ -832,7 +842,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `operator-assignment-default`, since the body `= { }` is memberwise.
 - **Contracts** are checked by the body, so a function without one (a pure
   virtual or `@interface` function, a defaulted `operator==`) cannot have
-  them (`contract-without-body`). A function's preconditions are checked
+  them (`contract-without-body`); in a body, `assert(...)` is the only
+  contract statement, and a statement `pre(...)` or `post(...)` is
+  `invalid-contract`, as upstream. A function's preconditions are checked
   on entry, before its named return values' initializers run, so one cannot
   read a named return value (`use-before-initialization`), as it cannot an
   `out` parameter; a postcondition's `r$` capture is taken after. A
@@ -1051,6 +1063,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   it is `comma-operator`, and inside a list it is a nested initializer. A
   sequence in one expression is a function expression, as in the fold
   `((:(_) = f(x$))(Is), ...)`.
+  A `[` cannot begin an expression, so `[1, 2]` and the Cpp1 lambda
+  `[](int x) { ... }` are `bracket-operand`; a list is `(1, 2)` and a
+  function expression `:(x) = x + 1;`.
 - **`()` is a default value** where a list goes, and as an argument, where
   it takes the parameter's type. As an operand, condition or index it has
   no type, and as a `for` range no element type: `1 + ()`, `x is ()`,
@@ -1077,7 +1092,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   name opens a template argument list only when an operand does not follow
   its close, and a joined `>>` is one token, so `x < y >> 1` and
   `f(a < b, c >> 1)` shift, and `std::vector<std::vector<int>> + 1` closes
-  two lists; write `v<int> > 0`, not `v<int>>0`.
+  two lists; write `v<int> > 0`, not `v<int>>0`, whose message suggests it.
+  A template argument list also ends before `&&` and `||`, which keeps
+  `x < 10 && y > -1` two comparisons, and at its first `>`, so a logical or
+  `>>` template argument is parenthesized: `f<(a && b)>()` and
+  `f<(8 >> 1)>()`, which the messages for `f<a && b>()` and `f<8 >> 1>()`
+  suggest. A `<<` does not end one, so `f<1 << 2>()` passes `4`.
 - **Template arguments.** A template argument list after a name makes
   `a<b>(c)` a call of `a<b>` with `c`. An object
   that is not a variable template, a parameter or a statement parameter is no
@@ -1116,10 +1136,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   after it, `xs... + 1`, `xs... is int` or `xs....size()`, is
   `expansion-operand`, and a parenthesized expansion `(xs...)` is a list,
   which an operand or argument is not (`comma-operator`). `xs...[i]` indexes
-  the pack. `move xs...` and `forward xs...` pass each element so.
-- **A fold has its own parentheses**, also as the only argument of a call:
-  `f(xs + ...)`, `return xs + ...;` and `pre(xs && ...)` are
-  `fold-parentheses`; write `f((xs + ...))`. Each operand is
+  the pack. `move xs...` and `forward xs...` pass each element so. An
+  expansion is no statement, so `xs...;` is `expansion-statement`, which
+  suggests the comma fold `_ = (xs, ...);`.
+- **A fold has its own parentheses**, which may be a call's when it is the
+  call's only argument: `f(xs + ...)` is `f((xs + ...))`, but
+  `return xs + ...;` and `pre(xs && ...)` are `fold-parentheses`, and
+  `f(1, xs + ...)` is an error too. Each operand is
   a prefix expression, possibly with `is` or `as`, as in Cpp1:
   `(xs > 0 && ...)` is `fold-operand`; write `((xs > 0) && ...)`.
 - **Arithmetic on an address.** `x&` is a pointer, so `x& + 1`, `1 + x&`,
@@ -1226,11 +1249,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   drops a trailing backslash.
 - **Numbers** are Cpp1 literals, user-defined literals included. A `.`
   before a name, `::` or another `.` ends one, so `1.f()` and `1.::f()` are
-  UFCS calls and `0..<n` a range. A sign continues a number only after its exponent, `e`
+  UFCS calls and `0..<n` a range, unless an exponent follows it, or in a
+  hexadecimal literal hexadecimal digits and an exponent: `1.e5`, `0x1.p3`
+  and `0x1.ap3` are one literal each. A sign continues a number only after its exponent, `e`
   in a decimal literal and `p` in a hexadecimal one, so `0x1e+2` is
   `0x1e + 2`, as upstream reads it. A `0x` or `0b` prefix must be followed
   by a digit of its base, or `0x` by a `.` and one, as in `0x.8p0`: `0x;`,
-  `0x.p0` and `0b2` are errors.
+  `0x.p0` and `0b2` are errors, and so is `0o7`, since `0o` is no prefix
+  (octal is `07`).
 - **Character literals** hold exactly one character or escape sequence, so
   `'ab'`, `'\\n'` and `''` are errors; Cpp1 gives a multi-character literal
   an implementation-defined `int` value. An unprefixed or `u8` literal holds
@@ -1240,7 +1266,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `'\u00e9'` is an error too, which upstream accepts, and a numeric escape
   names a value that fits the code unit, 32 bits for `U` and `L`, so
   `'\x100'`, `'\400'`, `u'\x10000'` and `U'\x100000000'` are errors, which GCC truncates with a warning, as is one in
-  a string literal, such as `"\x100"`. A user-defined suffix
+  a string literal, such as `"\x100"`. A named character `'\N{...}'` may need
+  more than one UTF-8 code unit, so it is an error in an unprefixed or `u8`
+  literal. In every literal, a universal character name names a code point,
+  at most `10FFFF` and not a surrogate, so `U'\U00110000'` and `"\uD800"` are
+  errors. Every escape sequence in a character or string literal is one of
+  Cpp1's, so `'\q'` and `"\e"` are errors (write `\x1b` for the escape
+  character), which GCC accepts with a warning, dropping the backslash, and
+  `\x` needs hexadecimal digits. A user-defined suffix
   is part of the literal, so `'a'_c as long` converts `'a'_c`.
 - **`not`.** `not` followed by whitespace or a comment is the operator `!`,
   so `not b` and `not/**/b` are `!b`. Otherwise `not` is an ordinary name: `not(b)` calls a function `not`
@@ -1264,6 +1297,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `size2: (this)` and a free `size2: (v: std::vector<int>)`, through a
   using-declaration in a lambda around the call:
   `[&]() -> decltype(auto) { using ::size2; return CPP2_UFCS(size2)(v)(); }()`.
+  `x..f()` is always the member call. A `..` with a space on either side,
+  or after a number, as `a .. b` or `1..f()`, is meant as a range, which is
+  `..<` or `..=`, and is `range-dots`.
+  A range does not chain: a range as the last bound of another, as in
+  `1 ..< 3 ..< 5`, is `chained-range` unless parenthesized.
 - **Qualified UFCS.** When `N::f` resolves to a function with a `this`
   parameter of a type this translation unit declares (`N` may be an alias
   of one or of a specialization of one, and the name may begin with `::`), or `N::f` finds no
@@ -1327,7 +1365,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `(x)$`, and the last `)$` of `(x:>(y)$)$` matches no `(`. It formats
   one value, so it holds no nested replacement field: a `{` or `}` in it, as
   in `(x:{})$`, is an error, which `std::format` would throw at run time.
-  An empty interpolation, `()$` or `( )$`, is `empty-interpolation`.
+  An empty interpolation, `()$` or `( )$`, is `empty-interpolation`, a `$`
+  with no expression before it, `($)$`, is `invalid-capture`, and a comment
+  in an interpolation, `(x /* note */)$`, is `interpolation-comment`; one
+  holding a `)`, which would end the interpolation, is a lexer error.
   `cpp2::to_string` converts the value: a `std::string` as itself, a `bool`
   as `true` or `false`, a `std::integral_constant` (such as what `x is T`
   may return) by its value, also with a format specification, a `char` as
@@ -1343,6 +1384,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `"(x)$"sv` is an error. Adjacent string literals are one literal, as in
   Cpp1, also when a piece has a suffix (`"a"sv "b"sv`), so neither can join
   an interpolated one: `"(x)$" L"b"` and `"a"s "(x)$"` are errors too.
+  The `std::string` is a temporary made at run time, so a `==` constant
+  cannot hold an interpolation, `k: std::string == "(x)$"`, and an object of
+  a view type written as a name ending in `string_view` or `span` cannot be
+  initialized from one, nor a function with such a result type return one,
+  as in `-> std::string_view = "(x)$"` (`interpolation-lifetime`).
   A string literal in an interpolation interpolates and is checked as one
   outside it, except that it may hold a `)$` with no `(`, as text:
   `(std::string(\")$\"))$` is `)$`.
@@ -1389,7 +1435,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Statement parameter lists.** A parenthesized list that a block or loop
   follows is statement parameters, since it cannot be an expression: `()`
   declares none, and a name without an initializer, as in `(x) { }`, is
-  `statement-parameter-initializer`.
+  `statement-parameter-initializer`. A statement takes one list, so
+  `(copy i := 0) (copy j := 2) while ...` is
+  `statement-parameter-declaration`; write `(copy i := 0, copy j := 2)`. A
+  parameter of any kind that is a fundamental type alone, as `do (i8)` or
+  `:(i8)`, has no name (`cpp1-keyword-name`).
 - **Conditions.** An `if`, `while` or `do` condition is not an assignment
   (`assignment-condition`); the `=` of an unnamed object `:T = v` in it is
   the object's initializer, so `if b > :int = 0 { }` compares.
@@ -1758,6 +1808,11 @@ leaves open.
   result of one comparison with the next element, which `cmp_*` would
   reject but a fold cannot call, so it is `comparison-fold`; a fold of a
   test of each element, `(... && (xs < n))`, is not.
+  A comparison, or an `is` test or inspect pattern, of an operand of known
+  pointer type with a string literal compares addresses, so `p == "abc"`
+  for `p: *const char` is `pointer-string-comparison`, whose message
+  suggests `std::string_view(p) == "abc"`; an interpolation is a
+  `std::string`, which compares text.
 - **Null pointers.** A pointer initialized or assigned from `nullptr`, an
   integer, `()` or a value of type `std::nullptr_t` written as one
   (`std::nullptr_t()`, `decltype(nullptr){}`), also in grouping parentheses, is rejected, whether it is
@@ -1989,7 +2044,8 @@ leaves open.
   `=` or `;`, is an unnamed Cpp1 enum or class, and `module :private;`
   begins a private module fragment.
 - **Declaration ends.** A Cpp2 declaration ends at the end of a line that
-  closes its brackets with `;`, or with a `}` that does not close a
+  closes its braces with `;`, though a `(` or `[` is left open (which is
+  reported), or with a `}` that does not close a
   requires-expression of its `requires` clause (a `{` that does not follow
   `=`), so its body may begin on the next line. Cpp1 code after it on the
   same line, as in `f: () = { } int g();`, is reported as Cpp1 that must

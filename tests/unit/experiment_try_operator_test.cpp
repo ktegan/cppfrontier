@@ -228,6 +228,7 @@ TEST_CASE("a capture ending in a try operator is rejected as one", "[experiments
     CHECK(issue.span.begin.line == 13);
     CHECK(issue.span.begin.column == 30);
     CHECK(issue.message.find("not in a capture") != std::string::npos);
+    CHECK(issue.message.ends_with("capture first and test the copy: 'half(n)$?'"));
 }
 
 TEST_CASE("a contract parses a try operator as the body does", "[experiments][try-operator][hunt]") {

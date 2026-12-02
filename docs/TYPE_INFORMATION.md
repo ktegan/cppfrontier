@@ -151,6 +151,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   type alias declared here for one. `v.size() >= 3` and a capture `x$` fail only
   in the Cpp1 compile. `char` has no
   known signedness, and hex, octal and binary literals may be unsigned.
+- **Pointer and string literal comparisons.** `pointer-string-comparison`
+  is reported when one operand of a comparison, `is` test or inspect pattern
+  is a string literal and the other's type is known to be a pointer.
 - **Division by zero.** Every `/` and `%` denominator is
   `CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(numerator), denominator)` (`_LITERAL`
   for a decimal literal), which checks

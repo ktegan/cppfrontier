@@ -1047,7 +1047,7 @@ auto hexadecimal_number(parse_context& ctx, int& number, bool& brackets) -> bool
         number_str = trim_copy(number_str);
     }
     else {
-        if (!is_hex_digit(ctx.current())) return ctx.fail("Missing hexadecimal digits after \\x.");
+        if (!is_hex_digit(ctx.current())) return ctx.fail("\\x needs hexadecimal digits");
         number_str = ctx.current();
         if (is_hex_digit(ctx.peek_no_skip())) {
             ctx.next_no_skip();

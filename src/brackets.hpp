@@ -140,8 +140,8 @@ auto angle_close(const Tokens& tokens, std::size_t open, std::size_t end)
 template<class Text, class Operand>
 auto template_argument_close(Text text, Operand operand, std::size_t open, std::size_t end)
     -> std::optional<std::size_t> {
-    static constexpr auto rejected = std::array<std::string_view, 17>{
-        "||", "?", "<=", "<=>", ">=", "<<", "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
+    static constexpr auto rejected = std::array<std::string_view, 16>{
+        "||", "?", "<=", "<=>", ">=", "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
         "^=", "<<=", ">>="};
     auto angles = std::size_t{0};
     auto groups = std::size_t{0};
@@ -186,8 +186,8 @@ auto template_argument_close(Text text, Operand operand, std::size_t open, std::
 template<class Text, class Operand>
 auto template_argument_closes(Text text, Operand operand, std::size_t end)
     -> std::vector<std::optional<std::size_t>> {
-    static constexpr auto rejected = std::array<std::string_view, 16>{
-        "||", "?", "<=", "<=>", ">=", "<<", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
+    static constexpr auto rejected = std::array<std::string_view, 15>{
+        "||", "?", "<=", "<=>", ">=", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
         "^=", "<<=", ">>="};
     struct scan final {
         std::size_t open;

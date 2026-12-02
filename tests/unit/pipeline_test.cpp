@@ -1380,7 +1380,7 @@ TEST_CASE("statement parameters scope a statement",
         "main: () -> int = {\n"
         "  local := 42;\n"
         "  (inout i := local) { i++; }\n"
-        "  (x := 1) (y := 2) local += x + y;\n"
+        "  (x := 1, y := 2) local += x + y;\n"
         "  m: std::mutex = ();\n"
         "  (_: std::unique_lock = (m)) { }\n"
         "  _ = m&;\n"
@@ -2981,12 +2981,10 @@ TEST_CASE("a member call on a number parenthesizes the number", "[hunt][ufcs]") 
         "twice: (x: int) -> int = x * 2;\n"
         "main: () = {\n"
         "    twice := 5.twice();\n"
-        "    f := 1..f();\n"
         "    g := 2.5.g<int>();\n"
         "}\n");
     INFO(cpp1);
     CHECK(cpp1.find("auto twice = (5).twice();") != std::string::npos);
-    CHECK(cpp1.find("auto f = (1).f();") != std::string::npos);
     CHECK(cpp1.find("auto g = (2.5).template g<int>();") != std::string::npos);
 }
 

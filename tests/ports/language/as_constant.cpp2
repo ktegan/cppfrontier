@@ -1,12 +1,13 @@
 // Source: expressions.md "as": a literal operand is converted at compile time
 // when the value is unchanged, and so is a named `==` constant of a
-// fundamental type or a value template parameter; an integer constant
-// converts to a floating-point type that holds it exactly. Upstream checks a
-// named constant at run time, where `k as u8` is narrowing, and rejects
-// `5 as double`.
+// fundamental type or a value template parameter, also in parentheses as
+// `(1) as u8`; an integer constant converts to a floating-point type that
+// holds it exactly. Upstream checks a named or parenthesized constant at run
+// time, where `k as u8` is narrowing, and rejects `5 as double`.
 k: i32 == 5;
 byte: <N: int> () -> int = (N as u8) as int;
 main: () = {
     std::cout << ((k as u8) as int) << " " << byte<200>() << " " << (5 as double) << " "
-              << (-3 as float) << " " << (k as double) << "\n";
+              << (-3 as float) << " " << (k as double) << " "
+              << ((1) as u8 as int) << "\n";
 }

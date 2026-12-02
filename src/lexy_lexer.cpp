@@ -297,10 +297,15 @@ auto split_type_closes(token_list& tokens) -> void {
 }
 
 // What is wrong with the number `text`, or empty: a `0x` or `0b` prefix must
-// be followed by a digit of its base, or for `0x` by `.` and one, `0x.8p0`.
+// be followed by a digit of its base, or for `0x` by `.` and one, `0x.8p0`,
+// and `0o` is no prefix.
 auto number_problem(std::string_view text) -> std::string {
     if (text.size() < 2 || text[0] != '0') return {};
     const auto base = static_cast<char>(std::tolower(static_cast<unsigned char>(text[1])));
+    if (base == 'o') {
+        return "'" + std::string{text.substr(0, 2)} + "' is not a C++ prefix - write 0" +
+            std::string{text.substr(2)} + " for octal";
+    }
     if (base != 'x' && base != 'b') return {};
     const auto first = base == 'x' && text.size() > 2 && text[2] == '.' ? std::size_t{3} : 2;
     const auto digit = text.size() > first ? text[first] : '\0';
@@ -371,6 +376,63 @@ auto numeric_escape_too_large(std::string_view text, std::size_t at, int bits) -
     return parsed.ec == std::errc::result_out_of_range || (value >> bits) != 0;
 }
 
+// The code point that the universal character name `\uXXXX`, `\UXXXXXXXX` or
+// `\u{X...}` at `at` of `text` names, or nullopt for another text. A value
+// too large for 32 bits is 0xffffffff.
+auto universal_code_point(std::string_view text, std::size_t at) -> std::optional<std::uint32_t> {
+    if (at + 2 >= text.size() || text[at] != '\\' || (text[at + 1] != 'u' && text[at + 1] != 'U')) {
+        return std::nullopt;
+    }
+    const auto braced = text[at + 2] == '{';
+    const auto begin = at + (braced ? 3 : 2);
+    const auto end = braced ? text.size() : std::min(begin + (text[at + 1] == 'u' ? 4 : 8), text.size());
+    auto value = std::uint32_t{0};
+    const auto parsed = std::from_chars(text.data() + begin, text.data() + end, value, 16);
+    if (parsed.ec == std::errc::result_out_of_range) return 0xffffffff;
+    return value;
+}
+
+// What is wrong with the universal character name at `at` of `text`, or empty:
+// it names a code point, at most 10FFFF and not a surrogate D800-DFFF.
+auto universal_name_problem(std::string_view text, std::size_t at) -> std::string {
+    const auto value = universal_code_point(text, at);
+    if (!value || (*value <= 0x10ffff && (*value < 0xd800 || *value > 0xdfff))) return {};
+    const auto end = text[at + 2] == '{' ? text.find('}', at) + 1
+        : at + (text[at + 1] == 'u' ? 6 : 10);
+    return "the universal character name '" + std::string{text.substr(at, end - at)} +
+        "' names no character - a code point is at most 10FFFF and is not a surrogate, "
+        "D800 to DFFF";
+}
+
+// What is wrong with the escape sequence at `at` of `text`, a string literal's
+// when `string`, or empty: it is a Cpp1 escape sequence, and `\x` has digits.
+auto escape_sequence_problem(std::string_view text, std::size_t at, bool string) -> std::string {
+    if (at + 1 >= text.size() || text[at] != '\\') return {};
+    const auto kind = text[at + 1];
+    if (kind == 'x') {
+        const auto first = at + 2 + (at + 2 < text.size() && text[at + 2] == '{');
+        const auto digit = first < text.size() ? text[first] : '\0';
+        return std::isxdigit(static_cast<unsigned char>(digit)) != 0
+            ? std::string{} : std::string{"\\x needs hexadecimal digits"};
+    }
+    if (std::string_view{"'\"?\\abfnrtvouUN"}.find(kind) != std::string_view::npos ||
+        (kind >= '0' && kind <= '7')) {
+        return {};
+    }
+    if (kind == 'e') {
+        return "'\\e' is not an escape sequence - write '\\x1b' for the escape character";
+    }
+    // The character after the backslash, with its UTF-8 continuation bytes.
+    auto end = at + 2;
+    while (end < text.size() && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) ++end;
+    const auto escape = std::string{text.substr(at, end - at)};
+    const auto character = escape.substr(1);
+    return "'" + escape + "' is not an escape sequence - write '\\\\" +
+        (string ? character + "' for a backslash and '" + character +
+                      "', or use a raw string literal R\"(...)\""
+                : std::string{"' for a backslash"});
+}
+
 // What is wrong with the character literal `literal`, or empty. An unprefixed
 // or `u8` literal holds one UTF-8 code unit, and a `u` literal one UTF-16
 // code unit.
@@ -380,13 +442,19 @@ auto character_literal_problem(std::string_view literal) -> std::string {
             "character or escape sequence - use a string literal for text";
     }
     const auto prefix = detail::encoding_prefix_size(literal, 0);
-    // The code point that a universal character name `\uXXXX`, `\UXXXXXXXX` or
-    // `\u{X...}` names, or 0.
-    auto named = std::uint32_t{0};
-    if (auto escape = literal.substr(prefix + 1);
-        escape.starts_with("\\u") || escape.starts_with("\\U")) {
-        escape.remove_prefix(escape[2] == '{' ? 3 : 2);
-        std::from_chars(escape.data(), escape.data() + escape.size(), named, 16);
+    if (auto problem = escape_sequence_problem(literal, prefix + 1, false); !problem.empty()) {
+        return problem;
+    }
+    if (auto problem = universal_name_problem(literal, prefix + 1); !problem.empty()) {
+        return problem;
+    }
+    const auto named = universal_code_point(literal, prefix + 1).value_or(0);
+    // A named character `\N{...}` may need more than one UTF-8 code unit.
+    if ((prefix == 0 || literal.starts_with("u8")) &&
+        literal.substr(prefix + 1).starts_with("\\N{")) {
+        return "character literal " + std::string{literal} + " names a character, which may "
+            "need more than one UTF-8 code unit - write U" + std::string{literal.substr(prefix)} +
+            " for one code point, or a string literal for text";
     }
     if (const auto bits = code_unit_bits(literal.substr(0, prefix));
         bits != 0 && numeric_escape_too_large(literal, prefix + 1, bits)) {
@@ -649,7 +717,15 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                     at = part++->second;
                 }
                 else if (literal[at] == '\\') {
-                    if (numeric_escape_too_large(literal, at, bits)) {
+                    if (auto problem = escape_sequence_problem(literal, at, true);
+                        !problem.empty() ||
+                        !(problem = universal_name_problem(literal, at)).empty()) {
+                        diagnostics->push_back({"lexer", diagnostic_severity::error,
+                            {position_after(line_starts, source_of(at)),
+                             position_after(line_starts, source_of(at + 2))},
+                            std::move(problem)});
+                    }
+                    else if (numeric_escape_too_large(literal, at, bits)) {
                         diagnostics->push_back({"lexer", diagnostic_severity::error,
                             {position_after(line_starts, source_of(at)),
                              position_after(line_starts, source_of(at + 2))},
@@ -668,9 +744,15 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
         if (!nested && interpolations.unmatched != std::string_view::npos &&
             word != unescaped_word) {
             const auto at = position_after(line_starts, source_of(interpolations.unmatched));
+            // `"(x /* ) */)$"`: a comment's `)` ends the interpolation early.
+            const auto before = literal.substr(0, interpolations.unmatched);
             diagnostics->push_back({"lexer", diagnostic_severity::error, {at, at},
                 word < begin && word > 0 && data[word - 1] == '"'
                     ? unescaped(std::string_view{data}.substr(word, begin - word))
+                : before.find("/*") != std::string_view::npos ||
+                        before.find("//") != std::string_view::npos
+                    ? "a comment is not allowed in a string interpolation '(...)$', which is "
+                      "text of the string"
                     : "no matching ( for string interpolation ending in )$"});
         }
         // The escapes, numbers, character and string literals in each

@@ -360,11 +360,22 @@ auto check_try_operator(const ir_program& program, const scope_model& scopes,
     // A capture is rendered in its lambda's capture list, which hoists no operand.
     for (const auto& expression : program.function_expressions) {
         for (const auto& capture : expression.captures) {
-            for (const auto& value : parser_detail::source_tokens(capture.expression)) {
+            const auto values = parser_detail::source_tokens(capture.expression);
+            for (auto at = std::size_t{0}; at < values.size(); ++at) {
+                const auto& value = values[at];
                 if (value.kind != token_kind::punctuation || value.text != "?") continue;
+                // `o?$`: the `?` may test the captured value instead, `o$?`.
+                auto hint = std::string{" - test it in a local first"};
+                if (at + 1 == values.size()) {
+                    auto captured = std::string{};
+                    for (auto before = std::size_t{0}; before < at; ++before) {
+                        captured += values[before].text;
+                    }
+                    hint = " - capture first and test the copy: '" + captured + "$?'";
+                }
                 diagnostics.push_back({"try-operator-context", diagnostic_severity::error,
                     value.span, "`?` is allowed only in a function body statement that can "
-                    "return early; not in a capture - test it in a local first"});
+                    "return early; not in a capture" + hint});
                 break;
             }
         }

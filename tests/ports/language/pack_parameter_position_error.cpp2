@@ -1,0 +1,9 @@
+// Source: functions.md "Parameters": a parameter pack takes the arguments a
+// call gives after the parameters before it, so it is the last parameter.
+// One before another parameter would only ever be empty, as Cpp1 deduces it,
+// and upstream emits it so.
+// expect-error: (7,5): error: a parameter pack must be the last parameter
+// expect-error: (8,19): error: a parameter pack must be the last parameter
+f: (xs...: int, y: int) -> int = y;
+g: <Ts...: type> (xs...: Ts, y: int) -> int = y;
+main: () = { }

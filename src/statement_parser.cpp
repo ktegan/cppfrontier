@@ -632,6 +632,14 @@ auto block_parser::parse_statement(const token& current) -> step {
             return step::next;
         }
     }
+    // As upstream, `pre(...)` and `post(...)` begin a function's contracts only.
+    if ((current.text == "pre" || current.text == "post") && statement_word &&
+        statement_begin == index && !saw_expression_start &&
+        (context.token_at(index + 1).text == "(" || context.token_at(index + 1).text == "<")) {
+        context.add_diagnostic("invalid-contract", diagnostic_severity::error, current.span,
+                               "only 'assert' contracts are allowed at statement scope - '" +
+                                   current.text + "' goes after a function's parameters");
+    }
     if (statement_begin == index && !saw_expression_start &&
         context.experiment_enabled("let-else")) {
         if (const auto result = parse_let_else(current); result != step::unhandled) return result;
@@ -660,6 +668,35 @@ auto is_function_signature(const token_list& tokens, std::size_t begin, std::siz
     return begin < end && tokens[begin].text == "(";
 }
 
+// The statement keyword that the identifier `word` misspells, within two
+// edits (a swap of neighbors is one), or none.
+auto misspelled_keyword(const token& word) -> std::string_view {
+    static constexpr auto keywords = std::array<std::string_view, 7>{
+        "return", "break", "continue", "while", "throw", "inspect", "assert"};
+    if (word.kind != token_kind::identifier || word.text.size() < 4) return {};
+    const std::string_view text = word.text;
+    for (const auto keyword : keywords) {
+        // Optimal string alignment distance.
+        auto rows = std::vector<std::vector<std::size_t>>(
+            text.size() + 1, std::vector<std::size_t>(keyword.size() + 1));
+        for (auto i = std::size_t{0}; i <= text.size(); ++i) rows[i][0] = i;
+        for (auto j = std::size_t{0}; j <= keyword.size(); ++j) rows[0][j] = j;
+        for (auto i = std::size_t{1}; i <= text.size(); ++i) {
+            for (auto j = std::size_t{1}; j <= keyword.size(); ++j) {
+                const auto cost = text[i - 1] == keyword[j - 1] ? 0u : 1u;
+                rows[i][j] = std::min({rows[i - 1][j] + 1, rows[i][j - 1] + 1,
+                                       rows[i - 1][j - 1] + cost});
+                if (i > 1 && j > 1 && text[i - 1] == keyword[j - 2] &&
+                    text[i - 2] == keyword[j - 1]) {
+                    rows[i][j] = std::min(rows[i][j], rows[i - 2][j - 2] + 1);
+                }
+            }
+        }
+        if (rows[text.size()][keyword.size()] <= 2) return keyword;
+    }
+    return {};
+}
+
 auto block_parser::flush() -> void {
     if (statement_begin == index && !saw_expression_start) return;
     if (context.diagnose_incomplete_function_expression(statement_begin, index)) {
@@ -674,15 +711,30 @@ auto block_parser::flush() -> void {
         saw_expression_start = false;
         return;
     }
-    if (const auto operand = malformed_statement_operand(tokens, statement_begin, index)) {
+    // After a call or subscript, `f(1) g;`, the expression is reported as one.
+    if (const auto operand = malformed_statement_operand(tokens, statement_begin, index);
+        operand && tokens[*operand - 1].text != ")" && tokens[*operand - 1].text != "]") {
         // `while c { } next i++;` writes a loop's next clause after its body.
         const auto misplaced_next = tokens[statement_begin].text == "next" &&
             *operand == statement_begin + 1 && !statements.empty() &&
             statements.back()->is<statement::loop_form>() &&
             statements.back()->kind != statement_kind::do_statement;
+        const auto& first = tokens[statement_begin].text;
+        if (first == "co_yield" || first == "co_await" || first == "co_return") {
+            context.add_diagnostic("coroutine", diagnostic_severity::error,
+                                   tokens[statement_begin].span,
+                                   "coroutines are not supported in Cpp2 - write a Cpp1 "
+                                   "function for '" + first + "'");
+            statement_begin = index;
+            saw_expression_start = false;
+            return;
+        }
+        const auto keyword = misspelled_keyword(tokens[statement_begin]);
         context.add_diagnostic(
             "invalid-statement-expression", diagnostic_severity::error,
-            tokens[statement_begin].span, misplaced_next
+            tokens[statement_begin].span, !keyword.empty()
+                ? "invalid statement expression - did you mean '" + std::string{keyword} + "'?"
+                : misplaced_next
                 ? std::string{"a loop's 'next' clause goes before its body, as in "} +
                       (statements.back()->kind == statement_kind::for_statement
                            ? "'for r next i++ do (x) { ... }'"
@@ -1373,10 +1425,12 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
             auto range_parameter_value = parameter{};
             if (!context.parse_parameter_range(parameter_begin + 1, index,
                                                range_parameter_value)) {
-                context.add_diagnostic(
-                    "invalid-for-parameter", diagnostic_severity::error,
-                    context.token_at(parameter_begin).span,
-                    "expected a loop parameter name with an optional type");
+                if (!context.diagnose_type_as_parameter(parameter_begin + 1, index)) {
+                    context.add_diagnostic(
+                        "invalid-for-parameter", diagnostic_severity::error,
+                        context.token_at(parameter_begin).span,
+                        "expected a loop parameter name with an optional type");
+                }
                 return step::stop;
             }
             check_statement_parameter(context, range_parameter_value,
@@ -1988,6 +2042,19 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
                                context.token_at(close + 1).span,
                                "expected a statement after the statement parameters");
         return step::stop;
+    }
+    // `(copy i := 0) (copy j := 2) while ...`: one statement takes one list.
+    const auto& first = *form.body.front();
+    const auto& second = context.token_at(close + 1).span.begin;
+    if (!form.parameters.empty() && first.kind == statement_kind::block &&
+        first.span.begin.line == second.line && first.span.begin.column == second.column &&
+        !first.as<statement::block_form>().parameters.empty()) {
+        const auto next = bracket_close(tokens, close + 1, tokens.size() - 1);
+        context.add_diagnostic("statement-parameter-declaration", diagnostic_severity::error,
+            context.token_at(close + 1).span,
+            "a statement takes one list of statement parameters - write one list: '(" +
+                context.syntax_text(index + 1, close) + ", " +
+                context.syntax_text(close + 2, next ? *next : close + 2) + ")'");
     }
     index = body_index;
     current_statement->span.end = context.token_at(index - 1).span.end;

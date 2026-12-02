@@ -249,7 +249,8 @@ entry here is the reference for its exact rules and implementation.
   guard or value (which run in a lambda), a `$` capture, `half(x)?$` or
   `(half(x)? + 1)$`, a `static` local, a contract, a
   parameter default, a requires clause or a named return value, is
-  `try-operator-context`; in a function without a declared `expected` or
+  `try-operator-context`, whose message for `half(x)?$` suggests capturing
+  first, `half(x)$?`; in a function without a declared `expected` or
   `optional` return type it is `try-operator-return-type`, and right of `&&`
   or `||` `try-operator-short-circuit`. While enabled, a Cpp1 `c ? a : b` is
   a parse error rather than `cpp1-conditional-operator`.

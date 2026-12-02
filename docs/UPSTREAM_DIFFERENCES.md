@@ -268,6 +268,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 
 ### Statements and expressions
 
+- A `<<` in a template argument list, `f<1 << 2>()`, is a shift in the
+  argument; upstream reads a comparison chain and rejects it.
 - The name before `::` finds only a namespace or a type, as in Cpp1, so a
   local `N` does not hide the namespace in `N::f()` or `x is N::C`. Upstream
   rejects `N::` when `N` names an object ("use 'N.' to refer to an object
@@ -388,15 +390,34 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `-> *const char` (#724).
 - A hexadecimal floating literal whose fraction follows `0x` directly, such as
   `0x.8p0`, is accepted; upstream reports the literal empty.
+- A number beginning `0o`, as `0o7`, is an error, since `0o` is no prefix;
+  upstream passes it to the Cpp1 code, which reads the suffix `o7`.
+- A floating literal whose `.` is followed by its exponent, `1.e5` or
+  `0x1.p3`, or in a hexadecimal literal by a fraction beginning with a letter,
+  `0x1.ap3`, is one literal; upstream reports the decimal one and reads the
+  hexadecimal ones as UFCS calls.
 - A character literal with an octal escape of more than one digit, such as
   `'\101'`, is accepted; upstream reports it unterminated.
 - A character literal whose universal character name names a code point that
   needs more than one code unit, such as `'\u00e9'` or `u'\U0001F600'`, is an
-  error, as `'é'` is; upstream accepts it.
+  error, as `'é'` is; upstream accepts it. A named character `'\N{...}'` in an
+  unprefixed or `u8` literal is an error, and so is a universal character
+  name above `10FFFF` or naming a surrogate in any literal, such as
+  `U'\U00110000'` or `"\uD800"`; upstream reports the first unterminated and
+  accepts the second, which GCC warns about or rejects in the Cpp1 code.
 - A character or string literal whose numeric escape names a value that does
   not fit its code unit, such as `'\x100'`, `"\400"`, `u'\x10000'` or
   `U"\x100000000"`, is an
   error; upstream accepts it, and GCC truncates the value with a warning.
+- A string interpolation held by a `==` constant, or initializing or returned
+  as a `std::string_view` or `std::span`, is `interpolation-lifetime`; upstream
+  emits a constant that does not compile, or a view of a destroyed temporary.
+- A pointer of known type compared with a string literal, `p == "abc"` or
+  `inspect p { is "abc" = ...; }`, is `pointer-string-comparison`; upstream
+  compares the addresses.
+- A character or string literal with an escape sequence Cpp1 does not have,
+  such as `'\q'`, `"\e"` or `"\("`, is an error; upstream passes it to the
+  Cpp1 code, where GCC warns and drops the backslash.
 - In a string interpolation's expression, outside its literals, a backslash
   before a character other than `"` and `\` is an error; upstream drops the
   backslash, so `(\n)$` reads the name `n`.
@@ -487,6 +508,12 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - `uint` is a Cpp2 fundamental type alias like `ushort` and `ulong`. Upstream
   emits it unchanged, which compiles only where the C library declares a
   global `uint`.
+- A fundamental type after the global `::`, `::int` or `::i32`, is
+  `global-fundamental-type`, since no namespace holds it; upstream emits
+  `::int`, which does not compile (`global_fundamental_type_error` port).
+- A function type after `is` or `as`, `p is *(x: int) -> int` or
+  `f is (x: int) -> int`, is a type-id; upstream reports that `is` must be
+  followed by a type-id or an expression (`is_as_function_type` port).
 - `x is C` with a concept `C` declared in the same file is
   `C<CPP2_TYPEOF(x)>` (with any written arguments after it), also in an
   `inspect` alternative; upstream emits `cpp2::impl::is<C>(x)`, which does not
@@ -1074,8 +1101,7 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   them, so `xs... is int` passes every element to one `is` test and the
   rest do not compile. `f(xs as long...)` expands `xs as long`, which
   upstream rejects.
-  A fold written as a call's argument list, `f(xs + ...)`, is
-  `fold-parentheses`; upstream emits `f((xs + ...))`. A binary operand of a
+  A binary operand of a
   fold, `(xs > 0 && ...)`, is `fold-operand`; upstream emits it, which
   compiles only where it lowers the operand to a call, as a comparison.
 - An empty list `()` is a value where a list is, and as an argument; as an
@@ -1094,6 +1120,17 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A loop's `next` clause is one expression, so `next (a += 1, b++)` is
   `next-clause-list`; upstream emits the Cpp1 comma operator. Experiment
   `next-list` runs each item in order.
+- A range whose last bound is a range, `1 ..< 3 ..< 5`, is
+  `chained-range`, and a pack expansion statement `xs...;` is
+  `expansion-statement`; upstream emits each.
+- A function parameter pack before another parameter is
+  `parameter-pack-position`; upstream emits it, and Cpp1 deduces it empty.
+- A `(` on a line after the `;` that ends a function expression's
+  expression body, as `(g(x));` after `f := :() -> int = 1;`, is
+  `function-expression-call`; upstream calls the function expression.
+- A spaced `..`, or one after a number, as `a .. b` or `1..f()`, is
+  `range-dots`, since a range is `..<` or `..=`; upstream emits a member
+  access, which does not compile.
 
 ## Different semantics
 
@@ -1917,8 +1954,8 @@ these differences.
   `bool` is a static assertion that suggests `x != 0`, where upstream's
   checks an `i8` at run time and rejects a `u8` and an `i32` with other
   messages; and `as` of a named `==` constant of a fundamental type, or of
-  a value template parameter, is checked at compile time as a literal is,
-  and an integer constant converts to a floating-point type that holds it
+  a value template parameter, or of either in parentheses, `(1) as u8`, is
+  checked at compile time as a literal is, and an integer constant converts to a floating-point type that holds it
   exactly, so `k as u8` for `k: i32 == 5` and `5 as double` compile, where
   upstream's rejects both (`as_constant` port); and `x as O` or `p as *O`
   for unrelated polymorphic classes is a `dynamic_cast`, where upstream's

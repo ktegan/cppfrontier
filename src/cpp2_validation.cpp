@@ -48,6 +48,15 @@ auto validate_legacy_types(const token_list& tokens,
             words.push_back(tokens[end].text);
             ++end;
         }
+        // `unsigned int* p`: the lexer joins the last word and its `*` or `&`.
+        if (end < tokens.size() && tokens[end].kind == token_kind::pointer_dereference) {
+            const std::string_view joined = tokens[end].text;
+            const auto word = joined.substr(0, joined.find_first_of("*&"));
+            if (is_cpp1_fundamental_word(word)) {
+                spelling += ' ' + std::string{word};
+                words.push_back(word);
+            }
+        }
         if (words.size() > 1) {
             const auto replacement = cpp2_fundamental_suggestion(words);
             auto message = "'" + spelling + "' is an old-style C/C++ multi-word type";
@@ -160,6 +169,17 @@ auto validate_captures(const token_list& tokens, std::vector<diagnostic>& diagno
                 [](const std::string&, bool, std::size_t) { return std::string{}; }) !=
                 value.text;
         if ((value.text != "$" && !interpolated) || position < post_end) continue;
+        // `"($)$"`: a `$` that captures nothing is that error first.
+        if (interpolated) {
+            auto problems = parser_detail::interpolated_capture_problems(value, {});
+            std::erase_if(problems, [](const diagnostic& problem) {
+                return problem.code == "nested-capture";
+            });
+            if (!problems.empty()) {
+                diagnostics.insert(diagnostics.end(), problems.begin(), problems.end());
+                continue;
+            }
+        }
         diagnostics.push_back({
             "unsupported-capture", diagnostic_severity::error,
             interpolated
@@ -265,6 +285,15 @@ auto validate_cpp1_words(const token_list& tokens, std::vector<diagnostic>& diag
         else if (value.text == "decltype" && text(position + 1) != "(") {
             add(value, "invalid-decltype",
                 "'decltype' must be followed by a single parenthesized expression");
+        }
+        // `::int`: the global `::` qualifies no fundamental type.
+        else if (text(position - 1) == "::" && is_fundamental_type_name(value.text) &&
+                 (position < 2 || text(position - 2) == "is" || text(position - 2) == "as" ||
+                  (tokens[position - 2].kind != token_kind::identifier &&
+                   text(position - 2) != ">"))) {
+            add(tokens[position - 1], "global-fundamental-type",
+                "'" + value.text + "' is a fundamental type, which is in no namespace - write '" +
+                    value.text + "', not '::" + value.text + "'");
         }
     }
 }
@@ -714,6 +743,30 @@ auto roles_of(const token_list& tokens, bool try_operator, bool type_operators) 
 
 // Cpp2 has only the prefix operators `!`, `+` and `-`; `*`, `&`, `~`, `++`
 // and `--` are postfix.
+// A `)` or `]` where the other one is open, as in `(1 + 2]`, closes it.
+auto validate_mismatched_closers(const token_list& tokens, std::vector<diagnostic>& diagnostics)
+    -> void {
+    auto open = std::vector<std::string_view>{};
+    for (const auto& value : tokens) {
+        const auto& text = value.text;
+        if (text == "(" || text == "[" || text == "{") open.push_back(text);
+        else if (text == "}") {
+            while (!open.empty() && open.back() != "{") open.pop_back();
+            if (!open.empty()) open.pop_back();
+        }
+        else if ((text == ")" || text == "]") && !open.empty() && open.back() != "{") {
+            const auto expected = open.back() == "(" ? ")" : "]";
+            if (text != expected) {
+                diagnostics.push_back({"mismatched-closer", diagnostic_severity::error,
+                                       value.span, "'" + text + "' does not match the open '" +
+                                           std::string{open.back()} + "' - expected '" +
+                                           expected + "'"});
+            }
+            open.pop_back();
+        }
+    }
+}
+
 auto validate_prefix_operators(const token_list& tokens, const token_roles& roles,
                                std::vector<diagnostic>& diagnostics) -> void {
     const auto unary = [&](std::size_t index) {
@@ -721,8 +774,21 @@ auto validate_prefix_operators(const token_list& tokens, const token_roles& role
         return text == "*" || text == "&" || text == "~" || text == "!" || text == "-" ||
             text == "+" || text == "++" || text == "--";
     };
+    // The end of the Cpp1 `for (init; condition; step)` header the parser
+    // reports, inside which nothing else is.
+    auto cpp1_for_end = std::size_t{0};
     for (auto index = std::size_t{0}; index + 1 < tokens.size(); ++index) {
         const auto& text = tokens[index].text;
+        if (text == "for" && tokens[index].kind == token_kind::keyword &&
+            tokens[index + 1].text == "(") {
+            const auto close = parser_detail::bracket_close(tokens, index + 1, tokens.size());
+            if (close && std::any_of(tokens.begin() + static_cast<std::ptrdiff_t>(index + 2),
+                                     tokens.begin() + static_cast<std::ptrdiff_t>(*close),
+                                     [](const token& value) { return value.text == ";"; })) {
+                cpp1_for_end = *close;
+            }
+        }
+        if (index < cpp1_for_end) continue;
         if (text != "*" && text != "&" && text != "~" && text != "++" && text != "--") continue;
         if ((index != 0 && roles.ends_operand[index - 1]) || roles.in_type[index]) continue;
         auto operand = index + 1;
@@ -1777,6 +1843,7 @@ auto validate_cpp2(const token_list& tokens, const experiment_set& experiments,
     if (validate_nesting_depth(tokens)) return diagnostics;
     const auto try_operator = experiments.enabled("try-operator");
     const auto roles = roles_of(tokens, try_operator, experiments.enabled("type-operators"));
+    validate_mismatched_closers(tokens, diagnostics);
     validate_prefix_operators(tokens, roles, diagnostics);
     validate_is_as_chains(tokens, roles, diagnostics);
     validate_metafunction_markers(tokens, roles, diagnostics);
