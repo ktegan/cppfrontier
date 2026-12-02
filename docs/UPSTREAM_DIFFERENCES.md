@@ -1774,7 +1774,18 @@ these differences.
   its derivatives where the function checks it: in the forward derivative,
   and in the reverse derivative's primal pass, which a block's rerun in the
   backprop pass does not repeat (`autodiff_assertions` port); upstream drops
-  it.
+  it. So are the function's `pre` and `post` contracts, which the
+  derivatives check on the primal values; upstream drops them.
+  A compound assignment `a += b`, `-=`, `*=` or `/=` is differentiated as
+  `a = a op (b)`, and `this.m` for a data member as `m`, where upstream
+  reports both as not handled. An active value stored in a member of an
+  object whose type is not declared in the file, `c.v = x * x` for a Cpp1
+  `C`, is an alpha limitation, where upstream's derivative does not compile.
+  A deduced copy `w := v` of a variable has `v`'s type, so its derivative
+  does, and in reverse mode an active local of a type that is neither a
+  floating-point type nor declared in the file, such as a
+  `std::vector<double>`, is an alpha limitation, where upstream's
+  derivative does not compile.
 - `@autodiff`'s `rws_suffix=` sets the reverse-mode suffix; upstream sets the
   forward one. Diagnostics inside a derivative point at the function it was
   generated from.

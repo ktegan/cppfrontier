@@ -429,6 +429,16 @@ public:
         return {};
     }
 
+    // `this.m` for a data member `m` reads as `m`; any other value as itself.
+    auto member_of_this(node value) const -> node {
+        if (value.kind() != expression_kind::member || value.token(value.value->op) != "." ||
+            value.child(0).to_string() != "this" || value.child(1).kind() != expression_kind::name) {
+            return value;
+        }
+        const auto* variable = find_variable_declaration(value.child(1).to_string());
+        return variable != nullptr && variable->is_member ? value.child(1) : value;
+    }
+
     auto find_variable_declaration(const std::string& name) const -> const declared_variable* {
         for (auto item = stack.rbegin(); item != stack.rend(); ++item) {
             for (auto frame = item->variables.rbegin(); frame != item->variables.rend(); ++frame) {
@@ -773,6 +783,7 @@ public:
 
     // Upstream's activity check of an expression.
     auto is_active(node value) -> bool {
+        value = member_of_this(value);
         switch (value.kind()) {
         case expression_kind::name: return is_variable_active(value.to_string());
         case expression_kind::literal: return is_floating_literal(value.to_string());
@@ -1682,6 +1693,7 @@ public:
     }
 
     auto traverse(node value) -> void {
+        value = ctx.member_of_this(value);
         if (value.kind() != expression_kind::name && value.kind() != expression_kind::assignment &&
             !ctx.is_active(value)) {
             // A passive expression has a zero derivative.
@@ -2286,14 +2298,26 @@ private:
             if (auto value = ctx.constructed(initializer)) {
                 std::tie(type, initializer) = std::move(*value);
             }
+            // A copy of a variable has its type, so its adjoint has the variable's
+            // adjoint type.
             else if (const auto parsed = ctx.parse(initializer)) {
                 if (auto value = ctx.value_type_of(*parsed);
-                    value != "_" && !value.empty() && ctx.resolve(value).declaration != nullptr) {
+                    value != "_" && !value.empty() &&
+                    (ctx.resolve(value).declaration != nullptr || parsed->is_identifier())) {
                     type = std::move(value);
                 }
             }
         }
         const auto active = ctx.is_object_active(type, initializer);
+        // Reverse mode adds the adjoints of a copy with `+=`, which a Cpp1
+        // type such as `std::vector<double>` does not have.
+        if (active && ctx.is_reverse() && type != "_" && ctx.resolve(type).declaration == nullptr &&
+            !floating_types().contains(ctx.resolve(type).text)) {
+            ctx.error("AD: Alpha limitation: reverse mode for a local of type `" + type +
+                      "`, which is neither a floating-point type nor a type declared in this "
+                      "file: " + lhs);
+            return;
+        }
         if (active) {
             const auto fwd_ad_type = ctx.get_fwd_ad_type(type);
             // A deduced active variable has the active scalar type, which its
@@ -2387,17 +2411,38 @@ private:
     }
 
     auto assignment(node value) -> void {
-        const auto lhs = value.child(0);
+        const auto lhs = ctx.member_of_this(value.child(0));
         const auto rhs = value.child(1);
         auto active = ctx.is_active(lhs);
         if (lhs.to_string() == "_") active = ctx.is_active(rhs) || active;
+        // An active value stored in a member of an object of a type declared
+        // elsewhere, a Cpp1 or an included one, would lose its derivative.
+        if (!active && lhs.kind() == expression_kind::member && ctx.is_active(rhs)) {
+            const auto root = flatten(lhs).primary;
+            if (root.kind() == expression_kind::name && root.to_string() != "this") {
+                const auto type = ctx.lookup_variable_declaration(root.to_string()).decl;
+                if (type != "_" && ctx.resolve(type).declaration == nullptr) {
+                    ctx.error("AD: Alpha limitation: an active value stored in a member of `" +
+                              root.to_string() + "`, whose type `" + type + "` is not declared "
+                              "in this file, would have no derivative: " + value.to_string());
+                    return;
+                }
+            }
+        }
         if (!active) {
             diff.add_forward(value.to_string() + ";\n");
             diff.add_reverse_primal(value.to_string() + ";\n");
             return;
         }
-        if (value.token(value.value->op) != "=") {
-            ctx.error("AD: Compound assignments are not yet handled: " + value.to_string());
+        // `a op= b` differentiates as `a = a op (b)`.
+        if (const auto op = value.token(value.value->op); op != "=") {
+            if (op != "+=" && op != "-=" && op != "*=" && op != "/=") {
+                ctx.error("AD: Compound assignments are not yet handled: " + value.to_string());
+                return;
+            }
+            const auto desugared = parsed_expression{lhs.to_string() + " = " + lhs.to_string() +
+                " " + std::string{op.substr(0, 1)} + " (" + rhs.to_string() + ")"};
+            if (const auto parsed = ctx.root(desugared)) assignment(*parsed);
             return;
         }
         auto h_lhs = expression_handler{ctx};
@@ -2734,8 +2779,30 @@ private:
                 ctx.add_variable_declaration(name, type, ctx.is_object_active(type, {}));
             }
         }
-        diff.add_forward(") = {");
-        diff.add_reverse_primal(") = {");
+        // The derivatives check the function's contracts, on the primal values.
+        auto contracts = std::string{")"};
+        for (const auto& contract : f.contracts) {
+            contracts += contract.is_post ? " post" : " pre";
+            if (!contract.group.empty() || !contract.flags.empty()) {
+                contracts += "<" + (contract.group.empty() ? std::string{"_"} : contract.group);
+                for (const auto& flag : contract.flags) contracts += ", " + flag.source();
+                contracts += ">";
+            }
+            // A capture `x$` reads as its name `_N` in the condition.
+            auto condition = std::string{};
+            const auto& tokens = contract.condition.tree().tokens;
+            for (auto index = std::size_t{0}; index < tokens.size(); ++index) {
+                if (index != 0) condition += tokens[index].leading;
+                const auto capture = std::ranges::find(contract.captures, tokens[index].text,
+                                                       &function_contract::capture::name);
+                condition += capture == contract.captures.end() ? tokens[index].text
+                    : "(" + capture->expression.source() + ")$";
+            }
+            contracts += "(" + condition +
+                (contract.message.empty() ? "" : ", " + contract.message.source()) + ")";
+        }
+        diff.add_forward(contracts + " = {");
+        diff.add_reverse_primal(contracts + " = {");
 
         if (!f.function_statements && f.body.empty()) {
             ctx.error("temporary alpha limitation: a differentiable function must have a "

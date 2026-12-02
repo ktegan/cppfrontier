@@ -141,8 +141,53 @@ TEST_CASE("@autodiff diagnoses unsupported arguments and statements", "[autodiff
         "}\n");
     CHECK(has_message(loop, "reverse mode for while, do while or for"));
     const auto compound = cppfrontier::translator{}.translate_source(
-        "t: @autodiff type = { f: (x: double) -> (r: double) = { r = x; r += x; } }\n");
+        "t: @autodiff type = { f: (x: double) -> (r: double) = { r = x; r %= x; } }\n");
     CHECK(has_message(compound, "Compound assignments are not yet handled"));
+}
+
+TEST_CASE("@autodiff differentiates compound assignments, members of this and contracts",
+          "[autodiff][runtime][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "ad: @autodiff type = {\n"
+        "    public k: double = 2.0;\n"
+        "    f: (this, x: double) -> (r: double) pre(x > 0.0, \"x positive\") post(r > x$) = {\n"
+        "        r = this.k * x;\n"
+        "        r *= x;\n"
+        "        r += x;\n"
+        "    }\n"
+        "}\n"
+        "main: () = {\n"
+        "    o: ad = ();\n"
+        "    od: ad_d = ();\n"
+        "    od.k_d = 1.0;\n"
+        "    a := o.f_d(od, 3.0, 1.0);\n"
+        "    std::cout << a.r << \" \" << a.r_d << \"\\n\" << std::flush;\n"
+        "    b := o.f_d(od, -3.0, 1.0);\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    const auto run = run_program(result.cpp1, "compound");
+    INFO(run.output);
+    // r = k x^2 + x: 21, and dr = x^2 dk + (2 k x + 1) dx = 9 + 13.
+    CHECK(run.output.starts_with("21 22\n"));
+    CHECK(run.output.find("Contract violation: x positive") != std::string::npos);
+}
+
+TEST_CASE("@autodiff diagnoses values whose derivatives would be lost", "[autodiff][hunt]") {
+    const auto member = cppfrontier::translator{}.translate_source(
+        "struct C { double v = 0; };\n"
+        "ad: @autodiff type = {\n"
+        "    f: (x: double) -> (r: double) = { c: C = (); c.v = x * x; r = c.v; }\n"
+        "}\n");
+    CHECK(has_message(member, "AD: Alpha limitation: an active value stored in a member of `c`, "
+                              "whose type `C` is not declared in this file"));
+    const auto reverse = cppfrontier::translator{}.translate_source(
+        "ad: @autodiff<\"reverse\"> type = {\n"
+        "    h: (v: std::vector<double>) -> (r: double) = { w := v; r = 1.0; }\n"
+        "}\n");
+    CHECK(has_message(reverse, "AD: Alpha limitation: reverse mode for a local of type "
+                               "`std::vector<double>`"));
 }
 
 TEST_CASE("@autodiff diagnoses a next expression with an active value", "[autodiff][hunt]") {
