@@ -703,7 +703,9 @@ auto block_parser::flush() -> void {
         saw_expression_start = false;
         return;
     }
-    if (const auto operand = malformed_statement_operand(tokens, statement_begin, index)) {
+    // After a call or subscript, `f(1) g;`, the expression is reported as one.
+    if (const auto operand = malformed_statement_operand(tokens, statement_begin, index);
+        operand && tokens[*operand - 1].text != ")" && tokens[*operand - 1].text != "]") {
         // `while c { } next i++;` writes a loop's next clause after its body.
         const auto misplaced_next = tokens[statement_begin].text == "next" &&
             *operand == statement_begin + 1 && !statements.empty() &&

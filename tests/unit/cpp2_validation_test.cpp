@@ -1259,8 +1259,12 @@ TEST_CASE("a Cpp1 local declaration is named as one", "[validation][recovery][hu
     // A call, a member access or a following operator is not a Cpp1 declaration.
     CHECK(message("std::cout f() << 1;") == "invalid statement expression");
     CHECK(message("v.size size();") == "invalid statement expression");
-    CHECK(message("f(1)\n    g(2);") == "invalid statement expression");
-    CHECK(message("f(1)\n    x = 2;") == "invalid statement expression");
+    CHECK(message("f(1)\n    g(2);") ==
+          "unexpected text 'g' after an expression - is an operator or ';' missing?");
+    CHECK(message("f(1)\n    x = 2;") ==
+          "unexpected text 'x' after an expression - is an operator or ';' missing?");
+    CHECK(message("f(1) g;") ==
+          "unexpected text 'g' after an expression - is an operator or ';' missing?");
     CHECK(message("std::string s;") ==
           "to define a variable s of type std::string, write 's: std::string = /* initializer */'");
     CHECK(message("std::vector<int> v;") == "to define a variable v of type std::vector<int>, "
