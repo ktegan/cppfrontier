@@ -4412,7 +4412,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
     }
     if (declaration.kind == declaration_kind::using_declaration) {
         // A nested type of a dependent base, `using B<T>::Inner;`, is a
-        // `typename`, but for a template, which Cpp1 cannot name this way.
+        // `typename`, and a nested type template, which Cpp1 cannot name this
+        // way, an alias template of it.
         if (const auto* scopes = expression_options.scopes;
             scopes != nullptr && declaration.scope == declaration_scope::type_scope &&
             parse_dependent_type(declaration.using_name, scopes, expression_options.point)
@@ -4422,6 +4423,16 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             if (found != nullptr && found->kind == scope_model::entry_kind::type &&
                 !found->is_template) {
                 return "using typename " + render_qualified_name(declaration.using_name) + ";";
+            }
+            if (found != nullptr && found->kind == scope_model::entry_kind::type &&
+                !scopes->has_value_template_parameter(*found)) {
+                const auto separator = declaration.using_name.rfind("::");
+                const auto arguments = std::string{generated_name_prefix} + "arguments";
+                return "template<typename... " + arguments + "> using " +
+                    render_name(declaration.using_name.substr(separator + 2)) + " = typename " +
+                    render_qualified_name(declaration.using_name.substr(0, separator)) +
+                    "::template " + render_name(declaration.using_name.substr(separator + 2)) +
+                    "<" + arguments + "...>;";
             }
         }
         return render_using(declaration.using_name);

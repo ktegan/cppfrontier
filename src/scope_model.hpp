@@ -165,6 +165,8 @@ public:
     // included.
     [[nodiscard]] auto declared(std::size_t scope, std::string_view name) const
         -> std::vector<const entry*>;
+    // Whether the type template `value` has a value template parameter.
+    [[nodiscard]] auto has_value_template_parameter(const entry& value) const -> bool;
     // Whether `value` is declared directly in the scope `owner` opens.
     [[nodiscard]] auto declared_in(const entry& value, const entry& owner) const -> bool;
     // Whether the function `value` or an overload of it in its scope has `this`.

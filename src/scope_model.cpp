@@ -1068,6 +1068,19 @@ auto scope_model::declared(std::size_t scope, std::string_view name) const
     return result;
 }
 
+auto scope_model::has_value_template_parameter(const entry& value) const -> bool {
+    if (value.inner >= scopes_.size()) return false;
+    for (const auto& [name, indexes] : scopes_[value.inner].names) {
+        for (const auto index : indexes) {
+            if (entries_[index].kind == entry_kind::template_parameter &&
+                !entries_[index].type.empty()) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 auto scope_model::declared_in(const entry& value, const entry& owner) const -> bool {
     const auto* resolved = resolve(owner);
     return resolved != nullptr && resolved->inner != none && value.scope == resolved->inner;

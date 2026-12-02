@@ -5924,10 +5924,29 @@ auto check_namespace_names(const ir_program& program, const scope_model& scopes,
             }
         }
     };
+    // A member template of a dependent base lowers to an alias template,
+    // `template<typename... U> using Inner = ...`, which takes only types.
+    const auto check_member_template = [&](const ir_declaration& declaration) {
+        const auto point = scopes.outside(declaration.symbol);
+        if (declaration.scope != declaration_scope::type_scope ||
+            declaration.using_name.find('<') == std::string::npos || !scopes.in_template(point)) {
+            return;
+        }
+        const auto* found = scopes.lookup(declaration.using_name, point);
+        if (found != nullptr) found = scopes.resolve(*found);
+        if (found != nullptr && found->kind == scope_model::entry_kind::type &&
+            found->is_template && scopes.has_value_template_parameter(*found)) {
+            diagnostics.push_back({"invalid-using-declaration", diagnostic_severity::error,
+                declaration.span, "'" + declaration.using_name + "' is a member template of a "
+                "dependent base with a value template parameter, which a using-declaration "
+                "cannot name - declare an alias template of it instead"});
+        }
+    };
     const auto check_declaration = [&](const ir_declaration& declaration) {
         if (declaration.kind == declaration_kind::using_declaration) {
             check(declaration.using_name, false, declaration.span);
             if (!declaration.using_name.ends_with("::_")) check_hiding(declaration);
+            check_member_template(declaration);
         }
         else if (declaration.kind == declaration_kind::namespace_node &&
                  !declaration.alias.empty()) {
