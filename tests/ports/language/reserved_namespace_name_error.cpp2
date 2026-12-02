@@ -6,7 +6,7 @@
 // Upstream emits `N::cpp2`, and `cpp2::impl::in` in `N` then fails to compile.
 // expect-error: reserved_namespace_name_error.cpp2(14,5): error: 'cpp2' names a namespace the translated code uses (cpp2::), so it can be declared only as a namespace with a body at file scope, which reopens it
 // expect-error: reserved_namespace_name_error.cpp2(16,5): error: 'std' names a namespace the translated code uses (std::), so it can be declared only as a namespace with a body at file scope, which reopens it
-// expect-error: reserved_namespace_name_error.cpp2(18,1): error: 'std' names a namespace the translated code uses (std::), so it can be declared only as a namespace with a body at file scope, which reopens it
+// expect-error: reserved_namespace_name_error.cpp2(18,5): error: 'std' names a namespace the translated code uses (std::), so it can be declared only as a namespace with a body at file scope, which reopens it
 // expect-error: reserved_namespace_name_error.cpp2(24,1): error: 'cpp2' names a namespace the translated code uses (cpp2::), so it can be declared only as a namespace with a body at file scope, which reopens it
 cpp2: namespace = { mine: () -> int = 1; }
 std: namespace = { }
