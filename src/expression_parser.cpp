@@ -397,7 +397,11 @@ private:
     // (`true`, `false` and `nullptr` among them), a function expression, or
     // begins with `-`, `+` or `!`; anything else is a type-id.
     auto pattern(bool allow_value) -> std::optional<expression> {
-        const auto value = allow_value &&
+        // `(x: int) -> int` is a function type.
+        const auto close = at("(") ? matching_close(position_) : std::nullopt;
+        const auto function_type = close &&
+            (text(*close + 1) == "->" || text(*close + 1) == "throws");
+        const auto value = allow_value && !function_type &&
             (at("(") || at("-") || at("+") || at("!") || at("true") || at("false") ||
              at("nullptr") || is_function_expression_name(text(position_)) ||
              (is_operand_token(position_) && kind(position_) != expression_token_kind::identifier));
@@ -561,6 +565,16 @@ private:
                 return std::nullopt;
             }
             position_ = *close + 1;
+            // A function type, `(x: int) throws -> int`.
+            if (at("throws")) ++position_;
+            if (at("->")) {
+                ++position_;
+                if (at("forward") || at("move")) ++position_;
+                if (!type_id()) {
+                    position_ = begin;
+                    return std::nullopt;
+                }
+            }
         }
         else if (is_operand_token(position_) && kind(position_) != expression_token_kind::identifier) {
             ++position_;
