@@ -741,8 +741,21 @@ auto validate_prefix_operators(const token_list& tokens, const token_roles& role
         return text == "*" || text == "&" || text == "~" || text == "!" || text == "-" ||
             text == "+" || text == "++" || text == "--";
     };
+    // The end of the Cpp1 `for (init; condition; step)` header the parser
+    // reports, inside which nothing else is.
+    auto cpp1_for_end = std::size_t{0};
     for (auto index = std::size_t{0}; index + 1 < tokens.size(); ++index) {
         const auto& text = tokens[index].text;
+        if (text == "for" && tokens[index].kind == token_kind::keyword &&
+            tokens[index + 1].text == "(") {
+            const auto close = parser_detail::bracket_close(tokens, index + 1, tokens.size());
+            if (close && std::any_of(tokens.begin() + static_cast<std::ptrdiff_t>(index + 2),
+                                     tokens.begin() + static_cast<std::ptrdiff_t>(*close),
+                                     [](const token& value) { return value.text == ";"; })) {
+                cpp1_for_end = *close;
+            }
+        }
+        if (index < cpp1_for_end) continue;
         if (text != "*" && text != "&" && text != "~" && text != "++" && text != "--") continue;
         if ((index != 0 && roles.ends_operand[index - 1]) || roles.in_type[index]) continue;
         auto operand = index + 1;
