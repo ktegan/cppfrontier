@@ -590,7 +590,7 @@ translation_result translator::translate_source(const std::string& source_data,
     result.program.no_return_functions = no_return_declarations(cpp1_text);
     name_named_return_types(result.program);
     const auto scopes = scope_model{result.program};
-    result.program.references = resolve_symbols(result.program, scopes, result.tokens);
+    result.program.references = resolve_symbols(result.program, scopes, result.tokens, &source);
     auto constraint_issues = check_constraints(result.program, scopes);
     result.diagnostics.insert(result.diagnostics.end(), constraint_issues.begin(),
                               constraint_issues.end());

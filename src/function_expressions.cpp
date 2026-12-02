@@ -915,6 +915,10 @@ auto parser_detail::interpolation_tokens(const token& value, std::string_view wr
             });
         origin.push_back(close);
         expression.resize(detail::split_interpolation(expression).first.size());
+        // The last token ends before the spaces that may follow it.
+        while (!expression.empty() && std::isspace(static_cast<unsigned char>(expression.back())) != 0) {
+            expression.pop_back();
+        }
         origin.resize(expression.size() + 1);
         const auto begin = positions[open + 1];
         auto& tokens = result.emplace_back(tokenize_at(expression, begin));

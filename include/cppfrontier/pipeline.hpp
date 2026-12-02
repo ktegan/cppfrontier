@@ -129,9 +129,11 @@ struct reflection_result final {
 [[nodiscard]] auto apply_reflection(ir_program program, const experiment_set& experiments = {})
     -> reflection_result;
 
-// The symbol each identifier in `tokens` names, and each `p*` dereferences.
+// The symbol each identifier in `tokens` names, and each `p*` dereferences;
+// `source` locates the qualifiers of a qualified name.
 [[nodiscard]] auto resolve_symbols(const ir_program& program, const scope_model& scopes,
-                                   const token_list& tokens) -> std::vector<symbol_reference>;
+                                   const token_list& tokens, const source_text* source = nullptr)
+    -> std::vector<symbol_reference>;
 
 // A text that the safety analysis annotates, named by its part of a statement
 // or declaration, so that it survives copies of the IR.

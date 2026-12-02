@@ -2,6 +2,8 @@
 #include <cppfrontier/pipeline.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <optional>
 #include <set>
 #include <unordered_map>
@@ -29,11 +31,58 @@ auto named_type(const type_id& declared) -> std::string {
 
 }
 
+// The span of each component of the qualified name `value` but the last, as
+// `a` and `b` in `a::b::c`, which spaces, comments and escaped names
+// may separate; none when they are not found.
+auto qualifier_spans(const token& value, const source_text* source) -> std::vector<source_span> {
+    auto components = std::size_t{0};
+    for (auto at = value.text.find("::"); at != std::string::npos; at = value.text.find("::", at + 2)) {
+        ++components;
+    }
+    if (value.text.starts_with("::")) --components;
+    if (components == 0) return {};
+    const auto text = source != nullptr ? source->text_between(value.span.begin, value.span.end)
+        : value.span.begin.line == value.span.end.line &&
+              value.span.end.column - value.span.begin.column == value.text.size()
+        ? value.text : std::string{};
+    auto result = std::vector<source_span>{};
+    auto position = value.span.begin;
+    const auto advance = [&](std::size_t& at) {
+        if (text[at] == '\n') position = {position.line + 1, 1};
+        else ++position.column;
+        ++at;
+    };
+    for (auto at = std::size_t{0}; at < text.size();) {
+        if (text.compare(at, 2, "//") == 0) {
+            while (at < text.size() && text[at] != '\n') advance(at);
+        }
+        else if (text.compare(at, 2, "/*") == 0) {
+            while (at < text.size() && text.compare(at, 2, "*/") != 0) advance(at);
+            if (at < text.size()) { advance(at); advance(at); }
+        }
+        else if (std::isalnum(static_cast<unsigned char>(text[at])) != 0 || text[at] == '_') {
+            const auto begin = position;
+            while (at < text.size() &&
+                   (std::isalnum(static_cast<unsigned char>(text[at])) != 0 || text[at] == '_')) {
+                advance(at);
+            }
+            result.push_back({begin, position});
+        }
+        else {
+            advance(at);
+        }
+    }
+    if (result.size() != components + 1) return {};
+    result.pop_back();
+    return result;
+}
+
 // Looks up each identifier token in the scope model at its source position.
 // After `.`, a name is a member of the object's declared Cpp2 type, or for a
 // call on an object that visibly has no such member, a function UFCS calls.
 auto resolve_symbols(const ir_program& program, const scope_model& scopes,
-                     const token_list& section) -> std::vector<symbol_reference> {
+                     const token_list& section, const source_text* source)
+    -> std::vector<symbol_reference> {
     auto references = std::vector<symbol_reference>{};
     auto declarations = std::set<std::pair<std::uint32_t, std::uint32_t>>{};
     for (const auto& value : program.symbols) {
@@ -270,6 +319,15 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
                 declarations.contains({value.span.begin.line, value.span.begin.column})) {
                 continue;
             }
+            // A passing word before a parameter or argument, as `copy` in
+            // `copy __identifier__copy: int`, names nothing.
+            static constexpr auto passing_words = std::array<std::string_view, 8>{
+                "in", "copy", "inout", "out", "move", "forward", "in_ref", "forward_ref"};
+            if (!value.escaped_identifier && position + 1 < tokens.size() &&
+                tokens[position + 1].kind == token_kind::identifier &&
+                std::ranges::find(passing_words, value.text) != passing_words.end()) {
+                continue;
+            }
             const auto name = std::string_view{value.text}.substr(0, value.text.size() - dereference);
             if (const auto* found = captured(name, value)) {
                 if (const auto* resolved = scopes.resolve(*found); resolved->symbol != invalid_symbol) {
@@ -315,23 +373,17 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
             if (found != nullptr && found->symbol != invalid_symbol) {
                 references.push_back({found->symbol, value.span});
             }
-            // Each qualifier of a name written without spaces, `a` and `a::b` in
-            // `a::b::c`, is looked up as the name is; its reference follows the name's.
-            if (value.span.begin.line == value.span.end.line &&
-                value.span.end.column - value.span.begin.column == value.text.size()) {
-                const auto at = [&](std::size_t offset) {
-                    return source_position{value.span.begin.line,
-                        value.span.begin.column + static_cast<std::uint32_t>(offset)};
-                };
-                for (auto component = std::size_t{0}, separator = name.find("::");
-                     separator != std::string_view::npos;
-                     component = separator + 2, separator = name.find("::", component)) {
-                    const auto* qualifier = lookup(name.substr(0, separator));
-                    if (qualifier != nullptr) qualifier = scopes.resolve(*qualifier);
-                    if (qualifier != nullptr && qualifier->symbol != invalid_symbol) {
-                        references.push_back({qualifier->symbol, {at(component), at(separator)}});
-                    }
+            // Each qualifier, `a` and `a::b` in `a::b::c`, is looked up as the
+            // name is; its reference, at its last component, follows the name's.
+            const auto components = qualifier_spans(value, source);
+            auto separator = name.find("::", name.starts_with("::") ? 2 : 0);
+            for (const auto& span : components) {
+                const auto* qualifier = lookup(name.substr(0, separator));
+                if (qualifier != nullptr) qualifier = scopes.resolve(*qualifier);
+                if (qualifier != nullptr && qualifier->symbol != invalid_symbol) {
+                    references.push_back({qualifier->symbol, span});
                 }
+                separator = name.find("::", separator + 2);
             }
         }
         for (const auto& value : tokens) {

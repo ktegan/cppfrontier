@@ -473,3 +473,49 @@ TEST_CASE("language server resolves a member of a member, not of a local of its 
     CHECK(at(91) == std::pair{1u, 13u});  // n in p*.q*.n
     CHECK(at(101) == std::pair{1u, 13u}); // n in w..v..n
 }
+
+TEST_CASE("language server resolves each qualifier however the name is written",
+          "[language-server][symbols][hunt]") {
+    const auto source = std::string{
+        "N: namespace = { f: () -> int = 1; }\n"
+        "__identifier__new: namespace = { k: int = 1; }\n"
+        "main: () -> int = N :: f() + N/*c*/::f() + __identifier__new::k;\n"};
+    cppfrontier::language_server server;
+    server.open_document({"file:///qualifiers.cpp2", 1, source});
+    const auto line = [&](std::uint32_t column) {
+        const auto found = server.goto_definition("file:///qualifiers.cpp2", 1, {3, column});
+        REQUIRE(found.found);
+        return found.span.begin.line;
+    };
+    CHECK(line(19) == 1);  // N in `N :: f`
+    CHECK(line(24) == 1);  // its f
+    CHECK(line(30) == 1);  // N in `N/*c*/::f`
+    CHECK(line(44) == 2);  // __identifier__new
+    CHECK(line(63) == 2);  // its k
+    const auto f = server.goto_definition("file:///qualifiers.cpp2", 1, {3, 24});
+    CHECK(f.span.begin.column == 18);
+    const auto n = server.goto_definition("file:///qualifiers.cpp2", 1, {3, 19});
+    CHECK(n.span.begin.column == 1);
+}
+
+TEST_CASE("language server spans an interpolated name and skips passing words",
+          "[language-server][symbols][hunt]") {
+    const auto source = std::string{
+        "f: (copy __identifier__copy: int) -> int = __identifier__copy;\n"
+        "g: (x: int) -> std::string = \"(x )$\";\n"};
+    cppfrontier::language_server server;
+    server.open_document({"file:///words.cpp2", 1, source});
+    CHECK_FALSE(server.goto_definition("file:///words.cpp2", 1, {1, 5}).found);
+    CHECK(server.goto_definition("file:///words.cpp2", 1, {1, 45}).found);
+    CHECK(server.goto_definition("file:///words.cpp2", 1, {2, 32}).found);
+    CHECK_FALSE(server.goto_definition("file:///words.cpp2", 1, {2, 34}).found);
+}
+
+TEST_CASE("language server lists symbols in source order", "[language-server][symbols][hunt]") {
+    cppfrontier::language_server server;
+    const auto symbols = server.open_document({"file:///order.cpp2", 1,
+        "f: () = {\n    g := :(c: int, d: int) = c + d;\n}\nh: () = { }\n"});
+    auto names = std::vector<std::string>{};
+    for (const auto& value : symbols.symbols) names.push_back(value.name);
+    CHECK(names == std::vector<std::string>{"f", "g", "c", "d", "h"});
+}

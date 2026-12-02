@@ -1,6 +1,7 @@
 #include <cppfrontier/language_server.hpp>
 #include <cppfrontier/translator.hpp>
 
+#include <algorithm>
 #include <exception>
 #include <string>
 #include <string_view>
@@ -66,6 +67,11 @@ auto language_server::open_document(const document_request& request) -> document
             document.symbols.symbols.push_back({value.name, value.id, value.kind, value.span});
         }
     }
+    // In source order, which a function expression's parameters, declared
+    // after the declarations that enclose it, would not follow.
+    std::ranges::stable_sort(document.symbols.symbols, {}, [](const auto& value) {
+        return std::pair{value.span.begin.line, value.span.begin.column};
+    });
     return document.symbols;
 }
 
