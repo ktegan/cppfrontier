@@ -1,13 +1,14 @@
 // Source: metafunctions.md "enum", "union", "value", "hashable" and
 // "interface": metafunctions applied together, and `==` constants in their
 // types. A constant is not hashed, copied or rejected as interface data; an
-// `@enum` or `@union` that is also `@value` has one default constructor; an
+// `@enum` that is also `@value`, or a `@union` that is also `@basic_value`,
+// has one default constructor; an
 // interface function written `override` or `final` is virtual, as upstream.
 color: @enum @hashable @value type = { red; green; }
 
 flags: @flag_enum @value type = { read; write; }
 
-token: @union @value type = { num: int; name: std::string; }
+token: @union @basic_value type = { num: int; name: std::string; }
 
 record: @hashable type = {
     public x: int = 1;

@@ -172,3 +172,17 @@ TEST_CASE("defer and try-operator rules apply in a let-else block", "[experiment
         "}\n", {"let-else", "defer"});
     CHECK(has_diagnostic(result, "defer-control-flow", 2, 34));
 }
+
+TEST_CASE("let-else holds each temporary its value refers into",
+          "[experiments][let-else][hunt]") {
+    const auto result = translate(
+        "S: @struct type = { v: std::vector<int> = (1, 2); }\n"
+        "f: () -> int = {\n"
+        "    n := S().v[1] as int else { return 0; }\n"
+        "    return n;\n"
+        "}\n");
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    CHECK(contains(result, "auto&& __cpp2_let_3_5_root_0 = S(); auto&& __cpp2_let_3_5 = "
+                           "CPP2_ASSERT_IN_BOUNDS_LITERAL(CPP2_FORWARD(__cpp2_let_3_5_root_0).v, 1);"));
+}

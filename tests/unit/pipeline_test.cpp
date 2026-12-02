@@ -2141,7 +2141,9 @@ TEST_CASE("memberwise base copies cast that to the base", "[pipeline][misc-fixes
     CHECK(result.cpp1.find("Base([[maybe_unused]] Base const& that)  {\n    std::cout << \"copy\\n\";") !=
           std::string::npos);
     CHECK(result.cpp1.find(": Base{static_cast<Base const&>(that)}") != std::string::npos);
-    CHECK(result.cpp1.find(": Base{static_cast<Base&&>(that)}") != std::string::npos);
+    // The move constructor generated from the memberwise copy is `= default`.
+    CHECK(result.cpp1.find("Derived([[maybe_unused]] Derived&& that) noexcept = default;") !=
+          std::string::npos);
     CHECK(result.cpp1.find("Base::operator=(static_cast<Base&&>(that));") != std::string::npos);
 }
 
@@ -3221,7 +3223,7 @@ TEST_CASE("a local's initializer calls its member", "[ufcs]") {
         "}\n");
     INFO(cpp1);
     CHECK(cpp1.find("auto f = t().f();") != std::string::npos);
-    CHECK(cpp1.find("g = t().g()") != std::string::npos);
+    CHECK(cpp1.find("g = CPP2_FORWARD(__cpp2_parameter_4_5_0_root_0).g()") != std::string::npos);
     CHECK(cpp1.find("static_cast<void>(t().h());") != std::string::npos);
     CHECK(cpp1.find("static_cast<void>(CPP2_UFCS(k)(t()));") != std::string::npos);
     CHECK(cpp1.find("static_cast<void>(CPP2_UFCS(m)(t()));") != std::string::npos);
@@ -4223,8 +4225,9 @@ TEST_CASE("last uses in contracts, inspect and statement parameters", "[last-use
                     "    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater(x,cpp2::impl::zero)) )") !=
           std::string::npos);
     CHECK(cpp1.find("return int{0}; }(CPP2_FORWARD(x));") != std::string::npos);
-    // The subject and an alternative's value are in one statement.
-    CHECK(cpp1.find("return cpp2::i64{CPP2_UFCS(ssize)(x)}; }(x);") != std::string::npos);
+    // An alternative that binds no name follows the subject, so it may move it.
+    CHECK(cpp1.find("return cpp2::i64{CPP2_UFCS(ssize)(CPP2_FORWARD(x))}; }(x);") !=
+          std::string::npos);
     CHECK(cpp1.find("g(CPP2_FORWARD(y));\n        }") != std::string::npos);
     CHECK(cpp1.find("g(CPP2_FORWARD(z));") != std::string::npos);
     CHECK(cpp1.find("g(s);") != std::string::npos);
@@ -5096,11 +5099,13 @@ TEST_CASE("each contract check keeps the line of its clause", "[pipeline][contra
         "}\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    // The named return value is on line 1, the precondition follows on line 2,
-    // the postcondition on line 3, and the statement on line 5.
-    const auto pre = result.cpp1.find("#line 1\n    cpp2::impl::deferred_init<int> r;\n"
-                                      "    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater(x,cpp2::impl::zero))");
+    // The precondition is on line 2, the named return value it precedes on
+    // line 1, the postcondition on line 3, and the statement on line 5.
+    const auto pre = result.cpp1.find("#line 2\n    if (cpp2::cpp2_default.is_active() && "
+                                      "!(cpp2::impl::cmp_greater(x,cpp2::impl::zero))");
     REQUIRE(pre != std::string::npos);
+    CHECK(result.cpp1.find("#line 1\n    cpp2::impl::deferred_init<int> r;\n", pre) !=
+          std::string::npos);
     CHECK(result.cpp1.find("\n    cpp2_finally_presuccess.add(", pre) != std::string::npos);
     CHECK(result.cpp1.find("\n\n    r.construct(std::type_identity_t<int>{x});", pre) != std::string::npos);
 }

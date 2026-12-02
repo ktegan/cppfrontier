@@ -113,7 +113,8 @@ TEST_CASE("user-written default construction retains its body",
         "}\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(result.cpp1.find("explicit Widget()") != std::string::npos);
+    CHECK(result.cpp1.find("Widget();") != std::string::npos);
+    CHECK(result.cpp1.find("explicit Widget()") == std::string::npos);
     CHECK(result.cpp1.find(": value{9}") != std::string::npos);
 }
 
@@ -237,7 +238,7 @@ TEST_CASE("@singleton generates a private constructor and lazy accessor",
         INFO(diagnostic.code << ": " << diagnostic.message);
     }
     REQUIRE_FALSE(translation.has_errors());
-    CHECK(translation.cpp1.find("private: explicit Counter();") != std::string::npos);
+    CHECK(translation.cpp1.find("private: Counter();") != std::string::npos);
     CHECK(translation.cpp1.find("public: [[nodiscard]] static auto instance() -> Counter&") !=
           std::string::npos);
     CHECK(translation.cpp1.find("static Counter _instance {};") != std::string::npos);
@@ -615,7 +616,9 @@ TEST_CASE("a last use of that moves a reference member through that",
         "}\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(result.cpp1.find(": k{that.k}, r{cpp2::move(that).r}") != std::string::npos);
+    CHECK(result.cpp1.find(": k{that.k}, "
+                           "r(cpp2::impl::braced<cpp2::cpp1_ref<std::string>>(cpp2::move(that).r))") !=
+          std::string::npos);
     CHECK(compile_check(result.cpp1));
 }
 
@@ -693,7 +696,7 @@ TEST_CASE("@basic_value types are copyable and default constructible", "[reflect
         "main: () -> int = { a: V = (); b: V = (3); c := b; a = c; return a.x - 3; }\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(result.cpp1.find("V([[maybe_unused]] V const& that) : x{that.x} { }") != std::string::npos);
+    CHECK(result.cpp1.find("V([[maybe_unused]] V const& that) = default;") != std::string::npos);
     CHECK(result.cpp1.find("V() = default;") != std::string::npos);
     CHECK(compile_check(result.cpp1));
 
@@ -924,7 +927,8 @@ TEST_CASE("base types are initialized, copied, and assigned", "[reflection][base
     CHECK(result.cpp1.find("named([[maybe_unused]] named const& that) : base{static_cast<base const&>(that)}, tag{that.tag} {") !=
           std::string::npos);
     CHECK(result.cpp1.find("operator=(cpp2::impl::in<int> v) -> named&") == std::string::npos);
-    CHECK(result.cpp1.find("base::operator=(static_cast<base&&>(that)); ") != std::string::npos);
+    CHECK(result.cpp1.find("auto operator=([[maybe_unused]] named&& that) noexcept -> named& = default;") !=
+          std::string::npos);
     CHECK(compile_check(result.cpp1));
 }
 
@@ -945,9 +949,9 @@ TEST_CASE("a helper base compares as its member only where the type defaults a c
         "}\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(result.cpp1.find("struct y_a_as_base { int a; auto operator<=>(y_a_as_base "
+    CHECK(result.cpp1.find("struct __cpp2_y_a_as_base { int a; auto operator<=>(__cpp2_y_a_as_base "
                            "const&) const = default; };") != std::string::npos);
-    CHECK(result.cpp1.find("struct z_c_as_base { m c; };") != std::string::npos);
+    CHECK(result.cpp1.find("struct __cpp2_z_c_as_base { m c; };") != std::string::npos);
 }
 
 TEST_CASE("data members before a base live in helper bases",
@@ -967,10 +971,10 @@ TEST_CASE("data members before a base live in helper bases",
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(result.cpp1.find("struct y_a_as_base { int a; };\n"
-                           "struct y : public y_a_as_base, public x {") != std::string::npos);
-    CHECK(result.cpp1.find("{ using y_a_as_base::a;") != std::string::npos);
-    CHECK(result.cpp1.find("y(cpp2::impl::in<int> v) : y_a_as_base{int{v}}, x{} {") !=
+    CHECK(result.cpp1.find("struct __cpp2_y_a_as_base { int a; };\n"
+                           "struct y : public __cpp2_y_a_as_base, public x {") != std::string::npos);
+    CHECK(result.cpp1.find("{ using __cpp2_y_a_as_base::a;") != std::string::npos);
+    CHECK(result.cpp1.find("y(cpp2::impl::in<int> v) : __cpp2_y_a_as_base{int{v}}, x{} {") !=
           std::string::npos);
     CHECK(result.cpp1.find("operator=(cpp2::impl::in<int> v)") == std::string::npos);
     CHECK(compile_check(result.cpp1));
@@ -1147,6 +1151,46 @@ TEST_CASE("@print pretty-prints the type", "[reflection][print]") {
     CHECK(rejected.printed.empty());
 }
 
+TEST_CASE("@print shows the members the metafunctions generate", "[reflection][print][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "pt: @value @print type = {\n    public x: int = 0;\n}\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.printed);
+    CHECK(result.printed.find("    operator<=>:(\n        in this, \n        in that, \n    ) -> "
+                              "move std::strong_ordering;\n") != std::string::npos);
+    CHECK(result.printed.find("    operator=:(\n        out this, \n        in that, \n    ) = \n"
+                              "    {\n    }\n") != std::string::npos);
+    CHECK(result.printed.find("    operator=:(out this, ) = \n    {\n    }\n") != std::string::npos);
+}
+
+TEST_CASE("a totally ordered @value type warns of a floating-point member",
+          "[reflection][ordered][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "v: @value type = {\n    public n: int = 0;\n    public d: double = 0;\n}\n"
+        "w: @partially_ordered_value type = { public d: double = 0; }\n");
+    REQUIRE_FALSE(result.has_errors());
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().code == "ordered-floating-member");
+    CHECK(result.diagnostics.front().span.begin.line == 3);
+    CHECK(result.diagnostics.front().message ==
+          "'d' is a double, which is only partially ordered, so the memberwise operator<=> of "
+          "this @value type is deleted - use @partially_ordered_value, or write operator<=>");
+}
+
+TEST_CASE("a @struct with a base takes only values its members brace-initialize from",
+          "[reflection][struct][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "B: type = { public k: int = 0; }\n"
+        "S: @struct type = {\n    this: B = ();\n    d: double;\n    n: int;\n}\n"
+        "static_assert(!std::is_constructible_v<S, int, int>);\n"
+        "static_assert(std::is_constructible_v<S, double, short>);\n");
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    CHECK(result.cpp1.find("requires { std::type_identity_t<double>{CPP2_FORWARD(d_)}; }") !=
+          std::string::npos);
+    CHECK(compile_check(result.cpp1));
+}
+
 TEST_CASE("@print shows metafunction arguments apart from template parameters",
           "[reflection][print][hunt]") {
     const auto result = cppfrontier::translator{}.translate_source(
@@ -1206,8 +1250,9 @@ TEST_CASE("@copyable generates the copy and move functions", "[reflection][copya
         "main: () = { a: C = 5; b := a; c: C = (move b); d: C = 0; d = c; }\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(result.cpp1.find("C([[maybe_unused]] C const& that);") != std::string::npos);
-    CHECK(result.cpp1.find("auto operator=([[maybe_unused]] C&& that) noexcept -> C&;") != std::string::npos);
+    CHECK(result.cpp1.find("C([[maybe_unused]] C const& that) = default;") != std::string::npos);
+    CHECK(result.cpp1.find("auto operator=([[maybe_unused]] C&& that) noexcept -> C& = default;") !=
+          std::string::npos);
     CHECK(compile_check(result.cpp1));
 
     const auto partial = cppfrontier::translator{}.translate_source(

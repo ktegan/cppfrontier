@@ -85,7 +85,8 @@ Output:
 ## Lowering
 
 The value is held in a reference, which keeps a temporary alive for the
-rest of the scope; the block runs unless it is a `T`, and the names are
+rest of the scope, as does `auto&& __cpp2_let_L_C_root_n` for each temporary
+it refers into, as `make()` in `make().get()`; the block runs unless it is a `T`, and the names are
 references to `value as T`:
 
 ```cpp

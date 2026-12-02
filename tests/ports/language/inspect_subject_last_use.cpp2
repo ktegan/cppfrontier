@@ -1,0 +1,13 @@
+// Source: written for cppfrontier. An inspect's subject is evaluated before
+// its alternatives, so a mention in an alternative that binds no name is the
+// last use of `p` though the subject names it too: `is _ = p` moves `p`.
+f: (copy p: std::unique_ptr<int>) -> std::unique_ptr<int> =
+    inspect p -> std::unique_ptr<int> { is _ = p; };
+g: (copy p: std::unique_ptr<int>) -> std::unique_ptr<int> =
+    inspect p -> std::unique_ptr<int> { is (nullptr) = std::make_unique<int>(0); is _ = p; };
+main: () = {
+    a := f(std::make_unique<int>(3));
+    b := g(std::make_unique<int>(4));
+    c := g(nullptr);
+    std::cout << a* << b* << c* << "\n";
+}

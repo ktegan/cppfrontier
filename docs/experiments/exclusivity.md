@@ -109,11 +109,17 @@ vector it is iterating over.
   in a function expression's body each of its captures, so
   `:() = two(k$, k$)` conflicts and `:() = two(k$, j$)` does not; a
   qualified name such as `N::x` or `::x` names the object `x` does. An argument binds an object as a whole when it is a name
-  or a member or subscript path rooted at one, such as `p.x` or `v[0]`.
+  or a member, subscript or dereference path rooted at one, such as `p.x`,
+  `v[0]` or `pp*.x`.
 - Distinct parts of an object are disjoint: `add(p.a, p.b)`,
   `add(p.a.x, p.a.y)`, `addb(p.b, p.a < 3)` and, inside a member function,
   `add(m, n)` are accepted. A part is the member path `p.a.x` of the
-  expression tree. A part conflicts with itself, with the parts it contains
+  expression tree, where an integer-literal subscript is a part too: the
+  same one names the same element, so `add(v[0].x, v[0].y)` is accepted and
+  `add(v[0].x, v[0].x)` conflicts, and two others, `v[0]` and `v[1]`, may
+  name one element, as `operator[]` decides, and conflict. A dereference
+  `p*` is a part too, the pointee, which does not overlap the pointer `p`:
+  `add(pp*.v, pp*.v)` conflicts and `add(pp*.v, pp*.w)` does not. A part conflicts with itself, with the parts it contains
   and with the whole object: `add(p.a, p.a)`, `add(p.a.x, p.a)` and
   `add(p.a, p)` conflict, and `this` conflicts with each of its members.
 - A name that refers to an object is that object: an `in`, `inout` or
@@ -130,7 +136,9 @@ vector it is iterating over.
   conflict, and `(inout q := p) { add(q.a, p.b); }` and
   `for v do (inout e) { add(e.a, e.b); }` do not. A local or statement
   parameter that a for-comprehension ([`comprehension`](comprehension.md))
-  initializes is likewise an element of its range, so in
+  initializes, over a source that is visibly a range (a list, a `..<` or
+  `..=` range, or of a standard container or string type), is likewise an
+  element of its range, while one over an optional holds a value of its own, so in
   `r := for v do (x) yield x + 1;`, `for r do (e) { app(v, e); }`
   conflicts. A use of a name that an
   inspect alternative binds ([`patterns`](patterns.md)) is a use of the

@@ -5,7 +5,11 @@ declared in Cpp2 in this translation unit, the passing styles of functions
 declared here, and the type IR that metafunctions see. It does not know the
 type of an arbitrary expression, the members of a type from a Cpp1 header,
 overload sets, argument-dependent lookup, base-class members, or whether a
-Cpp1 name is a type, a template, a concept or a value.
+Cpp1 name is a type, a template, a concept or a value. Of the standard
+library it knows the class names of strings, containers, smart pointers,
+`std::function` and `std::any`: such a class owns what it holds, is not
+trivially copyable, so `in` passes it by reference, and `std::string(...)`
+constructs one.
 
 Where a rule depends on a type, the translator does one of three things:
 
@@ -43,8 +47,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
 - Experiments: a header's `lazy` objects are not read through `.value()`, so
   a use of one does not compile; an `inspect` of a header's `@sealed` or
   `@adt` type needs `is _`; `try-operator` does not see through a
-  header's alias of `std::expected`; and `@impl` or `@given` of a header's
-  `@trait` is `impl-not-trait` or `given-not-trait`.
+  header's alias of `std::expected`; and `@impl` of a header's `@trait` is
+  checked only by its concept's `static_assert`, and a `@given` of one is not
+  checked against the trait's functions.
 
 ## Moves and last use
 
@@ -66,8 +71,12 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   parenthesized list, whose type is not visibly a reference, a type parameter, a
   member type of a specialization or a specialization of a template neither
   declared here nor a standard class template; the
-  candidates are those viable for the argument count, so a type with a copy
-  constructor hides an `inout` converting constructor's last use. A later mention (`_ = x;`) is
+  candidates are those viable for the argument count, where a last argument
+  `xs...` passes any number, so a type with a copy
+  constructor hides an `inout` converting constructor's last use. An
+  argument of a Cpp1 type may convert to the constructed type and be
+  copied, so its last use passed to such a constructor is moved and Cpp1
+  rejects the binding. A later mention (`_ = x;`) is
   the workaround. The `move-only-to-known-callees`
   experiment moves only into callees known to take the argument by value or
   rvalue reference. Those are functions of this program, so it copies into
@@ -224,8 +233,10 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   specialization of a template whose name a Cpp1 line holds, which may
   specialize it with other members (`template<> class B<int>`). For a call's
   candidates, argument-dependent lookup searches the namespace of an
-  argument of a type declared here without bases or template arguments, and
-  every namespace for an argument of another type that is not fundamental,
+  argument of a type declared here without bases or template arguments,
+  for a standard type `std::T<args>` those of its template arguments, as
+  `std` holds no function of this program, and every namespace for an
+  argument of another type that is not fundamental,
   unless ordinary lookup finds no function here. In a member function of a
   type with a base neither declared here nor dependent, which Cpp1 lookup
   searches, an unqualified name found outside the type may name a member of

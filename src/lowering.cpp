@@ -1039,6 +1039,20 @@ auto render_declared_initializer(const parsed_expression& text, const type_id& t
     return "{" + value.text + "}";
 }
 
+// The default initializer of a data member of `type`, as for an object,
+// except that one value of a type that may be a reference is
+// `= cpp2::impl::braced<T>(x)`, which rejects binding a temporary that the
+// member would outlive.
+auto render_member_initializer(const parsed_expression& text, const type_id& type,
+                               cpp1_expression_options options) -> std::string {
+    if (text.empty() || is_list_initializer(text) ||
+        !may_be_reference_type(type, options.scopes, options.point)) {
+        return render_declared_initializer(text, type, std::move(options));
+    }
+    auto value = render_initializer(text, options);
+    return value.single ? "= " + braced_call(type, value.text) : std::move(value.text);
+}
+
 // The value `T{x}` of `type`, spelled `spelling{x}`, from `text`: as
 // `cpp2::impl::braced<T>(x)` for one value where `T{x}` may take an `x` of
 // type `T` as an initializer_list's element.
@@ -1925,8 +1939,10 @@ auto render_bound_if(const statement& statement, const cpp1_expression_options& 
          form.body.back()->kind == statement_kind::break_statement ||
          form.body.back()->kind == statement_kind::continue_statement);
     const auto flagged = has_else && !body_jumps;
-    // An else-if continues the enclosing `} else ` line.
-    const auto wrap = has_else || form.is_else_if;
+    // An else-if continues the enclosing `} else ` line. The temporaries a
+    // subject refers into live in the wrapping block.
+    const auto wrap = has_else || form.is_else_if ||
+        std::ranges::any_of(operands, [](const auto& operand) { return !operand.roots.empty(); });
     if (wrap) output += (form.is_else_if ? std::string{} : indent(depth)) + "{\n";
     const auto base = wrap ? depth + 1 : depth;
     if (flagged) output += indent(base) + "bool " + flag + " = false;\n";
@@ -1952,7 +1968,8 @@ auto render_bound_if(const statement& statement, const cpp1_expression_options& 
             std::to_string(&operand - operands.data());
         begin_condition_operand(expression_options, output, statement, form.condition, operand,
                                 line, indent(level++));
-        output += "if (auto&& " + name + " = " + operand.subject + "; " + operand.test + ") {";
+        output += operand.roots + "if (auto&& " + name + " = " + operand.subject + "; " +
+            operand.test + ") {";
         if (!operand.guards.empty()) {
             ++level;
             for (const auto& guard : operand.guards) output += " if constexpr (" + guard + ")";
@@ -2012,7 +2029,8 @@ auto render_bound_while(const statement& statement,
         begin_condition_operand(expression_options, output, statement, form.condition, operand,
                                 line, indent());
         if (!operand.subject.empty()) {
-            output += "auto&& " + prefix + std::to_string(&operand - operands.data()) +
+            output += operand.roots + "auto&& " + prefix +
+                std::to_string(&operand - operands.data()) +
                 " = " + operand.subject + "; ";
         }
         output += "if (!(" + operand.test + ")) break;";
@@ -2046,7 +2064,8 @@ auto render_let_else(const statement& statement, const parsed_expression& initia
     const auto indent = std::string(depth * 4, ' ');
     const auto name = std::string{generated_name_prefix} + "let_" + generated_suffix(statement);
     const auto parts = render_cpp1_let_else(initializer, initializer_options, name);
-    output += indent + take_try_hoists(initializer_options) + "auto&& " + name + " = " +
+    output += indent + take_try_hoists(initializer_options) + parts.roots + "auto&& " + name +
+        " = " +
         breaks_before(statement, initializer) + parts.subject + "; if (!" + parts.test + ") {\n";
     auto else_options = expression_options;
     for (const auto& nested : else_body) {
@@ -2138,6 +2157,16 @@ auto render_statement_text(const statement& statement, line_text& output, int de
                 !assertion.empty() && !data.initializer.empty()) {
                 output += " " + assertion;
             }
+            if (expression_options.plan != nullptr &&
+                expression_options.plan->reference_results.contains(
+                    statement_key(statement, text_key::part::initializer))) {
+                // The call is rendered again, unevaluated, hoisting no `?`.
+                auto call_options = text_options_for(text_key::part::initializer);
+                call_options.try_hoists = nullptr;
+                output += " static_assert(std::is_reference_v<decltype(" +
+                    render_cpp1_expression(data.initializer, call_options) + ")>, \"" +
+                    std::string{forward_temporary_message} + "\");";
+            }
             output += "\n";
         }
         else {
@@ -2212,15 +2241,23 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             place_on_line(expression_options, output, statement, value.name_span.begin.line);
             // A deduced, constructed or `copy` parameter is an object declared
             // from its initializer; any other binds a reference or `in<T>`.
-            const auto initializer_options = text_options(options_at(block_options, point),
+            auto initializer_options = text_options(options_at(block_options, point),
                 statement_key(statement, text_key::part::parameter, index));
+            // A parameter that binds a reference holds the temporaries its
+            // value refers into, declared before it.
+            auto roots = std::string{};
+            if (!constructs && value.passing != passing_style::copy) {
+                initializer_options.held_roots = &roots;
+                initializer_options.held_roots_name = std::string{generated_name_prefix} +
+                    "parameter_" + generated_suffix(statement) + "_" + std::to_string(index);
+            }
             const auto deduced = !constructs && (value.type.is_wildcard() || is_typed_forward(value));
             auto initializer = deduced || constructs || value.passing == passing_style::copy
                 ? render_declared_initializer(parameter.initializer,
                                               deduced ? type_id{} : value.type, initializer_options)
                 : render_object_initializer(parameter.initializer, initializer_options);
             if (initializer.starts_with('=')) initializer.insert(0, " ");
-            output += indent + "    " + declarator + initializer + ";";
+            output += indent + "    " + roots + declarator + initializer + ";";
             if (const auto assertion = constructs ? std::string{} : statement_parameter_assertions(value);
                 !assertion.empty()) {
                 output += " " + assertion;
@@ -2876,9 +2913,15 @@ auto parameter_forward_constraint(const ir_declaration& declaration,
         is_dependent_parameter_type(declaration, parsed_parameter.type)) {
         return {};
     }
-    return "std::is_convertible_v<CPP2_TYPEOF(" +
-        render_parameter_name(parsed_parameter, ordinal) +
-        "), std::add_const_t<" + render_cpp1_type(parsed_parameter.type) + ">&>";
+    const auto name = render_parameter_name(parsed_parameter, ordinal);
+    // The generated `@struct` constructor initializes its member with braces,
+    // which do not narrow.
+    if (declaration.is_generated) {
+        return "requires { std::type_identity_t<" + render_cpp1_type(parsed_parameter.type) +
+            ">{CPP2_FORWARD(" + name + ")}; }";
+    }
+    return "std::is_convertible_v<CPP2_TYPEOF(" + name + "), std::add_const_t<" +
+        render_cpp1_type(parsed_parameter.type) + ">&>";
 }
 
 // `!std::is_lvalue_reference_v<decltype(x)>` for a `move` parameter whose `&&`
@@ -3006,6 +3049,16 @@ auto function_constraint(
                                    declaration, parsed_parameter, index + 1)}}) {
             if (!condition.text.empty()) conditions.push_back(std::move(condition));
         }
+    }
+    // A converting constructor or assignment from `_` does not take over the
+    // copy and move of its own type; an `out` one is no copy.
+    if ((is_constructor(declaration) || is_assignment(declaration)) &&
+        declaration.parameters.size() == 2 && declaration.parameters[1].type.is_wildcard() &&
+        declaration.parameters[1].passing != passing_style::out &&
+        !is_that_parameter(declaration.parameters[1]) && !declaration.parameters[1].is_variadic) {
+        conditions.push_back({"!std::same_as<std::remove_cvref_t<decltype(" +
+            render_parameter_name(declaration.parameters[1], 2) + ")>, " +
+            render_name(declaration.special_member_owner) + ">"});
     }
     return join_conditions(conditions);
 }
@@ -3234,6 +3287,21 @@ auto is_defaulted_comparison(const ir_declaration& declaration) -> bool {
         declaration.body.empty() && !declaration.function_statements;
 }
 
+// Whether `declaration` is a copy or move function that a metafunction
+// generates memberwise, which `= default` is, constexpr where it can be.
+auto is_defaulted_value_set(const ir_declaration& declaration) -> bool {
+    using kind = ir_declaration::special_member_kind;
+    return declaration.is_generated && declaration.cpp1_body.empty() &&
+        declaration.body.empty() && declaration.contracts.empty() &&
+        (!declaration.function_statements ||
+         declaration.function_statements->statements.empty()) &&
+        declaration.parameters.size() == 2 && is_that_parameter(declaration.parameters[1]) &&
+        (declaration.special_member == kind::copy_constructor ||
+         declaration.special_member == kind::move_constructor ||
+         declaration.special_member == kind::copy_assignment ||
+         declaration.special_member == kind::move_assignment);
+}
+
 // functions.md: a function that returns a value is `[[nodiscard]]`. As upstream,
 // assignment, increment, decrement and stream operators are not, nor are
 // function expressions.
@@ -3262,8 +3330,8 @@ auto render_function_signature(const ir_declaration& declaration, bool with_defa
     const auto owner = std::string{qualifier} + render_name(declaration.special_member_owner);
     if (declaration.special_member ==
         ir_declaration::special_member_kind::user_default_constructor) {
-        return (in_class && !declaration.parameters.front().is_implicit ? "explicit " : "") +
-            owner + "()";
+        // `explicit` would keep `{}` from copy-list-initializing a value.
+        return owner + "()";
     }
     if (declaration.special_member ==
         ir_declaration::special_member_kind::defaulted_default_constructor) {
@@ -3276,8 +3344,9 @@ auto render_function_signature(const ir_declaration& declaration, bool with_defa
     }
     if (declaration.special_member ==
         ir_declaration::special_member_kind::move_constructor) {
+        // One generated from a `throws` copy may throw.
         return owner + "([[maybe_unused]] " + render_name(declaration.special_member_owner) +
-            "&& that) noexcept";
+            "&& that)" + (declaration.throws ? "" : " noexcept");
     }
     if (declaration.special_member ==
         ir_declaration::special_member_kind::destructor) {
@@ -3296,7 +3365,7 @@ auto render_function_signature(const ir_declaration& declaration, bool with_defa
     auto result = "auto " + std::string{qualifier} + render_name(declaration.name) + "(" +
         render_function_parameters(declaration, with_defaults, scopes, true) + ")";
     if (declaration.special_member ==
-        ir_declaration::special_member_kind::move_assignment) {
+        ir_declaration::special_member_kind::move_assignment && !declaration.throws) {
         result += " noexcept";
     }
     const auto specifier = this_specifier(declaration);
@@ -3641,10 +3710,12 @@ struct rendered_member_initializers final {
 
 // The precondition checks `checks`, then the `out` parameter initializations,
 // precede the first value an initializer evaluates, joined to its first
-// element by the comma operator.
+// element by the comma operator; with `after_bases`, the checks precede the
+// first data member's.
 auto render_member_initializers(const ir_declaration& declaration,
                                 lowering_options expression_options,
-                                const line_pieces& checks = {}) -> rendered_member_initializers {
+                                const line_pieces& checks = {},
+                                bool after_bases = false) -> rendered_member_initializers {
     auto output = rendered_member_initializers{};
     if (declaration.member_initializers.empty()) return output;
     auto& pieces = output.pieces;
@@ -3673,7 +3744,9 @@ auto render_member_initializers(const ir_declaration& declaration,
                                               : render_name(initializer.member);
         const auto expansion = is_base_pack(initializer) ? "..." : "";
         const auto from_that = initializer.is_base && is_that_value(initializer.value);
-        auto prefix = output.checked || checks.empty() ? line_pieces{} : checks;
+        const auto checks_here = !output.checked && !checks.empty() &&
+            !(after_bases && initializer.is_base);
+        auto prefix = checks_here ? checks : line_pieces{};
         if (!prefix.empty()) prefix.emplace_back(0, ", ");
         prefix.insert(prefix.end(), out_initializations.begin(), out_initializations.end());
         // A helper base, an aggregate, is given its member constructed as
@@ -3697,9 +3770,13 @@ auto render_member_initializers(const ir_declaration& declaration,
         const auto copies_that = from_that || (!initializer.is_base && !initializer.source &&
             (initializer.value == "that." + render_name(initializer.member) ||
              initializer.value == "cpp2::move(that)." + render_name(initializer.member)));
+        // So is a member whose type may be a reference, which
+        // `cpp2::impl::braced` rejects binding a temporary that it would outlive.
         const auto direct = (!initializer.is_base || !initializer.type.empty() || from_that) &&
             !held_type.empty() && !is_list_initializer(value) &&
-            initializes_through_braced(held_type, value, options);
+            (initializes_through_braced(held_type, value, options) ||
+             (!initializer.is_base && !value.empty() &&
+              may_be_reference_type(held_type, options.scopes, options.point)));
         const auto open = !direct ? "{" + (held.empty() ? "" : held + "{")
             : !held.empty() ? "{cpp2::impl::braced<" + render_cpp1_type(held_type) + ">("
             : copies_that ? std::string{"("}
@@ -3722,7 +3799,7 @@ auto render_member_initializers(const ir_declaration& declaration,
                 rest += (index == 0 ? "" : ", ") + items[index] + (index == 0 ? ")" : "");
             }
             pieces.emplace_back(line, rest + close + expansion);
-            output.checked = !checks.empty();
+            output.checked = output.checked || checks_here;
             out_initializations.clear();
             continue;
         }
@@ -3822,6 +3899,7 @@ auto is_defined_out_of_line(const ir_declaration& declaration, const lowering_op
         declaration.special_member != kind::defaulted_default_constructor &&
         declaration.special_member != kind::deleted_copy_constructor &&
         declaration.special_member != kind::deleted_copy_assignment &&
+        !is_defaulted_value_set(declaration) &&
         (!is_pure_virtual(declaration) || is_pure_virtual_destructor(declaration)) &&
         !is_defaulted_comparison(declaration);
 }
@@ -4251,7 +4329,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             return inline_prefix + std::string{qualifier} +
                 render_name(declaration.special_member_owner) + "() {}";
         }
-        return "explicit " + render_name(declaration.special_member_owner) +
+        return render_name(declaration.special_member_owner) +
             (mode == member_mode::declaration ? "();" : "() {}");
     case ir_declaration::special_member_kind::defaulted_default_constructor:
         // Bases set to `()` are initialized by `= default`, which keeps the
@@ -4266,13 +4344,16 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 " { }";
         }
         return render_name(declaration.special_member_owner) + "() = default;";
-    case ir_declaration::special_member_kind::user_default_constructor:
     case ir_declaration::special_member_kind::copy_constructor:
     case ir_declaration::special_member_kind::move_constructor:
-    case ir_declaration::special_member_kind::converting_constructor:
-        break;
     case ir_declaration::special_member_kind::copy_assignment:
     case ir_declaration::special_member_kind::move_assignment:
+        if (is_defaulted_value_set(declaration)) {
+            return render_function_signature(declaration, false) + " = default;";
+        }
+        break;
+    case ir_declaration::special_member_kind::user_default_constructor:
+    case ir_declaration::special_member_kind::converting_constructor:
     case ir_declaration::special_member_kind::converting_assignment:
         break;
     case ir_declaration::special_member_kind::destructor: {
@@ -4397,12 +4478,16 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             return result;
         }
         // A constructor checks its preconditions before its member initializers
-        // evaluate anything, and an assignment before it assigns the members.
+        // evaluate anything, or, when one names the object, after the bases;
+        // an assignment checks them before it assigns the members.
         const auto initialization = render_member_initializers(declaration,
             expression_options_with_out,
             is_constructor(declaration)
                 ? precondition_expression(declaration, expression_options_with_out)
-                : line_pieces{});
+                : line_pieces{},
+            is_constructor(declaration) && expression_options_with_out.scopes != nullptr &&
+                precondition_names_object(declaration, *expression_options_with_out.scopes,
+                                          expression_options_with_out.point));
         const auto member_initializers = joined_text(initialization.pieces);
         const auto checks_before_assignments = !declaration.that_assignments.empty();
         // Each on the line of the statement it replaces; one that replaces none
@@ -4529,12 +4614,12 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                     body += "\n";
                 }
             }
-            // The contracts follow the named return values they may read.
+            // The preconditions precede the named return values, whose
+            // initializers they guard, and the postconditions follow them.
             const auto add_contracts = [&](bool post) {
                 add_function_contracts(declaration, post, anchor, body, expression_options_with_out);
             };
             const auto contracts = [&] {
-                if (!initialization.checked && !checks_before_assignments) add_contracts(false);
                 if (!initialization.remaining.empty()) {
                     append_pieces(anchor, body, initialization.remaining, "    ");
                     body += ";\n";
@@ -4576,6 +4661,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             // The named return values, the contract checks and the statements
             // keep their lines.
             expression_options_with_out.anchor = &anchor;
+            if (!initialization.checked && !checks_before_assignments) add_contracts(false);
             for (auto index = declaration.initializer_statements; index < statements.size();
                  ++index) {
                 if (index == postconditions) contracts();
@@ -4973,8 +5059,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                     : render_cpp1_type_declaration(member.type, render_name(member.name)));
                 if (!member.body.empty() && !default_holds_incomplete(member, scopes,
                         expression_options.enclosing_types)) {
-                    fields += " " + render_declared_initializer(member.body, member.type,
-                                                                expression_options);
+                    fields += " " + render_member_initializer(member.body, member.type,
+                                                              expression_options);
                 }
                 fields += ";";
             }

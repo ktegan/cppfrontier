@@ -180,6 +180,10 @@ struct initialization_plan final {
     // that refer into a local or a `copy` or `move` parameter: their type,
     // which the return type deduces, must not be a reference.
     std::set<text_key> value_returns;
+    // The initializers, a call `f(args)`, of reference locals that a
+    // forwarding return returns: the call's result must be a reference, or
+    // the local refers into a temporary.
+    std::set<text_key> reference_results;
     // The function expressions with captures whose bodies change none of
     // them, whose lambdas are not `mutable`.
     std::set<symbol_id> unchanged_captures;

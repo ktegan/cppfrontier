@@ -82,9 +82,10 @@ TEST_CASE("@linear deletes the copy functions and keeps memberwise moves",
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find("Token(Token const&) = delete;") != std::string::npos);
     CHECK(result.cpp1.find("auto operator=(Token const&) -> void = delete;") != std::string::npos);
-    CHECK(result.cpp1.find("Token([[maybe_unused]] Token&& that) noexcept") != std::string::npos);
-    CHECK(result.cpp1.find("auto operator=([[maybe_unused]] Token&& that) noexcept -> Token&") != std::string::npos);
-    CHECK(result.cpp1.find("id{cpp2::move(that).id}") != std::string::npos);
+    CHECK(result.cpp1.find("Token([[maybe_unused]] Token&& that) noexcept = default;") !=
+          std::string::npos);
+    CHECK(result.cpp1.find("auto operator=([[maybe_unused]] Token&& that) noexcept -> Token& = default;") !=
+          std::string::npos);
 
     const auto copying = translate(
         "Token: @linear type = {\n"
@@ -406,4 +407,21 @@ TEST_CASE("a call on a receiver of a type with unseen members has no known resul
         "    return v;\n"                                                         // 13
         "}\n");
     CHECK(count_of(result, "linear") == 0);
+}
+
+TEST_CASE("a member initialization and a deferred first assignment consume",
+          "[experiments][linear][hunt]") {
+    const auto result = translate(prelude +
+        "Holder: type = {\n"                                     // 8
+        "    m: Token;\n"                                        // 9
+        "    operator=: (out this, move x: Token) = { m = x; }\n"  // 10
+        "    operator=: (move this) = { m.release(); }\n"        // 11
+        "}\n"                                                    // 12
+        "f: (move x: Token) = {\n"                               // 13
+        "    d: Token;\n"                                        // 14
+        "    d = x;\n"                                           // 15
+        "    consume(move d);\n"                                 // 16
+        "}\n");
+    INFO(result.cpp1);
+    CHECK(count_of(result, "linear-") == 0);
 }

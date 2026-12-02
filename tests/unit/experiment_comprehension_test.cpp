@@ -350,3 +350,25 @@ TEST_CASE("an inner comprehension copies only the bound names it uses",
     CHECK(result.cpp1.find("cpp2::comprehend(half(h), [&, h](auto const& q) { return h + q; })") !=
           std::string::npos);
 }
+
+TEST_CASE("a comprehension over a range reads the locals it mentions where it is used",
+          "[experiments][comprehension][hunt]") {
+    auto options = cppfrontier::translation_options{};
+    REQUIRE(options.experiments.enable("comprehension"));
+    REQUIRE(options.experiments.enable("use-after-move"));
+    const auto result = cppfrontier::translator{}.translate_source(
+        "take: (move s: std::string) = { std::cout << s; }\n"
+        "main: () = {\n"
+        "    s: std::string = \"ab\";\n"
+        "    r := for (1, 2) do (i) yield s.ssize() + i;\n"
+        "    take(move s);\n"
+        "    for r do (x) std::cout << x;\n"
+        "    t: std::string = \"cd\";\n"
+        "    o: std::optional<int> = 1;\n"
+        "    q := for o do (i) yield t.ssize() + i;\n"
+        "    take(move t);\n"
+        "    std::cout << q*;\n"
+        "}\n", options);
+    CHECK(has_diagnostic(result, "use-after-move", 6));
+    CHECK_FALSE(has_diagnostic(result, "use-after-move", 11));
+}

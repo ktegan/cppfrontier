@@ -140,6 +140,8 @@ struct mention final {
     // The inspect expressions whose alternative's value holds the mention,
     // each with that alternative, outermost first.
     std::vector<std::pair<const expression*, const expression*>> alternatives;
+    // The innermost inspect expression whose subject holds the mention.
+    const expression* subject_of = nullptr;
     // The call whose callee is this unqualified name, `f()`.
     const expression* callee_of = nullptr;
     // The names bound where the mention is, which it does not name.
@@ -148,6 +150,12 @@ struct mention final {
     // it through a call or an `as` cast, as `o.value()&` does, or in an
     // assignment target; neither is moved.
     bool operand = false;
+    // The call a member path `x.m` holding the mention is a whole argument
+    // of, as its child `member_argument`.
+    const expression* member_call = nullptr;
+    std::size_t member_argument = 0;
+    // That member path, the argument.
+    const expression* member_path = nullptr;
 
     [[nodiscard]] auto name() const -> const std::string& { return text->tokens[token].text; }
 };
@@ -170,6 +178,10 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
         bool spread = false;
         // The call this node is the callee of.
         const expression* callee_of = nullptr;
+        // The call a member path holding this node is a whole argument of.
+        const expression* member_call = nullptr;
+        std::size_t member_argument = 0;
+        const expression* member_path = nullptr;
     };
     // The pattern test subjects being walked.
     auto subjects = 0;
@@ -178,6 +190,8 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
     // The inspect expressions being walked, and the alternative values.
     auto inspects = std::vector<const expression*>{};
     auto alternatives = std::vector<std::pair<const expression*, const expression*>>{};
+    // The innermost inspect expression whose subject is being walked.
+    const expression* subject_of = nullptr;
     // The names bound by the enclosing for-comprehensions (experiment
     // `comprehension`), inspect alternatives (experiment `patterns`) and
     // earlier pattern tests of a condition (experiment `condition-bindings`).
@@ -197,8 +211,9 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
         }
         visit(mention{&text, index, std::move(path), where.role, where.compile_time,
                       where.expanded, function_name, capture, where.call, where.argument,
-                      where.spread, subjects > 0, alternatives, where.callee_of, bound,
-                      operands > 0});
+                      where.spread, subjects > 0, alternatives, subject_of, where.callee_of,
+                      bound, operands > 0, where.member_call, where.member_argument,
+                      where.member_path});
     };
     const auto walk = [&](const auto& self, const expression& node, const context& where) -> void {
         // A context that is not a whole argument, callee or assignment target.
@@ -236,6 +251,12 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
             const auto ufcs = where.callee_of != nullptr && tokens[node.op].text == ".";
             auto object = child(0);
             if (ufcs) object.call = where.callee_of;
+            else if (tokens[node.op].text == ".") {
+                object.member_call = where.call != nullptr ? where.call : where.member_call;
+                object.member_argument = where.call != nullptr ? where.argument
+                                                               : where.member_argument;
+                object.member_path = where.call != nullptr ? &node : where.member_path;
+            }
             self(self, node.children[0], object);
             if (ufcs && tokens[where.callee_of->op].text == "(" && is_single_name(member)) {
                 report(member.first, child(1), true);
@@ -396,7 +417,10 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
         const auto depth = bound.size();
         if (node.kind == expression_kind::inspect) inspects.push_back(&node);
         for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
+            const auto* saved = subject_of;
+            if (node.kind == expression_kind::inspect && index == 0) subject_of = &node;
             self(self, node.children[index], child(index));
+            subject_of = saved;
         }
         if (node.kind == expression_kind::inspect) inspects.pop_back();
         bound.resize(depth);
@@ -448,6 +472,38 @@ inline auto let_else_initializer(const statement& value) -> const parsed_express
         return &form->initializer;
     }
     return nullptr;
+}
+
+// Whether a precondition of `function` names `this` or calls a member
+// function with `this`, its type's or a base's, at `point` in it; a
+// constructor checks such a precondition after its bases.
+inline auto precondition_names_object(const ir_declaration& function, const scope_model& scopes,
+                                      scope_point point) -> bool {
+    auto found = false;
+    const auto scan = [&](const parsed_expression& text) {
+        if (text.empty()) return;
+        for_each_mention(text.tree(), [&](const mention& value) {
+            if (found || value.compile_time) return;
+            if (value.name() == "this") {
+                found = true;
+                return;
+            }
+            if (!value.function_name && value.callee_of == nullptr) return;
+            const auto& inner = value.text->tokens;
+            const auto* called = scopes.lookup(value.name(), point);
+            found = called != nullptr && called->kind == scope_model::entry_kind::function &&
+                scopes.overload_has_this(*called) &&
+                (value.callee_of != nullptr ||
+                 (value.token >= 2 && inner[value.token - 2].text == "this"));
+        });
+    };
+    for (const auto& contract : function.contracts) {
+        if (contract.is_post || contract.group == "unevaluated") continue;
+        scan(contract.condition);
+        scan(contract.message);
+        for (const auto& flag : contract.flags) scan(flag);
+    }
+    return found;
 }
 
 }

@@ -1,8 +1,9 @@
 // Source: types.md "operator= can generalize (A)ssignment from construction"
 // and metafunctions.md "union". A converting constructor of a `@union` also
-// assigns. The assignment leaves the union's storage and discriminator to
-// its `set_` functions, which destroy the alternative it replaces, so no
-// alternative is lost without its destructor; a written assignment does too.
+// assigns, by assigning a value it constructs, whose `set_` function and the
+// move assignment destroy the alternative it replaces, so no alternative is
+// lost without its destructor; a written assignment's `set_` function does
+// too.
 #include <iostream>
 
 live: int = 0;

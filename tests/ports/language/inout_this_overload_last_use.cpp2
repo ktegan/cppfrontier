@@ -1,0 +1,17 @@
+// Source: written for cppfrontier. A receiver is not moved at its last use
+// when a candidate of the call takes it as `inout this`, which an rvalue
+// would not call: `s.f(5)` calls the `inout this` overload though another
+// takes `this`. Upstream moves `s` and calls the `in this` one, or fails to
+// compile.
+S: type = {
+    public n: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { std::cout << "copy "; n = that.n; }
+    operator=: (out this, move that) = { std::cout << "move "; n = that.n; }
+    f: (inout this, x: int) = { n += x; std::cout << "inout " << n << "\n"; }
+    f: (this, x: std::string) = std::cout << "in " << x << "\n";
+}
+main: () = {
+    s: S = ();
+    s.f(5);
+}

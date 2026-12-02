@@ -325,3 +325,27 @@ TEST_CASE("condition bindings compile and run", "[experiments][condition-binding
     REQUIRE_FALSE(result.has_errors());
     CHECK(run(result, "condition_bindings") == "big 42, small 3, x, 3\n");
 }
+
+TEST_CASE("a condition binding holds each temporary its subject refers into",
+          "[experiments][condition-bindings][hunt]") {
+    const auto result = translate(
+        "Tracked: type = {\n"
+        "    s: std::string = \"held\";\n"
+        "    operator=: (out this) = { }\n"
+        "    operator=: (move this) = { std::cout << \"destroy \"; }\n"
+        "    get: (this) -> forward std::string = s;\n"
+        "}\n"
+        "main: () = {\n"
+        "    if Tracked().get() is std::string as t { std::cout << t << \" \"; }\n"
+        "    i := 0;\n"
+        "    while i < 1 && Tracked().get() is std::string as t next i++ { std::cout << t << \" \"; }\n"
+        "    std::cout << \"end\\n\";\n"
+        "}\n");
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    CHECK(contains(result, "auto&& __cpp2_subject_8_5_0_root_0 = Tracked(); if (auto&& "
+                           "__cpp2_subject_8_5_0 = CPP2_UFCS(get)(CPP2_FORWARD("
+                           "__cpp2_subject_8_5_0_root_0));"));
+    CHECK(run(result, "condition_binding_temporaries") ==
+          "held destroy held destroy end\n");
+}

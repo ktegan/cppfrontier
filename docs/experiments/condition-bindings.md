@@ -92,7 +92,10 @@ big 42, small 3, text x
 ## Lowering
 
 The subject of each pattern test is evaluated once, into
-`auto&& __cpp2_subject_L_C_k`, and each binding is a reference declared in
+`auto&& __cpp2_subject_L_C_k`, after each temporary it refers into through
+member accesses, subscripts, member calls and `as` casts, as `make()` in
+`make().get()`, is held in `auto&& __cpp2_subject_L_C_k_root_n`, in a block
+around the `if`, so that it lives as long as the bindings; and each binding is a reference declared in
 the branch where the test held: `auto&& n = cpp2::impl::bound_value<int>(subject);`
 or `auto&& [w, h] = cpp2::impl::bound_value<Shape::Rect>(subject);`. As in a
 `patterns` alternative, the bindings are compiled only where they are valid,

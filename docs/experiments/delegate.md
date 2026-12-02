@@ -142,14 +142,23 @@ name not declared in a namespace is looked up in the namespaces its
 using-directives name and in its anonymous namespaces.
 Any others name functions of the member's type.
 
-- Forwarded: each public function of the member's type whose `this` is `in`
-  or `inout`, except operators and special member functions. The forwarding
+- Forwarded: each public function of the member's type and of its bases
+  that are non-template Cpp2 types of this translation unit, transitively,
+  whose `this` is `in` or `inout`, except operators, special member
+  functions and the implementation functions metafunctions generate with a
+  `cpp2_` name, as an `@adt`'s `cpp2_adt_value`, which would make the
+  delegating type look like the member's to `is` and `as`. A function of a
+  type hides its bases' functions of that name. The forwarding
   function has the same template parameters, parameters, `this` passing and
   return form, and calls `this.member.f<Ts>(args...)`, naming an unnamed
-  parameter or template parameter (`_`) as Cpp1 names it. An expression body
+  parameter or template parameter (`_`) as Cpp1 names it. A parameter's
+  default argument is not copied, since it may name what only the member's
+  type can access: a function with trailing defaults forwards as one
+  function for each number of arguments it may be called with, each passing
+  those. An expression body
   forwards as an expression body, so a deduced return type is deduced the
   same way.
-- A name in a parameter type, the return type, a default value, a template
+- A name in a parameter type, the return type, a template
   parameter or the `requires` clause that names a declaration of the member
   type's scopes, file scope included, a type, namespace, alias, object,
   function or concept, is qualified from the global namespace, as in
@@ -167,8 +176,10 @@ Any others name functions of the member's type.
   `minmax: (this, v: std::vector<int>) -> (lo: int, hi: int)` forwards as
   `auto Wrapper::minmax(...) const& -> ::Stats::minmax_ret`, and a function
   template's takes its template arguments, `::Stats::pick_ret<T>`.
-- Not forwarded: a name the type already declares. The check is by name,
-  so one declaration hides every overload of that name.
+- Not forwarded: a name the type already declares, or that another of its
+  metafunctions generates, as `@hashable`'s `hash`, before or after the
+  `@delegate`. The check is by name, so one declaration hides every
+  overload of that name.
 - The member's type is found by name lookup from the type: a nested type,
   a namespaced type, in any declaration of a reopened namespace, or one
   declared later in the file. Its metafunctions are applied first, so the

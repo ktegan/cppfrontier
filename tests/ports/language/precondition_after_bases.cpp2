@@ -1,0 +1,33 @@
+// Source: contracts.md "pre" and types.md "operator=". A constructor's
+// precondition that names `this` or calls a member function with `this`,
+// its type's or a base's, is checked after the bases are initialized, so it
+// may read them; one that names neither is checked first.
+reporter: type = {
+    public name: std::string;
+    operator=: (out this, n: std::string) = { name = n; std::cout << "reporter " << name << "\n"; }
+    ok: (this) -> bool = { std::cout << "ok? " << name << "\n"; return true; }
+}
+W: type = {
+    this: reporter = ("w");
+    operator=: (out this, x: int) pre(ok(), "ok") pre(x > 0) = { }
+}
+V: type = {
+    this: reporter = ("v");
+    public n: int;
+    operator=: (out this, x: int) pre(this.ok()) = { n = x; }
+}
+X: type = {
+    this: reporter = ("x");
+    public n: int = 1;
+    operator=: (out this, x: int) pre(check(x), "x") = { }
+    operator=: (out this, x: int, y: int) pre(this.name.ssize() == 1) = { n = x + y; }
+}
+check: (x: int) -> bool = { std::cout << "check " << x << "\n"; return x > 0; }
+main: () = {
+    w: W = (3);
+    v: V = (4);
+    std::cout << v.n << "\n";
+    x: X = (1);
+    x2: X = (1, 2);
+    std::cout << x2.n << "\n";
+}

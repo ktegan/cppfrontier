@@ -164,7 +164,12 @@ a variable.
   refers to the names its initializer mentions, as a reference does
   (LANGUAGE.md, Moves and last use), so in
   `ys := for v do (x) yield x + s; take(s); for ys do (y) ...`, `take(s)`
-  is not a last use.
+  is not a last use. When the source is visibly a range, a list, a `..<` or
+  `..=` range, or of a standard container or string type, a mention of
+  such a local reads the locals the comprehension mentions, so after
+  `take(move s)`, `for ys do (y) ...` is a use of the moved `s` (experiment
+  [`use-after-move`](use-after-move.md)); a comprehension over an optional,
+  expected or unknown source is not, as one over an optional holds its value.
 - A range source is held as `std::views::all` holds it, or referred to when
   it is an lvalue that cannot be held that way, such as a comprehension
   over a temporary container passed as an `in` parameter. A list range

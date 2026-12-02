@@ -312,11 +312,13 @@ entry here is the reference for its exact rules and implementation.
   (`integer_knowledge`, `wrapping_names`), `src/include_policy.cpp` and
   `src/lowering.cpp`.
 - [`delegate`](experiments/delegate.md) (none): `@delegate<member>` generates, for each public function
-  of the data member's type that takes an `in` or `inout` `this` and is not
-  an operator or special member, a forwarding function with the same name,
-  template parameters, parameters and return form that calls
-  `this.member.f<Ts>(args...)`, as ordinary IR members. Names in its
-  parameter types, return type, default values, template parameters and
+  of the data member's type and its Cpp2 non-template bases that takes an
+  `in` or `inout` `this` and is not an operator, special member or
+  generated `cpp2_` implementation function, a forwarding function with the
+  same name, template parameters, parameters and return form that calls
+  `this.member.f<Ts>(args...)`, as ordinary IR members, without default
+  arguments: one for each number of trailing defaults passed. Names in its
+  parameter types, return type, template parameters and
   `requires` clause that name a declaration
   of the member type's scopes, file scope included (a type, namespace,
   alias, object or function), other than the function's own parameters and
@@ -325,7 +327,8 @@ entry here is the reference for its exact rules and implementation.
   namespace declared beside it, are qualified from
   the global namespace (`::lib::Counter::Kind`, a template by its template
   parameters, `::Stack<T>::Store::Size`), and named return values
-  return the member type's `f_ret`, `f_ret<Ts>` for a function template. A function the type has is kept,
+  return the member type's `f_ret`, `f_ret<Ts>` for a function template. A
+  function the type has or another of its metafunctions generates is kept,
   `@delegate<member, f, g>` forwards only those (one it cannot forward is
   `delegate-not-forwardable`), and a name two `@delegate`s would forward is
   `delegate-ambiguous`. The member's type must be a non-template type of this
@@ -516,7 +519,9 @@ entry here is the reference for its exact rules and implementation.
   under `||`, `!` or parentheses, and in `do`-`while`, `next`, `if
   constexpr` and `for`; a binding that is not a name, `as _` and a name
   bound twice are `invalid-condition-binding`. The subject is evaluated
-  once and never moved, and while a binding is used the names the subject
+  once and never moved, after each temporary it refers into is held as a
+  statement parameter's are, so in `if make().get() is T as t` the
+  `make()` result lives as long as `t`, and while a binding is used the names the subject
   mentions are not moved either; an `as` binding's definite last use
   forwards it. A chain lowers to nested `if`s, with a flag when there is an
   `else`; a `while` to `for (;; next) { ...; if (!(test)) break; ... }`.
@@ -548,7 +553,8 @@ entry here is the reference for its exact rules and implementation.
   not moved while they are used, `name` is forwarded at its last use and
   destructured names are never moved. It lowers to `auto&& __cpp2_let_L_C =
   value; if (!cpp2::impl::is<T>(...)) { ... } auto&& name =
-  cpp2::impl::as<T>(...);`. Without the experiment the form keeps its
+  cpp2::impl::as<T>(...);`, after each temporary `value` refers into is held
+  as a statement parameter's are. Without the experiment the form keeps its
   `incomplete-expression` error. Touches `src/statement_parser.cpp`,
   `ast.hpp`, `src/ir_builder.cpp`, `src/scope_model.cpp`, `src/safety.cpp`
   (`let_else_initializer`), `src/cpp1_expression_renderer.cpp`

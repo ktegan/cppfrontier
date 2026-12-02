@@ -158,7 +158,9 @@ while in.good() {
   copies.
 - A type is known when it is written, or deduced from an initializer of
   known type: a literal, `:T = v`, `x as T`, `T(...)` for a type of this
-  translation unit, a call of a function of it with a written return type,
+  translation unit or a standard string, container other than `std::array`
+  and `std::span`, smart pointer, `std::function` or `std::any`, such as
+  `std::string("a")` or `std::vector<int>(3)`, a call of a function of it with a written return type,
   or a name or member of known type. A range `for` parameter has the
   element type of a standard container, `std::vector<T>` and the like, and
   a destructuring binding the element of a `std::pair` or `std::tuple`. A

@@ -450,14 +450,16 @@ public:
         const auto depth = bound_names_.size();
         for (const auto* operand : operands) {
             if (operand->kind != expression_kind::pattern_test) {
-                result.push_back({{}, render(*operand), {}, {}, operand->first});
+                result.push_back({{}, {}, render(*operand), {}, {}, operand->first});
                 continue;
             }
             const auto parts = inspect_alternative_of(*tokens_, operand->children[1]);
             const auto subject = std::string{name} + std::to_string(result.size());
+            auto roots = hold_roots(operand->children[0], subject);
             auto [test, bindings] = pattern_branch(parts, subject);
             while (!bindings.empty() && bindings.back() == ' ') bindings.pop_back();
-            result.push_back({render(operand->children[0]), test.empty() ? "true" : test,
+            result.push_back({std::move(roots), render(operand->children[0]),
+                              test.empty() ? "true" : test,
                               std::move(bindings), binding_guards(parts, subject),
                               operand->first});
             const auto names = bound_names(parts);
@@ -472,12 +474,28 @@ public:
         -> cpp1_condition_operand {
         const auto* saved = use_tokens(&parsed.tokens);
         const auto& cast = parsed.root.children.front();
-        auto result = cpp1_condition_operand{render(cast.children[0]),
+        auto roots = hold_roots(cast.children[0], name);
+        auto result = cpp1_condition_operand{std::move(roots), render(cast.children[0]),
             render_is(std::string{name}, cast.children[1]),
             "cpp2::impl::as<" + render_cpp1_expression_type(type_of(cast.children[1])) + ">(" +
                 std::string{name} + ")"};
         use_tokens(saved);
         return result;
+    }
+
+    // `parsed`, after declaring in `roots` the values it refers into; see
+    // `hold_roots`.
+    auto render_held(const expression_text& parsed, std::string_view name, std::string& roots)
+        -> std::string {
+        if (!parsed.tokens.empty()) {
+            const auto* saved = use_tokens(&parsed.tokens);
+            const auto& root = parsed.root.kind == expression_kind::sequence &&
+                    parsed.root.children.size() == 1
+                ? parsed.root.children.front() : parsed.root;
+            roots += hold_roots(root, name);
+            use_tokens(saved);
+        }
+        return render_parsed(parsed);
     }
 
     auto render_parsed(const expression_text& parsed) -> std::string {
@@ -1015,6 +1033,21 @@ private:
         }
         std::ranges::reverse(roots);
         return roots;
+    }
+
+    // The declarations `auto&& name_root_k = value;` of the values that
+    // `operand` refers into (`try_roots`), which `operand` is rendered
+    // through from now on, so that a reference bound to it does not outlive
+    // them.
+    auto hold_roots(const expression& operand, std::string_view name) -> std::string {
+        auto result = std::string{};
+        auto count = 0;
+        for (const auto* root : try_roots(operand)) {
+            const auto held = std::string{name} + "_root_" + std::to_string(count++);
+            result += "auto&& " + held + " = " + render(*root) + "; ";
+            try_roots_[root] = "CPP2_FORWARD(" + held + ")";
+        }
+        return result;
     }
 
     // `e?` hoists `auto&& name = cpp2::try_hold(e); if (!name) return
@@ -2765,7 +2798,12 @@ auto applicable(const parsed_expression& expression, cpp1_expression_options opt
 
 auto render_cpp1_expression(const parsed_expression& expression, cpp1_expression_options options)
     -> std::string {
+    auto* held_roots = std::exchange(options.held_roots, nullptr);
     const auto applied = applicable(expression, std::move(options));
+    if (held_roots != nullptr) {
+        return tree_renderer{applied}.render_held(expression.tree(), applied.held_roots_name,
+                                                  *held_roots);
+    }
     return tree_renderer{applied}.render_parsed(expression.tree());
 }
 

@@ -3,6 +3,7 @@
 #include <cppfrontier/expression.hpp>
 #include <cppfrontier/ir.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <map>
 #include <optional>
@@ -63,6 +64,31 @@ struct call_candidates final {
         }
         return true;
     }
+
+    // Whether every candidate, and at least one, binds an element of the
+    // pack expansion `xs...` at `argument` to a parameter for which `test`
+    // holds: one from that argument's on.
+    template<class Test>
+    [[nodiscard]] auto all_bind_spread(std::size_t argument, const Test& test) const -> bool {
+        return !functions.empty() &&
+            std::ranges::all_of(functions, [&](const ir_declaration* function) {
+                for (auto next = argument;; ++next) {
+                    const auto* found = parameter_for(*function, next);
+                    if (found == nullptr) return false;
+                    if (test(*found)) return true;
+                    if (found->is_variadic) return false;
+                }
+            });
+    }
+
+    // Whether any candidate binds `argument` to a parameter for which `test` holds.
+    template<class Test>
+    [[nodiscard]] auto any_binds(std::size_t argument, const Test& test) const -> bool {
+        return std::ranges::any_of(functions, [&](const ir_declaration* function) {
+            const auto* found = parameter_for(*function, argument);
+            return found != nullptr && test(*found);
+        });
+    }
 };
 
 // What the declarations of this translation unit say about the types of
@@ -92,6 +118,16 @@ public:
     [[nodiscard]] auto declared_type(const known_type& type) const -> const scope_model::entry*;
     // A fundamental, pointer or reference type, whose move is a copy.
     [[nodiscard]] static auto is_scalar(const known_type& type) -> bool;
+    // Whether `type` is a standard string, container other than `std::array`
+    // and `std::span`, smart pointer, `std::function` or `std::any`: a class
+    // that owns what it holds, never trivially copyable, which `in` passes by
+    // reference.
+    [[nodiscard]] static auto is_owning_standard(const type_id& type) -> bool;
+    // Whether the expression `node` of `text` at `point` is visibly a range,
+    // not an optional: a list `(a, b)`, a range `a ..< b` or `a ..= b`, or of
+    // a standard container or string type.
+    [[nodiscard]] auto is_range(const expression_text& text, const expression& node,
+                                scope_point point) const -> bool;
 
     // The functions of this translation unit that the call `call` of `text`
     // at `point` may name, the constructors of `T` for `T(...)` or a typed

@@ -1,13 +1,13 @@
 // Source: written for cppfrontier. A `forward` statement parameter
-// constructed from a parenthesized list is a new object, as a `move` or
+// constructed from a list `(a, b)` is a new object, as a `move` or
 // `copy` one is, so its last use moves it, and passing it there to an
 // `inout` parameter is `inout-last-use`. One bound to `s` refers to it.
-// expect-error: statement_parameter_inout_last_use_error.cpp2(10,43): error: 'f' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = f;' after the call
+// expect-error: statement_parameter_inout_last_use_error.cpp2(10,47): error: 'f' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = f;' after the call
 // expect-error: statement_parameter_inout_last_use_error.cpp2(11,40): error: 'm' is passed 'inout' at its last use
 grow: (inout s: std::string) = { s += "!"; }
 main: () = {
     s: std::string = "s";
-    (forward f: std::string = ("a")) grow(f);
+    (forward f: std::string = ("ab", 1)) grow(f);
     (move m: std::string = ("b")) grow(m);
     (forward r: std::string = s) grow(r);
     std::cout << s << "\n";

@@ -1,0 +1,29 @@
+// Source: statement parameters (functions.md "statement parameters"): a
+// statement parameter that binds a reference into a temporary, as an element
+// `mk()[1]` of a returned vector, first holds the temporary, which then lives
+// as long as the parameter. A `copy` one copies the element before the
+// temporary ends. Upstream binds the reference to an element of a destroyed
+// vector.
+Tracked: type = {
+    name: std::string;
+    operator=: (out this, n: std::string) = { name = n; }
+    operator=: (out this, that) = { name = that.name; }
+    operator=: (move this) = { std::cout << "destroy " << name << "\n"; }
+    get: (this) -> forward std::string = name;
+}
+mk: () -> std::vector<Tracked> = {
+    v: std::vector<Tracked> = ();
+    v.reserve(2);
+    v.emplace_back("a");
+    v.emplace_back("b");
+    return v;
+}
+main: () = {
+    (t := mk()[1]) {
+        std::cout << "use " << t.get() << "\n";
+    }
+    (copy c := mk()[0]) {
+        std::cout << "use " << c.get() << "\n";
+    }
+    std::cout << "end\n";
+}
