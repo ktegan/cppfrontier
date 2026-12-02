@@ -2871,6 +2871,21 @@ TEST_CASE("a decltype type initializes from one value through braced",
     CHECK(run_mixed_program(result.cpp1, "decltype-braced") == "2\n5\n");
 }
 
+TEST_CASE("a loop over an empty pack iterates nothing", "[mixed][packs][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "f: (xs...: int) = {\n"
+        "    i := 0;\n"
+        "    for (xs...) next i++ do (x) { std::cout << x << \" \"; }\n"
+        "    for (xs...) do (x) { std::cout << x << \" \"; }\n"
+        "    std::cout << i << \"|\";\n"
+        "}\n"
+        "main: () = { f(); f(1, 2); }\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(run_mixed_program(result.cpp1, "empty-pack-loop") == "0|1 2 1 2 2|");
+}
+
 TEST_CASE("forward arguments, member calls, out parameters, and increments lower as upstream",
           "[mixed]") {
     const auto result = cppfrontier::translator{}.translate_source(

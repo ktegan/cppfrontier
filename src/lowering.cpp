@@ -1381,6 +1381,23 @@ auto render_range(const parsed_expression& range, cpp1_expression_options option
     return "{ " + rendered.substr(1, rendered.size() - 2) + " }";
 }
 
+// A loop over a list whose every element is a pack expansion, `(xs...)`, which
+// may be empty, where `{ }` deduces no element type, runs only when it is not:
+// `if constexpr (std::tuple_size_v<decltype(std::forward_as_tuple(xs...))> != 0)`
+// before the loop; empty otherwise. `rendered` is the range as `render_range`
+// renders it.
+auto empty_pack_range_guard(const parsed_expression& range, std::string_view rendered)
+    -> std::string {
+    if (!is_list_expression(range)) return {};
+    const auto& tree = range.tree();
+    const auto& root = single_expression(tree);
+    for (const auto& item : root.children) {
+        if (item.last == item.first || tree.tokens[item.last - 1].text != "...") return {};
+    }
+    return "if constexpr (std::tuple_size_v<decltype(std::forward_as_tuple(" +
+        std::string{rendered.substr(2, rendered.size() - 4)} + "))> != 0)";
+}
+
 // Options for text at `point`, where it is known.
 auto options_at(lowering_options options, scope_point point) -> lowering_options {
     if (point.valid()) options.point = point;
@@ -2439,6 +2456,7 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         const auto& form = statement.as<statement::loop_form>();
         const auto condition = render_range(form.condition,
                                             text_options_for(text_key::part::condition));
+        const auto empty_guard = empty_pack_range_guard(form.condition, condition);
         auto range_parameter = form.range_parameter;
         if (range_parameter) {
             range_parameter->type = with_declared_types(std::move(range_parameter->type),
@@ -2466,6 +2484,7 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             // is declared in the body, from the element.
             const auto element = std::string{generated_name_prefix} + "element_" +
                 generated_suffix(statement);
+            if (!empty_guard.empty()) output += indent + empty_guard + "\n";
             output += indent + "for (auto&& " + element + " : " + condition + ") {\n";
             if (loop.wraps_next) {
                 output += nested_indent + "bool " + loop.break_flag + " = false;\n";
@@ -2494,6 +2513,7 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             output += indent + "}\n";
             break;
         }
+        if (!empty_guard.empty()) output += indent + empty_guard + "\n";
         output += indent + "for (" + parameter + " : " + condition + ") {\n";
         if (!assertion.empty()) {
             place_on_line(expression_options, output, statement, parameter_line);

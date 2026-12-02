@@ -1414,7 +1414,8 @@ these differences.
   it names the parameter.
 - `(x)` in expression position is grouping everywhere, including a `for`
   range, so `for (v) do` iterates over `v`; a list needs two or more elements,
-  or is a pack expansion, so `for (xs...) do` iterates the pack, and
+  or is a pack expansion, so `for (xs...) do` iterates the pack, also an
+  empty one, which upstream's `{ xs... }` cannot deduce, and
   `for ((1, 2)) do` iterates the list `(1, 2)`.
   Upstream lowers any parenthesized range to a braced list, so `for (v) do`
   runs once over `{ v }`.

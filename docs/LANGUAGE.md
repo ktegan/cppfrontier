@@ -1035,7 +1035,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **`(x)` is grouping** everywhere, including a `for` range, so
   `for ((1, 2))` iterates the list `(1, 2)`; a list needs two or more
   elements, or is a pack expansion `(xs...)`, also of a whole item,
-  `(-xs...)` or `(xs + 1 ...)`. So in a function that
+  `(-xs...)` or `(xs + 1 ...)`. A loop over a list of pack expansions,
+  `for (xs...)`, runs only when the pack is not empty, so an empty pack
+  iterates nothing rather than leaving `{ }` without an element type. So in
+  a function that
   deduces its return type, `return (x);` and `= (x);` return what `return x;`
   does: the parentheses never make a `-> forward _` return a reference. (A
   declared return type is initialized from `(x)` as `T{x}`, or as
