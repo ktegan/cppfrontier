@@ -260,8 +260,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   an enclosing class, is a Cpp1 pack expansion instead, `Ts const& ...xs`
   (an `in` pack of an enclosing class's pack in a member function other than
   a constructor is `cpp2::impl::in<Ts> ...xs`, as a single `in` parameter
-  is). A deduced `move` parameter gets
-  `requires (!std::is_lvalue_reference_v<decltype(x)>)`. A deduced default
+  is). A deduced `move` parameter is `cpp2::not_lvalue_reference auto&& x`,
+  or gets `requires (cpp2::not_lvalue_reference<T>)` for a template or
+  invented type `T` (`<decltype(xs)>` for a typed pack). A deduced default
   is a defaulted template argument `std::remove_cvref_t<decltype(value)>`.
 - **Constrained parameters** are `C auto` for `in`, `copy` and `inout`, so
   Cpp1 orders overloads by subsumption; a `move` or `forward` one, since

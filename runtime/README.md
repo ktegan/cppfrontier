@@ -253,6 +253,9 @@ Differences from upstream in `cpp2util.h`. The first thirty-nine are collected i
   `x` before `i` as `x[i]` does. Upstream's `CPP2_UFCS(f)(obj, args...)`
   and `assert_in_bounds(x, i)` leave the order unspecified; code it
   generates does not compile with this `CPP2_UFCS`.
+- The concept `not_lvalue_reference<T>`, which a deduced `move` parameter
+  is constrained by, so overloads that differ by another constraint are
+  ordered by subsumption.
 - `bound_value<P>(x)`, the value that experiment `patterns` binds for
   `is P as c` and `is P(a, b)`: `x as P` for a type `P`, and `x` itself
   for a template `P`, whose `is` tests the type of `x`. Without RTTI, a

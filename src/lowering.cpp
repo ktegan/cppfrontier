@@ -2631,6 +2631,18 @@ auto has_invented_type(const declaration_signature& declaration,
         [&](const parameter& later) { return needs_invented_type(declaration, later); });
 }
 
+// Whether `parsed_parameter` is a deduced `move x: _` without an invented type,
+// whose type `cpp2::not_lvalue_reference auto` binds only rvalues. GCC
+// matches the atom of the concept on a placeholder across overloads, though
+// not one on `decltype(x)`.
+auto is_move_placeholder(const declaration_signature& declaration,
+                         const parameter& parsed_parameter) -> bool {
+    return parsed_parameter.passing == passing_style::move &&
+        parsed_parameter.type.is_wildcard() && !is_this_parameter(parsed_parameter) &&
+        !is_that_parameter(parsed_parameter) &&
+        !has_invented_type(declaration, parsed_parameter);
+}
+
 // The invented template parameter of the parameter at `ordinal`. A function
 // expression's also names the expression, since its lambda may be in a
 // template that has one for a parameter of the same name.
@@ -2697,6 +2709,9 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
         }
         else if (is_constrained_auto(parsed_parameter)) {
             type = render_cpp1_type(*parsed_parameter.type.constraint()) + " auto";
+        }
+        else if (is_move_placeholder(declaration, parsed_parameter)) {
+            type = "cpp2::not_lvalue_reference auto";
         }
         if (is_special_member_that(parsed_parameter, index) ||
             (is_member_that(declaration, index) && !declaration.special_member_owner.empty())) {
@@ -2887,10 +2902,12 @@ auto parameter_forward_constraint(const ir_declaration& declaration,
         render_cpp1_type(parsed_parameter.type) + ">&>";
 }
 
-// `!std::is_lvalue_reference_v<decltype(x)>` for a `move` parameter whose `&&`
-// is a forwarding reference, as for `x: _`, a typed pack `xs...: X` and `x: T`
-// with `T` a type parameter of the function, since a `move` parameter takes
-// only rvalues.
+// `cpp2::not_lvalue_reference<T>` for a `move` parameter whose `&&` is a
+// forwarding reference, as for `x: T` with `T` a type parameter of the
+// function or an invented one, or `<decltype(xs)>` for a typed pack
+// `xs...: X`, since a `move` parameter takes only rvalues. A concept, so it
+// subsumes itself in another overload; GCC matches its atoms only for a
+// named type.
 auto parameter_move_constraint(const ir_declaration& declaration,
                                const parameter& parsed_parameter,
                                std::size_t ordinal) -> std::string {
@@ -2899,16 +2916,21 @@ auto parameter_move_constraint(const ir_declaration& declaration,
         return {};
     }
     const auto& type = parsed_parameter.type;
-    const auto forwarding = type.is_wildcard() ||
-        is_typed_pack(declaration, parsed_parameter) ||
-        (type.kind == type_kind::name && type.components.size() == 1 && !type.is_global &&
-         !type.components.front().has_arguments &&
-         std::ranges::any_of(declaration.template_parameters, [&](const auto& value) {
-             return value.name == type.components.front().identifier;
-         }));
-    if (!forwarding) return {};
-    const auto check = "!std::is_lvalue_reference_v<decltype(" +
-        render_parameter_name(parsed_parameter, ordinal) + ")>";
+    if (is_move_placeholder(declaration, parsed_parameter)) return {};
+    const auto type_parameter = type.kind == type_kind::name && type.components.size() == 1 &&
+        !type.is_global && !type.components.front().has_arguments &&
+        std::ranges::any_of(declaration.template_parameters, [&](const auto& value) {
+            return value.name == type.components.front().identifier;
+        });
+    const auto invented = type.is_wildcard() && has_invented_type(declaration, parsed_parameter);
+    if (!type_parameter && !type.is_wildcard() && !is_typed_pack(declaration, parsed_parameter)) {
+        return {};
+    }
+    const auto check = "cpp2::not_lvalue_reference<" +
+        (type_parameter ? render_cpp1_type(type)
+         : invented     ? invented_type_name(declaration, parsed_parameter, ordinal)
+                        : "decltype(" + render_parameter_name(parsed_parameter, ordinal) + ")") +
+        ">";
     return parsed_parameter.is_variadic ? "(" + check + " && ...)" : check;
 }
 

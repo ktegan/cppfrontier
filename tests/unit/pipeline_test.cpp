@@ -3026,11 +3026,11 @@ TEST_CASE("a move parameter lowered to a forwarding reference takes only rvalues
         "e: <T> (move x: std::vector<T>) = g(x);\n"
         "S: type = { operator=: (out this, move that) = { } }\n");
     INFO(cpp1);
-    CHECK(cpp1.find("auto a(auto&& x) -> decltype(auto) requires (!std::is_lvalue_reference_v<decltype(x)>)") !=
+    CHECK(cpp1.find("auto a(cpp2::not_lvalue_reference auto&& x) -> decltype(auto) {") !=
           std::string::npos);
-    CHECK(cpp1.find("auto b(T&& x) -> decltype(auto) requires (!std::is_lvalue_reference_v<decltype(x)>)") !=
+    CHECK(cpp1.find("auto b(T&& x) -> decltype(auto) requires (cpp2::not_lvalue_reference<T>)") !=
           std::string::npos);
-    CHECK(cpp1.find("(!std::is_lvalue_reference_v<decltype(xs)> && ...)") != std::string::npos);
+    CHECK(cpp1.find("(cpp2::not_lvalue_reference<decltype(xs)> && ...)") != std::string::npos);
     CHECK(cpp1.find("auto d(std::string&& x) -> decltype(auto) {") != std::string::npos);
     CHECK(cpp1.find("decltype(that)") == std::string::npos);
     CHECK(cpp1.find("std::vector<T>&& x) -> decltype(auto) {") != std::string::npos);

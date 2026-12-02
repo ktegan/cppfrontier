@@ -925,6 +925,11 @@ concept default_constructible = std::is_default_constructible_v<std::remove_cvre
 template <typename X>
 concept bounded_array = std::is_bounded_array_v<std::remove_cvref_t<X>>;
 
+//  The type of a `move` parameter, whose forwarding reference binds only
+//  rvalues: a concept, so overloads that differ by another constraint subsume
+template <typename X>
+concept not_lvalue_reference = !std::is_lvalue_reference_v<X>;
+
 template <typename X>
 concept pointer_like = dereferencable<X> && default_constructible<X> && std::equality_comparable<X>
                        && !bounded_array<X>;

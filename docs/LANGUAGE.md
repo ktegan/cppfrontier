@@ -672,8 +672,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Deduced `move` parameters** take only rvalues, as every `move` parameter
   does: one whose `&&` is a forwarding reference (`x: _`, a typed pack
   `xs...: X`, or `x: T` with `T` a template parameter of the function) adds the
-  constraint `!std::is_lvalue_reference_v<decltype(x)>`, so an lvalue
-  argument is rejected rather than moved from at the parameter's last use.
+  concept `cpp2::not_lvalue_reference` on its type (`x: _` is
+  `cpp2::not_lvalue_reference auto&& x`), so an lvalue
+  argument is rejected rather than moved from at the parameter's last use,
+  and overloads that differ by another constraint are ordered by
+  subsumption.
 - **Constrained parameters.** `x: _ is C` lowers to `C auto` for `in`, `copy`
   and `inout`, so overloads are ordered by subsumption. Any other, a `move`
   or `forward` one or one with an operator constraint (`_ is A & B`), takes
