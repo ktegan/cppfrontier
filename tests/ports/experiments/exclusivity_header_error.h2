@@ -1,0 +1,6 @@
+// The functions of the exclusivity_header_error port.
+add_to: (inout total: int, amount: int) = { total += amount; }
+counter: type = {
+    public n: int = 1;
+    add: (inout this, k: int) = { n += k; }
+}

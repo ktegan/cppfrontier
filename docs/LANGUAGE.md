@@ -3804,10 +3804,15 @@ leaves open.
   whether a member's type has a copy assignment or is partially ordered,
   and the checks with Clang's facts of a header's Cpp2 types (a Cpp2 type's
   constructor in `dangling-view`, a sum type's cases in an `inspect`, a
-  `@linear` type), treat them as the file's own (`metafunction_header_types`,
-  `dangling_view_header_constructor`, `adt_header_inspect_error` and
-  `linear_header_error` ports), and they are not
-  emitted. A file's use of a name its headers declare is a use of the
+  `@linear` type) and of its functions and constants (a call's passing in
+  `exclusivity`, the pointer a call returns in `pointer-arithmetic`, a
+  parameter's type in `narrowing-assignment`, a constant `N: i32 == 10;` in
+  `mixed-sign-comparison`), treat them as the file's own
+  (`metafunction_header_types`, `dangling_view_header_constructor`,
+  `adt_header_inspect_error`, `linear_header_error`,
+  `exclusivity_header_error`, `pointer_header_call_error`,
+  `narrowing_header_parameter_error` and `mixed_sign_header_constant`
+  ports), and they are not emitted. A file's use of a name its headers declare is a use of the
   `#include` line, as a Cpp1 declaration's is a use of its line; so is one
   of a name that a Cpp1 line of such a header declares at namespace scope,
   as `namespace hx { struct s { }; }` (`header_later_cpp1` port).

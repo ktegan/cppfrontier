@@ -59,8 +59,12 @@ file's own. Clang's facts cover a header's code too: the typed checks run
 on each header's program in the translation that includes it, and report
 in the header. A typed check of the file reads a header's Cpp2 type as a
 Cpp2 type, as `dangling-view` a constructor's parameters, `patterns` a
-sum type's cases and `linear` a `@linear` type, and `dangling-view`
-follows a call into a header's Cpp2 function.
+sum type's cases and `linear` a `@linear` type, and a header's function or
+constant as one of the file's: `dangling-view` follows a call into it,
+`exclusivity` checks a call of it, the pointer a call of it returns is no
+Cpp1 function's to offset (`pointer-arithmetic`), and `narrowing-assignment`
+reads its parameters' types and `mixed-sign-comparison` a constant declared
+with `==`.
 
 ## Moves and last use
 

@@ -104,14 +104,16 @@ struct call_argument final {
 };
 
 // Rejects a call that passes an object `inout`, `out` or `move` to a function
-// declared in the translated file while another argument of the same call
-// mentions the same object or a part of it. Cpp2 does not mark `inout` at the
-// call site, so the passing comes from the function the compiler calls, in
-// each instantiation; a call whose callee is unknown is not checked.
+// declared in the translated file or an included `.h2` header while another
+// argument of the same call mentions the same object or a part of it. Cpp2
+// does not mark `inout` at the call site, so the passing comes from the
+// function the compiler calls, in each instantiation; a call whose callee is
+// unknown is not checked.
 class exclusivity_checker final {
 public:
     explicit exclusivity_checker(const check_input& input)
-        : program_{input.program}, tokens_{input.tokens}, scopes_{input.scopes}, facts_{*input.types} {
+        : input_{input}, program_{input.program}, tokens_{input.tokens}, scopes_{input.scopes},
+          facts_{*input.types} {
         ir_detail::visit_declarations(program_.declarations, [&](const ir_declaration& value) {
             if (!is_function_expression_name(value.name)) declarations_.push_back(&value);
         });
@@ -142,6 +144,7 @@ public:
     }
 
 private:
+    const check_input& input_;
     const ir_program& program_;
     const token_list& tokens_;
     const scope_model& scopes_;
@@ -197,10 +200,10 @@ private:
         return node ? facts_.callee(*node, context_) : std::nullopt;
     }
 
-    // `callee` when the check covers it: a function declared in the
-    // translated file, not a library's.
-    [[nodiscard]] static auto checked(std::optional<callee_info> callee) -> std::optional<callee_info> {
-        return callee && callee->cpp2_declaration ? callee : std::nullopt;
+    // `callee` when the check covers it: a function declared in a file of
+    // the unit, the translated file or an included `.h2` header, not a library's.
+    [[nodiscard]] auto checked(std::optional<callee_info> callee) const -> std::optional<callee_info> {
+        return callee && unit_declaration_of(input_, callee->function) ? callee : std::nullopt;
     }
 
     // The constructor that the declaration of `nodes`, the first that the

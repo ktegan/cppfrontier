@@ -1,0 +1,9 @@
+// Source: safety.md "Integer mixed-sign <, <=, >, and >=", applied to `==`: a
+// constant declared with `==` as an integer literal in an included `.h2`
+// header, as `N: i32 == 10;`, compares with either signedness in an equality,
+// as the literal does and as such a constant declared in the file does.
+#include "mixed_sign_header_constant.h2"
+main: () = {
+    u: u32 = 10u;
+    std::cout << (u == N) << (u != N) << "\n";
+}

@@ -76,10 +76,11 @@ struct with_facts final {
     }
 
     // A callee declared in the file, taking its parameters as `parameters`.
-    [[nodiscard]] auto callee(std::vector<cppfrontier::passing> parameters) const -> cppfrontier::callee_info {
+    [[nodiscard]] auto callee(std::vector<cppfrontier::passing> parameters) -> cppfrontier::callee_info {
         auto value = cppfrontier::callee_info{};
         value.parameters = std::move(parameters);
         value.cpp2_declaration = node(1, 1, cppfrontier::node_kind::declaration);
+        value.function = known.add_decl({.qualified_name = "add", .cpp2 = value.cpp2_declaration});
         return value;
     }
 
@@ -859,6 +860,7 @@ TEST_CASE("the check passes each argument as the callee that the facts give take
     // A function declared outside the file, a library's, is not checked.
     auto library = program.callee({passing::inout, passing::in});
     library.cpp2_declaration.reset();
+    library.function = program.known.add_decl({.qualified_name = "lib::add"});
     program.known.callees[{call, cppfrontier::pattern_context}] = library;
     CHECK(program.check().empty());
 }

@@ -186,15 +186,16 @@ private:
         }
     }
 
-    // A call of a function declared outside the Cpp2 and the runtime, as
-    // `s.data()`, whose pointer result, as for `std::from_chars(s.data(),
-    // s.data() + n, x)`, programs written for upstream offset. A cast, as
+    // A call of a function declared outside the unit's files, the translated
+    // file and its `.h2` headers, and the runtime, as `s.data()`, whose
+    // pointer result, as for `std::from_chars(s.data(), s.data() + n, x)`,
+    // programs written for upstream offset. A cast, as
     // `unchecked_cast<*int>(p)`, writes the pointer type.
     [[nodiscard]] auto external_call(const expression_text& text, const expression& node) const -> bool {
         const auto& value = ungrouped(text.tokens, node);
         if (value.kind != expression_kind::call) return false;
         const auto callee = texts_.callee_at(expression_node(text, value));
-        return callee && !callee->cpp2_declaration &&
+        return callee && !unit_declaration_of(input_, callee->function) &&
             !texts_.known().decl(callee->function).qualified_name.starts_with("cpp2::");
     }
 

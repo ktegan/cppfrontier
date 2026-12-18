@@ -1,0 +1,2 @@
+// The constant of the mixed_sign_header_constant port.
+N: i32 == 10;

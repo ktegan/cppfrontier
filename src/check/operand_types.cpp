@@ -58,19 +58,15 @@ auto is_array_literal(const expression_text& text, const expression& node) -> bo
 // and `>=` for a pair of types in the Cpp1 compile. An integer literal of a
 // signed type without a `-` compares with either signedness in an equality.
 // A literal that a number type cannot hold, assigned, passed to a function
-// declared here, returned, a default argument, or converted by `T(x)`,
-// narrows (narrowing-assignment).
+// declared in the file or an included `.h2` header, returned, a default
+// argument, or converted by `T(x)`, narrows (narrowing-assignment).
 class operand_checker final {
 public:
     explicit operand_checker(const check_input& input)
         : input_{input}, texts_{input}, check_signedness_{input.options.check_comparisons},
           literals_either_sign_{input.options.experiments.enabled("nonnegative-literal-comparisons")},
           unsafe_blocks_{input.options.experiments.enabled("unsafe") ? ir_detail::unsafe_spans(input.program.declarations)
-                                                                     : std::vector<source_span>{}} {
-        ir_detail::visit_declarations(input.program.declarations, [&](const ir_declaration& value) {
-            if (const auto node = declaration_node(value)) functions_.emplace(*node, &value);
-        });
-    }
+                                                                     : std::vector<source_span>{}} {}
 
     auto check() -> std::vector<diagnostic> {
         return texts_.each_declaration(input_.program, [&](const ir_declaration& declaration, bool body,
@@ -94,13 +90,28 @@ private:
     bool check_signedness_;
     bool literals_either_sign_;
     std::vector<source_span> unsafe_blocks_;
-    // The declarations of the program, by node.
-    std::map<cpp2_ref, const ir_declaration*> functions_;
+    // The declarations of each file of the unit read, by node.
+    mutable std::map<const ir_program*, std::map<cpp2_ref, const ir_declaration*>> declarations_;
     std::vector<diagnostic>* diagnostics_ = nullptr;
     bool unchecked_ = false;
 
     auto report(std::string code, source_span span, std::string message) -> void {
         diagnostics_->push_back({std::move(code), diagnostic_severity::error, span, std::move(message)});
+    }
+
+    // The Cpp2 declaration of `declaration` in a file of the unit, the
+    // translated file or an included `.h2` header, or null.
+    [[nodiscard]] auto declaration_of(decl_ref declaration) const -> const ir_declaration* {
+        const auto declared = unit_declaration_of(input_, declaration);
+        if (!declared) return nullptr;
+        const auto [program, added] = declarations_.try_emplace(&declared->program);
+        if (added) {
+            ir_detail::visit_declarations(declared->program.declarations, [&](const ir_declaration& value) {
+                if (const auto node = declaration_node(value)) program->second.emplace(*node, &value);
+            });
+        }
+        const auto found = program->second.find(declared->node);
+        return found == program->second.end() ? nullptr : found->second;
     }
 
     auto check(const expression_text& text, const expression& node, source_span span) -> void {
@@ -170,17 +181,16 @@ private:
         return type->is_signed;
     }
 
-    // Whether `name` names an object declared with `==` whose value is an
-    // integer literal, as `N: i32 == 10;`, which compares as the literal does.
+    // Whether `name` names an object declared with `==` in the file or an
+    // included `.h2` header whose value is an integer literal, as
+    // `N: i32 == 10;`, which compares as the literal does.
     [[nodiscard]] auto literal_constant(const expression_text& text, const expression& name) const -> bool {
         if (name.kind != expression_kind::name) return false;
         const auto node = expression_node(text, name);
         const auto declared = node ? texts_.known().declaration(*node, texts_.context()) : std::nullopt;
-        const auto at = declared ? texts_.known().decl(*declared).cpp2 : std::nullopt;
-        const auto found = at ? functions_.find(*at) : functions_.end();
-        if (found == functions_.end()) return false;
-        return found->second->kind == declaration_kind::object &&
-            detail::integer_literal_value(found->second->alias).has_value();
+        const auto* found = declared ? declaration_of(*declared) : nullptr;
+        return found != nullptr && found->kind == declaration_kind::object &&
+            detail::integer_literal_value(found->alias).has_value();
     }
 
     auto check_signedness(const expression_text& text, const expression& left, const expression& right,
@@ -276,9 +286,9 @@ private:
         check_literal(text, node.children[1], *type, type->cpp2, target, "assigning it to " + target, "assign", span);
     }
 
-    // `f(300)` or `(300).f()` for a call of a function declared here whose
-    // parameter of the argument is a `u8`; a `forward` parameter and a pack
-    // take the argument's own type.
+    // `f(300)` or `(300).f()` for a call of a function declared in the file
+    // or an included `.h2` header whose parameter of the argument is a `u8`;
+    // a `forward` parameter and a pack take the argument's own type.
     auto check_literal_arguments(const expression_text& text, const expression& call, source_span span) -> void {
         // Argument 0 is the object of `x.f()`.
         const auto& function = call.children.front();
@@ -295,11 +305,10 @@ private:
         }
         if (!any) return;
         const auto callee = texts_.callee_at(expression_node(text, call));
-        if (!callee || !callee->cpp2_declaration) return;
-        const auto found = functions_.find(*callee->cpp2_declaration);
-        if (found == functions_.end()) return;
+        const auto* found = callee ? declaration_of(callee->function) : nullptr;
+        if (found == nullptr) return;
         auto parameters = std::vector<const parameter*>{};
-        for (const auto& value : found->second->parameters) {
+        for (const auto& value : found->parameters) {
             if (value.name != "this") parameters.push_back(&value);
         }
         // `x.f()` that calls a free `f` passes `x` first; otherwise argument 0

@@ -988,9 +988,13 @@ the example to copy.
   through `input.unit`: the declaration's node in `unit->all` names the
   file, whose program and facts `unit->files` holds. `unit_declaration_of`
   (`src/facts.hpp`) gives a declaration's Cpp2 node with its file's program
-  and facts, as a check asks whether a type is declared in Cpp2 or which
-  sum type or `@linear` type it is. The unit is null when a program is
-  checked alone, as in unit tests.
+  and facts. A check asks it whether a callee, type or object is declared
+  in the unit, the file or a header, and finds its `ir_declaration` there:
+  `check_exclusivity` which callees it checks, `check_operand_types` a
+  callee's parameters, `patterns` a sum type's cases. A
+  `callee_info::cpp2_declaration` or `decl_info::cpp2` alone answers only
+  for the checked file. The unit is null when a program is checked alone,
+  as in unit tests.
 - Code in a template is bound once per instantiation. The check runs over
   each declaration with `for_each_instantiation(facts, entity, ...)`,
   passing the context to each query; a diagnostic is reported once, with
@@ -1000,7 +1004,8 @@ the example to copy.
   pre-Clang phase passes.
 - Unit tests build the facts with `fake_facts`, taking the nodes from the
   translation's `lowered.main.map`, and run `run_checks(check_phase::typed,
-  ...)`; tests that need Clang's own answers bind the translation in
+  ...)`; a callee's `function` names a `decl_info` whose `cpp2` is its
+  `cpp2_declaration`, as the binder's do; tests that need Clang's own answers bind the translation in
   process (`bind_translation`), as `tests/unit/experiment_exclusivity_test.cpp`
   does. A port whose expected errors only the typed check reports says
   `// errors-from: clang`, so that its `ports-gcc` run, which has no Clang,

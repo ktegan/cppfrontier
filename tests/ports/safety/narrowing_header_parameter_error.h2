@@ -1,0 +1,2 @@
+// The function of the narrowing_header_parameter_error port.
+take: (x: u8) -> int = x;
