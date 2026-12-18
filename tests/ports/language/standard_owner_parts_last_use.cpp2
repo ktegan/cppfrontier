@@ -1,0 +1,23 @@
+// Source: LANGUAGE.md "Moves and last use": a flat container, a container
+// adaptor, a `std::valarray` and a string stream hold their elements, so
+// an iterator into one, `m.find(k)` or `std::begin(a)`, refers into it, as
+// does a slice of a `std::valarray`, `a[std::slice(0, 2, 1)]`, and a string
+// stream's `view()`. A later mention keeps the owner from being moved before
+// it: each `take` copies.
+#include <flat_map>
+#include <valarray>
+take: <T> (copy v: T) -> int = { w := v; return 1; }
+main: () = {
+    m: std::flat_map<int, std::string> = ();
+    m[1] = "a string long enough to live on the heap m";
+    it := m.find(1);
+    std::cout << take(m) << " [" << it*.second << "]\n";
+
+    a: std::valarray<int> = (1, 2, 3, 4);
+    first := std::begin(a);
+    std::cout << take(a) << " [" << first* << "]\n";
+
+    b: std::valarray<int> = (5, 6, 7, 8);
+    head := b[std::slice(0, 2, 1)];
+    std::cout << take(b) << " [" << std::valarray<int>(head)[1] << "]\n";
+}

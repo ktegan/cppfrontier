@@ -1,0 +1,21 @@
+// Source: namespaces.md "using" and mixed.md: a Cpp1 `using namespace n;`
+// line in an `#if` branch applies from where it appears when that branch is
+// compiled, so when a constant after it moves ahead of an earlier use, a copy
+// of the directive is emitted ahead of it in copies of the branch's
+// directives, and the line stays. Upstream emits the declarations in source
+// order, which does not compile.
+#include <array>
+#include <iostream>
+#define USE_M 1
+sized: (x: std::array<int, k> = ()) -> int = x.ssize();
+M: namespace = { base: int == 4; }
+N: namespace = { base: int == 5; }
+#if USE_M
+using namespace M;
+#else
+using namespace N;
+#endif
+k: int == base * 2;
+main: () = {
+    std::cout << sized() << "\n";
+}

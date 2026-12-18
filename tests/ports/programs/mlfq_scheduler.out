@@ -1,0 +1,8 @@
+timeline: BECCAAEAACEEAACBECCCCBBBCBBBBBBBBB.
+Batch  (background)               cpu 14 response  0 turnaround 34 level 2
+Editor (interactive, io_bound)    cpu  5 response  0 turnaround 16 level 0
+Compile (none)                     cpu  9 response  0 turnaround 23 level 0
+Audio  (realtime)                 cpu  6 response  0 turnaround 10 level 0
+average turnaround: 20.75
+flags (interactive, realtime) has realtime true has io false
+after clear (interactive), none is (none)

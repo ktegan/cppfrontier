@@ -1,0 +1,29 @@
+// A local, loop parameter or statement parameter hides a namespace-scope
+// function, object or type of its name, in a function and in a member of a
+// template, and the name means the namespace's again outside its scope.
+twice: (x: int) -> int = x * 2;
+count: int = 10;
+item: type = { public v: int = 3; }
+holder: <T> type = {
+    public items: std::vector<T> = (1, 2, 3);
+    sum: (this) -> T = {
+        count: T = 0;
+        for items do (item) count += item;
+        twice := :(x: T) -> T = x + 100;
+        return twice(count);
+    }
+}
+main: () = {
+    item := 5;
+    std::cout << twice(item) << " " << item.twice() << "\n";
+    twice := :(x: int) -> int = x * 3;
+    std::cout << twice(item) << " " << count << "\n";
+    h: holder<int> = ();
+    std::cout << h.sum() << "\n";
+    (copy count := 0)
+    lp: while count < 3 next count++ {
+        if true { if count == 1 { continue lp; } }
+        std::cout << count;
+    }
+    std::cout << " " << count << "\n";
+}

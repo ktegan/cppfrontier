@@ -1,0 +1,58 @@
+// Source: LANGUAGE.md "Moves and last use" with experiment owning-last-use:
+// a definite last use is not moved while a local made from the name, used
+// later, may refer to it, unless the local's type is known to own its data.
+// This is the program without it; owning_last_use.cpp2 is the program with it.
+#include <iostream>
+#include <string>
+
+noisy: type = {
+    operator=: (out this) = { }
+    operator=: (out this, that) = { std::cout << "copy "; }
+    operator=: (out this, move that) = { std::cout << "move "; }
+    id: (this) -> int = 7;
+}
+
+take: (copy n: noisy) = { _ = n; }
+
+// The result's type is a template parameter, which may refer to `x`.
+keep: <T> (x: T) -> T = x;
+
+// A name and an `int`, which own their data.
+label: @struct type = { name: std::string; id: int; }
+
+// A pointer, which refers to what it points to.
+ref: @struct type = { at: * const noisy; }
+
+// Named return values of an `int` and a string, which own their data.
+split: (x: noisy) -> (id: int, name: std::string) = { id = x.id(); name = "d"; }
+
+main: () = {
+    // `k` is of an unknown type, which by default does not keep `a` from moving.
+    a: noisy = ();
+    k := keep(a);
+    take(a);
+    _ = k;
+    std::cout << "\n";
+
+    // `n` is an `int` and `l` a `label`: both own their data, so `b` moves.
+    b: noisy = ();
+    n := b.id();
+    l: label = ("b", b.id());
+    take(b);
+    std::cout << n + l.id << "\n";
+
+    // `r` holds the address of `c`, so `c` is copied, as by default.
+    c: noisy = ();
+    r: ref = (c&);
+    take(c);
+    std::cout << r.at*.id() << "\n";
+
+    // `g` captures a copy of `d`, `s` holds `split`'s named return values and
+    // `i` is the `int` of an inspect: all own their data, so `d` moves.
+    d: noisy = ();
+    g := :() -> int = d$.id();
+    s := split(d);
+    i := inspect d.id() -> int { is 7 = 1; is _ = 0; };
+    take(d);
+    std::cout << g() + s.id + i << "\n";
+}

@@ -1,0 +1,37 @@
+// Source: functions.md "definite last use": a `break` or `continue` of a
+// labeled loop whose body declares the name leaves the name's scope, as a
+// `return` does, so the mention before it is a last use; one of a loop that
+// the name outlives may run the body again. Upstream copies at each.
+Noisy: type = {
+    operator=: (out this) = { }
+    operator=: (out this, that) = { std::cout << "copy "; }
+    operator=: (out this, move that) = { std::cout << "move "; }
+}
+take: (copy n: Noisy) = { }
+f: () = {
+    outer: for (1, 2) do (i) {
+        n: Noisy = ();
+        for (1, 2) do (j) {
+            if i == 1 && j == 2 { take(n); continue outer; }
+            if i == 2 { take(n); break outer; }
+        }
+        take(n);
+    }
+}
+g: () = {
+    n: Noisy = ();
+    outer: for (1, 2) do (i) {
+        inner: for (1, 2) do (j) {
+            if j == 1 { take(n); continue inner; }
+            take(n);
+            break outer;
+        }
+    }
+    take(n);
+}
+main: () = {
+    f();
+    std::cout << "\n";
+    g();
+    std::cout << "\n";
+}

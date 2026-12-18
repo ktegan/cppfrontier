@@ -1,0 +1,16 @@
+' ':1 'a':9 'b':2 'c':1 'd':1 'k':1 'l':1 'm':1 'r':2 'z':1 
+root weight 20
+' ' = 11010
+'a' = 0
+'b' = 1110
+'c' = 11011
+'d' = 11110
+'k' = 11111
+'l' = 1000
+'m' = 1001
+'r' = 101
+'z' = 1100
+bits 55 vs 160
+round trip: 1 'abracadabra alakazam'
+packed 7 bytes: 01110101 01101101 11100111 01010110 10010000 11111011 00010010
+single symbol code '0', decode zzz

@@ -1,0 +1,6 @@
+// expect-error: 4:7 [ufcs-no-viable]
+main: () = {
+    v: std::vector<int> = ();
+    v.push_back("x");
+    std::cout << v.size();
+}

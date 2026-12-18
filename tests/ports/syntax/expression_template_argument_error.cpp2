@@ -1,0 +1,15 @@
+// The template arguments of a name in an expression are checked as a type's are.
+// expect-error: (10,22): error: 'for' is a keyword, not a type
+// expect-error: (11,28): error: 'int' is a type, not a value
+// expect-error: (12,21): error: 'const' is written twice
+// expect-error: (13,34): error: 'do' is a keyword, not a type
+// expect-error: (14,36): error: '+' is not part of an expression - is an operand missing?
+
+X: type = { }
+main: () = {
+    v := std::vector<for>();
+    b := std::is_same_v<X, int- >;
+    a := std::array<const const int, 1>();
+    w := std::vector<std::vector<do>>();
+    n := std::is_same_v<decltype(1 + ), int>;
+}

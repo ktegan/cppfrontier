@@ -1,0 +1,22 @@
+// flags: -experiment=move-only-to-known-callees
+// Source: docs/experiments/move-only-to-known-callees.md. A UFCS call with
+// template arguments finds its callee as one without: `x.eat<int>()` calls
+// the member `eat: <U> (move this)`, which takes `x` by value, so `x` is
+// moved, and `y.take<int>()` the free `take: <U> (copy t: T)`.
+#include <iostream>
+
+T: type = {
+    public v: int = 0;
+    operator=: (out this, x: int) = { v = x; }
+    operator=: (out this, that) = { v = that.v; std::cout << "copy "; }
+    operator=: (out this, move that) = { v = that.v; std::cout << "move "; }
+    eat: <U> (move this) -> T = this;
+}
+take: <U> (copy t: T) -> int = t.v;
+
+main: () = {
+    x: T = (1);
+    std::cout << x.eat<int>().v << "\n";
+    y: T = (2);
+    std::cout << y.take<int>() << "\n";
+}

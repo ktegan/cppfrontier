@@ -1,0 +1,92 @@
+// Source: written for cppfrontier. A build-graph runner: targets with
+// dependencies in a std::map, a topological order computed by a recursive
+// generic function expression that passes itself as an 'inout' parameter
+// and captures locals and a named return value by pointer, contracts on
+// adding a target, an @enum status, and failures that skip dependents.
+// Upstream: @struct generates no constructor that leaves out a member
+// with a default, as 'target(name, deps, cost)' does.
+build: namespace = {
+    status: @enum type = { pending; building; done; failed; }
+
+    target: @struct type = {
+        name: std::string;
+        deps: std::vector<std::string>;
+        cost: i32;
+        state: status = status::pending;
+    }
+
+    graph: type = {
+        public targets: std::map<std::string, target> = ();
+        public log: std::vector<std::string> = ();
+
+        operator=: (out this) = { }
+
+        add: (inout this, name: std::string, deps: std::vector<std::string>, cost: i32)
+            pre(cost >= 0, "cost must be non-negative")
+            pre(!targets.contains(name))
+        = {
+            targets[name] = target(name, deps, cost);
+        }
+
+        order: (this) -> (sorted: std::vector<std::string>, cyclic: bool) = {
+            cyclic = false;
+            sorted = ();
+            marks: std::map<std::string, i32> = ();
+            visit := :(inout self, n: std::string) -> bool = {
+                m := marks$&;
+                if (m*)[n] == 2 { return true; }
+                if (m*)[n] == 1 { return false; }
+                (m*)[n] = 1;
+                for (this&)$*.targets.at(n).deps do (d) {
+                    if !self(self, d) { return false; }
+                }
+                (m*)[n] = 2;
+                sorted&$*.push_back(n);
+                return true;
+            };
+            for targets do (entry) {
+                if !visit(visit, entry.first) { cyclic = true; return; }
+            }
+        }
+
+        run: (inout this, fail_on: std::string) -> i32 = {
+            o := order();
+            if o.cyclic { log.push_back("cycle"); return -1; }
+
+            total: i32 = 0;
+            for o.sorted do (n) {
+                t := targets.at(n)&;
+                blocked := std::ranges::any_of(t*.deps, :(d: std::string) -> bool = (this&)$*.targets.at(d).state == status::failed);
+                if blocked {
+                    t*.state = status::failed;
+                    log.push_back("skip (n)$");
+                    continue;
+                }
+                t*.state = status::building;
+                if n == fail_on {
+                    t*.state = status::failed;
+                    log.push_back("FAIL (n)$");
+                    continue;
+                }
+                total += t*.cost;
+                t*.state = status::done;
+                log.push_back("ok (n)$ +(t*.cost)$");
+            }
+            return total;
+        }
+    }
+}
+
+main: () = {
+    g: build::graph = ();
+    g.add("app", :std::vector<std::string> = ("lib", "ui"), 5);
+    g.add("lib", :std::vector<std::string> = ("core"), 3);
+    g.add("ui", :std::vector<std::string> = ("core", "gfx"), 4);
+    g.add("core", :std::vector<std::string> = (), 2);
+    g.add("gfx", :std::vector<std::string> = (), 6);
+    g.add("tests", :std::vector<std::string> = ("app"), 1);
+    std::cout << "total (g.run(\"gfx\"))$\n";
+    for g.log do (l) std::cout << l << "\n";
+    for g.targets do (e) std::cout << e.first << "=" << e.second.state.to_string() << " ";
+    std::cout << "\n";
+}

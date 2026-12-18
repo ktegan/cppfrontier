@@ -1,0 +1,23 @@
+// The demo's distance type and the functions its translation units define.
+#include "graph/algo/paths.h2"
+#include "graph/algo/order.h2"
+#include <iostream>
+
+units: namespace = {
+
+km: @value type = {
+    public v: int = 0;
+    operator=: (out this, x: int) = { v = x; }
+    operator+: (this, o: km) -> km = km(v + o.v);
+}
+
+to_string: (d: km) -> std::string = "(d.v)$ km";
+
+}
+
+static_assert(graph::weight<units::km>);
+static_assert(!graph::node_key<std::vector<int>> || std::totally_ordered<std::vector<int>>);
+
+auto road_map() -> graph::digraph<std::string, units::km>;
+auto course_plan(bool with_cycle) -> graph::digraph<std::string, int>;
+auto print_path(std::string const& title, std::optional<graph::path<std::string, units::km>> const& p) -> void;

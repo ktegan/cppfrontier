@@ -1,0 +1,19 @@
+// Source: LANGUAGE.md "Moves and last use": `o.operator->()` points into
+// a `std::optional` or `std::expected` `o`, or at what a smart pointer owns,
+// as does `std::to_address(o)`, which does not take a smart pointer over. A
+// later mention keeps the owner from being moved before it: each `take`
+// copies.
+take: <T> (copy v: T) -> int = { w := v; return 1; }
+main: () = {
+    o: std::optional<std::string> = "a string long enough to live on the heap o";
+    po := o.operator->();
+    std::cout << take(o) << " [" << po* << "]\n";
+
+    e: std::expected<std::string, int> = "a string long enough to live on the heap e";
+    pe := e.operator->();
+    std::cout << take(e) << " [" << pe* << "]\n";
+
+    s := std::make_shared<std::string>("a string long enough to live on the heap s");
+    ps := std::to_address(s);
+    std::cout << take(s) << " [" << ps* << "]\n";
+}

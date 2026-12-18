@@ -1,0 +1,20 @@
+// Source: types.md "memberwise operator=": the body begins with a
+// `member = value;` statement for each base and data member without a
+// default initializer, in declaration order. A data member declared before
+// a base needs one as any member does, and a statement that sets an earlier
+// member after a later one comes too late. Upstream reports both, without
+// saying that the order is the problem.
+// expect-error: (17,39): error: in operator=, expected 'count = ...' initialization statement (because type scope object 'count' does not have a default initializer)
+// expect-error: (18,47): error: in operator=, expected 'count = ...' initialization statement
+// expect-error: (18,58): error: in operator=, expected 'label = ...' initialization statement (because type scope object 'label' does not have a default initializer) - 'count = ...' comes too late, since the statements that begin the body set the members in declaration order
+base: type = {
+    operator=: (out this) = { }
+}
+holder: type = {
+    public count: int;
+    this: base = ();
+    public label: std::string;
+    operator=: (out this, n: int) = { label = "n"; }
+    operator=: (out this, s: std::string) = { base = (); count = 1; label = s; }
+}
+main: () = { }

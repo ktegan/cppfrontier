@@ -1,0 +1,182 @@
+// Source: written for cppfrontier as a larger program centred on non-owning
+// references. Exercises: an LRU cache class template keeping std::list
+// iterators in an unordered_map, a string-interning table handing out views
+// of its stored strings, and an arena handing out std::span slices of its
+// blocks.
+
+lru: <K: type, V: type> type = {
+    entry: @struct type = { key: K = (); value: V = (); }
+    items: std::list<entry> = ();
+    index: std::map<K, type std::list<entry>::iterator> = ();
+    cap: size_t = 0;
+    public hits: int = 0;
+    public misses: int = 0;
+    public evicted: std::vector<K> = ();
+
+    operator=: (out this, capacity: size_t) = { cap = capacity; }
+
+    get: (inout this, key: K) -> * V = {
+        it := index.find(key);
+        if it == index.end() {
+            misses++;
+            return nullptr;
+        }
+        hits++;
+        items.splice(items.begin(), items, it*.second);
+        return items.front().value&;
+    }
+
+    put: (inout this, key: K, value: V) = {
+        found := index.find(key);
+        if found != index.end() {
+            found*.second*.value = value;
+            items.splice(items.begin(), items, found*.second);
+            return;
+        }
+        if items.size() == cap {
+            last := std::prev(items.end());
+            evicted.push_back(last*.key);
+            _ = index.erase(last*.key);
+            items.pop_back();
+        }
+        items.push_front(entry(key, value));
+        index[key] = items.begin();
+    }
+
+    keys_by_recency: (this) -> std::vector<K> = {
+        out: std::vector<K> = ();
+        for items do (e) { out.push_back(e.key); }
+        return out;
+    }
+
+    size: (this) -> size_t = items.size();
+}
+
+interner: type = {
+    storage: std::deque<std::string> = ();
+    lookup: std::unordered_map<std::string_view, size_t> = ();
+
+    operator=: (out this) = {}
+
+    intern: (inout this, s: std::string_view) -> std::string_view = {
+        found := lookup.find(s);
+        if found != lookup.end() { return storage[found*.second]; }
+        _ = storage.emplace_back(s);
+        view: std::string_view = storage.back();
+        lookup[view] = storage.size() - 1;
+        return view;
+    }
+
+    id_of: (this, s: std::string_view) -> std::optional<size_t> = {
+        found := lookup.find(s);
+        if found == lookup.end() { return std::nullopt; }
+        return found*.second;
+    }
+
+    size: (this) -> size_t = storage.size();
+}
+
+arena: type = {
+    blocks: std::vector<std::unique_ptr<int[]>> = ();
+    block_size: size_t = 0;
+    used: size_t = 0;
+    public allocations: int = 0;
+
+    operator=: (out this, size: size_t) = { block_size = size; used = size; }
+
+    alloc: (inout this, n: size_t) -> std::span<int> = {
+        if n > block_size { return std::span<int>(); }
+        if used + n > block_size {
+            blocks.push_back(std::make_unique<int[]>(block_size));
+            used = 0;
+        }
+        block := std::span<int>(blocks.back().get(), block_size);
+        first := used;
+        used += n;
+        allocations++;
+        return block.subspan(first, n);
+    }
+
+    block_count: (this) -> size_t = blocks.size();
+}
+
+fill_iota: (s: std::span<int>, start: int) = {
+    v := start;
+    for s do (inout x) { x = v; v++; }
+}
+
+sum: (s: std::span<const int>) -> int = std::accumulate(s.begin(), s.end(), 0);
+
+lru_demo: () = {
+    cache: lru<std::string, int> = (3);
+    names: std::vector<std::string> = ("alpha", "beta", "gamma", "delta", "alpha", "epsilon", "beta");
+    for names do (n) {
+        if cache.get(n) {
+            std::cout << "hit " << n << "\n";
+        } else {
+            std::cout << "miss " << n << "\n";
+            cache.put(n, unchecked_narrow<int>(n.ssize()));
+        }
+    }
+    hot := cache.get("beta");
+    if hot { hot* += 100; }
+    std::cout << "beta now " << cache.get("beta")* << "\n";
+    std::cout << "recency:";
+    for cache.keys_by_recency() do (k) { std::cout << " " << k; }
+    std::cout << "\nevicted:";
+    for cache.evicted do (k) { std::cout << " " << k; }
+    std::cout << "\nhits " << cache.hits << " misses " << cache.misses << "\n";
+
+    // A cache keyed by views into strings owned elsewhere.
+    words: std::vector<std::string> = ("one", "two", "three", "two", "one");
+    vcache: lru<std::string_view, size_t> = (2);
+    for words do (w) {
+        if !vcache.get(w) { vcache.put(w, w.size()); }
+    }
+    std::cout << "view cache size " << vcache.size() << ", hits " << vcache.hits << "\n";
+}
+
+intern_demo: () = {
+    table: interner = ();
+    text: std::string = "the cat and the dog and the bird";
+    ids: std::vector<std::string_view> = ();
+    start: size_t = 0;
+    while start <= text.size() {
+        end := text.find(' ', start);
+        if end == std::string::npos { end = text.size(); }
+        ids.push_back(table.intern(std::string_view(text).substr(start, end - start)));
+        start = end + 1;
+    }
+    // The text may go now: the views point into the table.
+    graveyard: std::vector<std::string> = ();
+    graveyard.push_back(text);
+    std::cout << "distinct " << table.size() << " of " << ids.size() << ":";
+    for ids do (v) { std::cout << " " << v << "#" << table.id_of(v).value(); }
+    std::cout << "\n";
+    same := ids[0].data() == ids[3].data();
+    std::cout << "the/the share storage: " << same << ", graveyard " << graveyard.size() << "\n";
+}
+
+arena_demo: () = {
+    a: arena = (8);
+    first := a.alloc(3);
+    second := a.alloc(4);
+    third := a.alloc(5);
+    fill_iota(first, 1);
+    fill_iota(second, 10);
+    fill_iota(third, 100);
+    std::cout << "sums " << sum(first) << " " << sum(second) << " " << sum(third) << "\n";
+    std::cout << "blocks " << a.block_count() << " allocations " << a.allocations << "\n";
+    spans: std::vector<std::span<int>> = (first, second, third);
+    total := 0;
+    for spans do (s) { total += sum(s); }
+    std::cout << "total " << total << "\n";
+    too_big := a.alloc(9);
+    std::cout << "too big empty: " << too_big.empty() << "\n";
+}
+
+main: () = {
+    lru_demo();
+    intern_demo();
+    arena_demo();
+}

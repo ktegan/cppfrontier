@@ -1,0 +1,21 @@
+// Source: LANGUAGE.md "Moves and last use": a function whose written return
+// type is a type-erased callable, `std::function` or
+// `std::move_only_function`, refers into its arguments when what it returns
+// does, as one whose return type `_` deduces: the closure captures the
+// address of `s`, so a later call of `f` or `g` keeps `x` or `y` from being
+// moved: each `take` copies.
+// Upstream moves `x` and `y`, and the closures read moved-from strings.
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+prefix_of: (s: std::string) -> std::function<std::string()> = :() -> std::string = s&$*.substr(0, 8);
+prefix_once: (s: std::string) -> std::move_only_function<std::string()> = :() -> std::string = s&$*.substr(0, 8);
+main: () = {
+    x: std::string = "function: a string long enough to live on the heap";
+    f := prefix_of(x);
+    std::cout << take(x) << "\n";
+    std::cout << f() << "\n";
+
+    y: std::string = "move_only: a string long enough to live on the heap";
+    g := prefix_once(y);
+    std::cout << take(y) << "\n";
+    std::cout << g() << "\n";
+}

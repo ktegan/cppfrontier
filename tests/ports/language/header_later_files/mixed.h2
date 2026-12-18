@@ -1,0 +1,8 @@
+// Declares on Cpp1 lines what `header_later_cpp1.cpp2` names before its
+// `#include`, and a Cpp2 function that uses them.
+#include <concepts>
+namespace hx { struct s { int v = 4; }; template<class T> struct box { T t{}; }; }
+template<class T> concept has_v = requires(T t) { t.v; };
+using hx_alias = hx::s;
+inline int hx_free(hx::s const& x) { return x.v * 2; }
+hx2: namespace = { cpp2_fn: (x: hx::s) -> int = x.v + 1; }

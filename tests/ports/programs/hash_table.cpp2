@@ -1,0 +1,203 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: an open-addressing hash map template with a
+// defaulted hash template parameter, a nested @struct slot, tombstones,
+// copy and move constructors, a multiple named return, a forward return
+// from operator[], a postcondition calling a member, for_each taking a
+// function expression by copy, an FNV-1a hasher type, a Bloom filter
+// template and a word count. Upstream: a for loop over a typed list
+// `:std::vector<std::string> = (...)`, whose Cpp1 upstream does not
+// compile.
+#include <iostream>
+#include <string>
+#include <vector>
+#include <optional>
+#include <functional>
+#include <utility>
+#include <bitset>
+#include <array>
+#include <algorithm>
+
+slot_state: @enum type = { free; used; dead; }
+
+flat_map: <K, V, Hash: type = std::hash<K>> type = {
+    slot: @struct type = {
+        state: slot_state = slot_state::free;
+        key: K = ();
+        value: V = ();
+    }
+
+    slots: std::vector<slot> = ();
+    count: size_t = 0;
+    tombstones: size_t = 0;
+    public probes: size_t = 0;
+
+    operator=: (out this) = { slots.resize(8); }
+    operator=: (out this, that) = {
+        slots = that.slots;
+        count = that.count;
+        tombstones = that.tombstones;
+    }
+    operator=: (out this, move that) = {
+        slots = (move that.slots);
+        count = that.count;
+        tombstones = that.tombstones;
+        that.slots.resize(8);
+        that.count = 0;
+        that.tombstones = 0;
+    }
+
+    size: (this) -> size_t = count;
+    capacity: (this) -> size_t = slots.size();
+
+    home: (this, k: K) -> size_t = Hash()(k) & (slots.size() - 1);
+
+    // The slot holding k, or the first free or dead slot where it would go.
+    locate: (inout this, k: K) -> (index: size_t, found: bool) = {
+        index = home(k);
+        found = false;
+        first_dead: std::optional<size_t> = ();
+        while true {
+            probes++;
+            s := slots[index]&;
+            if s*.state == slot_state::free {
+                if first_dead { index = first_dead*; }
+                return;
+            }
+            if s*.state == slot_state::dead {
+                if !first_dead { first_dead = index; }
+            } else if s*.key == k {
+                found = true;
+                return;
+            }
+            index = (index + 1) & (slots.size() - 1);
+        }
+    }
+
+    grow: (inout this) = {
+        old := (move slots);
+        slots = ();
+        slots.resize(old.size() * 2);
+        count = 0;
+        tombstones = 0;
+        for old do (s) {
+            if s.state == slot_state::used { _ = insert(s.key, s.value); }
+        }
+    }
+
+    insert: (inout this, k: K, v: V) -> bool = {
+        if (count + tombstones + 1) * 4 > slots.size() * 3 { grow(); }
+        r := locate(k);
+        if r.found {
+            slots[r.index].value = v;
+            return false;
+        }
+        if slots[r.index].state == slot_state::dead { tombstones--; }
+        slots[r.index] = (slot_state::used, k, v);
+        count++;
+        return true;
+    }
+
+    operator[]: (inout this, k: K) -> forward V = {
+        r := locate(k);
+        if !r.found {
+            _ = insert(k, V());
+            r = locate(k);
+        }
+        return slots[r.index].value;
+    }
+
+    find: (inout this, k: K) -> std::optional<V> = {
+        r := locate(k);
+        if r.found { return slots[r.index].value; }
+        return std::nullopt;
+    }
+
+    erase: (inout this, k: K) -> bool
+        post(!find(k))
+    = {
+        r := locate(k);
+        if !r.found { return false; }
+        slots[r.index].state = slot_state::dead;
+        count--;
+        tombstones++;
+        return true;
+    }
+
+    // Visits each entry in slot order.
+    for_each: (this, copy f: _) = {
+        for slots do (s) {
+            if s.state == slot_state::used { f(s.key, s.value); }
+        }
+    }
+
+    keys: (this) -> std::vector<K> = {
+        result: std::vector<K> = ();
+        for_each(:(k: K, _: V) = result&$*.push_back(k););
+        std::ranges::sort(result);
+        return result;
+    }
+}
+
+// FNV-1a, so the layout is the same everywhere.
+fnv: type = {
+    operator(): (this, s: std::string) -> size_t = {
+        h: u64 = 14695981039346656037u;
+        for s do (c) {
+            h ^= unchecked_narrow<u8>(c);
+            h *= 1099511628211u;
+        }
+        return h;
+    }
+}
+
+bloom: <Bits: int> type = {
+    bits: std::bitset<Bits> = ();
+    positions: (s: std::string) -> std::array<size_t, 3> = {
+        h := fnv()(s);
+        return (h % Bits, (h >> 21) % Bits, (h >> 42) % Bits);
+    }
+    add: (inout this, s: std::string) = {
+        for positions(s) do (p) { _ = bits.set(p); }
+    }
+    maybe: (this, s: std::string) -> bool =
+        std::ranges::all_of(positions(s), :(p: size_t) -> bool = bits$.test(p));
+}
+
+main: () = {
+    text: std::string = "the quick brown fox jumps over the lazy dog the fox barks and the dog runs over the hill";
+    words: flat_map<std::string, int, fnv> = ();
+    filter: bloom<256> = ();
+    start: size_t = 0;
+    while start < text.size() {
+        end := std::min(text.find(' ', start), text.size());
+        w := text.substr(start, end - start);
+        words[w]++;
+        filter.add(w);
+        start = end + 1;
+    }
+    std::cout << "distinct words: " << words.size() << " in " << words.capacity() << " slots\n";
+    for words.keys() do (k) { std::cout << "  " << k << ": " << words.find(k)* << "\n"; }
+
+    for (:std::vector<std::string> = ("fox", "cat", "hill", "zebra")) do (probe) {
+        std::cout << probe << ": bloom says " << filter.maybe(probe) << ", map has " << words.find(probe).has_value() << "\n";
+    }
+
+    std::cout << "erase the: " << words.erase("the") << ", again: " << words.erase("the") << "\n";
+    std::cout << "size after erase: " << words.size() << "\n";
+    words["the"] = 100;
+    std::cout << "the is back: " << words.find("the")* << "\n";
+
+    copy_of := words;
+    copy_of["new"] = 1;
+    moved := (move copy_of);
+    std::cout << "copy has " << moved.size() << ", original " << words.size() << ", moved-from " << copy_of.size() << "\n";
+
+    numbers: flat_map<int, int> = ();
+    for 0 ..< 1000 do (i) { _ = numbers.insert(i * 7, i); }
+    for 0 ..< 1000 do (i) {
+        if i % 3 == 0 { _ = numbers.erase(i * 7); }
+    }
+    total: i64 = 0;
+    numbers.for_each(:(k: int, v: int) = { total&$* += k - v; });
+    std::cout << "numbers: " << numbers.size() << " in " << numbers.capacity() << " slots, sum of k-v " << total << "\n";
+}

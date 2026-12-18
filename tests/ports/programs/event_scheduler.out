@@ -1,0 +1,18 @@
+string ready: text
+hello at 5
+chained ran
+int ready: 42
+ran 8 events, pending 2, counter 1, sum 10
+late then: 42
+ready true true
+ran 2 more, sum 60
+t=1 first
+t=2 resolve
+t=3 tick#0
+t=4 chain
+t=5 hello
+t=6 tick#1
+t=6 chained
+t=7 resolve
+t=9 tick#2
+t=12 tick#3

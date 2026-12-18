@@ -1,0 +1,45 @@
+// Source: LANGUAGE.md "Moves and last use": a local `std::reference_wrapper`,
+// `r := std::ref(b);` or `r: std::reference_wrapper<book> = b;`, also
+// through a copy, `r2 := r;`, refers to `b`, and `r.get()` is `b`, so a
+// receiver `r.get().add(s)`, an `inout` argument `append(r.get(), s)` or
+// `append(r, s)`, or a part `r.get().names`, writes into `b`, and a later
+// mention of `b` keeps the string from being moved before it: each `take`
+// copies. Upstream moves `a` to `e`, and the reads use freed storage.
+book: @struct type = {
+    names: std::vector<std::string_view> = ();
+    add: (inout this, s: std::string) = { names.push_back(s); }
+}
+append: (inout b: book, s: std::string) = b.add(s);
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+main: () = {
+    a: std::string = "a string long enough to live on the heap a";
+    b1: book = ();
+    r1 := std::ref(b1);
+    r1.get().add(a);
+    std::cout << take(a) << " [" << b1.names[0] << "]\n";
+
+    b: std::string = "a string long enough to live on the heap b";
+    b2: book = ();
+    r2 := std::ref(b2);
+    append(r2.get(), b);
+    std::cout << take(b) << " [" << b2.names[0] << "]\n";
+
+    c: std::string = "a string long enough to live on the heap c";
+    b3: book = ();
+    r3 := std::ref(b3);
+    append(r3, c);
+    std::cout << take(c) << " [" << b3.names[0] << "]\n";
+
+    d: std::string = "a string long enough to live on the heap d";
+    b4: book = ();
+    r4: std::reference_wrapper<book> = b4;
+    r5 := r4;
+    r5.get().add(d);
+    std::cout << take(d) << " [" << b4.names[0] << "]\n";
+
+    e: std::string = "a string long enough to live on the heap e";
+    b5: book = ();
+    r6 := std::ref(b5);
+    r6.get().names.push_back(e);
+    std::cout << take(e) << " [" << b5.names[0] << "]\n";
+}

@@ -1,0 +1,6 @@
+42 an emplaced string long enough to allocate
+37 a string assigned through try_emplace
+39 a string assigned through the subscript
+34 a string assigned to a pair's view
+30 a string viewed by an expected
+20 1

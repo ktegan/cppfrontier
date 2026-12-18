@@ -1,0 +1,24 @@
+ t(ms) who   bucket    fixed  sliding
+     0   a        1        1        1
+    50   a        1        1        1
+   100   a        1        1        1
+   150   a        0        0        0
+   200   a        0        0        0
+   250   a        0        0        0
+  1000   a        1        1        1
+  1010   b        1        1        0
+  1250   a        0        1        1
+  1500   a        1        0        1
+  1510   b        0        0        0
+  1750   a        0        0        0
+  2000   a        1        1        1
+  2010   b        0        1        0
+  2250   a        0        1        1
+  2500   a        1        0        1
+  2510   b        0        0        0
+  2750   a        0        0        0
+   allowed        8        9        9 of 18
+client a: 10 allowed, 4 denied
+client b: 4 allowed, 0 denied
+clients tracked: 2
+trace spans 2 s

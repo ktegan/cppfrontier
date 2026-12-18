@@ -1,0 +1,281 @@
+// Source: written for cppfrontier as a whole program. A document outline
+// builder: splits a markdown-like text into lines held as string_views,
+// builds a heading tree with raw parent pointers, numbers sections,
+// collects links, and renders a table of contents.
+// Exercises: Cpp1 helpers and a Cpp1 struct holding a string_view, @struct
+// values of views, unique_ptr children with raw parent pointers, std::span
+// parameters, and views into a document string kept alive to the end.
+
+#include <algorithm>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <optional>
+#include <ranges>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// A Cpp1 helper that the Cpp2 code uses: trims a view.
+inline std::string_view trim_view(std::string_view s) {
+    auto b = s.find_first_not_of(" \t");
+    if (b == std::string_view::npos) return {};
+    auto e = s.find_last_not_of(" \t");
+    return s.substr(b, e - b + 1);
+}
+
+// A view of a line of the document, which `cpp2::owns_data` says.
+struct line_ref {
+    std::string_view text;
+    int number;
+};
+template <> struct cpp2::owns_data<line_ref> : std::false_type {};
+
+line_kind: @enum type = { blank; heading; bullet; code_fence; text; }
+
+classified: @struct type = {
+    kind: line_kind = line_kind::blank;
+    level: int = 0;
+    body: std::string_view = ();
+    number: int = 0;
+}
+
+split_lines: (text: std::string_view) -> std::vector<line_ref> = {
+    out: std::vector<line_ref> = ();
+    n := 1;
+    rest := text;
+    while !rest.empty() next n++ {
+        nl := rest.find('\n');
+        if nl == std::string_view::npos {
+            out.push_back(:line_ref = (rest, n));
+            break;
+        }
+        out.push_back(:line_ref = (rest.substr(0, nl), n));
+        rest.remove_prefix(nl + 1);
+    }
+    return out;
+}
+
+classify: (l: line_ref) -> classified = {
+    t := trim_view(l.text);
+    if t.empty() { return (line_kind::blank, 0, t, l.number); }
+    if t.starts_with("```") { return (line_kind::code_fence, 0, t.substr(3), l.number); }
+    if t.starts_with('#') {
+        level := 0;
+        while level < t.ssize() && t[level] == '#' { level++; }
+        return (line_kind::heading, level, trim_view(t.substr(level as std::size_t)), l.number);
+    }
+    if t.starts_with("- ") || t.starts_with("* ") {
+        return (line_kind::bullet, 0, t.substr(2), l.number);
+    }
+    return (line_kind::text, 0, t, l.number);
+}
+
+section: type = {
+    public title: std::string_view;
+    public level: int;
+    public line: int;
+    public parent: *section;
+    public children: std::vector<std::unique_ptr<section>> = ();
+    public paragraphs: int = 0;
+    public bullets: std::vector<std::string_view> = ();
+
+    operator=: (out this, t: std::string_view, lv: int, ln: int, p: *section) = {
+        title = t;
+        level = lv;
+        line = ln;
+        parent = p;
+    }
+
+    add_child: (inout this, t: std::string_view, lv: int, ln: int) -> *section = {
+        children.push_back(unique.new<section>(t, lv, ln, this&));
+        return children.back().get();
+    }
+
+    count: (this) -> int = {
+        n := 1;
+        for children do (c) { n += c*.count(); }
+        return n;
+    }
+}
+
+doc_link: @struct type = {
+    label: std::string_view = ();
+    target: std::string_view = ();
+    line: int = 0;
+}
+
+find_links: (l: classified, inout out: std::vector<doc_link>) = {
+    rest := l.body;
+    while true {
+        open := rest.find('[');
+        if open == std::string_view::npos { return; }
+        close := rest.find("](", open);
+        if close == std::string_view::npos { return; }
+        end := rest.find(')', close);
+        if end == std::string_view::npos { return; }
+        out.push_back(:doc_link = (rest.substr(open + 1, close - open - 1), rest.substr(close + 2, end - close - 2), l.number));
+        rest = rest.substr(end + 1);
+    }
+}
+
+outline: type = {
+    public root: section = ("(document)", 0, 0, nullptr);
+    public links: std::vector<doc_link> = ();
+    public warnings: std::vector<std::string> = ();
+
+    operator=: (out this) = { }
+
+    build: (inout this, lines: std::span<const line_ref>) = {
+        cur: *section = root&;
+        in_code := false;
+        for lines do (l) {
+            c := classify(l);
+            if c.kind == line_kind::code_fence {
+                in_code = !in_code;
+                continue;
+            }
+            if in_code { continue; }
+            if c.kind == line_kind::heading {
+                while cur*.level >= c.level { cur = cur*.parent; }
+                if c.level > cur*.level + 1 {
+                    warnings.push_back("line (c.number)$: heading level (c.level)$ skips from (cur*.level)$");
+                }
+                cur = cur*.add_child(c.body, c.level, c.number);
+            }
+            else if c.kind == line_kind::bullet {
+                cur*.bullets.push_back(c.body);
+                find_links(c, links);
+            }
+            else if c.kind == line_kind::text {
+                cur*.paragraphs++;
+                find_links(c, links);
+            }
+        }
+        if in_code { warnings.push_back("unclosed code fence"); }
+    }
+}
+
+slug: (title: std::string_view) -> std::string = {
+    s: std::string = ();
+    dash := false;
+    for title do (ch) {
+        if std::isalnum(ch as u8) != 0 {
+            s.push_back(cpp2::unchecked_narrow<char>(std::tolower(ch as u8)));
+            dash = false;
+        }
+        else if !dash && !s.empty() {
+            s.push_back('-');
+            dash = true;
+        }
+    }
+    if dash { s.pop_back(); }
+    return s;
+}
+
+toc: (s: section, prefix: std::string, inout out: std::string, inout anchors: std::map<std::string, int>) = {
+    i := 1;
+    for s.children do (c) {
+        number := prefix + std::to_string(i) + ".";
+        anchor := slug(c*.title);
+        seen := anchors[anchor];
+        anchors[anchor]++;
+        if seen > 0 { anchor += "-" + std::to_string(seen); }
+        out += std::string((c*.level - 1) as std::size_t * 2, ' ');
+        out += number + " " + std::string(c*.title) + " (#" + anchor + ")";
+        if c*.paragraphs > 0 || !c*.bullets.empty() {
+            out += " [(c*.paragraphs)$p, (c*.bullets.ssize())$b]";
+        }
+        out += "\n";
+        toc(c*, number, out, anchors);
+        i++;
+    }
+}
+
+deepest: (s: section) -> std::pair<int, std::string_view> = {
+    best: std::pair<int, std::string_view> = (s.level, s.title);
+    for s.children do (c) {
+        d := deepest(c*);
+        if d.first > best.first { best = d; }
+    }
+    return best;
+}
+
+breadcrumb: (s: * const section) -> std::string = {
+    parts: std::vector<std::string_view> = ();
+    p := s;
+    while p*.parent next p = p*.parent { parts.push_back(p*.title); }
+    out: std::string = ();
+    for parts | std::views::reverse do (t) {
+        if !out.empty() { out += " > "; }
+        out += t;
+    }
+    return out;
+}
+
+find_section: (s: * const section, title: std::string_view) -> * const section = {
+    if s*.title == title { return s; }
+    for s*.children do (c) {
+        f := find_section(c.get(), title);
+        if f { return f; }
+    }
+    return nullptr;
+}
+
+read_document: () -> std::string = {
+    return R"(# Guide
+Intro text with a [home](https://example.com) doc_link.
+
+## Install
+- download the [archive](dl/archive.zip)
+- unpack it
+Then run it.
+
+### Linux
+Use the package manager.
+
+### Windows
+```
+# not a heading
+```
+Run the installer.
+
+## Usage
+#### Too deep
+Text.
+
+## Install
+Again, see [notes](notes.md) and [faq](faq.md).
+# Appendix
+- [license](LICENSE)
+```
+unclosed)";
+}
+
+main: () = {
+    doc := read_document();
+    lines := split_lines(doc);
+    o: outline = ();
+    o.build(lines);
+    std::cout << "lines: " << lines.ssize() << ", sections: " << o.root.count() - 1 << "\n";
+    out: std::string = ();
+    anchors: std::map<std::string, int> = ();
+    toc(o.root, "", out, anchors);
+    std::cout << "anchors: " << anchors.ssize() << "\n";
+    std::cout << out;
+    for o.warnings do (w) { std::cout << "warning: " << w << "\n"; }
+    for o.links do (l) { std::cout << "doc_link line " << l.line << ": " << l.label << " -> " << l.target << "\n"; }
+    d := deepest(o.root);
+    std::cout << "deepest: " << d.second << " at level " << d.first << "\n";
+    w := find_section(o.root&, "Windows");
+    if w { std::cout << "breadcrumb: " << breadcrumb(w) << "\n"; }
+    t := find_section(o.root&, "Too deep");
+    if t { std::cout << "breadcrumb: " << breadcrumb(t) << "\n"; }
+
+    // Titles are views into doc: keep doc alive while they are printed.
+    titles: std::vector<std::string_view> = ();
+    for o.root.children do (c) { titles.push_back(c*.title); }
+    copy_of_doc := doc;
+    std::cout << "doc size " << copy_of_doc.size() << ", first title " << titles.front() << "\n";
+}

@@ -1,0 +1,9 @@
+// Experiment patterns: an inspect in a capture or a string interpolation that
+// covers every case of its `@enum` subject needs no `is _`, as elsewhere.
+// flags: -experiment=patterns
+color: @enum type = { red; green; }
+main: () = {
+    c: color = color::green;
+    l := :() -> int = (inspect c -> int { is (color::red) = 1; is (color::green) = 2; })$;
+    std::cout << l() << " (inspect c -> int { is (color::red) = 3; is (color::green) = 4; })$\n";
+}

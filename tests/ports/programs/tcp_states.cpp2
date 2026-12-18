@@ -1,0 +1,183 @@
+// Source: written for cppfrontier. A TCP-like connection state machine:
+// states as an @union with per-state data, events as an @enum, transitions
+// through inspect on the event and is/as on the state, and a transcript
+// checked against the RFC 793 diagrams.
+// Upstream: an inspect initializing a declared local, which
+// upstream reports as an unsupported inspect statement.
+
+net: namespace = {
+
+    event: @enum type = {
+        open_passive;
+        open_active;
+        recv_syn;
+        recv_syn_ack;
+        recv_ack;
+        send_data;
+        recv_fin;
+        close;
+        timeout;
+    }
+
+    listening: @struct type = { port: u16 = 0; }
+    handshaking: @struct type = { local_seq: u32 = 0; remote_seq: u32 = 0; passive: bool = false; }
+    established: @struct type = { next_seq: u32 = 0; bytes_sent: u64 = 0; }
+    closing: @struct type = { stage: std::string = (); }
+
+    state: @union type = {
+        closed: std::monostate;
+        listen: listening;
+        handshake: handshaking;
+        open: established;
+        shutdown: closing;
+    }
+
+    connection: type = {
+        public name: std::string;
+        st: state = ();
+        log: std::vector<std::string> = ();
+        isn: u32;
+
+        operator=: (out this, n: std::string, initial_seq: u32) = {
+            name = n;
+            isn = initial_seq;
+            st.set_closed(std::monostate());
+        }
+
+        describe: (this) -> std::string = {
+            if st.is_closed() { return "CLOSED"; }
+            if st.is_listen() { return "LISTEN(:(st.listen().port)$)"; }
+            if st.is_handshake() {
+                h := st.handshake();
+                side := inspect h.passive -> std::string { is true = "RCVD"; is _ = "SENT"; };
+                return "SYN-(side)$(seq (h.local_seq)$)";
+            }
+            if st.is_open() { return "ESTABLISHED(sent (st.open().bytes_sent)$)"; }
+            if st.is_shutdown() { return st.shutdown().stage; }
+            return "?";
+        }
+
+        reject: (inout this, e: event) -> bool = {
+            log.push_back("  (name)$: (e.to_string())$ ignored in (describe())$");
+            return false;
+        }
+
+        handle: (inout this, e: event, payload: u64) -> bool = {
+            if st.is_closed() {
+                return inspect e -> bool {
+                    is (event::open_passive) = enter_listen();
+                    is (event::open_active) = enter_handshake(false, 0);
+                    is _ = reject(e);
+                };
+            }
+            if st.is_listen() {
+                if e == event::recv_syn { return enter_handshake(true, 7000); }
+                if e == event::close { return enter_closed(); }
+                return reject(e);
+            }
+            if st.is_handshake() {
+                h := st.handshake();
+                if (e == event::recv_syn_ack && !h.passive) || (e == event::recv_ack && h.passive) {
+                    st.set_open(established(h.local_seq + 1, 0));
+                    return transition(e);
+                }
+                if e == event::timeout || e == event::close { return enter_closed(); }
+                return reject(e);
+            }
+            if st.is_open() {
+                return inspect e -> bool {
+                    is (event::send_data) = send(payload);
+                    is (event::close) = begin_shutdown("FIN-WAIT-1", e);
+                    is (event::recv_fin) = begin_shutdown("CLOSE-WAIT", e);
+                    is _ = reject(e);
+                };
+            }
+            if st.is_shutdown() {
+                stage := st.shutdown().stage;
+                if stage == "FIN-WAIT-1" && e == event::recv_ack { return begin_shutdown("FIN-WAIT-2", e); }
+                if stage == "FIN-WAIT-2" && e == event::recv_fin { return begin_shutdown("TIME-WAIT", e); }
+                if stage == "TIME-WAIT" && e == event::timeout { return enter_closed(); }
+                if stage == "CLOSE-WAIT" && e == event::close { return begin_shutdown("LAST-ACK", e); }
+                if stage == "LAST-ACK" && e == event::recv_ack { return enter_closed(); }
+                return reject(e);
+            }
+            return false;
+        }
+
+        transition: (inout this, e: event) -> bool = {
+            log.push_back("  (name)$: (e.to_string())$ -> (describe())$");
+            return true;
+        }
+
+        enter_listen: (inout this) -> bool = {
+            st.set_listen(listening(8080));
+            return transition(event::open_passive);
+        }
+
+        enter_handshake: (inout this, passive: bool, remote: u32) -> bool = {
+            st.set_handshake(handshaking(isn, remote, passive));
+            if passive { return transition(event::recv_syn); }
+            return transition(event::open_active);
+        }
+
+        enter_closed: (inout this) -> bool = {
+            st.set_closed(std::monostate());
+            log.push_back("  (name)$: -> CLOSED");
+            return true;
+        }
+
+        send: (inout this, n: u64) -> bool
+            pre(n > 0u, "empty segment")
+        = {
+            o := st.open();
+            st.set_open(established(o.next_seq + cpp2::unchecked_narrow<u32>(n), o.bytes_sent + n));
+            return transition(event::send_data);
+        }
+
+        begin_shutdown: (inout this, stage: std::string, e: event) -> bool = {
+            st.set_shutdown(closing(stage));
+            return transition(e);
+        }
+
+        transcript: (this) -> forward std::vector<std::string> = log;
+    }
+}
+
+run: (inout c: net::connection, script: std::vector<std::pair<net::event, u64>>) = {
+    for script do (step) {
+        _ = c.handle(step.first, step.second);
+    }
+}
+
+report: (c: net::connection) = {
+    for c.transcript() do (line) { std::cout << line << "\n"; }
+    std::cout << c.name << " ends (c.describe())$\n";
+}
+
+main: () = {
+    E: type == net::event;
+    client: net::connection = ("client", 1000);
+    run(client, :std::vector<std::pair<E, u64>> = (
+        std::pair(E::open_active, 0u),
+        std::pair(E::recv_syn_ack, 0u),
+        std::pair(E::send_data, 512u),
+        std::pair(E::send_data, 1024u),
+        std::pair(E::recv_syn, 0u),
+        std::pair(E::close, 0u),
+        std::pair(E::recv_ack, 0u),
+        std::pair(E::recv_fin, 0u),
+        std::pair(E::timeout, 0u)
+    ));
+    report(client);
+    server: net::connection = ("server", 5000);
+    run(server, :std::vector<std::pair<E, u64>> = (
+        std::pair(E::open_passive, 0u),
+        std::pair(E::recv_syn, 0u),
+        std::pair(E::recv_ack, 0u),
+        std::pair(E::recv_fin, 0u),
+        std::pair(E::close, 0u),
+        std::pair(E::recv_ack, 0u),
+        std::pair(E::send_data, 1u)
+    ));
+    report(server);
+}

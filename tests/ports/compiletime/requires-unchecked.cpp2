@@ -1,0 +1,29 @@
+// A requires-expression is not evaluated, so its requirements carry no
+// run-time checks: a subscript, a `<` comparison, a division and a `*` are the
+// Cpp1 operations, and a chained comparison repeats its middle operand, so a
+// type without the operation leaves the requirement unsatisfied rather than
+// failing to compile (LANGUAGE.md "Requires-expression parameters").
+#include <iostream>
+#include <string>
+#include <vector>
+
+indexable: <T> concept = requires (a: T) { a[0]; };
+indexable_by: <T, I> concept = requires (a: T, i: I) { a[i]; };
+ordered: <T> concept = requires (a: T, b: T) { { a < b } -> std::convertible_to<bool>; a >= b; };
+chained: <T> concept = requires (a: T, b: T, c: T) { a <= b < c; };
+divisible: <T> concept = requires (a: T, b: T) { a / b; a % b; };
+dereferenceable: <T> concept = requires (p: T) { p*; };
+
+opaque: type = { }
+
+describe: (x: _ is indexable) -> std::string = "indexable";
+describe: (x: _) -> std::string = "not indexable";
+
+main: () = {
+    std::cout << indexable<std::vector<int>> << indexable<opaque> << indexable<int> << "\n";
+    std::cout << indexable_by<std::string, int> << indexable_by<opaque, int> << "\n";
+    std::cout << ordered<int> << ordered<opaque> << chained<int> << chained<opaque> << "\n";
+    std::cout << divisible<int> << divisible<double> << divisible<opaque> << "\n";
+    std::cout << dereferenceable<*int> << dereferenceable<int> << "\n";
+    std::cout << describe(std::string("s")) << ", " << describe(1) << "\n";
+}

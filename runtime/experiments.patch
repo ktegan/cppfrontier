@@ -1,0 +1,1650 @@
+--- a/include/cpp2util.h
++++ b/include/cpp2util.h
+@@ -262,6 +262,8 @@
+     #include <cstddef>
+     #include <cstdint>
+     #include <cstdio>
++    #include <deque>
++    #include <forward_list>
+     #ifndef CPP2_NO_EXCEPTIONS
+         #include <exception>
+     #endif
+@@ -276,6 +278,7 @@
+     #include <sstream>
+     #include <iterator>
+     #include <limits>
++    #include <list>
+     #include <map>
+     #include <memory>
+     #include <numeric>
+@@ -297,7 +300,10 @@
+     #ifndef CPP2_NO_RTTI
+         #include <typeinfo>
+     #endif
++    #include <unordered_map>
++    #include <unordered_set>
+     #include <utility>
++    #include <valarray>
+     #include <variant>
+     #include <vector>
+ #endif
+@@ -649,8 +655,9 @@
+ {
+     std::vector<std::string_view> ret;
+ 
++    //  As an unsigned char, since std::isalnum of a negative char is undefined
+     auto is_id_char = [](char c) { 
+-        return std::isalnum(c) || c == '_';
++        return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+     };
+ 
+     auto pos = decltype(std::ssize(str)){ 0 };
+@@ -799,7 +806,7 @@
+     }
+     else {
+         [] <bool flag = false>() {
+-            static_assert(flag, "Unsupported int_to_string Base");
++            static_assert(flag, "cpp2:int-to-string-base: Unsupported int_to_string Base");
+         }();
+     }
+ }
+@@ -965,6 +972,11 @@
+ template <typename X>
+ concept bounded_array = std::is_bounded_array_v<std::remove_cvref_t<X>>;
+ 
++//  The type of a `move` parameter, whose forwarding reference binds only
++//  rvalues: a concept, so overloads that differ by another constraint subsume
++template <typename X>
++concept not_lvalue_reference = !std::is_lvalue_reference_v<X>;
++
+ template <typename X>
+ concept pointer_like = dereferencable<X> && default_constructible<X> && std::equality_comparable<X>
+                        && !bounded_array<X>;
+@@ -1025,6 +1037,344 @@
+     return std::move(t);
+ }
+ 
++//  Whether a value of type `T` owns all the data it refers to, so that it
++//  refers to no object outside itself. A definite last use of a name that a
++//  local used later was made from, `cpp2::impl::last_use<decltype(h)>(s)`,
++//  moves only when the local's type owns its data. Specialize it as
++//  `std::true_type` or `std::false_type` for a Cpp1 class the defaults get
++//  wrong, as one with a pointer or view member, which they take to own its
++//  data, or with `using data = cpp2::impl::data_of<M...>;` for one that owns
++//  what the types `M` own.
++template <typename T>
++struct owns_data {};
++
++namespace impl {
++
++//  The types of the data members and bases of a Cpp2 type, which the
++//  translator lists in it as `using __cpp2_data = cpp2::impl::data_of<...>;`:
++//  it owns its data when each of them does.
++template <typename... T>
++struct data_of {};
++
++//  A holder through others, `last_use<any_owner<decltype(g), decltype(h)>>(s)`
++//  for `h` made from `s` and `g` from `h`: it holds `s` unless one of them
++//  owns its data.
++template <typename... T>
++struct any_owner {};
++
++//  A name put whole into what a holder is made from or into a part of it,
++//  `v.push_back(p)`: taken over when it is a `std::unique_ptr` or
++//  `std::shared_ptr`, so that the holder refers to what its object refers
++//  to but not to it, `last_use<any_owner<decltype(v), taken_over<decltype(p)>>>(p)`.
++template <typename T>
++struct taken_over {};
++
++//  A holder that owns its data only when its type is known to (experiment
++//  `owning-last-use`): a class neither listed nor specialized does not.
++template <typename T>
++struct known_owner {};
++
++template <typename... T>
++struct type_list {};
++
++template <typename T>
++struct pointee {};
++
++//  A class of which nothing is known.
++struct unknown {};
++
++template <typename T>
++struct type_arguments { using type = void; };
++template <template <typename...> class C, typename... A>
++struct type_arguments<C<A...>> { using type = data_of<A...>; };
++
++template <bool Unknown, typename T, typename Seen>
++consteval auto owns() -> bool;
++
++template <bool Unknown, typename Seen, typename... T>
++consteval auto all_own(data_of<T...>*) -> bool {
++    return (owns<Unknown, T, Seen>() && ...);
++}
++
++template <typename T, typename... S>
++consteval auto seen(type_list<S...>*) -> bool {
++    return (std::is_same_v<T, S> || ...);
++}
++
++template <typename T, typename... S>
++auto with_seen(type_list<S...>*) -> type_list<T, S...>*;
++
++//  Whether `T` owns its data: as `owns_data<T>` says; never a reference, or
++//  a pointer other than a function pointer; always another scalar; an array
++//  as its element; `void`, as a `std::shared_ptr<void>` points to, as
++//  `Unknown` says; a listed Cpp2 type, of which one being decided, as
++//  through its own `std::vector<node>`, owns what its other members do; never
++//  an iterator, a view or a function object, as a closure, which may capture
++//  addresses; else as `Unknown` says, for a class template only when its
++//  type arguments own theirs.
++template <bool Unknown, typename T, typename Seen>
++consteval auto owns() -> bool {
++    using U = std::remove_cv_t<T>;
++    if constexpr (std::is_reference_v<T>) { return false; }
++    else if constexpr (requires { { owns_data<U>::value } -> std::convertible_to<bool>; }) {
++        return owns_data<U>::value;
++    }
++    else if constexpr (requires { typename owns_data<U>::data; }) {
++        return all_own<Unknown, Seen>(static_cast<typename owns_data<U>::data*>(nullptr));
++    }
++    else if constexpr (std::is_pointer_v<U>) { return std::is_function_v<std::remove_pointer_t<U>>; }
++    else if constexpr (std::is_array_v<U>) { return owns<Unknown, std::remove_all_extents_t<U>, Seen>(); }
++    else if constexpr (std::is_void_v<U>) { return Unknown; }
++    else if constexpr (!std::is_class_v<U> && !std::is_union_v<U>) { return true; }
++    else if constexpr (requires { typename U::__cpp2_data; }) {
++        if constexpr (seen<U>(static_cast<Seen>(nullptr))) { return true; }
++        else {
++            using next = decltype(with_seen<U>(static_cast<Seen>(nullptr)));
++            return all_own<Unknown, next>(static_cast<typename U::__cpp2_data*>(nullptr));
++        }
++    }
++    else if constexpr (std::input_or_output_iterator<U> || std::ranges::view<U>
++                       || requires { &U::operator(); }) {
++        return false;
++    }
++    else if constexpr (!std::is_void_v<typename type_arguments<U>::type>) {
++        return Unknown && all_own<Unknown, Seen>(static_cast<typename type_arguments<U>::type*>(nullptr));
++    }
++    else { return Unknown; }
++}
++
++template <typename T>
++inline constexpr bool owner = owns<true, T, type_list<>*>();
++template <typename... T>
++inline constexpr bool owner<any_owner<T...>> = (owner<T> || ...);
++template <typename T>
++inline constexpr bool owner<known_owner<T>> = owns<false, T, type_list<>*>();
++template <typename... T>
++inline constexpr bool owner<known_owner<any_owner<T...>>> = (owner<known_owner<T>> || ...);
++template <typename T>
++inline constexpr bool owning_pointer = false;
++template <typename T, typename D>
++inline constexpr bool owning_pointer<std::unique_ptr<T, D>> = true;
++template <typename T>
++inline constexpr bool owning_pointer<std::shared_ptr<T>> = true;
++template <typename T>
++inline constexpr bool owner<taken_over<T>> = owning_pointer<std::remove_cv_t<T>>;
++template <typename T>
++inline constexpr bool owner<known_owner<taken_over<T>>> = owner<taken_over<T>>;
++
++//  A definite last use of `t` that the holders `H`, locals used later that
++//  were made from it, may refer to: an rvalue when each owns its data
++//  (`owner`), else `t` itself. `last_use_forward<D, H...>` forwards as `D`;
++//  `last_use_argument` is a `move` parameter's argument and
++//  `last_use_move_only` a move-only argument a callee may copy, which must move.
++template <typename... H, typename T>
++constexpr auto last_use(T& t) -> decltype(auto) {
++    if constexpr ((owner<H> && ...)) { return std::move(t); }
++    else { return (t); }
++}
++
++template <typename D, typename... H, typename T>
++constexpr auto last_use_forward(T& t) -> decltype(auto) {
++    if constexpr ((owner<H> && ...)) { return std::forward<D>(t); }
++    else { return (t); }
++}
++
++template <typename... H, typename T>
++constexpr auto last_use_argument(T& t) -> decltype(auto) {
++    static_assert((owner<H> && ...), "cpp2:move-argument-held: a local used later refers to this "
++        "`move` argument, which would move from under it");
++    return std::move(t);
++}
++
++// An `inout` argument that is the last use of a destructured name `x` of
++// type `D`, `decltype(x)`, which the call may leave a value in only when it
++// is a reference.
++template <typename D, typename T>
++constexpr auto inout_element(T& t) -> T& {
++    static_assert(std::is_reference_v<D>, "cpp2:inout-last-use: this destructured name is passed 'inout' "
++        "at its last use, so the value the call leaves in it is never used - to discard it, add '_ = x;' "
++        "after the call");
++    return t;
++}
++
++template <typename... H, typename T>
++constexpr auto last_use_move_only(T& t) -> decltype(auto) {
++    static_assert((owner<H> && ...), "cpp2:move-only-held: a local used later may refer to this "
++        "argument, whose type cannot be copied - use that local before, or write 'move'");
++    return std::move(t);
++}
++
++}
++
++//  The standard classes that own what their type arguments own, also with
++//  experiment `owning-last-use`, and those that refer to data they do not own.
++template <typename T, typename A> struct owns_data<std::vector<T, A>> { using data = impl::data_of<T, A>; };
++template <typename T, typename A> struct owns_data<std::deque<T, A>> { using data = impl::data_of<T, A>; };
++template <typename T, typename A> struct owns_data<std::list<T, A>> { using data = impl::data_of<T, A>; };
++template <typename T, typename A> struct owns_data<std::forward_list<T, A>> { using data = impl::data_of<T, A>; };
++template <typename K, typename C, typename A> struct owns_data<std::set<K, C, A>> { using data = impl::data_of<K, C, A>; };
++template <typename K, typename C, typename A> struct owns_data<std::multiset<K, C, A>> { using data = impl::data_of<K, C, A>; };
++template <typename K, typename V, typename C, typename A> struct owns_data<std::map<K, V, C, A>> { using data = impl::data_of<K, V, C, A>; };
++template <typename K, typename V, typename C, typename A> struct owns_data<std::multimap<K, V, C, A>> { using data = impl::data_of<K, V, C, A>; };
++template <typename K, typename H, typename E, typename A> struct owns_data<std::unordered_set<K, H, E, A>> { using data = impl::data_of<K, H, E, A>; };
++template <typename K, typename H, typename E, typename A> struct owns_data<std::unordered_multiset<K, H, E, A>> { using data = impl::data_of<K, H, E, A>; };
++template <typename K, typename V, typename H, typename E, typename A> struct owns_data<std::unordered_map<K, V, H, E, A>> { using data = impl::data_of<K, V, H, E, A>; };
++template <typename K, typename V, typename H, typename E, typename A> struct owns_data<std::unordered_multimap<K, V, H, E, A>> { using data = impl::data_of<K, V, H, E, A>; };
++template <typename C, typename T, typename A> struct owns_data<std::basic_string<C, T, A>> : std::true_type {};
++template <typename T, std::size_t N> struct owns_data<std::array<T, N>> { using data = impl::data_of<T>; };
++template <typename T> struct owns_data<std::optional<T>> { using data = impl::data_of<T>; };
++template <typename... T> struct owns_data<std::variant<T...>> { using data = impl::data_of<T...>; };
++template <typename... T> struct owns_data<std::tuple<T...>> { using data = impl::data_of<T...>; };
++template <typename T, typename U> struct owns_data<std::pair<T, U>> { using data = impl::data_of<T, U>; };
++template <typename T, typename D> struct owns_data<std::unique_ptr<T, D>> { using data = impl::data_of<impl::pointee<T>, D>; };
++template <typename T> struct owns_data<std::shared_ptr<T>> { using data = impl::data_of<impl::pointee<T>>; };
++//  What a smart pointer owns: a class with a virtual function may be the base
++//  of one that refers to more, so it owns as an unknown class does.
++template <typename T> struct owns_data<impl::pointee<T>> {
++    using data = std::conditional_t<std::is_polymorphic_v<T> && !std::is_final_v<T>,
++                                    impl::data_of<impl::unknown>, impl::data_of<T>>;
++};
++template <typename T> struct owns_data<std::allocator<T>> : std::true_type {};
++template <typename T> struct owns_data<std::default_delete<T>> : std::true_type {};
++template <typename T> struct owns_data<std::less<T>> : std::true_type {};
++template <typename T> struct owns_data<std::greater<T>> : std::true_type {};
++template <typename T> struct owns_data<std::hash<T>> : std::true_type {};
++template <typename T> struct owns_data<std::equal_to<T>> : std::true_type {};
++template <> struct owns_data<std::monostate> : std::true_type {};
++#ifdef __cpp_lib_expected
++template <typename T, typename E> struct owns_data<std::expected<T, E>> { using data = impl::data_of<T, E>; };
++#endif
++template <typename R> struct owns_data<std::ranges::owning_view<R>> { using data = impl::data_of<R>; };
++template <typename T> struct owns_data<std::ranges::single_view<T>> { using data = impl::data_of<T>; };
++template <typename T> struct owns_data<std::ranges::empty_view<T>> : std::true_type {};
++template <typename W, typename B> struct owns_data<std::ranges::iota_view<W, B>> { using data = impl::data_of<W, B>; };
++#ifdef __cpp_lib_ranges_repeat
++template <typename W, typename B> struct owns_data<std::ranges::repeat_view<W, B>> { using data = impl::data_of<W, B>; };
++#endif
++template <> struct owns_data<std::vector<bool>::reference> : std::false_type {};
++template <typename T> struct owns_data<std::slice_array<T>> : std::false_type {};
++template <typename T> struct owns_data<std::gslice_array<T>> : std::false_type {};
++template <typename T> struct owns_data<std::mask_array<T>> : std::false_type {};
++template <typename T> struct owns_data<std::indirect_array<T>> : std::false_type {};
++template <typename C, typename T> struct owns_data<std::basic_string_view<C, T>> : std::false_type {};
++template <typename T, std::size_t N> struct owns_data<std::span<T, N>> : std::false_type {};
++template <typename T> struct owns_data<std::reference_wrapper<T>> : std::false_type {};
++template <typename T> struct owns_data<std::weak_ptr<T>> : std::false_type {};
++template <typename F> struct owns_data<std::function<F>> : std::false_type {};
++template <> struct owns_data<std::any> : std::false_type {};
++#ifdef __cpp_lib_move_only_function
++template <typename F> struct owns_data<std::move_only_function<F>> : std::false_type {};
++#endif
++#ifdef __cpp_lib_copyable_function
++template <typename F> struct owns_data<std::copyable_function<F>> : std::false_type {};
++#endif
++#ifdef __cpp_lib_function_ref
++template <typename F> struct owns_data<std::function_ref<F>> : std::false_type {};
++#endif
++
++#ifdef CPP2_POISON_LAST_USE_MOVES
++//  Test only (tools/poison-last-use.sh, which puts these in place of the
++//  last-use moves of generated code): a last-use move that leaves nothing
++//  behind. It copies the value (moves a move-only one) to an object that is
++//  never destroyed, resets the source to a fresh default value whose storage
++//  is released, a string's characters overwritten first, and returns the
++//  copy as an rvalue, so that a view, iterator, pointer or reference still
++//  into the source dangles or sees different content, while what the moved
++//  value itself refers to lives on.
++namespace impl {
++
++template <typename T>
++constexpr auto poison_copies() -> bool {
++    if constexpr (!std::is_copy_constructible_v<T>) { return false; }
++    else if constexpr (requires { typename T::allocator_type; typename T::value_type; }) {
++        return poison_copies<std::remove_const_t<typename T::value_type>>();
++    }
++    else if constexpr (requires { typename T::first_type; typename T::second_type; }) {
++        return poison_copies<std::remove_const_t<typename T::first_type>>()
++            && poison_copies<std::remove_const_t<typename T::second_type>>();
++    }
++    else { return true; }
++}
++
++template <typename T>
++concept poisonable = std::is_class_v<T> && !std::is_const_v<T> && !std::is_polymorphic_v<T>
++    && std::is_move_constructible_v<T>
++    && std::is_default_constructible_v<T>
++    && (std::is_nothrow_default_constructible_v<T> || std::is_move_assignable_v<T>);
++
++//  The moves that a poisoning copy or reset makes, as of a type's members, are plain
++inline auto poison_depth() -> int& { static thread_local int depth = 0; return depth; }
++
++template <typename T>
++auto poison_move_now(T& t) -> T& {
++    struct nested {
++        nested()  { ++poison_depth(); }
++        ~nested() { --poison_depth(); }
++    } guard;
++    auto* value = [&] {
++        if constexpr (poison_copies<T>()) { return new T(t); }
++        else { return new T(std::move(t)); }
++    }();
++    if constexpr (requires { t.clear(); t.shrink_to_fit(); }) {
++        if constexpr (requires { typename T::traits_type; }) {
++            for (auto& c : t) { c = typename T::value_type('#'); }
++        }
++        t.clear();
++        t.shrink_to_fit();
++    }
++    else if constexpr (std::is_nothrow_default_constructible_v<T>) {
++        std::destroy_at(std::addressof(t));
++        std::construct_at(std::addressof(t));
++    }
++    else { t = T(); }
++    return *value;
++}
++
++template <typename T>
++constexpr auto poison_move(T&& t) -> decltype(auto) {
++    using U = std::remove_reference_t<T>;
++    if constexpr (poisonable<U>) {
++        if (std::is_constant_evaluated() || poison_depth() > 0) { return std::move(t); }
++        return std::move(poison_move_now(t));
++    }
++    else { return std::move(t); }
++}
++
++template <typename D, typename T>
++constexpr auto poison_forward(T& t) -> decltype(auto) {
++    if constexpr (std::is_lvalue_reference_v<D>) { return std::forward<D>(t); }
++    else { return poison_move(t); }
++}
++
++template <typename... H, typename T>
++constexpr auto poison_last_use(T& t) -> decltype(auto) {
++    if constexpr ((owner<H> && ...)) { return poison_move(t); }
++    else { return (t); }
++}
++
++template <typename D, typename... H, typename T>
++constexpr auto poison_last_use_forward(T& t) -> decltype(auto) {
++    if constexpr ((owner<H> && ...)) { return poison_forward<D>(t); }
++    else { return (t); }
++}
++
++template <typename... H, typename T>
++constexpr auto poison_last_use_argument(T& t) -> decltype(auto) {
++    static_assert((owner<H> && ...));
++    return poison_move(t);
++}
++
++template <typename... H, typename T>
++constexpr auto poison_last_use_move_only(T& t) -> decltype(auto) {
++    static_assert((owner<H> && ...));
++    return poison_move(t);
++}
++
++}
++
++#define CPP2_POISON_FORWARD(x)      ::cpp2::impl::poison_forward<decltype(x)>(x)
++#endif
++
+ constexpr auto max(auto... values) {
+     return std::max( { values... } );
+ }
+@@ -1054,6 +1404,13 @@
+     seed ^= v + 0x9e3779b9 + (seed << 6) + (seed >> 2);
+ }
+ 
++//  The std::hash of a @hashable type calls its hash(). The call is compiled
++//  where it is used, so the specialization may precede the type's definition
++template <typename T>
++struct member_hash {
++    auto operator()(T const& x) const -> size_t { return x.hash(); }
++};
++
+ 
+ //-----------------------------------------------------------------------
+ //
+@@ -1151,6 +1508,63 @@
+ 
+ template <class T> struct dependent_false : std::false_type {};
+ 
++//  The value of an idiom after its failed static assertion, such as `x as T`
++//  of a `T` that no `as` converts to, so that the code that uses it reports
++//  nothing more
++template<typename T>
++auto failed_reference() noexcept -> T&&;  // never defined: reached only after a failed assertion
++
++template<typename T>
++constexpr auto failed_value() noexcept
++    -> std::conditional_t<std::is_default_constructible_v<T>, T, T&&>
++{
++    if constexpr (std::is_default_constructible_v<T>) {
++        return T{};
++    }
++    else {
++        return failed_reference<T>();
++    }
++}
++
++//  The value of a UFCS call that failed its static assertion: it converts to
++//  any type and takes any operator, as the object of a UFCS call or the
++//  operand of `as` too, so the code that uses it reports nothing more
++struct ufcs_failure {
++    template<typename T>
++    constexpr operator T() const noexcept { return failed_value<T>(); }
++    template<typename T>
++    constexpr auto operator=(T&&) const noexcept -> ufcs_failure const& { return *this; }
++    template<typename... Args>
++    constexpr auto operator()(Args&&...) const noexcept -> ufcs_failure { return {}; }
++    template<typename Arg>
++    constexpr auto operator[](Arg&&) const noexcept -> ufcs_failure { return {}; }
++#define CPP2_UFCS_FAILURE_UNARY(op) \
++    constexpr auto operator op() const noexcept -> ufcs_failure { return {}; }
++#define CPP2_UFCS_FAILURE_BINARY(op, R) \
++    template<typename T> \
++    friend constexpr auto operator op(ufcs_failure, T&&) noexcept -> R { return {}; } \
++    template<typename T> requires (!std::is_same_v<std::remove_cvref_t<T>, ufcs_failure>) \
++    friend constexpr auto operator op(T&&, ufcs_failure) noexcept -> R { return {}; }
++    CPP2_UFCS_FAILURE_UNARY(+)   CPP2_UFCS_FAILURE_UNARY(-)   CPP2_UFCS_FAILURE_UNARY(!)
++    CPP2_UFCS_FAILURE_UNARY(~)   CPP2_UFCS_FAILURE_UNARY(*)   CPP2_UFCS_FAILURE_UNARY(++)
++    CPP2_UFCS_FAILURE_UNARY(--)
++    CPP2_UFCS_FAILURE_BINARY(+, ufcs_failure)   CPP2_UFCS_FAILURE_BINARY(-, ufcs_failure)
++    CPP2_UFCS_FAILURE_BINARY(*, ufcs_failure)   CPP2_UFCS_FAILURE_BINARY(/, ufcs_failure)
++    CPP2_UFCS_FAILURE_BINARY(%, ufcs_failure)   CPP2_UFCS_FAILURE_BINARY(&, ufcs_failure)
++    CPP2_UFCS_FAILURE_BINARY(|, ufcs_failure)   CPP2_UFCS_FAILURE_BINARY(^, ufcs_failure)
++    CPP2_UFCS_FAILURE_BINARY(<<, ufcs_failure)  CPP2_UFCS_FAILURE_BINARY(>>, ufcs_failure)
++    CPP2_UFCS_FAILURE_BINARY(+=, ufcs_failure)  CPP2_UFCS_FAILURE_BINARY(-=, ufcs_failure)
++    CPP2_UFCS_FAILURE_BINARY(*=, ufcs_failure)  CPP2_UFCS_FAILURE_BINARY(/=, ufcs_failure)
++    CPP2_UFCS_FAILURE_BINARY(%=, ufcs_failure)  CPP2_UFCS_FAILURE_BINARY(&=, ufcs_failure)
++    CPP2_UFCS_FAILURE_BINARY(|=, ufcs_failure)  CPP2_UFCS_FAILURE_BINARY(^=, ufcs_failure)
++    CPP2_UFCS_FAILURE_BINARY(<<=, ufcs_failure) CPP2_UFCS_FAILURE_BINARY(>>=, ufcs_failure)
++    CPP2_UFCS_FAILURE_BINARY(==, bool)          CPP2_UFCS_FAILURE_BINARY(!=, bool)
++    CPP2_UFCS_FAILURE_BINARY(<, bool)           CPP2_UFCS_FAILURE_BINARY(<=, bool)
++    CPP2_UFCS_FAILURE_BINARY(>, bool)           CPP2_UFCS_FAILURE_BINARY(>=, bool)
++#undef CPP2_UFCS_FAILURE_UNARY
++#undef CPP2_UFCS_FAILURE_BINARY
++};
++
+ 
+ //-----------------------------------------------------------------------
+ // 
+@@ -1391,7 +1805,12 @@
+         if constexpr (std::is_signed_v<CPP2_TYPEOF(arg)>) { return std::ssize(x); } \
+         else { return std::size(x); } \
+     }; \
+-    if (!(0 <= arg && arg < max())) { \
++    /*  Not compared with 0 when unsigned, as a bool, which compilers warn of */ \
++    auto nonnegative = [&]() -> bool { \
++        if constexpr (std::is_signed_v<CPP2_TYPEOF(arg)>) { return 0 <= arg; } \
++        else { return true; } \
++    }; \
++    if (!(nonnegative() && arg < max())) { \
+         if (std::is_constant_evaluated()) { contract_violation_in_constant_evaluation(); } \
+         auto msg = "out of bounds access attempt detected - attempted access at index " + std::to_string(arg) + ", "; \
+         if (max() > 0 ) { \
+@@ -1442,7 +1861,23 @@
+     return CPP2_FORWARD(x) [ CPP2_FORWARD(arg) ];
+ }
+ 
+-#define CPP2_ASSERT_IN_BOUNDS(x,arg)         (cpp2::impl::assert_in_bounds((x),(arg)))
++//  The container is evaluated before the index, as in x[arg]
++template<typename X>
++struct in_bounds_subscript {
++    X&& x;
++#ifdef CPP2_USE_SOURCE_LOCATION
++    std::source_location where;
++#endif
++    constexpr auto operator[](auto&& arg) const -> decltype(auto) {
++        return assert_in_bounds(CPP2_FORWARD(x), CPP2_FORWARD(arg) CPP2_SOURCE_LOCATION_ARG);
++    }
++};
++
++constexpr auto in_bounds(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) {
++    return in_bounds_subscript<decltype(x)>{CPP2_FORWARD(x) CPP2_SOURCE_LOCATION_ARG};
++}
++
++#define CPP2_ASSERT_IN_BOUNDS(x,arg)         (cpp2::impl::in_bounds((x))[(arg)])
+ #define CPP2_ASSERT_IN_BOUNDS_LITERAL(x,arg) (cpp2::impl::assert_in_bounds<(arg)>(x))
+ 
+ #ifdef CPP2_NO_RTTI
+@@ -1653,13 +2088,18 @@
+     requires std::is_class_v<T> || std::is_union_v<T> || std::is_array_v<T> || std::is_function_v<T>
+ constexpr bool prefer_pass_by_value<T> = false;
+ 
++//  A reference type, as `cpp1_rvalue_ref<T>`, is passed as itself
+ template<typename T>
+     requires (!std::is_void_v<T>)
+ using in =
+     std::conditional_t <
+-        prefer_pass_by_value<T>,
+-        T const,
+-        T const&
++        std::is_reference_v<T>,
++        T,
++        std::conditional_t <
++            prefer_pass_by_value<T>,
++            T const,
++            T const&
++        >
+     >;
+ 
+ 
+@@ -1675,6 +2115,8 @@
+ //
+ template<typename T>
+ class deferred_init {
++    static_assert(!std::is_reference_v<T>, "cpp2:reference-without-initializer: an object without an initializer cannot have a "
++        "reference type - a reference is bound where it is declared");
+     //  A union member, which a constant evaluation can construct
+     union { std::remove_cv_t<T> obj; };
+     bool init = false;
+@@ -1806,6 +2248,14 @@
+     }
+ };
+ 
++}
++
++//  A deferred local or an `out` parameter holds a `T`.
++template <typename T> struct owns_data<impl::deferred_init<T>> { using data = impl::data_of<T>; };
++template <typename T> struct owns_data<impl::out<T>> { using data = impl::data_of<T>; };
++
++namespace impl {
++
+ 
+ //  `T{x}` for one value `x`, except that an `x` that is already a `T`, or of
+ //  a class derived from `T`, is copied or moved: `T{x}` would take it as the
+@@ -1819,7 +2269,7 @@
+ {
+     if constexpr (std::is_reference_v<T>) {
+         static_assert(std::is_lvalue_reference_v<X> || std::is_rvalue_reference_v<T>,
+-            "a reference initialized from a temporary would dangle");
++            "cpp2:dangling-reference: a reference initialized from a temporary would dangle");
+         return CPP2_FORWARD(x);
+     }
+     else if constexpr (std::is_same_v<std::remove_cvref_t<X>, std::remove_cv_t<T>> ||
+@@ -1851,21 +2301,67 @@
+ using braced_constant = std::conditional_t<std::is_reference_v<T>, braced_reference<T>, T>;
+ 
+ //  Assigns one value `m = (x)`: `m = x` when `x` is an `M` or of a class
+-//  derived from `M`, as `braced<M>(x)` copies it, else `m = {x}`, which
+-//  would take such an `x` as an initializer_list's one element
++//  derived from `M`, as `braced<M>(x)` copies it, since `m = {x}` would take
++//  such an `x` as an initializer_list's one element; else `m = {x}`, which
++//  rejects narrowing; else, for an `x` not of arithmetic type, `m = x`, as
++//  for an assignment template; else `m = M{x}`, which may call an explicit
++//  constructor, as `m: M = (x)` does. `m` may be a proxy such as
++//  std::vector<bool>'s element
+ //
+-template<typename M, typename X>
+-constexpr auto assign_one(M& m, X&& x) -> void
++template<typename T, typename X>
++constexpr auto assign_one(T&& m, X&& x) -> void
+ {
++    using M = std::remove_cvref_t<T>;
+     if constexpr (std::is_same_v<std::remove_cvref_t<X>, M> ||
+                   std::is_base_of_v<M, std::remove_cvref_t<X>>) {
+         m = CPP2_FORWARD(x);
+     }
++    else if constexpr (requires { m = {CPP2_FORWARD(x)}; }) {
++        m = {CPP2_FORWARD(x)};
++    }
++    else if constexpr (!std::is_arithmetic_v<std::remove_cvref_t<X>> &&
++                       requires { m = CPP2_FORWARD(x); }) {
++        m = CPP2_FORWARD(x);
++    }
++    else if constexpr (requires { M{CPP2_FORWARD(x)}; }) {
++        m = M{CPP2_FORWARD(x)};
++    }
+     else {
+         m = {CPP2_FORWARD(x)};
+     }
+ }
+ 
++//  Assigns the default value `m = ()`: `m = M{}`, rather than what `{}`
++//  converts to, else `m = {}`, for a proxy such as std::vector<bool>'s
++//  element, which has no default value of its own
++//
++template<typename T>
++constexpr auto assign_default(T&& m) -> void
++{
++    using M = std::remove_cvref_t<T>;
++    if constexpr (requires { M{}; }) {
++        m = M{};
++    }
++    else {
++        m = {};
++    }
++}
++
++//  The type of the value that sets a member from a list, `m = assigned_type<M>{a, b}`:
++//  `M`, or the `value_type` of an `M` without a move assignment that is assignable
++//  from its `value_type`, as a `std::atomic`
++//
++template<typename M>
++struct assigned_value { using type = M; };
++
++template<typename M>
++    requires (!std::is_move_assignable_v<M>) && requires { typename M::value_type; } &&
++        std::is_assignable_v<M&, typename M::value_type>
++struct assigned_value<M> { using type = typename M::value_type; };
++
++template<typename M>
++using assigned_type = typename assigned_value<M>::type;
++
+ //  Sets a member from the one value `x` of its default initializer `m: M = (x)`:
+ //  `m = x` when `M` is assignable from `x`, else `m = M{x}`
+ //
+@@ -1880,6 +2376,26 @@
+     }
+ }
+ 
++//  The operand by which a base `B` is set from the one value `x`, as
++//  `B::operator=(assign_operand<B>(x))`: `x` when `B` is assignable from
++//  `x`, else `B{x}`, as `assign_braced` sets a member, which an abstract
++//  `B` cannot construct
++//
++template<typename B, typename X>
++constexpr auto assign_operand(X&& x) -> decltype(auto)
++{
++    if constexpr (std::is_assignable_v<B&, X&&>) {
++        return CPP2_FORWARD(x);
++    }
++    else {
++        static_assert(
++            !std::is_abstract_v<B>,
++            "cpp2:abstract-base-assignment: an abstract base is set from one value only by an assignment it declares from that value - leave it with 'B = _;' or set its members"
++        );
++        return B{CPP2_FORWARD(x)};
++    }
++}
++
+ 
+ } // impl
+ 
+@@ -1924,6 +2440,12 @@
+ concept bit_reference = std::is_class_v<X> && std::is_convertible_v<X, bool>
+     && requires (X& x) { x.flip(); };
+ 
++//  A std::atomic, whose text is that of the value it holds
++template<typename X>
++constexpr bool is_atomic = false;
++template<typename X>
++constexpr bool is_atomic<std::atomic<X>> = true;
++
+ //  A free to_string(x) that argument-dependent lookup finds, which UFCS
+ //  x.to_string() calls: the deleted template hides cpp2::to_string, and loses
+ //  to a function that takes an X and is not a template
+@@ -1934,6 +2456,21 @@
+     inline auto call_to_string(auto const& x) -> std::string { return to_string(x); }
+ }
+ 
++//  A range with a conversion to text of its own, a member or free to_string or
++//  an operator<<, which comes before std::format's text of it as a range
++template<typename X>
++concept range_with_own_text = std::ranges::input_range<X const> && (
++    requires (X const& x) { { x.to_string() } -> std::convertible_to<std::string>; } ||
++    adl_text::has_to_string<X> ||
++    requires (X const& x) { { (std::stringstream() << x).str() } -> std::convertible_to<std::string>; });
++
++//  An enumeration whose text is its underlying integer: one with no free
++//  to_string, and unscoped (std::to_string converts it) or with no operator<<
++template<typename X>
++concept enum_as_integer = std::is_enum_v<X> && !adl_text::has_to_string<X> && (
++    requires (X const& x) { std::to_string(x); } ||
++    !requires (X const& x) { std::stringstream() << x; });
++
+ //  A character type other than char, as its character encoded in UTF-8; a
+ //  value that is no Unicode scalar value is U+FFFD
+ inline auto char_to_utf8(char32_t c) -> std::string
+@@ -1954,12 +2491,21 @@
+         return x;
+     }
+ 
+-    //  Else customize bool, also a bit reference and std::atomic<bool>
+-    else if constexpr (std::is_same_v<X, bool> || bit_reference<X>
+-                       || std::is_same_v<X, std::atomic<bool>>) {
++    //  Else a std::atomic as the value it holds
++    else if constexpr (is_atomic<X>) {
++        return cpp2::to_string(x.load());
++    }
++
++    //  Else customize bool, also a bit reference
++    else if constexpr (std::is_same_v<X, bool> || bit_reference<X>) {
+         return x ? "true" : "false";
+     }
+ 
++    //  Else the null pointer constant by its name
++    else if constexpr (std::is_null_pointer_v<X>) {
++        return "nullptr";
++    }
++
+     //  Else a std::integral_constant by its value
+     else if constexpr (integral_constant_like<X>) {
+         return cpp2::to_string(X::value);
+@@ -1980,6 +2526,16 @@
+         return std::string{ x };
+     }
+ 
++#if defined(__cpp_lib_format) || (defined(_MSC_VER) && _MSC_VER >= 1929)
++    //  Else as std::format formats it, as with a format specification: a
++    //  floating-point value in the shortest form that reads back as it, a
++    //  range without its own text, or a type with a std::formatter
++    else if constexpr (std::is_default_constructible_v<std::formatter<X, char>>
++        && !range_with_own_text<X>) {
++        return std::format("{}", x);
++    }
++#endif
++
+     //  Else prefer a member to_string() if available
+     else if constexpr( requires { { x.to_string() } -> std::convertible_to<std::string>; } ) {
+         return x.to_string();
+@@ -1990,12 +2546,10 @@
+         return adl_text::call_to_string(x);
+     }
+ 
+-#if defined(__cpp_lib_format) || (defined(_MSC_VER) && _MSC_VER >= 1929)
+-    //  Else a floating-point value in the shortest form that reads back as it
+-    else if constexpr (std::is_floating_point_v<X>) {
+-        return std::format("{}", x);
++    //  Else an enumeration, as std::byte, by its underlying integer
++    else if constexpr (enum_as_integer<X>) {
++        return cpp2::to_string(+static_cast<std::underlying_type_t<X>>(x));
+     }
+-#endif
+ 
+     //  Else prefer std::to_string if available
+     else if constexpr( requires { std::to_string(x); } ) {
+@@ -2012,13 +2566,6 @@
+         return "(invalid type)";
+     }
+ 
+-#if defined(__cpp_lib_format) || (defined(_MSC_VER) && _MSC_VER >= 1929)
+-    //  Else as std::format formats it, as a range
+-    else if constexpr (std::is_default_constructible_v<std::formatter<X, char>>) {
+-        return std::format("{}", x);
+-    }
+-#endif
+-
+     //  Else prompt to customize
+     else {
+         return no_text_conversion<X>();
+@@ -2057,23 +2604,39 @@
+ inline auto to_string(std::variant<Ts...> const& v) -> std::string
+ {
+     if (v.valueless_by_exception()) return "(empty)";
+-    //  Need to guard this with is_any otherwise the get_if is illegal
+-    if constexpr (is_any<std::monostate, Ts...>) if (std::get_if<std::monostate>(&v) != nullptr) return "(empty)";
+ 
+     return std::visit([](auto&& arg) -> std::string {
+-        return cpp2::to_string(arg);
++        //  A std::monostate alternative is empty, and is not converted to text
++        if constexpr (std::is_same_v<CPP2_TYPEOF(arg), std::monostate>) {
++            return "(empty)";
++        }
++        else {
++            return cpp2::to_string(arg);
++        }
+     }, v);
+ }
+ 
++//  A std::pair or std::tuple that std::format formats as it, as a range's
++//  elements are, `(1, "a")`; else as the text of its elements
+ template < typename T, typename U>
+ inline auto to_string(std::pair<T,U> const& p) -> std::string
+ {
++#if defined(__cpp_lib_format) || (defined(_MSC_VER) && _MSC_VER >= 1929)
++    if constexpr (std::is_default_constructible_v<std::formatter<std::pair<T,U>, char>>) {
++        return std::format("{}", p);
++    }
++#endif
+     return "(" + cpp2::to_string(p.first) + ", " + cpp2::to_string(p.second) + ")";
+ }
+ 
+ template < typename... Ts>
+ inline auto to_string(std::tuple<Ts...> const& t) -> std::string
+ {
++#if defined(__cpp_lib_format) || (defined(_MSC_VER) && _MSC_VER >= 1929)
++    if constexpr (std::is_default_constructible_v<std::formatter<std::tuple<Ts...>, char>>) {
++        return std::format("{}", t);
++    }
++#endif
+     if constexpr (sizeof...(Ts) == 0) {
+         return "()";
+     } else {
+@@ -2110,15 +2673,21 @@
+     else if constexpr (is_reference_wrapper<CPP2_TYPEOF(value)>) {
+         return to_string(value.get(), fmt);
+     }
+-    else if constexpr (bit_reference<CPP2_TYPEOF(value)>
+-                       || std::is_same_v<CPP2_TYPEOF(value), std::atomic<bool>>) {
++    else if constexpr (is_atomic<CPP2_TYPEOF(value)>) {
++        return to_string(value.load(), fmt);
++    }
++    else if constexpr (bit_reference<CPP2_TYPEOF(value)>) {
+         bool b = value;
+         return std::vformat(fmt, std::make_format_args(b));
+     }
+-    else if constexpr (std::is_default_constructible_v<std::formatter<CPP2_TYPEOF(value), char>>) {
++    else if constexpr (std::is_default_constructible_v<std::formatter<CPP2_TYPEOF(value), char>>
++        && !range_with_own_text<CPP2_TYPEOF(value)>) {
+         return std::vformat(fmt, std::make_format_args(value));
+     }
+-    //  Else a type std::format cannot format, as its text
++    else if constexpr (enum_as_integer<CPP2_TYPEOF(value)>) {
++        return to_string(+static_cast<std::underlying_type_t<CPP2_TYPEOF(value)>>(value), fmt);
++    }
++    //  Else a type std::format cannot format, or a range with its own text, as its text
+     else {
+         auto text = cpp2::to_string(value);
+         return std::vformat(fmt, std::make_format_args(text));
+@@ -2229,7 +2798,7 @@
+     {
+         static_assert(
+             dependent_false<C>::value,
+-            "'is' cannot test a downcast from a class that is not polymorphic, which has no virtual function"
++            "cpp2:downcast-not-polymorphic: 'is' cannot test a downcast from a class that is not polymorphic, which has no virtual function"
+             );
+         return false;
+     }
+@@ -2241,7 +2810,7 @@
+ #ifdef CPP2_NO_RTTI
+         static_assert(
+             dependent_false<C>::value,
+-            "'is' cannot test a downcast with -fno-rtti, which disables dynamic_cast"
++            "cpp2:downcast-without-rtti: 'is' cannot test a downcast with -fno-rtti, which disables dynamic_cast"
+             );
+ #endif
+         return Dynamic_cast<C const*>(&x) != nullptr;
+@@ -2408,10 +2977,15 @@
+     using X = CPP2_TYPEOF(x);
+     if constexpr (std::is_floating_point_v<C> && std::is_integral_v<X> && !std::is_same_v<X, bool>) {
+         using U = std::make_unsigned_t<X>;
+-        auto magnitude = U(x);
+-        if constexpr (std::is_signed_v<X>) { if (x < 0) { magnitude = U(0) - U(x); } }
+-        return std::numeric_limits<C>::digits >= std::numeric_limits<U>::digits
+-            || magnitude <= (U(1) << std::numeric_limits<C>::digits);
++        //  Every value fits, else the shift is narrower than U
++        if constexpr (std::numeric_limits<C>::digits >= std::numeric_limits<U>::digits) {
++            return true;
++        }
++        else {
++            auto magnitude = U(x);
++            if constexpr (std::is_signed_v<X>) { if (x < 0) { magnitude = U(0) - U(x); } }
++            return magnitude <= (U(1) << std::numeric_limits<C>::digits);
++        }
+     }
+     else {
+         return false;
+@@ -2439,6 +3013,15 @@
+     return cpp2::to_string(CPP2_FORWARD(x));
+ }
+ 
++//  A `@newtype`, `@quantity` or `@unit` type (cppfrontier experiment
++//  `newtype`) constructible from the literal without narrowing
++template< typename C, auto x >
++    requires (requires { typename C::cpp2_newtype_rep; C{x}; })
++constexpr auto as() -> auto
++{
++    return C{x};
++}
++
+ //  Work around MSVC modules bugs: source_location doesn't work correctly if imported via a module
+ #if defined(_MSC_VER) && defined(CPP2_IMPORT_STD)
+     #define CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS
+@@ -2447,6 +3030,14 @@
+     #define CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS    CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT
+     #define CPP2_SOURCE_LOCATION_ARG_AS                   CPP2_SOURCE_LOCATION_ARG
+ #endif
++
++//  An `as` in a requires clause or a type passes no location: Clang cannot
++//  mangle a default `std::source_location::current()` in a template's signature
++#if defined(CPP2_USE_SOURCE_LOCATION) && !(defined(_MSC_VER) && defined(CPP2_IMPORT_STD))
++    #define CPP2_SOURCE_LOCATION_NONE_AS                  , std::source_location{}
++#else
++    #define CPP2_SOURCE_LOCATION_NONE_AS
++#endif
+ //  Whether `as<C>` of a `std::any`, `std::optional`, `std::expected` or
+ //  `std::variant` `x` can return a `C` it holds: any `C` of a `std::any`, the
+ //  value type or a base of it of a `std::optional` or `std::expected`, and an
+@@ -2675,9 +3266,9 @@
+     if constexpr (!can_hold_as<C, std::remove_cvref_t<X>> && requires { C{CPP2_FORWARD(x)}; }) {
+         static_assert(
+             dependent_false<C>::value,
+-            "'as' a type that is no alternative of the std::variant - write (v as A) as T to convert the alternative A it holds"
++            "cpp2:as-variant-alternative: 'as' a type that is no alternative of the std::variant - write (v as A) as T to convert the alternative A it holds"
+             );
+-        return nonesuch;
++        return failed_value<C>();
+     }
+     else {
+         //  Found separately from `ptr`, since GCC cannot compare the address of a
+@@ -2694,6 +3285,73 @@
+     }
+ }
+ 
++//  An `@adt` type (cppfrontier experiment `adt`): `is` and `as` look through
++//  it to the `std::variant` of its cases that `cpp2_adt_value()` returns
++template< typename X >
++concept adt = requires (X const& x) {
++    { x.cpp2_adt_value() } -> specialization_of_template<std::variant>;
++};
++
++template< typename C, adt X >
++constexpr auto is( X const& x ) -> auto {
++    if constexpr (std::is_same_v<std::remove_cv_t<C>, X> || std::is_base_of_v<C, X>) {
++        return std::true_type{};
++    }
++    else {
++        return bool{is<C>(x.cpp2_adt_value())};
++    }
++}
++
++template< typename C, typename V >
++constexpr bool is_variant_alternative = false;
++
++template< typename C, typename... Ts >
++constexpr bool is_variant_alternative<C, std::variant<Ts...>> = (std::is_same_v<C, Ts> || ...);
++
++//  `as` a case only, so other conversions of the type are the general `as`
++template< typename C, typename X >
++    requires (adt<std::remove_cvref_t<X>> && is_variant_alternative<C,
++        std::remove_cvref_t<decltype(std::declval<X const&>().cpp2_adt_value())>>)
++auto as( X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltype(auto) {
++    return as<C>(CPP2_FORWARD(x).cpp2_adt_value() CPP2_SOURCE_LOCATION_ARG_AS);
++}
++
++//  A type that a tuple pattern of N names `is (a, b)` takes apart with a
++//  structured binding (cppfrontier experiment `patterns`): tuple-like, an
++//  array or an aggregate of N elements. An aggregate has N elements when N
++//  values initialize it and N + 1 do not, each value given alone or, for an
++//  array member, in braces
++struct destructurable_element {
++    template< typename U >
++    operator U() const;
++};
++
++template< std::size_t >
++using destructurable_element_t = destructurable_element;
++
++template< typename T, std::size_t... I >
++constexpr bool aggregate_size(std::index_sequence<I...>) {
++    return (requires { T{ destructurable_element_t<I>{}... }; }
++            && !requires { T{ destructurable_element_t<I>{}..., destructurable_element{} }; })
++        || (requires { T{ {destructurable_element_t<I>{}}... }; }
++            && !requires { T{ {destructurable_element_t<I>{}}..., {destructurable_element{}} }; });
++}
++
++template< typename T, std::size_t N >
++constexpr bool destructurable_size = std::is_aggregate_v<T> && !std::is_union_v<T>
++    && aggregate_size<T>(std::make_index_sequence<N>{});
++
++template< typename T, std::size_t N >
++    requires requires { std::tuple_size<T>::value; }
++constexpr bool destructurable_size<T, N> = std::tuple_size<T>::value == N;
++
++template< typename T, std::size_t N >
++    requires std::is_array_v<T>
++constexpr bool destructurable_size<T, N> = std::extent_v<T> == N;
++
++template< typename T, std::size_t N >
++concept destructurable = destructurable_size<T, N>;
++
+ //-------------------------------------------------------------------------------------------------------------
+ //  std::any is and as
+ //
+@@ -2810,9 +3468,9 @@
+     if constexpr (!can_hold_as<T, std::remove_cvref_t<X>> && !optional_pointer_upcast<T, std::remove_cvref_t<X>>) {
+         static_assert(
+             dependent_false<T>::value,
+-            "'as' a type the std::optional cannot hold - write o.has_value() to test for a value, or (o as V) as T to convert the V it holds"
++            "cpp2:as-optional-value: 'as' a type the std::optional cannot hold - write o.has_value() to test for a value, or (o as V) as T to convert the V it holds"
+             );
+-        return nonesuch;
++        return failed_value<T>();
+     }
+     else if constexpr (optional_pointer_upcast<T, std::remove_cvref_t<X>>) {
+         if (!x.has_value()) { Throw( std::bad_optional_access(), "'as' cast failed for 'std::optional'" CPP2_SOURCE_LOCATION_ARG_AS); }
+@@ -2912,17 +3570,22 @@
+         is_expected_v<std::remove_cvref_t<X>> && !std::is_same_v<T, std::remove_cvref_t<X>>
+         && !std::is_same_v<T, std::unexpected<typename std::remove_cvref_t<X>::error_type>>
+     )
+-constexpr auto as(X&& x) -> decltype(auto)
++constexpr auto as(X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(auto)
+ {
+     if constexpr (!can_hold_as<T, std::remove_cvref_t<X>>) {
+         static_assert(
+             dependent_false<T>::value,
+-            "'as' a type the std::expected cannot hold - write e.has_value() to test for a value, or (e as V) as T to convert the V it holds"
++            "cpp2:as-expected-value: 'as' a type the std::expected cannot hold - write e.has_value() to test for a value, or (e as V) as T to convert the V it holds"
+             );
+-        return nonesuch;
++        return failed_value<T>();
+     }
+     else {
+-        return cpp2::forward_like<X>(static_cast<constness_like_t<T, X>&>(x.value()));
++        //  The exception that `x.value()` throws
++        if (!x.has_value()) {
++            Throw( std::bad_expected_access<typename std::remove_cvref_t<X>::error_type>(cpp2::forward_like<X>(x.error())),
++                "'as' cast failed for 'std::expected'" CPP2_SOURCE_LOCATION_ARG_AS);
++        }
++        return cpp2::forward_like<X>(static_cast<constness_like_t<T, X>&>(*x));
+     }
+ }
+ 
+@@ -2933,13 +3596,13 @@
+         std::is_same_v<T, std::unexpected<typename X::error_type>>
+         && std::is_same_v<X, std::expected<typename X::value_type, typename X::error_type>>
+     )
+-constexpr auto as(X const& x) -> decltype(auto)
++constexpr auto as(X const& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(auto)
+ {
+     // It's UB to call `error` if `has_value` is true.
+     if (x.has_value()) {
+         Throw(
+             std::runtime_error("Cannot cast 'expected' to 'unexpected' because it has a value"),
+-            "Cannot cast 'expected' to 'unexpected' because it has a value");
++            "Cannot cast 'expected' to 'unexpected' because it has a value" CPP2_SOURCE_LOCATION_ARG_AS);
+     }
+ 
+     return std::unexpected<typename X::error_type>(x.error());
+@@ -3004,7 +3667,7 @@
+ constexpr auto is_value( auto const& x, auto&& value ) -> bool
+ {
+     static_assert(!std::is_same_v<decltype(is(x, CPP2_FORWARD(value))), std::false_type>,
+-        "value cannot be compared with the subject");
++        "cpp2:is-value-incomparable: value cannot be compared with the subject");
+     return is(x, CPP2_FORWARD(value));
+ }
+ 
+@@ -3112,19 +3775,38 @@
+     }
+ 
+     //  In compiled Cpp2 code, this function will be called
+-    //  immediately before 'return' (both explicit and implicit)
++    //  immediately before 'return' (both explicit and implicit); what a
++    //  violation handler throws is held for the destructor to throw, so that
++    //  it leaves the function rather than reaching a handler in its body
+     constexpr auto run() {
+-        if (invoke && (std::is_constant_evaluated() || ecount == std::uncaught_exceptions())) {
+-            for (auto const* f : fs) {
+-                (*f)();
+-            }
++#ifndef CPP2_NO_EXCEPTIONS
++        if (!std::is_constant_evaluated()) {
++            try { run_checks(); }
++            catch (...) { thrown = new std::exception_ptr(std::current_exception()); }
++            return;
+         }
+-        invoke = false;
++#endif
++        run_checks();
+     }
+ 
+-    constexpr ~finally_presuccess() noexcept {
+-        run();
+-        for (auto const* f : fs) { delete f; }
++    //  A return with a value leaves the checks to the destructor, which runs
++    //  after the value is computed; a violation handler may throw from it
++    constexpr ~finally_presuccess() noexcept(false) {
++        struct release {
++            std::vector<check const*>& fs;
++            constexpr ~release() { for (auto const* f : fs) { delete f; } }
++        } checks{fs};
++#ifndef CPP2_NO_EXCEPTIONS
++        if (thrown) {
++            struct release_thrown {
++                std::exception_ptr* thrown;
++                constexpr ~release_thrown() { delete thrown; }
++            } held{thrown};
++            if (ecount == std::uncaught_exceptions()) { std::rethrow_exception(*thrown); }
++            return;
++        }
++#endif
++        run_checks();
+     }
+ 
+     finally_presuccess(finally_presuccess const&) = delete;
+@@ -3132,7 +3814,19 @@
+     void operator=    (finally_presuccess &&)     = delete;
+ 
+ private:
++    constexpr auto run_checks() -> void {
++        if (invoke && (std::is_constant_evaluated() || ecount == std::uncaught_exceptions())) {
++            for (auto const* f : fs) {
++                (*f)();
++            }
++        }
++        invoke = false;
++    }
++
+     std::vector<check const*> fs;
++#ifndef CPP2_NO_EXCEPTIONS
++    std::exception_ptr* thrown = nullptr;
++#endif
+     int  ecount = 0;
+     bool invoke = true;
+ };
+@@ -3279,6 +3973,17 @@
+         if constexpr (std::is_arithmetic_v<T>) {
+             if (last < first) { last = first; }
+         }
++        //  Its size must fit in a std::ptrdiff_t: an integer range's
++        //  difference, modulo 2^N, is exact
++        constexpr auto max_size = std::numeric_limits<std::ptrdiff_t>::max();
++        if constexpr (std::integral<TT>) {
++            bounds_safety.enforce(static_cast<std::size_t>(last) - static_cast<std::size_t>(first) <= max_size,
++                "range has more elements than std::ptrdiff_t can count");
++        }
++        else if constexpr (std::is_floating_point_v<T>) {
++            bounds_safety.enforce(last - first < static_cast<TT>(max_size),
++                "range has more elements than std::ptrdiff_t can count");
++        }
+     }
+ 
+     //  The value of an iterator or subscript out of the range
+@@ -3470,12 +4175,18 @@
+ ) -> range<std::common_type_t<T, U>>;
+ 
+ //  Whether t is in the half-open [first, last), which needs only `<` and
+-//  `<=` of the bounds, so a range of a forward iterator works
++//  `<=` of the bounds, so a range of a forward iterator works. Integers
++//  compare by value, also of mixed signedness, as both bounds are tested
+ template<typename T>
+ constexpr auto contains(range<T> const& r, auto const& t)
+     -> bool
+ {
+-    return r.first <= t && t < r.last;
++    if constexpr (std::is_integral_v<T> && std::is_integral_v<CPP2_TYPEOF(t)>) {
++        return std::cmp_less_equal(r.first, +t) && std::cmp_less(+t, r.last);
++    }
++    else {
++        return r.first <= t && t < r.last;
++    }
+ }
+ 
+ template<typename T>
+@@ -3655,7 +4366,7 @@
+     {
+         static_assert(
+             program_violates_type_safety_guarantee<T, U>,
+-            "comparing bool values using < <= >= > is unsafe and not allowed - are you missing parentheses?"
++            "cpp2:bool-ordering: comparing bool values using < <= >= > is unsafe and not allowed - are you missing parentheses?"
+             );
+     }
+     else if constexpr (
+@@ -3678,7 +4389,7 @@
+             //  static_assert to reject the comparison is the right way to go.
+             static_assert(
+                 program_violates_type_safety_guarantee<T, U>,
+-                "mixed signed/unsigned comparison is unsafe - prefer using .ssize() instead of .size(), consider using std::cmp_less or similar instead, or consider explicitly casting one of the values to change signedness by using 'as' or 'cpp2::unchecked_narrow'"
++                "cpp2:mixed-sign-comparison: mixed signed/unsigned comparison is unsafe - prefer using .ssize() instead of .size(), consider using std::cmp_less or similar instead, or consider explicitly casting one of the values to change signedness by using 'as' or 'cpp2::unchecked_narrow'"
+                 );
+         }
+     }
+@@ -3698,9 +4409,9 @@
+ {
+     static_assert(
+         program_violates_type_safety_guarantee<decltype(t), decltype(u)>,
+-        "attempted to compare '<' for incompatible types"
++        "cpp2:incompatible-comparison: attempted to compare '<' for incompatible types"
+         );
+-    return nonesuch;
++    return false;
+ }
+ 
+ 
+@@ -3717,9 +4428,9 @@
+ {
+     static_assert(
+         program_violates_type_safety_guarantee<decltype(t), decltype(u)>,
+-        "attempted to compare '<=' for incompatible types"
++        "cpp2:incompatible-comparison: attempted to compare '<=' for incompatible types"
+         );
+-    return nonesuch;
++    return false;
+ }
+ 
+ 
+@@ -3736,9 +4447,9 @@
+ {
+     static_assert(
+         program_violates_type_safety_guarantee<decltype(t), decltype(u)>,
+-        "attempted to compare '>' for incompatible types"
++        "cpp2:incompatible-comparison: attempted to compare '>' for incompatible types"
+         );
+-    return nonesuch;
++    return false;
+ }
+ 
+ 
+@@ -3755,12 +4466,34 @@
+ {
+     static_assert(
+         program_violates_type_safety_guarantee<decltype(t), decltype(u)>,
+-        "attempted to compare '>=' for incompatible types"
++        "cpp2:incompatible-comparison: attempted to compare '>=' for incompatible types"
+         );
+-    return nonesuch;
++    return false;
+ }
+ 
+ 
++//  A comparison with a non-negative decimal literal, which converts to either
++//  signedness without changing its value, rejects only bool operands; so the
++//  mixed-sign comparison warning does not apply
++#pragma GCC diagnostic push
++#pragma GCC diagnostic ignored "-Wsign-compare"
++#define CPP2_CMP_LITERAL(name, op) \
++CPP2_FORCE_INLINE constexpr auto name(auto&& t, auto&& u) \
++    -> decltype(auto) \
++{ \
++    static_assert( \
++        !std::is_same_v<CPP2_TYPEOF(t), bool> && !std::is_same_v<CPP2_TYPEOF(u), bool>, \
++        "cpp2:bool-ordering: comparing bool values using < <= >= > is unsafe and not allowed - are you missing parentheses?" \
++        ); \
++    return CPP2_FORWARD(t) op CPP2_FORWARD(u); \
++}
++CPP2_CMP_LITERAL(cmp_less_literal, <)
++CPP2_CMP_LITERAL(cmp_less_eq_literal, <=)
++CPP2_CMP_LITERAL(cmp_greater_literal, >)
++CPP2_CMP_LITERAL(cmp_greater_eq_literal, >=)
++#undef CPP2_CMP_LITERAL
++#pragma GCC diagnostic pop
++
+ 
+ //  The literal 0 as an operand of a checked comparison, which a comparison
+ //  category, such as the result of <=>, compares with only as a literal; any
+@@ -3791,6 +4524,10 @@
+ CPP2_CMP_ZERO(cmp_less_eq, <=)
+ CPP2_CMP_ZERO(cmp_greater, >)
+ CPP2_CMP_ZERO(cmp_greater_eq, >=)
++CPP2_CMP_ZERO(cmp_less_literal, <)
++CPP2_CMP_ZERO(cmp_less_eq_literal, <=)
++CPP2_CMP_ZERO(cmp_greater_literal, >)
++CPP2_CMP_ZERO(cmp_greater_eq_literal, >=)
+ #undef CPP2_CMP_ZERO
+ 
+ 
+@@ -3800,6 +4537,7 @@
+         !std::is_arithmetic_v<C> && !std::is_same_v<C, std::string>
+         && requires { as<C>(x); }
+         && !std::is_same_v<CPP2_TYPEOF(as<C>(x)), nonesuch_>
++        && !requires { typename C::cpp2_newtype_rep; C{x}; }
+     )
+ constexpr auto as() -> auto
+ {
+@@ -3826,17 +4564,35 @@
+ template< typename C >
+ constexpr auto as_( auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltype(auto)
+ {
+-    if constexpr (is_integer_as_bool_v<C, CPP2_TYPEOF(x)>) {
++    //  The value of a failed UFCS call, already reported
++    if constexpr (std::is_same_v<CPP2_TYPEOF(x), ufcs_failure>) {
++        return failed_value<C>();
++    }
++    else if constexpr (is_integer_as_bool_v<C, CPP2_TYPEOF(x)>) {
+         static_assert(
+             program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
+-            "'as bool' of an integer is not a test - write x != 0"
++            "cpp2:as-bool-integer: 'as bool' of an integer is not a test - write x != 0"
+         );
++        return failed_value<C>();
+     }
+     else if constexpr (std::is_same_v<C, bool> && std::is_pointer_v<CPP2_TYPEOF(x)>) {
+         static_assert(
+             program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
+-            "'as bool' of a pointer is not a test - write p != nullptr"
++            "cpp2:as-bool-pointer: 'as bool' of a pointer is not a test - write p != nullptr"
+         );
++        return failed_value<C>();
++    }
++    else if constexpr (
++        std::is_pointer_v<CPP2_TYPEOF(x)>
++        && (specialization_of_template<C, std::unique_ptr>
++            || specialization_of_template<C, std::shared_ptr>)
++        )
++    {
++        static_assert(
++            program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
++            "cpp2:as-raw-pointer-ownership: 'as' does not take ownership of a raw pointer - taking ownership is not a conversion; write std::unique_ptr<T>(p) or std::shared_ptr<T>(p)"
++        );
++        return failed_value<C>();
+     }
+     //  An `@enum` or `@flag_enum` value converts to an integer type as its
+     //  underlying value does, so `c as int` of an `@enum<u8>` widens
+@@ -3853,15 +4609,17 @@
+     else if constexpr (is_narrowing_v<C, CPP2_TYPEOF(x)>) {
+         static_assert(
+             program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
+-            "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use 'unchecked_narrow<T>' to explicitly force the conversion and possibly lose information"
++            "cpp2:as-narrowing: 'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use 'unchecked_narrow<T>' to explicitly force the conversion and possibly lose information"
+         );
++        return failed_value<C>();
+     }
+ #ifdef CPP2_NO_RTTI
+     else if constexpr (is_polymorphic_downcast_v<C, CPP2_TYPEOF(x)>) {
+         static_assert(
+             program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
+-            "'as' cannot check a downcast with -fno-rtti, which disables dynamic_cast - if you're sure you want this, use `unchecked_cast<T>()` to explicitly force the cast"
++            "cpp2:downcast-without-rtti: 'as' cannot check a downcast with -fno-rtti, which disables dynamic_cast - if you're sure you want this, use `unchecked_cast<T>()` to explicitly force the cast"
+             );
++        return failed_value<C>();
+     }
+ #endif
+     else if constexpr (
+@@ -3871,20 +4629,39 @@
+     {
+         static_assert(
+             program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
+-            "'as' does not allow unsafe pointer conversions - if you're sure you want this, use `unchecked_cast<T>()` to explicitly force the cast"
++            "cpp2:as-unsafe-pointer: 'as' does not allow unsafe pointer conversions - if you're sure you want this, use `unchecked_cast<T>()` to explicitly force the cast"
+             );
++        return failed_value<C>();
++    }
++    //  A `@newtype`, `@quantity` or `@unit` value (cppfrontier experiment
++    //  `newtype`) converts to its underlying type by its explicit conversion
++    //  function, which `C{x}` would take as an initializer_list's element
++    else if constexpr( requires { requires std::is_same_v<C, typename CPP2_TYPEOF(x)::cpp2_newtype_rep>; } ) {
++        return static_cast<C>(CPP2_FORWARD(x));
++    }
++    //  and of an arithmetic underlying type to another arithmetic type as
++    //  its underlying value does, so `c as i64` of a `@newtype<i32>` widens
++    else if constexpr( requires {
++        requires std::is_arithmetic_v<C>
++            && std::is_arithmetic_v<typename CPP2_TYPEOF(x)::cpp2_newtype_rep>;
++    } ) {
++        return CPP2_COPY(as_<C>(
++            static_cast<typename CPP2_TYPEOF(x)::cpp2_newtype_rep>(CPP2_FORWARD(x))
++            CPP2_SOURCE_LOCATION_ARG_AS));
+     }
+     else if constexpr( !requires { as<C>(CPP2_FORWARD(x)); } ) {
+         static_assert(
+             program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
+-            "No safe 'as' cast available - please check your cast"
++            "cpp2:as-no-conversion: No safe 'as' cast available - please check your cast"
+         );
++        return failed_value<C>();
+     }
+     else if constexpr( std::is_same_v< CPP2_TYPEOF(as<C>(CPP2_FORWARD(x))), nonesuch_ > ) {
+         static_assert(
+             program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
+-            "No safe 'as' cast available - please check your cast"
++            "cpp2:as-no-conversion: No safe 'as' cast available - please check your cast"
+         );
++        return failed_value<C>();
+     }
+     //  else, with the caller's location for an 'as' that checks at run time
+     else if constexpr (requires { as<C>(CPP2_FORWARD(x) CPP2_SOURCE_LOCATION_ARG_AS); }) {
+@@ -3905,16 +4682,146 @@
+         if constexpr( std::is_same_v< CPP2_TYPEOF((as<C, x>())), nonesuch_ > ) {
+             static_assert(
+                 program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
+-                "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use `unchecked_narrow<T>()` to explicitly force the conversion and possibly lose information"
++                "cpp2:as-narrowing: 'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use `unchecked_narrow<T>()` to explicitly force the conversion and possibly lose information"
+                 );
++            return failed_value<C>();
++        }
++        else {
++            return as<C,x>();
+         }
+-        return as<C,x>();
+     }
+     else {
+         return as_<C>(x);
+     }
+ }
+ 
++//  The value that an inspect alternative `is P as c` or `is P(a, b)` binds
++//  (cppfrontier experiment `patterns`): `x as P` for a type `P`, and `x`
++//  itself for a template `P`, whose `is` tests the type of `x`, or `nonesuch`
++//  when `x` is not a specialization of `P`
++template< typename C, typename X >
++    requires requires (X& x) { as<C>(x); }
++constexpr auto bound_value( X& x ) -> decltype(auto) {
++#ifdef CPP2_NO_RTTI
++    static_assert(
++        !is_polymorphic_downcast_v<C, X>,
++        "cpp2:downcast-without-rtti: 'as' cannot check a downcast with -fno-rtti, which disables dynamic_cast - if you're sure you want this, use `unchecked_cast<T>()` to explicitly force the cast"
++        );
++#endif
++    return as<C>(x);
++}
++
++template< template <typename...> class C, typename X >
++constexpr auto bound_value( X& x ) -> decltype(auto) {
++    if constexpr (specialization_of_template<X, C>) {
++        return (x);
++    }
++    else {
++        return nonesuch;
++    }
++}
++
++template< template <typename, auto> class C, typename X >
++constexpr auto bound_value( X& x ) -> decltype(auto) {
++    if constexpr (specialization_of_template_type_and_nttp<X, C>) {
++        return (x);
++    }
++    else {
++        return nonesuch;
++    }
++}
++
++template< template <auto...> class C, typename X >
++constexpr auto bound_value( X& x ) -> decltype(auto) {
++    if constexpr (specialization_of_template_nttp<X, C>) {
++        return (x);
++    }
++    else {
++        return nonesuch;
++    }
++}
++
++//  A UFCS call CPP2_UFCS(f)(obj)(params...): ufcs_function holds the lambda
++//  that CPP2_UFCS(f) generates, and ufcs_receiver the object, so the object
++//  is evaluated before the arguments, as in a member call obj.f(params...).
++//  The lambda makes the first of the calls obj.f(params...) and
++//  f(obj, params...) that compiles, or returns ufcs_nonviable when neither
++//  does. It has no requires-clause, because Clang checks one without the
++//  enclosing function template's block-scope using-declarations, and takes a
++//  qualified name of a static and a non-static member overload as a call of
++//  the non-static one without an object.
++//  GCC's -Wdangling-reference takes a reference that the call returns for one
++//  into these temporaries, so the call is exempt, as a call of the lambda is
++#if __has_cpp_attribute(gnu::no_dangling)
++    #define CPP2_UFCS_NO_DANGLING [[gnu::no_dangling]]
++#else
++    #define CPP2_UFCS_NO_DANGLING
++#endif
++
++//  The kinds of UFCS call: CPP2_UFCS_NONLOCAL, which lowering writes where a
++//  call that no form takes must not be viable (in a requires-expression or
++//  clause, or a namespace-scope function object), and CPP2_UFCS, whose kind
++//  carries the function's name for the static assertion of a failed call
++struct ufcs_nonlocal {};
++
++template<string_util::fixed_string Name>
++struct ufcs_local {};
++
++//  The condition of a failed call's static assertion, which the compilers
++//  print with the kind, and so the function's name
++template<typename Kind>
++constexpr bool ufcs_call_compiles = false;
++
++struct ufcs_nonviable {};
++
++//  Whether the lambda F takes the object and the arguments
++template<typename F, typename Obj, typename... Params>
++concept ufcs_viable =
++    !std::is_same_v<decltype(std::declval<F const&>()(std::declval<Obj>(), std::declval<Params>()...)), ufcs_nonviable>;
++
++template<typename F, typename Obj, typename Kind>
++struct ufcs_receiver {
++    F f;
++    Obj&& obj;
++
++    template<typename... Params>
++    [[nodiscard]] CPP2_UFCS_NO_DANGLING constexpr auto operator()(Params&&... params) const
++        noexcept(noexcept(f(CPP2_FORWARD(obj), CPP2_FORWARD(params)...))) -> decltype(auto)
++        requires ufcs_viable<F, Obj, Params...>
++    {
++        return f(CPP2_FORWARD(obj), CPP2_FORWARD(params)...);
++    }
++
++    //  A CPP2_UFCS call that no form takes is one static assertion, or none
++    //  when the object is a failed call's value, and returns a ufcs_failure
++    template<typename... Params>
++    constexpr auto operator()(Params&&...) const noexcept -> ufcs_failure
++        requires (!std::is_same_v<Kind, ufcs_nonlocal> && !ufcs_viable<F, Obj, Params...>)
++    {
++        if constexpr (std::is_same_v<std::remove_cvref_t<Obj>, ufcs_failure>) {
++        }
++        //  It compiles with the object as an lvalue
++        else if constexpr (ufcs_viable<F, Obj&, Params...>) {
++            static_assert(ufcs_call_compiles<Kind>, "cpp2:inout-last-use: this call takes its object only as an lvalue, such as an 'inout' parameter, but this is the object's definite last use, which passes it as an rvalue, so the value the call leaves in it would never be used - to discard it, add '_ = obj;' after the call");
++        }
++        else {
++            static_assert(ufcs_call_compiles<Kind>, "cpp2:ufcs-no-viable: neither 'obj.f(args...)' nor 'f(obj, args...)' compiles for this call - check the function's name, and the types of the object and the arguments");
++        }
++        return {};
++    }
++};
++
++template<typename F, typename Kind = ufcs_nonlocal>
++struct ufcs_function {
++    F f;
++    Kind kind;
++
++    template<typename Obj>
++    constexpr auto operator()(Obj&& obj) const noexcept -> ufcs_receiver<F, Obj, Kind> {
++        return {f, CPP2_FORWARD(obj)};
++    }
++};
++
+ } // impl
+ 
+ 
+@@ -3934,7 +4841,6 @@
+ //-----------------------------------------------------------------------
+ //
+ 
+-#define CPP2_UFCS_EMPTY(...)
+ #define CPP2_UFCS_IDENTITY(...)  __VA_ARGS__
+ #define CPP2_UFCS_REMPARENS(...) __VA_ARGS__
+ 
+@@ -3964,68 +4870,42 @@
+     #endif
+ #endif
+ 
+-// Ideally, the expression `CPP2_UFCS_CONSTRAINT_ARG` expands to
+-// is in the _requires-clause_ of the UFCS lambda.
+-// To workaround an MSVC bug within a member function 'F' where UFCS is also for 'F'
+-// (<https://github.com/hsutter/cppfront/pull/506#issuecomment-1826086952>),
+-// we instead make it a template parameter of the UFCS lambda.
+-// But using a template parameter, Clang also ICEs and GCC rejects a local 'F'.
+-// Also, Clang rejects the SFINAE test case when using 'std::declval'.
+-// So we use these `CONSTRAINT` macros to fall back to the ideal for when not using MSVC.
+-#define CPP2_UFCS_CONSTRAINT_PARAM(...)                   /*empty*/
+-#define CPP2_UFCS_CONSTRAINT_ARG(MVFWD,QUALID,TEMPKW,...) \
+-   requires { CPP2_FORWARD(obj).CPP2_UFCS_REMPARENS QUALID TEMPKW __VA_ARGS__(CPP2_FORWARD(params)...); } \
+-|| requires { MVFWD(CPP2_UFCS_REMPARENS QUALID __VA_ARGS__)(CPP2_FORWARD(obj), CPP2_FORWARD(params)...); }
+-#if defined(_MSC_VER)
+-    #undef  CPP2_UFCS_CONSTRAINT_PARAM
+-    #undef  CPP2_UFCS_CONSTRAINT_ARG
+-    #define CPP2_UFCS_CONSTRAINT_PARAM(MVFWD,QUALID,TEMPKW,...) , bool IsViable = \
+-   requires { std::declval<Obj>().CPP2_UFCS_REMPARENS QUALID TEMPKW __VA_ARGS__(std::declval<Params>()...); } \
+-|| requires { MVFWD(CPP2_UFCS_REMPARENS QUALID __VA_ARGS__)(std::declval<Obj>(), std::declval<Params>()...); }
+-    #define CPP2_UFCS_CONSTRAINT_ARG(...)                 IsViable
+-#endif
+-
+-#define CPP2_UFCS_(LAMBDADEFCAPT,SFINAE,MVFWD,QUALID,TEMPKW,...) \
++//  CPP2_UFCS(f)(obj)(params...): see ufcs_function
++#define CPP2_UFCS_(LAMBDADEFCAPT,KIND,MVFWD,QUALID,TEMPKW,...) \
++cpp2::impl::ufcs_function{ \
+ [LAMBDADEFCAPT]< \
+     typename Obj, typename... Params \
+     CPP2_UFCS_IS_NOTHROW_PARAM(MVFWD,QUALID,TEMPKW,__VA_ARGS__) \
+-    CPP2_UFCS_CONSTRAINT_PARAM(MVFWD,QUALID,TEMPKW,__VA_ARGS__) \
+   > \
+   CPP2_LAMBDA_NO_DISCARD (Obj&& obj, Params&& ...params) CPP2_FORCE_INLINE_LAMBDA_CLANG \
+   noexcept(CPP2_UFCS_IS_NOTHROW_ARG(MVFWD,QUALID,TEMPKW,__VA_ARGS__)) CPP2_FORCE_INLINE_LAMBDA -> decltype(auto) \
+-    SFINAE( requires CPP2_UFCS_CONSTRAINT_ARG(MVFWD,QUALID,TEMPKW,__VA_ARGS__) ) \
+   { \
+-    if constexpr      (requires{ CPP2_FORWARD(obj).CPP2_UFCS_REMPARENS QUALID TEMPKW __VA_ARGS__(CPP2_FORWARD(params)...); }) { \
+-        return                   CPP2_FORWARD(obj).CPP2_UFCS_REMPARENS QUALID TEMPKW __VA_ARGS__(CPP2_FORWARD(params)...); \
++    if constexpr (requires{ CPP2_FORWARD(obj).CPP2_UFCS_REMPARENS QUALID TEMPKW __VA_ARGS__(CPP2_FORWARD(params)...); }) { \
++        return CPP2_FORWARD(obj).CPP2_UFCS_REMPARENS QUALID TEMPKW __VA_ARGS__(CPP2_FORWARD(params)...); \
+     } \
+     else if constexpr (requires{ MVFWD(CPP2_UFCS_REMPARENS QUALID __VA_ARGS__)(CPP2_FORWARD(obj), CPP2_FORWARD(params)...); }) { \
+-        return                   MVFWD(CPP2_UFCS_REMPARENS QUALID __VA_ARGS__)(CPP2_FORWARD(obj), CPP2_FORWARD(params)...); \
+-    } \
+-    else if constexpr (requires{ obj.CPP2_UFCS_REMPARENS QUALID TEMPKW __VA_ARGS__(CPP2_FORWARD(params)...); }) { \
+-        static_assert( cpp2::impl::dependent_false<Obj>::value, "error: implicit discard of an object's modified value is not allowed - this function call modifies 'obj', but 'obj' is never used again in the function so the new value is never used - if that's what you intended, add another line '_ = obj;' afterward to explicitly discard the new value of the object" ); \
+-        CPP2_FORWARD(obj).CPP2_UFCS_REMPARENS QUALID TEMPKW __VA_ARGS__(CPP2_FORWARD(params)...); \
+-        MVFWD(CPP2_UFCS_REMPARENS QUALID __VA_ARGS__)(CPP2_FORWARD(obj), CPP2_FORWARD(params)...); \
+-    } \
+-    else if constexpr (requires{ MVFWD(CPP2_UFCS_REMPARENS QUALID __VA_ARGS__)(obj, CPP2_FORWARD(params)...); }) { \
+-        static_assert( cpp2::impl::dependent_false<Obj>::value, "error: implicit discard of an object's modified value is not allowed - this function call modifies 'obj', but 'obj' is never used again in the function so the new value is never used - if that's what you intended, add another line '_ = obj;' afterward to explicitly discard the new value of the object" ); \
+-        CPP2_FORWARD(obj).CPP2_UFCS_REMPARENS QUALID TEMPKW __VA_ARGS__(CPP2_FORWARD(params)...); \
+-        MVFWD(CPP2_UFCS_REMPARENS QUALID __VA_ARGS__)(CPP2_FORWARD(obj), CPP2_FORWARD(params)...); \
++        return MVFWD(CPP2_UFCS_REMPARENS QUALID __VA_ARGS__)(CPP2_FORWARD(obj), CPP2_FORWARD(params)...); \
+     } \
+     else { \
+-        static_assert( cpp2::impl::dependent_false<Obj>::value, "this function call syntax tries 'obj.func(...)', then 'func(obj,...);', but both failed - if this function call is passing a local variable that will be modified by the function, but that variable is never used again in the function so the new value is never used, that's likely the problem - if that's what you intended, add another line '_ = obj;' afterward to explicitly discard the new value of the object" ); \
+-        CPP2_FORWARD(obj).CPP2_UFCS_REMPARENS QUALID TEMPKW __VA_ARGS__(CPP2_FORWARD(params)...); \
+-        MVFWD(CPP2_UFCS_REMPARENS QUALID __VA_ARGS__)(CPP2_FORWARD(obj), CPP2_FORWARD(params)...); \
++        return cpp2::impl::ufcs_nonviable{}; \
+     } \
+-  }
++  } \
++  KIND(__VA_ARGS__) \
++}
+ 
+-#define CPP2_UFCS(...)                                    CPP2_UFCS_(&,CPP2_UFCS_EMPTY,CPP2_UFCS_IDENTITY,(),,__VA_ARGS__)
+-#define CPP2_UFCS_MOVE(...)                               CPP2_UFCS_(&,CPP2_UFCS_EMPTY,std::move,(),,__VA_ARGS__)
+-#define CPP2_UFCS_FORWARD(...)                            CPP2_UFCS_(&,CPP2_UFCS_EMPTY,CPP2_FORWARD,(),,__VA_ARGS__)
+-#define CPP2_UFCS_TEMPLATE(...)                           CPP2_UFCS_(&,CPP2_UFCS_EMPTY,CPP2_UFCS_IDENTITY,(),template,__VA_ARGS__)
+-#define CPP2_UFCS_QUALIFIED_TEMPLATE(QUALID,...)          CPP2_UFCS_(&,CPP2_UFCS_EMPTY,CPP2_UFCS_IDENTITY,QUALID,template,__VA_ARGS__)
+-#define CPP2_UFCS_NONLOCAL(...)                           CPP2_UFCS_(,CPP2_UFCS_IDENTITY,CPP2_UFCS_IDENTITY,(),,__VA_ARGS__)
+-#define CPP2_UFCS_TEMPLATE_NONLOCAL(...)                  CPP2_UFCS_(,CPP2_UFCS_IDENTITY,CPP2_UFCS_IDENTITY,(),template,__VA_ARGS__)
+-#define CPP2_UFCS_QUALIFIED_TEMPLATE_NONLOCAL(QUALID,...) CPP2_UFCS_(,CPP2_UFCS_IDENTITY,CPP2_UFCS_IDENTITY,QUALID,template,__VA_ARGS__)
++//  The kinds of call: a CPP2_UFCS call's kind names the function, and its
++//  receiver has the failure overload
++#define CPP2_UFCS_LOCAL(...) , cpp2::impl::ufcs_local<#__VA_ARGS__>{}
++#define CPP2_UFCS_NONLOCAL_KIND(...)
++
++#define CPP2_UFCS(...)                                    CPP2_UFCS_(&,CPP2_UFCS_LOCAL,CPP2_UFCS_IDENTITY,(),,__VA_ARGS__)
++#define CPP2_UFCS_MOVE(...)                               CPP2_UFCS_(&,CPP2_UFCS_LOCAL,std::move,(),,__VA_ARGS__)
++#define CPP2_UFCS_FORWARD(...)                            CPP2_UFCS_(&,CPP2_UFCS_LOCAL,CPP2_FORWARD,(),,__VA_ARGS__)
++#define CPP2_UFCS_TEMPLATE(...)                           CPP2_UFCS_(&,CPP2_UFCS_LOCAL,CPP2_UFCS_IDENTITY,(),template,__VA_ARGS__)
++#define CPP2_UFCS_QUALIFIED_TEMPLATE(QUALID,...)          CPP2_UFCS_(&,CPP2_UFCS_LOCAL,CPP2_UFCS_IDENTITY,QUALID,template,__VA_ARGS__)
++#define CPP2_UFCS_NONLOCAL(...)                           CPP2_UFCS_(,CPP2_UFCS_NONLOCAL_KIND,CPP2_UFCS_IDENTITY,(),,__VA_ARGS__)
++#define CPP2_UFCS_TEMPLATE_NONLOCAL(...)                  CPP2_UFCS_(,CPP2_UFCS_NONLOCAL_KIND,CPP2_UFCS_IDENTITY,(),template,__VA_ARGS__)
++#define CPP2_UFCS_QUALIFIED_TEMPLATE_NONLOCAL(QUALID,...) CPP2_UFCS_(,CPP2_UFCS_NONLOCAL_KIND,CPP2_UFCS_IDENTITY,QUALID,template,__VA_ARGS__)
+ 
+ 
+ //  GCC 10 doesn't support 'requires' in forward declarations in some cases
+@@ -4033,7 +4913,7 @@
+ //  Diagnostic: static_assert the other cases that can't be worked around
+ #if !defined(__clang__) && defined(__GNUC__) && __GNUC__ == 10
+     #define CPP2_REQUIRES(...) /* empty */
+-    #define CPP2_REQUIRES_(...) static_assert(false, "GCC 11 or higher is required to support variables and type-scope functions that have a 'requires' clause. This includes a type-scope 'forward' parameter of non-wildcard type, such as 'func: (this, forward s: std::string)', which relies on being able to add a 'requires' clause - in that case, use 'forward s: _' instead if you need the result to compile with GCC 10.")
++    #define CPP2_REQUIRES_(...) static_assert(false, "cpp2:gcc-version: GCC 11 or higher is required to support variables and type-scope functions that have a 'requires' clause. This includes a type-scope 'forward' parameter of non-wildcard type, such as 'func: (this, forward s: std::string)', which relies on being able to add a 'requires' clause - in that case, use 'forward s: _' instead if you need the result to compile with GCC 10.")
+ #else
+     #define CPP2_REQUIRES(...) requires (__VA_ARGS__)
+     #define CPP2_REQUIRES_(...) requires (__VA_ARGS__)

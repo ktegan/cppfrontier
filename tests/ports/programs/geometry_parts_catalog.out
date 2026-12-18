@@ -1,0 +1,22 @@
+-- catalog --
+GS-0007  x5     6.000  polygon of 3 points
+HX-0001  x13    2.598  polygon of 6 points
+PL-0001  x1    10.000  rect (0.0, 0.0) + (4.0, 2.5)
+PL-0002  x3     0.785  circle at (1.0, 1.0) r=0.5
+stock area 76.130
+-- rejected --
+GS-0008: wrong number of values
+PL-0003: bad number
+PL-0004: empty spec
+XX-0001: unknown kind
+a=(3, 4) b=(1, -2) c=(5, 0) d=(1, 3)
+|a|=5 a.b=-5 a==a:true a==b:false
+sum=(10.00, 5.00)
+1, two, 3.5, (3, 4), Z-0009
+i3=(1, 0, 9) dot=82
+caught: geo: polygon needs 3 points
+has GS-0007: 1, has GS-0008: 0
+hash stable: 1
+circle: 0 0 2 => 12.57
+rect: 1 => error: wrong number of values
+poly: => error: wrong number of values

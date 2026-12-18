@@ -1,0 +1,131 @@
+// The types of task_tracker.cpp2: priorities, tasks, a task list with
+// queries, and a storage interface that a .cpp2 file implements.
+
+tracker: namespace = {
+
+priority: @enum type = {
+    low;
+    medium;
+    high;
+    urgent;
+}
+
+status: @flag_enum type = {
+    open;
+    blocked;
+    done;
+    archived;
+}
+
+task_id: @value type = {
+    public n: int = 0;
+    operator=: (out this, x: int) = { n = x; }
+}
+
+task: type = {
+    public id: task_id = ();
+    public title: std::string = ();
+    public level: priority = priority::low;
+    public state: status = status::open;
+    public tags: std::vector<std::string> = ();
+    public estimate: double = 0.0;
+
+    operator=: (out this) = { }
+    operator=: (out this, i: int, t: std::string, p: priority) = {
+        id = (i);
+        title = t;
+        level = p;
+    }
+    operator=: (out this, that) = {
+        id = that.id;
+        title = that.title;
+        level = that.level;
+        state = that.state;
+        tags = that.tags;
+        estimate = that.estimate;
+    }
+
+    tagged: (this, tag: std::string_view) -> bool = {
+        for tags do (t) {
+            if t == tag { return true; }
+        }
+        return false;
+    }
+
+    describe: (this) -> std::string = {
+        out := "#(id.n)$ [(level.to_string())$] (title)$";
+        if !tags.empty() {
+            out += " {";
+            sep := "";
+            for tags do (t) {
+                out += sep;
+                out += t;
+                sep = ",";
+            }
+            out += "}";
+        }
+        if state.has(status::blocked) { out += " (blocked)"; }
+        if state.has(status::done) { out += " (done)"; }
+        return out;
+    }
+}
+
+storage: @interface type = {
+    save: (inout this, t: task);
+    load_all: (this) -> std::vector<task>;
+}
+
+task_list: type = {
+    tasks: std::vector<task> = ();
+    next_id: int = 1;
+
+    add: (inout this, title: std::string, p: priority) -> forward task = {
+        tasks.push_back(task(next_id, title, p));
+        next_id++;
+        return tasks.back();
+    }
+
+    find: (inout this, id: int) -> *task = {
+        for tasks do (inout t) {
+            if t.id.n == id { return t&; }
+        }
+        return nullptr;
+    }
+
+    select: <Pred: type> (this, copy pred: Pred) -> std::vector<task> = {
+        out: std::vector<task> = ();
+        for tasks do (t) {
+            if pred(t) { out.push_back(t); }
+        }
+        return out;
+    }
+
+    count_by: (this, p: priority) -> int = {
+        n := 0;
+        for tasks do (t) {
+            if t.level == p { n++; }
+        }
+        return n;
+    }
+
+    total_estimate: (this) -> double = {
+        sum := 0.0;
+        for tasks do (t) {
+            if !t.state.has(status::done) { sum += t.estimate; }
+        }
+        return sum;
+    }
+
+    save_to: (this, inout s: storage) = {
+        for tasks do (t) { s.save(t); }
+    }
+
+    size: (this) -> std::size_t = tasks.size();
+}
+
+by_priority: (a: task, b: task) -> bool = {
+    if a.level != b.level { return a.level > b.level; }
+    return a.id.n < b.id.n;
+}
+
+}

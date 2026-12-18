@@ -1,0 +1,47 @@
+// Source: LANGUAGE.md "Moves and last use": an operator whose operator
+// function of this program returns a holder is a call of that function, so
+// a local it initializes, `w := b / s`, `w := b[s]`, `w := -o` or `w := o*`,
+// refers to the names it mentions, and a later mention keeps them from
+// being moved: each `take` copies. An operator returning a number refers to
+// nothing: `n := b % c` lets `c` move. Upstream moves `s`, `t`, `o`, `p` and
+// `c`, and the views read freed memory.
+splitter: @struct type = {
+    n: int;
+    operator[]: (this, s: std::string) -> std::string_view = std::string_view(s).substr(0, n);
+}
+operator/: (b: splitter, s: std::string) -> std::string_view = std::string_view(s).substr(0, b.n);
+operator%: (b: splitter, s: std::string) -> int = b.n + s.ssize();
+owner: @struct type = {
+    text: std::string;
+    operator*: (this) -> std::string_view = text;
+    operator-: (this) -> std::string_view = std::string_view(text).substr(1);
+}
+take: (copy s: std::string) -> std::size_t = s.size();
+size: (copy o: owner) -> std::size_t = o.text.size();
+main: () = {
+    b: splitter = (13);
+    s: std::string = "astonishingly long first word, then the rest";
+    w := b / s;
+    ns := take(s);
+    std::cout << ns << " [" << w << "]\n";
+
+    t: std::string = "astonishingly long first word, then the rest";
+    wt := b[t];
+    nt := take(t);
+    std::cout << nt << " [" << wt << "]\n";
+
+    o: owner = ("a sentence long enough to be on the heap");
+    wo := o*;
+    no := size(o);
+    std::cout << no << " [" << wo << "]\n";
+
+    p: owner = ("a sentence long enough to be on the heap");
+    wp := -p;
+    np := size(p);
+    std::cout << np << " [" << wp << "]\n";
+
+    c: std::string = "astonishingly long first word, then the rest";
+    n := b % c;
+    nc := take(c);
+    std::cout << nc << " " << n << "\n";
+}

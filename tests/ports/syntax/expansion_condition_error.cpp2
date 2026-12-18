@@ -1,0 +1,18 @@
+// A condition is a value: an expansion ending it is a list of values, and a
+// 'throw' is a statement. An assignment condition has its own diagnostic.
+// expect-error: (11,10): error: a pack expansion '...' is a list of values, so it is an item of a list, as in 'f(xs...)' - to combine the values, write a fold, as '(xs + ...)'
+// expect-error: (12,13): error: a pack expansion '...' is a list of values, so it is an item of a list, as in 'f(xs...)' - to combine the values, write a fold, as '(xs + ...)'
+// expect-error: (13,20): error: a pack expansion '...' is a list of values, so it is an item of a list, as in 'f(xs...)' - to combine the values, write a fold, as '(xs + ...)'
+// expect-error: (14,29): error: a pack expansion '...' is a list of values, so it is an item of a list, as in 'f(xs...)' - to combine the values, write a fold, as '(xs + ...)'
+// expect-error: (15,8): error: 'throw' begins a statement, not an expression
+// expect-error: (16,13): error: a condition cannot be an assignment; to compare, use '=='
+f: (xs...: bool) = {
+    x := 1;
+    if xs... { }
+    while xs... { }
+    do { } while xs...;
+    if x == 1 { } else if xs... { }
+    if throw(1) { }
+    while x = 2 { }
+}
+main: () = { f(true); }

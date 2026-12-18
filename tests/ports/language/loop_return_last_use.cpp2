@@ -1,0 +1,23 @@
+// Source: functions.md "definite last use": a mention inside a loop whose
+// paths all reach a `return` or `throw` without another mention is a last
+// use, as the loop does not run again; one followed by `break`, `continue` or
+// the end of the body is not. Upstream copies at each mention in a loop.
+Noisy: type = {
+    operator=: (out this) = { }
+    operator=: (out this, that) = { std::cout << "copy "; }
+    operator=: (out this, move that) = { std::cout << "move "; }
+}
+take: (copy n: Noisy) = { }
+f: (copy n: Noisy, k: int) -> int = {
+    i := 0;
+    while i < 10 next i++ {
+        if i == k { take(n); return i; }
+        if i == 8 { take(n); break; }
+        take(n);
+    }
+    return -1;
+}
+main: () = {
+    n: Noisy = ();
+    std::cout << f(n, 1) << "\n";
+}

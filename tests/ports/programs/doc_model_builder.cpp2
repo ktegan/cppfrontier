@@ -1,0 +1,120 @@
+// Source: written for cppfrontier as a larger program centred on non-owning
+// references. Exercises: a document model whose nodes own children through
+// unique_ptr and keep an optional parent pointer, weak_ptr watchers, a
+// builder whose members return `forward` this for chaining, and a selector
+// that keeps views of node names.
+
+node: type = {
+    public tag: std::string = ();
+    public text: std::string = ();
+    public attrs: std::vector<std::pair<std::string, std::string>> = ();
+    public children: std::vector<std::unique_ptr<node>> = ();
+    public parent: std::optional<* node> = ();
+
+    operator=: (out this, t: std::string) = { tag = t; }
+
+    append: (inout this, t: std::string) -> * node = {
+        child := std::make_unique<node>(t);
+        child*.parent = this&;
+        children.push_back(child);
+        return children.back().get();
+    }
+
+    attr: (this, key: std::string_view) -> std::string_view = {
+        for attrs do (kv) {
+            if kv.first == key { return kv.second; }
+        }
+        return std::string_view();
+    }
+
+    path: (this) -> std::string = {
+        if !parent { return tag; }
+        return parent.value()*.path() + "/" + tag;
+    }
+
+    depth: (this) -> int = {
+        d := 0;
+        p := parent;
+        while p { d++; p = p.value()*.parent; }
+        return d;
+    }
+}
+
+// Chaining builder over a node pointer.
+builder: type = {
+    cur: * node;
+    operator=: (out this, root: * node) = { cur = root; }
+    open: (inout this, t: std::string) -> forward builder = { cur = cur*.append(t); return this; }
+    close: (inout this) -> forward builder = { if cur*.parent { cur = cur*.parent.value(); } return this; }
+    set: (inout this, k: std::string, v: std::string) -> forward builder = {
+        cur*.attrs.push_back(std::pair(k, v));
+        return this;
+    }
+    say: (inout this, t: std::string_view) -> forward builder = { cur*.text += t; return this; }
+}
+
+walk: (n: node, f: std::function<(n: node) -> void>) = {
+    f(n);
+    for n.children do (c) { walk(c*, f); }
+}
+
+find_all: (root: node, tag: std::string_view) -> std::vector<* const node> = {
+    out: std::vector<* const node> = ();
+    walk(root, :(n: node) = { if n.tag == tag$ { out&$*.push_back(n&); } });
+    return out;
+}
+
+// Observers registered with a shared document keep weak references.
+document: type = {
+    public root: node = ("doc");
+    public title: std::string = ();
+    operator=: (out this, t: std::string) = { title = t; }
+}
+
+watcher: type = {
+    doc: std::weak_ptr<document>;
+    public name: std::string;
+    operator=: (out this, d: std::shared_ptr<document>, n: std::string) = { doc = d; name = n; }
+    report: (this) -> std::string = {
+        (copy d := doc.lock()) {
+            if d { return name + " sees " + d*.title; }
+        }
+        return name + " sees nothing";
+    }
+}
+
+main: () = {
+    d := std::make_shared<document>("guide");
+    b: builder = (d*.root&);
+    _ = b.open("head").open("title").say("Intro").close().close();
+    _ = b.open("body").set("class", "main").open("p").say("first").close();
+    _ = b.open("p").set("id", "second").say("second").close();
+    _ = b.open("ul").open("li").say("one").close().open("li").say("two").close().close();
+    _ = b;
+
+    walk(d*.root, :(n: node) = {
+        std::cout << std::string(unchecked_narrow<size_t>(n.depth() * 2), ' ') << n.tag;
+        if !n.text.empty() { std::cout << " \"" << n.text << "\""; }
+        for n.attrs do (kv) { std::cout << " " << kv.first << "=" << kv.second; }
+        std::cout << "\n";
+    });
+
+    ps := find_all(d*.root, "p");
+    std::cout << "paragraphs " << ps.size() << "\n";
+    for ps do (p) { std::cout << "  " << p*.path() << " id='" << p*.attr("id") << "'\n"; }
+    lis := find_all(d*.root, "li");
+    std::cout << "last li parent " << lis.back()*.parent.value()*.tag << "\n";
+
+    // An attribute view held while the node keeps its storage.
+    cls := d*.root.children[1]*.attr("class");
+    std::cout << "body class " << cls << "\n";
+
+    w1: watcher = (d, "w1");
+    w2: watcher = (d, "w2");
+    std::cout << w1.report() << "; " << w2.report() << "\n";
+    keep := d;
+    d.reset();
+    std::cout << w1.report() << " (kept " << keep.use_count() << ")\n";
+    keep.reset();
+    std::cout << w2.report() << "\n";
+}

@@ -1,0 +1,341 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: an SLR(1) parser generator: FIRST and
+// FOLLOW sets to a fixed point, LR(0) item sets of an @ordered item type,
+// ACTION and GOTO tables keyed by std::pair, an @enum action kind with an
+// inspect expression body, a grammar built by chained calls returning
+// `forward grammar`, labeled loops with `continue loop` and `break loop`,
+// and a table-driven parser evaluating arithmetic or reporting errors in a
+// std::variant.
+// Upstream: an inspect expression as a function's expression body is
+// reported as an unsupported inspect statement.
+#include <iostream>
+#include <vector>
+#include <string>
+#include <map>
+#include <set>
+#include <optional>
+#include <variant>
+#include <sstream>
+#include <algorithm>
+
+
+symbol: type == std::string;
+
+production: @value type = {
+    public lhs: symbol = ();
+    public rhs: std::vector<symbol> = ();
+    operator=: (out this) = { }
+    operator=: (out this, l: symbol, r: std::vector<symbol>) = {
+        lhs = l;
+        rhs = r;
+    }
+}
+
+item: @ordered type = {
+    public prod: int = 0;
+    public dot: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, p: int, d: int) = {
+        prod = p;
+        dot = d;
+    }
+    operator=: (out this, that) = {
+        prod = that.prod;
+        dot = that.dot;
+    }
+}
+
+act_kind: @enum type = { shift; reduce; accept; }
+
+action: @value type = {
+    public kind: act_kind = act_kind::shift;
+    public target: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, k: act_kind, t: int) = {
+        kind = k;
+        target = t;
+    }
+    to_string: (this) -> std::string = inspect kind -> std::string {
+        is (act_kind::shift) = "s(target)$";
+        is (act_kind::reduce) = "r(target)$";
+        is _ = "acc";
+    };
+}
+
+grammar: type = {
+    public prods: std::vector<production> = ();
+    public start: symbol = ();
+    nonterminals: std::set<symbol> = ();
+
+    operator=: (out this, s: symbol) = { start = s; }
+
+    add: (inout this, l: symbol, r: std::vector<symbol>) -> forward grammar = {
+        prods.push_back(production(l, r));
+        _ = nonterminals.insert(l);
+        return this;
+    }
+
+    is_terminal: (this, s: symbol) -> bool = !nonterminals.contains(s);
+
+    terminals: (this) -> (res: std::set<symbol>) = {
+        res = ();
+        for prods do (p) {
+            for p.rhs do (s) { if is_terminal(s) { _ = res.insert(s); } }
+        }
+        _ = res.insert("$");
+    }
+
+    first_sets: (this) -> std::map<symbol, std::set<symbol>> = {
+        first: std::map<symbol, std::set<symbol>> = ();
+        changed := true;
+        while changed {
+            changed = false;
+            for prods do (p) {
+                before := first[p.lhs].size();
+                if p.rhs.empty() {
+                    _ = first[p.lhs].insert("");
+                }
+                all_nullable := true;
+                for p.rhs do (s) {
+                    if is_terminal(s) {
+                        _ = first[p.lhs].insert(s);
+                        all_nullable = false;
+                        break;
+                    }
+                    for first[s] do (f) { if !f.empty() { _ = first[p.lhs].insert(f); } }
+                    if !first[s].contains("") {
+                        all_nullable = false;
+                        break;
+                    }
+                }
+                if all_nullable { _ = first[p.lhs].insert(""); }
+                if first[p.lhs].size() != before { changed = true; }
+            }
+        }
+        return first;
+    }
+
+    follow_sets: (this, first: std::map<symbol, std::set<symbol>>) -> std::map<symbol, std::set<symbol>> = {
+        follow: std::map<symbol, std::set<symbol>> = ();
+        _ = follow[start].insert("$");
+        changed := true;
+        while changed {
+            changed = false;
+            for prods do (p) {
+                for 0 ..< p.rhs.ssize() do (i) {
+                    b := p.rhs[i];
+                    if is_terminal(b) { continue; }
+                    before := follow[b].size();
+                    rest_nullable := true;
+                    for (i + 1) ..< p.rhs.ssize() do (j) {
+                        s := p.rhs[j];
+                        if is_terminal(s) {
+                            _ = follow[b].insert(s);
+                            rest_nullable = false;
+                            break;
+                        }
+                        it := first.find(s);
+                        if it != first.end() {
+                            for it*.second do (f) { if !f.empty() { _ = follow[b].insert(f); } }
+                            if !it*.second.contains("") {
+                                rest_nullable = false;
+                                break;
+                            }
+                        }
+                    }
+                    if rest_nullable {
+                        src := follow[p.lhs];
+                        follow[b].insert(src.begin(), src.end());
+                    }
+                    if follow[b].size() != before { changed = true; }
+                }
+            }
+        }
+        return follow;
+    }
+}
+
+item_set: type == std::set<item>;
+
+closure: (g: grammar, items: item_set) -> item_set = {
+    result := items;
+    work: std::vector<item> = (items.begin(), items.end());
+    while !work.empty() {
+        it := work.back();
+        work.pop_back();
+        p := g.prods[it.prod];
+        if it.dot >= p.rhs.ssize() { continue; }
+        next := p.rhs[it.dot];
+        if g.is_terminal(next) { continue; }
+        for 0 ..< g.prods.ssize() do (k) {
+            if g.prods[k].lhs == next {
+                fresh := item(cpp2::unchecked_narrow<int>(k), 0);
+                if result.insert(fresh).second { work.push_back(fresh); }
+            }
+        }
+    }
+    return result;
+}
+
+goto_set: (g: grammar, items: item_set, x: symbol) -> item_set = {
+    moved: item_set = ();
+    for items do (it) {
+        p := g.prods[it.prod];
+        if it.dot < p.rhs.ssize() && p.rhs[it.dot] == x {
+            _ = moved.insert(item(it.prod, it.dot + 1));
+        }
+    }
+    return closure(g, moved);
+}
+
+tables: @struct type = {
+    states: std::vector<item_set> = ();
+    actions: std::map<std::pair<int, symbol>, action> = ();
+    gotos: std::map<std::pair<int, symbol>, int> = ();
+    conflicts: int = 0;
+}
+
+build_tables: (g: grammar) -> tables = {
+    t: tables = ();
+    t.states.push_back(closure(g, :item_set = (item(0, 0))));
+    symbols: std::set<symbol> = g.terminals();
+    for g.prods do (p) { _ = symbols.insert(p.lhs); }
+    _ = symbols.erase("$");
+
+    i := 0;
+    while i < t.states.ssize() next i++ {
+        for symbols do (x) {
+            next := goto_set(g, t.states[i], x);
+            if next.empty() { continue; }
+            found := std::ranges::find(t.states, next);
+            j := cpp2::unchecked_narrow<int>(found - t.states.begin());
+            if found == t.states.end() {
+                t.states.push_back(next);
+            }
+            if g.is_terminal(x) { t.actions[std::pair(i, x)] = action(act_kind::shift, j); }
+            else { t.gotos[std::pair(i, x)] = j; }
+        }
+    }
+
+    first := g.first_sets();
+    follow := g.follow_sets(first);
+    for 0 ..< t.states.ssize() do (s) {
+        for t.states[s] do (it) {
+            p := g.prods[it.prod];
+            if it.dot != p.rhs.ssize() { continue; }
+            if it.prod == 0 {
+                t.actions[std::pair(cpp2::unchecked_narrow<int>(s), symbol("$"))] = action(act_kind::accept, 0);
+                continue;
+            }
+            for follow[p.lhs] do (a) {
+                key := std::pair(cpp2::unchecked_narrow<int>(s), a);
+                if t.actions.contains(key) && t.actions[key] != action(act_kind::reduce, it.prod) {
+                    t.conflicts++;
+                    continue;
+                }
+                t.actions[key] = action(act_kind::reduce, it.prod);
+            }
+        }
+    }
+    return t;
+}
+
+token: @struct type = { kind: symbol = (); value: double = 0; }
+
+lex: (src: std::string) -> std::vector<token> = {
+    out: std::vector<token> = ();
+    i := 0;
+    while i < src.ssize() {
+        c := src[i];
+        if c == ' ' { i++; continue; }
+        if std::isdigit(c as u8) {
+            j := i;
+            while j < src.ssize() && (std::isdigit(src[j] as u8) || src[j] == '.') { j++; }
+            out.push_back(token("num", std::stod(src.substr(i as std::size_t, (j - i) as std::size_t))));
+            i = j;
+            continue;
+        }
+        out.push_back(token(std::string(1, c), 0));
+        i++;
+    }
+    out.push_back(token("$", 0));
+    return out;
+}
+
+parse: (g: grammar, t: tables, src: std::string) -> std::variant<double, std::string> = {
+    toks := lex(src);
+    states: std::vector<int> = (0);
+    values: std::vector<double> = ();
+    pos := 0;
+    loop: while true {
+        s := states.back();
+        a := toks[pos].kind;
+        it := t.actions.find(std::pair(s, a));
+        if it == t.actions.end() { return "syntax error at token (pos)$ '(a)$'"; }
+        act := it*.second;
+        if act.kind == act_kind::shift {
+            states.push_back(act.target);
+            values.push_back(toks[pos].value);
+            pos++;
+            continue loop;
+        }
+        if act.kind == act_kind::accept { break loop; }
+        p := g.prods[act.target];
+        n := p.rhs.ssize();
+        args: std::vector<double> = (values.end() - n, values.end());
+        values.resize((values.ssize() - n) as std::size_t);
+        states.resize((states.ssize() - n) as std::size_t);
+        result := inspect act.target -> double {
+            is 1 = args[0] + args[2];
+            is 2 = args[0] - args[2];
+            is 4 = args[0] * args[2];
+            is 5 = args[0] / args[2];
+            is 7 = args[1];
+            is 8 = -args[1];
+            is _ = args[0];
+        };
+        values.push_back(result);
+        g2 := t.gotos.find(std::pair(states.back(), p.lhs));
+        assert(g2 != t.gotos.end());
+        states.push_back(g2*.second);
+    }
+    return values.back();
+}
+
+main: () = {
+    g: grammar = ("S");
+    _ = g.add("S", :std::vector<symbol> = ("E"))
+        .add("E", :std::vector<symbol> = ("E", "+", "T"))
+        .add("E", :std::vector<symbol> = ("E", "-", "T"))
+        .add("E", :std::vector<symbol> = ("T"))
+        .add("T", :std::vector<symbol> = ("T", "*", "F"))
+        .add("T", :std::vector<symbol> = ("T", "/", "F"))
+        .add("T", :std::vector<symbol> = ("F"))
+        .add("F", :std::vector<symbol> = ("(", "E", ")"))
+        .add("F", :std::vector<symbol> = ("-", "F"))
+        .add("F", :std::vector<symbol> = ("num"));
+
+    first := g.first_sets();
+    follow := g.follow_sets(first);
+    for (:std::vector<symbol> = ("E", "T", "F")) do (nt) {
+        line: std::string = "(nt)$: FIRST {";
+        for first[nt] do (f) { line += " " + f; }
+        line += " } FOLLOW {";
+        for follow[nt] do (f) { line += " " + f; }
+        std::cout << line << " }\n";
+    }
+
+    t := build_tables(g);
+    std::cout << "states (t.states.ssize())$ actions (t.actions.ssize())$ gotos (t.gotos.ssize())$ conflicts (t.conflicts)$\n";
+    row: std::string = "state 0:";
+    for t.actions do (kv) {
+        if kv.first.first == 0 { row += " (kv.first.second)$=(kv.second.to_string())$"; }
+    }
+    std::cout << row << "\n";
+
+    for (:std::vector<std::string> = ("1 + 2 * 3", "(1 + 2) * 3", "10 / 4 - -2", "2 * (3 + 4) * 5", "1 +", "(2", "7")) do (src) {
+        r := parse(g, t, src);
+        if r is double { std::cout << "(src:>16)$ = (r as double)$\n"; }
+        else { std::cout << "(src:>16)$ : (r as std::string)$\n"; }
+    }
+}

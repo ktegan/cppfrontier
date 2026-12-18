@@ -1,0 +1,38 @@
+// Source: LANGUAGE.md "Moves and last use": a value assigned to an element
+// of a local container of views named by `at`, `front` or `back`, a key that
+// a subscript of one names, also in a compound assignment or `++`, and a value
+// that `assign` or `resize` inserts, refer to the names they mention, so a
+// later mention of the container keeps them from being moved: each `take`
+// copies its argument. Upstream moves each string into `take`, and the
+// container reads a freed string.
+#include <map>
+take: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    a: std::string = "a string long enough to live on the heap a";
+    va: std::vector<std::string_view> = (1);
+    va.at(0) = a;
+    std::cout << take(a) << " [" << va[0] << "]\n";
+    b: std::string = "a string long enough to live on the heap b";
+    vb: std::vector<std::string_view> = (2);
+    vb.back() = b;
+    std::cout << take(b) << " [" << vb[1] << "]\n";
+    c: std::string = "a string long enough to live on the heap c";
+    mc: std::map<std::string_view, int> = ();
+    mc[c] = 1;
+    std::cout << take(c) << " [" << mc.begin()*.first << "]\n";
+    d: std::string = "a string long enough to live on the heap d";
+    md: std::map<std::string_view, int> = ();
+    md[d] += 2;
+    g: std::string = "a string long enough to live on the heap g";
+    md[g]++;
+    std::cout << take(g) << " [" << md.rbegin()*.first << "]\n";
+    std::cout << take(d) << " [" << md.begin()*.first << "]\n";
+    e: std::string = "a string long enough to live on the heap e";
+    ve: std::vector<std::string_view> = ();
+    ve.assign(1, e);
+    std::cout << take(e) << " [" << ve[0] << "]\n";
+    f: std::string = "a string long enough to live on the heap f";
+    vf: std::vector<std::string_view> = ();
+    vf.resize(1, f);
+    std::cout << take(f) << " [" << vf[0] << "]\n";
+}

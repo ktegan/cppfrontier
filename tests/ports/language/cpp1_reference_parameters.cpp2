@@ -1,0 +1,22 @@
+// Source: cpp2util.h "Conveniences for expressing Cpp1 references": a
+// parameter of type `cpp1_ref<T>` or `cpp1_rvalue_ref<T>` is that Cpp1
+// reference, `in` passing included, so it matches a Cpp1 signature exactly:
+// it overrides a virtual function taking `std::string&&` and binds an
+// rvalue. Upstream's `cpp2::impl::in<std::string&&>` is `std::string&`.
+#include <iostream>
+#include <string>
+struct Base { virtual ~Base() = default; virtual void take(std::string&& s) = 0; virtual void peek(int& x) const = 0; };
+D: type = {
+    this: Base = ();
+    take: (override inout this, s: cpp1_rvalue_ref<std::string>) = { t := (move s); std::cout << t << "\n"; }
+    peek: (override this, x: cpp1_ref<int>) = { x = 5; }
+}
+sink: (s: cpp1_rvalue_ref<std::string>) -> std::string = { t: std::string = (move s); return t; }
+main: () = {
+    d: D = ();
+    b: *Base = d&;
+    b*.take(std::string("moved"));
+    n := 0;
+    b*.peek(n);
+    std::cout << n << " " << sink(std::string("rvalue")) << "\n";
+}

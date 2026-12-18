@@ -1,0 +1,360 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a tokenizer, recursive-descent parser and tree-walking
+// evaluator. Upstream: inspect used as an initializer, which upstream accepts
+// only as an expression statement's value, so it rejects the file.
+
+token_kind: @enum type = {
+    number;
+    ident;
+    plus;
+    minus;
+    star;
+    slash;
+    percent;
+    lparen;
+    rparen;
+    assign;
+    comma;
+    end;
+}
+
+token: @struct type = {
+    kind: token_kind = token_kind::end;
+    text: std::string = ();
+    value: double = 0.0;
+    pos: int = 0;
+}
+
+lexer: type = {
+    src: std::string;
+    i: int = 0;
+
+    operator=: (out this, s: std::string) = {
+        src = s;
+    }
+
+    at_end: (this) -> bool = i >= src.ssize();
+
+    peek_char: (this) -> char = {
+        if at_end() { return '\0'; }
+        return src[i];
+    }
+
+    next: (inout this) -> token = {
+        while !at_end() && std::isspace(peek_char() as int) != 0 {
+            i++;
+        }
+        start := i;
+        if at_end() {
+            return (token_kind::end, "", 0.0, start);
+        }
+        c := peek_char();
+        if std::isdigit(c as int) != 0 || c == '.' {
+            j := i;
+            while j < src.ssize() && (std::isdigit(src[j] as int) != 0 || src[j] == '.') {
+                j++;
+            }
+            txt := src.substr(i, j - i);
+            i = j;
+            return (token_kind::number, txt, std::stod(txt), start);
+        }
+        if std::isalpha(c as int) != 0 || c == '_' {
+            j := i;
+            while j < src.ssize() && (std::isalnum(src[j] as int) != 0 || src[j] == '_') {
+                j++;
+            }
+            txt := src.substr(i, j - i);
+            i = j;
+            return (token_kind::ident, txt, 0.0, start);
+        }
+        i++;
+        k := inspect c -> token_kind {
+            is '+' = token_kind::plus;
+            is '-' = token_kind::minus;
+            is '*' = token_kind::star;
+            is '/' = token_kind::slash;
+            is '%' = token_kind::percent;
+            is '(' = token_kind::lparen;
+            is ')' = token_kind::rparen;
+            is '=' = token_kind::assign;
+            is ',' = token_kind::comma;
+            is _ = token_kind::end;
+        };
+        if k == token_kind::end {
+            throw(std::runtime_error("unexpected character '(c)$' at (start)$"));
+        }
+        return (k, std::string(1, c), 0.0, start);
+    }
+}
+
+tokenize: (s: std::string) -> std::vector<token> = {
+    lx: lexer = (s);
+    out: std::vector<token> = ();
+    loop: while true {
+        t := lx.next();
+        out.push_back(t);
+        if t.kind == token_kind::end { break loop; }
+    }
+    return out;
+}
+
+// AST
+
+node: @polymorphic_base type = {
+    eval: (virtual this, inout env: environment) -> double;
+    show: (virtual this) -> std::string;
+}
+
+environment: type = {
+    public vars: std::map<std::string, double> = ();
+    public funcs: std::map<std::string, std::function<(a: std::vector<double>) -> double>> = ();
+
+    lookup: (this, name: std::string) -> double = {
+        it := vars.find(name);
+        if it == vars.end() {
+            throw(std::runtime_error("unknown variable (name)$"));
+        }
+        return it*.second;
+    }
+}
+
+number_node: type = {
+    this: node = ();
+    v: double;
+    operator=: (out this, x: double) = { v = x; }
+    eval: (override this, inout _: environment) -> double = v;
+    show: (override this) -> std::string = cpp2::to_string(v);
+}
+
+var_node: type = {
+    this: node = ();
+    name: std::string;
+    operator=: (out this, n: std::string) = { name = n; }
+    eval: (override this, inout env: environment) -> double = env.lookup(name);
+    show: (override this) -> std::string = name;
+}
+
+unary_node: type = {
+    this: node = ();
+    operand: std::unique_ptr<node>;
+    operator=: (out this, move e: std::unique_ptr<node>) = { operand = e; }
+    eval: (override this, inout env: environment) -> double = -operand*.eval(env);
+    show: (override this) -> std::string = "(-(operand*.show())$)";
+}
+
+binary_node: type = {
+    this: node = ();
+    op: char;
+    lhs: std::unique_ptr<node>;
+    rhs: std::unique_ptr<node>;
+    operator=: (out this, o: char, move l: std::unique_ptr<node>, move r: std::unique_ptr<node>) = {
+        op = o;
+        lhs = l;
+        rhs = r;
+    }
+    eval: (override this, inout env: environment) -> double = {
+        a := lhs*.eval(env);
+        b := rhs*.eval(env);
+        return inspect op -> double {
+            is '+' = a + b;
+            is '-' = a - b;
+            is '*' = a * b;
+            is '/' = a / b;
+            is '%' = std::fmod(a, b);
+            is _ = 0.0;
+        };
+    }
+    show: (override this) -> std::string = "((lhs*.show())$ (op)$ (rhs*.show())$)";
+}
+
+assign_node: type = {
+    this: node = ();
+    name: std::string;
+    value: std::unique_ptr<node>;
+    operator=: (out this, n: std::string, move v: std::unique_ptr<node>) = {
+        name = n;
+        value = v;
+    }
+    eval: (override this, inout env: environment) -> double = {
+        r := value*.eval(env);
+        env.vars[name] = r;
+        return r;
+    }
+    show: (override this) -> std::string = "(name)$ = (value*.show())$";
+}
+
+call_node: type = {
+    this: node = ();
+    name: std::string;
+    args: std::vector<std::unique_ptr<node>> = ();
+    operator=: (out this, n: std::string, move a: std::vector<std::unique_ptr<node>>) = {
+        name = n;
+        args = a;
+    }
+    eval: (override this, inout env: environment) -> double = {
+        vals: std::vector<double> = ();
+        for args do (a) {
+            vals.push_back(a*.eval(env));
+        }
+        it := env.funcs.find(name);
+        if it == env.funcs.end() {
+            throw(std::runtime_error("unknown function (name)$"));
+        }
+        return it*.second(vals);
+    }
+    show: (override this) -> std::string = {
+        s: std::string = name + "(";
+        (copy first := true)
+        for args do (a) {
+            if !first { s += ", "; }
+            s += a*.show();
+            first = false;
+        }
+        return s + ")";
+    }
+}
+
+parser: type = {
+    toks: std::vector<token>;
+    pos: size_t = 0;
+
+    operator=: (out this, t: std::vector<token>) = { toks = t; }
+
+    cur: (this) -> forward const token = toks[pos];
+
+    accept: (inout this, k: token_kind) -> bool = {
+        if cur().kind == k {
+            pos++;
+            return true;
+        }
+        return false;
+    }
+
+    expect: (inout this, k: token_kind, what: std::string_view) = {
+        if !accept(k) {
+            throw(std::runtime_error("expected (what)$ at (cur().pos)$"));
+        }
+    }
+
+    statement: (inout this) -> std::unique_ptr<node> = {
+        if cur().kind == token_kind::ident && pos + 1 < toks.size() && toks[pos + 1].kind == token_kind::assign {
+            name := cur().text;
+            pos += 2;
+            v := expression();
+            return unique.new<assign_node>(name, v);
+        }
+        return expression();
+    }
+
+    expression: (inout this) -> std::unique_ptr<node> = {
+        l := term();
+        while true {
+            if accept(token_kind::plus) {
+                r := term();
+                l = unique.new<binary_node>('+', (move l), r);
+            }
+            else if accept(token_kind::minus) {
+                r := term();
+                l = unique.new<binary_node>('-', (move l), r);
+            }
+            else {
+                break;
+            }
+        }
+        return l;
+    }
+
+    term: (inout this) -> (result: std::unique_ptr<node>) = {
+        result = factor();
+        while true {
+            o: char = ' ';
+            if accept(token_kind::star) { o = '*'; }
+            else if accept(token_kind::slash) { o = '/'; }
+            else if accept(token_kind::percent) { o = '%'; }
+            else { break; }
+            r := factor();
+            result = unique.new<binary_node>(o, (move result), r);
+        }
+    }
+
+    factor: (inout this) -> std::unique_ptr<node> = {
+        if accept(token_kind::minus) {
+            return unique.new<unary_node>(factor());
+        }
+        if accept(token_kind::lparen) {
+            e := expression();
+            expect(token_kind::rparen, "')'");
+            return e;
+        }
+        t := cur();
+        if accept(token_kind::number) {
+            return unique.new<number_node>(t.value);
+        }
+        if accept(token_kind::ident) {
+            if accept(token_kind::lparen) {
+                args: std::vector<std::unique_ptr<node>> = ();
+                if !accept(token_kind::rparen) {
+                    args.push_back(expression());
+                    while accept(token_kind::comma) {
+                        args.push_back(expression());
+                    }
+                    expect(token_kind::rparen, "')'");
+                }
+                return unique.new<call_node>(t.text, args);
+            }
+            return unique.new<var_node>(t.text);
+        }
+        throw(std::runtime_error("unexpected token '(t.text)$' at (t.pos)$"));
+    }
+}
+
+install_builtins: (inout env: environment) = {
+    env.funcs["max"] = :(a: std::vector<double>) -> double = {
+        m := a[0];
+        for a do (x) { if x > m { m = x; } }
+        return m;
+    };
+    env.funcs["sum"] = :(a: std::vector<double>) -> double = std::accumulate(a.begin(), a.end(), 0.0);
+    env.funcs["sqrt"] = :(a: std::vector<double>) -> double = std::sqrt(a[0]);
+    scale := 10.0;
+    env.funcs["scaled"] = :(a: std::vector<double>) -> double = a[0] * scale$;
+}
+
+run: (inout env: environment, line: std::string) = {
+    try {
+        p: parser = (tokenize(line));
+        ast := p.statement();
+        if p.cur().kind != token_kind::end {
+            throw(std::runtime_error("trailing input at (p.cur().pos)$"));
+        }
+        v := ast*.eval(env);
+        std::cout << "(ast*.show())$ => (v:.3f)$\n";
+    }
+    catch (e: std::exception) {
+        std::cout << "error: (e.what())$\n";
+    }
+}
+
+main: () = {
+    env: environment = ();
+    install_builtins(env);
+    lines: std::vector<std::string> = (
+        "1 + 2 * 3",
+        "x = 4",
+        "y = x * (x - 1) / 2",
+        "-y + max(1, x, 3) % 3",
+        "sum(1, 2, 3, 4) + sqrt(16)",
+        "scaled(x)",
+        "z + 1",
+        "1 + * 2",
+        "3 $ 4",
+        "(1 + 2",
+        "nope(1)"
+    );
+    for lines do (l) {
+        run(env, l);
+    }
+    for env.vars do (kv) {
+        std::cout << "(kv.first)$ = (kv.second)$\n";
+    }
+}

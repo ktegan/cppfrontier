@@ -1,0 +1,8 @@
+(2 + (3 * 4)) = 14
+let x = 5 in (x * x) = 25
+(7 / (2 - 2)) : error: division by zero
+-y : error: unbound 'y'
+let y = 10 in let y = 3 in (y - 1) = 2
+(1 % 2) : error: unknown operator '%'
+3 3 3 2 
+depth after 0

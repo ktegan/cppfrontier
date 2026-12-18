@@ -1,0 +1,267 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a small Lisp: a recursive std::variant value with
+// shared_ptr children, a @value `symbol` before a type named `value` that
+// holds it, a reader type, an environment chain, special forms, closures,
+// builtins as function expressions in std::function, exceptions for errors,
+// and inspect over types, values and predicates. Upstream: rejects the
+// raw string program text holding `'` ("line ended before character
+// literal was terminated").
+
+symbol: @value type = {
+    public name: std::string = ();
+    operator=: (out this, n: std::string_view) = { name = n; }
+}
+
+list_t: type == std::vector<std::shared_ptr<value>>;
+
+lambda_t: @struct type = {
+    params: std::vector<std::string> = ();
+    body: std::shared_ptr<value> = ();
+    closure: std::shared_ptr<env> = ();
+}
+
+builtin_t: @struct type = {
+    name: std::string = ();
+    fn: std::function<(args: list_t) -> std::shared_ptr<value>> = ();
+}
+
+value: type = {
+    public v: std::variant<std::monostate, i64, bool, symbol, std::string, list_t, lambda_t, builtin_t> = ();
+    operator=: (out this) = { }
+    operator=: (out this, x: i64) = { v = x; }
+    operator=: (out this, x: bool) = { v = x; }
+    operator=: (out this, x: symbol) = { v = x; }
+    operator=: (out this, x: list_t) = { v = x; }
+    operator=: (out this, x: lambda_t) = { v = x; }
+    operator=: (out this, x: builtin_t) = { v = x; }
+    operator=: (out this, x: std::string) = { v = x; }
+}
+
+nil: () -> std::shared_ptr<value> = std::make_shared<value>();
+num: (x: i64) -> std::shared_ptr<value> = std::make_shared<value>(x);
+boolean: (x: bool) -> std::shared_ptr<value> = std::make_shared<value>(x);
+
+env: type = {
+    vars: std::map<std::string, std::shared_ptr<value>> = ();
+    parent: std::shared_ptr<env> = ();
+
+    operator=: (out this, p: std::shared_ptr<env>) = { parent = p; }
+
+    lookup: (this, name: std::string) -> std::shared_ptr<value> = {
+        it := vars.find(name);
+        if it != vars.end() { return it*.second; }
+        if parent { return parent*.lookup(name); }
+        throw(std::runtime_error("unbound symbol (name)$"));
+    }
+    define: (inout this, name: std::string, x: std::shared_ptr<value>) = { vars[name] = x; }
+    clear: (inout this) = { vars.clear(); }
+}
+
+show: (x: value) -> std::string = inspect x.v -> std::string {
+    is std::monostate = "nil";
+    is i64 = cpp2::to_string(x.v as i64);
+    is bool = inspect x.v as bool -> std::string { is true = "#t"; is _ = "#f"; };
+    is symbol = (x.v as symbol).name;
+    is std::string = "\"(x.v as std::string)$\"";
+    is list_t = show_list(x.v as list_t);
+    is lambda_t = "<lambda/((x.v as lambda_t).params.size())$>";
+    is builtin_t = "<builtin ((x.v as builtin_t).name)$>";
+    is _ = "?";
+};
+
+show_list: (l: list_t) -> std::string = {
+    s: std::string = "(";
+    for l do (e) {
+        if s.ssize() > 1 { s += " "; }
+        s += show(e*);
+    }
+    return s + ")";
+}
+
+reader: type = {
+    tokens: std::vector<std::string> = ();
+    pos: size_t = 0;
+
+    operator=: (out this, src: std::string_view) = {
+        cur: std::string = ();
+        flush := :(inout t: std::vector<std::string>, inout c: std::string) = {
+            if !c.empty() { t.push_back(c); c.clear(); }
+        };
+        for src do (ch) {
+            if ch == '(' || ch == ')' || ch == '\'' {
+                flush(tokens, cur);
+                tokens.push_back(std::string(1, ch));
+            }
+            else if std::isspace(ch as u8) != 0 { flush(tokens, cur); }
+            else { cur.push_back(ch); }
+        }
+        flush(tokens, cur);
+        _ = cur;
+    }
+
+    done: (this) -> bool = pos >= tokens.size();
+
+    read: (inout this) -> std::shared_ptr<value> = {
+        if done() { throw(std::runtime_error("unexpected end")); }
+        t := tokens[pos];
+        pos++;
+        if t == "(" {
+            items: list_t = ();
+            while !done() && tokens[pos] != ")" { items.push_back(read()); }
+            if done() { throw(std::runtime_error("missing )")); }
+            pos++;
+            return std::make_shared<value>(items);
+        }
+        if t == ")" { throw(std::runtime_error("unexpected )")); }
+        if t == "'" {
+            quoted: list_t = (std::make_shared<value>(symbol("quote")), read());
+            return std::make_shared<value>(quoted);
+        }
+        if t == "#t" { return boolean(true); }
+        if t == "#f" { return boolean(false); }
+        n: i64 = 0;
+        r := std::from_chars(t.data(), std::to_address(t.end()), n);
+        if r.ec == std::errc() && r.ptr == std::to_address(t.end()) { return num(n); }
+        return std::make_shared<value>(symbol(t));
+    }
+}
+
+truthy: (x: value) -> bool = !(x.v is std::monostate) && !(x.v is bool && !(x.v as bool));
+
+eval: (x: std::shared_ptr<value>, e: std::shared_ptr<env>) -> std::shared_ptr<value> = {
+    if x*.v is symbol { return e*.lookup((x*.v as symbol).name); }
+    if !(x*.v is list_t) { return x; }
+    items := x*.v as list_t;
+    if items.empty() { return nil(); }
+    head := items[0];
+    if head*.v is symbol {
+        form := (head*.v as symbol).name;
+        if form == "quote" { return items[1]; }
+        if form == "if" {
+            if truthy(eval(items[1], e)*) { return eval(items[2], e); }
+            if items.size() > 3u { return eval(items[3], e); }
+            return nil();
+        }
+        if form == "define" {
+            name := (items[1]*.v as symbol).name;
+            e*.define(name, eval(items[2], e));
+            return items[1];
+        }
+        if form == "lambda" {
+            params: std::vector<std::string> = ();
+            for items[1]*.v as list_t do (p) { params.push_back((p*.v as symbol).name); }
+            return std::make_shared<value>(lambda_t(params, items[2], e));
+        }
+        if form == "let" {
+            inner := std::make_shared<env>(e);
+            for items[1]*.v as list_t do (binding) {
+                pair := binding*.v as list_t;
+                inner*.define((pair[0]*.v as symbol).name, eval(pair[1], e));
+            }
+            return eval(items[2], inner);
+        }
+    }
+    f := eval(head, e);
+    args: list_t = ();
+    for items | std::views::drop(1) do (a) { args.push_back(eval(a, e)); }
+    if f*.v is builtin_t { return (f*.v as builtin_t).fn(args); }
+    if f*.v is lambda_t {
+        l := f*.v as lambda_t;
+        if l.params.size() != args.size() {
+            throw(std::runtime_error("arity: expected (l.params.size())$, got (args.size())$"));
+        }
+        frame := std::make_shared<env>(l.closure);
+        (copy i: size_t = 0) while i < args.size() next i++ { frame*.define(l.params[i], args[i]); }
+        return eval(l.body, frame);
+    }
+    throw(std::runtime_error("not a function: (show(f*))$"));
+}
+
+arith: (name: std::string, op: std::function<(a: i64, b: i64) -> i64>) -> std::shared_ptr<value> =
+    std::make_shared<value>(builtin_t(name, :(args: list_t) -> std::shared_ptr<value> = {
+        if args.empty() { return num(0); }
+        acc := args[0]*.v as i64;
+        for args | std::views::drop(1) do (a) { acc = op$(acc, a*.v as i64); }
+        return num(acc);
+    }));
+
+classify: (x: value) -> std::string = inspect x.v -> std::string {
+    is i64 = inspect x.v as i64 -> std::string {
+        is 0 = "zero";
+        is (:(n: i64) -> bool = n < 0;) = "negative number";
+        is (:(n: i64) -> bool = n % 2 == 0;) = "even number";
+        is _ = "odd number";
+    };
+    is list_t = "list of ((x.v as list_t).size())$";
+    is _ = "something else";
+};
+
+global_env: () -> std::shared_ptr<env> = {
+    g := std::make_shared<env>(std::shared_ptr<env>());
+    g*.define("+", arith("+", :(a: i64, b: i64) -> i64 = a + b;));
+    g*.define("-", arith("-", :(a: i64, b: i64) -> i64 = a - b;));
+    g*.define("*", arith("*", :(a: i64, b: i64) -> i64 = a * b;));
+    g*.define("<", std::make_shared<value>(builtin_t("<", :(args: list_t) -> std::shared_ptr<value> =
+        boolean((args[0]*.v as i64) < (args[1]*.v as i64));)));
+    g*.define("=", std::make_shared<value>(builtin_t("=", :(args: list_t) -> std::shared_ptr<value> =
+        boolean((args[0]*.v as i64) == (args[1]*.v as i64));)));
+    g*.define("list", std::make_shared<value>(builtin_t("list", :(args: list_t) -> std::shared_ptr<value> =
+        std::make_shared<value>(args);)));
+    g*.define("car", std::make_shared<value>(builtin_t("car", :(args: list_t) -> std::shared_ptr<value> =
+        (args[0]*.v as list_t).front();)));
+    g*.define("cdr", std::make_shared<value>(builtin_t("cdr", :(args: list_t) -> std::shared_ptr<value> = {
+        l := args[0]*.v as list_t;
+        rest: list_t = (l.begin() + 1, l.end());
+        return std::make_shared<value>(rest);
+    })));
+    g*.define("null?", std::make_shared<value>(builtin_t("null?", :(args: list_t) -> std::shared_ptr<value> =
+        boolean((args[0]*.v as list_t).empty());)));
+    return g;
+}
+
+main: () -> int = {
+    g := global_env();
+    program := R"(
+(define fact (lambda (n) (if (< n 2) 1 (* n (fact (- n 1))))))
+(fact 10)
+(define fib (lambda (n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))))
+(fib 15)
+(define make-adder (lambda (k) (lambda (x) (+ x k))))
+(define add5 (make-adder 5))
+(add5 37)
+(let ((a 3) (b 4)) (+ (* a a) (* b b)))
+(define len (lambda (l) (if (null? l) 0 (+ 1 (len (cdr l))))))
+(len '(a b c d e))
+(car (cdr (list 1 2 3)))
+'(1 (2 three) #t)
+(if #f 1)
+(fact)
+(undefined 1)
+)";
+    rd: reader = program;
+    while !rd.done() {
+        try {
+            form := rd.read();
+            result := eval(form, g);
+            std::cout << show(form*) << " => " << show(result*) << "\n";
+        }
+        catch (ex: std::runtime_error) {
+            std::cout << "error: (ex.what())$\n";
+        }
+    }
+    samples: std::array<i64, 4> = (-4, 0, 6, 7);
+    for samples do (n) {
+        std::cout << "(n)$: (classify(num(n)*))$\n";
+    }
+    std::cout << "(classify(eval(rd2_read(\"(list 1 2)\"), g)*))$, (classify(value(symbol(\"x\"))))$\n";
+    // The closures defined in `g` hold `g`: clear it to free them.
+    g*.clear();
+    return 0;
+}
+
+rd2_read: (s: std::string_view) -> std::shared_ptr<value> = {
+    r: reader = s;
+    form := r.read();
+    _ = r;
+    return form;
+}

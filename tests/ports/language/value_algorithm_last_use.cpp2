@@ -1,0 +1,72 @@
+// Source: LANGUAGE.md "Moves and last use": a call of a function of `std`
+// whose result owns its data refers to none of its arguments, so a local it
+// initializes does not keep them from being moved at their last use: an
+// algorithm that returns a number or a `bool` (`std::ranges::count`,
+// `std::distance`, `std::all_of`), `std::accumulate` given an initial value
+// of such a type, `std::ranges::max` of a range of such elements,
+// `std::ranges::to<C>` of such a `C`, also as a pipeline's last stage,
+// `std::views::single` and `std::views::repeat` of such a value, which
+// they copy, and `std::ranges::owning_view` of such a range. Each `take`
+// has a `move` parameter, so it compiles only where the last use moves,
+// and each result is read after the argument is moved. `std::format_to_n`
+// refers only to its output iterator, not to the values it formats.
+take: (move v: std::vector<int>) = std::cout << "take " << v.ssize() << "\n";
+take_words: (move v: std::vector<std::string>) = std::cout << "take " << v.ssize() << "\n";
+take_text: (move s: std::string) = std::cout << "take " << s.ssize() << "\n";
+main: () = {
+    counted: std::vector<int> = (1, 2, 1);
+    n := std::ranges::count(counted, 1);
+    take(counted);
+    std::cout << "count " << n << "\n";
+
+    measured: std::vector<int> = (4, 5, 6, 7);
+    d := std::distance(measured.begin(), measured.end());
+    take(measured);
+    std::cout << "distance " << d << "\n";
+
+    checked: std::vector<int> = (2, 4);
+    even := std::all_of(checked.begin(), checked.end(), :(e: int) = e % 2 == 0);
+    take(checked);
+    std::cout << "all even " << even << "\n";
+
+    summed: std::vector<int> = (1, 2, 3);
+    sum := std::accumulate(summed.begin(), summed.end(), 0);
+    take(summed);
+    std::cout << "sum " << sum << "\n";
+
+    words: std::vector<std::string> = ("pear", "a word longer than the small buffer");
+    longest := std::ranges::max(words);
+    take_words(words);
+    std::cout << "max " << longest << "\n";
+
+    source: std::vector<int> = (3, 1, 4);
+    copied := std::ranges::to<std::vector<int>>(source);
+    take(source);
+    std::cout << "to " << copied[2] << "\n";
+
+    piped: std::vector<int> = (5, 9);
+    doubled := piped | std::views::transform(:(e: int) = e * 2) | std::ranges::to<std::vector<int>>();
+    take(piped);
+    std::cout << "piped " << doubled[1] << "\n";
+
+    single: std::string = "a single string longer than the small buffer";
+    one := std::views::single(single);
+    take_text(single);
+    std::cout << "single " << one[0] << "\n";
+
+    repeated: std::string = "a repeated string longer than the small buffer";
+    two := std::views::repeat(repeated, 2);
+    take_text(repeated);
+    std::cout << "repeat " << two[1] << "\n";
+
+    owned: std::vector<int> = (8, 6);
+    view := std::ranges::owning_view(std::vector<int>(owned));
+    take(owned);
+    std::cout << "owning " << view[1] << "\n";
+
+    text: std::string = "formatted text longer than the small buffer";
+    buffer: std::array<char, 16> = ();
+    written := std::format_to_n(buffer.begin(), 9, "{}", text);
+    take_text(text);
+    std::cout << "format_to_n " << written.size << " " << std::string_view(buffer.begin(), written.out) << "\n";
+}

@@ -1,0 +1,44 @@
+// Source: LANGUAGE.md "Moves and last use" with experiment owning-last-use:
+// jthread_member_last_use.cpp2 translated with the experiment. A thread's
+// function that captures the address of a member of a `move this` receiver,
+// `o*&$*`, keeps the receiver unmoved until the thread joins.
+// flags: -experiment=owning-last-use
+
+#include <future>
+#include <thread>
+
+worker: type = {
+    public o: std::optional<std::string> = "a string long enough to live on the heap o";
+    public p: std::string = "a string long enough to live on the heap p";
+    operator=: (out this) = { }
+    run: (move this) = {
+        n: std::size_t = 0;
+        go: std::promise<void> = ();
+        ready := go.get_future();
+        {
+            t := std::jthread(:() = { ready&$*.wait(); n&$* = o*&$*.size(); });
+            bag: std::optional<std::string> = o*;
+            std::cout << bag*.size() << "\n";
+            go.set_value();
+        }
+        std::cout << n << "\n";
+    }
+    run_whole: (move this) = {
+        n: std::size_t = 0;
+        go: std::promise<void> = ();
+        ready := go.get_future();
+        {
+            t := std::jthread(:() = { ready&$*.wait(); n&$* = p&$*.size(); });
+            bag := p;
+            std::cout << bag.size() << "\n";
+            go.set_value();
+        }
+        std::cout << n << "\n";
+    }
+}
+main: () = {
+    w: worker = ();
+    w.run();
+    v: worker = ();
+    v.run_whole();
+}

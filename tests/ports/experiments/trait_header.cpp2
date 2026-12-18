@@ -1,0 +1,23 @@
+// Experiments trait and given: a trait an included header declares is checked
+// as one of this file: `@impl` asserts the trait's qualified concept, a
+// given defines its functions, and a template constrained by it is checked
+// against its archetype.
+// flags: -experiment=given
+#include "trait_header.h2"
+geo: namespace = {
+    Circle: @impl<Shape> type = {
+        public r: double = 1.0;
+        area: (this) -> double = 3.0 * r * r;
+        name: (this) -> std::string = "circle";
+    }
+    Square: @value type = { public side: double = 2.0; }
+    Shape_Square: @given<Shape, Square> type = {
+        area: (x: Square) -> double = x.side * x.side;
+        name: (x: Square) -> std::string = "square";
+    }
+    describe: <T: Shape> (s: T) -> std::string = s.name() + " " + std::to_string(s.area());
+}
+main: () = {
+    c: geo::Circle = ();
+    std::cout << geo::describe(c) << "\n" << geo::describe(geo::Square()) << "\n";
+}

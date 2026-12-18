@@ -1,0 +1,14 @@
+words: 25, interned 25
+th: the(4) thinking(1)
+qu: quick(2) quaint(1) quarters(1)
+br: brown(2) bread(1) bridges(1) bright(1) broken(1) brooms(1)
+la: lazy(2) ladders(1) lanterns(1) last(1)
+zz:
+b kept: brown(2) barks(1) bread(1) bridges(1) bright(1) broken(1) brooms(1)
+b now: barks(1) bread(1) bridges(1) broken(1) brooms(1)
+spell(lanter) = lanter
+split q: quick(2) quaint(1) quarters(1) quiet(1) quilts(1)
+left: 18, q: 5
+q after split:
+lcp: inter
+moved: interval(3) interstellar(2) internal(1)

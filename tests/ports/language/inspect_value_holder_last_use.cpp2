@@ -1,0 +1,21 @@
+// Source: LANGUAGE.md "Moves and last use": an inspect one of whose
+// alternative values holds the objects it names, as a copy of a view does,
+// refers to them whatever its result type, so `w`, a copy of `v` chosen by
+// an inspect whose result type is `decltype(v)`, keeps `s` from being moved
+// before its later mention. Upstream moves `s`, and the read uses freed
+// storage.
+#include <iostream>
+#include <string>
+#include <string_view>
+
+take: (copy s: std::string) = { std::cout << "took " << s.size() << "\n"; }
+
+pick: (b: bool) = {
+    s: std::string = "a string long enough to live on the heap";
+    v: std::string_view = s;
+    w := inspect b -> decltype(v) { is true = v; is _ = std::string_view("none"); };
+    take(s);
+    std::cout << w << "\n";
+}
+
+main: () = pick(true);

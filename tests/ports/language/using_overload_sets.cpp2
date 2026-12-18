@@ -1,0 +1,52 @@
+// Source: Cpp1 [namespace.udecl] and [namespace.udir]: a using-declaration
+// adds the functions it names to the overload set of its scope, before or
+// after the scope's own overloads, and the names a using-directive makes
+// visible join those declared in the nearest enclosing namespace that
+// contains both the directive and the namespace it names. Each call below has
+// an `inout` and an `in` candidate, so its argument's last use is moved, and
+// overload resolution takes the `in` one. Upstream emits each
+// using-declaration before the namespace it names is declared, so it does
+// not compile.
+M: namespace = {
+    f: (x: int) -> int = x + 10;
+}
+before: namespace = {
+    using M::f;
+    f: (inout x: int) -> int = { x++; return x; }
+    g: () -> int = { y := 1; return f(y); }
+}
+after: namespace = {
+    f: (inout x: int) -> int = { x++; return x; }
+    using M::f;
+    g: () -> int = { y := 2; return f(y); }
+}
+N: namespace = {
+    inner: namespace = {
+        f: (x: int) -> int = x + 20;
+    }
+    f: (inout x: int) -> int = { x++; return x; }
+    g: () -> int = { using inner::_; y := 3; return f(y); }
+}
+P: namespace = {
+    inner: namespace = {
+        f: (x: int) -> int = x + 30;
+    }
+    using inner::_;
+    f: (inout x: int) -> int = { x++; return x; }
+    g: () -> int = { y := 4; return f(y); }
+}
+B: type = {
+    f: (this, x: int) -> int = x + 40;
+}
+D: type = {
+    this: B = ();
+    f: (this, inout x: int) -> int = { x++; return x; }
+    using B::f;
+    g: (this) -> int = { y := 5; return f(y); }
+    h: (this) -> int = { y := 6; return this.f(y); }
+}
+main: () = {
+    d: D = ();
+    std::cout << before::g() << " " << after::g() << " " << N::g() << " " << P::g() << " "
+        << d.g() << " " << d.h() << "\n";
+}

@@ -1,0 +1,13 @@
+// A Cpp1 declaration keyword is not an operand, wherever an expression holds it.
+// expect-error: (8,10): error: 'auto' is a Cpp1 declaration keyword, which is not part of an expression
+// expect-error: (9,18): error: 'virtual' is a Cpp1 declaration keyword, which is not part of an expression
+// expect-error: (10,7): error: 'inline' is a Cpp1 declaration keyword, which is not part of an expression
+// expect-error: (13,26): error: 'volatile' is a Cpp1 declaration keyword, which is not part of an expression
+
+main: () = {
+    x := auto;
+    y: int = 1 + virtual;
+    f(inline);
+}
+f: (v: int) = { }
+small: <T> concept = 1 < volatile(T);

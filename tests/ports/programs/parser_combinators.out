@@ -1,0 +1,13 @@
+calc '1 + 2 * 3' = 7 (rest '')
+calc ' (1 + 2) * 3' = 9 (rest '')
+calc '100 / (7 - 2) - 4' = 16 (rest '')
+calc '2 * (3 + (4 - 1)) * 2' = 24 (rest '')
+calc '8 / 0' = 0 (rest '')
+calc '42 trailing' = 42 (rest 'trailing')
+calc '+' failed
+json [1, 2, -3] -> [1,2,-3] (rest '')
+json {"a": true, "b": [null, "x"], "c": {"d": 10}} -> {"a":true,"b":[null,"x"],"c":{"d":10}} (rest '')
+json   [ ] -> [] (rest '')
+json {"k": [1, {"n": false}]} extra -> {"k":[1,{"n":false}]} (rest 'extra')
+json [1, 2, -> error
+trio: a bc 3 rest 'x'

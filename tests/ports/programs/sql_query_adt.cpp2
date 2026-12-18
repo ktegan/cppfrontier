@@ -1,0 +1,387 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a small SQL-like engine: a @newtype row id, a
+// Cell alias of the type-operator union i64 | std::string, tokens and
+// expressions as @adt types, a recursive-descent parser returning
+// std::expected errors propagated by `?`, let-else and condition bindings,
+// a query plan as an @enum list, and a comprehension over rows.
+// Upstream: none of these experiments.
+// flags: -experiment=move-only-to-known-callees -experiment=destructuring -experiment=adt -experiment=try-operator -experiment=newtype -experiment=comprehension -experiment=type-operators -experiment=condition-bindings -experiment=let-else
+#include <iostream>
+#include <vector>
+#include <string>
+#include <variant>
+#include <optional>
+#include <expected>
+#include <memory>
+#include <map>
+#include <set>
+#include <algorithm>
+#include <ranges>
+#include <sstream>
+#include <cctype>
+
+
+RowId: @newtype<i64> type = { }
+
+Cell: type == i64 | std::string;
+
+row: type == std::vector<Cell>;
+
+table: @struct type = {
+    name: std::string = ();
+    columns: std::vector<std::string> = ();
+    rows: std::vector<row> = ();
+}
+
+tok: @adt type = {
+    Ident: (text: std::string);
+    Number: (value: i64);
+    Str: (text: std::string);
+    Sym: (text: std::string);
+    End: ();
+}
+
+tokenize: (src: std::string) -> std::expected<std::vector<tok>, std::string> = {
+    out: std::vector<tok> = ();
+    i: std::size_t = 0;
+    while i < src.size() {
+        c := src[i];
+        if std::isspace(c as u8) { i++; continue; }
+        if std::isalpha(c as u8) || c == '_' {
+            j := i;
+            while j < src.size() && (std::isalnum(src[j] as u8) || src[j] == '_') next j++ { }
+            out.push_back(tok::Ident(src.substr(i, j - i)));
+            i = j;
+        } else if std::isdigit(c as u8) {
+            v: i64 = 0;
+            while i < src.size() && std::isdigit(src[i] as u8) next i++ {
+                v = v * 10 + (src[i] - '0');
+            }
+            out.push_back(tok::Number(v));
+        } else if c == '\'' {
+            close := src.find('\'', i + 1);
+            if close == src.npos { return std::unexpected("unterminated string at (i)$"); }
+            out.push_back(tok::Str(src.substr(i + 1, close - i - 1)));
+            i = close + 1;
+        } else if c == '<' || c == '>' || c == '!' || c == '=' {
+            if i + 1 < src.size() && src[i + 1] == '=' {
+                out.push_back(tok::Sym(src.substr(i, 2)));
+                i += 2;
+            } else {
+                out.push_back(tok::Sym(std::string(1, c)));
+                i++;
+            }
+        } else if c == ',' || c == '*' || c == '(' || c == ')' {
+            out.push_back(tok::Sym(std::string(1, c)));
+            i++;
+        } else {
+            return std::unexpected("unexpected '(c)$' at (i)$");
+        }
+    }
+    out.push_back(tok::End());
+    return out;
+}
+
+expr: @adt type = {
+    Column: (name: std::string);
+    Lit: (value: Cell);
+    Compare: (op: std::string, lhs: std::shared_ptr<expr>, rhs: std::shared_ptr<expr>);
+    And: (lhs: std::shared_ptr<expr>, rhs: std::shared_ptr<expr>);
+    Or: (lhs: std::shared_ptr<expr>, rhs: std::shared_ptr<expr>);
+}
+
+query: @struct type = {
+    columns: std::vector<std::string> = ();
+    from: std::string = ();
+    where: std::optional<expr> = ();
+    order_by: std::optional<std::string> = ();
+    descending: bool = false;
+    limit: std::optional<i64> = ();
+}
+
+parser: type = {
+    toks: std::vector<tok>;
+    pos: std::size_t = 0;
+
+    operator=: (out this, t: std::vector<tok>) = { toks = t; }
+
+    peek: (this) -> tok = toks[pos];
+    advance: (inout this) -> tok = {
+        t := toks[pos];
+        if pos + 1 < toks.size() { pos++; }
+        return t;
+    }
+
+    is_keyword: (this, kw: std::string) -> bool = {
+        if peek() is tok::Ident(text) && upper(text) == kw { return true; }
+        return false;
+    }
+
+    upper: (s: std::string) -> std::string = {
+        r := s;
+        for r do (inout c) { c = cpp2::unchecked_narrow<char>(std::toupper(c as u8)); }
+        return r;
+    }
+
+    expect_keyword: (inout this, kw: std::string) -> std::expected<int, std::string> = {
+        if !is_keyword(kw) { return std::unexpected("expected (kw)$"); }
+        _ = advance();
+        return 0;
+    }
+
+    ident: (inout this) -> std::expected<std::string, std::string> = {
+        t := advance();
+        name := t as tok::Ident else { return std::unexpected<std::string>("expected a name"); }
+        return name.text;
+    }
+
+    primary: (inout this) -> std::expected<expr, std::string> = {
+        t := advance();
+        return inspect t -> std::expected<expr, std::string> {
+            is tok::Ident(text) = expr(expr::Column(text));
+            is tok::Number(v) = expr(expr::Lit(Cell(v)));
+            is tok::Str(text) = expr(expr::Lit(Cell(text)));
+            is _ = std::unexpected<std::string>("expected an operand");
+        };
+    }
+
+    comparison: (inout this) -> std::expected<expr, std::string> = {
+        if peek() is tok::Sym(s) && s == "(" {
+            _ = advance();
+            inner := disjunction()?;
+            close := advance();
+            if close is tok::Sym(cs) && cs == ")" { return inner; }
+            return std::unexpected<std::string>("expected )");
+        }
+        lhs := primary()?;
+        op := advance();
+        opname := op as tok::Sym else { return std::unexpected<std::string>("expected an operator"); }
+        rhs := primary()?;
+        return expr(expr::Compare(opname.text, std::make_shared<expr>(lhs), std::make_shared<expr>(rhs)));
+    }
+
+    conjunction: (inout this) -> std::expected<expr, std::string> = {
+        lhs := comparison()?;
+        while is_keyword("AND") {
+            _ = advance();
+            rhs := comparison()?;
+            lhs = expr::And(std::make_shared<expr>(lhs), std::make_shared<expr>(rhs));
+        }
+        return lhs;
+    }
+
+    disjunction: (inout this) -> std::expected<expr, std::string> = {
+        lhs := conjunction()?;
+        while is_keyword("OR") {
+            _ = advance();
+            rhs := conjunction()?;
+            lhs = expr::Or(std::make_shared<expr>(lhs), std::make_shared<expr>(rhs));
+        }
+        return lhs;
+    }
+
+    parse: (inout this) -> std::expected<query, std::string> = {
+        q: query = ();
+        _ = expect_keyword("SELECT")?;
+        if peek() is tok::Sym(s) && s == "*" {
+            _ = advance();
+        } else {
+            q.columns.push_back(ident()?);
+            while peek() is tok::Sym(s) && s == "," {
+                _ = advance();
+                q.columns.push_back(ident()?);
+            }
+        }
+        _ = expect_keyword("FROM")?;
+        q.from = ident()?;
+        if is_keyword("WHERE") {
+            _ = advance();
+            q.where = disjunction()?;
+        }
+        if is_keyword("ORDER") {
+            _ = advance();
+            _ = expect_keyword("BY")?;
+            q.order_by = ident()?;
+            if is_keyword("DESC") { _ = advance(); q.descending = true; }
+            else if is_keyword("ASC") { _ = advance(); }
+        }
+        if is_keyword("LIMIT") {
+            _ = advance();
+            n := advance();
+            nn := n as tok::Number else { return std::unexpected<std::string>("LIMIT needs a number"); }
+            q.limit = nn.value;
+        }
+        if !(peek() is tok::End) { return std::unexpected<std::string>("trailing input"); }
+        return q;
+    }
+}
+
+show: (c: Cell) -> std::string = inspect c -> std::string {
+    is i64 as n = std::to_string(n);
+    is std::string as s = "'" + s + "'";
+    is _ = "?";
+};
+
+show_expr: (e: expr) -> std::string = inspect e -> std::string {
+    is expr::Column(name) = name;
+    is expr::Lit(v) = show(v);
+    is expr::Compare(op, l, r) = "(show_expr(l*))$ (op)$ (show_expr(r*))$";
+    is expr::And(l, r) = "((show_expr(l*))$ AND (show_expr(r*))$)";
+    is expr::Or(l, r) = "((show_expr(l*))$ OR (show_expr(r*))$)";
+};
+
+compare_cells: (op: std::string, a: Cell, b: Cell) -> bool = {
+    if a.index() != b.index() { return op == "!="; }
+    c := a <=> b;
+    return inspect op -> bool {
+        is "=" = c == 0;
+        is "!=" = c != 0;
+        is "<" = c < 0;
+        is "<=" = c <= 0;
+        is ">" = c > 0;
+        is ">=" = c >= 0;
+        is _ = false;
+    };
+}
+
+evaluator: type = {
+    public cols: std::map<std::string, std::size_t> = ();
+
+    operator=: (out this, t: table) = {
+        for 0 ..< t.columns.ssize() do (i) { cols[t.columns[i]] = i as std::size_t; }
+    }
+
+    value: (this, e: expr, r: row) -> std::expected<Cell, std::string> = {
+        if e is expr::Column(name) {
+            it := cols.find(name);
+            if it == cols.end() { return std::unexpected("no column (name)$"); }
+            return r[it*.second];
+        }
+        if e is expr::Lit(v) { return v; }
+        return std::unexpected<std::string>("not a value");
+    }
+
+    test: (this, e: expr, r: row) -> std::expected<bool, std::string> = {
+        if e is expr::Compare(op, l, rr) {
+            a := value(l*, r)?;
+            b := value(rr*, r)?;
+            return compare_cells(op, a, b);
+        }
+        if e is expr::And(l, rr) {
+            a := test(l*, r)?;
+            if !a { return false; }
+            return test(rr*, r);
+        }
+        if e is expr::Or(l, rr) {
+            a := test(l*, r)?;
+            if a { return true; }
+            return test(rr*, r);
+        }
+        return std::unexpected<std::string>("not a condition");
+    }
+}
+
+plan_step: @enum type = { scan; filter; sort; project; limit; }
+
+plan: (q: query) -> std::vector<plan_step> = {
+    steps: std::vector<plan_step> = (plan_step::scan);
+    if q.where { steps.push_back(plan_step::filter); }
+    if q.order_by { steps.push_back(plan_step::sort); }
+    if q.limit { steps.push_back(plan_step::limit); }
+    steps.push_back(plan_step::project);
+    return steps;
+}
+
+execute: (q: query, db: std::map<std::string, table>) -> std::expected<table, std::string> = {
+    it := db.find(q.from);
+    if it == db.end() { return std::unexpected("no table (q.from)$"); }
+    src := it*.second;
+    ev: evaluator = (src);
+    rows: std::vector<row> = ();
+    for plan(q) do (step) {
+        if step == plan_step::scan {
+            rows = src.rows;
+        } else if step == plan_step::filter {
+            kept: std::vector<row> = ();
+            for rows do (r) {
+                keep := ev.test(q.where*, r)?;
+                if keep { kept.push_back(r); }
+            }
+            rows = kept;
+        } else if step == plan_step::sort {
+            key := ev.value(expr::Column(q.order_by*), src.rows.front());
+            if !key { return std::unexpected(key.error()); }
+            idx := ev.cols.at(q.order_by*);
+            desc := q.descending;
+            std::ranges::stable_sort(rows, :(a: row, b: row) -> bool = {
+                if desc$ { return b[idx$] < a[idx$]; }
+                return a[idx$] < b[idx$];
+            });
+        } else if step == plan_step::limit {
+            if rows.ssize() > q.limit* { rows.resize(q.limit* as std::size_t); }
+        } else if step == plan_step::project {
+            if q.columns.empty() {
+                return table(q.from, src.columns, rows);
+            }
+            picks: std::vector<std::size_t> = ();
+            for q.columns do (c) {
+                f := ev.cols.find(c);
+                if f == ev.cols.end() { return std::unexpected("no column (c)$"); }
+                picks.push_back(f*.second);
+            }
+            out: table = (q.from, q.columns, :std::vector<row> = ());
+            for rows do (r) {
+                out.rows.push_back((for picks do (p) yield r[p]) | std::ranges::to<std::vector>());
+            }
+            return out;
+        }
+    }
+    return std::unexpected<std::string>("no projection");
+}
+
+run: (sql: std::string, db: std::map<std::string, table>) = {
+    std::cout << "> (sql)$\n";
+    toks := tokenize(sql);
+    if !toks { std::cout << "  lex error: (toks.error())$\n"; return; }
+    p: parser = (toks*);
+    q := p.parse();
+    if !q { std::cout << "  parse error: (q.error())$\n"; return; }
+    if q*.where { std::cout << "  where (show_expr(q*.where*))$\n"; }
+    steps: std::string = "";
+    for plan(q*) do (s) { steps += "(s)$ "; }
+    std::cout << "  plan: (steps)$\n";
+    res := execute(q*, db);
+    if !res { std::cout << "  error: (res.error())$\n"; return; }
+    for res*.rows do (r) {
+        line: std::string = "  |";
+        for r do (c) { line += " (show(c):>8)$ |"; }
+        std::cout << line << "\n";
+    }
+}
+
+main: () = {
+    db: std::map<std::string, table> = ();
+    people: table = ("people", :std::vector<std::string> = ("id", "name", "age", "city"), :std::vector<row> = ());
+    data: std::vector<std::tuple<i64, std::string, i64, std::string>> = (
+        (1, "ann", 34, "oslo"), (2, "bob", 27, "rome"), (3, "cid", 45, "oslo"),
+        (4, "dee", 19, "lima"), (5, "eve", 27, "oslo"));
+    for data do (d) {
+        (id, name, age, city) := d;
+        people.rows.push_back(:row = (Cell(id), Cell(name), Cell(age), Cell(city)));
+    }
+    db["people"] = people;
+
+    run("SELECT * FROM people", db);
+    run("select name, age from people where age > 26 and city = 'oslo' order by age desc", db);
+    run("SELECT name FROM people WHERE (age < 20 OR age >= 45) ORDER BY name", db);
+    run("SELECT name, city FROM people ORDER BY age LIMIT 2", db);
+    run("SELECT name FROM people WHERE age = 'x' OR name != 'bob'", db);
+    run("SELECT nope FROM people", db);
+    run("SELECT name FROM pets", db);
+    run("SELECT name FROM people WHERE age > 'unterminated", db);
+    run("SELECT name people", db);
+    run("SELECT name FROM people LIMIT x", db);
+
+    rid := 7 as RowId;
+    std::cout << "row id (rid as i64)$ less (rid < (9 as RowId))$\n";
+}

@@ -1,0 +1,32 @@
+// Source: declarations.md and types.md: an operator name such as `operator+`
+// declares only a function, at every scope and after template parameters.
+// An object, parameter, named return, type, namespace, alias or concept with
+// one is reported at its name; upstream emits it, which Cpp1 rejects.
+// expect-error: (17,5): error: 'operator+' can only be the name of a function
+// expect-error: (18,5): error: 'operator-' can only be the name of a function
+// expect-error: (19,5): error: 'operator*' can only be the name of a function
+// expect-error: (20,5): error: 'operator/' can only be the name of a function
+// expect-error: (23,5): error: 'operator%' can only be the name of a function
+// expect-error: (25,1): error: 'operator==' can only be the name of a function
+// expect-error: (26,5): error: 'operator<' can only be the name of a function
+// expect-error: (27,11): error: 'operator()' can only be the name of a function
+// expect-error: (28,5): error: 'operator!' can only be the name of a function
+// expect-error: (30,5): error: 'operator~' can only be the name of a function
+// expect-error: (31,5): error: 'operator^' can only be the name of a function
+N: namespace = {
+    operator+: type = { }
+    operator-: namespace = { }
+    operator*: type == int;
+    operator/: <T> concept = true;
+    W: type = { }
+    operator+: (a: W, b: W) -> W = a;
+    operator%: int == 3;
+}
+operator==: int = 1;
+f: (operator<: int) = { }
+g: () -> (operator(): int) = { }
+h: <operator!: int> () = { }
+main: () = {
+    operator~ := 1;
+    operator^: type == int;
+}

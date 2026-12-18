@@ -1,0 +1,135 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: Cpp1 and Cpp2 in one file: a Cpp1 namespace with
+// a struct, an abstract listener class and a function template that Cpp2
+// code uses; a Cpp2 type holding Cpp1 pointers and a std::function of a
+// Cpp2 function type; a Cpp2 type that implements the Cpp1 interface; and
+// Cpp1 functions, and a Cpp1 main, that use the Cpp2 types.
+
+#include <algorithm>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace legacy {
+
+struct Sku {
+    std::string code;
+    int bin = 0;
+    bool operator<(const Sku& o) const { return code < o.code; }
+};
+
+class Listener {
+public:
+    virtual ~Listener() = default;
+    virtual void on_change(const Sku& s, int before, int after) = 0;
+};
+
+template <typename T>
+T clamp_add(T a, T b, T lo, T hi) { return std::min(hi, std::max(lo, a + b)); }
+
+inline std::string pad(const std::string& s, std::size_t n) {
+    return s.size() >= n ? s : s + std::string(n - s.size(), ' ');
+}
+
+}  // namespace legacy
+
+stock: type = {
+    levels: std::map<legacy::Sku, int> = ();
+    listeners: std::vector<* legacy::Listener> = ();
+    public capacity: int = 500;
+
+    operator=: (out this) = { }
+
+    subscribe: (inout this, l: * legacy::Listener) = listeners.push_back(l);
+
+    adjust: (inout this, s: legacy::Sku, delta: int) -> int = {
+        before := 0;
+        it := levels.find(s);
+        if it != levels.end() { before = it*.second; }
+        after := legacy::clamp_add(before, delta, 0, capacity);
+        levels[s] = after;
+        for listeners do (l) { l*.on_change(s, before, after); }
+        return after;
+    }
+
+    level: (this, code: std::string) -> int = {
+        it := levels.find(legacy::Sku(code, 0));
+        if it == levels.end() { return 0; }
+        return it*.second;
+    }
+
+    each: (this, f: std::function<(s: legacy::Sku, n: int) -> void>) = {
+        for levels do (kv) { f(kv.first, kv.second); }
+    }
+}
+
+// A Cpp1 listener that writes an audit trail.
+class AuditLog : public legacy::Listener {
+public:
+    std::vector<std::string> lines;
+    void on_change(const legacy::Sku& s, int before, int after) override {
+        std::ostringstream o;
+        o << s.code << ": " << before << " -> " << after;
+        lines.push_back(o.str());
+    }
+};
+
+// A Cpp2 listener: reorders when a level drops below a threshold.
+reorder_policy: type = {
+    this: legacy::Listener = ();
+    public threshold: int = 10;
+    public orders: std::vector<std::string> = ();
+
+    operator=: (out this, t: int) = { threshold = t; }
+
+    on_change: (override inout this, s: legacy::Sku, before: int, after: int) = {
+        if after < threshold && before >= threshold {
+            orders.push_back(s.code);
+        }
+    }
+}
+
+// Cpp1 code that calls the Cpp2 type.
+inline std::string report(const stock& st) {
+    std::ostringstream o;
+    st.each([&](const legacy::Sku& s, int n) {
+        o << legacy::pad(s.code, 8) << " bin " << s.bin << ": " << n << "\n";
+    });
+    return o.str();
+}
+
+restock: (inout st: stock, policy: reorder_policy, amount: int) -> int = {
+    filled := 0;
+    for policy.orders do (code) {
+        _ = st.adjust(legacy::Sku(code, 0), amount);
+        filled++;
+    }
+    return filled;
+}
+
+int main() {
+    stock st;
+    AuditLog audit;
+    reorder_policy policy(15);
+    st.subscribe(&audit);
+    st.subscribe(&policy);
+    st.capacity = 100;
+
+    (void)st.adjust({"bolt", 3}, 40);
+    (void)st.adjust({"nut", 4}, 20);
+    (void)st.adjust({"gear", 1}, 150);
+    (void)st.adjust({"bolt", 3}, -30);
+    (void)st.adjust({"nut", 4}, -12);
+    (void)st.adjust({"washer", 2}, 5);
+
+    std::cout << report(st);
+    std::cout << "reorders:";
+    for (const auto& c : policy.orders) std::cout << " " << c;
+    std::cout << "\nrestocked " << restock(st, policy, 50) << "\n";
+    std::cout << "bolt " << st.level("bolt") << ", nut " << st.level("nut") << "\n";
+    for (const auto& l : audit.lines) std::cout << "  " << l << "\n";
+}

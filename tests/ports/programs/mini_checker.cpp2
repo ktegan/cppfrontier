@@ -1,0 +1,356 @@
+// Source: written for cppfrontier as a whole program. A checker for a tiny
+// expression language: a lexer over a string_view, a recursive-descent
+// parser building a unique_ptr AST of variant nodes, a constant folder that
+// moves subtrees out of their parents, and a scoped symbol table of
+// string_views into the source.
+// Exercises: @struct nodes of unique_ptr children in a std::variant, inspect
+// with typed results, function expressions capturing `this&$*`, and a
+// folder that moves subtrees out of their parents through pointers.
+
+#include <iostream>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+value_type: @enum type = { integer; boolean; error; }
+
+name_of: (t: value_type) -> std::string_view = {
+    if t == value_type::integer { return "int"; }
+    if t == value_type::boolean { return "bool"; }
+    return "<error>";
+}
+
+number: @struct type = { value: i64 = 0; }
+flag: @struct type = { value: bool = false; }
+ident: @struct type = { name: std::string_view = (); }
+binary: @struct type = {
+    op: char = '+';
+    lhs: std::unique_ptr<node> = ();
+    rhs: std::unique_ptr<node> = ();
+}
+let_in: @struct type = {
+    name: std::string_view = ();
+    bound: std::unique_ptr<node> = ();
+    body: std::unique_ptr<node> = ();
+}
+if_then: @struct type = {
+    cond: std::unique_ptr<node> = ();
+    yes: std::unique_ptr<node> = ();
+    no: std::unique_ptr<node> = ();
+}
+
+node: type = {
+    public kind: std::variant<number, flag, ident, binary, let_in, if_then>;
+    public at: int = 0;
+
+    operator=: (out this, move k: std::variant<number, flag, ident, binary, let_in, if_then>, pos: int) = {
+        kind = (move k);
+        at = pos;
+    }
+}
+
+make: <T> (move part: T, pos: int) -> std::unique_ptr<node> = {
+    return unique.new<node>(std::variant<number, flag, ident, binary, let_in, if_then>(move part), pos);
+}
+
+parser: type = {
+    src: std::string_view;
+    pos: int = 0;
+    public errors: std::vector<std::string> = ();
+
+    operator=: (out this, s: std::string_view) = { src = s; }
+
+    skip: (inout this) = {
+        while pos < src.ssize() && (src[pos] == ' ' || src[pos] == '\n') { pos++; }
+    }
+
+    peek_word: (inout this) -> std::string_view = {
+        skip();
+        end := pos;
+        while end < src.ssize() && (std::isalnum(src[end] as u8) != 0 || src[end] == '_') { end++; }
+        return src.substr(pos as std::size_t, (end - pos) as std::size_t);
+    }
+
+    accept: (inout this, word: std::string_view) -> bool = {
+        skip();
+        if src.substr(pos as std::size_t).starts_with(word) {
+            pos += cpp2::unchecked_narrow<int>(word.ssize());
+            return true;
+        }
+        return false;
+    }
+
+    fail: (inout this, msg: std::string) -> std::unique_ptr<node> = {
+        errors.push_back("at (pos)$: (msg)$");
+        return ();
+    }
+
+    primary: (inout this) -> std::unique_ptr<node> = {
+        skip();
+        start := pos;
+        if pos >= src.ssize() { return fail("unexpected end"); }
+        if accept("(") {
+            inner := expr();
+            if !accept(")") { return fail("expected ')'"); }
+            return inner;
+        }
+        word := peek_word();
+        if word.empty() { return fail("unexpected '(src[pos])$'"); }
+        pos += cpp2::unchecked_narrow<int>(word.ssize());
+        if std::isdigit(word[0] as u8) != 0 {
+            v: i64 = 0;
+            for word do (c) { v = v * 10 + (c - '0'); }
+            return make(:number = (v), start);
+        }
+        if word == "true" || word == "false" { return make(:flag = (word == "true"), start); }
+        if word == "let" {
+            name := peek_word();
+            pos += cpp2::unchecked_narrow<int>(name.ssize());
+            if !accept("=") { return fail("expected '='"); }
+            bound := expr();
+            if !accept("in") { return fail("expected 'in'"); }
+            body := expr();
+            return make(:let_in = (name, move bound, move body), start);
+        }
+        if word == "if" {
+            c := expr();
+            if !accept("then") { return fail("expected 'then'"); }
+            y := expr();
+            if !accept("else") { return fail("expected 'else'"); }
+            n := expr();
+            return make(:if_then = (move c, move y, move n), start);
+        }
+        return make(:ident = (word), start);
+    }
+
+    term: (inout this) -> std::unique_ptr<node> = {
+        lhs := primary();
+        while true {
+            skip();
+            start := pos;
+            if !accept("*") { return lhs; }
+            rhs := primary();
+            lhs = make(:binary = ('*', move lhs, move rhs), start);
+        }
+    }
+
+    sum: (inout this) -> std::unique_ptr<node> = {
+        lhs := term();
+        while true {
+            skip();
+            start := pos;
+            op: char = ' ';
+            if accept("+") { op = '+'; }
+            else if accept("-") { op = '-'; }
+            else { return lhs; }
+            rhs := term();
+            lhs = make(:binary = (op, move lhs, move rhs), start);
+        }
+    }
+
+    expr: (inout this) -> std::unique_ptr<node> = {
+        lhs := sum();
+        skip();
+        start := pos;
+        if accept("<") {
+            rhs := sum();
+            return make(:binary = ('<', move lhs, move rhs), start);
+        }
+        if accept("==") {
+            rhs := sum();
+            return make(:binary = ('=', move lhs, move rhs), start);
+        }
+        return lhs;
+    }
+}
+
+symbol: @struct type = {
+    name: std::string_view = ();
+    type: value_type = value_type::error;
+    constant: std::optional<i64> = ();
+}
+
+scopes: type = {
+    frames: std::vector<std::vector<symbol>> = ();
+    operator=: (out this) = { frames.emplace_back(); }
+    push: (inout this) = { frames.emplace_back(); }
+    pop: (inout this) = { frames.pop_back(); }
+    declare: (inout this, s: symbol) = { frames.back().push_back(s); }
+    find: (this, name: std::string_view) -> std::optional<symbol> = {
+        for frames | std::views::reverse do (f) {
+            for f | std::views::reverse do (s) {
+                if s.name == name { return s; }
+            }
+        }
+        return std::nullopt;
+    }
+    depth: (this) -> int = cpp2::unchecked_narrow<int>(frames.ssize());
+}
+
+checker: type = {
+    public errors: std::vector<std::string> = ();
+    env: scopes = ();
+
+    operator=: (out this) = { }
+
+    report: (inout this, n: node, msg: std::string_view) -> value_type = {
+        errors.push_back("at (n.at)$: (msg)$");
+        return value_type::error;
+    }
+
+    check: (inout this, n: node) -> value_type = {
+        return inspect n.kind -> value_type {
+            is number = value_type::integer;
+            is flag = value_type::boolean;
+            is ident = std::invoke(:() -> value_type = {
+                id := std::get<ident>(n&$*.kind);
+                s := this&$*.env.find(id.name);
+                if !s { return this&$*.report(n&$*, "unknown name '(std::string(id.name))$'"); }
+                return s*.type;
+            });
+            is binary = check_binary(n, std::get<binary>(n.kind));
+            is let_in = check_let(std::get<let_in>(n.kind));
+            is if_then = check_if(n, std::get<if_then>(n.kind));
+            is _ = value_type::error;
+        };
+    }
+
+    check_binary: (inout this, n: node, b: binary) -> value_type = {
+        l := check(b.lhs*);
+        r := check(b.rhs*);
+        if l == value_type::error || r == value_type::error { return value_type::error; }
+        if b.op == '=' {
+            if l != r { return report(n, "comparing (name_of(l))$ with (name_of(r))$"); }
+            return value_type::boolean;
+        }
+        if l != value_type::integer || r != value_type::integer {
+            return report(n, "'(b.op)$' needs int operands, got (name_of(l))$ and (name_of(r))$");
+        }
+        if b.op == '<' { return value_type::boolean; }
+        return value_type::integer;
+    }
+
+    check_let: (inout this, l: let_in) -> value_type = {
+        t := check(l.bound*);
+        env.push();
+        env.declare(:symbol = (l.name, t, ()));
+        result := check(l.body*);
+        env.pop();
+        return result;
+    }
+
+    check_if: (inout this, n: node, i: if_then) -> value_type = {
+        c := check(i.cond*);
+        y := check(i.yes*);
+        o := check(i.no*);
+        if c != value_type::boolean && c != value_type::error { _ = report(n, "condition is (name_of(c))$"); }
+        if y != o && y != value_type::error && o != value_type::error {
+            return report(n, "branches differ: (name_of(y))$ and (name_of(o))$");
+        }
+        return y;
+    }
+}
+
+// Fold constants, moving subtrees out of the nodes they replace.
+fold: (move n: std::unique_ptr<node>) -> std::unique_ptr<node> = {
+    if !n { return n; }
+    if std::holds_alternative<binary>(n*.kind) {
+        b := std::get<binary>(n*.kind)&;
+        b*.lhs = fold(move b*.lhs);
+        b*.rhs = fold(move b*.rhs);
+        ln := std::get_if<number>(b*.lhs*.kind&);
+        rn := std::get_if<number>(b*.rhs*.kind&);
+        if ln && rn {
+            v := inspect b*.op -> std::optional<i64> {
+                is '+' = ln*.value + rn*.value;
+                is '-' = ln*.value - rn*.value;
+                is '*' = ln*.value * rn*.value;
+                is _ = std::nullopt;
+            };
+            if v { return make(:number = (v*), n*.at); }
+        }
+        if rn && rn*.value == 0 && (b*.op == '+' || b*.op == '-') {
+            return (move b*.lhs);
+        }
+        return n;
+    }
+    if std::holds_alternative<let_in>(n*.kind) {
+        l := std::get<let_in>(n*.kind)&;
+        l*.bound = fold(move l*.bound);
+        l*.body = fold(move l*.body);
+        return n;
+    }
+    if std::holds_alternative<if_then>(n*.kind) {
+        i := std::get<if_then>(n*.kind)&;
+        i*.cond = fold(move i*.cond);
+        f := std::get_if<flag>(i*.cond*.kind&);
+        if f {
+            if f*.value { return fold(move i*.yes); }
+            return fold(move i*.no);
+        }
+        i*.yes = fold(move i*.yes);
+        i*.no = fold(move i*.no);
+        return n;
+    }
+    return n;
+}
+
+show: (n: node) -> std::string = {
+    return inspect n.kind -> std::string {
+        is number = std::to_string(std::get<number>(n.kind).value);
+        is flag = std::string(inspect std::get<flag>(n.kind).value -> std::string_view { is true = "true"; is _ = "false"; });
+        is ident = std::string(std::get<ident>(n.kind).name);
+        is binary = std::invoke(:() -> std::string = {
+            b := std::get<binary>(n&$*.kind)&;
+            return "(" + show(b*.lhs*) + " " + b*.op + " " + show(b*.rhs*) + ")";
+        });
+        is let_in = std::invoke(:() -> std::string = {
+            l := std::get<let_in>(n&$*.kind)&;
+            return "let " + std::string(l*.name) + " = " + show(l*.bound*) + " in " + show(l*.body*);
+        });
+        is if_then = std::invoke(:() -> std::string = {
+            i := std::get<if_then>(n&$*.kind)&;
+            return "if " + show(i*.cond*) + " then " + show(i*.yes*) + " else " + show(i*.no*);
+        });
+        is _ = "?";
+    };
+}
+
+run: (source: std::string) = {
+    p: parser = (source);
+    tree := p.expr();
+    if !p.errors.empty() || !tree {
+        for p.errors do (e) { std::cout << "  parse error " << e << "\n"; }
+        return;
+    }
+    std::cout << "  ast:    " << show(tree*) << "\n";
+    c: checker = ();
+    t := c.check(tree*);
+    for c.errors do (e) { std::cout << "  type error " << e << "\n"; }
+    std::cout << "  type:   " << name_of(t) << "\n";
+    folded := fold(move tree);
+    std::cout << "  folded: " << show(folded*) << "\n";
+}
+
+main: () = {
+    programs: std::vector<std::string> = (
+        "1 + 2 * 3",
+        "let x = 4 in x * x + 1",
+        "let x = 4 in let y = x < 5 in if y then x else 0",
+        "if 1 < 2 then 10 + 0 else 20",
+        "let b = true in b + 1",
+        "if 3 then true else 4",
+        "zed * 2",
+        "let a = 2 in (a == true)",
+        "(1 + 2",
+        "let = 3 in 4"
+    );
+    for programs do (src) {
+        std::cout << src << "\n";
+        run(src);
+    }
+}

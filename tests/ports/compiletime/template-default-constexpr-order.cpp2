@@ -1,0 +1,17 @@
+// Source: written for cppfrontier. A type template whose template parameter
+// default calls a constexpr function is used by a type declared before that
+// function, which evaluates the default, so the function, and the functions
+// and constants the default names through it, are defined before that type.
+box: <T, N: int = width<T>()> type = { public a: std::array<T, N> = (); }
+plain: <T, N: int = depth()> type = { public a: std::array<T, N> = (); }
+holder: type = {
+    public b: box<int> = ();
+    public p: plain<char> = ();
+}
+width: <T> () -> int == unchecked_narrow<int>(sizeof(T)) + extra;
+extra: int == 1;
+depth: () -> int == 3;
+main: () = {
+    h: holder = ();
+    std::cout << h.b.a.size() << h.p.a.size() << "\n";
+}

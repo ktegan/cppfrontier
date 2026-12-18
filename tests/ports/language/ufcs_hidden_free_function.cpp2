@@ -1,0 +1,91 @@
+// Source: cppfront UFCS, a member that hides a free function, ported. In
+// `run`, `size2` finds the member `size2: (this)`, which cannot take `v`, so
+// the fallback of `v.size2()` calls the namespace's `size2` that the member
+// hides; `v.ssize()` still calls the vector's member. `o.show()` calls the
+// function `show` of the namespace of `o`'s type, which argument-dependent
+// lookup would find were the member `show` not found first, and so do
+// `(o).show()`, the capture `o$.show()`, the dereference `p*.show()` and
+// the construction `A::t().show()`, also in parentheses, a member `this.o`
+// or `w.o`, also `that.o` in a member initializer, an object of an alias
+// `t2` of `A::t`, and of a nested type
+// `A::outer::inner`, whose namespace is `A`, and, by the type known for
+// them, a deduced local `p := o` or `q := A::make()`; a range-for parameter
+// and an element `arr[0]` or `vs[0]`, of unknown type, call the one
+// namespace function of the name. `(1).total(xs...)` with a pack
+// argument calls `::total`, which the member `total: (this)` cannot take
+// for any pack. `s.label()` and
+// `i.label()` call the overloads of `N::label`, its own and the one its
+// using-declaration names.
+// Upstream's fallback finds the member, so the calls do not compile.
+size2: (v: std::vector<int>) -> int = v.ssize() * 2;
+A: namespace = {
+    t: @struct type = { v: int = 4; }
+    show: (x: t) -> int = x.v * 10;
+    outer: type = { inner: @struct type = { v: int = 7; } }
+    show: (x: outer::inner) -> int = x.v * 1000;
+    make: () -> t = ();
+}
+total: (args...: int) -> int = (0 + ... + args);
+t2: type == A::t;
+wrapper: @struct type = { o: A::t = (); }
+M: namespace = {
+    label: (s: std::string) -> int = s.ssize() * 100;
+}
+N: namespace = {
+    using M::label;
+    label: (i: int) -> int = i * 1000;
+    S: type = {
+        label: (this) -> int = 2;
+        public o: A::t = ();
+        members: (this) -> int = {
+            w: wrapper = ();
+            a: t2 = ();
+            n: A::outer::inner = ();
+            return this.o.show() + w.o.show() + a.show() + n.show();
+        }
+        labels: (this) -> int = {
+            s: std::string = "ab";
+            i: int = 3;
+            return s.label() + i.label() + label();
+        }
+        size2: (this) -> int = 0;
+        show: (this) -> int = 1;
+        run: (this) -> int = {
+            v: std::vector<int> = (1, 2, 3);
+            return v.size2() + v.ssize() + size2();
+        }
+        shown: (this) -> int = { o: A::t = (); return o.show() + show(); }
+        deduced: (this) -> int = {
+            o: A::t = ();
+            p := o;
+            q := A::make();
+            arr: std::array<A::t, 2> = ();
+            vs: std::vector<A::t> = (A::t());
+            r := 0;
+            for vs do (x) r += x.show();
+            return p.show() + q.show() + arr[0].show() + vs[0].show() + r;
+        }
+        total: (this) -> int = 7;
+        totals: <Ts...> (this, xs...: Ts) -> int = (1).total(xs...);
+        reached: (this) -> int = {
+            o: A::t = ();
+            p: *A::t = o&;
+            f := :() -> int = o$.show();
+            return (o).show() + f() + p*.show() + A::t().show() + (A::t()).show();
+        }
+    }
+}
+C: type = {
+    public o: A::t = ();
+    public n: int = 0;
+    show: (this) -> int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { o = that.o; n = that.o.show() + that.show(); }
+}
+main: () = {
+    c: C = ();
+    d: C = c;
+    std::cout << d.n << "\n";
+    std::cout << N::S().run() << " " << N::S().shown() << " " << N::S().reached() << " " << N::S().labels() << " " << N::S().members() << "\n";
+    std::cout << N::S().deduced() << " " << N::S().totals(2, 3) << "\n";
+}

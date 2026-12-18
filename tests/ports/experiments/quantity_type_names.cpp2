@@ -1,0 +1,22 @@
+// Experiment newtype (docs/EXPERIMENTS.md): a @quantity may be named like a
+// parameter of the operators it generates, `k` for the scalar and `q` for
+// the quantity of `k * q`, also through an enclosing type; each parameter
+// is named apart from the type it is followed by.
+// flags: -experiment=newtype
+k: @quantity<double> type = { }
+q: @quantity<int> type = { }
+k_: @quantity<double> type = { }
+outer: namespace = {
+    q: type = { k: @quantity<double> type = { } }
+}
+main: () = {
+    a: k = (2.0);
+    b: q = (3);
+    c: k_ = (1.5);
+    d: outer::q::k = (4.0);
+    std::cout << ((a * 3.0) as double) << " " << ((2.0 * a) as double) << " "
+              << ((a / 2.0) as double) << " " << (a / a) << "\n";
+    b *= 2;
+    std::cout << ((2 * b) as int) << " " << ((b - q(1)) as int) << "\n";
+    std::cout << ((2.0 * c) as double) << " " << ((0.5 * d) as double) << "\n";
+}

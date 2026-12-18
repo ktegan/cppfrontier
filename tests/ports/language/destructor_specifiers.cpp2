@@ -1,0 +1,21 @@
+// Source: types.md "virtual, override, final": a destructor takes the
+// specifier of its `move this` as any member function does, so
+// `override` and `final` are checked against the base's virtual destructor.
+// A unique_ptr to the base destroys the whole object.
+B: type = {
+    operator=: (out this) = { }
+    operator=: (virtual move this) = { std::cout << "~B\n"; }
+}
+D: type = {
+    this: B = ();
+    operator=: (out this) = { }
+    operator=: (override move this) = { std::cout << "~D "; }
+}
+E: final type = {
+    this: D = ();
+    operator=: (out this) = { }
+    operator=: (final move this) = { std::cout << "~E "; }
+}
+main: () = {
+    p: std::unique_ptr<B> = cpp2::unique.new<E>();
+}

@@ -1,0 +1,28 @@
+// Source: decision "mutable only when a capture may change". A captured
+// pack folded with an operator is used as that operator uses its operands:
+// a sum or a stream's right operands are read, so the function expression
+// can be called through an `in` parameter, and a fold that assigns or
+// shifts its elements, `(xs$ += ...)`, changes them.
+call_twice: (f) = {
+    f();
+    f();
+}
+call_inout: (inout f) = {
+    f();
+    f();
+}
+sums: (xs...: _) = {
+    call_twice(:() = std::cout << (0 + ... + xs$) << " ";);
+    call_twice(:() = std::cout << (... * xs$) << " ";);
+    call_twice(:() = { (std::cout << ... << xs$); std::cout << " "; });
+    call_twice(:() = std::cout << (... && (xs$ < 10)) << "\n";);
+}
+changes: (xs...: _) = {
+    f := :() = { (xs$ += ...); (std::cout << ... << xs$) << "\n"; };
+    call_inout(f);
+    _ = f;
+}
+main: () = {
+    sums(1, 2, 3);
+    changes(1, 2, 3);
+}

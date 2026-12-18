@@ -1,0 +1,96 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a class template with a defaulted comparator
+// parameter, dependent member type aliases (`std::vector<T>::size_type`),
+// a `forward const` return, member function templates with a requires
+// clause and another specialization as a parameter, a @basic_value
+// function object, `type B::value_type` in `if constexpr`, and a
+// qualified dependent iterator type.
+
+#include <algorithm>
+#include <functional>
+#include <iostream>
+#include <string>
+#include <vector>
+
+sorted_bag: <T, Compare: type = std::less<T>> type = {
+    items: std::vector<T> = ();
+    cmp: Compare = ();
+
+    public value_type: type == T;
+    public iterator: type == std::vector<T>::const_iterator;
+    public size_type: type == std::vector<T>::size_type;
+
+    operator=: (out this) = { }
+    operator=: (out this, init: std::initializer_list<T>) = {
+        for init do (x) { insert(x); }
+    }
+    operator=: (out this, that) = { items = that.items; cmp = that.cmp; }
+
+    insert: (inout this, x: T) -> iterator = {
+        pos := std::upper_bound(items.begin(), items.end(), x, cmp);
+        return items.insert(pos, x);
+    }
+
+    count: (this, x: T) -> size_type = {
+        r := std::equal_range(items.begin(), items.end(), x, cmp);
+        return cpp2::unchecked_narrow<size_type>(std::distance(r.first, r.second));
+    }
+
+    erase_one: (inout this, x: T) -> bool = {
+        it := std::lower_bound(items.begin(), items.end(), x, cmp);
+        if it == items.end() || cmp(x, it*) { return false; }
+        _ = items.erase(it);
+        return true;
+    }
+
+    begin: (this) -> iterator = items.cbegin();
+    end: (this) -> iterator = items.cend();
+    size: (this) -> size_type = items.size();
+    front: (this) -> forward const T = items.front();
+
+    merged: <C2> (this, other: sorted_bag<T, C2>) -> sorted_bag = {
+        out: sorted_bag = this;
+        for other do (x) { _ = out.insert(x); }
+        return out;
+    }
+
+    where: <P> (this, p: P) -> sorted_bag requires std::predicate<P, const T> = {
+        out: sorted_bag = ();
+        for items do (x) {
+            if p(x) { _ = out.insert(x); }
+        }
+        return out;
+    }
+}
+
+show: <B> (b: B) -> std::string = {
+    s: std::string = "{";
+    for b do (x) {
+        if s.ssize() > 1 { s += " "; }
+        s += cpp2::to_string(x);
+    }
+    return s + "}";
+}
+
+by_length: @basic_value type = {
+    operator(): (this, a: std::string, b: std::string) -> bool = a.size() < b.size();
+}
+
+typename_of: <B> (_: B) -> std::string = {
+    if constexpr std::is_same_v<type B::value_type, int> { return "int"; }
+    else { return "other"; }
+}
+
+main: () = {
+    a: sorted_bag<int> = (5, 1, 4, 1, 5, 9, 2, 6);
+    std::cout << show(a) << " size (a.size())$, ones (a.count(1))$, front (a.front())$\n";
+    _ = a.erase_one(5);
+    _ = a.erase_one(7);
+    desc: sorted_bag<int, std::greater<int>> = (3, 8, 1);
+    m := a.merged(desc);
+    std::cout << show(m) << " evens " << show(m.where(:(x: int) -> bool = x % 2 == 0;)) << "\n";
+    words: sorted_bag<std::string, by_length> = ("pear", "fig", "banana", "kiwi", "apple");
+    std::cout << show(words) << ", 4-letter: (words.count(\"abcd\"))$, (typename_of(words))$ (typename_of(a))$\n";
+    it: sorted_bag<int>::iterator = a.begin();
+    std::cout << "first two: (it*)$ (std::next(it)*)$\n";
+}

@@ -1,0 +1,50 @@
+// A `forward` parameter `x: _ is C` binds an lvalue as well as an rvalue, and
+// checks `C` on the value's type, not on the deduced `T&` (functions.md
+// "`_ is C`"): for a function parameter with a default argument, a statement
+// parameter and a loop parameter, and with an operator constraint
+// (experiment `type-operators`). Overloads on such constraints, and on
+// operator constraints, are ordered by subsumption, as `C auto` ones are,
+// and two unnamed parameters with deduced defaults deduce their own types,
+// as does a function expression's parameter of the same name as one of the
+// function it is in.
+// flags: -experiment=type-operators
+#include <concepts>
+#include <iostream>
+#include <ranges>
+#include <string>
+#include <vector>
+
+pass: (forward x: _ is std::integral = 1) -> int = x;
+pass_signed: (forward x: _ is std::integral & std::signed_integral = 2) -> int = x;
+pass_ref: (forward x: _ is std::integral) -> int = { x++; return x; }
+
+small: <T> concept = sizeof(T) <= 2u;
+kind: (forward x: _ is std::integral) -> std::string = "integral";
+kind: (forward x: _ is std::signed_integral) -> std::string = "signed";
+size: (x: _ is std::integral) -> std::string = "integral";
+size: (x: _ is std::integral & small) -> std::string = "small";
+size: (x: _ is std::integral & small & std::signed_integral) -> std::string = "small signed";
+both: (_ := 1, _ := 2.5) -> int = 9;
+nested: (forward x: _ is std::integral, y := 1) -> int = {
+    inner := :(forward x: _ is std::integral, y := 2) -> int = x + y;
+    return inner(x) + y;
+}
+
+main: () = {
+    a := 5;
+    std::cout << pass() << pass(a) << pass(3) << "\n";
+    std::cout << pass_signed() << pass_signed(a) << pass_signed(4) << "\n";
+    std::cout << pass_ref(a) << a << "\n";
+    (forward z: _ is std::integral = a) { z++; }
+    (forward w: _ is std::integral & std::signed_integral = a) { w++; }
+    std::cout << a << "\n";
+    v: std::vector<int> = (1, 2, 3);
+    for v do (forward e: _ is std::integral) { e *= 2; }
+    for v do (e) { std::cout << e; }
+    for std::views::iota(4, 6) do (forward e: _ is std::integral) { std::cout << e; }
+    std::cout << "\n";
+    u := 1u;
+    std::cout << kind(1) << " " << kind(u) << " " << kind(a) << "\n";
+    std::cout << size(1) << ", " << size(u8(1)) << ", " << size(i8(1)) << "\n";
+    std::cout << both() << both(1.5, 2) << nested(a) << "\n";
+}

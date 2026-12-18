@@ -1,0 +1,18 @@
+8 kept, 2 added, 2 removed
+@@ -2,3 +2,3 @@
+ beta
++GAMMA
+-gamma
+ delta
+@@ -8,3 +8,3 @@
+ theta
++lambda
+ iota
+-kappa
+patch reproduces the new text: true
+ignoring case: 9 kept, 1 added, 1 removed
+[+s][-k]itt[+i][-e]n[+g]
+empty vs text:
+@@ -1,0 +1,2 @@
++one
++two

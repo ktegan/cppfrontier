@@ -1,0 +1,13 @@
+// Source: contracts.md "pre". A constructor's precondition that names the
+// object is checked after the bases, before the data members.
+// expect-error: (11,47): error: member n is used before it was initialized (members are initialized in the order they are declared)
+B: type = {
+    public name: std::string = "b";
+    ok: (this) -> bool = true;
+}
+V: type = {
+    this: B = ();
+    public n: int;
+    operator=: (out this, x: int) pre(ok() && n > 0) = { n = x; }
+}
+main: () = { }

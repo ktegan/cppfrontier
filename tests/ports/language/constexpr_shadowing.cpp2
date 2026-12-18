@@ -1,0 +1,31 @@
+// Source: written for cppfrontier from hello-world.md "Order-independent by
+// default": a constant names a later constexpr function, which is defined
+// before it. A parameter or local of that function, a statement or loop
+// parameter, or a function expression's parameter, that shadows the
+// constant's name does not name the constant, so the function still moves.
+// Upstream emits the declarations in source order, which does not compile.
+k: int == f(1);
+f: (k: int) -> int == k + 1;
+m: int == g(2);
+g: (x: int) -> int == { m := x * 3; return m; }
+n: int == h(3);
+h: (x: int) -> int == { r := 0; for 0 ..< x do (n) { r += n; } return r; }
+p: int == q(4);
+q: (x: int) -> int == { l := :(p: int) -> int = p + 1; return l(x); }
+s: int == t(5);
+t: (x: int) -> int == { (copy s := x) { return s * 2; } }
+N: namespace = {
+    a: std::array<int, w(2)> = ();
+}
+N: namespace = {
+    w: (a: int) -> int == a * 3;
+}
+S: type = {
+    public inner: type = { public q: std::array<int, S::m(2)> = (); }
+    public m: (inner: int) -> int == inner + 1;
+}
+main: () = {
+    i: S::inner = ();
+    std::cout << k << " " << m << " " << n << " " << p << " " << s << " " << N::a.size() << " "
+              << i.q.size() << "\n";
+}

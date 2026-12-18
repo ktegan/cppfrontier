@@ -1,0 +1,58 @@
+// Source: safety.md "Integer division by zero": a division is checked when
+// its operands are integers, also through a conversion: a class that
+// converts to an integer, as `std::atomic<int>` and
+// `std::reference_wrapper<int>` do, or an unscoped enum, is converted once and
+// the value it gives is checked and divided by, and a `std::chrono::duration`
+// of an integer is checked against its `zero()`, as numerator or denominator.
+// A subscript's index of such a class or enum is converted once and checked
+// against the bounds. A floating-point division is not checked. Upstream checks
+// only integer operands, so these divide by zero or index out of bounds.
+#include <atomic>
+#include <chrono>
+#include <functional>
+#include <stdexcept>
+enum level { none, low, high };
+
+throw_violation: (msg: * const char, copy _: std::source_location) = {
+    throw(std::runtime_error(msg));
+}
+
+attempt: (name: std::string_view, f: *() -> std::string) = {
+    std::cout << name << ": ";
+    try {
+        std::cout << f*() << "\n";
+    }
+    catch (e: std::runtime_error) {
+        std::cout << e.what() << "\n";
+    }
+}
+
+by_atomic: () -> std::string = { a: std::atomic<int> = 0; return cpp2::to_string(10 / a); }
+of_atomic: () -> std::string = { a: std::atomic<int> = 10; return cpp2::to_string(a % 0); }
+by_reference: () -> std::string = { z := 0; r := std::ref(z); return cpp2::to_string(10 / r + z); }
+by_enum: () -> std::string = { e: level = none; return cpp2::to_string(10 / e); }
+by_duration: () -> std::string = {
+    w: std::chrono::seconds = 10;
+    s: std::chrono::seconds = 0;
+    return cpp2::to_string(w / s);
+}
+duration_by_zero: () -> std::string = { w: std::chrono::seconds = 10; z := 0; return cpp2::to_string((w / z).count()); }
+floating: () -> std::string = { a: std::atomic<int> = 0; return cpp2::to_string(1.0 / a); }
+fine: () -> std::string = { a: std::atomic<int> = 5; return cpp2::to_string(10 / a); }
+index_enum: () -> std::string = { v: std::vector<int> = (1, 2); e: level = high; return cpp2::to_string(v[e]); }
+index_atomic: () -> std::string = { v: std::vector<int> = (1, 2); a: std::atomic<int> = 1; return cpp2::to_string(v[a]); }
+
+main: () = {
+    cpp2::type_safety.set_handler(throw_violation&);
+    cpp2::bounds_safety.set_handler(throw_violation&);
+    attempt("10 / atomic", by_atomic&);
+    attempt("atomic % 0", of_atomic&);
+    attempt("10 / reference", by_reference&);
+    attempt("10 / enum", by_enum&);
+    attempt("seconds / seconds", by_duration&);
+    attempt("seconds / int", duration_by_zero&);
+    attempt("1.0 / atomic", floating&);
+    attempt("10 / atomic 5", fine&);
+    attempt("v[enum]", index_enum&);
+    attempt("v[atomic]", index_atomic&);
+}

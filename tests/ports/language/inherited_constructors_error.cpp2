@@ -1,0 +1,30 @@
+// Source: Cpp1 inheriting constructors, `using Base::Base;`, ported. An
+// inherited constructor initializes only the bases, so in a type that
+// inherits constructors, by `using B::operator=;` or `using B::B;`, each data
+// member needs a default initializer.
+// expect-error: inherited_constructors_error.cpp2(17,5): error: 'w' needs a default initializer, since 'using B::operator=;' inherits constructors that do not initialize it
+// expect-error: inherited_constructors_error.cpp2(22,5): error: 's' needs a default initializer, since 'using B::B;' inherits constructors that do not initialize it
+// expect-error: inherited_constructors_error.cpp2(27,5): error: '_' needs a default initializer, since 'using N::T<V>::operator=;' inherits constructors that do not initialize it
+B: type = {
+    public v: int = 0;
+    operator=: (out this) = { }
+    operator=: (implicit out this, x: int) = { v = x; }
+}
+D: type = {
+    this: B = ();
+    using B::operator=;
+    a: int = 1;
+    w: int;
+}
+E: type = {
+    this: B = ();
+    using B::B;
+    s: std::string;
+}
+N: namespace = { T: <V: type> type = { operator=: (out this, x: V) = { } } }
+U: <V: type> type = {
+    this: N::T<V> = ();
+    _: int;
+    using N::T<V>::operator=;
+}
+main: () = { }

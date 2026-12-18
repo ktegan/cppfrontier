@@ -1,0 +1,18 @@
+opening moves: 9
+  O..
+  .X.
+  ..X
+to move: O, over: 0
+perfect play: winner 'minimax (X) vs minimax (O):
+  XXO
+  OOX
+  XOX
+.'
+scripted (X) vs minimax (O):
+  ..O
+  .OX
+  OXX
+first-free: 1
+minimax: 4
+scripted: 1
+minimax visited 17707 positions as X

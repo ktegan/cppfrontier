@@ -1,0 +1,38 @@
+// A call through a pointer of a known function type passes arguments as the
+// pointer's type says, as a call of a named function does: an initialized
+// object passed without `out` to an `out` parameter is passed as `out`, which
+// assigns it. So does a call through a local that `g&` or `g<T>&` of one
+// function initializes. Upstream emits a conversion to `out<T>` that does not
+// compile.
+#include <iostream>
+
+set: (out x: int) = { x = 7; }
+put: (v: int, out x: int) = { x = v; }
+reset: <T> (out x: T) = { x = T(); }
+FP: type == *(v: int, out x: int) -> void;
+holder: type = {
+    public p: *(out x: int) -> void = set&;
+}
+call: (fp: *(out x: int) -> void) -> int = {
+    a: int;
+    fp(out a);
+    fp(a);
+    return a;
+}
+main: () = {
+    q: FP = put&;
+    b: int = 0;
+    q(1, b);
+    std::cout << b << " ";
+    q(2, out b);
+    std::cout << b << " ";
+    h: holder = ();
+    h.p(b);
+    std::cout << b << " " << call(set&) << "\n";
+    r := put&;
+    r(3, b);
+    std::cout << b << " ";
+    z := reset<int>&;
+    z(b);
+    std::cout << b << "\n";
+}

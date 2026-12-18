@@ -1,0 +1,21 @@
+// Source: LANGUAGE.md "Moves and last use": a lock refers to the mutex it
+// is made from until its scope ends, so a name a standard lock is
+// constructed from, `std::unique_lock(m)` or `lk: std::lock_guard<M> = (m)`,
+// is never moved there, also when its type is a template parameter: no
+// lock constructor takes an rvalue, which Clang's decision round finds in
+// the instantiation, and `-translate-only` knows.
+// Upstream forwards `m`, which no lock constructor takes.
+#include <mutex>
+run: <M> () -> int = {
+    m: M = ();
+    lk := std::unique_lock(m);
+    return lk.owns_lock();
+}
+run2: <M> () -> int = {
+    m: M = ();
+    lk: std::lock_guard<M> = (m);
+    return 2;
+}
+main: () = {
+    std::cout << run<std::mutex>() << run2<std::recursive_mutex>() << "\n";
+}

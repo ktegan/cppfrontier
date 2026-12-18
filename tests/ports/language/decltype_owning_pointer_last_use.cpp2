@@ -1,0 +1,21 @@
+// Source: LANGUAGE.md "Moves and last use": a local whose type is
+// `decltype(h)` of a `std::unique_ptr` local `h` is of unknown type, so
+// naming it whole in the initializer of a local, `g := a;`, takes it over
+// when its type is a smart pointer (`cpp2::impl::taken_over`), which the
+// Cpp1 compile decides, and moves it at its last use. A later read through
+// `g` keeps the string `s` that its object refers to: `take` copies.
+book: @struct type = {
+    names: std::vector<std::string_view> = ();
+    add: (inout this, s: std::string) = { names.push_back(s); }
+}
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+main: () = {
+    s: std::string = "a string long enough to live on the heap s";
+    h := std::make_unique<book>();
+    h*.add(s);
+    a: decltype(h) = ();
+    std::swap(a, h);
+    _ = h;
+    g := a;
+    std::cout << take(s) << " [" << g*.names[0] << "]\n";
+}

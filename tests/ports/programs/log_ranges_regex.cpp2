@@ -1,0 +1,145 @@
+// Source: written for cppfrontier as a larger program centred on non-owning
+// references. Exercises: a log analyzer matching std::regex into the log
+// text, std::ranges views (split, filter, transform, take_while) over
+// string_view lines, and summaries that keep views.
+#include <regex>
+#include <ranges>
+
+level: @enum type = { debug; info; warn; error; }
+
+parse_level: (s: std::string_view) -> level = {
+    if s == "DEBUG" { return level::debug; }
+    if s == "INFO" { return level::info; }
+    if s == "WARN" { return level::warn; }
+    return level::error;
+}
+
+record: @struct type = {
+    time: std::string_view = ();
+    lvl: level = level::info;
+    component: std::string_view = ();
+    message: std::string_view = ();
+}
+
+to_view: (r: std::ranges::subrange<std::string::const_iterator>) -> std::string_view = {
+    if r.empty() { return std::string_view(); }
+    return std::string_view(r.begin()*&, r.size());
+}
+
+// Views of each nonempty line, lazily.
+lines_of: (text: std::string) -> _ = text
+    | std::views::split('\n')
+    | std::views::transform(:(r) = std::string_view(r.begin(), r.end()))
+    | std::views::filter(:(l: std::string_view) -> bool = !l.empty());
+
+parse_line: (line: std::string_view) -> std::optional<record> = {
+    // "12:00:01 [WARN] net: message"
+    sp := line.find(' ');
+    if sp == std::string_view::npos { return std::nullopt; }
+    lb := line.find('[', sp);
+    rb := line.find(']', sp);
+    colon := line.find(':', rb);
+    if lb == std::string_view::npos || rb == std::string_view::npos || colon == std::string_view::npos {
+        return std::nullopt;
+    }
+    r: record = ();
+    r.time = line.substr(0, sp);
+    r.lvl = parse_level(line.substr(lb + 1, rb - lb - 1));
+    r.component = line.substr(rb + 2, colon - rb - 2);
+    r.message = line.substr(colon + 2);
+    return r;
+}
+
+summary: @copyable type = {
+    public by_component: std::map<std::string_view, int> = ();
+    public worst: std::optional<record> = ();
+    public lines: int = 0;
+    operator=: (out this) = {}
+
+    add: (inout this, r: record) = {
+        lines++;
+        by_component[r.component]++;
+        if !worst || r.lvl > worst*.lvl { worst = r; }
+    }
+}
+
+summarize: (text: std::string) -> summary = {
+    s: summary = ();
+    for lines_of(text) do (l) {
+        rec := parse_line(l);
+        if rec { s.add(rec*); }
+    }
+    return s;
+}
+
+ip_report: (text: std::string) = {
+    re: std::regex = (R"((\d+)\.(\d+)\.(\d+)\.(\d+))");
+    counts: std::map<std::string, int> = ();
+    it: std::sregex_iterator = (text.begin(), text.end(), re);
+    end: std::sregex_iterator = ();
+    while it != end next it++ {
+        counts[it*.str()]++;
+    }
+    for counts do (kv) { std::cout << "  ip " << kv.first << " x" << kv.second << "\n"; }
+}
+
+first_errors: (text: std::string, n: int) -> std::vector<std::string_view> = {
+    out: std::vector<std::string_view> = ();
+    for lines_of(text)
+        | std::views::filter(:(l: std::string_view) -> bool = l.find("[ERROR]") != std::string_view::npos)
+        | std::views::take(n)
+        do (l) { out.push_back(l); }
+    return out;
+}
+
+make_log: () -> std::string = {
+    s: std::string = ();
+    s += "12:00:01 [INFO] net: connected to 10.0.0.1\n";
+    s += "12:00:02 [DEBUG] db: query took 3ms\n";
+    s += "12:00:03 [WARN] net: retry 10.0.0.2\n";
+    s += "\n";
+    s += "12:00:04 [ERROR] db: deadlock detected\n";
+    s += "garbage line\n";
+    s += "12:00:05 [INFO] net: connected to 10.0.0.1\n";
+    s += "12:00:06 [ERROR] auth: token expired for 192.168.1.7\n";
+    s += "12:00:07 [INFO] ui: done\n";
+    return s;
+}
+
+main: () = {
+    text := make_log();
+    sum := summarize(text);
+    std::cout << "lines " << sum.lines << "\n";
+    for sum.by_component do (kv) { std::cout << "  " << kv.first << ": " << kv.second << "\n"; }
+    if sum.worst {
+        std::cout << "worst at " << sum.worst*.time << ": " << sum.worst*.message << "\n";
+    }
+    ip_report(text);
+    errs := first_errors(text, 5);
+    std::cout << "errors: " << errs.size() << "\n";
+    for errs do (e) { std::cout << "  " << e << "\n"; }
+
+    // Messages until the first warning, through take_while over records.
+    msgs: std::vector<std::string_view> = ();
+    for lines_of(text)
+        | std::views::transform(:(l: std::string_view) = parse_line(l))
+        | std::views::filter(:(o: std::optional<record>) -> bool = o.has_value())
+        | std::views::take_while(:(o: std::optional<record>) -> bool = o*.lvl < level::warn)
+        do (o) { msgs.push_back(o*.message); }
+    std::cout << "before first warning: " << msgs.size() << "\n";
+    for msgs do (m) { std::cout << "  " << m << "\n"; }
+
+    // Regex search with a match into a line kept as a string.
+    line: std::string = "12:00:08 [WARN] disk: 93% full on /dev/sda1";
+    m: std::smatch = ();
+    pct := std::regex(R"((\d+)% full on (\S+))");
+    if std::regex_search(line, m, pct) {
+        saved: std::vector<std::string> = ();
+        saved.push_back(line);
+        std::cout << "disk " << m[2].str() << " at " << m[1].str() << "%, saved " << saved.size() << "\n";
+    }
+    // Keep the text alive in a history; the summary still views it.
+    history: std::vector<std::string> = ();
+    history.push_back(text);
+    std::cout << "first component " << sum.by_component.begin()*.first << ", history " << history.size() << "\n";
+}

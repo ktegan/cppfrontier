@@ -1,0 +1,58 @@
+// Source: LANGUAGE.md "Moves and last use": a deduced local made from a
+// call of a Cpp1 function returning `T&` copies a `T`, so it refers to
+// what that copy refers to, as `cpp2::impl::owner` decides for its type
+// when the Cpp1 is compiled: only when `T` does not own its data does it
+// keep the argument from being moved, as for a Cpp2 `-> forward T`. Each
+// `take` prints whether its argument was moved (its buffer kept) or copied.
+#include <cstdint>
+#include <iostream>
+#include <string_view>
+#include <vector>
+template <typename T> std::uintptr_t address(const std::vector<T>& v) {
+    return reinterpret_cast<std::uintptr_t>(v.data());
+}
+inline std::vector<int>& pick(std::vector<int>& v) { return v; }
+inline const std::vector<int>& cpick(const std::vector<int>& v) { return v; }
+inline std::string_view& first(std::vector<std::string_view>& v) { return v[0]; }
+template <typename T> T& front(std::vector<T>& v) { return v[0]; }
+inline auto& back(std::vector<int>& v) { return v.back(); }
+struct grid {
+    std::vector<int> d{1, 2};
+    int& operator[](int i) { return d[i]; }
+    std::vector<int>& cells() { return d; }
+};
+struct util { static const std::vector<int>& same(const std::vector<int>& v) { return v; } };
+take: (copy v: std::vector<int>, a: std::uintptr_t) -> bool = address(v) == a;
+take_views: (copy v: std::vector<std::string_view>, a: std::uintptr_t) -> bool = address(v) == a;
+take_grid: (copy g: grid, a: std::uintptr_t) -> bool = address(g.d) == a;
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    a := address(v);
+    p := pick(v);
+    std::cout << "pick: " << take(v, a) << " " << p.size() << "\n";
+    w: std::vector<int> = (1, 2, 3);
+    b := address(w);
+    q := cpick(w);
+    std::cout << "cpick: " << take(w, b) << " " << q.size() << "\n";
+    x: std::vector<int> = (1, 2, 3);
+    c := address(x);
+    r := util::same(x);
+    std::cout << "static: " << take(x, c) << " " << r.size() << "\n";
+    g: grid = ();
+    d := address(g.d);
+    e := g[0];
+    f := g.cells();
+    std::cout << "member: " << take_grid(g, d) << " " << e << f.size() << "\n";
+    views: std::vector<std::string_view> = ("a", "b");
+    h := address(views);
+    s := first(views);
+    std::cout << "holder: " << take_views(views, h) << " " << s << "\n";
+    y: std::vector<int> = (4, 5);
+    i := address(y);
+    t := front(y);
+    std::cout << "template: " << take(y, i) << " " << t << "\n";
+    z: std::vector<int> = (6, 7);
+    j := address(z);
+    u := back(z);
+    std::cout << "auto: " << take(z, j) << " " << u << "\n";
+}

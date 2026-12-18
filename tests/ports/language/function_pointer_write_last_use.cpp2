@@ -1,0 +1,17 @@
+// Source: LANGUAGE.md "Moves and last use": a call through a local function
+// pointer whose type takes an argument `inout`, `fp(b, s);` for
+// `fp: *(inout b: svbox, s: std::string) -> void = set_view&;`, may write
+// into it, so it assigns `b` from `s`, and a later mention of `b` keeps `s`
+// from being moved before it: `take` copies.
+// Upstream moves `s`, and the view reads freed memory.
+take: (copy s: std::string) -> std::size_t = s.size();
+svbox: @struct type = { v: std::string_view = (); }
+set_view: (inout b: svbox, s: std::string) = { b.v = s; }
+main: () = {
+    s: std::string = "a string a call through a pointer keeps a view of";
+    b: svbox = ();
+    fp: *(inout b: svbox, s: std::string) -> void = set_view&;
+    fp(b, s);
+    ns := take(s);
+    std::cout << ns << " [" << b.v << "]\n";
+}

@@ -1,0 +1,206 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a dependency-injection container keyed by
+// std::type_index: singleton, scoped and transient lifetimes, factories
+// stored as std::function returning std::any, chained registration through
+// a forward return, an @interface implemented by a fake clock, cycle
+// detection reported by an exception, and `is` and `as` on std::any.
+// Upstream: moves `s` at its last use `s*.handle(key)`, so the call of a
+// member function taking `inout this` does not compile.
+#include <iostream>
+#include <string>
+#include <vector>
+#include <map>
+#include <memory>
+#include <any>
+#include <typeindex>
+#include <functional>
+#include <stdexcept>
+#include <format>
+
+
+lifetime: @enum type = { singleton; transient; scoped; }
+
+registration: type = {
+    public life: lifetime = lifetime::transient;
+    public make: std::function<(inout c: container) -> std::any> = ();
+    public name: std::string = ();
+
+    operator=: (out this) = { }
+    operator=: (out this, l: lifetime, m: std::function<(inout c: container) -> std::any>, n: std::string) = {
+        life = l;
+        make = m;
+        name = n;
+    }
+    operator=: (out this, that) = {
+        life = that.life;
+        make = that.make;
+        name = that.name;
+    }
+}
+
+container: type = {
+    regs: std::map<std::type_index, registration> = ();
+    singletons: std::map<std::type_index, std::any> = ();
+    scoped_cache: std::map<std::type_index, std::any> = ();
+    resolving: std::vector<std::string> = ();
+    public created: int = 0;
+
+    operator=: (out this) = { }
+
+    add: <T, F> (inout this, life: lifetime, forward f: F) -> forward container
+        requires std::is_invocable_r_v<std::shared_ptr<T>, F, std::add_lvalue_reference_t<container>>
+    = {
+        regs[std::type_index(typeid(T))] = registration(life, :(inout c: container) -> std::any = {
+            return std::any(f$(c));
+        }, typeid(T).name());
+        return this;
+    }
+
+    resolve: <T> (inout this) -> std::shared_ptr<T> = {
+        key := std::type_index(typeid(T));
+        it := regs.find(key);
+        if it == regs.end() { throw(std::runtime_error("not registered")); }
+        reg := it*.second;
+        if std::ranges::find(resolving, reg.name) != resolving.end() {
+            throw(std::runtime_error("cycle (resolving.ssize())$ deep"));
+        }
+        if reg.life == lifetime::singleton {
+            if singletons.contains(key) { return std::any_cast<std::shared_ptr<T>>(singletons[key]); }
+        }
+        if reg.life == lifetime::scoped {
+            if scoped_cache.contains(key) { return std::any_cast<std::shared_ptr<T>>(scoped_cache[key]); }
+        }
+        resolving.push_back(reg.name);
+        made: std::any = ();
+        made = reg.make(this);
+        resolving.pop_back();
+        created++;
+        p := std::any_cast<std::shared_ptr<T>>(made);
+        if reg.life == lifetime::singleton { singletons[key] = made; }
+        if reg.life == lifetime::scoped { scoped_cache[key] = made; }
+        return p;
+    }
+
+    new_scope: (inout this) = { scoped_cache.clear(); }
+    count: (this) -> std::size_t = regs.size();
+}
+
+// services
+logger: type = {
+    public lines: std::vector<std::string> = ();
+    public id: int = 0;
+    operator=: (out this, i: int) = { id = i; }
+    log: (inout this, s: std::string) = { lines.push_back("[log(id)$] (s)$"); }
+}
+
+time_source: @interface type = {
+    now: (this) -> i64;
+}
+
+fake_clock: type = {
+    this: time_source = ();
+    t: i64 = 1000;
+    operator=: (out this) = { }
+    now: (override this) -> i64 = t;
+}
+
+repository: type = {
+    log: std::shared_ptr<logger>;
+    data: std::map<std::string, int> = ();
+    operator=: (out this, l: std::shared_ptr<logger>) = { log = l; }
+    put: (inout this, k: std::string, v: int) = {
+        data[k] = v;
+        log*.log("put (k)$=(v)$");
+    }
+    get: (this, k: std::string) -> std::optional<int> = {
+        it := data.find(k);
+        if it == data.end() { return std::nullopt; }
+        return it*.second;
+    }
+}
+
+request_ctx: type = {
+    public serial: int;
+    operator=: (out this, s: int) = { serial = s; }
+}
+
+service: type = {
+    repo: std::shared_ptr<repository>;
+    clk: std::shared_ptr<time_source>;
+    ctx: std::shared_ptr<request_ctx>;
+    operator=: (out this, r: std::shared_ptr<repository>, c: std::shared_ptr<time_source>, x: std::shared_ptr<request_ctx>) = {
+        repo = r;
+        clk = c;
+        ctx = x;
+    }
+    handle: (inout this, key: std::string) -> std::string = {
+        v := repo*.get(key);
+        repo*.put(key, v.value_or(0) + 1);
+        return "req(ctx*.serial)$@(clk*.now())$ (key)$ -> (repo*.get(key)*)$";
+    }
+}
+
+cyclic_a: type = { public n: int = 1; operator=: (out this) = { } }
+cyclic_b: type = { public n: int = 2; operator=: (out this) = { } }
+
+describe: (a: std::any) -> std::string = {
+    if a is int { return "int (a as int)$"; }
+    if a is std::string { return "string (a as std::string)$"; }
+    if a is double { return std::format("double {:.2f}", a as double); }
+    if !a.has_value() { return "empty"; }
+    return "other";
+}
+
+main: () = {
+    c: container = ();
+    log_ids := 0;
+    serial := 0;
+    _ = c.add<logger>(lifetime::singleton, :(inout _: container) -> std::shared_ptr<logger> = {
+        log_ids&$*++;
+        return std::make_shared<logger>(log_ids&$*);
+    })
+     .add<time_source>(lifetime::singleton, :(inout _: container) -> std::shared_ptr<time_source> = std::make_shared<fake_clock>();)
+     .add<repository>(lifetime::singleton, :(inout k: container) = std::make_shared<repository>(k.resolve<logger>());)
+     .add<request_ctx>(lifetime::scoped, :(inout _: container) -> _ = {
+        serial&$* += 1;
+        return std::make_shared<request_ctx>(serial&$*);
+     })
+     .add<service>(lifetime::transient, :(inout k: container) -> std::shared_ptr<service> = {
+        r := k.resolve<repository>();
+        cl := k.resolve<time_source>();
+        x := k.resolve<request_ctx>();
+        return std::make_shared<service>(r, cl, x);
+     });
+    std::cout << "registered (c.count())$\n";
+
+    for (:std::vector<std::string> = ("apples", "pears", "apples")) do (key) {
+        s := c.resolve<service>();
+        std::cout << s*.handle(key) << "\n";
+        s2 := c.resolve<service>();
+        std::cout << s2*.handle(key) << "\n";
+        c.new_scope();
+    }
+    lg := c.resolve<logger>();
+    for lg*.lines do (l) { std::cout << l << "\n"; }
+    std::cout << "created (c.created)$ loggers (log_ids)$\n";
+
+    _ = c.add<cyclic_a>(lifetime::transient, :(inout k: container) -> std::shared_ptr<cyclic_a> = {
+        _ = k.resolve<cyclic_b>();
+        return std::make_shared<cyclic_a>();
+    });
+    _ = c.add<cyclic_b>(lifetime::transient, :(inout k: container) -> std::shared_ptr<cyclic_b> = {
+        _ = k.resolve<cyclic_a>();
+        return std::make_shared<cyclic_b>();
+    });
+    (copy msg: std::string = "") try {
+        _ = c.resolve<cyclic_a>();
+    } catch (e: std::runtime_error) {
+        msg = e.what();
+        std::cout << "error: (msg)$\n";
+    }
+    _ = c.count();
+
+    for (:std::vector<std::any> = (std::any(3), std::any(std::string("hi")), std::any(2.5), std::any(), std::any('x'))) do (a) {
+        std::cout << describe(a) << "\n";
+    }
+}

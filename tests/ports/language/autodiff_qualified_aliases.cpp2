@@ -1,0 +1,57 @@
+// Source: written for cppfrontier. @autodiff: a qualified alias names its
+// type from its own scope, so a local or parameter of `a::b::real` (an alias
+// of `double`), of `b::pt` (an alias of `point`, which `a` declares), of an
+// alias template `a::b::al<a::b::real>`, or of an alias reached through a
+// namespace alias, is differentiated as one of the aliased type. The
+// derivatives are checked against central finite differences. Upstream
+// cppfront treats such a local as passive, so its derivative misses the
+// local's part.
+#include <cmath>
+#include <iostream>
+
+a: namespace = {
+    point: type = { public x: double = 0.0; }
+    b: namespace = {
+        real: type == double;
+        pt: type == point;
+        al: <T: type> type == T;
+    }
+    fw: @autodiff type = {
+        f: (x: double) -> (r: double) = { y: a::b::real = x * x; r = y * x; }
+        g: (x: b::pt) -> (r: double) = { p: b::pt = (); p.x = x.x * x.x; r = p.x * x.x; }
+        h: (x: double) -> (r: double) = { y: ::a::b::al<b::real> = x * x; r = y * x; }
+    }
+    rv: @autodiff<"reverse"> type = {
+        k: (x: double) -> (r: double) = { y: b::al<a::b::real> = sin(x); r = y * x; }
+        m: (x: nb::real) -> (r: double) = { r = x * x * x; }
+    }
+    nb: namespace == b;
+}
+
+main: () = {
+    e := 1e-6;
+    for (0.5, 1.5) do (x) {
+        p: a::point = ();
+        p.x = x;
+        p_d: a::point_d = ();
+        p_d.x_d = 1.0;
+        pe: a::point = ();
+        pe.x = x + e;
+        me: a::point = ();
+        me.x = x - e;
+        fd_k := (a::rv::k(x + e) - a::rv::k(x - e)) / (2.0 * e);
+        fd_m := (a::rv::m(x + e) - a::rv::m(x - e)) / (2.0 * e);
+        k_b := 0.0;
+        m_b := 0.0;
+        r_b := 1.0;
+        _ = a::rv::k_b(x, k_b, r_b);
+        r_b = 1.0;
+        _ = a::rv::m_b(x, m_b, r_b);
+        _ = r_b;
+        std::cout << "x = " << x << ": "
+                  << (std::abs(a::fw::f_d(x, 1.0).r_d - (a::fw::f(x + e) - a::fw::f(x - e)) / (2.0 * e)) < 1e-5)
+                  << (std::abs(a::fw::g_d(p, p_d).r_d - (a::fw::g(pe) - a::fw::g(me)) / (2.0 * e)) < 1e-5)
+                  << (std::abs(a::fw::h_d(x, 1.0).r_d - (a::fw::h(x + e) - a::fw::h(x - e)) / (2.0 * e)) < 1e-5)
+                  << (std::abs(k_b - fd_k) < 1e-5) << (std::abs(m_b - fd_m) < 1e-5) << "\n";
+    }
+}

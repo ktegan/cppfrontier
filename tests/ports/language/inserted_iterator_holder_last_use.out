@@ -1,0 +1,4 @@
+46 [a string assigned through an emplaced iterator]
+44 [a string assigned through try_emplace's pair]
+46 [a string assigned through an inserted iterator]
+45 [a string assigned through an emplaced element]

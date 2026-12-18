@@ -1,0 +1,63 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: Cpp1 std::hash and std::formatter specializations for
+// a Cpp2 @value type in a namespace, a Cpp2 type with unordered containers
+// keyed by it, and a Cpp1 inline function calling a Cpp2 function declared
+// after it.
+#include <format>
+#include <unordered_map>
+#include <unordered_set>
+#include <iostream>
+#include <string>
+
+geo: namespace = {
+    point: @value type = {
+        public x: int = 0;
+        public y: int = 0;
+        operator=: (out this, x_: int, y_: int) = { x = x_; y = y_; }
+    }
+}
+
+template <>
+struct std::hash<geo::point> {
+    std::size_t operator()(const geo::point& p) const noexcept {
+        return std::hash<int>{}(p.x) * 31u + std::hash<int>{}(p.y);
+    }
+};
+
+template <>
+struct std::formatter<geo::point> : std::formatter<std::string> {
+    auto format(const geo::point& p, std::format_context& ctx) const {
+        return std::formatter<std::string>::format(std::format("<{},{}>", p.x, p.y), ctx);
+    }
+};
+
+// A Cpp2 type whose members need the hash above.
+index: type = {
+    seen: std::unordered_set<geo::point> = ();
+    names: std::unordered_map<geo::point, std::string> = ();
+    operator=: (out this) = { }
+    add: (inout this, p: geo::point, n: std::string) = {
+        _ = seen.insert(p);
+        names[p] = n;
+    }
+    show: (this, p: geo::point) -> std::string = {
+        it := names.find(p);
+        if it == names.end() { return std::format("{} unknown", p); }
+        return std::format("{} is {:>6}", p, it*.second);
+    }
+}
+
+// Cpp1 helper using a Cpp2 function declared later.
+inline std::string shout(const geo::point& p) { return describe(p) + "!"; }
+
+describe: (p: geo::point) -> std::string = std::format("point {}", p);
+
+main: () = {
+    ix: index = ();
+    ix.add(geo::point(1, 2), "home");
+    ix.add(geo::point(3, 4), "work");
+    std::cout << ix.show(geo::point(1, 2)) << "\n" << ix.show(geo::point(9, 9)) << "\n";
+    _ = ix;
+    std::cout << shout(geo::point(5, 6)) << "\n";
+    std::cout << std::format("{:>12}|\n", geo::point(7, 8));
+}

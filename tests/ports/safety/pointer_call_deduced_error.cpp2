@@ -1,0 +1,15 @@
+// Source: TYPE_INFORMATION.md "Pointers": a call through a function pointer
+// gives the function's result type, also for a pointer deduced from the
+// function, `fp := first&`, or from another such pointer.
+// errors-from: clang
+// expect-error: + - pointer arithmetic is illegal - use std::span or gsl::span instead
+// expect-error: [ - pointer arithmetic is illegal - use std::span or gsl::span instead
+first: (v: std::vector<int>) -> *const int = v.data();
+
+main: () = {
+    v: std::vector<int> = (1, 2);
+    fp := first&;
+    same := fp;
+    _ = fp(v) + 1;
+    _ = same(v)[1];
+}

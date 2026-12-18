@@ -1,0 +1,24 @@
+// Experiment patterns (docs/EXPERIMENTS.md): an inspect tests its
+// alternatives' patterns and guards before it evaluates a value, so a value
+// holds the last use of a name its own or another alternative's guard reads.
+// flags: -experiment=patterns
+take: (move p: std::unique_ptr<int>) -> int = p* + 1;
+first: (move p: std::unique_ptr<int>) -> int = inspect 1 -> int {
+    is _ if !p = 0;
+    is _ = take(p);
+};
+same: (move p: std::unique_ptr<int>) -> int = inspect 2 -> int {
+    is _ if p* > 5 = take(p);
+    is _ = -1;
+};
+later: (move p: std::unique_ptr<int>) -> int = inspect p* -> int {
+    is 1 = take(p);
+    is _ if p* == 7 = 70;
+    is _ = take(p);
+};
+main: () = {
+    std::cout << first(std::make_unique<int>(1)) << " " << same(std::make_unique<int>(9))
+              << " " << same(std::make_unique<int>(3)) << " " << later(std::make_unique<int>(1))
+              << " " << later(std::make_unique<int>(7)) << " " << later(std::make_unique<int>(4))
+              << "\n";
+}

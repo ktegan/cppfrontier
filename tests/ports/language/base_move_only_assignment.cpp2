@@ -1,0 +1,41 @@
+// Source: types.md "operator=": a written move assignment moves a base that
+// has a move assignment and no copy assignment, declared before or after
+// the derived type.
+#include <iostream>
+#include <memory>
+owner: type = {
+    public p: std::unique_ptr<int> = ();
+    operator=: (out this, v: int) = { p = unique.new<int>(v); }
+    operator=: (out this, move that) = { std::cout << "owner(move) "; }
+    operator=: (inout this, move that) = { std::cout << "owner=move "; }
+}
+holder: type = {
+    this: owner = (3);
+    public q: std::unique_ptr<int> = unique.new<int>(9);
+    operator=: (out this) = { }
+    operator=: (out this, move that) = { std::cout << "holder(move)\n"; }
+    operator=: (inout this, move that) = { std::cout << "holder=move\n"; }
+}
+early: type = {
+    this: late = ();
+    operator=: (out this) = { }
+    operator=: (out this, move that) = { }
+    operator=: (inout this, move that) = { }
+}
+late: type = {
+    public n: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, move that) = { n = that.n; }
+    operator=: (inout this, move that) = { n = that.n + 1; }
+}
+main: () = {
+    h: holder = ();
+    h2: holder = (move h);
+    std::cout << h2.p* << h2.q* << (h.p == nullptr) << "\n";
+    h3: holder = ();
+    h3 = (move h2);
+    std::cout << h3.p* << h3.q* << (h2.q == nullptr) << "\n";
+    e: early = ();
+    e = early();
+    std::cout << e.n << "\n";
+}

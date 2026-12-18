@@ -1,0 +1,28 @@
+// Source: Cpp1 [basic.lookup.qual]: the name before `::` finds only a
+// namespace or a type, so a local or parameter named `N` does not hide the
+// namespace `N` in `N::name`. The translator's own lookup agrees: `x is N::C`
+// tests the concept, `T is N::P` queries the type and `p.N::P::get()` calls
+// the member. Upstream rejects `N::C` when `N` names an object ("use 'N.' to
+// refer to an object member").
+N: namespace = {
+    C: <T> concept = std::integral<T>;
+    P: type = {
+        public v: int = 0;
+        get: (this) -> int = 9;
+    }
+}
+integral: (x: _) -> bool = {
+    N := 1;
+    _ = N;
+    return x is N::C;
+}
+is_p: <T> () -> bool = {
+    N := 1;
+    _ = N;
+    return T is N::P;
+}
+get: (N: int, p: ::N::P) -> int = p.N::P::get() + N;
+main: () = {
+    std::cout << integral(1) << integral(1.0) << is_p<N::P>() << is_p<int>() << "\n";
+    std::cout << get(1, N::P()) << "\n";
+}

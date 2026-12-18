@@ -1,0 +1,22 @@
+// Source: LANGUAGE.md "Moves and last use": the iterator a standard
+// algorithm returns points into the range it is given first, so a write
+// through it, `std::find(views.begin(), views.end(), x)* = s;` or `it* = t;`
+// for `it := std::ranges::max_element(more);`, assigns an element of that
+// range, and a later mention of the range keeps `s` or `t` from being moved
+// before it: each `take` copies.
+// Upstream moves `s` and `t`, and the views read freed memory.
+take: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    s: std::string = "a string written through the iterator std::find returns";
+    views: std::vector<std::string_view> = (2);
+    std::find(views.begin(), views.end(), std::string_view())* = s;
+    ns := take(s);
+    std::cout << ns << " [" << views[0] << "]\n";
+
+    t: std::string = "a string written through a max_element iterator";
+    more: std::vector<std::string_view> = (2);
+    it := std::ranges::max_element(more);
+    it* = t;
+    nt := take(t);
+    std::cout << nt << " [" << more[0] << "]\n";
+}

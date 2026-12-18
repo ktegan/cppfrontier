@@ -1,0 +1,18 @@
+// Source: functions.md "Function expressions": a function expression is
+// `mutable` when its body may change a capture. An element of a list that
+// initializes an object of a type that may refer to it, as the `std::span<int>`
+// of a `std::pair`, may change it, as the capture itself would.
+#include <span>
+#include <utility>
+#include <vector>
+
+take: (p: std::pair<std::span<int>, int>) -> int = p.first[0] + p.second;
+
+main: () = {
+    v: std::vector<int> = (1, 2);
+    local := :() -> int = { p: std::pair<std::span<int>, int> = (v$, 1); return p.first[0] + p.second; };
+    typed := :() -> int = (:std::pair<std::span<int>, int> = (v$, 2)).second;
+    returned := :() -> std::pair<std::span<int>, int> = (v$, 3);
+    argument := :() -> int = take(:std::pair<std::span<int>, int> = (v$, 4));
+    std::cout << local() << " " << typed() << " " << returned().second << " " << argument() << "\n";
+}

@@ -1,0 +1,45 @@
+// Source: LANGUAGE.md "Moves and last use": a copy of a part of a holder
+// whose type may refer refers to what the holder does: a member of a
+// template's parameter type, `b.v` of an `hbox<T>`, an element of a
+// `decltype` type, and a cast `x as T` of a variant that holds a view. A
+// later mention of the copy keeps the owner from being moved before it.
+// Upstream moves the owner, and the reads use freed storage.
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+hbox: @struct <T> type = { v: T; }
+
+take: (copy x: std::string) = { std::cout << "took " << x.size() << "\n"; }
+
+member: (copy s: std::string) = {
+    h: std::string_view = s;
+    b: hbox<std::string_view> = (h);
+    g := b.v;
+    take(s);
+    std::cout << g << "\n";
+}
+
+element: (copy s: std::string) = {
+    h: std::string_view = s;
+    hs: std::vector<decltype(h)> = (h);
+    g := hs[0];
+    take(s);
+    std::cout << g << "\n";
+}
+
+cast: (copy s: std::string) = {
+    h: std::string_view = s;
+    vh: std::variant<int, decltype(h)> = h;
+    g := vh as decltype(h);
+    take(s);
+    std::cout << g << "\n";
+}
+
+main: () = {
+    member("a string long enough to live on the heap");
+    element("a string long enough to live on the heap");
+    cast("a string long enough to live on the heap");
+}

@@ -1,0 +1,14 @@
+// Experiment next-list: each item of a loop's next list assigns as a
+// statement does, so after `while ... next (v = s, i++) { ... }` a later
+// mention of the view `v` keeps `s` from being moved: `take(s)` copies.
+// Without it `s` moves, and the view reads freed memory.
+// flags: -experiment=next-list
+take: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    s: std::string = "astonishingly long first word, then the rest";
+    v: std::string_view = ();
+    i := 0;
+    while i < 2 next (v = s, i++) { }
+    ns := take(s);
+    std::cout << ns << " [" << v << "] " << i << "\n";
+}

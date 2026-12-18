@@ -1,0 +1,18 @@
+// Source: expressions.md "is": a subject that is visibly a type is a
+// compile-time query on the type, so what follows `is` names a type, a
+// template or a concept; a value, as in `T is 0`, is an error. A value
+// subject, `x is 0`, is unaffected. The message names a qualified or marked
+// type in full.
+// expect-error: 'T' is a type, so it cannot be tested against a value
+// expect-error: 'N::S' is a type, so it cannot be tested against a value
+// expect-error: 'type C::value_type' is a type, so it cannot be tested against a value
+// expect-error: 'type C::value_type' is a type, not a value - to test the type, write 'is type C::value_type' without parentheses
+N: namespace = { S: type = { } }
+qualified: () -> bool = N::S is 0;
+marked: <C> () -> bool = type C::value_type is 0;
+parenthesized: <C> (x: int) -> bool = x is (type C::value_type);
+zero: <T> (x: T) -> bool = x is 0;
+is_zero: <T> () -> bool = T is 0;
+main: () = {
+    std::cout << zero(0) << is_zero<int>() << "\n";
+}

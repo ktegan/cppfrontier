@@ -1,0 +1,7 @@
+# Documented gaps of tools/uaf-mutate.py: a line `program line name` names a
+# last-use move of `name` at that line of the program whose variants may fail,
+# as LANGUAGE.md "Moves and last use" leaves the case to the program.
+
+# `wu := b % u` where a Cpp1 line spells operator%: the result of a call the
+# translator cannot see does not refer.
+tests/ports/language/cpp1_operator_present_holder_last_use.cpp2 38 u

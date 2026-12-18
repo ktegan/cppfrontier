@@ -1,0 +1,31 @@
+// Source: safety.md "Subscript bounds" and cppfront options.md
+// "-no-subscript-checks": an unchecked subscript, and one with several
+// indexes, whose first index begins with a UFCS call, a function expression
+// or an inspect expression. Each lowers to a lambda, which cannot follow `[`
+// directly, since `[[` begins an attribute. Upstream's output does not compile.
+// flags: -no-subscript-checks
+#include <iostream>
+#include <map>
+#include <vector>
+
+grid: type = {
+    operator[]: (this, i: int, j: int) -> int = i * 10 + j;
+}
+
+holder: <T> type = {
+    v: std::vector<T> = (4, 5, 6);
+    last: (this) -> T = v[v.ssize() - 1];
+}
+
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    std::cout << v[v.ssize() - 1] << " " << v[:() -> int = 0;()] << "\n";
+    m: std::map<int, int> = ();
+    m[v.front()] = 5;
+    std::cout << m[v.front()] << "\n";
+    std::cout << v[inspect v.size() -> int { is 3 = 1; is _ = 0; }] << "\n";
+    g: grid = ();
+    std::cout << g[v.front(), v.back()] << " " << g[v[v.ssize() - 2], 7] << "\n";
+    h: holder<int> = ();
+    std::cout << h.last() << "\n";
+}

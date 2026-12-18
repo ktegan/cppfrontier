@@ -1,0 +1,25 @@
+<h1 id="cpp2-notes">Cpp2 <em>notes</em></h1>
+<p>Cpp2 is a <strong>new syntax</strong> for C++, with <code>x: int = 0;</code> style declarations and <a href="https://hsutter.github.io/cppfront/">docs</a>.</p>
+<h2 id="lists">Lists</h2>
+<ul>
+  <li>first item with <code>a &lt; b</code></li>
+  <li>second item</li>
+  <ul>
+    <li>nested <em>one</em></li>
+    <li>nested <strong>two</strong></li>
+  </ul>
+  <li>third &amp; last</li>
+</ul>
+<ol>
+  <li>step one</li>
+  <li>step two</li>
+</ol>
+<hr/>
+<pre><code class="language-cpp">main: () = { std::cout &lt;&lt; &quot;&lt;hi&gt;&quot;; }
+</code></pre>
+<h2 id="edge-cases">Edge cases</h2>
+<p>Text with * a lone star and <code>**not bold**</code> in code.</p>
+contents:
+- Cpp2 *notes* #cpp2-notes
+  - Lists #lists
+  - Edge cases #edge-cases

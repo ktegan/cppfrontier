@@ -1,0 +1,40 @@
+// Source: LANGUAGE.md "Moves and last use": a `std::unique_ptr` or
+// `std::shared_ptr` that a statement inserts into a container, assigns to a
+// part of a local, or names whole in the initializer of a local, of a holder
+// type is taken over with the object it owns, so what it is put in does not
+// refer to it and it is moved at its last use, as upstream does: a tree whose
+// nodes point to their parent keeps its children in a container of
+// `std::unique_ptr`, which does not compile when they are copied.
+node: type = {
+    public parent: *node;
+    public name: std::string = ();
+    operator=: (out this, p: *node, n: std::string) = { parent = p; name = n; }
+}
+owner: type = {
+    public self: *owner;
+    public value: std::unique_ptr<int> = ();
+    operator=: (out this, move v: std::unique_ptr<int>) = { self = this&; value = (move v); }
+}
+named: @struct type = { value: std::unique_ptr<int>; label: *const char; }
+main: () = {
+    v := std::make_unique<int>(5);
+    o: owner = (v);
+    w := std::make_unique<int>(6);
+    n: named = (w, "six");
+    std::cout << o.value* << " " << n.value* << " " << n.label << "\n";
+    root: node = (nullptr as *node, "root");
+    children: std::vector<std::unique_ptr<node>> = ();
+    first: std::unique_ptr<node> = std::make_unique<node>(root&, "first");
+    children.push_back(first);
+    second := std::make_unique<node>(root&, "second");
+    children.emplace_back(second);
+    third := std::make_unique<node>(children[0].get(), "third");
+    children[1] = third;
+    shared: std::vector<std::shared_ptr<node>> = (1);
+    last := std::make_shared<node>(root&, "last");
+    shared.front() = last;
+    for children do (child) {
+        std::cout << child*.name << " of " << child*.parent*.name << "\n";
+    }
+    std::cout << shared[0]*.name << " of " << shared[0]*.parent*.name << "\n";
+}

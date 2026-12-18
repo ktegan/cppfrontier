@@ -1,0 +1,53 @@
+// Source: functions.md `-> forward T`: a statement parameter or reference
+// local bound to a value that names nothing, as a literal, binds a temporary,
+// one bound to `p*`, and a returned `p*`, refer into the pointee, which is
+// the function's own where `p` holds the address of a local, or holds
+// another pointer that does, `x&*` is `x`, a dereference `o*` of a
+// `std::optional`, `std::expected` or `std::unique_ptr`, which holds its
+// value, refers into `o`, an iterator or pointer from `c.begin()`, `c.end()`,
+// `c.find(k)`, `c.data()` and the like points into a container `c`, and a
+// returned `inspect` refers into each alternative's value
+// (`forward_return_pointees` port). Upstream accepts each and returns a
+// dangling reference.
+// expect-error: (29,49): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (31,64): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (32,67): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (35,5): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (39,5): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (41,58): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (43,48): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (44,57): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (45,38): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (46,65): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (47,54): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (48,72): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (49,80): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (50,95): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (51,64): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (52,66): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (53,79): error: a 'forward' return cannot return a reference into a local variable
+literal: () -> forward const int = { (e := 1) { return e; } }
+g: int = 1;
+sum: (x: int) -> forward const int = { for (x + 1, x) do (e) { return e; } return g; }
+pointee: () -> forward int = { x := 1; p := x&; (inout e := p*) { return e; } }
+element: (n: int) -> forward const int = {
+    v: std::vector<int> = (1, 2);
+    return inspect n -> cpp1_ref<const int> { is 0 = v[0]; is _ = v[1]; };
+}
+bound: (v: std::variant<int, long>) -> forward const int = {
+    w := v;
+    return inspect w -> cpp1_ref<const int> { is int = w as int; is _ = 0; };
+}
+owned: (copy v: std::vector<int>) -> forward const int = inspect v -> cpp1_ref<const int> { is _ = v[0]; };
+main: () = { }
+direct: () -> forward int = { x := 1; p := x&; return p*; }
+chained: () -> forward int = { x := 1; p := x&; q := p; return q*; }
+round: () -> forward int = { x := 1; return (x&)*; }
+held_optional: () -> forward int = { o: std::optional<int> = 1; return o*; }
+held_unique: () -> forward int = { u := new<int>(1); return u*; }
+held_unique_parameter: (copy u: std::unique_ptr<int>) -> forward int = u*;
+iterator: () -> forward int = { v: std::vector<int> = (1, 2); it := v.begin(); return it*; }
+iterator_copy: () -> forward int = { v: std::vector<int> = (1, 2); it := v.begin(); jt := it; return jt*; }
+iterator_direct: () -> forward char = { s: std::string = "ab"; return s.begin()*; }
+iterator_find: () -> forward int = { m: std::map<int, int> = (); return m.find(1)*.second; }
+iterator_data: (copy a: std::array<int, 2>) -> forward int = { p := a.data(); return p*; }

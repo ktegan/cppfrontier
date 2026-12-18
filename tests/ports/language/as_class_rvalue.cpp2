@@ -1,0 +1,28 @@
+// Source: expressions.md "as": `x as B` for a base `B` of `x`'s type is a
+// reference to that base, and `b as D` for a derived `D` a checked downcast.
+// At a last use the operand is moved, so the cast keeps it an rvalue, which
+// a `copy` parameter then takes; a const operand stays const.
+B: type = {
+    public v: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { v = that.v; }
+    operator=: (virtual move this) = { }
+}
+D: type = {
+    this: B = ();
+    operator=: (out this) = { v = 2; }
+    operator=: (out this, that) = { B = that; }
+}
+take: (copy b: B) -> int = b.v;
+look: (b: B) -> int = b.v;
+main: () = {
+    d: D = ();
+    std::cout << take(d as B);
+    cd: const D = ();
+    std::cout << look(cd as B);
+    pb: std::unique_ptr<B> = std::make_unique<D>();
+    std::cout << look(pb* as D);
+    d2: D = ();
+    r: B = d2 as B;
+    std::cout << r.v << "\n";
+}

@@ -1,0 +1,217 @@
+// Source: written for cppfrontier as a larger program that wraps a Cpp1
+// header-only library. Exercises: a mixed file whose Cpp1 units library has
+// class templates with non-type parameters, user-defined literals in an
+// inline namespace, a CRTP mixin, ADL free functions called through UFCS, a
+// functor and macros, used from Cpp2 for a trip planner over
+// std::chrono::sys_seconds with hh_mm_ss, a std::formatter for the
+// library's template, std::ranges::for_each, max and sort with projections,
+// and a std::map keyed by a Cpp2 @enum.
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <compare>
+#include <format>
+#include <iostream>
+#include <map>
+#include <ostream>
+#include <ranges>
+#include <string>
+#include <vector>
+
+namespace units {
+
+// Dimension exponents: length, time.
+template <int L, int T>
+struct quantity {
+    double v = 0;
+    constexpr quantity() = default;
+    constexpr explicit quantity(double x) : v(x) {}
+    constexpr double value() const { return v; }
+    constexpr quantity operator+(quantity o) const { return quantity(v + o.v); }
+    constexpr quantity operator-(quantity o) const { return quantity(v - o.v); }
+    constexpr quantity operator-() const { return quantity(-v); }
+    constexpr quantity& operator+=(quantity o) { v += o.v; return *this; }
+    constexpr quantity operator*(double s) const { return quantity(v * s); }
+    constexpr auto operator<=>(quantity const&) const = default;
+};
+
+template <int L1, int T1, int L2, int T2>
+constexpr quantity<L1 + L2, T1 + T2> operator*(quantity<L1, T1> a, quantity<L2, T2> b) {
+    return quantity<L1 + L2, T1 + T2>(a.v * b.v);
+}
+template <int L1, int T1, int L2, int T2>
+constexpr quantity<L1 - L2, T1 - T2> operator/(quantity<L1, T1> a, quantity<L2, T2> b) {
+    return quantity<L1 - L2, T1 - T2>(a.v / b.v);
+}
+
+using meters = quantity<1, 0>;
+using seconds = quantity<0, 1>;
+using speed = quantity<1, -1>;
+
+// Found by argument-dependent lookup.
+template <int L, int T>
+constexpr quantity<L, T> abs(quantity<L, T> q) { return quantity<L, T>(q.v < 0 ? -q.v : q.v); }
+
+inline double in_km(meters m) { return m.v / 1000.0; }
+inline double in_kmh(speed s) { return s.v * 3.6; }
+
+inline namespace literals {
+constexpr meters operator""_m(long double x) { return meters(static_cast<double>(x)); }
+constexpr meters operator""_km(long double x) { return meters(static_cast<double>(x) * 1000); }
+constexpr meters operator""_km(unsigned long long x) { return meters(static_cast<double>(x) * 1000); }
+constexpr seconds operator""_s(unsigned long long x) { return seconds(static_cast<double>(x)); }
+}
+
+// CRTP: a mixin giving derived types `describe()` through their `name()`.
+template <typename Derived>
+struct named {
+    std::string describe() const {
+        auto const& self = static_cast<Derived const&>(*this);
+        return std::string("<") + self.name() + ">";
+    }
+};
+
+// A functor that accumulates.
+struct running_total {
+    meters sum {};
+    int calls = 0;
+    void operator()(meters m) { sum += m; ++calls; }
+};
+
+#define UNITS_STRINGIFY_(x) #x
+#define UNITS_STRINGIFY(x) UNITS_STRINGIFY_(x)
+#define UNITS_VERSION_MAJOR 2
+#define UNITS_VERSION_MINOR 7
+#define UNITS_VERSION UNITS_STRINGIFY(UNITS_VERSION_MAJOR) "." UNITS_STRINGIFY(UNITS_VERSION_MINOR)
+#define UNITS_CLAMP(x, lo, hi) ((x) < (lo) ? (lo) : (x) > (hi) ? (hi) : (x))
+
+} // namespace units
+
+template <int L, int T>
+struct std::formatter<units::quantity<L, T>> : std::formatter<double> {
+    auto format(units::quantity<L, T> q, std::format_context& ctx) const {
+        auto out = std::formatter<double>::format(q.v, ctx);
+        if constexpr (L == 1 && T == 0) { return std::format_to(out, " m"); }
+        else if constexpr (L == 0 && T == 1) { return std::format_to(out, " s"); }
+        else if constexpr (L == 1 && T == -1) { return std::format_to(out, " m/s"); }
+        else { return std::format_to(out, " m^{}s^{}", L, T); }
+    }
+};
+
+// ---- Cpp2 ------------------------------------------------------------------
+
+using units::literals::_;
+
+time_point: type == std::chrono::sys_seconds;
+
+mode: @enum type = { walk; bike; train; }
+
+mode_speed: (m: mode) -> units::speed = {
+    if m == mode::walk { return 5.0_km / 3600_s; }
+    if m == mode::bike { return 18.0_km / 3600_s; }
+    return 90.0_km / 3600_s;
+}
+
+leg: type = {
+    this: units::named<leg>;
+    public from: std::string;
+    public to: std::string;
+    public distance: units::meters;
+    public how: mode;
+
+    operator=: (out this, f: std::string, t: std::string, d: units::meters, h: mode) = {
+        units::named<leg> = ();
+        from = f;
+        to = t;
+        distance = d;
+        how = h;
+    }
+    operator=: (out this, that) = { }
+
+    name: (this) -> std::string = from + "->" + to;
+    duration: (this) -> std::chrono::seconds = {
+        t := distance / mode_speed(how);
+        return std::chrono::seconds(std::lround(t.value()));
+    }
+}
+
+operator<<: (inout os: std::ostream, l: leg) -> forward std::ostream = {
+    return os << std::format("{:>9} -> {:<9} {:7.2f} km by {}", l.from, l.to, units::in_km(l.distance), l.how.to_string());
+}
+
+stop: @struct type = {
+    place: std::string = ();
+    arrive: time_point = ();
+    depart: time_point = ();
+}
+
+hhmm: (t: time_point) -> std::string = {
+    day := std::chrono::floor<std::chrono::days>(t);
+    hms: std::chrono::hh_mm_ss<std::chrono::seconds> = (t - day);
+    return std::format("{:02}:{:02}", hms.hours().count(), hms.minutes().count());
+}
+
+plan: (legs: std::vector<leg>, start: time_point, layover: std::chrono::minutes) -> std::vector<stop> = {
+    stops: std::vector<stop> = ();
+    now := start;
+    stops.push_back(stop(legs.front().from, now, now));
+    for legs do (l) {
+        now += l.duration();
+        arrive := now;
+        if l& != legs.back()& { now += layover; }
+        stops.push_back(stop(l.to, arrive, now));
+    }
+    return stops;
+}
+
+main: () -> int = {
+    std::cout << "units " << UNITS_VERSION << "\n";
+    legs: std::vector<leg> = ();
+    legs.push_back(leg("home", "station", 1.2_km, mode::walk));
+    legs.push_back(leg("station", "harbour", 54_km, mode::train));
+    legs.push_back(leg("harbour", "lighthouse", 7.5_km, mode::bike));
+    legs.push_back(leg("lighthouse", "cafe", 800.0_m, mode::walk));
+
+    for legs do (l) { std::cout << l << "  " << l.describe() << "\n"; }
+
+    total: units::running_total = ();
+    total = std::ranges::for_each(legs | std::views::transform(:(l: leg) = l.distance), total).fun;
+    std::cout << std::format("total {:.1f} over {} legs\n", total.sum, total.calls);
+
+    start: time_point = std::chrono::sys_days(std::chrono::year(2025) / 6 / 14) + std::chrono::hours(8) + std::chrono::minutes(15);
+    stops := plan(legs, start, std::chrono::minutes(10));
+    for stops do (s) {
+        if s.arrive == s.depart {
+            std::cout << std::format("{:<11} {}\n", s.place, hhmm(s.arrive));
+        } else {
+            std::cout << std::format("{:<11} {} - {}\n", s.place, hhmm(s.arrive), hhmm(s.depart));
+        }
+    }
+    trip := stops.back().arrive - stops.front().depart;
+    std::cout << std::format("trip {} ({:%H:%M})\n", std::chrono::duration_cast<std::chrono::minutes>(trip), trip);
+
+    // Units arithmetic and comparisons, ADL abs through UFCS.
+    a := 3.0_km - 4500.0_m;
+    std::cout << std::format("a = {:.0f}, |a| = {:.0f}, a.abs() = {:.0f}\n", a, units::abs(a), a.abs());
+    area := 2.0_km * 300.0_m;
+    std::cout << std::format("area {:.0f}\n", area);
+    v := 100.0_m / 9_s;
+    std::cout << std::format("sprint {:.2f} = {:.1f} km/h\n", v, units::in_kmh(v));
+    std::cout << "faster than a bike: " << (v > mode_speed(mode::bike)) << "\n";
+    clamped := UNITS_CLAMP(units::in_kmh(v), 0.0, 30.0);
+    std::cout << "clamped " << clamped << "\n";
+
+    // Longest leg by distance, sorted by duration.
+    longest := std::ranges::max(legs, std::less(), :(l: leg) = l.distance);
+    std::cout << "longest: " << longest.name() << "\n";
+    by_time := legs;
+    std::ranges::sort(by_time, :(x: leg, y: leg) -> bool = x.duration() < y.duration());
+    for by_time do (l) { std::cout << std::format("{:>12} {}\n", l.name(), l.duration()); }
+
+    // Time per mode in a map keyed by the Cpp2 enum.
+    per_mode: std::map<mode, std::chrono::seconds> = ();
+    for legs do (l) { per_mode[l.how] += l.duration(); }
+    for per_mode do (kv) { std::cout << std::format("{}: {}\n", kv.first.to_string(), kv.second); }
+    return 0;
+}

@@ -1,0 +1,206 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a line diff by longest common subsequence and a
+// three-way merge with conflict markers, over std::vector and std::span of
+// std::string_view lines into the input strings, a precondition on a slice,
+// a function expression that updates the merge position through captured
+// addresses, and destructuring of named returns.
+// Upstream: an unnamed object at expression scope cannot have a deduced
+// type, for the destructuring declarations.
+// flags: -experiment=destructuring
+#include <iostream>
+#include <vector>
+#include <string>
+#include <string_view>
+#include <span>
+#include <algorithm>
+#include <ranges>
+#include <sstream>
+
+
+lines_of: (text: std::string_view) -> std::vector<std::string_view> = {
+    out: std::vector<std::string_view> = ();
+    rest := text;
+    while !rest.empty() {
+        nl := rest.find('\n');
+        if nl == rest.npos {
+            out.push_back(rest);
+            break;
+        }
+        out.push_back(rest.substr(0, nl));
+        rest.remove_prefix(nl + 1);
+    }
+    return out;
+}
+
+// matched pairs (i in a, j in b), increasing
+match: @value type = {
+    public a: int = 0;
+    public b: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, x: int, y: int) = { a = x; b = y; }
+}
+
+lcs: (a: std::span<const std::string_view>, b: std::span<const std::string_view>) -> std::vector<match> = {
+    n := a.ssize();
+    m := b.ssize();
+    table := std::vector<std::vector<int>>(cpp2::unchecked_narrow<std::size_t>(n + 1), std::vector<int>(cpp2::unchecked_narrow<std::size_t>(m + 1), 0));
+    i := n - 1;
+    while i >= 0 next i-- {
+        j := m - 1;
+        while j >= 0 next j-- {
+            if a[i] == b[j] { table[i][j] = table[i + 1][j + 1] + 1; }
+            else { table[i][j] = std::max(table[i + 1][j], table[i][j + 1]); }
+        }
+    }
+    out: std::vector<match> = ();
+    (copy x := 0, copy y := 0) while x < n && y < m {
+        if a[x] == b[y] {
+            out.push_back(match(cpp2::unchecked_narrow<int>(x), cpp2::unchecked_narrow<int>(y)));
+            x++;
+            y++;
+        } else if table[x + 1][y] >= table[x][y + 1] {
+            x++;
+        } else {
+            y++;
+        }
+    }
+    return out;
+}
+
+hunk_kind: @enum type = { stable; ours; theirs; same; conflict; }
+
+hunk: type = {
+    public kind: hunk_kind = hunk_kind::stable;
+    public base: std::vector<std::string_view> = ();
+    public mine: std::vector<std::string_view> = ();
+    public yours: std::vector<std::string_view> = ();
+    operator=: (out this) = { }
+    operator=: (out this, that) = {
+        kind = that.kind;
+        base = that.base;
+        mine = that.mine;
+        yours = that.yours;
+    }
+}
+
+slice: (v: std::span<const std::string_view>, from: int, to: int) -> std::vector<std::string_view>
+    pre(0 <= from && from <= to && to <= v.ssize())
+= {
+    s := v.subspan(from as std::size_t, (to - from) as std::size_t);
+    return (s.begin(), s.end());
+}
+
+diff3: (o: std::vector<std::string_view>, a: std::vector<std::string_view>, b: std::vector<std::string_view>) -> std::vector<hunk> = {
+    ma := lcs(o, a);
+    mb := lcs(o, b);
+    // base lines matched in both
+    in_a := std::vector<int>(o.size(), -1);
+    in_b := std::vector<int>(o.size(), -1);
+    for ma do (m) { in_a[m.a] = m.b; }
+    for mb do (m) { in_b[m.a] = m.b; }
+
+    out: std::vector<hunk> = ();
+    io := 0;
+    ia := 0;
+    ib := 0;
+    emit := :(kind: hunk_kind, o1: int, a1: int, b1: int) = {
+        h: hunk = ();
+        h.kind = kind;
+        h.base = slice(o$, io&$*, o1);
+        h.mine = slice(a$, ia&$*, a1);
+        h.yours = slice(b$, ib&$*, b1);
+        if !h.base.empty() || !h.mine.empty() || !h.yours.empty() { out&$*.push_back(h); }
+        io&$* = o1;
+        ia&$* = a1;
+        ib&$* = b1;
+    };
+    while io < o.ssize() || ia < a.ssize() || ib < b.ssize() {
+        // stable run
+        k := io;
+        while k < o.ssize() && in_a[k] == ia + (k - io) && in_b[k] == ib + (k - io) { k++; }
+        if k > io {
+            n := k - io;
+            emit(hunk_kind::stable, k, ia + n, ib + n);
+            continue;
+        }
+        // find the next base line matched in both
+        next := io;
+        while next < o.ssize() && (in_a[next] < 0 || in_b[next] < 0) { next++; }
+        a_end := a.ssize();
+        b_end := b.ssize();
+        if next < o.ssize() {
+            a_end = in_a[next];
+            b_end = in_b[next];
+        }
+        base_part := slice(o, io, next);
+        mine_part := slice(a, ia, a_end);
+        yours_part := slice(b, ib, b_end);
+        kind := hunk_kind::conflict;
+        if mine_part == base_part { kind = hunk_kind::theirs; }
+        else if yours_part == base_part { kind = hunk_kind::ours; }
+        else if mine_part == yours_part { kind = hunk_kind::same; }
+        emit(kind, next, a_end, b_end);
+    }
+    return out;
+}
+
+merge: (base: std::string, mine: std::string, yours: std::string) -> (text: std::string, conflicts: int) = {
+    text = "";
+    conflicts = 0;
+    hunks := diff3(lines_of(base), lines_of(mine), lines_of(yours));
+    add := :(inout t: std::string, ls: std::vector<std::string_view>) = {
+        for ls do (l) {
+            t += l;
+            t += "\n";
+        }
+    };
+    for hunks do (h) {
+        if h.kind == hunk_kind::stable || h.kind == hunk_kind::ours || h.kind == hunk_kind::same {
+            add(text, h.mine);
+        } else if h.kind == hunk_kind::theirs {
+            add(text, h.yours);
+        } else {
+            conflicts++;
+            text += "<<<<<<< mine\n";
+            add(text, h.mine);
+            text += "||||||| base\n";
+            add(text, h.base);
+            text += "=======\n";
+            add(text, h.yours);
+            text += ">>>>>>> yours\n";
+        }
+    }
+}
+
+show_diff: (a: std::string, b: std::string) = {
+    la := lines_of(a);
+    lb := lines_of(b);
+    ms := lcs(la, lb);
+    ia := 0;
+    ib := 0;
+    for ms do (m) {
+        while ia < m.a next ia++ { std::cout << "- " << la[ia] << "\n"; }
+        while ib < m.b next ib++ { std::cout << "+ " << lb[ib] << "\n"; }
+        std::cout << "  " << la[ia] << "\n";
+        ia++;
+        ib++;
+    }
+    while ia < la.ssize() next ia++ { std::cout << "- " << la[ia] << "\n"; }
+    while ib < lb.ssize() next ib++ { std::cout << "+ " << lb[ib] << "\n"; }
+}
+
+main: () = {
+    base: std::string = "alpha\nbeta\ngamma\ndelta\nepsilon\n";
+    mine: std::string = "alpha\nBETA\ngamma\ndelta\nepsilon\nzeta\n";
+    yours: std::string = "alpha\nbeta\ngamma\nDELTA\nepsilon\n";
+    show_diff(base, mine);
+    std::cout << "--\n";
+    (text, n) := merge(base, mine, yours);
+    std::cout << text << "conflicts (n)$\n--\n";
+
+    clash: std::string = "alpha\nbeta?\ngamma\ndelta\nepsilon\n";
+    (text2, n2) := merge(base, mine, clash);
+    std::cout << text2 << "conflicts (n2)$\n--\n";
+    (text3, n3) := merge(base, clash, clash);
+    std::cout << text3 << "conflicts (n3)$\n";
+}

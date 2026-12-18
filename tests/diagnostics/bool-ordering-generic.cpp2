@@ -1,0 +1,5 @@
+// expect-error: 2:26 [bool-ordering]
+before: (a, b) -> bool = a < b;
+main: () = {
+    std::cout << before(true, false);
+}

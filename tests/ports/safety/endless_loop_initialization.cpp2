@@ -1,0 +1,26 @@
+// Source: written for cppfrontier. A `while true` or `do ... while true` loop
+// that no `break` leaves ends its path, as `throw` and a call of a function
+// that does not return do, so an `out` parameter or a named return value
+// needs no initialization after it.
+#include <stdexcept>
+half: (n: int, out r: int) = {
+    if n % 2 == 0 { r = n / 2; return; }
+    (copy i := 0) while true {
+        if i++ == 3 { throw(std::invalid_argument("odd")); }
+    }
+}
+root: (n: int) -> (r: int) = {
+    if n == 16 { r = 4; return; }
+    do {
+        throw(std::invalid_argument("not 16"));
+    } while (true);
+}
+main: () = {
+    a: int;
+    half(8, out a);
+    std::cout << a << " " << root(16) << "\n";
+    try { b: int; half(3, out b); }
+    catch (e: std::invalid_argument) { std::cout << e.what() << "\n"; }
+    try { _ = root(2); }
+    catch (e: std::invalid_argument) { std::cout << e.what() << "\n"; }
+}

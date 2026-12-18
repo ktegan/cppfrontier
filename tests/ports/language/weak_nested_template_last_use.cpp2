@@ -1,0 +1,25 @@
+// Source: LANGUAGE.md "Moves and last use": a standard class template of a
+// type of this program that holds a `std::weak_ptr`,
+// `std::vector<hbox<std::weak_ptr<T>>>`, also through the `decltype` of a
+// local that observes, `hbox<decltype(g)>` for `g := std::get<1>(t);`,
+// observes the `std::shared_ptr` a value inserted into it was made from, so
+// a later `bs[0].v.lock()` keeps it from being moved before it: each `take`
+// copies.
+// Upstream moves the shared pointers, and the locks find them expired.
+take: (copy x: std::shared_ptr<std::string>) -> std::size_t = x*.size();
+hbox: @struct <T> type = { v: T; }
+main: () = {
+    o: std::shared_ptr<std::string> = std::make_shared<std::string>("a string a boxed weak_ptr observes");
+    bs: std::vector<hbox<std::weak_ptr<std::string>>> = ();
+    bs.push_back(hbox<std::weak_ptr<std::string>>(o));
+    n := take(o);
+    std::cout << n << " " << (bs[0].v.lock() != nullptr) << "\n";
+
+    q: std::shared_ptr<std::string> = std::make_shared<std::string>("a string a deduced boxed weak_ptr observes");
+    t := std::tuple(0, std::weak_ptr(q));
+    g := std::get<1>(t);
+    cs: std::vector<hbox<decltype(g)>> = ();
+    cs.push_back(hbox<decltype(g)>(g));
+    m := take(q);
+    std::cout << m << " " << (cs[0].v.lock() != nullptr) << "\n";
+}

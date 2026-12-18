@@ -1,0 +1,13 @@
+// Source: types.md: `public`, `protected` and `private` begin a type-scope
+// declaration; a Cpp1 habit of marking a namespace member or a local is
+// diagnosed in every scope, with upstream's message.
+// expect-error: (7,1): error: an access-specifier is only allowed on a type-scope (member) declaration
+// expect-error: (9,5): error: an access-specifier is only allowed on a type-scope (member) declaration
+// expect-error: (12,5): error: an access-specifier is only allowed on a type-scope (member) declaration
+public limit: int = 10;
+N: namespace = {
+    private helper: () -> int = 1;
+}
+main: () = {
+    protected x := N::helper();
+}

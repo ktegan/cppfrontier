@@ -1,0 +1,91 @@
+// Source: LANGUAGE.md "Moves and last use": `std::get<i>(x)`,
+// `std::get<T>(x)` and `std::get_if<i>(x&)*`, also through a namespace alias
+// of `std` or a local pointer `p := std::get_if<i>(x&);` and its copies, name
+// a part of `x`, so assigning to one, or passing one `inout` or `out`, makes
+// `x` refer to what the value refers to, unless the value's type is the
+// element's.
+// Each `take` but the last copies, since the tuple, pair or variant views
+// `s`; the last moves `s`, which the tuple's string element copies.
+// Upstream moves each `s`, so printing the view reads freed memory.
+take: (copy s: std::string) -> std::size_t = s.size();
+assign: (inout x: std::string_view, y: std::string) = { x = y; }
+fill: (out x: std::string_view, y: std::string) = { x = y; }
+n: namespace == std;
+main: () = {
+    t: std::tuple<std::string, std::string_view> = ();
+    s: std::string = "a string assigned to a tuple's view";
+    std::get<1>(t) = s;
+    ns := take(s);
+    std::cout << ns << " " << std::get<1>(t) << "\n";
+
+    a: std::string = "a string assigned by the view's type";
+    std::get<std::string_view>(t) = a;
+    na := take(a);
+    std::cout << na << " " << std::get<1>(t) << "\n";
+
+    i: std::string = "a string assigned through an inout parameter";
+    assign(std::get<1>(t), i);
+    ni := take(i);
+    std::cout << ni << " " << std::get<1>(t) << "\n";
+
+    o: std::string = "a string assigned through an out parameter";
+    fill(out std::get<1>(t), o);
+    no := take(o);
+    std::cout << no << " " << std::get<1>(t) << "\n";
+
+    p: std::pair<std::string, std::string_view> = ();
+    w: std::string = "a string assigned to a pair's view";
+    std::get<1>(p) = w;
+    nw := take(w);
+    std::cout << nw << " " << p.second << "\n";
+
+    v: std::variant<std::string_view, int> = ();
+    e: std::string = "a string assigned to a variant's view";
+    std::get<0>(v) = e;
+    ne := take(e);
+    std::cout << ne << " " << std::get<0>(v) << "\n";
+
+    l: std::string = "a string assigned through an alias of std";
+    n::get<1>(t) = l;
+    nl := take(l);
+    std::cout << nl << " " << std::get<1>(t) << "\n";
+
+    g: std::variant<std::string_view, int> = ();
+    f: std::string = "a string assigned through get_if";
+    std::get_if<0>(g&)* = f;
+    nf := take(f);
+    std::cout << nf << " " << std::get<0>(g) << "\n";
+
+    y: std::string = "a string assigned through get_if by type";
+    std::get_if<std::string_view>(g&)* = y;
+    ny := take(y);
+    std::cout << ny << " " << std::get<0>(g) << "\n";
+
+    r: std::string = "a string assigned through get_if inout";
+    assign(std::get_if<0>(g&)*, r);
+    nr := take(r);
+    std::cout << nr << " " << std::get<0>(g) << "\n";
+
+    k: std::string = "a string assigned through a get_if pointer";
+    pk := std::get_if<0>(g&);
+    pk* = k;
+    nk := take(k);
+    std::cout << nk << " " << std::get<0>(g) << "\n";
+
+    m: std::string = "a string assigned through a get_if pointer by type";
+    pm := std::get_if<std::string_view>(g&);
+    pm* = m;
+    nm := take(m);
+    std::cout << nm << " " << std::get<0>(g) << "\n";
+
+    q: std::string = "a string assigned through a copied get_if pointer";
+    pq := std::get_if<0>(g&);
+    cq := pq;
+    cq* = q;
+    nq := take(q);
+    std::cout << nq << " " << std::get<0>(g) << "\n";
+
+    c: std::string = "a string the tuple copies";
+    std::get<0>(t) = c;
+    std::cout << take(c) << " " << std::get<0>(t) << "\n";
+}

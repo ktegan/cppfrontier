@@ -1,0 +1,7 @@
+// The type of the dangling_view_header_constructor port: its constructor
+// reads a view it does not keep.
+counted: type = {
+    view: std::string_view = ();
+    public size: i64 = 0;
+    operator=: (out this, s: std::string_view) = { size = s.ssize(); }
+}

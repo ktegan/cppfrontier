@@ -1,0 +1,22 @@
+// Overloads of a header's functions with named return values: the header's
+// take `parse_ret`, so this file's take the next name, `parse_ret_2`, each in
+// its file's own inline namespace, and a function names its own qualified.
+// Upstream declares `struct parse_ret` twice.
+#include "named_return_header_overload.h2"
+parse: (s: std::string, base: int) -> (value: int, digits: std::ptrdiff_t) = {
+    value = std::stoi(s, nullptr, base);
+    digits = s.ssize();
+}
+first: (v: std::vector<int>) -> (n: int) = { n = v[0]; }
+P: namespace = {
+    pair: (k: int) -> (a: int, b: int) = { a = k; b = k * 2; }
+}
+main: () = {
+    r := parse("42");
+    s := parse("ff", 16);
+    std::cout << r.value << " " << r.ok << " " << s.value << " " << s.digits << "\n";
+    std::cout << first("xy") << " " << first(std::vector<int>(1, 7)) << "\n";
+    p := P::pair();
+    q := P::pair(5);
+    std::cout << p.a << p.b << " " << q.a << q.b << "\n";
+}

@@ -1,0 +1,22 @@
+// Source: types.md "operator<=>". An `operator==` whose parameter names the
+// type qualified, `::F`, or through a member alias, `Self`, compares with
+// `that`, so no defaulted `==` is added beside it.
+F: type = {
+    public x: int = 0;
+    operator=: (out this, v: int) = { x = v; }
+    operator<=>: (this, that) -> std::strong_ordering;
+    operator==: (this, o: ::F) -> bool = x == o.x;
+}
+G: type = {
+    public x: int = 0;
+    Self: type == G;
+    operator=: (out this, v: int) = { x = v; }
+    operator<=>: (this, that) -> std::strong_ordering;
+    operator==: (this, o: Self) -> bool = x == o.x;
+}
+main: () = {
+    a: F = (1);
+    b: F = (2);
+    g: G = (1);
+    std::cout << (a == b) << (a < b) << (g == g) << "\n";
+}

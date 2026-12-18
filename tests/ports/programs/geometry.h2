@@ -1,0 +1,140 @@
+// 2D geometry used by geometry_transforms.cpp2: vectors, 3x3 affine
+// matrices with operators, and shapes with an @interface.
+
+#include <array>
+#include <cmath>
+#include <string>
+#include <vector>
+#include <memory>
+#include <numbers>
+
+geo: namespace = {
+
+vec2: @value type = {
+    public x: double = 0.0;
+    public y: double = 0.0;
+
+    operator=: (implicit out this, x_: double, y_: double) = {
+        x = x_;
+        y = y_;
+    }
+
+    operator+: (this, that) -> vec2 = (x + that.x, y + that.y);
+    operator-: (this, that) -> vec2 = (x - that.x, y - that.y);
+    operator*: (this, k: double) -> vec2 = (x * k, y * k);
+    operator+=: (inout this, that) -> forward vec2 = {
+        x += that.x;
+        y += that.y;
+        return this;
+    }
+
+    dot: (this, that) -> double = x * that.x + y * that.y;
+    cross: (this, that) -> double = x * that.y - y * that.x;
+    length: (this) -> double = std::sqrt(dot(this));
+}
+
+operator*: (k: double, v: vec2) -> vec2 = v * k;
+
+// Row-major 3x3 matrix for affine transforms of points (x, y, 1).
+mat3: @value type = {
+    m: std::array<double, 9> = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
+
+    operator=: (implicit out this, values: std::array<double, 9>) = {
+        m = values;
+    }
+
+    identity: () -> mat3 = ();
+
+    translate: (t: vec2) -> mat3 = :std::array<double, 9> = (1.0, 0.0, t.x, 0.0, 1.0, t.y, 0.0, 0.0, 1.0);
+
+    scale: (sx: double, sy: double) -> mat3 = :std::array<double, 9> = (sx, 0.0, 0.0, 0.0, sy, 0.0, 0.0, 0.0, 1.0);
+
+    rotate: (degrees: double) -> mat3 = {
+        r := degrees * std::numbers::pi / 180.0;
+        c := std::cos(r);
+        s := std::sin(r);
+        return :std::array<double, 9> = (c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0);
+    }
+
+    operator(): (this, row: int, col: int) -> double = m[row * 3 + col];
+
+    operator*: (this, that) -> mat3 = {
+        out: std::array<double, 9> = ();
+        for 0 ..< 3 do (i) {
+            for 0 ..< 3 do (j) {
+                sum := 0.0;
+                for 0 ..< 3 do (k) { sum += this(i, k) * that(k, j); }
+                out[i * 3 + j] = sum;
+            }
+        }
+        return out;
+    }
+
+    operator*: (this, p: vec2) -> vec2 = (
+        m[0] * p.x + m[1] * p.y + m[2],
+        m[3] * p.x + m[4] * p.y + m[5]
+    );
+
+    determinant: (this) -> double = m[0] * (m[4] * m[8] - m[5] * m[7])
+        - m[1] * (m[3] * m[8] - m[5] * m[6])
+        + m[2] * (m[3] * m[7] - m[4] * m[6]);
+}
+
+shape: @interface type = {
+    area: (this) -> double;
+    centroid: (this) -> vec2;
+    transformed: (this, t: mat3) -> std::unique_ptr<shape>;
+    kind: (this) -> std::string;
+}
+
+polygon: type = {
+    this: shape = ();
+    public points: std::vector<vec2>;
+
+    operator=: (out this, p: std::vector<vec2>) = {
+        points = p;
+    }
+
+    area: (override this) -> double = {
+        a := 0.0;
+        for 0 ..< points.size() do (i) {
+            a += points[i].cross(points[(i + 1) % points.size()]);
+        }
+        return std::abs(a) / 2.0;
+    }
+
+    centroid: (override this) -> vec2 = {
+        sum: vec2 = ();
+        for points do (p) { sum += p; }
+        return sum * (1.0 / unchecked_narrow<double>(points.size()));
+    }
+
+    transformed: (override this, t: mat3) -> std::unique_ptr<shape> = {
+        out: std::vector<vec2> = ();
+        for points do (p) { out.push_back(t * p); }
+        return std::make_unique<polygon>(out);
+    }
+
+    kind: (override this) -> std::string = "polygon((points.size())$)";
+}
+
+circle: type = {
+    this: shape = ();
+    public center: vec2;
+    public radius: double;
+
+    operator=: (out this, c: vec2, r: double) = {
+        center = c;
+        radius = r;
+    }
+
+    area: (override this) -> double = std::numbers::pi * radius * radius;
+    centroid: (override this) -> vec2 = center;
+    transformed: (override this, t: mat3) -> std::unique_ptr<shape> = {
+        // Uniform scale is the square root of the determinant.
+        return std::make_unique<circle>(t * center, radius * std::sqrt(std::abs(t.determinant())));
+    }
+    kind: (override this) -> std::string = "circle";
+}
+
+}

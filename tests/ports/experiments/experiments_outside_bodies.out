@@ -1,0 +1,4 @@
+violation: integer addition overflow
+40000 1 1
+violation: integer multiplication overflow
+violation: integer addition overflow

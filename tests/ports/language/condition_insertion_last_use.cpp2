@@ -1,0 +1,32 @@
+// Source: LANGUAGE.md "Moves and last use": an inserting member call in a
+// condition, a loop's `next` clause or an initializer inserts as one in an
+// expression statement does, so a later use of the container keeps the
+// string from being moved before it: each `take` copies.
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+main: () = {
+    b: std::string = "a string long enough to live on the heap b";
+    bt: std::atomic<*std::string> = ();
+    f := bt.load();
+    while !bt.compare_exchange_weak(f, b&) { }
+    pb := bt.load();
+    std::cout << take(b) << " [" << pb* << "]\n";
+
+    c: std::string = "a string long enough to live on the heap c";
+    v: std::vector<*std::string> = ();
+    if v.emplace_back(c&) != nullptr { }
+    pc := v[0];
+    std::cout << take(c) << " [" << pc* << "]\n";
+
+    d: std::string = "a string long enough to live on the heap d";
+    w: std::vector<*std::string> = ();
+    i := 0;
+    while i < 1 next w.push_back(d&) { i++; }
+    pd := w[0];
+    std::cout << take(d) << " [" << pd* << "]\n";
+
+    e: std::string = "a string long enough to live on the heap e";
+    et: std::atomic<*std::string> = ();
+    old := et.exchange(e&);
+    pe := et.load();
+    std::cout << (old == nullptr) << take(e) << " [" << pe* << "]\n";
+}

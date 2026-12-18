@@ -1,0 +1,6 @@
+// expect-error: 4:12 [ufcs-no-viable]
+main: () = {
+    s: std::string = "abcdef";
+    t := s.substr(1, 2, 3, 4);
+    std::cout << t.size();
+}

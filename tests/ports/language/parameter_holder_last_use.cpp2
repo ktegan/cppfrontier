@@ -1,0 +1,48 @@
+// A parameter, a member of `this` or a namespace-scope object assigned or
+// inserted a view of a local refers to it as a local holder would: a later
+// mention of it keeps the local from being moved before it. Short strings
+// show a move: a moved-from short string's characters change.
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+keep: (copy s: std::string) -> std::string = s;
+
+parser: type = {
+    public cur: std::string_view = ();
+    public history: std::vector<std::string> = ();
+    feed: (inout this, copy line: std::string) = {
+        cur = line;
+        history.push_back(line);
+        std::cout << "[" << cur << "] " << history.size() << "\n";
+        cur = "";
+    }
+}
+
+last: std::string_view = "";
+
+remember: (copy s: std::string) -> std::string = {
+    last = s;
+    r := keep(s);
+    std::cout << "[" << last << "]\n";
+    last = "";
+    return r;
+}
+
+collect: (inout views: std::vector<std::string_view>, copy s: std::string) -> std::string = {
+    views.push_back(s);
+    k := keep(s);
+    std::cout << "[" << views.back() << "]\n";
+    views.pop_back();
+    return k;
+}
+
+main: () = {
+    p: parser = ();
+    p.feed("line");
+    std::cout << p.history[0] << "\n";
+    std::cout << remember("glob") << "\n";
+    views: std::vector<std::string_view> = ();
+    std::cout << collect(views, "tiny") << " " << views.size() << "\n";
+}

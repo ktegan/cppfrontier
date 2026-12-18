@@ -1,0 +1,44 @@
+// Source: LANGUAGE.md "Moves and last use": a `std::weak_ptr` local, or a
+// part of a local of that type, passed `out`, or to a candidate that takes
+// it `inout`, or as the receiver of `swap`, is assigned from the call's
+// other arguments, which it observes, so a later mention of it keeps the
+// shared pointer from being moved before it: each `take` copies, and
+// `lock()` still finds the string. `swap` exchanges values of one type,
+// so `k.w` does not refer to `v`, and `_ = v;` keeps the last use of `v`
+// from moving it into `swap`'s reference parameter.
+// Upstream moves `a`, `b` and `c`, so `lock()` returns an empty pointer.
+whandle: @struct type = { w: std::weak_ptr<std::string> = (); }
+assign: (inout w: std::weak_ptr<std::string>, sp: std::shared_ptr<std::string>) = { w = sp; }
+make: (out w: std::weak_ptr<std::string>, sp: std::shared_ptr<std::string>) = { w = sp; }
+take: (copy p: std::shared_ptr<std::string>) -> std::size_t = {
+    n := p*.size();
+    p.reset();
+    return n;
+}
+main: () = {
+    a := std::make_shared<std::string>("a shared string long enough for the heap, a");
+    w: std::weak_ptr<std::string> = ();
+    assign(w, a);
+    na := take(a);
+    std::cout << na << " [" << w.lock()* << "]\n";
+
+    b := std::make_shared<std::string>("a shared string long enough for the heap, b");
+    h: whandle = ();
+    assign(h.w, b);
+    nb := take(b);
+    std::cout << nb << " [" << h.w.lock()* << "]\n";
+
+    c := std::make_shared<std::string>("a shared string long enough for the heap, c");
+    g: whandle = ();
+    make(out g.w, c);
+    nc := take(c);
+    std::cout << nc << " [" << g.w.lock()* << "]\n";
+
+    d := std::make_shared<std::string>("a shared string long enough for the heap, d");
+    k: whandle = ();
+    v: std::weak_ptr<std::string> = d;
+    k.w.swap(v);
+    _ = v;
+    nd := take(d);
+    std::cout << nd << " [" << k.w.lock()* << "]\n";
+}

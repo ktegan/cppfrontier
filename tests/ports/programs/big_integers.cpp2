@@ -1,0 +1,216 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: arbitrary-precision unsigned/signed integers:
+// operators, <=>, compound assignment, implicit conversion from i64, string
+// parsing, and generic algorithms (factorial, fibonacci, power) over any numeric
+// type. Upstream: a std::strong_ordering compared with the literal 0,
+// which upstream's runtime rejects as incompatible types.
+
+bigint: @copyable type = {
+    digits: std::vector<u32> = ();   // base 1e9, little-endian
+    negative: bool = false;
+
+    base: u32 == 1000000000;
+
+    operator=: (implicit out this) = { }
+
+    operator=: (implicit out this, v: i64) = {
+        negative = v < 0;
+        m: u64 = 0;
+        if negative { m = unchecked_narrow<u64>(-(v + 1)) + 1; }
+        else { m = unchecked_narrow<u64>(v); }
+        while m > 0u {
+            digits.push_back(unchecked_narrow<u32>(m % base));
+            m /= base;
+        }
+    }
+
+    operator=: (out this, s: std::string_view) = {
+        text := s;
+        if !text.empty() && text[0] == '-' {
+            negative = true;
+            text.remove_prefix(1);
+        }
+        end := text.ssize();
+        while end > 0 {
+            start := std::max(0z, end - 9);
+            chunk := text.substr(unchecked_narrow<size_t>(start), unchecked_narrow<size_t>(end - start));
+            v: u32 = 0;
+            for chunk do (c) { v = v * 10 + unchecked_narrow<u32>(c - '0'); }
+            digits.push_back(v);
+            end = start;
+        }
+        trim();
+    }
+
+    trim: (inout this) = {
+        while !digits.empty() && digits.back() == 0 { digits.pop_back(); }
+        if digits.empty() { negative = false; }
+    }
+
+    is_zero: (this) -> bool = digits.empty();
+
+    compare_magnitude: (a: bigint, b: bigint) -> std::strong_ordering = {
+        if a.digits.ssize() != b.digits.ssize() { return a.digits.ssize() <=> b.digits.ssize(); }
+        (copy i := a.digits.ssize() - 1)
+        while i >= 0 next i-- {
+            if a.digits[i] != b.digits[i] { return a.digits[i] <=> b.digits[i]; }
+        }
+        return std::strong_ordering::equal;
+    }
+
+    add_magnitude: (a: bigint, b: bigint) -> bigint = {
+        r: bigint = ();
+        carry: u64 = 0;
+        (copy i := 0)
+        while i < std::max(a.digits.ssize(), b.digits.ssize()) || carry != 0 next i++ {
+            s := carry;
+            if i < a.digits.ssize() { s += a.digits[i]; }
+            if i < b.digits.ssize() { s += b.digits[i]; }
+            r.digits.push_back(unchecked_narrow<u32>(s % base));
+            carry = s / base;
+        }
+        return r;
+    }
+
+    // |a| - |b|, requires |a| >= |b|.
+    sub_magnitude: (a: bigint, b: bigint) -> bigint = {
+        r: bigint = ();
+        borrow: i64 = 0;
+        (copy i := 0)
+        while i < a.digits.ssize() next i++ {
+            d: i64 = a.digits[i] as i64 - borrow;
+            if i < b.digits.ssize() { d -= b.digits[i] as i64; }
+            borrow = 0;
+            if d < 0 { d += base as i64; borrow = 1; }
+            r.digits.push_back(unchecked_narrow<u32>(d));
+        }
+        r.trim();
+        return r;
+    }
+
+    operator-: (this) -> bigint = {
+        r := this;
+        if !r.is_zero() { r.negative = !negative; }
+        return r;
+    }
+
+    operator+: (this, o: bigint) -> bigint = {
+        if negative == o.negative {
+            r := add_magnitude(this, o);
+            r.negative = negative;
+            r.trim();
+            return r;
+        }
+        if compare_magnitude(this, o) >= 0 {
+            r := sub_magnitude(this, o);
+            if !r.is_zero() { r.negative = negative; }
+            return r;
+        }
+        r := sub_magnitude(o, this);
+        if !r.is_zero() { r.negative = o.negative; }
+        return r;
+    }
+
+    operator-: (this, o: bigint) -> bigint = this + -o;
+
+    operator*: (this, o: bigint) -> bigint = {
+        if is_zero() || o.is_zero() { return (); }
+        acc: std::vector<u64> = ();
+        acc.resize(digits.size() + o.digits.size() + 1);
+        (copy i := 0)
+        while i < digits.ssize() next i++ {
+            carry: u64 = 0;
+            (copy j := 0)
+            while j < o.digits.ssize() || carry != 0 next j++ {
+                cur := acc[i + j] + carry;
+                if j < o.digits.ssize() { cur += (digits[i] as u64) * o.digits[j]; }
+                acc[i + j] = cur % base;
+                carry = cur / base;
+            }
+        }
+        r: bigint = ();
+        for acc do (d) { r.digits.push_back(unchecked_narrow<u32>(d)); }
+        r.negative = negative != o.negative;
+        r.trim();
+        return r;
+    }
+
+    operator+=: (inout this, o: bigint) = { this = this + o; }
+    operator*=: (inout this, o: bigint) = { this = this * o; }
+
+    operator==: (this, o: bigint) -> bool = negative == o.negative && digits == o.digits;
+
+    operator<=>: (this, o: bigint) -> std::strong_ordering = {
+        if negative != o.negative {
+            if negative { return std::strong_ordering::less; }
+            return std::strong_ordering::greater;
+        }
+        m := compare_magnitude(this, o);
+        if negative { return 0 <=> m; }
+        return m;
+    }
+
+    to_string: (this) -> std::string = {
+        if is_zero() { return "0"; }
+        s: std::string = ();
+        if negative { s = "-"; }
+        s += std::to_string(digits.back());
+        (copy i := digits.ssize() - 2)
+        while i >= 0 next i-- {
+            s += std::format("{:09}", digits[i]);
+        }
+        return s;
+    }
+}
+
+factorial: <T> (n: int) -> T = {
+    r: T = 1;
+    (copy i := 2)
+    while i <= n next i++ { r *= i; }
+    return r;
+}
+
+fibonacci: <T> (n: int) -> T = {
+    a: T = 0;
+    b: T = 1;
+    (copy i := 0)
+    while i < n next i++ {
+        t := a + b;
+        a = b;
+        b = t;
+    }
+    return a;
+}
+
+power: <T> (x: T, n: int) -> T = {
+    if n == 0 { return 1; }
+    half := power(x, n / 2);
+    sq := half * half;
+    if n % 2 == 1 { return sq * x; }
+    return sq;
+}
+
+main: () = {
+    std::cout << "20! = (factorial<i64>(20))$\n";
+    std::cout << "30! = (factorial<bigint>(30).to_string())$\n";
+    std::cout << "fib(90) i64 (fibonacci<i64>(90))$ bigint (fibonacci<bigint>(90).to_string())$\n";
+    std::cout << "fib(150) = (fibonacci<bigint>(150).to_string())$\n";
+    two: bigint = 2;
+    std::cout << "2^100 = (power(two, 100).to_string())$\n";
+    std::cout << "3^7 = (power(3, 7))$\n";
+
+    a: bigint = ("123456789012345678901234567890");
+    b: bigint = ("-987654321098765432109876543210");
+    std::cout << "a+b (( a + b ).to_string())$\n";
+    std::cout << "a-b ((a - b).to_string())$\n";
+    std::cout << "a*b ((a * b).to_string())$\n";
+    std::cout << "-a ((-a).to_string())$ zero ((a - a).to_string())$\n";
+    std::cout << "a<b (a < b)$ a>b (a > b)$ b<0 (b < 0)$ a==a (a == bigint(\"123456789012345678901234567890\"))$\n";
+    big: bigint = std::numeric_limits<i64>::min();
+    std::cout << "i64 min (big.to_string())$, minus one ((big - 1).to_string())$\n";
+
+    sorted: std::vector<bigint> = (bigint(5), b, a, bigint(-5), bigint(0), factorial<bigint>(25));
+    std::ranges::sort(sorted);
+    for sorted do (x) { std::cout << x.to_string() << " "; }
+    std::cout << "\n";
+}

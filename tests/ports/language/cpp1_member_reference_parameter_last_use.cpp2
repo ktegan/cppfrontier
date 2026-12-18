@@ -1,0 +1,40 @@
+// Source: LANGUAGE.md "Moves and last use": a UFCS call on an object of a
+// class that Cpp1 lines declare calls its member function of that name,
+// whose parameters follow the receiver. A last use passed to a non-const
+// lvalue reference parameter of the member is not moved, `a.add(n)`, which
+// Clang's decision round finds and `-translate-only` knows for a parameter
+// of every such member; with an rvalue reference overload, `a.sink(t)`, it
+// is. Such a member may
+// write through the parameter, as through an `inout` one, so
+// `o.view_into(sv)` may make `sv` refer into `o`, and `o` is not moved into
+// `take` before `sv` is read.
+// Upstream moves `n`, which does not compile, and `o`, after which `sv`
+// reads freed memory.
+struct acc {
+    int total = 0;
+    void add(int& n) { total += n; n = 0; }
+    void add(int& n, int k) { total += n * k; }
+    void sink(std::string& s) { std::cout << "sink lvalue " << s << "\n"; }
+    void sink(std::string&& s) { std::cout << "sink rvalue " << s << "\n"; }
+};
+struct owner {
+    std::string text = "a string long enough to live on the heap, not in the object";
+    void view_into(std::string_view& out) const { out = text; }
+};
+take: (copy o: owner) -> std::size_t = o.text.size();
+main: () = {
+    a: acc = ();
+    n: int = 5;
+    a.add(n);
+    m: int = 2;
+    a.add(m, 3);
+    std::cout << "total " << a.total << "\n";
+    t: std::string = "t";
+    a.sink(t);
+
+    o: owner = ();
+    sv: std::string_view = ();
+    o.view_into(sv);
+    std::cout << take(o) << "\n";
+    std::cout << sv << "\n";
+}

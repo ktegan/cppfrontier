@@ -1,0 +1,225 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a Markdown subset to HTML: @regex members for blocks
+// and inline spans, a member function template taking a regex and a
+// function expression by copy, captures by pointer, HTML escaping by
+// inspect on a char, nested lists by indentation, fenced code blocks, a raw
+// string literal input and a table of contents. Upstream: `\]` in a
+// character class, which upstream's @regex rejects.
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+#include <sstream>
+#include <cctype>
+
+md_rx: @regex type = {
+    regex_heading := R"(^(#{1,6})\s+(.*)$)";
+    regex_bullet := R"(^( *)[-*]\s+(.*)$)";
+    regex_number := R"(^( *)\d+\.\s+(.*)$)";
+    regex_fence := R"(^```(\w*)\s*$)";
+    regex_rule := R"(^(---+|\*\*\*+)\s*$)";
+    regex_code := R"(`([^`]+)`)";
+    regex_strong := R"(\*\*([^*]+)\*\*)";
+    regex_em := R"(\*([^*]+)\*)";
+    regex_link := R"(\[([^\]]+)\]\(([^)\s]+)\))";
+}
+
+block: @enum type = { none; paragraph; list; code; }
+
+escape: (s: std::string_view) -> std::string = {
+    out: std::string = ();
+    for s do (c) {
+        out += inspect c -> std::string {
+            is '<' = "&lt;";
+            is '>' = "&gt;";
+            is '&' = "&amp;";
+            is '"' = "&quot;";
+            is _ = std::string(1, c);
+        };
+    }
+    return out;
+}
+
+slug: (s: std::string_view) -> std::string = {
+    out: std::string = ();
+    for s do (c) {
+        if std::isalnum(c) { out.push_back(unchecked_narrow<char>(std::tolower(c))); }
+        else if (c == ' ' || c == '-') && !out.empty() && out.back() != '-' { out.push_back('-'); }
+    }
+    return out;
+}
+
+converter: type = {
+    rx: md_rx = ();
+    html: std::ostringstream = ();
+    state: block = block::none;
+    list_stack: std::vector<std::pair<int, std::string>> = ();
+    paragraph: std::vector<std::string> = ();
+    public headings: std::vector<std::pair<int, std::string>> = ();
+
+    // Replaces the first match of a pattern repeatedly, so inner spans of a
+    // replaced span are still converted by the later passes.
+    replace_all: <R> (inout this, text: std::string, rule: R, copy make: _) -> std::string = {
+        out: std::string = ();
+        rest: std::string = text;
+        while true {
+            m := rule.search(rest);
+            if !m.matched { break; }
+            out += rest.substr(0, unchecked_narrow<size_t>(m.group_start(0)));
+            out += make(m);
+            rest = rest.substr(unchecked_narrow<size_t>(m.group_end(0)));
+        }
+        return out + rest;
+    }
+
+    inline_spans: (inout this, raw: std::string) -> std::string = {
+        // code spans first, so their contents are not formatted further
+        codes: std::vector<std::string> = ();
+        text := replace_all(raw, rx.regex_code, :(m) -> std::string = {
+            codes&$*.push_back(escape(m.group(1)));
+            return "\x01(codes&$*.ssize() - 1)$\x01";
+        });
+        text = escape(text);
+        text = replace_all(text, rx.regex_link, :(m) -> std::string = "<a href=\"(m.group(2))$\">(m.group(1))$</a>");
+        text = replace_all(text, rx.regex_strong, :(m) -> std::string = "<strong>(m.group(1))$</strong>");
+        text = replace_all(text, rx.regex_em, :(m) -> std::string = "<em>(m.group(1))$</em>");
+        for 0 ..< codes.ssize() do (i) {
+            marker := "\x01(i)$\x01";
+            at := text.find(marker);
+            if at != std::string::npos {
+                _ = text.replace(at, marker.size(), "<code>" + codes[i] + "</code>");
+            }
+        }
+        return text;
+    }
+
+    close_lists: (inout this, to_depth: int) = {
+        while !list_stack.empty() && list_stack.back().first > to_depth {
+            html << std::string(unchecked_narrow<size_t>(list_stack.ssize() - 1) * 2, ' ') << "</" << list_stack.back().second << ">\n";
+            list_stack.pop_back();
+        }
+    }
+
+    finish_block: (inout this) = {
+        if state == block::paragraph {
+            joined: std::string = ();
+            (copy i := 0) for paragraph next i++ do (line) {
+                if i > 0 { joined += " "; }
+                joined += line;
+            }
+            html << "<p>" << inline_spans(joined) << "</p>\n";
+            paragraph.clear();
+        }
+        if state == block::list { close_lists(-1); }
+        state = block::none;
+    }
+
+    list_item: (inout this, indent: int, tag: std::string, text: std::string) = {
+        if state != block::list { finish_block(); }
+        state = block::list;
+        depth := indent / 2;
+        close_lists(depth);
+        if list_stack.empty() || list_stack.back().first < depth {
+            html << std::string(unchecked_narrow<size_t>(list_stack.ssize()) * 2, ' ') << "<" << tag << ">\n";
+            _ = list_stack.emplace_back(depth, tag);
+        }
+        html << std::string(unchecked_narrow<size_t>(list_stack.ssize()) * 2, ' ') << "<li>" << inline_spans(text) << "</li>\n";
+    }
+
+    line: (inout this, text: std::string) = {
+        if state == block::code {
+            if rx.regex_fence.match(text).matched {
+                html << "</code></pre>\n";
+                state = block::none;
+            } else {
+                html << escape(text) << "\n";
+            }
+            return;
+        }
+        if text.find_first_not_of(' ') == std::string::npos {
+            finish_block();
+            return;
+        }
+        f := rx.regex_fence.match(text);
+        if f.matched {
+            finish_block();
+            lang := f.group(1);
+            html << "<pre><code";
+            if !lang.empty() { html << " class=\"language-" << lang << "\""; }
+            html << ">";
+            state = block::code;
+            return;
+        }
+        if rx.regex_rule.match(text).matched {
+            finish_block();
+            html << "<hr/>\n";
+            return;
+        }
+        h := rx.regex_heading.match(text);
+        if h.matched {
+            finish_block();
+            level := h.group(1).ssize();
+            title := std::string(h.group(2));
+            _ = headings.emplace_back(unchecked_narrow<int>(level), title);
+            html << "<h(level)$ id=\"(slug(title))$\">" << inline_spans(title) << "</h(level)$>\n";
+            return;
+        }
+        b := rx.regex_bullet.match(text);
+        if b.matched {
+            list_item(unchecked_narrow<int>(b.group(1).ssize()), "ul", b.group(2));
+            return;
+        }
+        n := rx.regex_number.match(text);
+        if n.matched {
+            list_item(unchecked_narrow<int>(n.group(1).ssize()), "ol", n.group(2));
+            return;
+        }
+        if state != block::paragraph { finish_block(); }
+        state = block::paragraph;
+        paragraph.push_back(text);
+    }
+
+    convert: (inout this, source: std::string) -> std::string = {
+        in: std::istringstream = (source);
+        l: std::string = ();
+        while std::getline(in, l) { line(l); }
+        finish_block();
+        if state == block::code { html << "</code></pre>\n"; }
+        return html.str();
+    }
+}
+
+main: () = {
+    doc: std::string = R"(# Cpp2 *notes*
+
+Cpp2 is a **new syntax** for C++, with `x: int = 0;` style
+declarations and [docs](https://hsutter.github.io/cppfront/).
+
+## Lists
+
+- first item with `a < b`
+- second item
+  - nested *one*
+  - nested **two**
+- third & last
+
+1. step one
+2. step two
+
+---
+
+```cpp
+main: () = { std::cout << "<hi>"; }
+```
+
+## Edge cases
+Text with * a lone star and `**not bold**` in code.)";
+
+    c: converter = ();
+    out := c.convert(doc);
+    std::cout << out;
+    std::cout << "contents:\n";
+    for c.headings do (h) {
+        std::cout << std::string(unchecked_narrow<size_t>(h.first - 1) * 2, ' ') << "- " << h.second << " #" << slug(h.second) << "\n";
+    }
+}

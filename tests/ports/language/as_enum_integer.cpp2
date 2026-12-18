@@ -1,0 +1,14 @@
+// Source: metafunctions.md "@enum": a value `e` `as` an integer type `T` is
+// `e.get_raw_value() as T`, so it widens to any type that holds every value
+// of the underlying type, and a change of signedness is checked at run time,
+// as for the underlying integer. Upstream's `as` takes neither `e as u8` nor
+// `e as int`.
+code: @enum<u8> type = { low; high := 200; }
+delta: @enum<i8> type = { down := -3; up := 4; }
+perm: @flag_enum<u8> type = { read; write; exec; }
+main: () = {
+    h := code::high;
+    std::cout << (h as u8) as int << " " << (h as u16) << " " << (h as int) << " " << (h as i64) << "\n";
+    std::cout << (delta::down as int) << " " << (delta::up as u8) as int << " " << (delta::up as u64) << "\n";
+    std::cout << (perm::exec as int) << " " << ((perm::read | perm::write) as u32) << "\n";
+}

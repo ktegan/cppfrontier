@@ -1,0 +1,32 @@
+// The units that projectile_units_sim.cpp2 includes.
+phys: namespace = {
+    Metres: @unit<double, 1> type = { }
+    Seconds: @unit<double, 0, 0, 1> type = { }
+    Kilograms: @unit<double, 0, 1> type = { }
+    Speed: @unit<double, 1, 0, -1> type = { }
+    Accel: @unit<double, 1, 0, -2> type = { }
+    Newtons: @unit<double, 1, 1, -2> type = { }
+    Joules: @unit<double, 2, 1, -2> type = { }
+    Ratio: @unit<double> type = { }
+
+    BodyId: @newtype<u32> @hashable type = {
+        next: (this) -> BodyId = BodyId(cpp2::unchecked_narrow<u32>((this as u32) + 1));
+    }
+
+    Score: @quantity<i64> type = {
+        bonus: (this, percent: i64) -> Score = this * (100 + percent) / 100;
+    }
+
+    gravity: Accel == (9.81 as Accel);
+
+    kinetic: (m: Kilograms, v: Speed) -> Joules = 0.5 * m * v * v;
+    potential: (m: Kilograms, h: Metres) -> Joules = m * gravity * h;
+
+    sum: <T> (values: std::vector<T>) -> T
+        pre(!values.empty())
+    = {
+        total := values.front();
+        for values | std::views::drop(1) do (v) { total += v; }
+        return total;
+    }
+}

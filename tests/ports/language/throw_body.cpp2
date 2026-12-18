@@ -1,0 +1,38 @@
+// Source: functions.md, a function body that is one statement, here a
+// `throw`: `f: () -> int = throw(1);` throws rather than returning a value,
+// for a typed, `forward`, template, member and function expression result,
+// with a postcondition, which a throw does not check, and with an `out`
+// parameter, which a path that throws need not initialize.
+#include <iostream>
+#include <stdexcept>
+#include <string>
+
+typed: () -> int = throw(1);
+forwarded: (x: int) -> forward int = throw(x);
+generic: <T> (x: T) -> T = throw(x);
+checked: () -> int post(false, "not checked") = throw(4);
+uninitialized: (out x: int) -> int = throw(5);
+moved: (copy s: std::string) -> std::string = throw(s);
+widget: type = {
+    value: (this) -> int = throw(std::runtime_error("member"));
+}
+
+main: () = {
+    try { _ = typed(); } catch (i: int) { std::cout << "typed " << i << "\n"; }
+    try { _ = forwarded(2); } catch (i: int) { std::cout << "forwarded " << i << "\n"; }
+    try { _ = generic(3); } catch (i: int) { std::cout << "generic " << i << "\n"; }
+    try { _ = checked(); } catch (i: int) { std::cout << "checked " << i << "\n"; }
+    try { y: int; _ = uninitialized(out y); } catch (i: int) { std::cout << "out " << i << "\n"; }
+    try { _ = moved("six"); } catch (s: std::string) { std::cout << "moved " << s << "\n"; }
+    try { _ = widget().value(); } catch (e: std::exception) { std::cout << e.what() << "\n"; }
+    expression := :(i: int) -> int = throw(i);
+    try { _ = expression(7); } catch (i: int) { std::cout << "expression " << i << "\n"; }
+    n := 8;
+    try {
+        _ = inspect n -> int {
+            is 8 = :() -> int = throw(n$);();
+            is _ = 0;
+        };
+    }
+    catch (i: int) { std::cout << "inspect " << i << "\n"; }
+}

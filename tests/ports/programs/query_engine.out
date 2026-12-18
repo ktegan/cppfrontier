@@ -1,0 +1,29 @@
+SELECT * FROM people
+  { age=36, city='london', name='ada' }
+  { age=25, city='paris', name='bob' }
+  { age=41, city='london', name='cyd' }
+  { age=19, city='rome', name='dee' }
+  { age=25, city='london', name='eve' }
+  (5 rows)
+SELECT name, age FROM people WHERE age >= 25 ORDER BY age
+  { age=25, name='bob' }
+  { age=25, name='eve' }
+  { age=36, name='ada' }
+  { age=41, name='cyd' }
+  (4 rows)
+select name from people where city = 'london' and (age < 30 or age > 40)
+  { name='cyd' }
+  { name='eve' }
+  (2 rows)
+SELECT name FROM people WHERE city != 'london' ORDER BY name LIMIT 1
+  { name='bob' }
+  (1 rows)
+SELECT name FROM people WHERE age = 'x'
+  (0 rows)
+SELECT name FROM people WHERE age
+  error: expected an operator after age
+SELECT name FROM nowhere
+  error: no table nowhere
+SELECT name FROM people LIMIT 2 extra
+  error: unexpected 'extra'
+((a = 1 AND b = 'x') OR c > 3) from 11 tokens

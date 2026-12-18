@@ -1,0 +1,205 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: @hashable @value keys of std::unordered_map, @regex
+// members with a case-insensitive pattern, a @singleton clock, pre- and
+// postconditions in a custom contract group whose handler records them,
+// std::any values tested with `is` and read with `as`, labeled `break`
+// and `continue`, and a variadic function template with a fold.
+
+#include <any>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+clock: @singleton type = {
+    day: int = 1;
+    advance: (inout this, n: int) = { day += n; }
+    today: (this) -> int = day;
+}
+
+violations: std::vector<std::string> = ();
+record: (msg: * const char, copy where: std::source_location) = violations.push_back("(where.line())$: (msg)$");
+rules: cpp2::contract_group = (record);
+
+ids: @regex type = {
+    regex_isbn := R"(^97[89]-\d{1,5}-\d{1,7}-\d{1,7}-\d$)";
+    regex_member := R"(/^m-[a-z]{2}\d{3}$/i)";
+}
+
+copy_key: @hashable @value type = {
+    public isbn: std::string = ();
+    public copy: int = 0;
+    operator=: (out this, i: std::string, c: int) = { isbn = i; copy = c; }
+    to_string: (this) -> std::string = "(isbn)$#(copy)$";
+}
+
+book: @struct type = {
+    title: std::string = ();
+    author: std::string = ();
+    attrs: std::map<std::string, std::any> = ();
+}
+
+loan: @struct type = {
+    member: std::string = ();
+    due: int = 0;
+}
+
+log: <Args...> (args...: Args) = {
+    std::cout << "  [day (clock::instance().today())$]";
+    (std::cout << ... << (" " + cpp2::to_string(args)));
+    std::cout << "\n";
+}
+
+library: type = {
+    catalog: std::unordered_map<std::string, book> = ();
+    copies: std::unordered_map<copy_key, std::optional<loan>, std::hash<copy_key>> = ();
+    members: std::unordered_set<std::string> = ();
+    fines: std::map<std::string, int> = ();
+    rx: ids = ();
+
+    loan_days: int == 14;
+    fine_per_day: int == 25;
+
+    operator=: (out this) = { }
+
+    add_book: (inout this, isbn: std::string, b: book, n: int)
+        pre<rules>(rx.regex_isbn.match(isbn).matched, "bad isbn")
+        pre<rules>(n > 0, "no copies")
+    = {
+        if !rx.regex_isbn.match(isbn).matched || n <= 0 { return; }
+        catalog[isbn] = b;
+        for 1 ..= n do (c) { copies[copy_key(isbn, c)] = std::nullopt; }
+    }
+
+    join: (inout this, id: std::string) -> bool = {
+        if !rx.regex_member.match(id).matched {
+            log("rejected member", id);
+            return false;
+        }
+        return members.insert(id).second;
+    }
+
+    borrow: (inout this, who: std::string, isbn: std::string) -> std::optional<copy_key>
+        pre<rules>(members.contains(who), "not a member")
+    = {
+        if fines.contains(who) && fines[who] > 100 {
+            log(who, "owes", fines[who], "cents");
+            return std::nullopt;
+        }
+        found: std::optional<copy_key> = ();
+        outer: for 1 ..= 9 do (c) {
+            k: copy_key = (isbn, c);
+            it := copies.find(k);
+            if it == copies.end() { break outer; }
+            if it*.second { continue outer; }
+            it*.second = loan(who, clock::instance().today() + loan_days);
+            found = k;
+            break outer;
+        }
+        if found { log(who, "borrows", found*.to_string()); }
+        else { log(who, "waits for", catalog[isbn].title); }
+        return found;
+    }
+
+    give_back: (inout this, k: copy_key)
+        pre<rules>(copies.contains(k) && copies[k].has_value(), "not on loan")
+    = {
+        it := copies.find(k);
+        if it == copies.end() || !it*.second { return; }
+        l := it*.second*;
+        late := clock::instance().today() - l.due;
+        if late > 0 {
+            fines[l.member] += late * fine_per_day;
+            log(l.member, "returns", k.to_string(), late, "days late");
+        }
+        else { log(l.member, "returns", k.to_string()); }
+        it*.second = std::nullopt;
+    }
+
+    pay: (inout this, who: std::string, cents: int)
+        post<rules>(!fines.contains(who) || fines[who] > 0, "fine not cleared")
+    = {
+        (inout owed := fines[who]) {
+            owed -= std::min(owed, cents);
+        }
+        if fines[who] == 0 { _ = fines.erase(who); }
+    }
+
+    on_loan: (this) -> std::vector<copy_key> = {
+        out: std::vector<copy_key> = ();
+        for copies do (kv) {
+            if kv.second { out.push_back(kv.first); }
+        }
+        std::ranges::sort(out);
+        return out;
+    }
+
+    describe: (this, isbn: std::string) -> std::string = {
+        it := catalog.find(isbn);
+        if it == catalog.end() { return "unknown"; }
+        b := it*.second;
+        s: std::string = "(b.title)$ by (b.author)$";
+        for b.attrs do (kv) {
+            v := kv.second;
+            s += ", (kv.first)$=";
+            if v is int { s += cpp2::to_string(v as int); }
+            else if v is std::string { s += v as std::string; }
+            else if v is bool { s += cpp2::to_string(v as bool); }
+            else { s += "?"; }
+        }
+        return s;
+    }
+
+    fines_text: (this) -> std::string = {
+        s: std::string = ();
+        for fines do (kv) { s += " (kv.first)$:(kv.second)$"; }
+        return s;
+    }
+}
+
+main: () = {
+    lib: library = ();
+    dune: book = ("Dune", "Herbert", ());
+    dune.attrs["year"] = 1965;
+    dune.attrs["series"] = std::string("Dune");
+    sicp: book = ("SICP", "Abelson", ());
+    sicp.attrs["edition"] = 2;
+    sicp.attrs["online"] = true;
+    lib.add_book("978-0-441-17271-9", dune, 2);
+    lib.add_book("978-0-262-51087-5", sicp, 1);
+    lib.add_book("12345", sicp, 1);
+    lib.add_book("978-0-262-51087-6", sicp, 0);
+    std::cout << lib.describe("978-0-441-17271-9") << "\n";
+    std::cout << lib.describe("978-0-262-51087-5") << "\n";
+
+    for ("m-ab123", "M-CD456", "x-ef789", "m-gh012") do (id) { _ = lib.join(id); }
+
+    a := lib.borrow("m-ab123", "978-0-441-17271-9");
+    b := lib.borrow("M-CD456", "978-0-441-17271-9");
+    c := lib.borrow("m-gh012", "978-0-441-17271-9");
+    d := lib.borrow("m-gh012", "978-0-262-51087-5");
+    _ = lib.borrow("nobody", "978-0-262-51087-5");
+    std::cout << "on loan:";
+    for lib.on_loan() do (k) { std::cout << " (k.to_string())$"; }
+    std::cout << "\n";
+
+    clock::instance().advance(20);
+    if a { lib.give_back(a*); }
+    lib.give_back(copy_key("978-0-441-17271-9", 1));
+    clock::instance().advance(5);
+    if d { lib.give_back(d*); }
+    std::cout << "fines:(lib.fines_text())$\n";
+    _ = lib.borrow("m-gh012", "978-0-262-51087-5");
+    lib.pay("m-gh012", 150);
+    _ = lib.borrow("m-gh012", "978-0-262-51087-5");
+    lib.pay("M-CD456", 1);
+    std::cout << "fines:(lib.fines_text())$, c is (c.has_value())$, b is (b.has_value())$\n";
+
+    h := std::hash<copy_key>()(copy_key("x", 1)) == std::hash<copy_key>()(copy_key("x", 1));
+    std::cout << "hash stable: (h)$, ordered: (copy_key(\"a\", 2) < copy_key(\"b\", 1))$\n";
+    std::cout << "contract violations: (violations.ssize())$\n";
+    for violations do (v) { std::cout << "  (v)$\n"; }
+}

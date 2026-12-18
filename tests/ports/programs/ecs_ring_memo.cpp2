@@ -1,0 +1,275 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: an entity-component system with type-erased component
+// stores under a @polymorphic_base, a world view over a pack of component
+// types, a memoizing cache keyed by a variadic tuple, and a single-producer
+// single-consumer ring buffer over atomics feeding a std::jthread worker.
+#include <any>
+#include <atomic>
+#include <array>
+#include <format>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <tuple>
+#include <typeindex>
+#include <unordered_map>
+#include <vector>
+
+entity: type == u32;
+
+// Type-erased storage interface, written in Cpp2 with a virtual function.
+store_base: @polymorphic_base type = {
+    remove: (virtual inout this, e: entity) -> bool;
+    size: (virtual this) -> std::size_t;
+    type_name: (virtual this) -> std::string;
+}
+
+store: <C> type = {
+    this: store_base = ();
+    items: std::map<entity, C> = ();
+    label: std::string = ();
+
+    operator=: (out this, l: std::string) = { label = l; }
+
+    remove: (override inout this, e: entity) -> bool = items.erase(e) != 0;
+    size: (override this) -> std::size_t = items.size();
+    type_name: (override this) -> std::string = label;
+
+    put: (inout this, e: entity, forward c: C) -> forward C = {
+        return items.insert_or_assign(e, c).first*.second;
+    }
+    find: (inout this, e: entity) -> *C = {
+        it := items.find(e);
+        if it == items.end() { return nullptr; }
+        return it*.second&;
+    }
+    each: <F> (inout this, f: F) = {
+        for items do (inout kv) { f(kv.first, kv.second); }
+    }
+}
+
+world: type = {
+    stores: std::unordered_map<std::type_index, std::unique_ptr<store_base>> = ();
+    next: entity = 1;
+    alive: std::vector<entity> = ();
+
+    operator=: (out this) = { }
+
+    create: (inout this) -> entity = {
+        e := next;
+        next++;
+        alive.push_back(e);
+        return e;
+    }
+
+    storage: <C> (inout this, label: std::string) -> forward store<C> = {
+        key: std::type_index = typeid(C);
+        it := stores.find(key);
+        if it == stores.end() {
+            it = stores.emplace(key, std::make_unique<store<C>>(label)).first;
+        }
+        return unchecked_cast<*store<C>>(it*.second.get())*;
+    }
+
+    add: <C> (inout this, e: entity, c: C) = {
+        _ = storage<C>(std::string(typeid(C).name()).substr(0, 0) + label_of<C>()).put(e, c);
+    }
+
+    get: <C> (inout this, e: entity) -> *C = storage<C>(label_of<C>()).find(e);
+
+    destroy: (inout this, e: entity) -> int = {
+        removed := 0;
+        for stores do (inout kv) {
+            if kv.second*.remove(e) { removed++; }
+        }
+        _ = std::erase(alive, e);
+        return removed;
+    }
+
+    // Run `f` over entities that have all of `Cs...`.
+    view: <Cs...: type, F> (inout this, f: F) = {
+        for alive do (e) {
+            ptrs := std::make_tuple(get<Cs>(e)...);
+            all := std::apply(:(ps...: _) -> bool = (... && (ps != nullptr)), ptrs);
+            if all {
+                std::apply(:(ps...: _) = f$(e$, ps*...), ptrs);
+            }
+        }
+    }
+
+    report: (this) = {
+        names: std::vector<std::string> = ();
+        for stores do (kv) { names.push_back(std::format("{}={}", kv.second*.type_name(), kv.second*.size())); }
+        std::ranges::sort(names);
+        for names do (n) { std::cout << n << " "; }
+        std::cout << "\n";
+    }
+}
+
+position: @struct type = { x: double = 0; y: double = 0; }
+velocity: @struct type = { dx: double = 0; dy: double = 0; }
+health: @struct type = { hp: int = 100; }
+tag: @struct type = { name: std::string = (); }
+
+label_of: <C> () -> std::string = {
+    if constexpr std::is_same_v<C, position> { return "position"; }
+    else if constexpr std::is_same_v<C, velocity> { return "velocity"; }
+    else if constexpr std::is_same_v<C, health> { return "health"; }
+    else { return "tag"; }
+}
+
+// A memoizing cache keyed by the argument tuple.
+memoized: <R, Args...: type> type = {
+    f: std::function<R(Args...)> = ();
+    cache: std::map<std::tuple<std::decay_t<Args>...>, R> = ();
+    public hits: int = 0;
+    public misses: int = 0;
+
+    operator=: (out this, fn: std::function<R(Args...)>) = { f = fn; }
+
+    operator(): (inout this, args...: Args) -> R = {
+        key := std::make_tuple(args...);
+        it := cache.find(key);
+        if it != cache.end() {
+            hits++;
+            return it*.second;
+        }
+        misses++;
+        r := f(args...);
+        _ = cache.emplace(key, r);
+        return r;
+    }
+}
+
+// A recursive memoized function through a std::function slot.
+grid_paths: (rows: int, cols: int) -> i64 = {
+    memo: std::shared_ptr<memoized<i64, int, int>> = ();
+    memo = std::make_shared<memoized<i64, int, int>>(:(r: int, c: int) -> i64 = {
+        if r == 0 || c == 0 { return 1; }
+        m := memo&$*;
+        return (m*)(r - 1, c) + (m*)(r, c - 1);
+    });
+    result := (memo*)(rows, cols);
+    std::cout << std::format("grid_paths({}, {}) = {} (hits {}, misses {})\n", rows, cols, result, memo*.hits, memo*.misses);
+    return result;
+}
+
+// A single-producer single-consumer ring buffer.
+spsc_ring: <T, N: std::size_t> type requires (N > 1u) && ((N & (N - 1)) == 0) = {
+    buf: std::array<T, N> = ();
+    head: std::atomic<std::size_t> = 0;
+    tail: std::atomic<std::size_t> = 0;
+
+    operator=: (out this) = { }
+
+    try_push: (inout this, v: T) -> bool = {
+        t := tail.load(std::memory_order_relaxed);
+        h := head.load(std::memory_order_acquire);
+        if t - h == N { return false; }
+        buf[t & (N - 1)] = v;
+        tail.store(t + 1, std::memory_order_release);
+        return true;
+    }
+
+    try_pop: (inout this) -> std::optional<T> = {
+        h := head.load(std::memory_order_relaxed);
+        t := tail.load(std::memory_order_acquire);
+        if h == t { return std::nullopt; }
+        v := buf[h & (N - 1)];
+        head.store(h + 1, std::memory_order_release);
+        return v;
+    }
+}
+
+command: @struct type = {
+    kind: int = 0;      // 0 move, 1 damage, 2 stop
+    target: entity = 0;
+    amount: double = 0;
+}
+
+main: () -> int = {
+    w: world = ();
+    a := w.create();
+    b := w.create();
+    c := w.create();
+    w.add(a, position(0, 0));
+    w.add(a, velocity(1, 2));
+    w.add(a, tag("alpha"));
+    w.add(b, position(5, 5));
+    w.add(b, health(30));
+    w.add(c, position(-1, 3));
+    w.add(c, velocity(0.5, -1));
+    w.add(c, health(80));
+    w.report();
+
+    for std::views::iota(0, 3) do (_) {
+        w.view<position, velocity>(:(e: entity, inout p: position, v: velocity) = {
+            p.x += v.dx;
+            p.y += v.dy;
+            _ = e;
+        });
+    }
+    w.view<position>(:(e: entity, p: position) = {
+        std::cout << std::format("entity {} at ({}, {})\n", e, p.x, p.y);
+    });
+
+    // A worker applies commands from a ring buffer; the main thread produces.
+    ring: spsc_ring<command, 8> = ();
+    applied: std::atomic<int> = 0;
+    world_mtx: std::mutex = ();
+    {
+        worker: std::jthread = (:() = {
+            r := ring&$;
+            wp := w&$;
+            while true {
+                cmd := r*.try_pop();
+                if !cmd {
+                    std::this_thread::yield();
+                    continue;
+                }
+                if cmd*.kind == 2 { break; }
+                _: std::lock_guard<std::mutex> = (world_mtx&$*);
+                if cmd*.kind == 0 {
+                    p := wp*.get<position>(cmd*.target);
+                    if p != nullptr {
+                        p*.x += cmd*.amount;
+                    }
+                } else {
+                    h := wp*.get<health>(cmd*.target);
+                    if h != nullptr {
+                        h*.hp -= unchecked_narrow<int>(cmd*.amount);
+                    }
+                }
+                applied&$*++;
+            }
+        });
+        cmds: std::vector<command> = ();
+        for std::views::iota(0, 20) do (i) {
+            cmds.push_back(command(i % 2, (i % 3 + 1) as entity, 1.0));
+        }
+        cmds.push_back(command(2, 0, 0));
+        for cmds do (cmd) {
+            while !ring.try_push(cmd) { std::this_thread::yield(); }
+        }
+    }
+    std::cout << "applied " << applied.load() << " commands\n";
+    w.view<health>(:(e: entity, h: health) = std::cout << std::format("entity {} hp {}\n", e, h.hp));
+    w.view<position, tag>(:(_: entity, p: position, t: tag) = std::cout << std::format("{} at x={}\n", t.name, p.x));
+
+    std::cout << "destroy b removed " << w.destroy(b) << " components\n";
+    w.report();
+    _ = w;
+
+    // Memoized functions.
+    _ = grid_paths(10, 10);
+    _ = grid_paths(16, 16);
+    words: memoized<std::size_t, std::string, char> = (:(s: std::string, ch: char) -> std::size_t = std::ranges::count(s, ch) as std::size_t);
+    std::cout << words("mississippi", 's') << " " << words("mississippi", 's') << " " << words("banana", 'a') << "\n";
+    std::cout << "word cache hits " << words.hits << ", misses " << words.misses << "\n";
+    return 0;
+}

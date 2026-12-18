@@ -1,0 +1,39 @@
+// Source: docs/UPSTREAM_AUDIT.md (`@autodiff` types): `@autodiff` types with
+// `==` constants of the type and of the enclosing namespace, and with
+// constructors. A constant is passive, and an `operator=` has no derivative,
+// as the derivative type has its own. Upstream cppfront cannot find the
+// members and generates `operator=_d`.
+#include <iostream>
+
+n: namespace = {
+    scale: double == 1.5;
+    fw: @autodiff type = {
+        public a: double = 1.0;
+        k: int == 3;
+        operator=: (out this, v: double) = { a = v; }
+        operator=: (out this) = { }
+        f: (this, x: double) -> (r: double) = { r = a * x * k * scale; }
+    }
+    rv: @autodiff<"reverse"> type = {
+        public a: double = 1.0;
+        k: int == 3;
+        operator=: (out this, v: double) = { a = v; }
+        operator=: (out this) = { }
+        f: (this, x: double) -> (r: double) = { r = a * x * k * scale; }
+    }
+}
+
+main: () = {
+    p: n::fw = (2.0);
+    p_d: n::fw_d = ();
+    p_d.a_d = 1.0;
+    r := p.f_d(p_d, 2.0, 0.0);
+    std::cout << "fw " << r.r << " " << r.r_d << " " << p.f_d(p_d, 2.0, 1.0).r_d << "\n";
+    q: n::rv = (2.0);
+    q_b: n::rv_b = ();
+    x_b := 0.0;
+    r_b := 1.0;
+    v := q.f_b(q_b, 2.0, x_b, r_b);
+    _ = r_b;
+    std::cout << "rv " << v << " " << q_b.a_b << " " << x_b << "\n";
+}

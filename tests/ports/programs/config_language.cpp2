@@ -1,0 +1,290 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a recursive @union whose alternatives hold
+// std::vector and std::map of itself, a recursive-descent parser over
+// std::string_view with errors as std::expected and a depth limit, an
+// inspect on characters for escapes, a statement parameter whose address
+// is passed to std::stod, lookups by dotted path through pointers to
+// const, and copies of the tree that are independent of the original.
+// `copy_of.table()["port"]` at the last use of `copy_of` does not compile
+// with `copy_of` moved, so Clang's decision round keeps it; with
+// `-translate-only` it is moved.
+// decided-by: clang
+
+#include <cctype>
+#include <expected>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+value: @union type = {
+    boolean: bool;
+    number: double;
+    text: std::string;
+    list: std::vector<value>;
+    table: std::map<std::string, value>;
+}
+
+kind_name: (v: value) -> std::string = {
+    if v.is_boolean() { return "boolean"; }
+    if v.is_number() { return "number"; }
+    if v.is_text() { return "text"; }
+    if v.is_list() { return "list"; }
+    if v.is_table() { return "table"; }
+    return "empty";
+}
+
+render: (v: value) -> std::string = {
+    if v.is_boolean() { return cpp2::to_string(v.boolean()); }
+    if v.is_number() { return std::format("{}", v.number()); }
+    if v.is_text() { return "\"(v.text())$\""; }
+    if v.is_list() {
+        s: std::string = "[";
+        for v.list() do (e) {
+            if s.ssize() > 1 { s += ", "; }
+            s += render(e);
+        }
+        return s + "]";
+    }
+    if v.is_table() {
+        s: std::string = "{";
+        for v.table() do (kv) {
+            if s.ssize() > 1 { s += ", "; }
+            s += kv.first + " = " + render(kv.second);
+        }
+        return s + "}";
+    }
+    return "?";
+}
+
+parse_error: @struct type = {
+    line: int = 1;
+    column: int = 1;
+    what: std::string = ();
+}
+
+parser: type = {
+    src: std::string_view;
+    pos: size_t = 0;
+    line: int = 1;
+    line_start: size_t = 0;
+    depth: int = 0;
+
+    max_depth: int == 16;
+
+    operator=: (out this, s: std::string_view) = { src = s; }
+
+    fail: (this, what: std::string) -> std::unexpected<parse_error> =
+        std::unexpected(parse_error(line, cpp2::unchecked_narrow<int>(pos - line_start) + 1, what));
+
+    skip: (inout this) = {
+        while pos < src.size() {
+            c := src[pos];
+            if c == '#' {
+                while pos < src.size() && src[pos] != '\n' { pos++; }
+            }
+            else if c == '\n' {
+                pos++;
+                line++;
+                line_start = pos;
+            }
+            else if std::isspace(c as u8) != 0 { pos++; }
+            else { break; }
+        }
+    }
+
+    peek: (inout this) -> char = {
+        skip();
+        if pos < src.size() { return src[pos]; }
+        return '\0';
+    }
+
+    expect: (inout this, c: char) -> bool = {
+        if peek() != c { return false; }
+        pos++;
+        return true;
+    }
+
+    ident: (inout this) -> std::string = {
+        start := pos;
+        while pos < src.size() && (std::isalnum(src[pos] as u8) != 0 || src[pos] == '_') { pos++; }
+        return std::string(src.substr(start, pos - start));
+    }
+
+    // Entries `key = value`, separated by newlines or commas, until `end`.
+    entries: (inout this, end: char) -> std::expected<std::map<std::string, value>, parse_error> = {
+        out: std::map<std::string, value> = ();
+        while true {
+            c := peek();
+            if c == end { break; }
+            if c == '\0' { return fail("expected '(end)$' before the end"); }
+            if c == ',' { pos++; continue; }
+            key := ident();
+            if key.empty() { return fail("expected a key, found '(c)$'"); }
+            if out.contains(key) { return fail("duplicate key '(key)$'"); }
+            if !expect('=') { return fail("expected '=' after '(key)$'"); }
+            v := parse_value();
+            if !v { return std::unexpected(v.error()); }
+            out[key] = v*;
+        }
+        return out;
+    }
+
+    parse_value: (inout this) -> std::expected<value, parse_error> = {
+        c := peek();
+        result: value = ();
+        if c == '{' || c == '[' {
+            if depth == max_depth { return fail("nested too deeply"); }
+            depth++;
+            pos++;
+            if c == '{' {
+                t := entries('}');
+                if !t { return std::unexpected(t.error()); }
+                result.set_table(t*);
+            }
+            else {
+                items: std::vector<value> = ();
+                while peek() != ']' {
+                    if peek() == '\0' { return fail("unterminated list"); }
+                    item := parse_value();
+                    if !item { return std::unexpected(item.error()); }
+                    items.push_back(item*);
+                    if peek() == ',' { pos++; }
+                }
+                result.set_list(items);
+            }
+            pos++;
+            depth--;
+            return result;
+        }
+        if c == '"' {
+            pos++;
+            s: std::string = ();
+            while pos < src.size() && src[pos] != '"' {
+                if src[pos] == '\\' && pos + 1 < src.size() {
+                    pos++;
+                    s += inspect src[pos] -> char {
+                        is 'n' = '\n';
+                        is 't' = '\t';
+                        is _ = src[pos];
+                    };
+                }
+                else if src[pos] == '\n' { return fail("newline in string"); }
+                else { s += src[pos]; }
+                pos++;
+            }
+            if pos == src.size() { return fail("unterminated string"); }
+            pos++;
+            result.set_text(s);
+            return result;
+        }
+        if c == '-' || std::isdigit(c as u8) != 0 {
+            start := pos;
+            pos++;
+            while pos < src.size() && (std::isdigit(src[pos] as u8) != 0 || src[pos] == '.') { pos++; }
+            text := std::string(src.substr(start, pos - start));
+            (copy n: size_t = 0) {
+                d: double = 0.0;
+                d = std::stod(text, n&);
+                if n != text.size() { return fail("bad number '(text)$'"); }
+                result.set_number(d);
+            }
+            return result;
+        }
+        word := ident();
+        if word == "true" || word == "false" {
+            result.set_boolean(word == "true");
+            return result;
+        }
+        if c == '\0' { return fail("unexpected end"); }
+        if word.empty() { return fail("unexpected '(c)$'"); }
+        return fail("unknown word '(word)$'");
+    }
+
+    document: (inout this) -> std::expected<value, parse_error> = {
+        t := entries('\0');
+        if !t { return std::unexpected(t.error()); }
+        v: value = ();
+        v.set_table(t*);
+        return v;
+    }
+}
+
+parse: (text: std::string_view) -> std::expected<value, parse_error> = {
+    p: parser = (text);
+    doc := p.document();
+    _ = p;
+    return doc;
+}
+
+// Follows a dotted path, `a.b.2`, through tables and lists.
+lookup: (root: value, path: std::string_view) -> * const value = {
+    cur := root&;
+    rest := path;
+    while !rest.empty() {
+        dot := rest.find('.');
+        part := rest.substr(0, dot);
+        if dot == std::string_view::npos { rest = ""; } else { rest = rest.substr(dot + 1); }
+        if cur*.is_table() {
+            it := cur*.table().find(std::string(part));
+            if it == cur*.table().end() { return nullptr; }
+            cur = it*.second&;
+        }
+        else if cur*.is_list() {
+            i := 0;
+            for part do (ch) {
+                if !std::isdigit(ch as u8) { return nullptr; }
+                i = i * 10 + (ch - '0');
+            }
+            if i >= cur*.list().ssize() { return nullptr; }
+            cur = cur*.list()[i]&;
+        }
+        else { return nullptr; }
+    }
+    return cur;
+}
+
+config: std::string_view == R"(
+# service settings
+name = "edge \"proxy\""
+port = 8080
+ratio = 0.75
+debug = false
+upstreams = [
+    { host = "a.internal", port = 9000, weight = 3 },
+    { host = "b.internal", port = 9001, weight = 1 },
+]
+limits = { burst = 20, per_second = 5.5, paths = ["/api", "/static"] }
+)";
+
+main: () = {
+    doc := parse(config);
+    if !doc {
+        std::cout << "error\n";
+        exit(1);
+    }
+    std::cout << render(doc*) << "\n";
+    for ("name", "port", "upstreams.1.host", "limits.paths.0", "limits.burst", "upstreams.2", "debug.x", "limits") do (path) {
+        v := lookup(doc*, path);
+        if v { std::cout << "(path)$: (kind_name(v*))$ (render(v*))$\n"; }
+        else { std::cout << "(path)$: missing\n"; }
+    }
+    total := 0.0;
+    for lookup(doc*, "upstreams")*.list() do (u) {
+        total += u.table().at("weight").number();
+    }
+    std::cout << "total weight: (total)$\n";
+
+    copy_of := doc*;
+    copy_of.table()["port"].set_number(1);
+    std::cout << "copy port (render(copy_of.table()[\"port\"]))$, original (render(doc*.table().at(\"port\")))$\n";
+
+    for ("a = ", "a = 1\na = 2", "a = [1, 2", "a = \"x\nb = 1", "a = {b = 1 c = 2", "x = 1.2.3",
+         "k = yes", "v = [[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]", "= 3", "a = 1 }") do (bad) {
+        r := parse(bad);
+        if r { std::cout << "accepted: (render(r*))$\n"; }
+        else { std::cout << "error (r.error().line)$:(r.error().column)$: (r.error().what)$\n"; }
+    }
+}

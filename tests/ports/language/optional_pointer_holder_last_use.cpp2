@@ -1,0 +1,54 @@
+// Source: LANGUAGE.md "Moves and last use": a class template with a
+// pointer among its template arguments, `std::optional<*const std::string>`,
+// is a holder type, so a value of it returned by a function or by a monadic
+// member's callable refers into the argument; and the value `o*` of an
+// optional, and what `o.value_or(d)` copies, are parts of `o`, so a call
+// through the pointer it holds may write into the pointee: each `take`
+// copies.
+// Upstream moves each string; the views read freed memory and the pointers
+// a moved-from string.
+book: @struct type = {
+    names: std::vector<std::string_view> = ();
+    add: (inout this, s: std::string) = { names.push_back(s); }
+}
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+address_of: (s: std::string) -> std::optional<*const std::string> = s&;
+
+returned: () = {
+    x: std::string = "returned: a string long enough to live on the heap";
+    h := address_of(x);
+    std::cout << take(x) << "\n";
+    std::cout << h**.substr(0, 8) << "\n";
+}
+
+monadic: () = {
+    x: std::optional<std::string> = "monadic: a string long enough to live on the heap";
+    h := x.and_then(:(s: std::string) -> std::optional<*const std::string> = s&);
+    std::cout << take(x*) << "\n";
+    std::cout << h**.substr(0, 8) << "\n";
+}
+
+through_value: () = {
+    n: std::string = "through_value: a string long enough to live on the heap";
+    b: book = ();
+    o := std::make_optional(b&);
+    o**.add(n);
+    std::cout << take(n) << "\n";
+    std::cout << b.names[0].substr(0, 13) << "\n";
+}
+
+through_value_or: () = {
+    n: std::string = "through_value_or: a string long enough to live on the heap";
+    b: book = ();
+    o: std::optional<*book> = b&;
+    o.value_or(nullptr)*.add(n);
+    std::cout << take(n) << "\n";
+    std::cout << b.names[0].substr(0, 16) << "\n";
+}
+
+main: () = {
+    returned();
+    monadic();
+    through_value();
+    through_value_or();
+}

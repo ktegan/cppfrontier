@@ -1,0 +1,59 @@
+// Source: expressions.md (UFCS), functions.md (qualified UFCS, packs) and
+// upstream's pure2-bugfix-for-ufcs-name-lookup.cpp2 (its commented-out
+// `u().f()` cases). Exercises: a UFCS call that finds a free function
+// through a using-declaration in a function expression, in a function
+// expression nested in it and in a block; qualified UFCS calls of
+// namespace functions, function templates and member functions in folds
+// and pack expansions; receivers that are calls, function expression
+// calls, typed lists and literals; and UFCS calls in a `for` range and in
+// `next` clauses.
+#include <iostream>
+#include <string>
+#include <vector>
+
+t: @struct type = { f: (this) -> int == 0; }
+u: @struct type = { }
+ns: namespace = {
+    f: (_) -> int == 1;
+    tw: (x: int) -> int = x * 2;
+    cv: <T> (x: int) -> T = x;
+    S: @value type = {
+        public v: int = 1;
+        get: (this) -> int = v;
+        gt: <T> (this) -> T = v;
+    }
+}
+show: (x: int) -> std::string = "<" + std::to_string(x) + ">";
+items: (v: std::vector<int>) -> std::vector<int> = v;
+inc: (inout i: int) = i++;
+
+sum: <Ts...: type> (xs...: Ts) -> int = (0 + ... + xs);
+doubled: <Ts...: type> (xs...: Ts) -> int = (0 + ... + xs.ns::tw());
+converted: <Ts...: type> (xs...: Ts) -> long = (0 + ... + xs.ns::cv<long>());
+got: <Ts...: type> (xs...: Ts) -> int = sum(xs.ns::S::get()...);
+got_as: <Ts...: type> (xs...: Ts) -> long = (0 + ... + xs.ns::S::gt<long>());
+
+main: () = {
+    f := :() -> int = {
+        using ns::f;
+        static_assert(t().f() == 0);
+        static_assert(u().f() == 1);
+        g := :() -> int = u().f() + 10 * t().f();
+        return g() + 100 * u().f();
+    };
+    std::cout << f() << "\n";
+    {
+        using ns::f;
+        std::cout << u().f() << t().f() << "\n";
+    }
+    s: ns::S = ();
+    std::cout << doubled(1, 2) << " " << converted(3, 4) << " " << got(s, s) << " "
+              << got_as(s, s, s) << "\n";
+    std::cout << (:(x: int) -> int = x * 2)(3).show() << (:std::vector<int> = (1, 2, 3)).size()
+              << (1 + 2).show() << 0x10.show() << 'a'.show() << "\n";
+    v: std::vector<int> = (1, 2, 3);
+    i := 0;
+    for v.items() next i.inc() do (e) std::cout << e << i << " ";
+    while i.std::cmp_less(6) next i.inc() { std::cout << "w" << i; }
+    std::cout << "\n";
+}

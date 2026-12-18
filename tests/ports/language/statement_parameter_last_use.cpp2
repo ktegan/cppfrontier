@@ -1,0 +1,45 @@
+// Source: functions.md "Move/forward from definite last use"; "Loops" and
+// statement parameters, which are passed as function parameters are.
+// Exercises: an `in`, `inout` or `forward` statement parameter refers to the
+// object its initializer names, so a mention of the parameter is a use of
+// that object: the object's mention before it in the block is not its last
+// use. A `copy` parameter is an object of its own.
+#include <iostream>
+#include <string>
+
+item: type = {
+    public name: std::string;
+    operator=: (out this, n: std::string) = { name = n; }
+    operator=: (out this, that) = { name = that.name; std::cout << "  copy (name)$\n"; }
+    operator=: (out this, move that) = { name = that.name; std::cout << "  move (name)$\n"; }
+}
+
+sink: (copy x: item) = { }
+
+main: () = {
+    std::cout << "in\n";
+    a: item = "a";
+    (x := a) {
+        sink(a);
+        std::cout << "  x (x.name)$\n";
+    }
+    std::cout << "inout\n";
+    b: item = "b";
+    (inout x := b) {
+        sink(b);
+        x.name += "!";
+        std::cout << "  x (x.name)$\n";
+    }
+    std::cout << "forward\n";
+    c: item = "c";
+    (forward x := c) {
+        sink(c);
+        std::cout << "  x (x.name)$\n";
+    }
+    std::cout << "copy\n";
+    d: item = "d";
+    (copy x := d) {
+        sink(d);
+        std::cout << "  x (x.name)$\n";
+    }
+}

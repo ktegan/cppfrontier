@@ -1,0 +1,16 @@
+// Source: LANGUAGE.md "Cpp1 lines naming later Cpp2": a Cpp1 line after a
+// type that names it follows its definition also when the type is defined
+// after a later declaration, as `money` holding a `currency` whose
+// constant is defined after it.
+money: type = {
+    public units: int = 7;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { units = that.units; cur = that.cur; }
+    public cur: currency = currency::USD;
+    split: (this) -> std::vector<money> = (1, this);
+}
+currency: @enum type = { USD; EUR; }
+#include <iostream>
+#include <vector>
+inline int units_of(const money& m) { return m.units + m.split().front().units; }
+main: () = { std::cout << units_of(money()) << " " << money().cur.to_string() << "\n"; }

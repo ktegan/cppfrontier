@@ -1,0 +1,22 @@
+// Source: LANGUAGE.md "Moves and last use": a local inserting iterator,
+// `std::back_inserter(p*)` or `std::inserter(w, w.begin())`, refers to its
+// container, so a later use of it, also an assignment `out = x` that inserts
+// through it, keeps the names its initializer mentions from being moved:
+// each `take` copies. Upstream moves `p`, whose vector `take` then
+// destroys, so `out = 4` writes into freed memory, and moves `w`, so the
+// insertions land in a moved-from vector.
+take: (copy p: std::shared_ptr<std::vector<int>>) -> std::size_t = p*.size();
+size_of: (copy v: std::vector<int>) -> std::size_t = v.size();
+main: () = {
+    p := std::make_shared<std::vector<int>>(3, 1);
+    out := std::back_inserter(p*);
+    np := take(p);
+    out = 4;
+    std::cout << np << "\n";
+
+    w: std::vector<int> = (1, 2, 3);
+    front := std::inserter(w, w.begin());
+    nw := size_of(w);
+    _ = std::fill_n(front, 2, 0);
+    std::cout << nw << "\n";
+}

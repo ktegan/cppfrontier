@@ -1,0 +1,21 @@
+{debug = false, limits = {burst = 20, paths = ["/api", "/static"], per_second = 5.5}, name = "edge "proxy"", port = 8080, ratio = 0.75, upstreams = [{host = "a.internal", port = 9000, weight = 3}, {host = "b.internal", port = 9001, weight = 1}]}
+name: text "edge "proxy""
+port: number 8080
+upstreams.1.host: text "b.internal"
+limits.paths.0: text "/api"
+limits.burst: number 20
+upstreams.2: missing
+debug.x: missing
+limits: table {burst = 20, paths = ["/api", "/static"], per_second = 5.5}
+total weight: 4
+copy port 1, original 8080
+error 1:5: unexpected end
+error 2:2: duplicate key 'a'
+error 1:10: unterminated list
+error 1:7: newline in string
+error 1:17: expected '}' before the end
+error 1:10: bad number '1.2.3'
+error 1:8: unknown word 'yes'
+error 1:21: nested too deeply
+error 1:1: expected a key, found '='
+error 1:7: expected a key, found '}'

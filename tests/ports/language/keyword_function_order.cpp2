@@ -1,0 +1,12 @@
+// Source: declarations.md "Names": a function may be named by a contextual
+// keyword, `next`, and a call of it orders like any call: the constant
+// `seven` that evaluates `next(6)` follows its definition, which follows the
+// later constant `g` it reads; a loop's `next` clause is not such a call.
+next: (x: int) -> int == x + 1 + g;
+seven: int == next(6);
+main: () = {
+    i := 0;
+    while i < 3 next (i++) { }
+    std::cout << seven << " " << i << " " << next(i) << "\n";
+}
+g: int == 1;

@@ -1,0 +1,25 @@
+// Source: metafunctions.md "hashable": hash() combines each data member's
+// hash. A `const` or reference member, also one whose alias names such a
+// type, is hashed by the hash of its type without `const` or reference, as
+// `std::hash` has no specialization for `const int` or `int&`.
+#include <unordered_set>
+K: type == const std::string;
+entry: @hashable type = {
+    public r: cpp1_ref<const int>;
+    public c: const int = 3;
+    public k: K = "k";
+    operator=: (out this, x: cpp1_ref<const int>) = { r = x; }
+    operator==: (this, that) -> bool = r == that.r && c == that.c && k == that.k;
+}
+main: () = {
+    i := 4;
+    j := 4;
+    k := 5;
+    a: entry = i;
+    std::cout << (a.hash() == entry(j).hash()) << (a.hash() != entry(k).hash()) << "\n";
+    s: std::unordered_set<entry> = ();
+    _ = s.emplace(i);
+    _ = s.emplace(j);
+    _ = s.emplace(k);
+    std::cout << s.size() << "\n";
+}

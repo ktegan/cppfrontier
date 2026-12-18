@@ -1,0 +1,5 @@
+shape(circle) shape(circle) circle 12
+shape(disc) disc 1
+counter(7) counter=5 5 2
+counter=7 7 2 1
+510 36

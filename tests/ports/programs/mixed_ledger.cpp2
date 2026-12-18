@@ -1,0 +1,77 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2: a ledger whose Cpp2 types use
+// Cpp1 templates, macros and overloads, and whose Cpp1 code uses Cpp2 types,
+// constexpr functions and @enum values, across #if branches and comments.
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+#define LEDGER_VERSION 3
+#define DECLARE_TAG(name) struct name { static constexpr const char* text = #name; };
+
+kind: @enum type = { credit; debit; }
+
+template <typename T> struct tagged { T value; const char* tag; };
+
+DECLARE_TAG(audit)
+
+entry: @value type = {
+    public amount: int = 0;
+    public what: kind = kind::credit;
+    operator=: (out this, a: int, k: kind) == { amount = a; what = k; }
+    signed_amount: (this) -> int == {
+        if what == kind::credit { return amount; }
+        return -amount;
+    }
+}
+
+static_assert(entry(5, kind::debit).signed_amount() == -5);
+
+std::string describe(entry const& e) {
+    return (e.what == kind::credit ? "+" : "-") + std::to_string(e.amount);
+}
+std::string describe(int n) { return "#" + std::to_string(n); }
+
+/* A Cpp2 type after a comment
+   on lines of its own */ ledger: type = {
+    entries: std::vector<tagged<entry>> = ();
+    add: (inout this, e: entry) = { entries.push_back(:tagged<entry> = (e, audit::text)); }
+    total: (this) -> int = {
+        sum := 0;
+        for entries do (t) { sum += t.value.signed_amount(); }
+        return sum;
+    }
+    lines: (this) -> std::vector<std::string> = {
+        result: std::vector<std::string> = ();
+        for entries do (t) { result.push_back(describe(t.value) + "@" + t.tag); }
+        return result;
+    }
+}
+
+#if LEDGER_VERSION >= 3
+int version() { return LEDGER_VERSION; }
+#else
+int version() {
+  legacy: return 2;
+}
+#endif
+
+scaled: (x: int) -> int == x * LEDGER_VERSION;
+constexpr int scaled_limit = scaled(4);
+
+clear_count: (inout n: int) = { n = 0; }
+int clear_count(long n) { return static_cast<int>(n) * 2; }
+
+main: () = {
+    l: ledger = ();
+    l.add(entry(10, kind::credit));
+    l.add(entry(4, kind::debit));
+    l.add(entry(scaled_limit, kind::credit));
+    for l.lines() do (s) { std::cout << s << " "; }
+    std::cout << "\n" << l.total() << " v" << version() << " " << describe(7) << "\n";
+    counts: std::map<std::string, int> = ();
+    counts["a"] = 2;
+    std::cout << counts.size() << " " << counts["a"] << "\n";
+    n: int = 21;
+    std::cout << clear_count(n) << "\n";
+}

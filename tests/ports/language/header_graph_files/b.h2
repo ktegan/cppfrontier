@@ -1,0 +1,4 @@
+// Declares `b_offset`, which `a.h2` uses, before its `#include` of `a.h2`.
+b_offset: () -> int = 100;
+#include "a.h2"
+#include "common.h2"

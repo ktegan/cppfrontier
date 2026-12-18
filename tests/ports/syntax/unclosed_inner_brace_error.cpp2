@@ -1,0 +1,15 @@
+// A '{' that no '}' closes is reported at the outermost one; when a line of an
+// inner block is indented at or left of the line of its '{', or the line of its
+// '}' left of it, the first such block, the innermost on that line, is named.
+// expect-error: (6,9): error: expected '}' to close the '{' on line 6 - the indentation of line 10 suggests that the '{' on line 8 is missing its '}'
+
+f: () = {
+    for (1, 2) do (i) {
+        if i > 0 {
+            std::cout << i;
+    }
+}
+
+main: () = {
+    f();
+}

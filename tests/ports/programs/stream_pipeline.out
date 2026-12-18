@@ -1,0 +1,8 @@
+roots: 4 items, 2 skipped, 2 errors
+  error: not a number: 'abc'
+  error: trailing text in '7x'
+ 1.73205 2.12132 3.16228 4
+4->5 5->3 3->3 3->2 2->5 
+pairs: 5 items, 0 skipped, 0 errors
+net change 1
+empty: 0 items, 0 skipped, 0 errors

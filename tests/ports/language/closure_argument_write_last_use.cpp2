@@ -1,0 +1,33 @@
+// Source: LANGUAGE.md "Moves and last use": a function expression whose
+// captures give it access to a local, `b&$`, given to a call, also as a
+// local initialized with one, may be called there, so the call may write
+// into that local, and through the pointers it holds, from the function's
+// other captures and the call's other arguments: after
+// `std::invoke(:() = b&$*.add(s&$*));` or `run(f, s);` for
+// `f := :(x: std::string) = b&$*.add(x);`, a later mention of `b` keeps `s`
+// from being moved before it, so each `take` below copies. Moving the string
+// would leave the book's view reading freed storage.
+book: @struct type = {
+    names: std::vector<std::string_view> = ();
+    add: (inout this, s: std::string) = { names.push_back(s); }
+}
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+run: (g, s: std::string) = g(s);
+main: () = {
+    a: std::string = "a string long enough to live on the heap a";
+    b1: book = ();
+    std::invoke(:() = { b1&$*.add(a&$*); });
+    std::cout << take(a) << " [" << b1.names[0] << "]\n";
+
+    b: std::string = "a string long enough to live on the heap b";
+    b2: book = ();
+    f2 := :(x: std::string) = { b2&$*.add(x); };
+    run(f2, b);
+    std::cout << take(b) << " [" << b2.names[0] << "]\n";
+
+    c: std::string = "a string long enough to live on the heap c";
+    b3: book = ();
+    v3: std::vector<*book> = (b3&);
+    std::ranges::for_each(std::views::iota(0, 1), :(i: int) = { v3&$*[i]*.add(c&$*); });
+    std::cout << take(c) << " [" << b3.names[0] << "]\n";
+}

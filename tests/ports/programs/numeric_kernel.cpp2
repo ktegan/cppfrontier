@@ -1,0 +1,309 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a numerics kernel with checked arithmetic: @value and
+// @basic_value templates with value parameters, a constrained static
+// make<Ts...>, a member operator template deducing K, folds over packs,
+// Welford statistics over a std::span, Miller-Rabin with a Cpp1 128-bit
+// alias, overflow-detected factorials, std::in_range and unchecked_narrow,
+// and Q16 fixed point. Upstream: the member operator* template, whose
+// in<mat<T, C, K>> parameter deduces no K.
+// flags: -experiment=checked-arithmetic
+
+// A Cpp1 alias for the 128-bit intermediate products.
+__extension__ typedef unsigned __int128 u128;
+
+vec: @value <T, N: size_t> type = {
+    public data: std::array<T, N> = ();
+
+    operator=: (out this, values: std::array<T, N>) = { data = values; }
+
+    make: <Ts...> (values...: Ts) -> vec<T, N>
+        requires (sizeof...(Ts) == N)
+    = {
+        r: vec<T, N> = ();
+        i: size_t = 0;
+        (r.put(i, values as T), ...);
+        return r;
+    }
+
+    put: (inout this, inout i: size_t, v: T) = {
+        data[i] = v;
+        i++;
+    }
+
+    size: (this) -> size_t = N;
+    operator[]: (this, i: size_t) -> T = data[i];
+    at: (inout this, i: size_t) -> forward T = data[i];
+
+    operator+: (this, o: vec<T, N>) -> vec<T, N> = {
+        r := this;
+        (copy i: size_t = 0) while i < N next i++ { r.data[i] += o.data[i]; }
+        return r;
+    }
+
+    operator*: (this, k: T) -> vec<T, N> = {
+        r := this;
+        for r.data do (inout x) { x *= k; }
+        return r;
+    }
+
+    dot: (this, o: vec<T, N>) -> T = {
+        s: T = 0;
+        (copy i: size_t = 0) while i < N next i++ { s += data[i] * o.data[i]; }
+        return s;
+    }
+
+    norm: (this) -> double = std::sqrt(double(dot(this)));
+
+    to_string: (this) -> std::string = {
+        s: std::string = "(";
+        (copy i: size_t = 0) while i < N next i++ {
+            if i > 0u { s += ", "; }
+            s += cpp2::to_string(data[i]);
+        }
+        return s + ")";
+    }
+}
+
+mat: @basic_value <T, R: size_t, C: size_t> type = {
+    public cells: std::array<std::array<T, C>, R> = ();
+
+    identity: () -> mat<T, R, C>
+        requires (R == C)
+    = {
+        m: mat<T, R, C> = ();
+        (copy i: size_t = 0) while i < R next i++ { m.cells[i][i] = 1; }
+        return m;
+    }
+
+    operator*: <K: size_t> (this, o: mat<T, C, K>) -> mat<T, R, K> = {
+        r: mat<T, R, K> = ();
+        (copy i: size_t = 0) while i < R next i++ {
+            (copy j: size_t = 0) while j < K next j++ {
+                s: T = 0;
+                (copy k: size_t = 0) while k < C next k++ {
+                    s += cells[i][k] * o.cells[k][j];
+                }
+                r.cells[i][j] = s;
+            }
+        }
+        return r;
+    }
+
+    apply: (this, v: vec<T, C>) -> vec<T, R> = {
+        r: vec<T, R> = ();
+        (copy i: size_t = 0) while i < R next i++ {
+            s: T = 0;
+            (copy j: size_t = 0) while j < C next j++ { s += cells[i][j] * v[j]; }
+            r.data[i] = s;
+        }
+        return r;
+    }
+
+    transpose: (this) -> mat<T, C, R> = {
+        r: mat<T, C, R> = ();
+        (copy i: size_t = 0) while i < R next i++ {
+            (copy j: size_t = 0) while j < C next j++ { r.cells[j][i] = cells[i][j]; }
+        }
+        return r;
+    }
+
+    print: (this, name: std::string_view) = {
+        std::cout << name << ":\n";
+        for cells do (row) {
+            std::cout << " ";
+            for row do (x) { std::cout << " (x:>6)$"; }
+            std::cout << "\n";
+        }
+    }
+}
+
+// Folds over packs
+
+sum: <Ts...> (xs...: Ts) -> _ = (xs + ... + 0);
+product: <Ts...> (xs...: Ts) -> _ = (... * xs);
+all_positive: <Ts...> (xs...: Ts) -> bool = (... && (xs > 0));
+bump: <T, U> (inout m: T, x: U) = { m = std::max(m, T(x)); }
+max_of: <T, Ts...> (first: T, rest...: Ts) -> T = {
+    m := first;
+    (bump(m, rest), ...);
+    return m;
+}
+count_if_even: <Ts...> (xs...: Ts) -> int = (0 + ... + ((xs % 2 == 0) as int));
+
+mean: <Ts...> (xs...: Ts) -> double
+    pre(sizeof...(xs) > 0u)
+= (0.0 + ... + double(xs)) / double(sizeof...(xs));
+
+// Statistics over a range
+
+stats: @struct type = {
+    n: int = 0;
+    mean: double = 0;
+    variance: double = 0;
+    min: double = 0;
+    max: double = 0;
+}
+
+welford: (values: std::span<const double>) -> stats = {
+    s: stats = ();
+    m2: double = 0;
+    for values do (x) {
+        if s.n == 0 { s.min = x; s.max = x; }
+        s.n++;
+        delta := x - s.mean;
+        s.mean += delta / double(s.n);
+        m2 += delta * (x - s.mean);
+        s.min = std::min(s.min, x);
+        s.max = std::max(s.max, x);
+    }
+    if s.n > 1 { s.variance = m2 / double(s.n - 1); }
+    return s;
+}
+
+// Integer algorithms
+
+gcd: (copy a: i64, copy b: i64) -> i64 = {
+    while b != 0 {
+        t := a % b;
+        a = b;
+        b = t;
+    }
+    return std::abs(a);
+}
+
+pow_mod: (copy base: u64, copy exp: u64, m: u64) -> u64
+    pre(m > 0u)
+= {
+    result: u64 = 1 % m;
+    base %= m;
+    while exp > 0u {
+        if (exp & 1u) != 0u { result = u64(result as u128 * base % m); }
+        base = u64(base as u128 * base % m);
+        exp >>= 1u;
+    }
+    return result;
+}
+
+is_prime: (n: u64) -> bool = {
+    if n < 2u { return false; }
+    witnesses: std::array<u64, 7> = (2u, 3u, 5u, 7u, 11u, 13u, 17u);
+    d := n - 1u;
+    r := 0;
+    while d % 2u == 0u { d /= 2u; r++; }
+    for witnesses do (a) {
+        if a % n == 0u { continue; }
+        x := pow_mod(a, d, n);
+        if x == 1u || x == n - 1u { continue; }
+        composite := true;
+        (copy i := 1) while i < r next i++ {
+            x = u64(x as u128 * x % n);
+            if x == n - 1u { composite = false; break; }
+        }
+        if composite { return false; }
+    }
+    return true;
+}
+
+factorial: (n: int) -> std::optional<i64> = {
+    r: i64 = 1;
+    (copy i := 2) while i <= n next i++ {
+        next: i64 = 0;
+        if __builtin_mul_overflow(r, i as i64, next&) { return std::nullopt; }
+        r = next;
+    }
+    return r;
+}
+
+collatz_length: (copy n: u64) -> int = {
+    steps := 0;
+    while n != 1u {
+        if n % 2u == 0u { n /= 2u; }
+        else { n = 3u * n + 1u; }
+        steps++;
+    }
+    return steps;
+}
+
+// Conversions
+
+narrow: <To, From> (x: From) -> std::optional<To> = {
+    if std::in_range<To>(x) { return unchecked_narrow<To>(x); }
+    return std::nullopt;
+}
+
+fixed_q16: type == i32;
+
+to_q16: (x: double) -> std::optional<fixed_q16> = {
+    scaled := std::round(x * 65536.0);
+    if scaled < double(std::numeric_limits<i32>::min()) || scaled > double(std::numeric_limits<i32>::max()) {
+        return std::nullopt;
+    }
+    return i32(scaled);
+}
+
+from_q16: (q: fixed_q16) -> double = double(q) / 65536.0;
+
+q16_mul: (a: fixed_q16, b: fixed_q16) -> fixed_q16 = i32((a as i64 * b as i64) >> 16);
+
+main: () -> int = {
+    a := vec<int, 3>::make(1, 2, 3);
+    b := vec<int, 3>::make(4, 5, 6);
+    std::cout << "a+b=((a + b).to_string())$ a*3=((a * 3).to_string())$ a.b=(a.dot(b))$\n";
+    std::cout << "|b|=(b.norm():.4f)$ size=(a.size())$ a[2]=(a[2])$\n";
+    c := a;
+    c.at(0) = 10;
+    std::cout << "c=(c.to_string())$ a==c: (a == c)$ a<c: (a < c)$\n";
+
+    m: mat<int, 2, 3> = ();
+    m.cells[0] = (1, 2, 3);
+    m.cells[1] = (4, 5, 6);
+    id := mat<int, 3, 3>::identity();
+    p := m * id;
+    p.print("m*I");
+    t := m.transpose();
+    (m * t).print("m*mT");
+    (t * m).print("mT*m");
+    std::cout << "m(a)=(m.apply(a).to_string())$\n";
+
+    std::cout << "sum=(sum(1, 2, 3, 4))$ sum()=(sum())$ product=(product(2, 3.5, 4))$\n";
+    std::cout << "all_positive=(all_positive(1, 2.5, 3))$ (all_positive(1, -2))$\n";
+    std::cout << "max_of=(max_of(3, 9, 4, 7))$ (max_of(2.5, 1, 3))$ evens=(count_if_even(1, 2, 3, 4, 6))$\n";
+    std::cout << "mean=(mean(1, 2, 3, 4):.2f)$\n";
+
+    samples: std::vector<double> = (2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0);
+    st := welford(samples);
+    std::cout << "n=(st.n)$ mean=(st.mean:.3f)$ var=(st.variance:.4f)$ sd=(std::sqrt(st.variance):.4f)$ range=[(st.min)$, (st.max)$]\n";
+
+    std::cout << "gcd=(gcd(1071, 462))$ (gcd(-48, 18))$ (gcd(0, 5))$\n";
+    std::cout << "pow_mod=(pow_mod(2u, 64u, 1000000007u))$ (pow_mod(3u, 0u, 1u))$\n";
+    primes: std::vector<u64> = ();
+    for std::views::iota(90u, 120u) do (n) {
+        if is_prime(n) { primes.push_back(n); }
+    }
+    std::cout << "primes:";
+    for primes do (n) { std::cout << " (n)$"; }
+    std::cout << " big: (is_prime(1000000007u))$ (is_prime(1000000007u * 3u))$\n";
+
+    (copy n := 18) while n <= 22 next n += 2 {
+        f := factorial(n);
+        if f { std::cout << "(n)$! = (f*)$\n"; }
+        else { std::cout << "(n)$! overflows\n"; }
+    }
+    longest := 0;
+    best: u64 = 0;
+    for std::views::iota(1u, 30u) do (n) {
+        len := collatz_length(n);
+        if len > longest { longest = len; best = n; }
+    }
+    std::cout << "collatz best=(best)$ steps=(longest)$\n";
+
+    std::cout << "narrow: (narrow<u8>(255).has_value())$ (narrow<u8>(256).has_value())$ (narrow<i8>(-128).value_or(0))$ (narrow<u32>(-1).has_value())$\n";
+    q := to_q16(1.5);
+    r := to_q16(-2.25);
+    if q && r {
+        prod := q16_mul(q*, r*);
+        std::cout << "q16: (q*)$ (r*)$ product=(from_q16(prod))$\n";
+    }
+    std::cout << "q16 overflow: (to_q16(40000.0).has_value())$\n";
+    return 0;
+}

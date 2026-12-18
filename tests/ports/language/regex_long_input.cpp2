@@ -1,0 +1,30 @@
+// Source: metafunctions.md @regex and perlre: a quantifier on an element of
+// a fixed width that cannot backtrack, such as a character, a class, `.`, a
+// sequence of them or alternatives of one width, repeats in a loop, so a long
+// input does not exhaust the stack. Each line was checked against perl 5.40.
+// Upstream cppfront recurses once per repetition and crashes on these inputs.
+#include <iostream>
+
+m: @regex type = {
+    regex_star := R"(a*b)";
+    regex_alternatives := R"((?:a|c)*b)";
+    regex_class_end := R"([ab]+$)";
+    regex_lazy := R"(a*?b)";
+    regex_pairs := R"((?:aa)+b)";
+    regex_possessive := R"(a*+b)";
+    regex_bounded := R"(^a{2,299999}a{2}b)";
+    regex_behind := R"((?<=a{100})b)";
+}
+
+main: () = {
+    v: m = ();
+    s := std::string(300000, 'a') + "b";
+    std::cout << "star: " << v.regex_star.search(s).group_end(0) << "\n";
+    std::cout << "alternatives: " << v.regex_alternatives.search(s).group_end(0) << "\n";
+    std::cout << "class end: " << v.regex_class_end.search(s).group_start(0) << "\n";
+    std::cout << "lazy: " << v.regex_lazy.search(s).group_end(0) << "\n";
+    std::cout << "pairs: " << v.regex_pairs.search(s).group_start(0) << "\n";
+    std::cout << "possessive: " << v.regex_possessive.match(s).matched << "\n";
+    std::cout << "bounded: " << v.regex_bounded.match(s).matched << "\n";
+    std::cout << "behind: " << v.regex_behind.search(s).group_start(0) << "\n";
+}

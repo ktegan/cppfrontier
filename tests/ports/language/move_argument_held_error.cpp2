@@ -1,0 +1,54 @@
+// Source: LANGUAGE.md "Moves and last use", Statement parameters: a local
+// that a holder used later refers to is not moved at its last mention, and
+// a `move` parameter binds only an rvalue, so passing it there is
+// `move-argument-held`, not the Cpp1 compiler's "cannot bind rvalue
+// reference", wherever the holder is what keeps it from moving: also in a
+// loop before a `return` or `break`, and in a branch when another branch
+// uses it, and when the holder is used in the same statement. Upstream
+// moves it and leaves the view dangling.
+// expect-error: move_argument_held_error.cpp2(20,15): error: 's' is passed 'move' while 'v', which refers to it, is used later, on line 21, so it is not moved - use 'v' before this call, or pass a copy
+// expect-error: move_argument_held_error.cpp2(29,23): error: 's' is passed 'move' while 'v', which refers to it, is used later, on line 30, so it is not moved - use 'v' before this call, or pass a copy
+// expect-error: move_argument_held_error.cpp2(39,19): error: 's' is passed 'move' while 'v', which refers to it, is used later, on line 40, so it is not moved - use 'v' before this call, or pass a copy
+// expect-error: move_argument_held_error.cpp2(48,29): error: 's' is passed 'move' while 'v', which refers to it, is used in the same statement, on line 48, so it is not moved - use 'v' before this statement, or pass a copy
+// expect-error: move_argument_held_error.cpp2(53,17): error: 's' is passed 'move' while 'v', which refers to it, is used in the same statement, on line 53, so it is not moved - use 'v' before this statement, or pass a copy
+sink: (move s: std::string) -> int = s.ssize();
+held: (move s: std::string) -> int = s.ssize();
+main: () = {
+    s: std::string = "a long string that is not in the small buffer";
+    v: std::string_view = s;
+    t: std::string = "another";
+    n := sink(s) + held(t);
+    std::cout << v << n << "\n";
+}
+in_loop: () = {
+    s: std::string = "a long string that is not in the small buffer";
+    v: std::string_view = s;
+    i := 0;
+    while i < 3 next i++ {
+        if i == 1 {
+            n := sink(s);
+            std::cout << v << n << "\n";
+            return;
+        }
+    }
+}
+in_branch: (c: bool) = {
+    s: std::string = "a long string that is not in the small buffer";
+    v: std::string_view = s;
+    if c {
+        n := sink(s);
+        std::cout << v << n << "\n";
+        return;
+    }
+    std::cout << s << "\n";
+}
+same_statement: () -> int = {
+    s: std::string = "a long string that is not in the small buffer";
+    v: std::string_view = s;
+    return v.ssize() + sink(s);
+}
+same_statement_after: () -> int = {
+    s: std::string = "a long string that is not in the small buffer";
+    v: std::string_view = s;
+    return sink(s) + v.ssize();
+}

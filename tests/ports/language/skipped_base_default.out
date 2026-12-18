@@ -1,0 +1,22 @@
+init cb
+cb 1
+init cb
+init m
+changed m
+init cb
+init m
+cb m
+init cb
+init m
+cb m
+init a
+init a
+a 2
+init cb
+init m
+cb m
+init pk
+pk
+check
+init pm
+pm

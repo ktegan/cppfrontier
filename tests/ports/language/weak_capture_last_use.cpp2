@@ -1,0 +1,28 @@
+// Source: LANGUAGE.md "Moves and last use": a local whose initializer has
+// a function expression that captures a `std::weak_ptr`,
+// `f := :() -> std::size_t = size_of(h$.lock());`, observes the smart
+// pointer too, as a statement parameter initialized by one does,
+// `(copy h2 := h)`, so a later `f()` or `h2.lock()` keeps `o` from being
+// moved before it: each optional copies `o`, and `lock()` still finds the
+// string.
+// Upstream moves `o` into the optional, and `lock()` returns an empty
+// pointer once it is reset.
+size_of: (p: std::shared_ptr<std::string>) -> std::size_t = { if p { return p*.size(); } return 0; }
+main: () = {
+    o: std::shared_ptr<std::string> = std::make_shared<std::string>("a shared string long enough for the heap");
+    h := std::weak_ptr(o);
+    f := :() -> std::size_t = size_of(h$.lock());
+    bag: std::optional<std::shared_ptr<std::string>> = o;
+    std::cout << size_of(bag*) << "\n";
+    bag.reset();
+    std::cout << f() << "\n";
+
+    p: std::shared_ptr<std::string> = std::make_shared<std::string>("another shared string for a statement parameter");
+    w := std::weak_ptr(p);
+    (copy w2 := w) {
+        other: std::optional<std::shared_ptr<std::string>> = p;
+        std::cout << size_of(other*) << "\n";
+        other.reset();
+        std::cout << size_of(w2.lock()) << "\n";
+    }
+}

@@ -1,0 +1,35 @@
+// Source: written for cppfrontier as a multi-file program. A ray caster
+// split over `.h2` headers in a subdirectory, found through an include
+// directory (`-I`) and including each other both through it and beside
+// themselves (`ray.h2`), and three translation units. Exercises: @value and
+// @partially_ordered_value vectors with operators, constexpr functions in
+// static_assert, an @interface with two implementations held in
+// unique_ptr, materials as a std::variant read by inspect, a move-only
+// scene returned across translation units, Cpp1 declarations in a header
+// of functions that other units define in Cpp2, and interpolation with
+// format specifications.
+// flags: -I ray_caster_files/include
+// link: ray_caster_files/src/scene.tu.cpp2
+// link: ray_caster_files/src/render.tu.cpp2
+#include <iostream>
+#include "rt/scene.h2"
+
+main: () -> int = {
+    a: rt::vec3 = (1.0, 2.0, 3.0);
+    b: rt::vec3 = (-2.0, 0.5, 4.0);
+    c := a + b;
+    c += rt::vec3(1.0, 1.0, 1.0);
+    std::cout << "a+b+1 = (rt::to_string(c))$\n";
+    std::cout << "a.b = (rt::dot(a, b))$, |axb| = (rt::cross(a, b).length():.3f)$\n";
+    std::cout << "2*a == a+a: (2.0 * a == a + a)$, -a < a: (-a < a)$\n";
+    static_assert(rt::lerp(2.0, 4.0, 0.25) == 2.5);
+    static_assert(rt::clamp01(3.0) == 1.0);
+
+    for (0, 1) do (variant) {
+        s := build_scene(variant);
+        std::cout << "scene (variant)$:\n" << describe(s);
+        std::cout << render(s, 48, 16);
+        std::cout << "rays: (s.rays_cast)$\n";
+    }
+    return 0;
+}

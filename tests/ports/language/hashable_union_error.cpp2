@@ -1,0 +1,10 @@
+// Source: metafunctions.md "hashable" and "union": @hashable hashes each data
+// member, and a @union's alternatives share storage, so the two cannot be
+// combined in either order. Upstream emits Cpp1 that does not compile for
+// `@hashable @union` and fails to parse its own generated code for
+// `@union @hashable`.
+// expect-error: (8,1): error: a @union cannot be @hashable: its alternatives share storage
+// expect-error: (9,1): error: a @union cannot be @hashable: its alternatives share storage
+first: @hashable @union type = { a: int; b: std::string; }
+second: @union @hashable type = { a: int; b: std::string; }
+main: () = { }

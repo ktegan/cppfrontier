@@ -1,0 +1,9 @@
+// expect-error: 7:5 [constructor-arguments]
+point: type = {
+    public x: int = 0;
+    operator=: (out this, x_: int) = { x = x_; }
+}
+main: () = {
+    p: point = (1, 2);
+    std::cout << p.x;
+}

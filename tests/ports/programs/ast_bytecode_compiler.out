@@ -1,0 +1,12 @@
+arith: (2 + (3 * 4))
+  5 instructions, 5 nodes -> 14
+  folded: 14, 1 instructions -> 14
+let: let x = (10 - 4) in (x * x)
+  8 instructions, 7 nodes -> 36
+  folded: let x = 6 in (x * x), 6 instructions -> 36
+nested: let a = 5 in let b = (a + 1) in ((a * b) - -(9 / 3))
+  16 instructions, 14 nodes -> 33
+  folded: let a = 5 in let b = (a + 1) in ((a * b) - -3), 13 instructions -> 33
+div0: (let z = 7 in z + (1 / 0))
+  8 instructions, 7 nodes
+  folded: (let z = 7 in z + (1 / 0)), 8 instructions

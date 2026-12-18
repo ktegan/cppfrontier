@@ -1,0 +1,10 @@
+after 6 pushes [4/4]: 30 40 50 60
+pop 30, front 40
+after emplace [4/4]: 40 50 60 99
+arena: 16 bytes in 1 allocation(s)
+arena contract violated: alignment must be a power of two
+double sum 4, arena 24
+tracked live 2, front b, back c
+popped b, size 1
+tracked live at end 0
+vector of 4 in arena: 28 bytes, 3 allocations

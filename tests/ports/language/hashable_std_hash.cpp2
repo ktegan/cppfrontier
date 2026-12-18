@@ -1,0 +1,79 @@
+// metafunctions.md "hashable": a @hashable type also specializes std::hash,
+// so it keys unordered containers and is a member of another @hashable type:
+// in a namespace and an unnamed one, a template (a partial specialization,
+// with a value parameter and a pack), a type nested at any depth, one
+// defined after a later type it holds, one declared where it is defined
+// (its template head names a Cpp1 constant), one in an #if branch, and one
+// named like a standard type. A type that holds an unordered_set<T> may come
+// before T. A type nested in a template has hash() but no std::hash.
+#include <unordered_map>
+#include <unordered_set>
+constexpr int k = 3;
+holder: type = {
+    public a: std::unordered_set<N::pair> = ();
+    public b: std::unordered_set<N::box<long, 2>> = ();
+    public c: std::unordered_set<N::M::outer::inner> = ();
+    public d: std::unordered_map<N::M::outer::inner::deeper, int> = ();
+    public e: std::unordered_set<string> = ();
+    public f: std::unordered_set<N::many<int, char>> = ();
+    public g: std::unordered_set<N::hidden> = ();
+    public h: std::unordered_set<N::M::outer> = ();
+}
+N: namespace = {
+    pair: @hashable @value type = { public a: int = 1; }
+    box: @hashable @value <T: type, V: int> type = { public v: T = V; }
+    many: @hashable @value <Ts...: type> type = { public n: int = sizeof...(Ts); }
+    M: namespace = {
+        outer: @hashable @value type = {
+            public in: inner = ();
+            inner: @hashable @value type = {
+                public z: int = 3;
+                deeper: @hashable @value type = { public q: int = 4; }
+            }
+            public d: inner::deeper = ();
+        }
+    }
+    tmpl: <T: type> type = {
+        part: @hashable @value type = { public t: T = (); }
+        public p: part = ();
+    }
+    _: namespace = {
+        hidden: @hashable @value type = { public h: int = 5; }
+    }
+    late: @hashable @value <T: type = std::array<int, k>> type = { public s: int = sizeof(T); }
+}
+string: @hashable @value type = { public s: int = 6; }
+base: @hashable @value type = {
+    public a: int = 1;
+    member: @hashable @value type = { public d: derived = (); }
+}
+derived: @hashable @value type = {
+    this: base = ();
+    public n: int = 2;
+}
+#if 1
+cond: @hashable @value type = { public v: int = 7; }
+#else
+cond: @hashable @value type = { public w: int = 7; }
+#endif
+main: () = {
+    x: holder = ();
+    x.a.insert(N::pair());
+    x.b.insert(N::box<long, 2>());
+    x.c.insert(N::M::outer::inner());
+    x.d[N::M::outer::inner::deeper()] = 1;
+    x.e.insert(string());
+    x.f.insert(N::many<int, char>());
+    x.g.insert(N::hidden());
+    x.h.insert(N::M::outer());
+    std::cout << x.a.size() + x.b.size() + x.c.size() + x.d.size() + x.e.size() + x.f.size() +
+                 x.g.size() + x.h.size() << "\n";
+    l: std::unordered_set<N::late<>> = (N::late<>(), N::late<>());
+    m: std::unordered_set<base::member> = (base::member());
+    c: std::unordered_set<cond> = (cond());
+    std::cout << l.size() << m.size() << c.size() << "\n";
+    many: N::many<int, char> = ();
+    std::cout << (std::hash<N::many<int, char>>()(many) == many.hash()) << "\n";
+    t: N::tmpl<int> = ();
+    std::cout << (t.p.hash() == t.p.hash()) << "\n";
+}

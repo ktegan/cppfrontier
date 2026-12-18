@@ -1,0 +1,28 @@
+accepted 5 of 6
+<(bold)>hel<(bold, italic, underline)>lo<(italic, underline)>,<(none)> there
+depth 5/0
+  <(bold)>hel<(bold, italic, underline)>lo<(italic, underline)>,
+  <(bold)>hel<(bold, italic, underline)>lo<(italic, underline)>,<(none)> world
+  <(bold)>hello<(none)>, world
+  hello, world
+  hello world
+after 3 redos: <(bold)>hel<(bold, italic, underline)>lo<(italic, underline)>, wo<(none)>rld
+redo now: false
+<(bold)>el<(bold, italic, underline)>lo<(italic, underline)>, wo<(none)>rld
+log: do: insert "," at 5
+log: do: style [0, 5) +(bold)
+log: do: style [3, 9) +(italic, underline)
+log: do: erase 6 at 6 (" world")
+log: rejected: insert "bad" at 99
+log: do: insert " there" at 6
+log: undo: insert " there" at 6
+log: undo: erase 6 at 6 (" world")
+log: undo: style [3, 9) +(italic, underline)
+log: undo: style [0, 5) +(bold)
+log: undo: insert "," at 5
+log: redo: insert "," at 5
+log: redo: style [0, 5) +(bold)
+log: redo: style [3, 9) +(italic, underline)
+log: do: erase 1 at 0 ("h")
+has bold true has italic false (bold, strike)
+cleared: (strike) none: (none)

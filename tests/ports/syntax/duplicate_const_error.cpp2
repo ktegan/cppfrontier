@@ -1,0 +1,11 @@
+// A 'const' written twice in a row is reported, wherever the type is.
+// expect-error: (6,8): error: 'const' is written twice
+// expect-error: (8,10): error: 'const' is written twice
+// expect-error: (9,20): error: 'const' is written twice
+
+f: (x: const const int) = { }
+main: () = {
+    p: * const const char = "a";
+    v: std::vector<const const int> = ();
+    q: const * const int = p;
+}

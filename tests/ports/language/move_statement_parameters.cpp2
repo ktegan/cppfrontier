@@ -1,0 +1,25 @@
+// Source: functions.md "Loops" and declarations.md "From functions to local
+// scopes": statement and loop parameters are passed as function parameters
+// are, so a deduced `move` parameter takes an rvalue: a last use, an explicit
+// `(move x)`, a prvalue element, or an element of `std::views::as_rvalue`.
+// An lvalue there does not compile, as for a `move` function parameter.
+// Upstream rejects `move` statement parameters and binds a `move` loop
+// parameter to an lvalue element, whose last use moves from the range.
+#include <iostream>
+#include <ranges>
+#include <string>
+#include <vector>
+
+main: () = {
+    s: std::string = "abc";
+    (move u := (move s)) { w := u; std::cout << w << " " << s.size() << "\n"; }
+    t: std::string = "last";
+    (move u := t) { w := u; std::cout << w << "\n"; }
+    v: std::vector<std::string> = ("x", "y");
+    taken: std::vector<std::string> = ();
+    for v | std::views::as_rvalue do (move e) { taken.push_back(e); }
+    std::cout << taken[0] << taken[1] << " " << v[0].size() << "\n";
+    n := 0;
+    for std::views::iota(1, 4) next n++ do (move i) { std::cout << i; }
+    std::cout << " " << n << "\n";
+}

@@ -1,0 +1,32 @@
+called 2 slots, total 3
+c1 connected: 0, c2 connected: 1
+called 1 slots, total 3
+high(1,2) sum high(10,20) 
+slots left: 1
+pings: 2, slots: 0
+pings after release: 102, kept: 1
+first emit called 1
+second emit called 1
+once:a later:b 
+temp expired: 1
+keep log:
+  keep: ev open 1
+  keep: ev close 2
+initial:
+  a = 2
+  b = 3
+  half = 5
+  prod = 10
+  sum = 5
+set a = 5:
+  [half -> 20]
+set b = -5:
+  [half -> 0]
+redefine sum = a - b:
+  [half -> 25]
+  a = 5
+  b = -5
+  half = 25
+  prod = 50
+  sum = 10
+half updates seen: 3, half now 3

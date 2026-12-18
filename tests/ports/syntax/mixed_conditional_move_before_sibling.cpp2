@@ -1,0 +1,17 @@
+// Source: LANGUAGE.md "Conditional regions": a `#define` in another branch
+// of the `#if` group that holds an earlier declaration, which is not
+// compiled with it, does not keep a later declaration it needs from moving
+// ahead of it, before its branch: `w` moves before the `#elif` branch that
+// holds `user`, past the `#if` branch's `#define`.
+#include <iostream>
+#define FIRST 0
+#if FIRST
+#define MODE 1
+user: int == w + MODE;
+#elif !FIRST
+user: int == w;
+#endif
+w: int == 3;
+main: () = {
+    std::cout << user << "\n";
+}

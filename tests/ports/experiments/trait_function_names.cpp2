@@ -1,0 +1,38 @@
+// Experiment trait: a trait function may take any name, such as T, self or
+// satisfied, and a parameter any type, such as one named T, without clashing
+// with the names of the generated declarations.
+// flags: -experiment=trait
+#include <iostream>
+
+T: type = { operator=: (out this) = { } public n: int = 5; }
+
+Named: @trait type = {
+    T: (this) -> int;
+    self: (this) -> int;
+    satisfied: (this) -> int;
+}
+
+Taking: @trait type = {
+    get: (this, x: T) -> int;
+}
+
+Square: @value type = {
+    operator=: (out this) = { }
+    T: (this) -> int = 1;
+    self: (this) -> int = 2;
+    satisfied: (this) -> int = 3;
+}
+
+Circle: @value type = {
+    operator=: (out this) = { }
+    get: (this, x: T) -> int = x.n;
+}
+
+sum: <S: Named> (s: S) -> int = s.T() + s.self() + s.satisfied();
+
+main: () = {
+    d: dyn_Named = Square();
+    c: dyn_Taking = Circle();
+    std::cout << d.T() << d.self() << d.satisfied() << " " << sum(d) << sum(Square()) << " "
+              << c.get(T()) << "\n";
+}

@@ -1,0 +1,201 @@
+// Source: written for cppfrontier. A generic ordered set: an AVL tree of
+// std::unique_ptr nodes with parent pointers, a bidirectional iterator usable
+// by range-for and std algorithms, a comparator template parameter, and
+// invariant checks as contracts.
+// Upstream: a 'forward const Key' return type is emitted with
+// a duplicate 'const'.
+
+containers: namespace = {
+
+    avl_set: <Key, Less: type = std::less<Key>> type = {
+
+        node: type = {
+            public key: Key;
+            public height: i32 = 1;
+            public parent: *node;
+            public left: std::unique_ptr<node> = ();
+            public right: std::unique_ptr<node> = ();
+
+            operator=: (out this, k: Key, p: *node) = {
+                key = k;
+                parent = p;
+            }
+        }
+
+        iterator: @copyable type = {
+            public current: *node;
+
+            operator=: (implicit out this, n: *node) = { current = n; }
+
+            iterator_category: type == std::bidirectional_iterator_tag;
+            value_type: type == Key;
+            difference_type: type == std::ptrdiff_t;
+            pointer: type == *const Key;
+            reference: type == std::add_lvalue_reference_t<const Key>;
+
+            operator*: (this) -> forward const Key = current*.key;
+
+            operator++: (inout this) -> forward iterator = {
+                if current*.right {
+                    current = current*.right.get();
+                    while current*.left { current = current*.left.get(); }
+                }
+                else {
+                    p := current*.parent;
+                    while p && current == p*.right.get() {
+                        current = p;
+                        p = p*.parent;
+                    }
+                    current = p;
+                }
+                return this;
+            }
+
+            operator==: (this, that) -> bool = current == that.current;
+        }
+
+        root: std::unique_ptr<node> = ();
+        count: size_t = 0;
+        less: Less = ();
+
+        operator=: (out this) = { }
+
+        operator=: (out this, items: std::initializer_list<Key>) = {
+            for items do (k) { _ = insert(k); }
+        }
+
+        size: (this) -> size_t = count;
+        empty: (this) -> bool = count == 0;
+
+        height_of: (n: *node) -> i32 = {
+            if n { return n*.height; }
+            return 0;
+        }
+
+        update: (n: *node) = {
+            n*.height = 1 + std::max(height_of(n*.left.get()), height_of(n*.right.get()));
+        }
+
+        balance_of: (n: *node) -> i32 = height_of(n*.left.get()) - height_of(n*.right.get());
+
+        // Rotate the subtree owned by `slot` and return the new subtree root.
+        rotate_left: (inout slot: std::unique_ptr<node>) = {
+            x := slot.release();
+            y := x*.right.release();
+            x*.right = (move y*.left);
+            if x*.right { x*.right*.parent = x; }
+            y*.parent = x*.parent;
+            x*.parent = y;
+            y*.left.reset(x);
+            update(x);
+            update(y);
+            slot.reset(y);
+        }
+
+        rotate_right: (inout slot: std::unique_ptr<node>) = {
+            x := slot.release();
+            y := x*.left.release();
+            x*.left = (move y*.right);
+            if x*.left { x*.left*.parent = x; }
+            y*.parent = x*.parent;
+            x*.parent = y;
+            y*.right.reset(x);
+            update(x);
+            update(y);
+            slot.reset(y);
+        }
+
+        rebalance: (inout slot: std::unique_ptr<node>) = {
+            n := slot.get();
+            update(n);
+            b := balance_of(n);
+            if b > 1 {
+                if balance_of(n*.left.get()) < 0 { rotate_left(n*.left); }
+                rotate_right(slot);
+            }
+            else if b < -1 {
+                if balance_of(n*.right.get()) > 0 { rotate_right(n*.right); }
+                rotate_left(slot);
+            }
+        }
+
+        insert_at: (inout this, inout slot: std::unique_ptr<node>, parent: *node, k: Key) -> bool = {
+            if !slot {
+                slot = std::make_unique<node>(k, parent);
+                count++;
+                return true;
+            }
+            n := slot.get();
+            inserted := false;
+            if less(k, n*.key) { inserted = insert_at(n*.left, n, k); }
+            else if less(n*.key, k) { inserted = insert_at(n*.right, n, k); }
+            else { return false; }
+            rebalance(slot);
+            return inserted;
+        }
+
+        insert: (inout this, k: Key) -> bool
+            post(check())
+        = insert_at(root, nullptr, k);
+
+        contains: (this, k: Key) -> bool = {
+            n := root.get();
+            while n {
+                if less(k, n*.key) { n = n*.left.get(); }
+                else if less(n*.key, k) { n = n*.right.get(); }
+                else { return true; }
+            }
+            return false;
+        }
+
+        begin: (this) -> iterator = {
+            n := root.get();
+            if n { while n*.left { n = n*.left.get(); } }
+            return n;
+        }
+
+        end: (this) -> iterator = nullptr;
+
+        height: (this) -> i32 = height_of(root.get());
+
+        check_node: (n: *node) -> bool = {
+            if !n { return true; }
+            b := balance_of(n);
+            if b < -1 || b > 1 { return false; }
+            if n*.left && n*.left*.parent != n { return false; }
+            if n*.right && n*.right*.parent != n { return false; }
+            return check_node(n*.left.get()) && check_node(n*.right.get());
+        }
+
+        check: (this) -> bool = check_node(root.get());
+    }
+}
+
+main: () = {
+    s: containers::avl_set<i32> = ();
+    for 1 ..= 100 do (i) {
+        _ = s.insert((i * 37) % 101);
+    }
+    std::cout << "size (s.size())$ height (s.height())$ balanced (s.check())$\n";
+    std::cout << "duplicate insert: (s.insert(37))$\n";
+    first_ten: std::vector<i32> = ();
+    for s do (k) {
+        if first_ten.ssize() < 10 { first_ten.push_back(k); }
+    }
+    for first_ten do (k) { std::cout << k << " "; }
+    std::cout << "\n";
+    std::cout << "sorted: (std::is_sorted(s.begin(), s.end()))$ sum: (std::accumulate(s.begin(), s.end(), 0))$\n";
+    std::cout << "contains 50: (s.contains(50))$, contains 0: (s.contains(0))$\n";
+
+    words: containers::avl_set<std::string, std::greater<std::string>> = ("pear", "apple", "fig", "kiwi", "apple", "date");
+    std::cout << "words (words.size())$:";
+    for words do (w) { std::cout << " " << w; }
+    std::cout << "\n";
+    it := std::find_if(words.begin(), words.end(), :(w: std::string) = w.size() == 4);
+    if it != words.end() { std::cout << "first 4-letter word: (it*)$\n"; }
+
+    by_length := :(a: std::string, b: std::string) -> bool = std::pair(a.size(), a) < std::pair(b.size(), b);
+    lengths: containers::avl_set<std::string, decltype(by_length)> = ("ccc", "a", "bb", "aa", "dddd");
+    for lengths do (w) { std::cout << w << " "; }
+    std::cout << "\n";
+}

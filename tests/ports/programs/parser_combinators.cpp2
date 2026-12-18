@@ -1,0 +1,337 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: parser combinators as std::function objects from an
+// input position to an optional result, a variadic sequence built by
+// brace-initializing a std::tuple from a pack expansion so steps run in
+// order, alternatives, repetition, and a recursive forward parser that holds
+// itself through a std::weak_ptr.
+#include <cctype>
+#include <format>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <variant>
+#include <vector>
+
+pc: namespace = {
+
+input: @value type = {
+    public text: std::string_view = ();
+    public pos: std::size_t = 0;
+
+    operator=: (out this, t: std::string_view) = { text = t; }
+    operator=: (out this, t: std::string_view, p: std::size_t) = { text = t; pos = p; }
+    at_end: (this) -> bool = pos >= text.size();
+    peek: (this) -> char = {
+        if at_end() { return '\0'; }
+        return text[pos];
+    }
+    advance: (this, n: std::size_t) -> input = (text, pos + n);
+    rest: (this) -> std::string_view = text.substr(pos);
+}
+
+result: <T> type == std::optional<std::pair<T, input>>;
+
+parser: <T> type = {
+    public fn: std::function<result<T>(input)> = ();
+    public name: std::string = "parser";
+
+    operator=: (out this) = { }
+    operator=: <F> (out this, f: F) requires std::is_invocable_r_v<result<T>, F, input> = {
+        fn = f;
+    }
+    operator=: <F> (out this, f: F, n: std::string) requires std::is_invocable_r_v<result<T>, F, input> = {
+        fn = f;
+        name = n;
+    }
+    operator=: (out this, that) = { fn = that.fn; name = that.name; }
+    operator(): (this, in_: input) -> result<T> = fn(in_);
+
+    value_type: type == T;
+}
+
+// Primitive parsers.
+satisfy: (pred: std::function<bool(char)>, what: std::string) -> parser<char> = {
+    return parser<char>(:(in_: input) -> result<char> = {
+        if in_.at_end() || !pred$(in_.peek()) { return std::nullopt; }
+        return std::pair(in_.peek(), in_.advance(1));
+    }, what);
+}
+
+ch: (c: char) -> parser<char> = satisfy(:(x: char) -> bool = x == c$, std::format("'{}'", c));
+
+literal: (s: std::string) -> parser<std::string> = {
+    return parser<std::string>(:(in_: input) -> result<std::string> = {
+        if in_.rest().starts_with(s$) { return std::pair(s$, in_.advance(s$.size())); }
+        return std::nullopt;
+    }, "\"" + s + "\"");
+}
+
+// Combinators.
+map: <T, F> (p: parser<T>, f: F) -> parser<std::invoke_result_t<F, T>> = {
+    U: type == std::invoke_result_t<F, T>;
+    return parser<U>(:(in_: input) -> result<U> = {
+        r := p$(in_);
+        if !r { return std::nullopt; }
+        return std::pair(f$(r*.first), r*.second);
+    });
+}
+
+many: <T> (p: parser<T>) -> parser<std::vector<T>> = {
+    return parser<std::vector<T>>(:(in_: input) -> result<std::vector<T>> = {
+        out: std::vector<T> = ();
+        cur := in_;
+        while true {
+            r := p$(cur);
+            if !r || r*.second.pos == cur.pos { break; }
+            out.push_back(r*.first);
+            cur = r*.second;
+        }
+        return std::pair(out, cur);
+    });
+}
+
+many1: <T> (p: parser<T>) -> parser<std::vector<T>> = {
+    m := many(p);
+    return parser<std::vector<T>>(:(in_: input) -> result<std::vector<T>> = {
+        r := m$(in_);
+        if !r || r*.first.empty() { return std::nullopt; }
+        return r;
+    });
+}
+
+// Ordered choice over a pack of parsers of the same type.
+choice: <T, Ps...: type> (first: parser<T>, rest...: Ps) -> parser<T> = {
+    all: std::vector<parser<T>> = (first, rest...);
+    return parser<T>(:(in_: input) -> result<T> = {
+        for all$ do (p) {
+            r := p(in_);
+            if r { return r; }
+        }
+        return std::nullopt;
+    });
+}
+
+// Sequence of a pack of parsers, giving a tuple.
+seq: <Ps...: type> (ps...: Ps) -> _ = {
+    T: type == std::tuple<type Ps::value_type...>;
+    return parser<T>(:(in_: input) -> result<T> = {
+        cur := in_;
+        ok := true;
+        step := :<P> (p: P) -> std::optional<type P::value_type> = {
+            if !ok&$* { return std::nullopt; }
+            r := p(cur&$*);
+            if !r { ok&$* = false; return std::nullopt; }
+            cur&$* = r*.second;
+            return r*.first;
+        };
+        parts: std::tuple<std::optional<type Ps::value_type>...> = (step(ps$)...);
+        if !ok { return std::nullopt; }
+        return std::pair(std::apply(:(xs...: _) -> T = T(xs*...), parts), cur);
+    });
+}
+
+left: <A, B> (a: parser<A>, b: parser<B>) -> parser<A> =
+    map(seq(a, b), :(t: std::tuple<A, B>) -> A = std::get<0>(t));
+
+right: <A, B> (a: parser<A>, b: parser<B>) -> parser<B> =
+    map(seq(a, b), :(t: std::tuple<A, B>) -> B = std::get<1>(t));
+
+optional: <T> (p: parser<T>) -> parser<std::optional<T>> = {
+    return parser<std::optional<T>>(:(in_: input) -> result<std::optional<T>> = {
+        r := p$(in_);
+        if r { return std::pair(std::optional<T>(r*.first), r*.second); }
+        return std::pair(std::optional<T>(), in_);
+    });
+}
+
+spaces: () -> parser<int> = map(many(satisfy(:(c: char) -> bool = std::isspace(c as u8) != 0, "space")),
+    :(v: std::vector<char>) -> int = unchecked_narrow<int>(v.ssize()));
+
+token: <T> (p: parser<T>) -> parser<T> = left(p, spaces());
+
+// A lazily bound parser for recursive grammars.
+forward_parser: <T> type = {
+    public slot: std::shared_ptr<parser<T>> = std::make_shared<parser<T>>();
+    // A reference to the slot that does not keep it alive, so that a grammar
+    // holding itself is no shared_ptr cycle; `own` keeps it alive.
+    get: (this) -> parser<T> = {
+        w: std::weak_ptr<parser<T>> = slot;
+        return parser<T>(:(in_: input) -> result<T> = (w$.lock()*)(in_));
+    }
+    own: <U> (this, p: parser<U>) -> parser<U> = {
+        return parser<U>(:(in_: input) -> result<U> = {
+            _ = slot$;
+            return p$(in_);
+        });
+    }
+    set: (this, p: parser<T>) = { slot* = p; }
+}
+
+sep_by: <T, S> (p: parser<T>, sep: parser<S>) -> parser<std::vector<T>> = {
+    rest := many(right(sep, p));
+    return parser<std::vector<T>>(:(in_: input) -> result<std::vector<T>> = {
+        first := p$(in_);
+        if !first { return std::pair(std::vector<T>(), in_); }
+        more := rest$(first*.second);
+        out: std::vector<T> = (first*.first);
+        _ = out.insert(out.end(), more*.first.begin(), more*.first.end());
+        return std::pair(out, more*.second);
+    });
+}
+
+chainl1: <T> (p: parser<T>, op: parser<std::function<T(T, T)>>) -> parser<T> = {
+    return parser<T>(:(in_: input) -> result<T> = {
+        r := p$(in_);
+        if !r { return std::nullopt; }
+        acc := r*.first;
+        cur := r*.second;
+        while true {
+            o := op$(cur);
+            if !o { break; }
+            rhs := p$(o*.second);
+            if !rhs { break; }
+            acc = o*.first(acc, rhs*.first);
+            cur = rhs*.second;
+        }
+        return std::pair(acc, cur);
+    });
+}
+
+} // pc
+
+// A JSON-ish value.
+json: type = {
+    public v: std::variant<std::monostate, bool, double, std::string, std::vector<json>, std::map<std::string, json>> = ();
+    operator=: (out this) = { }
+    operator=: (out this, that) = { v = that.v; }
+    operator=: <T> (out this, x: T) requires !std::is_same_v<T, json> = { v = x; }
+
+    dump: (this) -> std::string = {
+        return std::visit(:(x: _) -> std::string = {
+            X: type == std::remove_cvref_t<decltype(x)>;
+            if constexpr std::is_same_v<X, std::monostate> { return "null"; }
+            else if constexpr std::is_same_v<X, bool> {
+                if x { return "true"; }
+                return "false";
+            }
+            else if constexpr std::is_same_v<X, double> { return std::format("{}", x); }
+            else if constexpr std::is_same_v<X, std::string> { return "\"" + x + "\""; }
+            else if constexpr std::is_same_v<X, std::vector<json>> {
+                s: std::string = "[";
+                for x do (e) {
+                    if s.ssize() > 1 { s += ","; }
+                    s += e.dump();
+                }
+                return s + "]";
+            }
+            else {
+                s: std::string = "{";
+                for x do (kv) {
+                    if s.ssize() > 1 { s += ","; }
+                    s += "\"" + kv.first + "\":" + kv.second.dump();
+                }
+                return s + "}";
+            }
+        }, v);
+    }
+}
+
+make_json_parser: () -> pc::parser<json> = {
+    value: pc::forward_parser<json> = ();
+    digit := pc::satisfy(:(c: char) -> bool = std::isdigit(c as u8) != 0, "digit");
+    number := pc::token(pc::map(pc::seq(pc::optional(pc::ch('-')), pc::many1(digit)),
+        :(t: std::tuple<std::optional<char>, std::vector<char>>) -> json = {
+            s: std::string = (std::get<1>(t).begin(), std::get<1>(t).end());
+            d := std::stod(s);
+            if std::get<0>(t) { d = -d; }
+            return json(d);
+        }));
+    str_body := pc::many(pc::satisfy(:(c: char) -> bool = c != '"', "char"));
+    str := pc::token(pc::map(pc::right(pc::ch('"'), pc::left(str_body, pc::ch('"'))),
+        :(cs: std::vector<char>) -> std::string = std::string(cs.begin(), cs.end())));
+    string_value := pc::map(str, :(s: std::string) -> json = json(s));
+    boolean := pc::token(pc::choice(
+        pc::map(pc::literal("true"), :(_: std::string) -> json = json(true)),
+        pc::map(pc::literal("false"), :(_: std::string) -> json = json(false)),
+        pc::map(pc::literal("null"), :(_: std::string) -> json = json())));
+    comma := pc::token(pc::ch(','));
+    array := pc::map(
+        pc::right(pc::token(pc::ch('[')), pc::left(pc::sep_by(value.get(), comma), pc::token(pc::ch(']')))),
+        :(xs: std::vector<json>) -> json = json(xs));
+    member := pc::seq(str, pc::right(pc::token(pc::ch(':')), value.get()));
+    object := pc::map(
+        pc::right(pc::token(pc::ch('{')), pc::left(pc::sep_by(member, comma), pc::token(pc::ch('}')))),
+        :(ms: std::vector<std::tuple<std::string, json>>) -> json = {
+            m: std::map<std::string, json> = ();
+            for ms do (kv) { m[std::get<0>(kv)] = std::get<1>(kv); }
+            return json(m);
+        });
+    value.set(pc::choice(number, string_value, boolean, array, object));
+    return value.own(pc::right(pc::spaces(), value.get()));
+}
+
+make_calc: () -> pc::parser<i64> = {
+    expr: pc::forward_parser<i64> = ();
+    digit := pc::satisfy(:(c: char) -> bool = std::isdigit(c as u8) != 0, "digit");
+    num := pc::token(pc::map(pc::many1(digit), :(ds: std::vector<char>) -> i64 = {
+        n: i64 = 0;
+        for ds do (d) { n = n * 10 + (d - '0'); }
+        return n;
+    }));
+    paren := pc::right(pc::token(pc::ch('(')), pc::left(expr.get(), pc::token(pc::ch(')'))));
+    atom := pc::choice(num, paren);
+    Op: type == std::function<i64(i64, i64)>;
+    mulop := pc::token(pc::choice(
+        pc::map(pc::ch('*'), :(_: char) -> Op = :(a: i64, b: i64) -> i64 = a * b),
+        pc::map(pc::ch('/'), :(_: char) -> Op = :(a: i64, b: i64) -> i64 = {
+            if b == 0 { return 0; }
+            return a / b;
+        })));
+    addop := pc::token(pc::choice(
+        pc::map(pc::ch('+'), :(_: char) -> Op = :(a: i64, b: i64) -> i64 = a + b),
+        pc::map(pc::ch('-'), :(_: char) -> Op = :(a: i64, b: i64) -> i64 = a - b)));
+    term := pc::chainl1(atom, mulop);
+    expr.set(pc::chainl1(term, addop));
+    return expr.own(pc::right(pc::spaces(), expr.get()));
+}
+
+main: () -> int = {
+    calc := make_calc();
+    for (:std::vector<std::string_view> = ("1 + 2 * 3", " (1 + 2) * 3", "100 / (7 - 2) - 4", "2 * (3 + (4 - 1)) * 2", "8 / 0", "42 trailing", "+")) do (src) {
+        r := calc(pc::input(src));
+        if r {
+            std::cout << std::format("calc '{}' = {} (rest '{}')\n", src, r*.first, r*.second.rest());
+        } else {
+            std::cout << std::format("calc '{}' failed\n", src);
+        }
+    }
+
+    jp := make_json_parser();
+    for (:std::vector<std::string_view> = (
+            "[1, 2, -3]",
+            "{\"a\": true, \"b\": [null, \"x\"], \"c\": {\"d\": 10}}",
+            "  [ ]",
+            "{\"k\": [1, {\"n\": false}]} extra",
+            "[1, 2,")) do (src) {
+        r := jp(pc::input(src));
+        if r {
+            std::cout << std::format("json {} -> {} (rest '{}')\n", src, r*.first.dump(), r*.second.rest());
+        } else {
+            std::cout << std::format("json {} -> error\n", src);
+        }
+    }
+
+    // seq with three different types.
+    trio := pc::seq(pc::ch('a'), pc::literal("bc"), pc::many(pc::ch('d')));
+    t := trio(pc::input("abcdddx"));
+    if t {
+        std::cout << std::format("trio: {} {} {} rest '{}'\n", std::get<0>(t*.first), std::get<1>(t*.first),
+            std::get<2>(t*.first).size(), t*.second.rest());
+    }
+    return 0;
+}

@@ -1,0 +1,92 @@
+// Live intervals of virtual registers, with a backward data-flow pass
+// that extends intervals over loops.
+#include "ir.h2"
+
+ra: namespace = {
+
+interval: @value type = {
+    public reg: ir::vreg = ();
+    public start: int = 0;
+    public end: int = 0;
+
+    operator=: (out this) = { }
+    operator=: (out this, r: ir::vreg, s: int, e: int)
+        pre(s <= e)
+    = {
+        reg = r;
+        start = s;
+        end = e;
+    }
+    length: (this) -> int = end - start;
+    overlaps: (this, o: interval) -> bool = start <= o.end && o.start <= end;
+}
+
+successors: (p: ir::program, i: std::size_t, labels: std::map<std::string, std::size_t>) -> std::vector<std::size_t> = {
+    ins := p.code[i];
+    res: std::vector<std::size_t> = ();
+    if ins.op == ir::opcode::jmp {
+        res.push_back(labels.at(ins.args[0].target()));
+        return res;
+    }
+    if ins.op == ir::opcode::ret { return res; }
+    if ins.op == ir::opcode::blt { res.push_back(labels.at(ins.args[2].target())); }
+    if i + 1 < p.code.size() { res.push_back(i + 1); }
+    return res;
+}
+
+live_sets: (p: ir::program) -> std::vector<std::set<ir::vreg>> = {
+    n := p.code.size();
+    live_in: std::vector<std::set<ir::vreg>> = (n);
+    labels := p.labels();
+    changed := true;
+    rounds := 0;
+    while changed next rounds++ {
+        changed = false;
+        i := n;
+        while i != 0 {
+            i--;
+            out: std::set<ir::vreg> = ();
+            for successors(p, i, labels) do (s) {
+                out.insert(live_in[s].begin(), live_in[s].end());
+            }
+            if p.code[i].dst.valid() { _ = out.erase(p.code[i].dst); }
+            for p.code[i].uses() do (u) { _ = out.insert(u); }
+            if out != live_in[i] {
+                live_in[i] = out;
+                changed = true;
+            }
+        }
+    }
+    assert(rounds < 100);
+    return live_in;
+}
+
+intervals: (p: ir::program) -> std::vector<interval> = {
+    live := live_sets(p);
+    lo: std::map<ir::vreg, int> = ();
+    hi: std::map<ir::vreg, int> = ();
+    touch := :(r: ir::vreg, at: int) = {
+        l := lo&$;
+        h := hi&$;
+        if !l*.contains(r) || at < l*[r] { l*[r] = at; }
+        if !h*.contains(r) || at > h*[r] { h*[r] = at; }
+    };
+    for 0 ..< p.code.ssize() do (i) {
+        ii := cpp2::unchecked_narrow<int>(i);
+        if p.code[i].dst.valid() { touch(p.code[i].dst, ii); }
+        for live[i] do (r) { touch(r, ii); }
+    }
+    res: std::vector<interval> = ();
+    for lo do (kv) { res.push_back(interval(kv.first, kv.second, hi[kv.first])); }
+    std::ranges::sort(res, :(a: interval, b: interval) -> bool = a.start < b.start || (a.start == b.start && a.reg < b.reg););
+    return res;
+}
+
+} // namespace ra
+
+// The allocator, defined in alloc.tu.cpp2.
+namespace ra {
+struct allocation { std::map<ir::vreg, int> phys; std::map<ir::vreg, int> slots; int spills = 0; };
+auto linear_scan(cpp2::impl::in<std::vector<interval>> ivs, cpp2::impl::in<int> regs) -> allocation;
+auto rewrite(cpp2::impl::in<ir::program> p, cpp2::impl::in<allocation> a) -> std::vector<std::string>;
+}

@@ -1,0 +1,131 @@
+#pragma once
+
+#include <cppfrontier/expression.hpp>
+#include <cppfrontier/source.hpp>
+
+#include <algorithm>
+#include <compare>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+// Lowering output tagged with the Cpp2 nodes it came from, so that what Clang
+// reports about the output can be read back in Cpp2 terms.
+
+namespace cppfrontier {
+
+enum class node_kind : std::uint8_t {
+    declaration, parameter, local, statement, expression, call, name, member, operator_,
+    is_as, inspect, capture, last_use, contract, type, generated
+};
+
+// A Cpp2 node, by its file, source span and kind. Generated code refers to the
+// declaration it was generated for.
+struct cpp2_ref final {
+    // 0 for the translated file, n for `translation_result::headers[n - 1]`.
+    std::uint32_t file = 0;
+    source_span span;
+    node_kind kind{};
+    auto operator<=>(const cpp2_ref&) const = default;
+};
+
+// The kind of node lowering tags an expression `node` with.
+[[nodiscard]] auto node_kind_of(const expression& node) -> node_kind;
+
+// The node of kind `kind` that tokens [first, last) of `text` are, as lowering
+// tags it, when the text knows where it is written.
+[[nodiscard]] auto expression_node(const expression_text& text, std::size_t first, std::size_t last,
+                                   node_kind kind) -> std::optional<cpp2_ref>;
+
+// `node` of `text`, as lowering tags it.
+[[nodiscard]] inline auto expression_node(const expression_text& text, const expression& node)
+    -> std::optional<cpp2_ref> {
+    return expression_node(text, node.first, node.last, node_kind_of(node));
+}
+
+enum class piece_role : std::uint8_t {
+    verbatim,     // Cpp2 token text copied (names, literals, operators): column-exact
+    synthesized,  // idiom text made for `node` (CPP2_UFCS, cpp2::impl::as_, static_assert, ...)
+    cpp1,         // a Cpp1 line passed through: identity map
+    directive     // #line, #include, runtime boilerplate
+};
+
+// Output bytes [begin, end) made for `node`.
+struct lowered_range final {
+    std::uint32_t begin = 0;
+    std::uint32_t end = 0;
+    cpp2_ref node;
+    piece_role role{};
+};
+
+// Where a piece of the output begins: lowering renders text in pieces, each of
+// which may begin on a source line (see `lowering_detail::line_text`).
+struct line_mark final {
+    // Where the piece's text begins, after its `#line` directive, if any, of
+    // `directive` bytes.
+    std::uint32_t offset = 0;
+    std::uint32_t directive = 0;
+    // The source line of the piece's first line, or 0 when it continues the
+    // lines before it.
+    std::uint32_t line = 0;
+    // The last source line that the declaration or Cpp1 line the piece
+    // begins renders, or 0 when the piece is part of one begun before.
+    std::uint32_t last = 0;
+};
+
+struct lowered_file final {
+    // "x.cpp", or the overlay path of a lowered `.h2` header.
+    std::string path;
+    std::string text;
+    // Properly nested, sorted by `begin`, an enclosing range before the ranges it contains.
+    std::vector<lowered_range> map;
+    // The pieces of `text`, in order; the first begins at 0.
+    std::vector<line_mark> lines;
+    // The function expressions, as their declarations' nodes, lowered without
+    // `mutable` although a use of a capture in the body may change it: a call
+    // of a member or of the capture, a subscript, a range `for` or a
+    // dereference. The decision round makes one `mutable` when its parse has
+    // an error there (decision 48).
+    std::vector<cpp2_ref> assumed_const;
+
+    // The innermost range that contains `offset`, or null.
+    [[nodiscard]] auto innermost(std::uint32_t offset) const -> const lowered_range* {
+        auto at = std::upper_bound(map.begin(), map.end(), offset,
+                                   [](std::uint32_t value, const lowered_range& range) {
+                                       return value < range.begin;
+                                   });
+        while (at != map.begin()) {
+            --at;
+            if (offset < at->end) return &*at;
+        }
+        return nullptr;
+    }
+
+    // The ranges made for `node`, in output order.
+    [[nodiscard]] auto ranges_of(const cpp2_ref& node) const -> std::vector<const lowered_range*> {
+        auto ranges = std::vector<const lowered_range*>{};
+        for (const auto& range : map) {
+            if (range.node == node) ranges.push_back(&range);
+        }
+        return ranges;
+    }
+
+    // Each output line, at column 1, with the source line it renders, in
+    // order. A piece's lines are the lines from its source line on, through
+    // the last line of the declaration it is part of; its text counts one
+    // line per line break, and one for text after the last.
+    [[nodiscard]] auto line_map() const -> std::vector<std::pair<source_position, source_position>>;
+};
+
+struct lowered_unit final {
+    lowered_file main;
+    // The lowered `.h2` headers, which Clang reads from an in-memory overlay.
+    std::vector<lowered_file> headers;
+    // The runtime headers `main` includes, such as "cpp2util.h".
+    std::vector<std::string> runtime_headers;
+};
+
+}

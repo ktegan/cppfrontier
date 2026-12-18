@@ -1,0 +1,32 @@
+// Source: LANGUAGE.md "Moves and last use": a value assigned through
+// `std::tie(w, n) = value;` is assigned to each tied local, and a loop's
+// `next` clause assigns as a statement does, so after
+// `std::tie(w, n) = std::pair(std::string_view(s), 1);` or
+// `while ... next v = t { ... }` a later mention of the view keeps `s` or
+// `t` from being moved: each `take` copies. A number tied alone refers to
+// nothing, so `u` moves. Upstream moves `s` and `t`, and the views read
+// freed memory.
+take: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    s: std::string = "astonishingly long first word, then the rest";
+    w: std::string_view = ();
+    n: int = 0;
+    std::tie(w, n) = std::pair(std::string_view(s), 1);
+    ns := take(s);
+    std::cout << ns << " [" << w << "] " << n << "\n";
+
+    t: std::string = "a sentence long enough to be on the heap";
+    v: std::string_view = ();
+    i := 0;
+    while i < 2 next v = t {
+        i++;
+    }
+    nt := take(t);
+    std::cout << nt << " [" << v << "] " << i << "\n";
+
+    u: std::string = "a sentence long enough to be on the heap";
+    k: std::size_t = 0;
+    std::tie(k) = std::tuple(u.size());
+    nu := take(u);
+    std::cout << nu << " " << k << "\n";
+}

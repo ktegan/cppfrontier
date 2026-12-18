@@ -1,0 +1,22 @@
+// Source: namespaces.md "using" and hello-world.md "Order-independent by
+// default": a namespace-scope using-directive that names a namespace alias,
+// or a chain of them, declared later, of a namespace of an included header or
+// of this file, applies to the declarations before it as one that names the
+// namespace does. Upstream emits it in source order.
+#include "using_directive_through_alias.h2"
+outer: namespace = { deep: namespace = { inner: namespace = { Q: @value type = { public y: int = 6; } } } }
+app: namespace = {
+    use: (p: L::Pt) -> int = norm(p) + p.norm();
+    Holder: type = { public p: Pt = (); public q: Q = (); }
+    lim: int == sizeof(Pt);
+    twice: (q: Q) -> int = q.y * 2;
+    using L::_;
+    using M::_;
+    L: namespace == ::lib;
+    M: namespace == K::inner;
+    K: namespace == ::outer::deep;
+}
+main: () = {
+    h: app::Holder = ();
+    std::cout << app::use(h.p) << " " << h.q.y << " " << app::lim << " " << app::twice(h.q) << "\n";
+}

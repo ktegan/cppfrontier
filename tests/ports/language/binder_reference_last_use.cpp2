@@ -1,0 +1,57 @@
+// Source: LANGUAGE.md "Moves and last use": a binder,
+// `std::bind_front(f, std::ref(x))`, `std::bind_back` or `std::bind`, holds
+// what its bound arguments hold, also inside a `std::function`, and a call
+// of one, or of a local initialized with one, may write its arguments into
+// the local a bound `std::ref(b)` gives it; `std::apply(f, std::tie(b, x))`
+// is the call `f(b, x)` for writes. Each later read of `h` or `b` keeps the
+// string from being moved before it: each `take` copies.
+// Upstream moves each string; the views read freed memory, and `h` a
+// moved-from string.
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+book: @struct type = {
+    names: std::vector<std::string_view> = ();
+}
+add: (inout b: book, s: std::string) = { b.names.push_back(s); }
+wrapped: () = {
+    x: std::string = "wrapped: a string long enough to live on the heap";
+    h := std::function<std::string()>(std::bind_front(:(s: std::string) -> _ = s.substr(0, 8), std::ref(x)));
+    std::cout << take(x) << "\n";
+    std::cout << h() << "\n";
+}
+applied: () = {
+    x: std::string = "applied: a string long enough to live on the heap";
+    b: book = ();
+    std::apply(add, std::tie(b, x));
+    std::cout << take(x) << "\n";
+    std::cout << b.names[0].substr(0, 8) << "\n";
+}
+bound: () = {
+    x: std::string = "bound: a string long enough to live on the heap";
+    b: book = ();
+    g := std::bind_front(add, std::ref(b));
+    g(x);
+    std::cout << take(x) << "\n";
+    std::cout << b.names[0].substr(0, 6) << "\n";
+}
+called: () = {
+    x: std::string = "called: a string long enough to live on the heap";
+    b: book = ();
+    std::bind_front(add, std::ref(b))(x);
+    std::cout << take(x) << "\n";
+    std::cout << b.names[0].substr(0, 7) << "\n";
+}
+placeholder: () = {
+    x: std::string = "placeholder: a string long enough to live on the heap";
+    b: book = ();
+    g := std::bind(add, std::ref(b), std::placeholders::_1);
+    g(x);
+    std::cout << take(x) << "\n";
+    std::cout << b.names[0].substr(0, 12) << "\n";
+}
+main: () = {
+    wrapped();
+    applied();
+    bound();
+    called();
+    placeholder();
+}

@@ -1,0 +1,15 @@
+// metafunctions.md "basic_value": a value type has public default
+// construction and destruction, so a private default constructor or
+// destructor is rejected.
+// expect-error: (7,5): error: a value type may not have a non-public default constructor
+// expect-error: (11,5): error: a value type may not have a non-public destructor
+p: @basic_value type = {
+    private operator=: (out this) = { }
+    x: int = 0;
+}
+q: @value type = {
+    private operator=: (move this) = { }
+    x: int = 0;
+}
+
+main: () = { }

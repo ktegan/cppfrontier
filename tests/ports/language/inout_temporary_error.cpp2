@@ -1,0 +1,36 @@
+// An `inout` argument, `this` too, is an object whose changes the caller
+// sees, so it cannot be a temporary: a construction `T(...)` or `:T = ...`,
+// or a call of a function that returns a value. A local, a function's
+// `-> forward` result and the `this` of a virtual function, which Cpp1
+// calls on a temporary, are fine. Upstream emits each, which does not
+// compile.
+// expect-error: (27,5): error: this argument is a temporary, which 'inout this' cannot take, since the changes to it would be lost - store it in a local first
+// expect-error: (28,5): error: this argument is a temporary, which 'inout this' cannot take
+// expect-error: (29,6): error: this argument is a temporary, which 'inout this' cannot take
+// expect-error: (30,9): error: this argument is a temporary, which 'inout b' cannot take
+// expect-error: (31,20): error: this argument is a temporary, which 'inout b' cannot take
+builder: type = {
+    public name: std::string = ();
+    operator=: (out this) = { }
+    with_name: (inout this, s: std::string) = { name = s; }
+    scale: (virtual inout this, n: int) = { _ = n; }
+}
+make: () -> builder = { return (); }
+kept: builder = ();
+shared: () -> forward builder = kept;
+set: (inout b: builder, s: std::string) = { b.name = s; }
+main: () = {
+    s: std::string = "x";
+    b: builder = ();
+    b.with_name(s);
+    set(b, s);
+    builder().with_name(s);
+    make().with_name(s);
+    (:builder = ()).with_name(s);
+    set(make(), s);
+    set(b, s); set(builder(), s);
+    shared().with_name(s);
+    set(shared(), s);
+    builder().scale(2);
+    std::cout << b.name << kept.name << "\n";
+}

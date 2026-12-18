@@ -1,0 +1,12 @@
+// Source: contracts.md "pre": a function checks its preconditions on entry,
+// before a named return value's initializer, which they may guard, runs.
+mk: (x: int) -> int = { std::cout << "mk(" << x << ")\n"; return x; }
+f: (x: int) -> (r: int = mk(x)) pre(x > 0, "x positive") post(r > x) = { r += 1; }
+main: () = {
+    std::cout << f(2) << "\n";
+    cpp2::cpp2_default.set_handler(:(msg: * const char, copy _: std::source_location) = {
+        std::cout << "violation: " << msg << "\n";
+        std::exit(0);
+    });
+    std::cout << f(-1) << "\n";
+}

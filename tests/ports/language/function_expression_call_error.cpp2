@@ -1,0 +1,12 @@
+// Source: upstream parse.h `postfix_expression`: after the `;` of a function
+// expression's expression body, a `(` with an expression list invokes the
+// function expression. One on a later line is meant to begin a statement, so
+// it is `function-expression-call`.
+// expect-error: (10,5): error: this '(' calls the function expression whose body ends with the ';' on the line before
+g: (x: int) -> int = x;
+main: () = {
+    x := 2;
+    f := :() -> int = 1;
+    (g(x));
+    std::cout << f() << "\n";
+}

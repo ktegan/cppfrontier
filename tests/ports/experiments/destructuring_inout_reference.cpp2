@@ -1,0 +1,16 @@
+// Experiment destructuring (docs/EXPERIMENTS.md): a name's last use forwards
+// it, which leaves an element bound by reference an lvalue, so passing one
+// to an `inout` parameter there changes the object it refers to, through
+// `std::tie` or a `cpp1_ref` element type.
+// flags: -experiment=destructuring
+grow: (inout s: std::string) = { s += "!"; }
+main: () = {
+    s: std::string = "a";
+    t: std::string = "b";
+    (a, b) := std::tie(s, t);
+    grow(a);
+    r: std::tuple<cpp1_ref<std::string>, int> = (s, 1);
+    (c, d) := r;
+    grow(c);
+    std::cout << s << " " << b << " " << d << " " << t << "\n";
+}

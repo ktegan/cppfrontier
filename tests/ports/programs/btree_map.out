@@ -1,0 +1,11 @@
+size 11 height 3
+[5]{[2]{[0 1][3 4]}[8]{[6 7][9 10]}}
+replaced? true find 4: four find 42: ?
+valid true keys 11
+t5 size 200 height 5 valid true 200
+sum 1110
+distinct words 10
+       a x2
+     dog x3
+     fox x2
+     the x3

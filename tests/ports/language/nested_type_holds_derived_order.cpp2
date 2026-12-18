@@ -1,0 +1,35 @@
+// Source: types.md "Inheritance": a nested type that holds whole a type
+// deriving from its enclosing type, which needs that type complete, is
+// declared in it and defined after the derived type, as is a nested type
+// that holds it, at file scope (`Outer`, `Box<T>`) and in a namespace (`N`).
+// A type outside that holds one, `Holder` and `N::W`, follows it.
+#include <iostream>
+Outer: type = {
+    public n: int = 1;
+    Inner: type = { public d: Derived = (); get: (this) -> int = d.n + d.m; }
+    Pair: type = { public i: Inner = (); }
+}
+Holder: type = { public p: Outer::Pair = (); }
+Derived: type = { this: Outer = (); public m: int = 2; }
+Base: type = { this: Box<int> = (); public m: int = 3; }
+Box: <T: type> type = {
+    public n: T = 4;
+    Inner: type = { public d: Base = (); }
+}
+N: namespace = {
+    Outer: type = {
+        public n: int = 5;
+        Inner: type = { public d: Derived = (); get: (this) -> int = d.n * d.m; }
+    }
+    W: type = { public i: Outer::Inner = (); }
+    Derived: type = { this: Outer = (); public m: int = 6; }
+}
+main: () = {
+    p: Outer::Pair = ();
+    b: Box<int>::Inner = ();
+    i: N::Outer::Inner = ();
+    h: Holder = ();
+    w: N::W = ();
+    std::cout << p.i.get() << " " << b.d.n + b.d.m << " " << i.get() << " "
+              << h.p.i.get() << " " << w.i.get() << "\n";
+}

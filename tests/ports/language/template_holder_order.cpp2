@@ -1,0 +1,42 @@
+// Source: hello-world.md "Order-independent by default": a type template of
+// the program holds whole the arguments of the parameters it holds whole,
+// directly, through another such template, an alias template or a standard
+// holder, and for each argument of a pack, so a type holding `box<leaf>` is
+// defined after `leaf` when `leaf` names it only through `std::shared_ptr`,
+// also for a template in a namespace or nested in a type. One that holds
+// its parameter through a pointer does not, so the type it holds may follow.
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <tuple>
+holder: @struct type = {
+    b: box<leaf> = ();
+    o: opt<leaf2> = ();
+    w: wrap<leaf3> = ();
+    t: tup<int, leaf4> = ();
+    p: ptrbox<back> = ();
+    n: N::nbox<leaf> = ();
+}
+back: @struct type = { h: holder = (); k: int = 9; }
+box: @struct <T: type> type = { t: T = (); }
+opt: <T: type> type == std::optional<T>;
+wrap: @struct <T: type> type = { b: box<T> = (); }
+tup: @struct <Ts...: type> type = { t: std::tuple<Ts...> = (); }
+ptrbox: @struct <T: type> type = { p: std::shared_ptr<T> = (); }
+N: namespace = { nbox: @struct <T: type> type = { t: T = (); } }
+leaf: @struct type = { up: std::shared_ptr<holder> = (); k: int = 7; }
+leaf2: @struct type = { up: std::shared_ptr<holder> = (); k: int = 8; }
+leaf3: @struct type = { up: std::shared_ptr<holder> = (); k: int = 6; }
+leaf4: @struct type = { up: std::shared_ptr<holder> = (); k: int = 5; }
+outer: @struct type = {
+    x: inner<leaf5> = ();
+    inner: @struct <T: type> type = { t: T = (); }
+}
+leaf5: @struct type = { up: std::shared_ptr<outer> = (); k: int = 4; }
+main: () = {
+    h: holder = ();
+    b: back = ();
+    o: outer = ();
+    std::cout << h.b.t.k << h.o.has_value() << h.w.b.t.k << std::get<1>(h.t.t).k << b.k
+              << h.n.t.k << o.x.t.k << "\n";
+}

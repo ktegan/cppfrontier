@@ -1,0 +1,12 @@
+// Source: expressions.md "Capture in string interpolation": an error in an
+// interpolation's expression is reported where it is written, also after a
+// function expression the interpolation holds, which the literal then names,
+// and in a string literal in the interpolation.
+// expect-error: (9,30): error: '+' is not part of an expression - is an operand missing?
+// expect-error: (10,31): error: '+' is not part of an expression - is an operand missing?
+// expect-error: (11,30): error: '+' is not part of an expression - is an operand missing?
+main: () = {
+    s := "(:() = 1;() + \"(x +)$\")$";
+    t := "(\"(:() = 1;())$ (x +)$\")$";
+    f := :() = "(abc$)$ (abc +)$";
+}

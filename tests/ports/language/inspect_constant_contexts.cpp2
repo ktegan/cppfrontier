@@ -1,0 +1,35 @@
+// Source: expressions.md "inspect": an inspect expression is an expression,
+// so it may be a template argument (its body does not end the list), an array
+// bound, a static_assert condition, a constant's or member's initializer, a
+// default argument, and the subject of another inspect, also in an
+// alternative's value.
+#include <array>
+#include <iostream>
+#include <type_traits>
+
+sized: <N: int> () -> int = N;
+
+W: type = {
+    m: int = inspect 2 -> int { is (2) = 20; is _ = 0; };
+    k: int == inspect 1 -> int { is (1) = 11; is _ = 0; };
+    operator=: (out this) = {}
+    get: (this) -> int = inspect this.m -> int { is (20) = m + k; is _ = 0; };
+}
+
+defaulted: (x: int = inspect 5 -> int { is (5) = 50; is _ = 0; }) -> int = x;
+
+main: () = {
+    a: std::array<int, inspect 3 -> int { is (3) = 4; is _ = 1; }> = ();
+    std::cout << a.size() << "\n";
+    std::cout << sized<inspect 'x' -> int { is ('x') = 7; is _ = 0; }>() << "\n";
+    std::cout << sized<(inspect 2 -> int { is (2) = 8; is _ = 0; })>() << "\n";
+    std::cout << std::integral_constant<int, inspect 3 -> int { is int = 9; is _ = 0; }>::value << "\n";
+    static_assert(inspect 1 -> bool { is int = true; is _ = false; });
+    n: int == inspect inspect 1 -> int { is (1) = 3; is _ = 0; } -> int { is (3) = 30; is _ = 0; };
+    std::cout << n << "\n";
+    std::cout << sized<inspect inspect 1 -> int { is _ = 3; } -> int { is (3) = 5; is _ = 6; }>() << "\n";
+    std::cout << sized<inspect 1 -> int { is (1) = :() -> int = { return 6; }(); is _ = 0; }>() << "\n";
+    std::cout << sized<inspect 1 -> int { is (1) = std::integral_constant<int, inspect 2 -> int { is (2) = 22; is _ = 0; }>::value; is _ = 0; }>() << "\n";
+    w: W = ();
+    std::cout << w.get() << " " << defaulted() << "\n";
+}

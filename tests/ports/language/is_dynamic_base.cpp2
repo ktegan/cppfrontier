@@ -1,0 +1,17 @@
+// `v is T` of a std::variant and `a is T` of a std::any test the exact type
+// held (expressions.md: std::holds_alternative, a.type() == typeid(T)), so
+// a base of the held type is false; `o is T` of a std::optional holding a
+// value is whether `o as T` returns it, so a base is true, as for `d is B`.
+#include <any>
+#include <optional>
+#include <variant>
+struct B { virtual ~B() = default; };
+struct D : B { };
+main: () = {
+    d: D = ();
+    v: std::variant<int, D> = d;
+    a: std::any = d;
+    o: std::optional<D> = d;
+    std::cout << (v is B) << (a is B) << (o is B) << (d is B) << "\n";
+    std::cout << (v is D) << (a is D) << (o is D) << "\n";
+}

@@ -1,0 +1,7 @@
+n: namespace = {
+holder: type = { public i: item = (); }
+}
+#include "b.h2"
+n: namespace = {
+item: type = { public v: int = 3; }
+}

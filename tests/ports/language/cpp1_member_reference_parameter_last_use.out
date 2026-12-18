@@ -1,0 +1,4 @@
+total 11
+sink rvalue t
+59
+a string long enough to live on the heap, not in the object

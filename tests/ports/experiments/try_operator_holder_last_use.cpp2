@@ -1,0 +1,22 @@
+// Source: LANGUAGE.md "Moves and last use" with experiment try-operator: the
+// value `o?` unwraps is a part of `o`, as `o.value()` is, so a local made
+// from it refers to what `o` refers to and keeps `s` from being moved
+// before its later mention.
+// flags: -experiment=try-operator
+#include <iostream>
+#include <optional>
+#include <string>
+#include <string_view>
+
+take: (copy s: std::string) = { std::cout << "took " << s.size() << "\n"; }
+
+first: () -> std::optional<int> = {
+    s: std::string = "a string long enough to live on the heap";
+    o: std::optional<std::string_view> = s;
+    w := o?;
+    take(s);
+    std::cout << w << "\n";
+    return w.ssize();
+}
+
+main: () = std::cout << first().value() << "\n";

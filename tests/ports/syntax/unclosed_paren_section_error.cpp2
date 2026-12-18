@@ -1,0 +1,10 @@
+// Source: a Cpp2 declaration ends at a line that ends with ';' outside its
+// braces, so a '(' it leaves open is reported once, and the Cpp1 lines after
+// it stay Cpp1. Upstream reads them as Cpp2 and reports each.
+// expect-error: (5,10): error: expected ')'
+x: int = (1 + 2;
+
+int helper() { return 1; }
+struct S { int a; };
+
+main: () = { }

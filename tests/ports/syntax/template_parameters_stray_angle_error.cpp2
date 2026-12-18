@@ -1,0 +1,18 @@
+// Source: declarations.md: a template parameter list is one `<...>`. A `>` or
+// `>>` that closes more lists than the parameter list and the lists ending
+// its last parameter is stray, not part of the list.
+// expect-error: (10,8): error: '>' follows the end of the template parameter list - remove it
+// expect-error: (11,6): error: '>' follows the end of the template parameter list - remove it
+// expect-error: (13,12): error: '>' follows the end of the template parameter list - remove it
+// expect-error: (15,33): error: '>' follows the end of the template parameter list - remove it
+// expect-error: (17,15): error: '>' follows the end of the template parameter list - remove it
+ok: <T: type = std::vector<int>> (x: T) -> int = x.ssize();
+f: <T> > (x: T) = { }
+P: <U>> type = { }
+S: type = {
+    g: <T> > (this, x: T) = { }
+}
+h: <T, U: type = std::vector<T>>> () = { }
+main: () = {
+    l := :<T> > (x: T) = { };
+}

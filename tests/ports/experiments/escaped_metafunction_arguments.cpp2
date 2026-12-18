@@ -1,0 +1,38 @@
+// Experiments trait and delegate (docs/EXPERIMENTS.md), with LANGUAGE.md
+// "Names": an escaped name in a metafunction's argument list is the name, as
+// everywhere, so `@impl<__identifier__Shape>`, `@impl<geo::__identifier__Shape, Square>`
+// and `@delegate<__identifier__counter, __identifier__add>` name `Shape` and `counter`.
+// flags: -experiment=trait -experiment=delegate
+geo: namespace = {
+    Shape: @trait type = { area: (this) -> double; }
+}
+Circle: @impl<geo::__identifier__Shape> @value type = {
+    r: double = 0;
+    operator=: (out this, r_: double) = { r = r_; }
+    area: (this) -> double = 3.0 * r * r;
+}
+Square: @value type = {
+    s: double = 0;
+    operator=: (out this, s_: double) = { s = s_; }
+    area: (this) -> double = s * s;
+}
+Square_is_Shape: @impl<__identifier__geo::Shape, Square> type = { }
+Counter: type = {
+    count: i32 = 0;
+    operator=: (out this) = { }
+    add: (inout this, n: i32) = { count += n; }
+    get: (this) -> i32 = count;
+}
+Service: @delegate<__identifier__counter, __identifier__add> type = {
+    counter: Counter = ();
+    operator=: (out this) = { }
+    total: (this) -> i32 = counter.get();
+}
+describe: <T: geo::Shape> (x: T) -> double = x.area();
+main: () = {
+    std::cout << describe(Circle(1.0)) << " " << describe(Square(2.0)) << "\n";
+    s: Service = ();
+    s.add(3);
+    s.add(4);
+    std::cout << s.total() << "\n";
+}

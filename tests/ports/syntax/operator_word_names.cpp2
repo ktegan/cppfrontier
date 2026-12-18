@@ -1,0 +1,26 @@
+// Source: common.md "Contextual keywords": `is` and `as` are binary
+// operators, so where an operand is expected they are names, as upstream
+// reads them: a parameter `is` of an `operator>>`, or a function `as`, is
+// used unescaped. Followed by a word or literal, `(is int)`, they are still an
+// operator missing its left operand.
+#include <sstream>
+point: @struct type = {
+    x: int = 0;
+    y: int = 0;
+}
+operator>>: (inout is: std::istream, inout p: point) -> forward std::istream = is >> p.x >> p.y;
+read: (inout is: std::istream) -> point pre(is.good()) = {
+    p: point = ();
+    is >> p;
+    return p;
+}
+as: (x: int) -> long = x * 2;
+is: (x: int) -> bool = x > 0;
+main: () = {
+    ss: std::istringstream = ("1 2");
+    p := read(ss);
+    ss.clear();
+    std::cout << p.x << p.y << as(4) << is(1) << (is(-1) || is(2)) << "\n";
+    f := :(is: int) -> int = is * 3;
+    std::cout << f(2) << (p.x is int) << (as(1) as long) << "\n";
+}

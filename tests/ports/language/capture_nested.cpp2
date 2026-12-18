@@ -1,0 +1,53 @@
+// Source: expressions.md "Captures": captures in nested function expressions,
+// each evaluated where its own function expression is written: a level
+// captures the level outside it, a name of an outer function is captured into
+// a local of each level first, an interpolation captures a parameter that
+// hides an outer name, a pack is captured in a fold, contracts capture, a
+// function expression captured whole by another, `(:() = x$;)$`, captures
+// where that capture is evaluated, and a member function's nested
+// expressions read a member through `this`.
+Counter: type = {
+    public n: int = 10;
+    adders: (this, k: int) -> int = {
+        f := :(n: int) -> int = {
+            j := k$;
+            g := :() -> int = n$ + j$;
+            return g() + this.n;
+        };
+        h := :() = :() = n;();
+        return f(1) + h();
+    }
+}
+sum_all: <Ts...: type> (xs...: Ts) -> _ = :(m: int) -> int = m * (0 + ... + xs$);
+main: () = {
+    base := 100;
+    level1 := :(a: int) -> int = {
+        b := a * 2;
+        level2 := :(c: int) -> int = {
+            b := b$;
+            level3 := :() -> int = b$ + c$;
+            return level3() + a$;
+        };
+        return level2(1) + base$;
+    };
+    std::cout << level1(5) << "\n";
+    word: std::string = "x";
+    describe := :(word: std::string) -> std::string = {
+        inner := :() -> std::string = "(word$)$-";
+        return inner() + word;
+    };
+    std::cout << describe("y") << "\n";
+    std::cout << sum_all(1, 2, 3)(2) << "\n";
+    limit := 5;
+    bounded := :(v: int) -> int pre(v < limit$) = {
+        limit := limit$;
+        check := :(w: int) -> int pre(w <= limit$ + v$) = w;
+        return check(v + 1);
+    };
+    std::cout << bounded(3) << "\n";
+    copied := :() -> int = (:() = base$ + 1;)$();
+    deep := :() -> int = (:() -> int = (:() = base$ + 2;)$();)$();
+    std::cout << copied() << " " << deep() << "\n";
+    c: Counter = ();
+    std::cout << c.adders(2) << "\n";
+}

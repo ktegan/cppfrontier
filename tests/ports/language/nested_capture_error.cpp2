@@ -1,0 +1,10 @@
+// Source: expressions.md "Capture": a capture is evaluated where its function
+// expression or postcondition is written, so its expression cannot hold
+// another capture. `(n$)$` would capture a value of a function expression two
+// levels out; copy it into a local of the enclosing function expression.
+// Upstream fails without a message.
+// expect-error: a '$' capture cannot contain another capture - capture the value in a local of the enclosing function first
+// expect-error: a '$' capture cannot contain another capture
+adder: (n: int) -> _ = :(x: int) -> _ = :(y: int) -> int = x$ + y + (n$)$;
+set_one: (inout x: int) post((x$)$ == 0) = { x = 1; }
+main: () = { }

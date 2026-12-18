@@ -1,0 +1,22 @@
+// Source: LANGUAGE.md "Moves and last use": a mention in an inspect
+// alternative's value is a use like any other, also after a function
+// expression pattern in a loop, so the copies `t` and `w` before it do not
+// move. Upstream sees no mention after `is (:(q) = ...;)` in a loop: it moves
+// `s` into `t` and the alternative reads the moved-from string, printing
+// `abcdef 0`, and it moves `words` into `w`, so `words[1]` fails a bounds check.
+main: () = {
+    s: std::string = "abcdef";
+    n: i64 = 0;
+    for 0 ..< 2 do (i) {
+        t: std::string = s;
+        n = (inspect n -> i64 { is (:(q) = q < 39;) = std::ssize(s) + i; is _ = n; });
+        std::cout << t << " " << n << "\n";
+    }
+    words: std::vector<std::string> = ("x", "yz");
+    total: i64 = 0;
+    (copy k := 0) while k < 2 next k++ {
+        w := words;
+        total += inspect k -> i64 { is (:(q) = q > 0;) = std::ssize(words[1]); is _ = std::ssize(words[0]); };
+        std::cout << w.ssize() << " " << total << "\n";
+    }
+}

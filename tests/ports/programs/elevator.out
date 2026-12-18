@@ -1,0 +1,41 @@
+call(3)      floor 0 idle stops [3]
+call(1)      floor 0 idle stops [1 3]
+tick(4)      floor 1 doors_open stops [3]
+call(9)      floor 1 doors_open stops [3]
+tick(6)      floor 3 doors_open stops []
+alarm((obstruction)) floor 3 doors_open stops []
+tick(3)      floor 3 doors_open stops []
+call(0)      floor 3 doors_open stops [0]
+tick(10)     floor 0 idle stops []
+alarm((overload, fire)) floor 0 halted stops []
+call(2)      floor 0 halted stops []
+tick(2)      floor 0 halted stops []
+reset        floor 0 idle stops []
+call(0)      floor 0 doors_opening stops []
+tick(4)      floor 0 idle stops []
+  0:idle->moving_up
+  1:moving_up->doors_opening
+  1:doors_opening->doors_open
+  ignored call 9
+  1:doors_open->doors_closing
+  1:doors_closing->moving_up
+  3:moving_up->doors_opening
+  3:doors_opening->doors_open
+  3:doors_open->doors_closing
+  3:doors_closing->doors_opening
+  3:doors_opening->doors_open
+  3:doors_open->doors_closing
+  3:doors_closing->moving_down
+  0:moving_down->doors_opening
+  0:doors_opening->doors_open
+  0:doors_open->doors_closing
+  0:doors_closing->idle
+  0:idle->halted
+  0:halted->idle
+  0:idle->doors_opening
+  0:doors_opening->doors_open
+  0:doors_open->doors_closing
+  0:doors_closing->idle
+state::idle=0 state::moving_up=1 state::moving_down=2 state::doors_opening=3 state::doors_open=4 state::doors_closing=5 state::halted=100 
+3 2 1 5 5 5 1 
+(obstruction, overload, fire) 1

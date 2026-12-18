@@ -1,0 +1,164 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a fixed-capacity vector type template with a nested
+// iterator template that std algorithms accept, an initializer_list
+// constructor, a variadic forwarding emplace_back, subscripts with
+// preconditions, const and non-const overloads, and an @value element type.
+// Upstream: a std::array of an @value type initialized with '= ()', which
+// needs upstream's explicit default constructor implicitly.
+
+static_vector: <T: type, N: std::size_t> type = {
+    storage: std::array<T, N> = ();
+    count: std::size_t = 0;
+
+    operator=: (out this) = { }
+
+    operator=: (out this, list: std::initializer_list<T>) = {
+        assert(list.size() <= N, "too many elements");
+        for list do (x) {
+            storage[count] = x;
+            count++;
+        }
+    }
+
+    operator=: (out this, that) = {
+        storage = that.storage;
+        count = that.count;
+    }
+
+    size: (this) -> std::size_t = count;
+    capacity: (this) -> std::size_t = N;
+    empty: (this) -> bool = count == 0;
+    full: (this) -> bool = count == N;
+
+    push_back: (inout this, x: T) = {
+        assert(!full(), "push_back on a full static_vector");
+        storage[count] = x;
+        count++;
+    }
+
+    emplace_back: <Args...: type> (inout this, forward args...: Args) -> forward T = {
+        assert(!full());
+        storage[count] = T(args...);
+        count++;
+        return storage[count - 1];
+    }
+
+    pop_back: (inout this) -> T = {
+        assert(!empty());
+        count--;
+        return storage[count];
+    }
+
+    operator[]: (inout this, i: std::size_t) -> forward T
+        pre(i < count, "index (i)$ out of range (count)$")
+        = storage[i];
+    operator[]: (this, i: std::size_t) -> forward T
+        pre(i < count)
+        = storage[i];
+
+    iterator: <C: type> type = {
+        public difference_type: type == std::ptrdiff_t;
+        public value_type: type == T;
+        public pointer: type == * T;
+        public reference: type == std::add_lvalue_reference_t<std::conditional_t<std::is_const_v<C>, const T, T>>;
+        public iterator_category: type == std::forward_iterator_tag;
+        owner: * C;
+        index: std::size_t;
+        operator=: (out this, o: * C, i: std::size_t) = { owner = o; index = i; }
+        operator=: (out this, that) = { }
+        operator*: (this) -> forward _ = owner*.storage[index];
+        operator++: (inout this) -> forward iterator = { index++; return this; }
+        operator--: (inout this) -> forward iterator = { index--; return this; }
+        operator==: (this, that) -> bool = owner == that.owner && index == that.index;
+        operator-: (this, that) -> std::ptrdiff_t = (index as std::ptrdiff_t) - (that.index as std::ptrdiff_t);
+    }
+
+    begin: (inout this) -> iterator<static_vector> = (this&, 0);
+    end: (inout this) -> iterator<static_vector> = (this&, count);
+    begin: (this) -> iterator<const static_vector> = (this&, 0);
+    end: (this) -> iterator<const static_vector> = (this&, count);
+
+    operator==: (this, that) -> bool = {
+        if count != that.count { return false; }
+        for 0 ..< count do (i) {
+            if storage[i] != that.storage[i] { return false; }
+        }
+        return true;
+    }
+
+    erase_if: (inout this, pred) -> std::size_t = {
+        kept: std::size_t = 0;
+        for 0 ..< count do (i) {
+            if !pred(storage[i]) {
+                storage[kept] = storage[i];
+                kept++;
+            }
+        }
+        removed := count - kept;
+        count = kept;
+        return removed;
+    }
+}
+
+point: @value type = {
+    public x: int = 0;
+    public y: int = 0;
+    operator=: (out this, x_: int, y_: int) = { x = x_; y = y_; }
+    to_string: (this) -> std::string = "((x)$,(y)$)";
+}
+
+print: <V> (label: std::string_view, v: V) = {
+    std::cout << label << " [";
+    first := true;
+    for v do (e) {
+        if !first { std::cout << ", "; }
+        first = false;
+        std::cout << e;
+    }
+    std::cout << "] size (v.size())$/(v.capacity())$\n";
+}
+
+sum: <V> (v: V) -> int = {
+    total := 0;
+    for v do (e) { total += e; }
+    return total;
+}
+
+main: () = {
+    v: static_vector<int, 8> = (5, 3, 9, 1);
+    print("start", v);
+    v.push_back(7);
+    _ = v.emplace_back(4);
+    print("pushed", v);
+    std::cout << "sum (sum(v))$, back (v[v.size() - 1])$\n";
+
+    for v do (inout e) { e *= 2; }
+    print("doubled", v);
+
+    removed := v.erase_if(:(x) -> bool = x > 10;);
+    print("small", v);
+    std::cout << "removed (removed)$\n";
+
+    w := v;
+    std::cout << "copy equal (w == v)$\n";
+    w[0] = 100;
+    std::cout << "after change (w == v)$ (w[0])$ (v[0])$\n";
+
+    std::cout << "popped (v.pop_back())$\n";
+    print("popped", v);
+
+    pts: static_vector<point, 4> = ();
+    _ = pts.emplace_back(1, 2);
+    pts.emplace_back(3, 4).x = 30;
+    for pts do (p) { std::cout << p.to_string() << " "; }
+    std::cout << "\n";
+
+    limit := 3;
+    count := std::count_if(v.begin(), v.end(), :(x) -> bool = x > limit$;);
+    std::cout << "over (limit)$: (count)$\n";
+
+    cv: const static_vector<int, 8> = v;
+    it := cv.begin();
+    it++;
+    std::cout << "second (it*)$, distance (cv.end() - cv.begin())$\n";
+}

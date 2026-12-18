@@ -1,0 +1,26 @@
+// Source: hello-world.md "Order-independent by default": a type that derives
+// from a type through an alias, `this: A_base`, needs that type complete, so
+// it is not moved ahead of it for a type that names it, here `B`, which the
+// base names in a member signature and which needs `A` complete; also with
+// an alias of a template specialization. Upstream: defines the types in
+// source order, so `B` names `A::k` before `A` is complete.
+#include <array>
+A_base_t: type = {
+    make: (this) -> B = ();
+    k: int == 4;
+}
+A_base: type == A_base_t;
+B: @struct type = { arr: std::array<int, A::k> = (); }
+A: type = { this: A_base = (); }
+C_base_t: <U: type> type = {
+    make: (this) -> D = ();
+    k: U == 3;
+}
+C_base: type == C_base_t<int>;
+D: @struct type = { arr: std::array<int, C::k> = (); }
+C: type = { this: C_base = (); }
+main: () = {
+    a: A = ();
+    c: C = ();
+    std::cout << a.make().arr.size() << " " << c.make().arr.size() << "\n";
+}

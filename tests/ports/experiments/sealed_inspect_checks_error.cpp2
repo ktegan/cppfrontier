@@ -1,0 +1,20 @@
+// Experiment sealed (docs/EXPERIMENTS.md): an inspect that covers every type
+// derived from a @sealed base needs no `is _`, and the checks of the
+// declaration holding it still run: initialization and a metafunction's
+// diagnostics, here in a reopened namespace.
+// flags: -experiment=sealed -experiment=delegate
+// expect-error: local variable x is used before it was initialized
+// expect-error: 'Service' has no data member named 'counter'
+lib: namespace = {
+    Shape: @sealed @polymorphic_base type = { }
+}
+lib: namespace = {
+    Service: @delegate<counter> type = { }
+    Square: type = { this: Shape = (); }
+    name: (s: Shape) -> int = {
+        x: int;
+        std::cout << x;
+        return inspect s -> int { is Square = 1; };
+    }
+}
+main: () = { }

@@ -1,0 +1,50 @@
+// Source: written for cppfrontier as a larger program split into a header
+// and two translation units. Exercises: the type-erased shape library of
+// shape_erasure.cpp2 in a `.h2` header (an @interface, a model template, a
+// wrapper with a constrained implicit constructor template, an
+// @polymorphic_base hierarchy), Cpp1 declarations in the header of
+// functions and an object the second unit defines in Cpp2, a function
+// expression there that captures a local by pointer and updates a
+// namespace object, and a derived solid that only the second unit knows,
+// used through the base by the first.
+// link: shape_scene.tu.cpp2
+#include "shape_scene.h2"
+
+print: (s: geo::any_shape) = {
+    std::cout << std::format("{:>12} area {:8.3f} perimeter {:8.3f}\n", s.name(), s.area(), s.perimeter());
+}
+
+main: () = {
+    shapes := scene::make(1.0);
+    shapes.push_back(geo::rect(1.0, 1.0));
+    for shapes do (s) { print(s); }
+
+    copies := shapes;
+    for copies do (inout s) { s.scale(2.0); }
+    std::cout << "after scaling the copies:\n";
+    for copies do (s) { print(s); }
+    std::cout << "originals unchanged: (shapes[0].area() < copies[0].area())$\n";
+
+    bigger := scene::make(3.0);
+    total := std::accumulate(bigger.begin(), bigger.end(), 0.0, :(acc: double, s: geo::any_shape) = acc + s.area());
+    std::cout << std::format("total area at scale 3: {:.3f}\n", total);
+
+    largest := std::ranges::max_element(shapes, :(a: geo::any_shape, b: geo::any_shape) = a.area() < b.area());
+    std::cout << "largest: (largest*.name())$\n";
+
+    for shapes do (s) {
+        if s.target<geo::rect>() {
+            r := s.target<geo::rect>()*;
+            std::cout << "a rect with aspect (r.w / r.h)$\n";
+        }
+    }
+
+    for scene::solids() do (p) {
+        s := p.get();
+        kind := "other";
+        if s* is geo::cube { kind = "is cube"; }
+        else if s* is geo::sphere { kind = "is sphere"; }
+        std::cout << std::format("{} ({}) volume {:.3f}\n", s*.label(), kind, s*.volume());
+    }
+    std::cout << "objects created by the scene unit: (scene::created)$\n";
+}

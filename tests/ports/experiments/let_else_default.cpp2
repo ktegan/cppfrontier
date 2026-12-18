@@ -1,0 +1,11 @@
+// Without experiment let-else, a declaration whose initializer 'value as T' is
+// followed by 'else { ... }' names the experiment.
+// expect-error: 'name := value as T else { ... }' is a declaration of experiment 'let-else' - enable it with '-experiment=let-else'
+#include <optional>
+
+f: (o: std::optional<int>) -> int = {
+    n := o as int else { return 0; }
+    return n;
+}
+
+main: () = { }

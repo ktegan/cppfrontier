@@ -1,0 +1,208 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a stack-machine compiler: an AST of @struct nodes
+// holding std::unique_ptr children in a std::variant, built by functions
+// taking `move` parameters; is/as tests and inspect expressions over the
+// variant; a @enum<u8> opcode set; a compiler type emitting bytecode with
+// scoped slots; a function expression popping an `inout` stack; and a
+// constant folder that moves subtrees out through pointers with
+// `fold(move b*.l)`. Upstream: translates it.
+
+lit: @struct type = { v: i64 = 0; }
+neg: @struct type = { x: std::unique_ptr<node> = (); }
+bin: @struct type = {
+    op: char = '+';
+    l: std::unique_ptr<node> = ();
+    r: std::unique_ptr<node> = ();
+}
+let_in: @struct type = {
+    name: std::string = ();
+    init: std::unique_ptr<node> = ();
+    body: std::unique_ptr<node> = ();
+}
+ref: @struct type = { name: std::string = (); }
+
+node: type = {
+    public v: std::variant<lit, neg, bin, let_in, ref>;
+    operator=: (out this, move x: lit) = { v = x; }
+    operator=: (out this, move x: neg) = { v = x; }
+    operator=: (out this, move x: bin) = { v = x; }
+    operator=: (out this, move x: let_in) = { v = x; }
+    operator=: (out this, move x: ref) = { v = x; }
+}
+
+num: (v: i64) -> std::unique_ptr<node> = std::make_unique<node>(lit(v));
+var: (n: std::string_view) -> std::unique_ptr<node> = std::make_unique<node>(ref(std::string(n)));
+op: (o: char, move a: std::unique_ptr<node>, move b: std::unique_ptr<node>) -> std::unique_ptr<node> =
+    std::make_unique<node>(bin(o, a, b));
+negate: (move a: std::unique_ptr<node>) -> std::unique_ptr<node> = std::make_unique<node>(neg(a));
+bind_let: (n: std::string_view, move i: std::unique_ptr<node>, move b: std::unique_ptr<node>) -> std::unique_ptr<node> =
+    std::make_unique<node>(let_in(std::string(n), i, b));
+
+show: (n: node) -> std::string = {
+    return inspect n.v -> std::string {
+        is lit = cpp2::to_string((n.v as lit).v);
+        is neg = "-(show((n.v as neg).x*))$";
+        is bin = "((show((n.v as bin).l*))$ ((n.v as bin).op)$ (show((n.v as bin).r*))$)";
+        is let_in = "let ((n.v as let_in).name)$ = (show((n.v as let_in).init*))$ in (show((n.v as let_in).body*))$";
+        is ref = (n.v as ref).name;
+        is _ = "?";
+    };
+}
+
+// Bytecode
+
+opcode: @enum<u8> type = {
+    push;
+    load;
+    store;
+    drop;
+    add;
+    sub;
+    mul;
+    div;
+    negate;
+}
+
+instr: @struct type = {
+    code: opcode = opcode::push;
+    arg: i64 = 0;
+}
+
+compiler: type = {
+    public code: std::vector<instr> = ();
+    scopes: std::vector<std::string> = ();
+
+    slot_of: (this, name: std::string) -> i64 = {
+        (copy i := scopes.ssize() - 1) while i >= 0 next i-- {
+            if scopes[i] == name { return i; }
+        }
+        throw(std::runtime_error("unbound (name)$"));
+    }
+
+    emit: (inout this, c: opcode, a: i64) = { code.push_back(instr(c, a)); }
+
+    compile: (inout this, n: node) = {
+        if n.v is lit { emit(opcode::push, (n.v as lit).v); }
+        else if n.v is ref { emit(opcode::load, slot_of((n.v as ref).name)); }
+        else if n.v is neg {
+            compile((n.v as neg).x*);
+            emit(opcode::negate, 0);
+        }
+        else if n.v is bin {
+            b := (n.v as bin)&;
+            compile(b*.l*);
+            compile(b*.r*);
+            emit(inspect b*.op -> opcode {
+                is '+' = opcode::add;
+                is '-' = opcode::sub;
+                is '*' = opcode::mul;
+                is _ = opcode::div;
+            }, 0);
+        }
+        else if n.v is let_in {
+            l := (n.v as let_in)&;
+            compile(l*.init*);
+            scopes.push_back(l*.name);
+            emit(opcode::store, scopes.ssize() - 1);
+            compile(l*.body*);
+            scopes.pop_back();
+            emit(opcode::drop, 0);
+        }
+    }
+}
+
+run: (code: std::vector<instr>) -> i64 = {
+    stack: std::vector<i64> = ();
+    locals: std::vector<i64> = ();
+    pop := :(inout s: std::vector<i64>) -> i64 = {
+        v := s.back();
+        s.pop_back();
+        return v;
+    };
+    for code do (ins) {
+        if ins.code == opcode::push { stack.push_back(ins.arg); }
+        else if ins.code == opcode::load { stack.push_back(locals[ins.arg]); }
+        else if ins.code == opcode::store {
+            locals.resize(ins.arg + 1);
+            locals[ins.arg] = pop(stack);
+        }
+        else if ins.code == opcode::drop { locals.pop_back(); }
+        else if ins.code == opcode::negate { stack.back() = -stack.back(); }
+        else {
+            r := pop(stack);
+            l := pop(stack);
+            stack.push_back(inspect ins.code -> i64 {
+                is (opcode::add) = l + r;
+                is (opcode::sub) = l - r;
+                is (opcode::mul) = l * r;
+                is _ = l / r;
+            });
+        }
+    }
+    return stack.back();
+}
+
+// Constant folding builds a new tree, moving the parts it keeps.
+
+fold: (move n: std::unique_ptr<node>) -> std::unique_ptr<node> = {
+    if n*.v is bin {
+        b := (n*.v as bin)&;
+        l := fold(move b*.l);
+        r := fold(move b*.r);
+        if l*.v is lit && r*.v is lit {
+            x := (l*.v as lit).v;
+            y := (r*.v as lit).v;
+            if b*.op == '+' { return num(x + y); }
+            if b*.op == '-' { return num(x - y); }
+            if b*.op == '*' { return num(x * y); }
+            if y != 0 { return num(x / y); }
+        }
+        return op(b*.op, l, r);
+    }
+    if n*.v is neg {
+        nn := (n*.v as neg)&;
+        x := fold(move nn*.x);
+        if x*.v is lit { return num(-(x*.v as lit).v); }
+        return negate(x);
+    }
+    if n*.v is let_in {
+        li := (n*.v as let_in)&;
+        return bind_let(li*.name, fold(move li*.init), fold(move li*.body));
+    }
+    return n;
+}
+
+count_nodes: (n: node) -> int = {
+    return inspect n.v -> int {
+        is bin = 1 + count_nodes((n.v as bin).l*) + count_nodes((n.v as bin).r*);
+        is neg = 1 + count_nodes((n.v as neg).x*);
+        is let_in = 1 + count_nodes((n.v as let_in).init*) + count_nodes((n.v as let_in).body*);
+        is _ = 1;
+    };
+}
+
+check: (title: std::string_view, move tree: std::unique_ptr<node>, execute: bool) = {
+    std::cout << "(title)$: (show(tree*))$\n";
+    c: compiler = ();
+    c.compile(tree*);
+    std::cout << "  (c.code.size())$ instructions, (count_nodes(tree*))$ nodes";
+    if execute { std::cout << " -> (run(c.code))$"; }
+    folded := fold(move tree);
+    f: compiler = ();
+    f.compile(folded*);
+    std::cout << "\n  folded: (show(folded*))$, (f.code.size())$ instructions";
+    if execute { std::cout << " -> (run(f.code))$"; }
+    std::cout << "\n";
+}
+
+main: () -> int = {
+    check("arith", op('+', num(2), op('*', num(3), num(4))), true);
+    check("let", bind_let("x", op('-', num(10), num(4)), op('*', var("x"), var("x"))), true);
+    check("nested", bind_let("a", num(5),
+        bind_let("b", op('+', var("a"), num(1)),
+            op('-', op('*', var("a"), var("b")), negate(op('/', num(9), num(3)))))), true);
+    check("div0", op('+', var_free(), op('/', num(1), num(0))), false);
+    return 0;
+}
+
+var_free: () -> std::unique_ptr<node> = bind_let("z", num(7), var("z"));

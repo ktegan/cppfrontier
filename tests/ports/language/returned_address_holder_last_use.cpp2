@@ -1,0 +1,28 @@
+// Source: LANGUAGE.md "Moves and last use": a function whose return type
+// `-> _` is deduced returns a holder when a returned value takes an address,
+// also through a call or in a capture: `std::addressof(s)`,
+// `std::tuple(s&, 1)`, `std::launder(s&)` or `:() -> _ = s&$*.size()`. A
+// later mention of the result of a call keeps the argument from being moved
+// before it: each `take` copies.
+address_of: (inout s: std::string) -> _ = std::addressof(s);
+pointer_pair: (inout s: std::string) -> _ = std::tuple(s&, 1);
+laundered: (inout s: std::string) -> _ = { return std::launder(s&); }
+sizer: (inout s: std::string) -> _ = :() -> _ = s&$*.size();
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+main: () = {
+    a: std::string = "a string long enough to live on the heap a";
+    pa := address_of(a);
+    std::cout << take(a) << " [" << pa* << "]\n";
+
+    b: std::string = "a string long enough to live on the heap b";
+    pb := pointer_pair(b);
+    std::cout << take(b) << " [" << std::get<0>(pb)* << "]\n";
+
+    c: std::string = "a string long enough to live on the heap c";
+    pc := laundered(c);
+    std::cout << take(c) << " [" << pc* << "]\n";
+
+    d: std::string = "a string long enough to live on the heap d";
+    size := sizer(d);
+    std::cout << take(d) << " [" << size() << "]\n";
+}

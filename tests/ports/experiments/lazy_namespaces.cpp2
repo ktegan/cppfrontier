@@ -1,0 +1,27 @@
+// Experiment lazy (docs/EXPERIMENTS.md) with namespaces: a mention reads the
+// lazy object wherever lookup finds it, also through a using-declaration at
+// namespace or block scope, a using-directive or a namespace alias, and in a
+// default argument.
+// flags: -experiment=lazy
+N: namespace = {
+    using M::config;
+    describe: () -> std::string = config + "/" + A::config;
+}
+P: namespace = {
+    using M::_;
+    twice: () -> int = count * 2;
+    pick: (x: int = count) -> int = x;
+}
+A: namespace == M;
+M: namespace = {
+    config: lazy std::string = "settings";
+    count: lazy int = 4;
+}
+main: () = {
+    using M::count;
+    std::cout << N::describe() << " " << P::twice() << " " << P::pick() << " " << count << "\n";
+    {
+        using A::_;
+        std::cout << config.ssize() << "\n";
+    }
+}

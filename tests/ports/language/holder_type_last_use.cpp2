@@ -1,0 +1,56 @@
+// Source: LANGUAGE.md "Moves and last use": a type of this program, also of
+// an included `.h2` header, with a data member or base that is a pointer, a
+// reference, a standard view or of such a type, or a template with such a
+// type among its arguments, is a holder type, as a standard view is: a local
+// of it refers to the names its initializer mentions, and a call that takes
+// it `inout`, also as the receiver `h.set(a)`, makes it refer to the call's
+// other arguments, so a later mention of it keeps them from being moved. An
+// iterator member call `b.begin()` on an object of a type of this program
+// refers into the object. Each `take` but the last copies its argument;
+// upstream moves `s`, `a`, `b` and `c`, so the holders read moved-from
+// strings, and `q := p` moves `p` (its `box<std::string> = (d)` does not
+// compile).
+take: (copy s: std::string) -> std::size_t = s.size();
+rec: @struct type = { name: std::string_view; n: int; }
+holder: type = {
+    v: std::string_view = ();
+    operator=: (out this) = { }
+    set: (inout this, s: std::string) = { v = s; }
+    get: (this) -> std::string_view = v;
+}
+ptrs: @struct type = { p: *const std::string; }
+outer: @struct type = { h: ptrs; n: int; }
+box: @struct <T> type = { item: T; }
+pair_box: @copyable type = {
+    public items: std::array<std::string, 2> = ("a string long enough to live on the heap", "x");
+    operator=: (out this) = { }
+    begin: (this) -> * const std::string = items.data();
+}
+main: () = {
+    s: std::string = "a string long enough to live on the heap s";
+    r: rec = (s, 1);
+    ns := take(s);
+    std::cout << ns << " [" << r.name << "]\n";
+    a: std::string = "a string long enough to live on the heap a";
+    h: holder = ();
+    h.set(a);
+    na := take(a);
+    std::cout << na << " [" << h.get() << "]\n";
+    b: std::string = "a string long enough to live on the heap b";
+    o := outer(ptrs(b&), 1);
+    nb := take(b);
+    std::cout << nb << " [" << o.h.p* << "]\n";
+    c: std::string = "a string long enough to live on the heap c";
+    x: box<std::string_view> = (c);
+    nc := take(c);
+    std::cout << nc << " [" << x.item << "]\n";
+    // A box of an owning type is not a holder: `d` moves.
+    d: std::string = "a string long enough to live on the heap d";
+    y: box<std::string> = (d);
+    nd := take(d);
+    std::cout << nd << " [" << y.item << "]\n";
+    p: pair_box = ();
+    first := p.begin();
+    q := p;
+    std::cout << first* << " " << q.items[1] << "\n";
+}

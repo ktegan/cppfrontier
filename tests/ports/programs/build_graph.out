@@ -1,0 +1,8 @@
+total 5
+ok core +2
+ok lib +3
+FAIL gfx
+skip ui
+skip app
+skip tests
+app=failed core=done gfx=failed lib=done tests=failed ui=failed 

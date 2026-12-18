@@ -1,0 +1,89 @@
+// Source: LANGUAGE.md "Moves and last use": a local or statement parameter
+// whose initializer holds an iterator or pointer that `c.begin()`,
+// `c.end()`, `c.find(k)`, `c.data()`, `c.c_str()`, `std::begin(c)` and the like return
+// for a `c` of a standard string or container type, `p.get()` for a smart
+// pointer `p`, also one `std::make_shared` makes, or a call of a function
+// of `std::ranges`, refers to the names its initializer mentions, as does a
+// copy of it, so a later mention keeps them from being moved: `sink(v)`
+// before `it*` reads `v` copies. Upstream moves `v`, `m`, `p`, `w`, `s`,
+// `t`, `o`, `u`, `owner`, `y` and `scores`, and the iterator reads the destroyed
+// parameter's elements, or is `std::ranges::dangling` for an algorithm
+// given a moved range, which does not compile; a whole argument of a
+// function of `std::ranges` is never moved (`direct`). A local that holds no
+// iterator (`n := x.size()`, an element `e := std::get<0>(a)`) does not keep
+// `x` or `a`, which moves, so `a` passes to a `move` parameter.
+sink: (copy v: std::vector<int>) = std::cout << "sink " << v.ssize() << "\n";
+sink_map: (copy m: std::map<int, std::string>) = std::cout << "sink " << m.ssize() << "\n";
+sink_text: (copy s: std::string) = std::cout << "sink " << s.ssize() << "\n";
+sink_pair: (move a: std::array<std::string, 2>) = std::cout << "sink " << a[1] << "\n";
+sink_owner: (copy p: std::shared_ptr<std::string>) = std::cout << "sink " << p*.ssize() << "\n";
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    it := v.begin();
+    sink(v);
+    std::cout << "it " << it* << "\n";
+
+    m: std::map<int, std::string> = ((1, "one"), (2, "two"));
+    found := m.find(2);
+    sink_map(m);
+    std::cout << "found " << found*.second << "\n";
+
+    p: std::vector<int> = (4, 5, 6);
+    data := p.data();
+    copy_of_data := data;
+    sink(p);
+    std::cout << "data " << copy_of_data* << "\n";
+
+    w: std::vector<int> = (7, 8);
+    (copy last := w.end()) {
+        sink(w);
+        std::cout << "last " << (last - 1)* << "\n";
+    }
+
+    s: std::string = "a string longer than the small buffer";
+    first := s.cbegin();
+    sink_text(s);
+    std::cout << "first " << first* << "\n";
+
+    t: std::string = "another string longer than the small buffer";
+    text := t.c_str();
+    sink_text(t);
+    std::cout << "text " << text << "\n";
+
+    o: std::vector<int> = (1, 2, 3);
+    second := o.begin() + 1;
+    sink(o);
+    std::cout << "second " << second* << "\n";
+
+    u: std::vector<int> = (1, 2, 3);
+    third := std::next(std::find(u.begin(), u.end(), 2));
+    sink(u);
+    std::cout << "third " << third* << "\n";
+
+    owner := std::make_shared<std::string>("an owned string longer than the small buffer");
+    raw := owner.get();
+    sink_owner(owner);
+    std::cout << "raw " << raw*.size() << "\n";
+
+    y: std::vector<int> = (4, 5, 6);
+    at := std::ranges::find(y, 5);
+    sink(y);
+    std::cout << "at " << at* << "\n";
+
+    scores: std::vector<int> = (4, 9, 2);
+    best := std::ranges::max_element(scores);
+    std::cout << "best " << best* << "\n";
+
+    direct: std::vector<int> = (3, 8, 1);
+    std::cout << "max " << std::ranges::max_element(direct)* << "\n";
+
+    x: std::vector<int> = (9);
+    n := x.size();
+    sink(x);
+    std::cout << "n " << n << "\n";
+
+    a: std::array<std::string, 2> = ("left", "right");
+    e := std::get<0>(a);
+    sink_pair(a);
+    std::cout << "e " << e << "\n";
+}

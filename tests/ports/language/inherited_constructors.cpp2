@@ -1,0 +1,51 @@
+// Source: Cpp1 inheriting constructors, `using Base::Base;`, ported. Cpp2
+// spells constructors and assignments `operator=`, so `using B::operator=;`
+// declares both, also from a qualified template base, a Cpp1 base and each
+// base of a pack. Upstream inherits only the assignments.
+B: type = {
+    public v: int = 0;
+    operator=: (out this) = { }
+    operator=: (implicit out this, x: int) = { v = x; }
+    operator=: (inout this, x: std::string) = { v = cpp2::unchecked_narrow<int>(x.ssize()); }
+}
+D: type = {
+    this: B = ();
+    using B::operator=;
+    w: int = 3;
+    get: (this) -> int = v + w;
+}
+N: namespace = {
+    T: <V: type> type = {
+        public v: V = ();
+        operator=: (out this) = { }
+        operator=: (out this, x: V) = { v = x; }
+    }
+}
+U: <V: type> type = {
+    this: N::T<V> = ();
+    using N::T<V>::operator=;
+}
+S: type = {
+    this: std::string = ();
+    using std::string::operator=;
+}
+A: type = { public a: int = 0; operator=: (out this) = { } operator=: (out this, x: int) = { a = x; } }
+C: type = { public c: double = 0; operator=: (out this) = { } operator=: (out this, x: double) = { c = x; } }
+P: <Ts...: type> type = {
+    this: Ts... = ();
+    using Ts::operator=...;
+}
+f: (d: D) -> int = d.get();
+main: () = {
+    std::cout << f(5) << "\n";
+    d: D = 2;
+    std::cout << d.get() << "\n";
+    d = std::string("abcd");
+    std::cout << d.get() << "\n";
+    u: U<double> = 1.5;
+    std::cout << u.v << "\n";
+    s: S = ("hello");
+    std::cout << s.size() << "\n";
+    p: P<A, C> = 7;
+    std::cout << p.a << " " << p.c << "\n";
+}

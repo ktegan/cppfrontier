@@ -1,0 +1,29 @@
+// Source: cppfront options.md "-output" (a `.h2` header is translated to a
+// `.h`). Two translation units include the same `.h2` header, which includes
+// another; its functions, generated members, out-of-class member definitions
+// and namespace-scope objects are `inline`, so the program links, and each
+// object is one object shared by both units. Upstream defines them in every
+// unit that includes the header, so its program does not link.
+// link: header_link.tu.cpp2
+#include "header_link.h2"
+
+auto other_unit() -> int;
+
+main: () = {
+    std::cout << other_unit() << "\n";
+    c := calls::count();
+    std::cout << c.n << " " << c.doubled << " " << hits << " " << shapes::made << "\n";
+    p: point = (3, 4);
+    q: point = (3, 4);
+    std::cout << p.sum() << " " << (p == q) << " " << color::green.to_string() << " "
+        << (mode::read | mode::write).to_string() << "\n";
+    u: number = ();
+    u.set_d(1.5);
+    std::cout << u.is_d() << " " << u.d() << " " << tally::limit << " " << calls::name << "\n";
+    {
+        t: tally = ();
+        t++;
+        trail += "m";
+    }
+    std::cout << trail << "\n";
+}

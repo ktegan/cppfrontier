@@ -1,0 +1,17 @@
+// Source: common.md "_ = expr" discards a value, here in a loop's `next`
+// clause, however the tokens are spaced, split across lines or separated by a
+// comment.
+#include <iostream>
+#include <vector>
+main: () = {
+    n := 0;
+    while n < 2 next _=n { n++; }
+    while n < 4 next _ /* kept */ = n { n++; }
+    while n < 6 next _
+        = n { n++; }
+    v: std::vector<int> = (1, 2, 3);
+    sum := 0;
+    for v next _
+        = sum do (x) { sum += x; }
+    std::cout << n << " " << sum << "\n";
+}

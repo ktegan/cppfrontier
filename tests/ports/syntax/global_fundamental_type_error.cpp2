@@ -1,0 +1,13 @@
+// Source: common.md "Fundamental data types": a fundamental type is a keyword
+// in no namespace, so the global '::' does not qualify it. Upstream emits
+// '::int', which does not compile.
+// expect-error: (7,4): error: 'int' is a fundamental type, which is in no namespace - write 'int', not '::int'
+// expect-error: (10,15): error: 'int' is a fundamental type, which is in no namespace - write 'int', not '::int'
+// expect-error: (11,8): error: 'i32' is a fundamental type, which is in no namespace - write 'i32', not '::i32'
+x: ::int = 1;
+main: () = {
+    n := 1;
+    b := n is ::int;
+    a: ::i32 = cpp2::i32(2);
+    std::cout << b << a;
+}

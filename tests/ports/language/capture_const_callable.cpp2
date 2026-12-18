@@ -1,0 +1,30 @@
+// Source: decision "mutable only when a capture may change". A capture
+// returned as its own type is copied, and calling a capture whose type has a
+// `const` call operator, a `std::function`, a function pointer or a function
+// expression without captures, reads it, so the function expression can be
+// called through an `in` parameter. Calling a capture of a function
+// expression that changes its own captures changes it. Upstream makes every
+// capturing function expression `mutable`.
+call: (f) -> std::string = f();
+call_int: (f) -> int = f();
+twice: (x: int) -> int = x * 2;
+main: () = {
+    s: std::string = "abc";
+    copy := :() -> std::string = s$;
+    std::cout << call(copy) << call(copy) << "\n";
+    block := :() -> std::string = { return s$; };
+    std::cout << call(block) << "\n";
+    cb: std::function<int(int)> = :(x: int) -> int = x + 1;
+    by_function := :() -> int = cb$(1);
+    std::cout << call_int(by_function) << "\n";
+    fp: *(x: int) -> int = twice&;
+    by_pointer := :() -> int = fp$(4);
+    std::cout << call_int(by_pointer) << "\n";
+    triple := :(x: int) -> int = x * 3;
+    by_lambda := :() -> int = triple$(2);
+    std::cout << call_int(by_lambda) << "\n";
+    n := 0;
+    counter := :() -> int = { n$++; return n$; };
+    by_counter := :() -> int = counter$();
+    std::cout << by_counter() << by_counter() << " " << n << "\n";
+}

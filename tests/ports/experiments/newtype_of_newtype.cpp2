@@ -1,0 +1,15 @@
+// Experiment newtype (docs/EXPERIMENTS.md): a distinct type whose underlying
+// type is another converts to and from it with `as`, also through a pointer,
+// a const value and a template.
+// flags: -experiment=newtype
+#include <iostream>
+Inner: @newtype<i64> type = { }
+Outer: @newtype<Inner> type = { }
+get: <T> (x: T) -> i64 = (x as Inner) as i64;
+main: () = {
+    o := (7 as Inner) as Outer;
+    p: *Outer = o&;
+    c: const Outer = o;
+    std::cout << ((o as Inner) as i64) << " " << ((p* as Inner) as i64) << " "
+              << ((c as Inner) as i64) << " " << get(o) << "\n";
+}

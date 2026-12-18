@@ -1,0 +1,5 @@
+// expect-error: 2:22 [ufcs-no-viable]
+show: (x) -> int = x.frob();
+main: () = {
+    std::cout << show(42);
+}

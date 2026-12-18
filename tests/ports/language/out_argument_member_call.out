@@ -1,0 +1,22 @@
+make b
+drop b
+make b2
+make a2
+a2 b2
+make f
+drop f
+make c2
+make d2
+c2 d2
+make t
+drop t
+make e2
+e2
+make b
+ok b
+drop b
+drop e2
+drop d2
+drop c2
+drop a2
+drop b2

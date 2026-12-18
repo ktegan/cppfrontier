@@ -1,0 +1,16 @@
+// Source: LANGUAGE.md "Moves and last use": the result of a call of a
+// function that returns a reference, `-> forward T`, is a part of the first
+// argument it may write through, so `elem(views) = s;` for
+// `elem: (inout v: std::vector<std::string_view>) -> forward std::string_view`
+// assigns `views` from `s`, and a later mention of `views` keeps `s` from
+// being moved before it: `take` copies.
+// Upstream moves `s`, and the view reads freed memory.
+take: (copy s: std::string) -> std::size_t = s.size();
+elem: (inout v: std::vector<std::string_view>) -> forward std::string_view = v[0];
+main: () = {
+    s: std::string = "a string assigned through a forwarded element";
+    views: std::vector<std::string_view> = (1);
+    elem(views) = s;
+    ns := take(s);
+    std::cout << ns << " [" << views[0] << "]\n";
+}

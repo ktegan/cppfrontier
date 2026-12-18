@@ -1,0 +1,276 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a variadic signal<Args...> with connections, scoped
+// connections that disconnect in their destructor, weak observers through
+// std::weak_ptr, and a small reactive cell graph built on the signals.
+#include <algorithm>
+#include <format>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+sig: namespace = {
+
+connection_state: @struct type = {
+    connected: bool = true;
+    id: int = 0;
+}
+
+// A handle that can disconnect a slot.
+connection: @copyable type = {
+    state: std::weak_ptr<connection_state> = ();
+
+    operator=: (out this) = { }
+    operator=: (out this, s: std::shared_ptr<connection_state>) = { state = s; }
+
+    disconnect: (this) = {
+        s := state.lock();
+        if s { s*.connected = false; }
+    }
+    connected: (this) -> bool = {
+        s := state.lock();
+        return s && s*.connected;
+    }
+}
+
+// Disconnects at scope exit.
+scoped_connection: type = {
+    c: connection = ();
+    operator=: (out this, c_: connection) = { c = c_; }
+    operator=: (out this, move that) = {
+        c = that.c;
+        that.c = connection();
+    }
+    operator=: (move this) = { c.disconnect(); }
+    release: (inout this) -> connection = {
+        r := c;
+        c = connection();
+        return r;
+    }
+}
+
+signal: <Args...: type> type = {
+    slot: @struct type = {
+        state: std::shared_ptr<connection_state> = ();
+        fn: std::function<void(Args...)> = ();
+        priority: int = 0;
+    }
+    slots: std::vector<slot> = ();
+    next_id: int = 1;
+    emitting: int = 0;
+
+    operator=: (out this) = { }
+
+    connect: (inout this, f: std::function<void(Args...)>) -> connection = connect(f, 0);
+
+    connect: (inout this, f: std::function<void(Args...)>, priority: int) -> connection = {
+        st := std::make_shared<connection_state>(true, next_id++);
+        slots.push_back(slot(st, f, priority));
+        std::stable_sort(slots.begin(), slots.end(), :(a: slot, b: slot) -> bool = a.priority > b.priority);
+        return connection(st);
+    }
+
+    // Emit to a snapshot, so slots may connect or disconnect while running.
+    emit: (inout this, args...: Args) -> int = {
+        emitting++;
+        snapshot := slots;
+        called := 0;
+        for snapshot do (s) {
+            if s.state*.connected {
+                s.fn(args...);
+                called++;
+            }
+        }
+        emitting--;
+        if emitting == 0 {
+            _ = std::erase_if(slots, :(s: slot) -> bool = !s.state*.connected);
+        }
+        return called;
+    }
+
+    size: (this) -> std::size_t = slots.size();
+}
+
+} // sig
+
+// An observer owned elsewhere: the slot holds a weak_ptr and skips once gone.
+logger: type = {
+    name: std::string;
+    lines: std::vector<std::string> = ();
+    operator=: (out this, n: std::string) = { name = n; }
+    log: (inout this, s: std::string) = { lines.push_back(name + ": " + s); }
+    dump: (this) = { for lines do (l) { std::cout << "  " << l << "\n"; } }
+}
+
+watch: <Args...: type> (inout s: sig::signal<Args...>, w: std::weak_ptr<logger>, tag: std::string) -> sig::connection = {
+    return s.connect(:(args...: Args) = {
+        l := w$.lock();
+        if l {
+            text: std::string = tag$;
+            _ = (text.append(std::format(" {}", args)), ...);
+            l*.log(text);
+        }
+    });
+}
+
+// A reactive cell graph: cells with formulas recompute when inputs change.
+cell: type = {
+    public name: std::string = ();
+    public value: double = 0;
+    public changed: sig::signal<std::string, double> = ();
+    public formula: std::function<double()> = ();
+    public subs: std::vector<sig::scoped_connection> = ();
+
+    operator=: (out this, n: std::string) = { name = n; }
+
+    set: (inout this, v: double) = {
+        if v == value { return; }
+        value = v;
+        _ = changed.emit(name, value);
+    }
+    recompute: (inout this) = {
+        if formula { set(formula()); }
+    }
+}
+
+sheet: type = {
+    cells: std::map<std::string, std::unique_ptr<cell>> = ();
+    log: std::vector<std::string> = ();
+
+    operator=: (out this) = { }
+
+    get: (inout this, n: std::string) -> forward cell = {
+        it := cells.find(n);
+        if it == cells.end() {
+            it = cells.emplace(n, std::make_unique<cell>(n)).first;
+        }
+        return it*.second*;
+    }
+
+    // Make `target` a formula over `inputs`; it recomputes when any changes.
+    define: (inout this, target: std::string, inputs: std::vector<std::string>, f: std::function<double(std::vector<double>)>) = {
+        t := get(target)&;
+        ins: std::vector<*cell> = ();
+        for inputs do (n) { ins.push_back(get(n)&); }
+        t*.formula = :() -> double = {
+            vals: std::vector<double> = ();
+            for ins$ do (c) { vals.push_back(c*.value); }
+            return f$(vals);
+        };
+        t*.subs.clear();
+        for ins do (c) {
+            _ = t*.subs.emplace_back(c*.changed.connect(:(_: std::string, _: double) = {
+                t$*.recompute();
+            }));
+        }
+        t*.recompute();
+    }
+
+    print: (this) = {
+        for cells do (kv) {
+            std::cout << std::format("  {} = {}\n", kv.first, kv.second*.value);
+        }
+    }
+}
+
+main: () -> int = {
+    // Variadic signal with priorities and connection handles.
+    clicked: sig::signal<int, int> = ();
+    total := 0;
+    order: std::vector<std::string> = ();
+    c1 := clicked.connect(:(x: int, y: int) = {
+        total&$* += x + y;
+        order&$*.push_back("sum");
+    });
+    c2 := clicked.connect(:(x: int, y: int) = {
+        order&$*.push_back(std::format("high({},{})", x, y));
+    }, 10);
+    std::cout << "called " << clicked.emit(1, 2) << " slots, total " << total << "\n";
+    c1.disconnect();
+    std::cout << "c1 connected: " << c1.connected() << ", c2 connected: " << c2.connected() << "\n";
+    std::cout << "called " << clicked.emit(10, 20) << " slots, total " << total << "\n";
+    for order do (o) { std::cout << o << " "; }
+    std::cout << "\nslots left: " << clicked.size() << "\n";
+
+    // Scoped connections disconnect at scope exit.
+    ping: sig::signal<> = ();
+    pings := 0;
+    {
+        sc: sig::scoped_connection = (ping.connect(:() = pings&$*++));
+        _ = ping.emit();
+        _ = ping.emit();
+    }
+    _ = ping.emit();
+    std::cout << "pings: " << pings << ", slots: " << ping.size() << "\n";
+
+    // A released scoped connection survives.
+    kept: sig::connection = ();
+    {
+        sc: sig::scoped_connection = (ping.connect(:() = pings&$* += 100));
+        kept = sc.release();
+        _ = sc;
+    }
+    _ = ping.emit();
+    _ = ping;
+    std::cout << "pings after release: " << pings << ", kept: " << kept.connected() << "\n";
+
+    // A slot that disconnects itself and connects another while emitting.
+    chain: sig::signal<std::string> = ();
+    self_conn: std::shared_ptr<sig::connection> = std::make_shared<sig::connection>();
+    seen: std::vector<std::string> = ();
+    self_conn* = chain.connect(:(s: std::string) = {
+        seen&$*.push_back("once:" + s);
+        self_conn$*.disconnect();
+        seen_ptr := seen&$;
+        _ = chain&$*.connect(:(t: std::string) = seen_ptr$*.push_back("later:" + t));
+    });
+    std::cout << "first emit called " << chain.emit("a") << "\n";
+    std::cout << "second emit called " << chain.emit("b") << "\n";
+    _ = chain;
+    for seen do (s) { std::cout << s << " "; }
+    std::cout << "\n";
+
+    // Weak observers.
+    events: sig::signal<std::string, int> = ();
+    keep := std::make_shared<logger>("keep");
+    temp := std::make_shared<logger>("temp");
+    _ = watch(events, keep, "ev");
+    _ = watch(events, temp, "ev");
+    _ = events.emit("open", 1);
+    temp_weak: std::weak_ptr<logger> = temp;
+    temp.reset();
+    _ = events.emit("close", 2);
+    _ = events;
+    std::cout << "temp expired: " << temp_weak.expired() << "\nkeep log:\n";
+    keep*.dump();
+
+    // Reactive cells.
+    sh: sheet = ();
+    sh.get("a").set(2);
+    sh.get("b").set(3);
+    sh.define("sum", :std::vector<std::string> = ("a", "b"), :(v: std::vector<double>) -> double = v[0] + v[1]);
+    sh.define("prod", :std::vector<std::string> = ("a", "sum"), :(v: std::vector<double>) -> double = v[0] * v[1]);
+    sh.define("half", :std::vector<std::string> = ("prod",), :(v: std::vector<double>) -> double = v[0] / 2);
+    std::cout << "initial:\n";
+    sh.print();
+    updates := 0;
+    watcher := sh.get("half").changed.connect(:(n: std::string, v: double) = {
+        updates&$*++;
+        std::cout << std::format("  [{} -> {}]\n", n, v);
+    });
+    std::cout << "set a = 5:\n";
+    sh.get("a").set(5);
+    std::cout << "set b = -5:\n";
+    sh.get("b").set(-5);
+    std::cout << "redefine sum = a - b:\n";
+    sh.define("sum", :std::vector<std::string> = ("a", "b"), :(v: std::vector<double>) -> double = v[0] - v[1]);
+    sh.print();
+    watcher.disconnect();
+    sh.get("a").set(1);
+    std::cout << "half updates seen: " << updates << ", half now " << sh.get("half").value << "\n";
+    _ = sh;
+    return 0;
+}

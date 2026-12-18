@@ -1,0 +1,89 @@
+// An LRU cache with an intrusive doubly-linked list over owned entries.
+#include "text_util.h2"
+#include <memory>
+#include <unordered_map>
+#include <functional>
+
+cache: namespace = {
+
+entry: <V> type = {
+    public key: std::string;
+    public value: V;
+    public prev: * entry<V>;
+    public next: * entry<V>;
+
+    operator=: (out this, k: std::string, move v: V) = {
+        key = k;
+        value = (move v);
+        prev = this&;
+        next = this&;
+    }
+}
+
+lru: <V> type = {
+    sentinel: std::unique_ptr<entry<V>>;
+    index: std::unordered_map<std::string_view, std::unique_ptr<entry<V>>> = ();
+    capacity: int;
+    public evictions: std::vector<std::string> = ();
+
+    operator=: (out this, cap: int) = {
+        sentinel = unique.new<entry<V>>("", V());
+        capacity = cap;
+    }
+
+    unlink: (e: * entry<V>) = {
+        e*.prev*.next = e*.next;
+        e*.next*.prev = e*.prev;
+    }
+
+    push_front: (inout this, e: * entry<V>) = {
+        head := sentinel.get();
+        e*.next = head*.next;
+        e*.prev = head;
+        head*.next*.prev = e;
+        head*.next = e;
+    }
+
+    get: (inout this, key: std::string_view) -> * V = {
+        it := index.find(key);
+        if it == index.end() { return nullptr; }
+        e := it*.second.get();
+        unlink(e);
+        push_front(e);
+        return e*.value&;
+    }
+
+    put: (inout this, key: std::string, move value: V) = {
+        existing := index.find(key);
+        if existing != index.end() {
+            e := existing*.second.get();
+            e*.value = (move value);
+            unlink(e);
+            push_front(e);
+            return;
+        }
+        if index.ssize() == capacity {
+            victim := sentinel*.prev;
+            unlink(victim);
+            evictions.push_back(victim*.key);
+            _ = index.erase(victim*.key);
+        }
+        owned := unique.new<entry<V>>(key, move value);
+        raw := owned.get();
+        _ = index.emplace(raw*.key, move owned);
+        push_front(raw);
+    }
+
+    keys: (this) -> std::vector<std::string_view> = {
+        out: std::vector<std::string_view> = ();
+        e := sentinel*.next;
+        while e != sentinel.get() next e = e*.next {
+            out.push_back(e*.key);
+        }
+        return out;
+    }
+
+    size: (this) -> int = cpp2::unchecked_narrow<int>(index.ssize());
+}
+
+}

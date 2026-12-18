@@ -1,0 +1,59 @@
+// Source: LANGUAGE.md "Moves and last use": a class that a Cpp1 line
+// declares, also on a Cpp1 line of an included `.h2` header, also nested in
+// another class there, `box::inner`, and that `cpp2::owns_data` says does
+// not own its data, as one with a view member: a local of it, or a container
+// of it, refers to the names its initializer mentions, which are not moved
+// while it is used; a header's Cpp1 function returning a view refers into
+// its argument. A Cpp1 class that owns its data is not: `d` moves. Each `take`
+// but the last copies its argument; upstream moves `s`, `a`, `b`, `c`, `f`,
+// `g` and `h`, so the holders read freed strings.
+#include "cpp1_holder_type_last_use.h2"
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+using view = std::string_view;
+struct label { std::string_view text; int n; };
+struct tagged : label { int tag = 0; };
+struct entry { int key = 0; view name; };
+struct record { std::string name; int n = 0; };
+template <> struct cpp2::owns_data<label> : std::false_type {};
+template <> struct cpp2::owns_data<tagged> : std::false_type {};
+template <> struct cpp2::owns_data<entry> : std::false_type {};
+take: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    s: std::string = "a string long enough to live on the heap s";
+    l: label = (s, 1);
+    ns := take(s);
+    std::cout << ns << " [" << l.text << "]\n";
+    a: std::string = "a string long enough to live on the heap a";
+    t: tagged = ();
+    t.text = a;
+    na := take(a);
+    std::cout << na << " [" << t.text << "]\n";
+    b: std::string = "a string long enough to live on the heap b";
+    e := entry(1, b);
+    nb := take(b);
+    std::cout << nb << " [" << e.name << "]\n";
+    c: std::string = "a string long enough to live on the heap c";
+    v: std::vector<label> = ();
+    v.push_back(label(c, 2));
+    nc := take(c);
+    std::cout << nc << " [" << v[0].text << "]\n";
+    f: std::string = "a string long enough to live on the heap f";
+    m: named = (f);
+    nf := take(f);
+    std::cout << nf << " [" << m.name << "]\n";
+    g: std::string = "a string long enough to live on the heap g";
+    tail := tail_of(g);
+    ng := take(g);
+    std::cout << ng << " [" << tail << "]\n";
+    h: std::string = "a string long enough to live on the heap h";
+    i: box::inner = (h);
+    nh := take(h);
+    std::cout << nh << " [" << i.name << "]\n";
+    d: std::string = "a string long enough to live on the heap d";
+    r: record = (d, 3);
+    nd := take(d);
+    std::cout << nd << " [" << r.name << "]\n";
+}

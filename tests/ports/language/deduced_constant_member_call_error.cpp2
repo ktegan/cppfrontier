@@ -1,0 +1,11 @@
+// Source: types.md: a type-scope constant `a :== ...` deduces its type,
+// so Cpp1 defines it inside the type, where the type's member functions are
+// not yet defined; one that calls such a function is rejected.
+// Upstream: emits `a` in the type without its value, which the Cpp1
+// compiler rejects.
+// expect-error: 'a' cannot call 'b', a member function of its own type, which is not defined where a constant of deduced type is; give 'a' a declared type
+A: type = {
+    b: () -> int == 2;
+    a :== b() + 1;
+}
+main: () = { std::cout << A::a << "\n"; }

@@ -1,0 +1,11 @@
+// Source: LANGUAGE.md "Moves and last use": `p.reset(q)` stores its
+// argument in the smart pointer `p` as an inserting member does, so after
+// `p.reset(std::make_unique<std::string_view>(s).release())` a later
+// mention of `p` keeps `s` from being moved before it: `take` copies.
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+main: () = {
+    s: std::string = "a string long enough to live on the heap s";
+    p: std::shared_ptr<std::string_view> = ();
+    p.reset(std::make_unique<std::string_view>(s).release());
+    std::cout << take(s) << " [" << p* << "]\n";
+}

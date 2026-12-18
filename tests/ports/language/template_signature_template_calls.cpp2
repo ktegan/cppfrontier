@@ -1,0 +1,27 @@
+// Source: LANGUAGE.md "Templates" and functions.md "UFCS": in a template's
+// signature, a member function template call `kk.get<3>()` or a call
+// with template arguments of a free function, `(2).sq<int>()` or
+// `kk.fr<3>()`, is a member or free call, not a UFCS lambda, also when its
+// template arguments name no template parameter, since each declaration of
+// the template would hold its own lambda. So is one in a template
+// parameter's default, `<N: int = kk.get<4>()>`, which Clang rejects as a
+// lambda in a member template of a class template.
+K: @struct type = { get: <N: int> (this) -> int == N; }
+kk: K == ();
+fr: <N: int> (k: K) -> int == N + 1;
+sq: <T> (x: T) -> T == x * x;
+a: <T> () -> std::array<int, kk.get<3>()> = ();
+b: (x: _) -> std::array<int, kk.get<2>()> = ();
+S: <T> type = {
+    m: (this) -> std::array<int, kk.get<1>()> = ();
+    n: (this) -> std::array<int, (2).sq<int>()> = ();
+    g: <N: int = kk.get<4>()> (this) -> int = N;
+}
+c: <T> () -> std::array<int, kk.fr<3>()> = ();
+d: () -> std::array<int, kk.fr<4>()> = ();
+e: <T> (x: std::array<int, (2).sq<int>()>) -> int = x.ssize();
+main: () = {
+    s: S<int> = ();
+    std::cout << a<int>().size() << b(1).size() << s.m().size() << s.n().size() << c<int>().size()
+              << d().size() << e<int>(:std::array<int, 4> = ()) << s.g() << "\n";
+}

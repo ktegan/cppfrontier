@@ -1,0 +1,565 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: an interpreter for a small expression language: a
+// tokenizer with an @enum kind, a recursive-descent parser building a
+// std::variant AST of @struct nodes through std::shared_ptr, an evaluator
+// that dispatches with inspect expressions, mutual recursion, builtins
+// stored as function expressions in a std::function map, eval errors thrown
+// and caught, and folds over packs with is tests. Upstream: an assignment
+// to a subscripted member in a constructor body, which upstream rejects.
+
+token_kind: @enum type = {
+    number;
+    ident;
+    string_lit;
+    punct;
+    keyword;
+    end;
+}
+
+token: @struct type = {
+    kind: token_kind = token_kind::end;
+    text: std::string = ();
+    line: int = 1;
+}
+
+is_keyword: (s: std::string_view) -> bool = {
+    keywords: std::array<std::string_view, 8> = ("let", "fn", "if", "then", "else", "print", "true", "false");
+    for keywords do (k) {
+        if s == k { return true; }
+    }
+    return false;
+}
+
+tokenize: (src: std::string_view) -> std::vector<token> = {
+    toks: std::vector<token> = ();
+    line := 1;
+    i: size_t = 0;
+    while i < src.size() {
+        c := src[i];
+        if c == '\n' { line++; i++; continue; }
+        if std::isspace(c as u8) != 0 { i++; continue; }
+        if c == '#' {
+            while i < src.size() && src[i] != '\n' { i++; }
+            continue;
+        }
+        if std::isdigit(c as u8) != 0 {
+            start := i;
+            while i < src.size() && std::isdigit(src[i] as u8) != 0 { i++; }
+            toks.push_back(token(token_kind::number, std::string(src.substr(start, i - start)), line));
+            continue;
+        }
+        if std::isalpha(c as u8) != 0 || c == '_' {
+            start := i;
+            while i < src.size() && (std::isalnum(src[i] as u8) != 0 || src[i] == '_') { i++; }
+            word: std::string = src.substr(start, i - start);
+            kind := token_kind::ident;
+            if is_keyword(word) { kind = token_kind::keyword; }
+            toks.push_back(token(kind, word, line));
+            continue;
+        }
+        if c == '"' {
+            i++;
+            s: std::string = ();
+            while i < src.size() && src[i] != '"' {
+                if src[i] == '\\' && i + 1 < src.size() {
+                    i++;
+                    if src[i] == 'n' { s.push_back('\n'); }
+                    else { s.push_back(src[i]); }
+                } else {
+                    s.push_back(src[i]);
+                }
+                i++;
+            }
+            i++;
+            toks.push_back(token(token_kind::string_lit, s, line));
+            continue;
+        }
+        two: std::string = src.substr(i, 2);
+        if two == "==" || two == "!=" || two == "<=" || two == ">=" || two == "&&" || two == "||" {
+            toks.push_back(token(token_kind::punct, two, line));
+            i += 2;
+            continue;
+        }
+        toks.push_back(token(token_kind::punct, std::string(1, c), line));
+        i++;
+    }
+    toks.push_back(token(token_kind::end, "", line));
+    return toks;
+}
+
+// Values
+
+value: type == std::variant<i64, bool, std::string>;
+
+to_text: (v: value) -> std::string = {
+    return inspect v -> std::string {
+        is i64 = cpp2::to_string(v as i64);
+        is bool = (v as bool) as std::string;
+        is std::string = v as std::string;
+        is _ = "?";
+    };
+}
+
+type_name: (v: value) -> std::string_view = {
+    if v is i64 { return "int"; }
+    if v is bool { return "bool"; }
+    return "string";
+}
+
+eval_error: @struct type = {
+    message: std::string = ();
+    line: int = 0;
+}
+
+// AST
+
+num_lit: @struct type = { v: i64 = 0; }
+bool_lit: @struct type = { v: bool = false; }
+str_lit: @struct type = { v: std::string = (); }
+var_ref: @struct type = { name: std::string = (); line: int = 0; }
+unary: @struct type = { op: char = '-'; operand: std::shared_ptr<expr> = (); }
+binary: @struct type = {
+    op: std::string = ();
+    lhs: std::shared_ptr<expr> = ();
+    rhs: std::shared_ptr<expr> = ();
+    line: int = 0;
+}
+cond: @struct type = {
+    test: std::shared_ptr<expr> = ();
+    yes: std::shared_ptr<expr> = ();
+    no: std::shared_ptr<expr> = ();
+}
+call: @struct type = {
+    callee: std::string = ();
+    args: std::vector<std::shared_ptr<expr>> = ();
+    line: int = 0;
+}
+
+expr: type = {
+    public node: std::variant<num_lit, bool_lit, str_lit, var_ref, unary, binary, cond, call> = ();
+
+    operator=: <T> (implicit out this, n: T) = { node = n; }
+}
+
+mk: <T> (forward n: T) -> std::shared_ptr<expr> = std::make_shared<expr>(n);
+
+// Statements
+
+let_stmt: @struct type = { name: std::string = (); init: std::shared_ptr<expr> = (); }
+fn_stmt: @struct type = {
+    name: std::string = ();
+    params: std::vector<std::string> = ();
+    body: std::shared_ptr<expr> = ();
+}
+print_stmt: @struct type = { args: std::vector<std::shared_ptr<expr>> = (); }
+
+stmt: type == std::variant<let_stmt, fn_stmt, print_stmt>;
+
+// Parser
+
+parser: type = {
+    toks: std::vector<token>;
+    pos: size_t = 0;
+
+    operator=: (out this, t: std::vector<token>) = { toks = t; }
+
+    peek: (this) -> token = toks[pos];
+    at: (this, text: std::string_view) -> bool =
+        (toks[pos].kind == token_kind::punct || toks[pos].kind == token_kind::keyword)
+        && toks[pos].text == text;
+
+    advance: (inout this) -> token = {
+        t := toks[pos];
+        if pos + 1 < toks.ssize() as size_t { pos++; }
+        return t;
+    }
+
+    expect: (inout this, text: std::string_view) = {
+        if !at(text) {
+            throw(eval_error("expected '(text)$' but found '(peek().text)$'", peek().line));
+        }
+        _ = advance();
+    }
+
+    program: (inout this) -> std::vector<stmt> = {
+        out: std::vector<stmt> = ();
+        while peek().kind != token_kind::end {
+            out.push_back(statement());
+        }
+        return out;
+    }
+
+    statement: (inout this) -> stmt = {
+        if at("let") {
+            _ = advance();
+            name := advance().text;
+            expect("=");
+            e := expression();
+            expect(";");
+            return let_stmt(name, e);
+        }
+        if at("fn") {
+            _ = advance();
+            name := advance().text;
+            expect("(");
+            params: std::vector<std::string> = ();
+            while !at(")") {
+                params.push_back(advance().text);
+                if at(",") { _ = advance(); }
+            }
+            expect(")");
+            expect("=");
+            body := expression();
+            expect(";");
+            return fn_stmt(name, params, body);
+        }
+        if at("print") {
+            _ = advance();
+            args: std::vector<std::shared_ptr<expr>> = ();
+            args.push_back(expression());
+            while at(",") {
+                _ = advance();
+                args.push_back(expression());
+            }
+            expect(";");
+            return print_stmt(args);
+        }
+        throw(eval_error("unexpected '(peek().text)$'", peek().line));
+    }
+
+    expression: (inout this) -> std::shared_ptr<expr> = {
+        if at("if") {
+            _ = advance();
+            t := expression();
+            expect("then");
+            y := expression();
+            expect("else");
+            n := expression();
+            return mk(cond(t, y, n));
+        }
+        return binary_level(0);
+    }
+
+    precedence: (op: std::string_view) -> int = {
+        if op == "||" { return 1; }
+        if op == "&&" { return 2; }
+        if op == "==" || op == "!=" { return 3; }
+        if op == "<" || op == "<=" || op == ">" || op == ">=" { return 4; }
+        if op == "+" || op == "-" { return 5; }
+        if op == "*" || op == "/" || op == "%" { return 6; }
+        return -1;
+    }
+
+    binary_level: (inout this, min_prec: int) -> std::shared_ptr<expr> = {
+        lhs := unary_level();
+        while true {
+            t := peek();
+            if t.kind != token_kind::punct { break; }
+            p := precedence(t.text);
+            if p < 0 || p < min_prec { break; }
+            _ = advance();
+            rhs := binary_level(p + 1);
+            lhs = mk(binary(t.text, lhs, rhs, t.line));
+        }
+        return lhs;
+    }
+
+    unary_level: (inout this) -> std::shared_ptr<expr> = {
+        if at("-") || at("!") {
+            op := advance().text[0];
+            return mk(unary(op, unary_level()));
+        }
+        return primary();
+    }
+
+    primary: (inout this) -> std::shared_ptr<expr> = {
+        t := advance();
+        if t.kind == token_kind::number {
+            return mk(num_lit(std::stoll(t.text)));
+        }
+        if t.kind == token_kind::string_lit {
+            return mk(str_lit(t.text));
+        }
+        if t.kind == token_kind::keyword && (t.text == "true" || t.text == "false") {
+            return mk(bool_lit(t.text == "true"));
+        }
+        if t.kind == token_kind::ident {
+            if at("(") {
+                _ = advance();
+                args: std::vector<std::shared_ptr<expr>> = ();
+                while !at(")") {
+                    args.push_back(expression());
+                    if at(",") { _ = advance(); }
+                }
+                expect(")");
+                return mk(call(t.text, args, t.line));
+            }
+            return mk(var_ref(t.text, t.line));
+        }
+        if t.kind == token_kind::punct && t.text == "(" {
+            e := expression();
+            expect(")");
+            return e;
+        }
+        throw(eval_error("unexpected token '(t.text)$'", t.line));
+    }
+}
+
+// Evaluator
+
+function_def: @struct type = {
+    params: std::vector<std::string> = ();
+    body: std::shared_ptr<expr> = ();
+}
+
+builtin: type == std::function<(args: std::vector<value>) -> value>;
+
+interpreter: type = {
+    globals: std::map<std::string, value> = ();
+    functions: std::map<std::string, function_def> = ();
+    builtins: std::map<std::string, builtin, std::less<>> = ();
+    public output: std::string = ();
+    depth: int = 0;
+    public calls: i64 = 0;
+
+    operator=: (out this) = {
+        builtins["len"] = :(args: std::vector<value>) -> value = {
+            if args.size() != 1 || !(args[0] is std::string) {
+                throw(eval_error("len takes one string", 0));
+            }
+            return (args[0] as std::string).ssize() as i64;
+        };
+        builtins["max"] = :(args: std::vector<value>) -> value = {
+            best: i64 = std::numeric_limits<i64>::min();
+            for args do (a) { best = std::max(best, a as i64); }
+            return best;
+        };
+        builtins["str"] = :(args: std::vector<value>) -> value = {
+            s: std::string = ();
+            for args do (a) { s += to_text(a); }
+            return s;
+        };
+    }
+
+    as_int: (v: value, line: int, what: std::string_view) -> i64 = {
+        if !(v is i64) {
+            throw(eval_error("(what)$ needs an int, not (type_name(v))$", line));
+        }
+        return v as i64;
+    }
+
+    as_bool: (v: value, line: int) -> bool = {
+        if !(v is bool) {
+            throw(eval_error("condition needs a bool, not (type_name(v))$", line));
+        }
+        return v as bool;
+    }
+
+    eval: (inout this, e: expr, env: std::map<std::string, value>) -> value = {
+        return inspect e.node -> value {
+            is num_lit = (e.node as num_lit).v;
+            is bool_lit = (e.node as bool_lit).v;
+            is str_lit = (e.node as str_lit).v;
+            is var_ref = lookup(e.node as var_ref, env);
+            is unary = eval_unary(e.node as unary, env);
+            is binary = eval_binary(e.node as binary, env);
+            is cond = eval_cond(e.node as cond, env);
+            is call = eval_call(e.node as call, env);
+            is _ = value();
+        };
+    }
+
+    lookup: (this, r: var_ref, env: std::map<std::string, value>) -> value = {
+        if env.find(r.name) is (env.end()) {
+            g := globals.find(r.name);
+            if g == globals.end() {
+                throw(eval_error("unknown name '(r.name)$'", r.line));
+            }
+            return g*.second;
+        }
+        return env.at(r.name);
+    }
+
+    eval_unary: (inout this, u: unary, env: std::map<std::string, value>) -> value = {
+        v := eval(u.operand*, env);
+        if u.op == '-' { return -as_int(v, 0, "negation"); }
+        return !as_bool(v, 0);
+    }
+
+    eval_cond: (inout this, c: cond, env: std::map<std::string, value>) -> value = {
+        if as_bool(eval(c.test*, env), 0) {
+            return eval(c.yes*, env);
+        }
+        return eval(c.no*, env);
+    }
+
+    eval_binary: (inout this, b: binary, env: std::map<std::string, value>) -> value = {
+        if b.op == "&&" {
+            return as_bool(eval(b.lhs*, env), b.line) && as_bool(eval(b.rhs*, env), b.line);
+        }
+        if b.op == "||" {
+            return as_bool(eval(b.lhs*, env), b.line) || as_bool(eval(b.rhs*, env), b.line);
+        }
+        l := eval(b.lhs*, env);
+        r := eval(b.rhs*, env);
+        if b.op == "==" { return l == r; }
+        if b.op == "!=" { return l != r; }
+        if b.op == "+" && (l is std::string || r is std::string) {
+            return to_text(l) + to_text(r);
+        }
+        x := as_int(l, b.line, b.op);
+        y := as_int(r, b.line, b.op);
+        if b.op == "+" { return x + y; }
+        if b.op == "-" { return x - y; }
+        if b.op == "*" { return x * y; }
+        if b.op == "/" || b.op == "%" {
+            if y == 0 { throw(eval_error("division by zero", b.line)); }
+            if b.op == "/" { return x / y; }
+            return x % y;
+        }
+        if b.op == "<" { return x < y; }
+        if b.op == "<=" { return x <= y; }
+        if b.op == ">" { return x > y; }
+        if b.op == ">=" { return x >= y; }
+        throw(eval_error("bad operator (b.op)$", b.line));
+    }
+
+    eval_call: (inout this, c: call, env: std::map<std::string, value>) -> value = {
+        args: std::vector<value> = ();
+        for c.args do (a) { args.push_back(eval(a*, env)); }
+        calls++;
+
+        if builtins.find(c.callee) != builtins.end() {
+            return builtins[c.callee](args);
+        }
+        f := functions.find(c.callee);
+        if f == functions.end() {
+            throw(eval_error("unknown function '(c.callee)$'", c.line));
+        }
+        def := f*.second;
+        if def.params.size() != args.size() {
+            throw(eval_error("(c.callee)$ takes (def.params.size())$ arguments, not (args.size())$", c.line));
+        }
+        if depth >= 200 {
+            throw(eval_error("recursion too deep in (c.callee)$", c.line));
+        }
+        local: std::map<std::string, value> = ();
+        (copy i: size_t = 0) while i < args.size() next i++ {
+            local[def.params[i]] = args[i];
+        }
+        depth++;
+        result := eval(def.body*, local);
+        depth--;
+        return result;
+    }
+
+    run: (inout this, prog: std::vector<stmt>) = {
+        for prog do (s) {
+            if s is let_stmt {
+                l := s as let_stmt;
+                globals[l.name] = eval(l.init*, std::map<std::string, value>());
+            }
+            else if s is fn_stmt {
+                f := s as fn_stmt;
+                functions[f.name] = function_def(f.params, f.body);
+            }
+            else if s is print_stmt {
+                    p := s as print_stmt;
+                    sep: std::string_view = "";
+                    for p.args do (a) {
+                        output += sep;
+                        output += to_text(eval(a*, std::map<std::string, value>()));
+                        sep = " ";
+                    }
+                    output += "\n";
+            }
+        }
+    }
+}
+
+// Pack helpers
+
+values_of: <Ts...> (args...: Ts) -> std::vector<value> = {
+    v: std::vector<value> = ();
+    v.reserve(sizeof...(Ts));
+    (v.push_back(value(args)), ...);
+    return v;
+}
+
+all_ints: <Ts...> (args...: Ts) -> bool = (... && (args is i64));
+
+sum_ints: <Ts...> (args...: Ts) -> i64 = (0 + ... + args);
+
+run_source: (name: std::string_view, src: std::string_view) = {
+    std::cout << "== (name)$ ==\n";
+    interp: interpreter = ();
+    try {
+        p: parser = (tokenize(src));
+        prog := p.program();
+        _ = p;
+        interp.run(prog);
+        std::cout << interp.output;
+    }
+    catch (e: eval_error) {
+        std::cout << interp.output;
+        std::cout << "error at line (e.line)$: (e.message)$\n";
+    }
+    std::cout << "calls: (interp.calls)$\n";
+}
+
+main: () -> int = {
+    run_source("arith", R"(
+        let a = 6;
+        let b = 7;
+        print a * b, a - b * 2, (a + b) % 5, -a;
+        print a < b && b < 10, a == 6, !(a == 6) || false;
+    )");
+
+    run_source("functions", R"(
+        # recursion and conditionals
+        fn fact(n) = if n < 2 then 1 else n * fact(n - 1);
+        fn fib(n) = if n < 2 then n else fib(n - 1) + fib(n - 2);
+        fn gcd(a, b) = if b == 0 then a else gcd(b, a % b);
+        fn even(n) = if n == 0 then true else odd(n - 1);
+        fn odd(n) = if n == 0 then false else even(n - 1);
+        print fact(10), fib(15), gcd(1071, 462);
+        print even(10), odd(7), even(7);
+    )");
+
+    run_source("strings", R"(
+        let name = "cpp2";
+        fn greet(who) = "hello, " + who + "!";
+        print greet(name), len(greet(name));
+        print str(1, "+", 2, "=", 1 + 2), max(3, 9, 4), "n" + 1;
+        print "tab\tline";
+    )");
+
+    run_source("type error", R"(
+        let x = 1;
+        print x + 1;
+        print x && true;
+    )");
+
+    run_source("deep", R"(
+        fn down(n) = if n == 0 then 0 else down(n - 1);
+        print down(150);
+        print down(500);
+    )");
+
+    run_source("syntax", R"(
+        let = 4;
+    )");
+
+    run_source("zero", R"(
+        fn safe_div(a, b) = if b == 0 then 0 else a / b;
+        print safe_div(10, 3), safe_div(1, 0);
+        print 1 / (2 - 2);
+    )");
+
+    vs := values_of(1 as i64, true, std::string("three"));
+    for vs do (v) { std::cout << "(type_name(v))$:(to_text(v))$ "; }
+    std::cout << "\n";
+    std::cout << "all ints: (all_ints(1 as i64, 2 as i64))$ (all_ints(1 as i64, false))$\n";
+    std::cout << "sum: (sum_ints(1, 2, 3, 4))$ (sum_ints())$\n";
+    return 0;
+}

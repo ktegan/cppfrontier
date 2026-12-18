@@ -1,0 +1,8 @@
+// A type that holds a header's type before its `#include` follows that
+// line, and a Cpp1 line right after the `#include` that uses the type
+// follows the type: an `#include` ends its run of Cpp1 lines as a statement does.
+#include <iostream>
+bag: type = { public p: shapes::point = (4); }
+#include "header_later_files/shapes.h2"
+inline int doubled_x(bag const& b) { return b.p.x * 2; }
+main: () = { std::cout << doubled_x(bag()) << "\n"; }

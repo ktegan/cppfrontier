@@ -1,0 +1,16 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2: a type that holds whole a
+// later type, `B`, which cannot move ahead of it past the Cpp1 line it
+// needs, `struct C1`, waits until `B` is defined. Upstream defines `A`
+// first, holding an incomplete `B`.
+#include <iostream>
+A: type = {
+    public b: B = ();
+}
+struct C1 { int v = 5; };
+B: type = {
+    public c: C1 = ();
+}
+main: () = {
+    a: A = ();
+    std::cout << a.b.c.v << "\n";
+}

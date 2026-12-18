@@ -1,0 +1,17 @@
+bump 2
+twice 6
+sink rvalue t
+exchange old
+swapped
+member swap 3
+atomic_ref 4
+atomic_ref declared 5
+atomic_ref typed 12
+compare_exchange 1 7
+tie 8
+ref 10
+ref 11
+format 13
+getline
+distribution 1
+generate_canonical 1

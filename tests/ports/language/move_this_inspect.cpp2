@@ -1,0 +1,43 @@
+// Source: functions.md "Move/forward from definite last use" and
+// expressions.md "inspect": in a `move this` member function, each
+// alternative of an inspect may hold the receiver's last use, so a member
+// returned from any alternative is moved, `cpp2::move(*this).m`, and a
+// move-only member can be returned. A member also read by the subject or
+// mentioned twice in one alternative is not moved. Upstream does not
+// translate an inspect returning a value from a member function.
+#include <iostream>
+#include <memory>
+#include <string>
+
+pair_of: type = {
+    public first: std::unique_ptr<int> = std::make_unique<int>(1);
+    public second: std::unique_ptr<int> = std::make_unique<int>(2);
+
+    pick: (move this, k: int) -> std::unique_ptr<int> = inspect k -> std::unique_ptr<int> {
+        is 1 = first;
+        is _ = second;
+    };
+}
+
+names: type = {
+    public a: std::string = "alpha";
+    public b: std::string = "beta";
+
+    // `a` is read by the subject before an alternative returns it.
+    pick: (move this) -> std::string = inspect a.size() -> std::string {
+        is 5 = a;
+        is _ = b + b;
+    };
+}
+
+main: () = {
+    p: pair_of = ();
+    std::cout << (move p).pick(1)* << "\n";
+    q: pair_of = ();
+    std::cout << (move q).pick(2)* << "\n";
+    n: names = ();
+    std::cout << (move n).pick() << "\n";
+    o: names = ();
+    o.a = "gamma!";
+    std::cout << (move o).pick() << "\n";
+}

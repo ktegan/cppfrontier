@@ -1,0 +1,11 @@
+poly(2) = 21, poly'(2) = 34
+d/dx 2*exp(0.5x) at 1 = 1.648721
+options: (verbose, momentum, clip, decay, tuned), tuned has clip: true
+cleared: (none), none: true
+[(verbose)] a=2.000 b=0.500 after 590 steps, loss below 1e-6: true
+  step    0: a=1.0989 b=0.1272 loss=5.939095
+  step  400: a=1.9996 b=0.5001 loss=0.000000
+  copy keeps 590 steps, original log 2 lines
+[(verbose, momentum, clip, decay, tuned)] a=2.000 b=0.500 after 244 steps, loss below 1e-6: true
+  step    0: a=1.0989 b=0.1000 loss=6.145621
+  copy keeps 244 steps, original log 1 lines

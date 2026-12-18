@@ -1,0 +1,36 @@
+// Experiment checked-arithmetic (docs/EXPERIMENTS.md) with patterns and
+// condition-bindings: a binding `is T as n` of an inspect alternative or a
+// pattern test has type `T`, so arithmetic on it, and on a capture `n$` of
+// it, is checked when `T` is an integer type. A binding of a value pattern,
+// `is (1) as n`, is the subject, whose type is not known here.
+// flags: -experiment=checked-arithmetic -experiment=patterns -experiment=condition-bindings
+next: (v: std::variant<i32, std::string>) -> i32 = {
+    return inspect v -> i32 {
+        is i32 as n = n + 1;
+        is _ = 0;
+    };
+}
+doubled: (v: std::variant<i32, std::string>) -> i32 = {
+    return inspect v -> i32 {
+        is i32 as n = :() -> i32 = n$ * 2;();
+        is _ = 0;
+    };
+}
+less: (v: std::variant<i32, std::string>) -> i32 = {
+    if v is i32 as n {
+        return n - 1;
+    }
+    return 0;
+}
+main: () = {
+    cpp2::arithmetic_safety.set_handler(:(msg: * const char, copy _: std::source_location) = {
+        std::cout << "violation: " << msg << "\n";
+    });
+    big: std::variant<i32, std::string> = 2147483647;
+    small: std::variant<i32, std::string> = -2147483647 - 1;
+    std::cout << next(41) << " " << doubled(21) << " " << less(43) << "\n";
+    _ = next(big);
+    _ = doubled(big);
+    _ = less(small);
+    std::cout << next("x") << "\n";
+}

@@ -1,0 +1,227 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a single-threaded scheduler of move-only jobs
+// (std::move_only_function), promises and futures as class templates that
+// refer to each other, continuations whose function expressions capture
+// copies of captures in nested function expressions, a definite last use
+// moved in one branch, when_all over shared counters, cancellation
+// through a shared flag, and retries through a std::function that
+// captures a pointer to itself.
+
+#include <deque>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <vector>
+
+job: type == std::move_only_function<void()>;
+
+scheduler: type = {
+    queue: std::deque<job> = ();
+    public ran: int = 0;
+    public trace: std::vector<std::string> = ();
+
+    post: (inout this, move j: job) = queue.push_back(j);
+
+    note: (inout this, s: std::string) = trace.push_back(s);
+
+    run: (inout this) -> int = {
+        start := ran;
+        while !queue.empty() {
+            j := (move queue.front());
+            queue.pop_front();
+            j();
+            ran++;
+        }
+        return ran - start;
+    }
+}
+
+shared_state: <T> type = {
+    public value: std::optional<T> = ();
+    public waiting: std::vector<std::move_only_function<(v: T) -> void>> = ();
+}
+
+future: <T> type = {
+    public state: std::shared_ptr<shared_state<T>>;
+
+    operator=: (out this, s: std::shared_ptr<shared_state<T>>) = { state = s; }
+    operator=: (out this, that) = { state = that.state; }
+
+    ready: (this) -> bool = state*.value.has_value();
+    get: (this) -> T = state*.value*;
+
+    // Runs f on the value once it is ready, as a job of sched.
+    then: <F> (this, inout sched: scheduler, f: F) -> future<std::invoke_result_t<F, T>> = {
+        p: promise<std::invoke_result_t<F, T>> = ();
+        next := p.get_future();
+        s := sched&;
+        on_ready := :(v: T) = {
+            pp := p$;
+            ff := f$;
+            s$*.post(:() = pp$.fulfil(ff$(v$)););
+        };
+        if state*.value {
+            on_ready(state*.value*);
+        }
+        else {
+            state*.waiting.push_back(on_ready);
+        }
+        return next;
+    }
+}
+
+promise: <T> type = {
+    public state: std::shared_ptr<shared_state<T>> = std::make_shared<shared_state<T>>();
+
+    operator=: (out this) = { }
+    operator=: (out this, that) = { state = that.state; }
+
+    fulfil: (this, v: T) = {
+        state*.value = v;
+        waiting := (move state*.waiting);
+        for waiting do (inout k) { k(state*.value*); }
+    }
+
+    get_future: (this) -> future<T> = future<T>(state);
+}
+
+// A future of every value of fs, in order.
+when_all: <T> (inout sched: scheduler, fs: std::vector<future<T>>) -> future<std::vector<T>> = {
+    p: promise<std::vector<T>> = ();
+    remaining := std::make_shared<int>(cpp2::unchecked_narrow<int>(fs.ssize()));
+    results := std::make_shared<std::vector<T>>(fs.size());
+    if fs.empty() { p.fulfil(std::vector<T>()); }
+    i := 0;
+    for fs do (f) {
+        _ = f.then(sched, :(v: T) -> int = {
+            (results$*)[i$] = v;
+            remaining$*--;
+            if remaining$* == 0 { p$.fulfil(results$*); }
+            return i$;
+        });
+        i++;
+    }
+    return p.get_future();
+}
+
+// A move-only resource that a job owns.
+buffer: type = {
+    public data: std::unique_ptr<std::vector<int>>;
+
+    operator=: (out this, n: int) = {
+        data = std::make_unique<std::vector<int>>();
+        for 1 ..= n do (k) { data*.push_back(k * k); }
+    }
+    operator=: (out this, move that) = { }
+
+    sum: (this) -> int = {
+        total := 0;
+        for data* do (v) { total += v; }
+        return total;
+    }
+}
+
+count_words: (text: std::string) -> std::map<std::string, int> = {
+    counts: std::map<std::string, int> = ();
+    in: std::istringstream = (text);
+    w: std::string = ();
+    while in >> w { counts[w]++; }
+    return counts;
+}
+
+merge: (a: std::map<std::string, int>, b: std::map<std::string, int>) -> std::map<std::string, int> = {
+    out := a;
+    for b do (kv) { out[kv.first] += kv.second; }
+    return out;
+}
+
+// Retries a flaky step until it succeeds or attempts run out.
+retry: (inout sched: scheduler, attempts: int, step: std::function<bool(int)>, done: std::function<void(int)>) = {
+    s := sched&;
+    attempt := std::make_shared<int>(0);
+    self := std::make_shared<std::function<void()>>();
+    // The task holds itself weakly, so it is freed after its last run.
+    weak: std::weak_ptr<std::function<void()>> = self;
+    self* = :() = {
+        attempt$*++;
+        if step$(attempt$*) || attempt$* == attempts$ {
+            done$(attempt$*);
+            return;
+        }
+        s$*.note("retry after attempt (attempt$*)$");
+        f := weak$.lock();
+        s$*.post(:() = (f$*)(););
+    };
+    sched.post(:() = (self$*)(););
+}
+
+main: () = {
+    sched: scheduler = ();
+
+    // A chain of continuations.
+    p: promise<int> = ();
+    f := p.get_future();
+    g := f.then(sched, :(v: int) -> int = v * 10;)
+          .then(sched, :(v: int) -> std::string = "value (v)$";);
+    std::cout << "ready before: (g.ready())$\n";
+    p.fulfil(4);
+    std::cout << "jobs: (sched.run())$, ready after: (g.ready())$, (g.get())$\n";
+
+    // A continuation added after the value is there.
+    late := f.then(sched, :(v: int) -> double = v / 8.0;);
+    _ = sched.run();
+    std::cout << "late: (late.get())$\n";
+
+    // Map-reduce over documents.
+    docs: std::vector<std::string> = ("the cat sat", "the dog sat down", "a cat and a dog");
+    parts: std::vector<future<std::map<std::string, int>>> = ();
+    for docs do (d) {
+        dp: promise<std::string> = ();
+        parts.push_back(dp.get_future().then(sched, :(t: std::string) -> std::map<std::string, int> = count_words(t);));
+        dp.fulfil(d);
+    }
+    all := when_all(sched, parts);
+    total := all.then(sched, :(maps: std::vector<std::map<std::string, int>>) -> std::map<std::string, int> = {
+        acc: std::map<std::string, int> = ();
+        for maps do (m) { acc = merge(acc, m); }
+        return acc;
+    });
+    std::cout << "jobs: (sched.run())$\n";
+    for total.get() do (kv) { std::cout << "  (kv.first)$=(kv.second)$"; }
+    std::cout << "\n";
+
+    // Move-only jobs.
+    owned: std::vector<int> = ();
+    for (3, 5) do (n) {
+        b: buffer = (n);
+        sched.post(:() = owned&$*.push_back(n$););
+        sched.post(:() = std::cout << "buffer sum (n$)$\n";);
+        _ = b.sum();
+    }
+    _ = sched.run();
+    std::cout << "owned: (owned.size())$\n";
+
+    // Cancellation through a shared flag.
+    cancelled := std::make_shared<bool>(false);
+    hits := 0;
+    for 0 ..< 5 do (k) {
+        sched.post(:() = {
+            if cancelled$* { return; }
+            hits&$*++;
+            if k$ == 2 { cancelled$* = true; }
+        });
+    }
+    _ = sched.run();
+    std::cout << "hits before cancel: (hits)$\n";
+
+    // Retries.
+    retry(sched, 5, :(n: int) -> bool = n >= 3;, :(n: int) = std::cout << "succeeded on attempt (n)$\n";);
+    retry(sched, 2, :(n: int) -> bool = n > 100;, :(n: int) = std::cout << "gave up after (n)$\n";);
+    _ = sched.run();
+    for sched.trace do (t) { std::cout << "  (t)$\n"; }
+    std::cout << "total jobs: (sched.ran)$\n";
+}

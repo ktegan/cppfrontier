@@ -1,0 +1,55 @@
+// Experiment condition-bindings (docs/EXPERIMENTS.md) in function templates,
+// as for patterns: a pattern test that binds `as T`, or destructures
+// `T(a, b)` or `(a, b)`, holds only where the subject converts to T or is
+// tuple-like, and otherwise fails without its bindings being compiled. Types
+// with commas in their template arguments bind in conditions and in inspect.
+// flags: -experiment=condition-bindings
+#include <iostream>
+#include <optional>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <variant>
+
+P: @struct type = { x: int; y: int; }
+
+describe: <T> (v: T) -> std::string = {
+    if v is P(a, b) && a > 0 {
+        return "P (a)$,(b)$";
+    }
+    else if v is (a, b) && a == b {
+        return "pair-eq";
+    }
+    else if v is int as n && n > 2 {
+        return "int (n)$";
+    }
+    return "other";
+}
+
+countdown: <T> (copy v: T) -> int = {
+    steps := 0;
+    while v is int as n && n > 0 next steps++ {
+        v = n - 1;
+    }
+    return steps;
+}
+
+pair_sum: <T> (o: T) -> int = {
+    if o is std::pair<int, int> as p {
+        return p.first + p.second;
+    }
+    return -1;
+}
+
+first: (o: std::optional<std::pair<int, int>>) -> int = inspect o -> int {
+    is std::pair<int, int>(a, _) = a;
+    is _ = 0;
+};
+
+main: () = {
+    std::cout << describe(P(1, 2)) << ", " << describe(std::tuple(3, 3)) << ", "
+              << describe(5) << ", " << describe(1) << ", " << describe(std::string("s")) << "\n";
+    std::cout << countdown(std::optional<int>(3)) << " " << countdown(std::string("x")) << "\n";
+    o: std::optional<std::pair<int, int>> = std::pair(4, 5);
+    std::cout << pair_sum(o) << " " << pair_sum(7) << " " << first(o) << "\n";
+}

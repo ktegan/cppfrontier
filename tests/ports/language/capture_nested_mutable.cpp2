@@ -1,0 +1,17 @@
+// Source: decision "mutable only when a capture may change". A function
+// expression whose body only calls members of its captures is lowered
+// without `mutable`, and Clang's overload resolution on the const capture
+// decides: `v$.push_back(1)` fails, and the decision round makes the
+// innermost function expression `mutable`. Then the call `inner$()` of the
+// next one fails on its const capture, and so on outward: each level takes
+// one more parse, four here (`decision-rounds`). With `-translate-only` all
+// three are `mutable`.
+main: () = {
+    v: std::vector<int> = ();
+    inner := :() -> std::size_t = { v$.push_back(1); return v$.size(); };
+    middle := :() -> std::size_t = inner$() + 10;
+    outer := :() -> std::size_t = middle$() + 100;
+    std::cout << outer() << " " << outer() << " " << v.size() << "\n";
+    reader := :() -> std::size_t = v$.size() + middle$();
+    std::cout << reader() << "\n";
+}

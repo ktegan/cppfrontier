@@ -1,0 +1,30 @@
+// Source: LANGUAGE.md "Moves and last use": a local initialized by a whole
+// local, `h := g;`, has the captures of that local's function expression,
+// so a call `h(s)` inserts its arguments into the local `g` captures the
+// address of, and a later mention of that local keeps `s` from being moved
+// before it. Upstream moves each string, and the reads use freed storage.
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+take: (copy s: std::string) = { std::cout << "took " << s.size() << "\n"; }
+
+main: () = {
+    a: std::string = "a string long enough to live on the heap a";
+    va: std::vector<std::string_view> = ();
+    g := :(x: std::string) = va&$*.push_back(x);
+    h := g;
+    h(a);
+    take(a);
+    std::cout << va[0] << "\n";
+
+    b: std::string = "a string long enough to live on the heap b";
+    w: std::string_view = "unset";
+    set := :(x: std::string) = { w&$* = x; };
+    copy := set;
+    again := (copy);
+    again(b);
+    take(b);
+    std::cout << w << "\n";
+}

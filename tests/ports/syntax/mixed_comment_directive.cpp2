@@ -1,0 +1,8 @@
+/* Source: mixed.md side-by-side Cpp1 and Cpp2: the first directive
+   follows the end of a leading block comment, so it begins the code, and the
+   comment is copied with it. */ #include <vector>
+#include <iostream>
+first: () -> int = std::vector<int>(2).ssize();
+main: () = {
+    std::cout << first() << "\n";
+}

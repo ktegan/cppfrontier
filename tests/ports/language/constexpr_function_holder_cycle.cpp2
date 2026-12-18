@@ -1,0 +1,16 @@
+// Source: hello-world.md "Order-independent by default": a type's member
+// initializer that calls a later constexpr function needs it only declared,
+// so a function that names a type holding that type whole, which cannot be
+// defined before it, is defined after the types, also when it reaches that
+// type through a function template; a constant still moves it ahead.
+c: @struct type = { v: int = k(); w: int = N::m(); }
+k: () -> int == sizeof(d) / sizeof(int);
+N: namespace = { m: () -> int == M::j<int>() + 1; }
+M: namespace = { j: <T> () -> T == sizeof(N::e) / sizeof(int); }
+d: @struct type = { e: c = (); x: int = 0; }
+N: namespace = { e: @struct type = { a: c = (); b: d = (); } }
+size: int == k() + N::m();
+main: () = {
+    x: c = ();
+    std::cout << x.v << " " << x.w << " " << size << "\n";
+}

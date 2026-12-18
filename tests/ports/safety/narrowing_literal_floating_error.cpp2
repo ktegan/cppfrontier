@@ -1,0 +1,24 @@
+// A floating-point literal whose magnitude a floating-point target rounds to
+// infinity, converted by `float(1e40)`, assigned or passed, is checked as an
+// integer literal is (narrowing-assignment). A literal that only loses
+// precision, `float(16777217)` or `float(0.1)`, or rounds to the greatest
+// finite value, is a conversion between numbers.
+// errors-from: clang
+// expect-error: (18,15): error: '1e40' does not fit in type float (greatest 3.4028235e+38), which would make it infinite
+// expect-error: (19,16): error: '1e400' does not fit in type double (greatest 1.7976931348623157e+308)
+// expect-error: (20,14): error: '0x1p128' does not fit in type real
+// expect-error: (22,9): error: '-3.4028236e38' does not fit in c, of type float
+// expect-error: (23,11): error: '1e39' does not fit in parameter x, of type float
+real: type == float;
+g: (x: float) -> float = x;
+main: () = {
+    _ = float(16777217) + float(0.1) + float(3.4028235e38) + float(-3.40282356e38);
+    _ = double(1e308) + float(1e-50);
+    _ = (2.5).real();
+    _ = float(1e40);
+    _ = double(1e400);
+    _ = real(0x1p128);
+    c: float = 0;
+    c = -3.4028236e38;
+    _ = g(1e39);
+}

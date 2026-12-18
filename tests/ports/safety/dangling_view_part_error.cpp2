@@ -1,0 +1,35 @@
+// Source: LANGUAGE.md "Lifetimes" (dangling-view): a part of a temporary
+// of a standard owning type refers into it: an element of a container, the
+// string of a path, and the pointee of a std::unique_ptr or of a
+// std::shared_ptr that std::make_shared makes, also through other parts and
+// views. A copy of a part is fine, and so is the pointee of a
+// std::shared_ptr a function returns, which others may share. Upstream emits
+// each, and the views dangle.
+// errors-from: clang
+// expect-error: (24,27): error: this expression makes a temporary std::vector<std::string>, which this view or pointer would outlive - store it in a local first
+// expect-error: (25,27): error: this expression makes a temporary std::vector<std::string>
+// expect-error: (26,28): error: this expression makes a temporary std::vector<std::string>
+// expect-error: (27,27): error: this expression makes a temporary std::filesystem::path
+// expect-error: (28,27): error: this expression makes a temporary std::unique_ptr<std::string>
+// expect-error: (29,27): error: this expression makes a temporary std::shared_ptr<std::string>
+// expect-error: (30,27): error: this expression makes a temporary std::vector<std::string>
+// expect-error: (31,10): error: this expression makes a temporary std::vector<std::string>
+#include <filesystem>
+mk: () -> std::string = "a string long enough to live on the heap";
+vs: () -> std::vector<std::string> = (mk(), mk());
+up: () -> std::unique_ptr<std::string> = unique.new<std::string>(mk());
+cache: std::shared_ptr<std::string> = shared.new<std::string>(mk());
+sp: () -> std::shared_ptr<std::string> = cache;
+main: (args) = {
+    a: std::string_view = vs().front();
+    b: std::string_view = vs()[1];
+    c: std::string_view = (vs().at(0));
+    d: std::string_view = std::filesystem::path(args[0]).parent_path().native();
+    e: std::string_view = up()*;
+    f: std::string_view = std::make_shared<std::string>(mk())*;
+    g := std::string_view(vs().back());
+    h := vs().at(0).c_str();
+    i := vs().front();
+    j: std::string_view = sp()*;
+    std::cout << a << b << c << d << e << f << g << h << i << j << "\n";
+}

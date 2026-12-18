@@ -1,0 +1,64 @@
+// Experiment patterns (docs/EXPERIMENTS.md) in function templates: an
+// alternative that binds `as T`, or destructures `T(a, b)`, is left out
+// where the subject does not convert to T, as its test fails there. A tuple
+// pattern `(a, b)` is left out where the subject is not a tuple-like type,
+// an array or an aggregate with one element per name. A template or a
+// concept tests the subject's own type, so its binding is the subject; an
+// alternative that binds a list of types and concepts is left out where
+// every test fails statically.
+// flags: -experiment=patterns -experiment=adt
+#include <iostream>
+#include <string>
+#include <variant>
+#include <vector>
+
+Shape: @adt type = {
+    Circle: (r: double);
+    Rect: (w: double, h: double);
+}
+
+classify: <T> (t: T) -> std::string = inspect t -> std::string {
+    is int as i if i > 10 = "big int " + std::to_string(i);
+    is int = "int";
+    is std::string as s = "string " + s;
+    is Shape::Rect(w, h) = "rect " + std::to_string(w * h);
+    is _ = "other";
+};
+
+first: <T> (t: T) -> std::string = inspect t -> std::string {
+    is (a, b, c) = "triple " + std::to_string(a + b + c);
+    is (a, b) = "pair " + std::to_string(a + b);
+    is _ = "not a pair";
+};
+
+integral: <T> concept = std::integral<T>;
+
+kinds: <T> (t: T) -> std::string = inspect t -> std::string {
+    is std::vector as v = "vector of " + std::to_string(v.size());
+    is std::array as a = "array of " + std::to_string(a.size());
+    is integral as i if i % 2 == 0 = "even " + std::to_string(i);
+    is int | long as n = "odd " + std::to_string(n % 2);
+    is _ = "other";
+};
+
+Point: @struct type = { x: int; y: int; }
+Point3: @struct type = { x: int; y: int; z: int; }
+
+main: () = {
+    v: std::variant<int, std::string> = std::string("in a variant");
+    std::cout << classify(42) << "\n" << classify(3) << "\n"
+              << classify(std::string("s")) << "\n" << classify(v) << "\n"
+              << classify(2.5) << "\n";
+    r: Shape = Shape::Rect(2.0, 3.0);
+    c: Shape = Shape::Circle(1.0);
+    std::cout << classify(r) << "\n" << classify(c) << "\n";
+    a: std::array<int, 2> = (5, 6);
+    std::cout << first(1) << "\n" << first(std::pair(1, 2)) << "\n"
+              << first(:Point = (3, 4)) << "\n" << first(a) << "\n";
+    t: std::array<int, 3> = (1, 2, 3);
+    std::cout << first(std::tuple(1, 2, 4)) << "\n" << first(t) << "\n"
+              << first(:Point3 = (1, 2, 5)) << "\n";
+    w: std::vector<int> = (1, 2, 3);
+    std::cout << kinds(w) << "\n" << kinds(t) << "\n" << kinds(4) << "\n"
+              << kinds(7L) << "\n" << kinds('a') << "\n" << kinds(std::string("s")) << "\n";
+}

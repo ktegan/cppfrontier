@@ -1,0 +1,38 @@
+// Source: LANGUAGE.md "Moves and last use": a local whose declared type is
+// `std::reference_wrapper`, or whose initializer is a call of `std::ref`,
+// `std::cref`, `std::tie` or `std::forward_as_tuple`, refers to the names
+// it mentions, as does a container of `std::reference_wrapper` into which
+// one is inserted, so a later mention keeps them from being moved: each
+// `take` copies its argument. Upstream moves `a` through `f`, and the
+// wrapper reads a moved-from string.
+take: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    a: std::string = "alpha";
+    ra: std::reference_wrapper<std::string> = a;
+    std::cout << take(a) << " " << ra.get() << "\n";
+
+    b: std::string = "bravo";
+    rb := std::ref(b);
+    std::cout << take(b) << " " << rb.get() << "\n";
+
+    c: std::string = "charlie";
+    rc := std::cref(c);
+    std::cout << take(c) << " " << rc.get() << "\n";
+
+    d: std::string = "delta";
+    refs: std::vector<std::reference_wrapper<std::string>> = ();
+    refs.push_back(d);
+    std::cout << take(d) << " " << refs[0].get() << "\n";
+
+    e: std::string = "echo";
+    n := 5;
+    te := std::tie(e, n);
+    std::cout << take(e) << " " << std::get<0>(te) << " " << std::get<1>(te) << "\n";
+
+    f: std::string = "foxtrot";
+    tf := std::forward_as_tuple(f);
+    std::cout << take(f) << " " << std::get<0>(tf) << "\n";
+
+    g: std::string = "golf";
+    std::cout << take(g) << "\n";
+}

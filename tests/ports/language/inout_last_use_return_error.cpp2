@@ -1,0 +1,13 @@
+// A last use passed `inout` in a returned value, as `return grow(s);` or
+// the expression body `= grow(s);`, cannot be followed by `_ = s;`: the
+// returned value is declared first, `r := grow(s); _ = s; return r;`, as
+// `kept` does.
+// expect-error: (10,59): error: 's' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, declare the returned value, add '_ = s;' after it, then return it
+// expect-error: (11,43): error: 's' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, declare the returned value, add '_ = s;' after it, then return it
+// expect-error: (12,57): error: 's' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = s;' after the call
+grow: (inout s: std::string) -> int = { s += "x"; return s.ssize(); }
+kept: () -> int = { s: std::string = "a"; r := grow(s); _ = s; return r; }
+returned: () -> int = { s: std::string = "a"; return grow(s); }
+body: (copy s: std::string) -> int = grow(s) + 1;
+declared: () -> int = { s: std::string = "a"; n := grow(s); return n; }
+main: () = { std::cout << kept() << returned() << body("b") << declared() << "\n"; }

@@ -1,0 +1,30 @@
+// Source: LANGUAGE.md "Moves and last use": a function that Cpp1 lines
+// declare with a non-const lvalue reference parameter may write through it,
+// as through an `inout` one, so `add(v, x)` or `v.put(x)` makes `v` refer to
+// what `x` does, and a later mention of `v` keeps `x` from being moved before
+// it: each `take` copies. A `const` reference parameter is not written,
+// so `look(w, z)` leaves `z` to move.
+// Upstream moves `x` and `y`, and the views read freed memory.
+void add(std::vector<std::string_view>& v, const std::string& s) { v.push_back(s); }
+template<typename T> void put(T& v, const std::string& s) { v.push_back(s); }
+void look(const std::vector<std::string_view>& v, const std::string& s) { }
+take: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    x: std::string = "a string a Cpp1 function writes into v";
+    v: std::vector<std::string_view> = ();
+    add(v, x);
+    std::cout << take(x) << "\n";
+    std::cout << v[0] << "\n";
+
+    y: std::string = "a string a Cpp1 template writes into u";
+    u: std::vector<std::string_view> = ();
+    u.put(y);
+    std::cout << take(y) << "\n";
+    std::cout << u[0] << "\n";
+
+    z: std::string = "a string a Cpp1 function only reads";
+    w: std::vector<std::string_view> = ();
+    look(w, z);
+    std::cout << take(z) << "\n";
+    std::cout << w.size() << "\n";
+}

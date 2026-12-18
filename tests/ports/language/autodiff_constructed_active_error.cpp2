@@ -1,0 +1,14 @@
+// Source: written for cppfrontier. @autodiff: a local of a Cpp2 type
+// constructed or assigned from an active scalar is an alpha limitation, since
+// the derivative type has no constructor that takes the scalar's derivative
+// (the generated `point_d p_d {x_d}` would not compile).
+// expect-error: AD: Alpha limitation: a point constructed or assigned from an active value of another type: x
+point: @value type = {
+    public x: double = 0.0;
+    operator=: (out this, v: double) = { x = v; }
+}
+fw: @autodiff type = {
+    f: (x: double) -> (r: double) = { p := point(x); r = p.x; }
+    g: (x: double) -> (r: double) = { p: point = (); p = x; r = p.x; }
+}
+main: () = { }

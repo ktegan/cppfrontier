@@ -1,0 +1,56 @@
+// Source: Cpp1 Core Guidelines C.35, a base class destructor should be public
+// and virtual. A type with a virtual function and no written destructor gets
+// a public virtual one, so deleting a derived object through a base pointer
+// runs the derived destructor. A `@cpp1_rule_of_zero` type keeps the moves
+// and copies Cpp1 writes, and a type with written copies keeps them. A final
+// type is never a base, so it gets none.
+// Upstream's destructor is not virtual, so it skips `~Der`.
+Base: type = {
+    name: (virtual this) -> std::string = "base";
+}
+Der: type = {
+    this: Base = ();
+    operator=: (out this) = { }
+    name: (override this) -> std::string = "der";
+    operator=: (move this) = { std::cout << "~Der\n"; }
+}
+Holder: @cpp1_rule_of_zero type = {
+    public p: std::unique_ptr<int> = ();
+    public s: std::string = "holder";
+    get: (virtual this) -> int = p*;
+}
+Copied: type = {
+    public s: std::string = "c";
+    operator=: (out this) = { }
+    operator=: (out this, that) = { s = that.s + "+copy"; }
+    operator=: (out this, move that) = { s = that.s + "+move"; }
+    f: (virtual this) -> int = 2;
+}
+Const: type = {
+    f: (virtual this) -> int == 3;
+}
+value: () -> int == { k: Const = (); return k.f(); }
+Sealed: final type = {
+    f: (virtual this) -> int = 4;
+}
+main: () = {
+    static_assert(std::has_virtual_destructor_v<Base> && std::has_virtual_destructor_v<Holder>);
+    static_assert(std::is_nothrow_move_constructible_v<Holder> && std::is_nothrow_move_assignable_v<Holder>);
+    static_assert(!std::is_copy_constructible_v<Holder>);
+    static_assert(std::is_copy_constructible_v<Copied> && std::is_nothrow_move_constructible_v<Copied>);
+    static_assert(value() == 3);
+    static_assert(!std::has_virtual_destructor_v<Sealed>);
+    b: std::unique_ptr<Base> = std::make_unique<Der>();
+    std::cout << b*.name() << "\n";
+    b.reset();
+    h: Holder = ();
+    h.p = std::make_unique<int>(5);
+    h2: Holder = (move h);
+    h3: Holder = ();
+    h3 = (move h2);
+    std::cout << h3.get() << " " << h3.s << " " << h.s.empty() << "\n";
+    c: Copied = ();
+    d: Copied = c;
+    e: Copied = (move c);
+    std::cout << d.s << " " << e.s << "\n";
+}

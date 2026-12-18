@@ -1,0 +1,12 @@
+// Source: contracts.md: a contract is written 'pre(condition)',
+// 'post(condition)' or 'assert(condition)', so the attribute form of older
+// Cpp2 and of Cpp1 proposals is reported with that spelling.
+// expect-error: (7,20): error: a contract is written 'pre(condition)', not '[[pre: condition]]'
+// expect-error: (8,20): error: a contract is written 'post(condition)', not '[[post: condition]]'
+// expect-error: (10,5): error: a contract is written 'assert(condition)', not '[[assert: condition]]'
+f: (x: int) -> int [[pre: x > 0]] = x;
+g: (x: int) -> int [[post: x > 0]] = x;
+main: () = {
+    [[assert: f(1) == 1]];
+    std::cout << g(2) << "\n";
+}

@@ -1,0 +1,4 @@
+39 [a string written through a span element]
+39 [a string written through a span's front]
+41 [a string a function writes through a span]
+43 [a string written through a span local given]

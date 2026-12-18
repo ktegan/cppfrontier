@@ -1,0 +1,310 @@
+// Source: written for cppfrontier as a whole program. A tiny text template
+// engine: templates are compiled into segments that view the template text,
+// values are a @union of scalars and lists, and rendering walks sections
+// and partials. Compiled templates own their text, and the engine stores
+// them by unique_ptr so the views stay valid when the engine's map grows.
+// Exercises: a @union of scalars, segments of views into a template text
+// owned by unique_ptr, `move` parameters into constructors, std::span of
+// pointers as a scope stack, recursive rendering and an @enum.
+
+#include <cctype>
+#include <format>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+
+
+scalar: @union type = {
+    text: std::string;
+    number: i64;
+    flag: bool;
+}
+
+list_value: @struct type = {
+    items: std::vector<std::map<std::string, scalar, std::less<>>> = ();
+}
+
+context: type == std::map<std::string, std::variant<scalar, list_value>, std::less<>>;
+
+make_text: (s: std::string_view) -> scalar = {
+    v: scalar = ();
+    v.set_text(std::string(s));
+    return v;
+}
+
+make_number: (n: i64) -> scalar = {
+    v: scalar = ();
+    v.set_number(n);
+    return v;
+}
+
+make_flag: (b: bool) -> scalar = {
+    v: scalar = ();
+    v.set_flag(b);
+    return v;
+}
+
+to_string: (v: scalar) -> std::string = {
+    if v.is_text() { return v.text(); }
+    if v.is_number() { return std::to_string(v.number()); }
+    if v.is_flag() { if v.flag() { return "true"; } return "false"; }
+    return "";
+}
+
+truthy: (v: scalar) -> bool = {
+    if v.is_text() { return !v.text().empty(); }
+    if v.is_number() { return v.number() != 0; }
+    if v.is_flag() { return v.flag(); }
+    return false;
+}
+
+segment_kind: @enum type = { literal; variable; open_section; open_inverted; close_section; partial; }
+
+segment: @struct type = {
+    kind: segment_kind = segment_kind::literal;
+    text: std::string_view = ();
+    filter: std::string_view = ();
+    match: int = -1;
+}
+
+compiled: type = {
+    public source: std::string;
+    public segments: std::vector<segment> = ();
+    public error: std::optional<std::string> = ();
+
+    operator=: (out this, move src: std::string) = {
+        source = (move src);
+        compile();
+    }
+
+    trim: (s: std::string_view) -> std::string_view = {
+        b: std::size_t = 0;
+        e := s.size();
+        while b < e && std::isspace(s[b] as u8) != 0 { b++; }
+        while e > b && std::isspace(s[e - 1] as u8) != 0 { e--; }
+        return s.substr(b, e - b);
+    }
+
+    compile: (inout this) = {
+        rest: std::string_view = source;
+        open: std::vector<int> = ();
+        while !rest.empty() {
+            start := rest.find("{{");
+            if start == std::string_view::npos {
+                segments.push_back(:segment = (segment_kind::literal, rest, "", -1));
+                break;
+            }
+            if start != 0u { segments.push_back(:segment = (segment_kind::literal, rest.substr(0, start), "", -1)); }
+            end := rest.find("}}", start);
+            if end == std::string_view::npos {
+                error = "unclosed tag at offset (source.size() - rest.size() + start)$";
+                return;
+            }
+            tag := trim(rest.substr(start + 2, end - start - 2));
+            rest = rest.substr(end + 2);
+            if tag.empty() { error = "empty tag"; return; }
+            sigil := tag[0];
+            name := trim(tag.substr(1));
+            if sigil == '#' || sigil == '^' {
+                open.push_back(cpp2::unchecked_narrow<int>(segments.ssize()));
+                k := segment_kind::open_section;
+                if sigil == '^' { k = segment_kind::open_inverted; }
+                segments.push_back(:segment = (k, name, "", -1));
+            }
+            else if sigil == '/' {
+                if open.empty() || segments[open.back()].text != name {
+                    error = "unexpected close of '(std::string(name))$'";
+                    return;
+                }
+                opener := open.back();
+                open.pop_back();
+                segments[opener].match = cpp2::unchecked_narrow<int>(segments.ssize());
+                segments.push_back(:segment = (segment_kind::close_section, name, "", opener));
+            }
+            else if sigil == '>' {
+                segments.push_back(:segment = (segment_kind::partial, name, "", -1));
+            }
+            else {
+                bar := tag.find('|');
+                if bar == std::string_view::npos {
+                    segments.push_back(:segment = (segment_kind::variable, tag, "", -1));
+                } else {
+                    segments.push_back(:segment = (segment_kind::variable, trim(tag.substr(0, bar)), trim(tag.substr(bar + 1)), -1));
+                }
+            }
+        }
+        if !open.empty() {
+            error = "unclosed section '(std::string(segments[open.back()].text))$'";
+        }
+    }
+}
+
+apply_filter: (s: std::string, filter: std::string_view) -> std::string = {
+    if filter.empty() { return s; }
+    out := s;
+    if filter == "upper" {
+        for out do (inout c) { c = cpp2::unchecked_narrow<char>(std::toupper(c as u8)); }
+        return out;
+    }
+    if filter == "len" { return std::to_string(s.size()); }
+    if filter.starts_with("pad") {
+        width := 0;
+        for filter.substr(3) do (c) { width = width * 10 + (c - '0'); }
+        while out.ssize() < width { out.insert(out.begin(), ' '); }
+        return out;
+    }
+    return "<unknown filter (std::string(filter))$>";
+}
+
+engine: type = {
+    templates: std::map<std::string, std::unique_ptr<compiled>, std::less<>> = ();
+    public log: std::vector<std::string> = ();
+
+    operator=: (out this) = { }
+
+    add: (inout this, name: std::string, move text: std::string) -> bool = {
+        t := unique.new<compiled>(move text);
+        if t*.error {
+            log.push_back("template '(name)$': (t*.error*)$");
+            return false;
+        }
+        templates.insert_or_assign(name, move t);
+        return true;
+    }
+
+    find: (this, name: std::string_view) -> * const compiled = {
+        it := templates.find(name);
+        if it == templates.end() { return nullptr; }
+        return it*.second.get();
+    }
+
+    lookup: (scope: std::span<const * const std::map<std::string, scalar, std::less<>>>, ctx: context, name: std::string_view) -> std::optional<scalar> = {
+        for scope | std::views::reverse do (frame) {
+            it := frame*.find(name);
+            if it != frame*.end() { return it*.second; }
+        }
+        top := ctx.find(name);
+        if top != ctx.end() && std::holds_alternative<scalar>(top*.second) {
+            return std::get<scalar>(top*.second);
+        }
+        return std::nullopt;
+    }
+
+    render_range: (inout this, t: compiled, first: int, last: int, ctx: context,
+                   inout scope: std::vector<* const std::map<std::string, scalar, std::less<>>>,
+                   inout out: std::string, depth: int) = {
+        i := first;
+        while i < last {
+            s := t.segments[i];
+            if s.kind == segment_kind::literal { out += s.text; }
+            else if s.kind == segment_kind::variable {
+                v := lookup(scope, ctx, s.text);
+                if v { out += apply_filter(to_string(v*), s.filter); }
+                else { log.push_back("missing '(std::string(s.text))$'"); }
+            }
+            else if s.kind == segment_kind::partial {
+                p := find(s.text);
+                if !p { log.push_back("no partial '(std::string(s.text))$'"); }
+                else if depth > 4 { log.push_back("partial depth exceeded"); }
+                else { render_range(p*, 0, cpp2::unchecked_narrow<int>(p*.segments.ssize()), ctx, scope, out, depth + 1); }
+            }
+            else if s.kind == segment_kind::open_section || s.kind == segment_kind::open_inverted {
+                inverted := s.kind == segment_kind::open_inverted;
+                top := ctx.find(s.text);
+                if top != ctx.end() && std::holds_alternative<list_value>(top*.second) {
+                    items := std::get<list_value>(top*.second).items&;
+                    if inverted {
+                        if items*.empty() { render_range(t, i + 1, s.match, ctx, scope, out, depth); }
+                    } else {
+                        for items* do (item) {
+                            scope.push_back(item&);
+                            render_range(t, i + 1, s.match, ctx, scope, out, depth);
+                            scope.pop_back();
+                        }
+                    }
+                } else {
+                    v := lookup(scope, ctx, s.text);
+                    on := v.has_value() && truthy(v*);
+                    if on != inverted { render_range(t, i + 1, s.match, ctx, scope, out, depth); }
+                }
+                i = s.match;
+            }
+            i++;
+        }
+    }
+
+    render: (inout this, name: std::string_view, ctx: context) -> std::optional<std::string> = {
+        t := find(name);
+        if !t {
+            log.push_back("no template '(std::string(name))$'");
+            return std::nullopt;
+        }
+        out: std::string = ();
+        scope: std::vector<* const std::map<std::string, scalar, std::less<>>> = ();
+        render_range(t*, 0, cpp2::unchecked_narrow<int>(t*.segments.ssize()), ctx, scope, out, 0);
+        _ = scope;
+        return out;
+    }
+}
+
+row: (name: std::string_view, qty: i64, price: i64) -> std::map<std::string, scalar, std::less<>> = {
+    m: std::map<std::string, scalar, std::less<>> = ();
+    m["name"] = make_text(name);
+    m["qty"] = make_number(qty);
+    m["price"] = make_number(price);
+    m["total"] = make_number(qty * price);
+    return m;
+}
+
+main: () -> int = {
+    e: engine = ();
+    header: std::string = "== {{ title | upper }} ==\n";
+    _ = e.add("header", move header);
+    _ = e.add("invoice",
+        "{{> header}}Customer: {{customer}}\n"
+        "{{#lines}}  {{name | pad8}} x{{qty}} @ {{price}} = {{total}}\n{{/lines}}"
+        "{{^lines}}  (no lines)\n{{/lines}}"
+        "{{#paid}}PAID{{/paid}}{{^paid}}DUE{{/paid}}\n");
+    _ = e.add("broken1", "{{#a}} unclosed");
+    _ = e.add("broken2", "{{/b}}");
+    _ = e.add("broken3", "text {{ name ");
+    _ = e.add("loop", "{{> loop}}");
+
+    ctx: context = ();
+    ctx["title"] = make_text("Invoice 42");
+    ctx["customer"] = make_text("Ada");
+    ctx["paid"] = make_flag(false);
+    lines: list_value = ();
+    lines.items.push_back(row("bolts", 10, 3));
+    lines.items.push_back(row("nuts", 12, 2));
+    lines.items.push_back(row("gear", 1, 40));
+    ctx["lines"] = (move lines);
+
+    out := e.render("invoice", ctx);
+    if out { std::cout << out*; }
+
+    ctx["paid"] = make_flag(true);
+    ctx["lines"] = list_value();
+    ctx["title"] = make_text("Invoice 43");
+    out2 := e.render("invoice", ctx);
+    if out2 { std::cout << out2*; }
+
+    // Adding more templates rehashes the map; compiled views stay valid.
+    i := 0;
+    while i < 20 next i++ {
+        _ = e.add("t(i)$", "#(i)$ {{customer | len}}");
+    }
+    last := e.render("t19", ctx);
+    if last { std::cout << last* << "\n"; }
+    _ = e.render("loop", ctx);
+    _ = e.render("nope", ctx);
+    for e.log do (l) { std::cout << "log: " << l << "\n"; }
+    return 0;
+}

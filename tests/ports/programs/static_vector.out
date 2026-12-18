@@ -1,0 +1,13 @@
+start [5, 3, 9, 1] size 4/8
+pushed [5, 3, 9, 1, 7, 4] size 6/8
+sum 29, back 4
+doubled [10, 6, 18, 2, 14, 8] size 6/8
+small [10, 6, 2, 8] size 4/8
+removed 2
+copy equal true
+after change false 100 10
+popped 8
+popped [10, 6, 2] size 3/8
+(1,2) (30,4) 
+over 3: 2
+second 6, distance 3

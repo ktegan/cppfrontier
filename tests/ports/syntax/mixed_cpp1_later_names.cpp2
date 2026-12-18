@@ -1,0 +1,26 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2, and LANGUAGE.md "Namespace-scope
+// objects": a constexpr function or member that names what a later Cpp1 line
+// declares, `helper` and `later_cpp1`, is defined after that line, as upstream
+// defines every function after the Cpp1 lines, and a constant that evaluates
+// one follows it. One that names only its parameters, locals and members is
+// defined in place, so the `static_assert` after `square` evaluates it though
+// a later Cpp1 line uses the words `r` and `n`.
+#include <iostream>
+T: @value type = {
+    public n: int = 1;
+    get: (this) -> int == helper(n + 1);
+}
+uses_later: () -> int == later_cpp1(2);
+square: (n: int) -> int == {
+    r := n * n;
+    return r;
+}
+static_assert(square(4) == 16);
+constexpr int helper(int x) { return x * 3; }
+constexpr int later_cpp1(int x) { return x + 100; }
+k: int == T().get() + uses_later();
+int cpp1_sum(int r, int n) { return r + n; }
+main: () = {
+    t: T = ();
+    std::cout << t.get() << " " << uses_later() << " " << k << " " << cpp1_sum(1, square(3)) << "\n";
+}

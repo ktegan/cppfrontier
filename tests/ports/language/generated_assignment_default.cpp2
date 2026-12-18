@@ -1,0 +1,93 @@
+// Source: types.md "operator=": an assignment generated from a converting
+// constructor sets each member that the constructor leaves to its default
+// initializer. A default `m: M = (x)` or `m: M = x` sets it as `m = x` when `M` is
+// assignable from `x`, else as `m = M{x}`, and a list `(a, b)` as
+// `m = M{a, b}`, and a grouped list `((a, b))` as the one element
+// `m = M{{a, b}}`, but an `M` without a move assignment, as a `std::atomic`,
+// as `m = M::value_type{a, b}`, also through an alias or a template parameter:
+// so a `std::atomic<int>` set from `(4)` or `()`, a
+// type with only a converting assignment, and `std::chrono::seconds`, whose
+// constructor from an integer is explicit, are all set. A
+// `std::vector<std::any>` default `(v)` copies `v` rather than making a
+// one-element vector, also when the constructor sets it by a leading
+// `m = (v);`.
+#include <any>
+#include <atomic>
+#include <chrono>
+#include <iostream>
+#include <utility>
+#include <vector>
+
+struct only_converting {
+    int v;
+    explicit only_converting(int i) : v{i} { }
+    only_converting(only_converting const&) = delete;
+    auto operator=(only_converting const&) -> only_converting& = delete;
+    auto operator=(int i) -> only_converting& { v = i * 10; return *this; }
+};
+
+items: std::vector<std::any> = (1, 2, 3);
+counter: type == std::atomic<int>;
+
+generic: <T: type> type = {
+    public value: T = (3);
+    public zeroed: T = ();
+    operator=: (out this, unused: int) = { }
+}
+
+atomics: <T> type = {
+    public a: std::atomic<T> = ();
+    public b: counter = ();
+    public c: std::atomic_int = ();
+    public n: int = 0;
+    operator=: (out this, x: int) = { n = x; }
+}
+
+holder: type = {
+    public count: std::atomic<int> = (4);
+    public zeroed: std::atomic<int> = ();
+    public aliased: counter = (6);
+    public named: std::atomic_int = ();
+    public delay: std::chrono::seconds = (2);
+    public converted: only_converting = (7);
+    public pair: std::pair<int, int> = (1, 2);
+    public copied: std::vector<std::any> = (items);
+    public later: std::chrono::seconds = 6;
+    public kept: only_converting = 2;
+    public nested: std::vector<std::vector<int>> = ((1, 2));
+    public led: std::vector<std::any> = ();
+    operator=: (out this, id: int) = { led = (items); std::cout << "set " << id << "\n"; }
+}
+
+main: () = {
+    h: holder = 1;
+    h.count = 9;
+    h.zeroed = 5;
+    h.aliased = 7;
+    h.named = 8;
+    h.delay = std::chrono::seconds(5);
+    h.converted = 8;
+    h.pair.first = 5;
+    h.copied.clear();
+    h.later = std::chrono::seconds(0);
+    h.kept = 1;
+    h.nested.clear();
+    h.led.clear();
+    std::cout << h.count << " " << h.zeroed << " " << h.delay.count() << " " << h.converted.v << " "
+              << h.pair.first << " " << h.copied.ssize() << " " << h.later.count() << " " << h.kept.v
+              << " " << h.nested.ssize() << " " << h.led.ssize() << "\n";
+    at: atomics<long> = 1;
+    at.a = 4; at.b = 5; at.c = 6;
+    at = 2;
+    std::cout << at.a << at.b << at.c << at.n << "\n";
+    h = 3;
+    std::cout << h.nested[0].ssize() << " " << h.zeroed << " " << h.aliased << " " << h.named << " ";
+    std::cout << h.count << " " << h.delay.count() << " " << h.converted.v << " "
+              << h.pair.first << " " << h.copied.ssize() << " " << h.later.count() << " " << h.kept.v
+              << " " << h.nested.ssize() << " " << h.led.ssize() << "\n";
+    g: generic<std::atomic<int>> = 1;
+    g.value = 4;
+    g.zeroed = 5;
+    g = 2;
+    std::cout << g.value << " " << g.zeroed << "\n";
+}

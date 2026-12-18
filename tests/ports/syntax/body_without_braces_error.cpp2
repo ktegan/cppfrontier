@@ -1,0 +1,15 @@
+// Source: types.md and namespaces.md: a type or namespace body is braced. One
+// whose `=` has a declaration as its value is diagnosed at that value, with the
+// braces it may be missing; a namespace whose value is not a namespace name is
+// not offered an alias.
+// expect-error: (10,16): error: a namespace must have a '= { ... }' body - write 'N: namespace = { x: int = 1; }', with the declarations in braces
+// expect-error: (11,11): error: a type must have a '= { ... }' body - write 'T: type = { y := 2; }', with the declarations in braces
+// expect-error: (12,16): error: a namespace must have a '= { ... }' body - write 'M: namespace = { f: () = { } }', with the declarations in braces
+// expect-error: (13,16): error: a namespace must have a '= { ... }' body
+// expect-error: (14,16): error: a namespace must have a '= { ... }' body
+N: namespace = x: int = 1;
+T: type = y := 2;
+M: namespace = f: () = { }
+P: namespace = 5;
+Q: namespace = std::;
+main: () = { }

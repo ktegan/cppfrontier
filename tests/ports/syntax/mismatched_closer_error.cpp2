@@ -1,0 +1,10 @@
+// Source: a ')' or ']' that does not match the open bracket is reported at
+// the closer, with the closer that was expected. Upstream reports a '[' "not
+// properly matched" at the closer, and a '(' as an ill-formed initializer.
+// expect-error: (8,13): error: ')' does not match the open '[' - expected ']'
+// expect-error: (9,16): error: ']' does not match the open '(' - expected ')'
+main: () = {
+    v: std::vector<int> = (1, 2);
+    x := v[1);
+    y := (1 + 2];
+}

@@ -1,0 +1,534 @@
+# Diagnostic codes: one line per code, `code summary`, sorted by code.
+# tools/diagnostic-codes.py generates docs/DIAGNOSTICS.md from this table;
+# the diagnostic-codes test checks that the table names every code in src/
+# and that the doc is current.
+abstract-base-assignment (Clang) an abstract base set from one value with no assignment it declares from that value
+adt-case-form an @adt case that is not a list of typed fields
+adt-duplicate-case an @adt case declared twice
+adt-empty an @adt with no case
+ambiguous-call (Clang) a call that more than one overload matches equally well
+anonymous-object an object with both an anonymous name and an anonymous type
+argument-conversion (Clang) an argument that does not convert to its parameter's type
+argument-count (Clang) a call with more or fewer arguments than the function takes
+argument-not-lvalue (Clang) an argument to an `inout` or `out` parameter that is not an lvalue
+argument-passing a passing marker (`out`, `move`, `forward`) not followed by an argument it can mark
+as-bool-integer (Clang) `as bool` of an integer
+as-bool-pointer (Clang) `as bool` of a pointer
+as-expected-value (Clang) `as` a type that the `std::expected` cannot hold
+as-narrowing (Clang) `as` a type that can lose information
+as-no-conversion (Clang) `as` a type that the value does not convert to
+as-optional-value (Clang) `as` a type that the `std::optional` cannot hold
+as-raw-pointer-ownership (Clang) `as` a smart pointer from a raw pointer
+as-unsafe-pointer (Clang) `as` an unrelated pointer type
+as-variant-alternative (Clang) `as` a type that is no alternative of the `std::variant`
+assign-to-const (Clang) an assignment to a `const` object
+assignment-condition an assignment used as a condition
+autodiff an @autodiff metafunction error, or generated code that is not valid Cpp2
+bare-type-marker the `type` marker with no dependent type-id after it
+base-after-function a base declared after a member function
+base-initialization-order a base or member set out of declaration order at the start of an `operator=`
+base-member-hides-template-parameter a member of a base that hides a template parameter in Cpp1
+base-names-member-type a base, or a data member before a base, that names a member type of its own type
+bool-ordering (Clang) a comparison of `bool` values with `<`, `<=`, `>=` or `>`
+braced-list a block `{ ... }` where an expression continues
+bracket-operand an expression that begins with `[`
+capture-in-constant-expression a `$` capture in a template argument or a `==` value in its function expression's body
+capture-in-signature a `$` capture in a function expression's parameters, return type or requires clause
+capture-own-name a `$` capture of a name the function expression itself declares
+catch-parameter-passing a `move` or `forward` catch parameter
+catch-parameter-requires-type a named catch parameter without a type
+catch-without-try a `catch` that follows no `try` block
+chained-assignment an assignment used as a value
+chained-range a range used as the bound of another range without parentheses
+comma-operator a comma operator, or a list where one value is expected
+comparison-chain a comparison chain that mixes directions or `==` with ordering
+comparison-default a comparison operator written `= default`
+comparison-fold a fold over a comparison operator, which compares a bool with the next element
+comparison-return-type a comparison operator whose return type is not `bool` or an ordering
+compiler-error (Clang) a Clang error with no Cpp2 phrasing, in Clang's words and Cpp2 type spellings
+compiler-warning (Clang) a Clang warning with no Cpp2 phrasing, in Clang's words and Cpp2 type spellings
+comprehension-guard (Clang) a for-comprehension `if` guard on a source that is not optional
+comprehension-yield a for-comprehension without `yield`
+concept-declaration-scope a concept declared outside namespace scope
+concept-requires-expression a concept without an expression after `=`
+concept-requires-template-parameters a concept without template parameters
+condition-binding-position a binding pattern test outside the top-level `&&` chain of a condition
+const-parameter a parameter declared `const` that its passing style makes const or forbids
+constraint-not-concept a type constraint that is not a concept
+constraint-not-satisfied (Clang) a call whose arguments do not satisfy the function's constraints
+constructor-arguments (Clang) a construction from arguments that no constructor takes
+contract-after-body a contract written after the function's body begins
+contract-after-requires a contract or `throws` written after the `requires` clause
+contract-declaration a contract condition that begins as a declaration, as `post(r: r >= 0)`
+contract-without-body a function with contracts but no body
+conversion-function a Cpp1 conversion function `operator T`
+copy-constructible-partial a type with a move constructor but no copy constructor from `that`
+coroutine a coroutine statement (`co_await`, `co_yield`, `co_return`)
+cpp1-auto-type a Cpp1 `auto` type where Cpp2 writes `_`
+cpp1-cast a Cpp1 named cast (`static_cast` and others)
+cpp1-conditional-operator a Cpp1 conditional operator `c ? a : b`
+cpp1-declaration a Cpp1 declaration (`enum`, `union`, `class`, ...) in Cpp2 code
+cpp1-declarator a Cpp1 declarator such as `int* p`
+cpp1-declarator-after-is-as a Cpp1 declarator after the type of `is` or `as`
+cpp1-declarator-in-template-argument a Cpp1 function or reference type in a template argument
+cpp1-decltype-auto `decltype(auto)`
+cpp1-delete a Cpp1 `delete` expression
+cpp1-for a `for` loop in Cpp1 form, `for (init; condition; step)` or `for (x : range)`, or `for x in range`
+cpp1-keyword-name a Cpp1 keyword, `this` or `that` declared as a name
+cpp1-member-arrow the Cpp1 member access `->`
+cpp1-multiword-type a C/C++ multi-word type such as `unsigned int`
+cpp1-new a Cpp1 `new` expression
+cpp1-null `NULL`
+cpp1-prefix-address-of a prefix `&x`
+cpp1-prefix-complement a prefix `~x`
+cpp1-prefix-dereference a prefix `*p`
+cpp1-prefix-increment a prefix `++x` or `--x`
+cpp1-reference-type a Cpp1 reference type `T&` or `&T`
+cpp1-requires-parameter a requires-expression parameter in Cpp1 syntax
+cpp1-specifier a Cpp1 specifier, template header or requires-clause in Cpp2 code
+cpp1-statement a Cpp1 statement (`switch`, `goto`, ...)
+cpp1-std-forward `std::forward`
+cpp1-std-move `std::move` of one argument
+cpp1-template-keyword the Cpp1 `::template` disambiguator
+cpp1-typename the Cpp1 `typename` disambiguator
+cpp2-after-cpp1 a Cpp2 declaration after Cpp1 code on its line
+dangling-capture a function expression, returned or stored where it outlives the function, that captures the address of, an iterator into, or a view into, an object the function owns
+dangling-reference (Clang) a reference initialized from a temporary
+dangling-view a view or pointer that outlives the temporary it refers to
+data-member-template a data member with template parameters
+decision-round-bound (Clang) a translation whose decision round reached its bound of parses, lowered with every last use unmoved and every function expression `mutable` that may change a capture
+deduced-base a deduced base type
+deduced-declaration-type `: _ =` where `:=` deduces the type
+deduced-default-capture a capturing function expression as the default of a deduced parameter
+deduced-list a list `(...)` that initializes a deduced type
+deduced-object-initializer an object of deduced type without an initializer
+deduced-return-list a list `(...)` returned from a function with a deduced return type
+deduced-type-operand a deduced type where `is`, `as` or a type operand needs a type
+deduced-typed-value an unnamed object with a deduced type
+defer-control-flow a `return`, `break` or `continue` out of a defer body
+defer-name `defer` declared as a name while the defer experiment is enabled
+defer-scope a defer statement outside a function body
+delegate-ambiguous a function that more than one @delegate forwards
+delegate-enclosing-type a @delegate member whose type encloses the type
+delegate-not-forwardable a function @delegate cannot forward
+delegate-template-type a @delegate member whose type is nested in a template
+delegate-unknown-function a @delegate of a function the member's type does not have
+delegate-unknown-member a @delegate that names no data member
+delegate-unknown-type a @delegate member whose type a trait generates
+deleted-copy (Clang) a copy of a value whose type cannot be copied
+deleted-function (Clang) a call of a deleted function or operator
+destructor-template a destructor with template parameters
+destructuring-arity a destructuring declaration with fewer than two names
+destructuring-duplicate-name a name bound twice in a destructuring declaration
+destructuring-initializer a destructuring initializer that is a list
+destructuring-scope a destructuring declaration outside a function body
+destructuring-type a destructuring declaration with a written type
+division-by-zero (Clang) an integer divided by the literal 0
+do-next-after-condition a `do` loop's `next` clause after its `while` condition
+downcast-not-polymorphic (Clang) `is` of a derived type, from a class that is not polymorphic
+downcast-without-rtti (Clang) `is` of a derived type, with `-fno-rtti`
+duplicate-const `const` written twice
+duplicate-named-return a named return value with the name of a parameter or another named return value
+duplicate-template-parameter a template parameter declared twice
+else-without-if an `else` that follows no `if` block
+empty-declaration an empty declaration `;`
+empty-default-argument a parameter `=` without a default argument
+empty-interpolation a string interpolation `()$` without an expression
+empty-list an empty list `()` where no type is known for it
+empty-metaclass-argument an empty argument to a metafunction
+empty-statement an empty statement `;`
+empty-template-argument an empty template argument
+empty-template-parameter-list an empty template parameter list
+encapsulated-public-data a public data member of an @encapsulated type
+enum-anonymous-enumerator an enumerator without a name
+enum-base an @enum or @flag_enum with a base type
+enum-duplicate-enumerator an enumerator declared twice
+enum-duplicate-value two enumerators with the same value
+enum-empty an enumeration without enumerators
+enum-enumerator-access a protected or private enumerator
+enum-enumerator-order a non-numeric enumerator value before a default or numeric one
+enum-enumerator-range an enumerator value outside the underlying type's range
+enum-enumerator-type an enumerator declared with a type
+enum-named-type an @enum or @flag_enum named `type`
+enum-requires-underlying-type a non-literal enumerator value without an underlying type
+enum-reserved-name an enumeration with a user-defined `operator=` or `operator<=>`
+enum-underlying-type an underlying type that is not an integer type
+exclusivity-violation (Clang) an object passed `inout` or `out` that another argument of the call mentions
+expansion-operand an operator, call or member access after a pack expansion `...`
+expansion-statement a pack expansion as a statement
+expansion-value a pack expansion `...` where one value is expected
+expected-block-body a loop or branch condition not followed by `{`
+expected-body statement parameters not followed by a statement
+expected-catch-body a `catch` without a braced body
+expected-catch-parameters a `catch` without a parenthesized parameter
+expected-do-body a `do` not followed by `{`
+expected-do-next-while a `do` loop's `next` clause not followed by `while`
+expected-do-while a `do` loop body not followed by `while`
+expected-for-do a range `for` not followed by `do (parameter)`
+expected-for-parameter a `do` not followed by `(`
+expected-function-body a function `=` not followed by a body
+expected-try-body a `try` without a braced body
+experiment-form a declaration, expression or type of an experiment that is not enabled
+experiment-operator an operator of an experiment that is not enabled
+experiment-statement a statement of an experiment that is not enabled
+expression-body-return `return` in a single-expression function body
+fold-operand a binary expression as an unparenthesized fold operand
+fold-parentheses a fold expression without its parentheses
+forward-argument a `forward` argument that does not name a `forward` parameter
+forward-deduced-pointer a `forward` parameter of deduced pointer type
+forward-named-return a `forward` named return value
+forward-return-reference a `-> forward` return of a temporary, or of a reference into a local or an `in`, `copy` or `move` parameter
+function-expression-body a function expression without a body
+function-expression-call a `(` on the line after a function expression's `;`, which calls it
+function-parameter a parameter of function type
+function-type-colon a function type written with `:`
+function-type-named-returns a function type with named return values
+function-type-parameter a function type parameter that is not `name: type`, or is `forward`, `this` or defaulted
+function-type-return a function type without `-> R`
+gcc-version (Clang) a `requires` clause on a variable or type-scope function, with GCC 10 or earlier
+generated-assignment-member a generated assignment that cannot assign a base or member
+given-arguments an @given without a trait and a type
+given-instance-parameter a given function whose first parameter is not of the given's type
+given-member-kind a given member that is not a function
+given-missing-function a given that does not define a function of its trait
+given-not-trait an @given of a name that is not a trait declared here
+given-scope a given declared outside its trait's namespace
+given-template-type a given that is a template
+given-this a given function with a `this` parameter
+global-fundamental-type a fundamental type qualified with `::`
+hashable-untyped-member an @hashable member without a type
+hashable-without-members an @hashable type without data members
+hidden-named-return a bare `return;` where a local or parameter hides a named return value
+impl-arguments an @impl without a trait, or with more than a trait and a type
+impl-external-member an @impl for another type that declares members
+impl-not-trait an @impl of a name that is not a trait declared here
+impl-template-type an @impl on a template type
+include-cycle a header that needs a declaration of a header that includes it
+include-error an included Cpp2 header that has errors or is nested too deep
+include-not-found an included Cpp2 header that is not found
+incompatible-comparison (Clang) a comparison of values of incompatible types
+incomplete-expression an expression missing an operand
+increment-parameters an `operator++` or `operator--` without a single `inout` parameter
+initialization-branch-mismatch a local initialized on one branch of an `if` but not the other
+initialization-in-loop a local initialized inside a loop or comprehension body
+initialization-order locals initialized out of declaration order
+inout-last-use an `inout` argument at the local's last use, whose result is never read
+inout-temporary an `inout` argument, `this` too, that is a temporary
+inspect-not-exhaustive a pattern inspect that does not cover every case of its subject
+int-to-string-base (Clang) `int_to_string` with a base it does not support
+interface-copy-or-move an @interface with a copy or move function
+interface-data-member an @interface with a data member
+interface-final a `final` @interface function
+interface-function-access a non-public @interface function
+interface-function-body an @interface function with a body
+interface-function-this an @interface function without a `this` parameter
+internal-error an internal translator error
+interpolation-comment a comment in a string interpolation
+interpolation-lifetime a string interpolation in a `==` constant
+invalid-alias a malformed alias declaration
+invalid-base a malformed base declaration
+invalid-capture a `$` capture where no capture is allowed
+invalid-catch-parameter a malformed catch parameter
+invalid-condition-binding a binding pattern test that is malformed or binds a name twice
+invalid-constructor-name an `out this` function not named `operator=`
+invalid-contract a malformed contract
+invalid-declaration-initializer a typed local initialized without `=`
+invalid-decltype a `decltype` without one parenthesized expression
+invalid-destructor-parameters a destructor with parameters other than `this`
+invalid-for-parameter a malformed loop parameter
+invalid-forward-ref-parameter a `forward_ref` parameter
+invalid-implicit-parameter an `implicit` parameter other than `out this`
+invalid-inspect a malformed inspect, or one without an `is _` alternative
+invalid-main-parameters a `main` with parameters other than `args`
+invalid-member-start a type member that begins with a stray token
+invalid-named-return a named return value without a type
+invalid-namespace-alias a namespace alias that names no namespace
+invalid-operands (Clang) a binary operator whose operand types it does not take
+invalid-parameter-declaration a malformed parameter
+invalid-receiver-type a `this` or `that` parameter with a type
+invalid-return-expression a `return` with a malformed expression
+invalid-return-passing a return passing style other than `move` or `forward`
+invalid-statement an invalid statement in a block
+invalid-statement-expression an expression statement that is not a valid statement
+invalid-statement-start a token that cannot begin a statement
+invalid-template-parameter a malformed template parameter
+invalid-that-passing-style a `that` parameter that is not `in` or `move`
+invalid-this-passing-style a `this` parameter that is not `in`, `inout`, `out` or `move`
+invalid-this-specifier a `this` parameter with more than one of `virtual`, `override` and `final`
+invalid-throw a `throw` with no value or more than one
+invalid-using-declaration a using-declaration that cannot name its target
+is-value-incomparable (Clang) `is` of a value that cannot be compared with the subject
+juxtaposed-operands two operands with no operator between them
+keyword-type a keyword where a type is expected
+labeled-if a name on an `if` or other statement that is not a loop
+labeled-statement-parameters statement parameters after a loop's name
+lazy-initializer a lazy object without an initializer
+lazy-scope a lazy object outside namespace or type scope
+lazy-type a lazy object without a declared type
+let-else-falls-through a let-else `else` block that may complete normally
+let-else-initializer a let-else declared without `:=`
+lexer text the lexer cannot read
+linear-consumed-twice a linear value consumed more than once
+linear-copy a @linear type with a copy `operator=`
+linear-not-consumed a linear value not consumed on every path
+list-range-passing an `inout` or `move` loop parameter over a list range
+local-function a function or operator declared in a function body
+local-namespace a namespace declared in a function body
+local-template a template declared in a function body
+local-type a type declared in a function body
+macro-changed-after-use a directive that changes a macro after a conditional directive tests it, which a reordered declaration is compiled in a copy of
+member-copied-not-moved (warning) a member of a local's last use that is copied, not moved
+member-named-type a member with the name of its type
+member-not-initialized an `operator=` that leaves a member without a default initializer uninitialized
+member-progress-stalled the type member parser made no progress
+member-without-this a data member read in a function expression outside a member function
+metaclass-after-template-parameters a metafunction after the template parameters
+metaclass-parentheses a metafunction written with `()`
+metafunction-argument a metafunction given arguments it does not take
+metafunction-combination two metafunctions that cannot be combined
+metafunction-generated-code a metafunction that generates code that is not valid Cpp2
+metafunction-repeated a metafunction applied twice
+metafunction-requires-type a metafunction on a declaration that is not a type
+metafunction-reserved-name a member with a name the metafunction reserves
+misleading-postfix-spacing a postfix `*` or `&` spaced like a binary operator
+mismatched-closer a closing bracket that does not match the open one
+misplaced-access an access-specifier outside type scope
+misplaced-final `final` not written right before `type`
+missing-alias-value an alias `==` without its type, namespace or value
+missing-body a type or namespace without a `= { ... }` body
+missing-catch-handler a `try` block without a `catch`
+missing-condition a missing condition
+missing-declaration-separator a declaration name not followed by `:`
+missing-equal-before-body a body `{` not preceded by `=`
+missing-function-body a function without a body that is neither virtual nor defaultable
+missing-initializer a `:=` without an initializer
+missing-member-name a `.` or `..` not followed by a member name
+missing-metaclass an `@` not followed by a metafunction name
+missing-next-expression a `next` without an expression
+missing-override a function with the parameters of a base's final function
+missing-range a `for` without a range
+missing-requires-clause a `requires` without a constraint
+missing-return a function with a return type that does not return a value on every path
+missing-return-type a `->` without a return type
+missing-semicolon a missing `;`
+mixed-is-as `is` and `as` mixed without parentheses
+mixed-sign-comparison (Clang) a comparison of a signed and an unsigned integer
+move-argument-held a local passed `move` at its last mention while a holder of it is used later or in the same statement; where the holder's type decides, the runtime's `last_use_argument` asserts it when that type does not own its data
+move-in-loop a local moved in a loop and used moved-from on the next iteration
+move-only-held a local of a move-only type that a callee may copy, at its last mention while a holder of it is used later; where the holder's type decides, the runtime's `last_use_move_only` asserts it when that type does not own its data
+named-return-body a function with named return values and no braced body
+named-return-value a `return` with a value in a function with named return values
+namespace-in-type a namespace or namespace alias declared in a type
+namespace-member-access a namespace member named with `.`, `N.x`, where Cpp2 writes `N::x`
+namespace-metafunction a metafunction on a namespace
+namespace-scope-object-requires-type a namespace-scope object of deduced type that is not a `==` constant
+namespace-template-parameters a namespace or namespace alias with template parameters
+narrowing-assignment (Clang) a literal assigned, returned or passed to a type that cannot hold it
+narrowing-conversion (Clang) a braced initialization that narrows
+nested-capture a `$` capture inside another capture
+nested-wildcard a deduced `_` inside a template argument, alias or type operator
+nesting-too-deep brackets, operators or else-if chains nested too deep
+newtype-composition @newtype, @quantity or @unit combined with a metafunction it cannot follow
+newtype-member-name a member named `value` in a type whose metafunction generates it
+newtype-without-underlying-type a @newtype or @quantity without its underlying type
+next-clause-list a `next` clause that is a list, without the next-list experiment
+no-conversion (Clang) an initialization from a type that does not convert to the object's type
+no-declaration-order declarations whose needs no order meets, or a declaration that evaluates what its incomplete type defines later
+no-member (Clang) a member access that names no member of the type
+no-viable-call (Clang) a call that no overload of the function accepts
+non-class-base a base that is not a class type
+non-public-base a non-public base
+noncopyable-copy-or-move a @noncopyable type with a copy or move `operator=`
+nullopt-test (Clang) an `is std::nullopt_t` test of a std::optional
+object-initializer-not-expression an object initializer that is not an expression
+object-scope-member a member named through `::` on an object
+object-template-arguments template arguments after a value
+operator-assignment-default an `operator=` written `= default`
+operator-assignment-return an `operator=` with a declared return type
+operator-assignment-that an `operator=` parameter of its own type not named `that`
+operator-assignment-this an `operator=` in a type without a `this` parameter
+operator-name an operator name on a declaration that is not a function
+operator-overload an overload of an operator Cpp2 does not allow overloading
+ordered-floating-member a memberwise `operator<=>` over a floating-point member
+ordered-return-type an `operator<=>` that does not return an ordering
+out-argument an `out` argument that is not an object
+out-argument-twice an object passed `out` more than once in one expression
+out-parameter-default an `out` parameter with a default argument
+out-parameter-pack an `out` parameter pack
+own-initializer a name used in its own initializer
+owned-address-return a returned pointer or view to a local or temporary
+pack-declaration a pack that is not a parameter or template parameter
+pack-expansion-type a pack of types expanded outside a template argument list or base
+pack-not-last a template parameter pack that is not last
+parameter-default-semicolon a `;` after a default argument
+parameter-hides-default a default initializer that names something a parameter of its `operator=` hides
+parameter-initializer-not-expression a parameter default that is not an expression
+parameter-pack-position a parameter pack that is not last
+parameter-pack-type a malformed parameter pack type
+pointer-arithmetic arithmetic on an address `x&`, and (Clang) on any other pointer
+pointer-bitwise (Clang) a bitwise operation on a pointer
+pointer-null-assignment (Clang) a pointer assigned null or an integer
+pointer-null-initialization (Clang) a pointer initialized with null or an integer
+pointer-string-comparison (Clang) a pointer compared with a string literal
+pointer-to-member-operator a pointer-to-member operator `.*` or `->*`
+polymorphic-base-copy-or-move a @polymorphic_base with a copy or move function
+polymorphic-base-destructor a @polymorphic_base destructor that is not public virtual or protected nonvirtual
+postfix-after-is-as a postfix operator after the type of `is` or `as`
+postfix-star-in-template-argument a postfix `*` in a template argument
+pure-cpp2 a preprocessor line or Cpp1 code under `-pure-cpp2`
+qualified-declaration-name a declaration with a qualified name
+quantity-scope a @quantity type whose generated operator cannot name it
+range-dots a spaced `..`, or `..` where a range is meant
+recursive-assignment an assignment generated from a constructor that would call itself
+recursive-construction a copy or move constructor that constructs its own type from `that` with itself
+reference-without-initializer (Clang) a reference object declared without an initializer
+regex-metafunction an invalid @regex pattern
+repeated-capture more than one `$` capture in a postfix expression
+repeated-is repeated `is`
+repeated-token a repeated `:` or `=` in a declaration
+requires-as an `as` in a requirement
+requires-comparison a `==` in a `requires` clause, which ends it
+requires-function-expression a function expression in a `requires` clause
+requires-without-template a `requires` clause without template parameters
+reserved-name a declaration of the Cpp1 spelling of a name
+reserved-namespace-name a declaration of a name the translated code uses as a namespace
+reserved-support-name a declaration of a Cpp2 support name
+return-conversion (Clang) a returned value that does not convert to the return type
+return-value-mismatch a `return` with or without a value against the function's return type
+rule-of-zero-base-initializer a @cpp1_rule_of_zero member before a base whose initializer cannot be held
+rule-of-zero-special-member a @cpp1_rule_of_zero type with a copy, move or destructor
+sealed-derived-scope a type derived from a @sealed type in another scope
+sealed-no-derived a @sealed type that nothing derives from
+sealed-not-polymorphic a @sealed type that is neither @polymorphic_base nor @interface
+sealed-scope a @sealed type outside namespace scope
+sealed-template a @sealed template
+signature-on-object a contract or `throws` on an object
+signature-order `throws`, `->` or a contract out of order in a function signature
+singleton-constructor a @singleton with a user-written constructor
+singleton-copy-or-move a @singleton with a copy or move assignment
+singleton-member-initializer a @singleton data member without a default initializer
+singleton-public-data a @singleton with public data members
+singleton-requires-type @singleton on a declaration that is not a type
+statement-as-initializer a statement where an initializer expression is expected
+statement-depth-limit-exceeded statements nested too deep
+statement-parameter-declaration a statement parameter that is not an object
+statement-parameter-initializer a statement parameter without an initializer
+statement-parameter-out an `out` statement parameter
+statement-parameter-pack a statement parameter that is a pack or has a default
+statement-progress-stalled the statement parser made no progress
+statement-recovery-failed the statement parser did not reach the closing brace
+statement-scope a statement outside a function body
+static-alias a `static` alias
+static-assertion (Clang) a failed `static_assert`
+static-scope a `static` declaration other than a function-local object
+struct-member-access a non-public @struct member
+struct-operator-assign a @struct with a user-defined `operator=`
+struct-virtual-function a @struct with a virtual function
+template-signature-function-expression a function expression in a template's signature
+template-template-parameter a template template parameter
+that-parameter-position a `that` parameter that is not second, or not last
+that-parameter-scope a `that` parameter in a function outside a type
+this-outside-member `this` outside a member function
+this-parameter-position a `this` parameter that is not first
+this-parameter-scope a `this` parameter in a function outside a type
+throw-operand a thrown value that does not fill the parentheses of `throw(value)`
+throw-requires-parentheses a `throw` without parentheses around its value
+throws-noexcept-function `throws` on a destructor, move or swap function
+top-level-comma a `,` at the top level of a statement
+trait-as-type a trait used as a type
+trait-deduced-return a trait function with a deduced return type
+trait-default-argument a trait function parameter with a default argument
+trait-empty a trait without functions
+trait-function-body a trait function with a body
+trait-function-contract a trait function with contracts
+trait-function-form a trait function that is a template or an operator
+trait-function-this a trait function without `this` or `inout this`
+trait-generated-code an @trait that generates code that is not valid Cpp2
+trait-generated-name a declaration with a name a trait generates
+trait-generic-parameter a trait function parameter without a type, or `forward`
+trait-member-kind a trait member that is not a function
+trait-scope a trait outside namespace scope
+trait-template a trait that is a template
+try-operator-context a `?` where it cannot return early
+try-operator-return-type a `?` in a function that does not return std::expected or std::optional
+try-operator-short-circuit a `?` on the right of `&&` or `||`
+type-after-is several types after one `is`
+type-alias-modifier a type alias with `final` or metafunctions
+type-and-function a type and a function or object with one name in one scope
+type-as-operand a type where a value is expected
+type-operator-argument a type operator in a template argument without `type`
+type-operator-constraint a type intersection `&` outside a constraint
+type-operator-experiment a type operator without the type-operators experiment
+type-operator-single a type operator with one operand
+type-scope-object-requires-type a type-scope object without a declared type
+type-subject-value a type tested against a value
+typed-value-initializer an unnamed object without an initializer
+ufcs-no-viable (Clang) `obj.f(args)` that compiles neither as a member call nor as `f(obj, args)`
+unbraced-body a body not enclosed in `{ }`
+uncaptured-name a name of the enclosing function used in a function expression without a capture
+undeclared-name (Clang) a name that is not declared
+unexpected-for-next-clause a `next` clause not after the `for` range
+unexpected-metafunction a metafunction separated by `,`, or a stray `@`
+unexpected-token a token that does not begin a declaration
+unexpected-type-token a token that cannot appear in a type
+uninitialized-namespace-object a namespace-scope object without an initializer
+uninitialized-reference an `out` parameter of reference type
+uninitialized-static a static local without an initializer
+union-alternative-access a protected or private @union alternative
+union-alternative-initializer a @union alternative with an initializer
+union-alternative-name a @union alternative whose name starts with `is_` or `set_`
+union-alternative-type a `const` @union alternative
+union-anonymous-alternative a @union alternative without a name
+union-duplicate-alternative a @union alternative declared twice
+union-empty a @union without alternatives
+union-memberwise a memberwise comparison of a @union
+union-special-member a @union that declares a special member function
+unit-dimension a @unit with arguments other than a type and integer exponents
+unit-duplicate two @unit types with the same underlying type and exponents
+unit-with-members a @unit type with members
+unknown-loop-label a `break` or `continue` with a name that is no enclosing loop's
+unmatched-close-brace a `}` without a matching `{`
+unmatched-close-bracket a `]` without a matching `[`
+unmatched-close-parenthesis a `)` without a matching `(`
+unmatched-open-brace a `{` without a matching `}`
+unmatched-open-bracket a `[` without a matching `]`
+unmatched-open-parenthesis a `(` without a matching `)`
+unmatched-preprocessor an unmatched `#if`, `#else` or `#endif`
+unnamed-out-parameter an unnamed `out` parameter
+unparenthesized-contract a contract condition without parentheses
+unreachable-alternative an inspect alternative that an earlier one always chooses first
+unsafe-scope an unsafe block outside a function body
+unsequenced-increment a local incremented and used again unsequenced in one expression
+unsupported-capture a `$` capture in a string interpolation outside a function expression or postcondition
+unsupported-metaclass an unknown metafunction, or one of an experiment that is not enabled
+unsupported-named-return a function expression with named return values
+unsupported-operator a literal operator `operator""`
+unterminated-block a block without its `}`
+unterminated-catch-body a catch body without its `}`
+unterminated-catch-parameters a catch parameter without its `)`
+unterminated-do-body a `do` body without its `}`
+unterminated-else-body an `else` body without its `}`
+unterminated-for-parameter a loop parameter without its `)`
+unterminated-parameters a parameter list without its `)`
+unterminated-template-parameters a template parameter list without its `>`
+unterminated-try-body a `try` body without its `}`
+unused-expression-statement a literal or name as a statement
+unused-loop-label a loop name no `break` or `continue` uses
+use-after-maybe-move a local used after it may have been moved on some path
+use-after-move a local used after it is moved
+use-before-initialization a local, member, named return value or `out` parameter used before it is initialized
+using-directive-in-type a using-directive in a type
+value-after-as a value where `as` needs a type
+value-after-is a value or function name after `is`, where a type is expected
+value-as-type a function or object name used as a type
+value-deleted-copy a @value or @copyable type that deletes its copy functions
+value-non-public-special-member a @value type with a non-public destructor or default constructor
+value-partially-copyable a type with a copy constructor and move `operator=` but no copy assignment
+value-protected-or-virtual a @value type with a protected or virtual function
+virtual-constructor a constructor declared `virtual`, `override` or `final`
+virtual-deduced-return a virtual function with a deduced return type
+virtual-named-returns a virtual function with named return values
+virtual-template a virtual function that is a template
+virtual-this-overload a virtual function overloaded on its `this` parameter
+void-main-return a `return` in a `void` `main`
+wildcard-name `_` as the name of a function, type or namespace alias

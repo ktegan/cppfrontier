@@ -1,0 +1,15 @@
+f1 = 42
+f2 = hello from the pool
+f3 = 12586269025
+squares: 101 104 109 116 125 136 149 164
+lengths: 3 5 5 7
+sum_all = 321
+group error: none
+primes per block: 168 135 127 120 119 114 117 107
+total primes below 8000: 1007
+bad group error: block 3 failed
+caught: boom
+counter = 100
+promise: promised
+late valid: 0
+submitted 131, completed 131, rejected 1

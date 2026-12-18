@@ -1,0 +1,13 @@
+// Source: LANGUAGE.md "@enum": two enumerators with one numeric value,
+// written or implied, are an error at the second, since its to_string would
+// name the first; for a @flag_enum too, whose generated none is 0.
+// expect-error: (8,35): error: c: the value 1 is already the value of 'a'
+// expect-error: (9,39): error: z: the value 2 is already the value of 'y'
+// expect-error: (10,22): error: q: the value 0 is already the value of 'p'
+// expect-error: (12,24): error: z: the value 0 is already the value of 'none'
+E: @enum type = { a := 1; b := 0; c; }
+F: @flag_enum<u8> type = { x := 1; y; z := 2; }
+G: @enum type = { p; q := 0; }
+H: @enum type = { r := -1; s; t := 2; }
+I: @flag_enum type = { z := 0; a; }
+main: () = { }

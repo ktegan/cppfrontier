@@ -1,0 +1,17 @@
+// Experiment adt (docs/EXPERIMENTS.md): a function before an @adt type's
+// definition moves a case out of it with `as`, which reads the variant of a
+// moved @adt.
+// flags: -experiment=adt
+#include <iostream>
+#include <memory>
+
+take: (move b: Box) -> int = ((move b) as Box::Full).p*;
+
+main: () = {
+    std::cout << take(Box::Full(std::make_unique<int>(5))) << "\n";
+}
+
+Box: @adt type = {
+    Full: (p: std::unique_ptr<int>);
+    Empty: ();
+}

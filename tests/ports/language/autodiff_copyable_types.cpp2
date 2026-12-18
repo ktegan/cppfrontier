@@ -1,0 +1,33 @@
+// Source: written for cppfrontier. @autodiff: the derivative type of a type
+// that copies or moves, by its own `operator=` with `that` or by a
+// metafunction such as `@struct` or `@value`, copies or moves memberwise, so
+// a local copied from a local of the type, `q := p`, is differentiated.
+// Upstream cppfront's derivative type cannot be copied.
+#include <iostream>
+#include <utility>
+a: type = {
+    public x: double = 0.0;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { x = that.x; }
+}
+m: type = {
+    public x: double = 0.0;
+    operator=: (out this) = { }
+    operator=: (out this, move that) = { x = that.x; }
+}
+s: @struct type = { public x: double = 0.0; }
+b: <T: type> type = { public x: double = 0.0; public n: T = (); operator=: (out this) = {} operator=: (out this, that) = { x = that.x; n = that.n; } }
+fw: @autodiff type = {
+    f: (x: double) -> (r: double) = { p: a = (); p.x = x; q := p; r = q.x * p.x; }
+    g: (x: double) -> (r: double) = { p: m = (); p.x = x; q := p; r = q.x * x; }
+    h: (x: double) -> (r: double) = { p: s = (); p.x = x; q := p; r = q.x * p.x; }
+    k: (x: double) -> (r: double) = { p: b<int> = (); p.x = x; q := p; r = q.x * p.x; }
+}
+t2: @autodiff<"order=2", "suffix=_t"> type = {
+    f: (x: double) -> (r: double) = { p: s = (); p.x = x; q := p; r = q.x * p.x * x; }
+}
+main: () = {
+    std::cout << fw::f_d(1.5, 1.0).r_d << " " << fw::g_d(1.5, 1.0).r_d << " " << fw::h_d(1.5, 1.0).r_d << " " << fw::k_d(1.5, 1.0).r_d << "\n";
+    x_d: cpp2::taylor<double, 2> = 1.0;
+    std::cout << t2::f_t(1.5, x_d).r_t[1] << " " << t2::f_t(1.5, x_d).r_t[2] << "\n";
+}

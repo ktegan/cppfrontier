@@ -1,0 +1,27 @@
+// Experiments lazy and newtype (docs/EXPERIMENTS.md), with LANGUAGE.md
+// "Names": an escaped name is the name in a namespace alias's value, so a
+// lazy object found through `a: namespace == __identifier__c` is read as
+// lazy, and a metafunction's type argument keeps its escape, so
+// `@quantity<__identifier__type>` stores a `type`.
+// flags: -experiment=lazy -experiment=newtype
+o: namespace = {
+    using __identifier__c::config;
+    describe: () -> std::string = config + "/" + a::config;
+}
+a: namespace == __identifier__c;
+c: namespace = {
+    config: lazy std::string = "settings";
+}
+S: type = {
+    __identifier__type: type == int;
+    P: @quantity<__identifier__type> type = { }
+}
+main: () = {
+    std::cout << o::describe() << "\n";
+    {
+        using __identifier__a::_;
+        std::cout << config.ssize() << "\n";
+    }
+    p := 25 as S::P;
+    std::cout << (p + p) / (5 as S::P) << "\n";
+}

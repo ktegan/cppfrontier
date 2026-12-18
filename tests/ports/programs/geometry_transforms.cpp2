@@ -1,0 +1,85 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: 2D geometry from the header geometry.h2: mixed Cpp1
+// helpers and a Cpp1 struct beside Cpp2 code, @value vectors and 3x3
+// matrices with implicit constructors and operators, an @interface shape
+// with polygon and circle, a fold that composes transforms, and as
+// *geo::polygon on a shape pointer. Upstream: an unnamed object :geo::vec2 =
+// (...) inside a string interpolation, which upstream does not parse.
+#include <iostream>
+#include <iomanip>
+#include <sstream>
+#include "geometry.h2"
+
+// A Cpp1 helper used from Cpp2: fixed-precision formatting.
+inline std::string fmt(double v) {
+    std::ostringstream os;
+    os << std::fixed << std::setprecision(2) << (std::abs(v) < 0.005 ? 0.0 : v);
+    return os.str();
+}
+
+show: (v: geo::vec2) -> std::string = "((fmt(v.x))$, (fmt(v.y))$)";
+
+// Cpp1 code calling a Cpp2 function declared above and a Cpp2 type.
+struct bounding_box {
+    geo::vec2 lo, hi;
+    std::string text() const { return show(lo) + "-" + show(hi); }
+};
+
+bounds: (s: geo::polygon) -> bounding_box = {
+    b: bounding_box = ();
+    b.lo = s.points.front();
+    b.hi = s.points.front();
+    for s.points do (p) {
+        b.lo.x = std::min(b.lo.x, p.x);
+        b.lo.y = std::min(b.lo.y, p.y);
+        b.hi.x = std::max(b.hi.x, p.x);
+        b.hi.y = std::max(b.hi.y, p.y);
+    }
+    return b;
+}
+
+describe: (s: geo::shape) -> std::string =
+    "(s.kind())$ area (fmt(s.area()))$ centroid (show(s.centroid()))$";
+
+// Compose transforms right to left with a fold.
+compose: (ts...: geo::mat3) -> geo::mat3 = (... * ts);
+
+main: () -> int = {
+    square: geo::polygon = (:std::vector<geo::vec2> = ((0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)));
+    tri: geo::polygon = (:std::vector<geo::vec2> = ((0.0, 0.0), (4.0, 0.0), (0.0, 3.0)));
+    ring: geo::circle = (:geo::vec2 = (1.0, 1.0), 1.0);
+
+    shapes: std::vector<*const geo::shape> = (square&, tri&, ring&);
+    for shapes do (s) { std::cout << describe(s*) << "\n"; }
+
+    t := compose(
+        geo::mat3::translate(:geo::vec2 = (10.0, 0.0)),
+        geo::mat3::rotate(90.0),
+        geo::mat3::scale(2.0, 2.0)
+    );
+    std::cout << "det (fmt(t.determinant()))$\n";
+    std::cout << "t * (1,0) = (show(t * :geo::vec2 = (1.0, 0.0)))$\n";
+
+    moved: std::vector<std::unique_ptr<geo::shape>> = ();
+    for shapes do (s) { moved.push_back(s*.transformed(t)); }
+    for moved do (s) { std::cout << "  " << describe(s*) << "\n"; }
+
+    // dynamic_cast through 'as' on a polymorphic pointer
+    for moved do (s) {
+        p := s.get() as *geo::polygon;
+        if p != nullptr {
+            std::cout << "  bounds " << bounds(p*).text() << "\n";
+        }
+        if s* is geo::circle {
+            c := (s* as geo::circle)&;
+            std::cout << "  circle radius (fmt(c*.radius))$\n";
+        }
+    }
+
+    a: geo::vec2 = (3.0, 4.0);
+    b := 2.0 * a;
+    b += a;
+    std::cout << "a (show(a))$ |a| (fmt(a.length()))$ b (show(b))$ a==a (a == a)$\n";
+    std::cout << "identity == identity: (geo::mat3::identity() == geo::mat3())$\n";
+    return 0;
+}

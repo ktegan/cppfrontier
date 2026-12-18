@@ -1,0 +1,18 @@
+// Source: LANGUAGE.md "Moves and last use": a local whose type is a class's
+// member alias for a reference to its elements, `C::reference` or
+// `C::const_reference`, refers to the names its initializer mentions, so a
+// later mention of it keeps the container from being moved before it: each
+// `take` below copies. Moving the vector would free the element the
+// reference reads.
+take: (copy v: std::vector<std::string>) -> int = v.ssize();
+main: () = {
+    v: std::vector<std::string> = ("a string long enough to live on the heap v");
+    r: std::vector<std::string>::reference = v[0];
+    n := take(v);
+    std::cout << n << " " << r << "\n";
+
+    w: std::vector<std::string> = ("a string long enough to live on the heap w");
+    c: std::vector<std::string>::const_reference = w.front();
+    m := take(w);
+    std::cout << m << " " << c << "\n";
+}

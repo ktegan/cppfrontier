@@ -1,0 +1,33 @@
+// Source: cppfront functions.md "Multiple named return values". Two
+// translation units each declare a `split` with named return values of
+// different types, so each has its own `split_ret` struct; a namespace
+// function's struct is in an inline namespace named after its file, so the
+// two structs, and their inline copy and destroy functions, are distinct
+// under the one-definition rule. Upstream emits `struct split_ret` in both,
+// and the program may destroy one with the other's destructor.
+// link: named_return_link.tu.cpp2
+auto other_unit() -> std::string;
+
+split: (s: std::string) -> (words: std::vector<std::string>, count: int) = {
+    words = ();
+    count = 0;
+    current: std::string = "";
+    for s do (c) {
+        if c == ' ' {
+            words.push_back(current);
+            current = "";
+            count++;
+        }
+        else {
+            current += c;
+        }
+    }
+    words.push_back(current);
+    count++;
+}
+
+main: () = {
+    r := split("a long string with several words in it");
+    copy := r;
+    std::cout << copy.count << " " << copy.words.back() << " " << other_unit() << "\n";
+}

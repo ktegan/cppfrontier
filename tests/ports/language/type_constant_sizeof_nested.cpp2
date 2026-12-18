@@ -1,0 +1,23 @@
+// Source: types.md "Type aliases and object aliases" and hello-world.md
+// "Order-independent by default": a type-scope constant that is `sizeof` or
+// `alignof` of a nested type defined in the class, before or after it, is
+// defined in the class, so a member's type can use it. One of the type
+// itself, or of a nested type that holds it, is defined after the type.
+outer: type = {
+    sz: int == sizeof(inner);
+    al: int == alignof(inner::deep);
+    self: int == sizeof(outer);
+    late: int == sizeof(holder);
+    inner: @value type = {
+        public v: int = 1;
+        deep: @value type = { public d: double = 2.0; }
+    }
+    holder: type = { o: outer = (); }
+    arr: std::array<int, sz> = ();
+    brr: std::array<char, al> = ();
+    public n: (this) -> std::size_t = arr.size() + brr.size();
+    public m: (this) -> bool = self > 0 && late >= self;
+}
+main: () = {
+    std::cout << outer().n() << " " << outer().m() << "\n";
+}

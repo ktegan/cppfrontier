@@ -1,0 +1,62 @@
+// The catalog of books and the search helpers.
+#include "lib/ids.h2"
+#include <algorithm>
+#include <expected>
+#include <optional>
+#include <ranges>
+#include <unordered_map>
+#include <vector>
+
+lib: namespace = {
+
+book: @struct type = {
+    id: book_id = ();
+    title: std::string = ();
+    author: std::string = ();
+    year: int = 0;
+    kind: genre = genre::fiction;
+    copies: int = 1;
+}
+
+catalog_error: @enum type = { duplicate_id; no_copies; bad_year; }
+
+catalog: @copyable type = {
+    books: std::unordered_map<book_id, book> = ();
+    order: std::vector<book_id> = ();
+
+    operator=: (out this) = { }
+
+    add: (inout this, b: book) -> std::expected<book_id, catalog_error> = {
+        if books.contains(b.id) { return std::unexpected(catalog_error::duplicate_id); }
+        if b.copies <= 0 { return std::unexpected(catalog_error::no_copies); }
+        if b.year < 1450 || b.year > 2100 { return std::unexpected(catalog_error::bad_year); }
+        books[b.id] = b;
+        order.push_back(b.id);
+        return b.id;
+    }
+
+    find: (this, id: book_id) -> std::optional<book> = {
+        it := books.find(id);
+        if it == books.end() { return std::nullopt; }
+        return it*.second;
+    }
+
+    size: (this) -> int = order.ssize();
+
+    // Books in insertion order that satisfy a predicate.
+    select: <Pred> (this, p: Pred) -> std::vector<book> = {
+        out: std::vector<book> = ();
+        for order do (id) {
+            b := books.at(id)&;
+            if p(b*) { out.push_back(b*); }
+        }
+        return out;
+    }
+
+    by_author: (this, name: std::string_view) -> std::vector<book> =
+        select(:(b: book) -> bool = b.author.find(name$) != std::string::npos);
+}
+
+error_name: (e: catalog_error) -> std::string = e.to_string();
+
+}

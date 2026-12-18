@@ -1,0 +1,14 @@
+ring [size 4]: 3, 4, 5, 6
+sum 18, capacity 4
+evens 2
+popped 3 then 4
+ring [size 2]: 5, 6
+words [size 3]: beta, gamma, delta
+long words 2
+list [size 3]: 30, 20, 10
+reversed [size 3]: 10, 20, 30
+original [size 4]: 5, 10, 20, 30
+copy [size 3]: 10, 20, 30
+list sum 65
+points [size 2]: (3,4), (1,2)
+point sum (4,6)

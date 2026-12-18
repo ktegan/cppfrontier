@@ -1,0 +1,32 @@
+// Source: LANGUAGE.md "Moves and last use": a class that Cpp1 lines
+// declare with a `std::weak_ptr` data member observes the `std::shared_ptr`
+// assigned to that member, `c.w = o;`, also as an element of a standard
+// container, `cs.push_back(cw(q, 1));`, and so does a Cpp1 class template
+// given one, `cbox<std::weak_ptr<T>>`, rather than taking it over, so a
+// later `c.w.lock()` keeps `o` from being moved before it: each `take` copies.
+// A Cpp1 class owns its data unless `cpp2::owns_data` says otherwise, as it
+// does for `cw`; a class template owns as its arguments do.
+// Upstream moves `o`, `q` and `r`, and the locks find them expired.
+struct cw { std::weak_ptr<std::string> w; int n = 0; };
+template <> struct cpp2::owns_data<cw> : std::false_type {};
+template<class T> struct cbox { T v; int n = 0; };
+take: (copy x: std::shared_ptr<std::string>) -> std::size_t = x*.size();
+main: () = {
+    o: std::shared_ptr<std::string> = std::make_shared<std::string>("a string a Cpp1 struct's weak_ptr observes");
+    c: cw = ();
+    c.w = o;
+    n := take(o);
+    std::cout << n << " " << (c.w.lock() != nullptr) << "\n";
+
+    q: std::shared_ptr<std::string> = std::make_shared<std::string>("a string a vector of Cpp1 structs observes");
+    cs: std::vector<cw> = ();
+    cs.push_back(cw(q, 1));
+    m := take(q);
+    std::cout << m << " " << (cs[0].w.lock() != nullptr) << "\n";
+
+    r: std::shared_ptr<std::string> = std::make_shared<std::string>("a string a Cpp1 template box observes");
+    b: cbox<std::weak_ptr<std::string>> = ();
+    b.v = r;
+    k := take(r);
+    std::cout << k << " " << (b.v.lock() != nullptr) << "\n";
+}

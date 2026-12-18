@@ -1,0 +1,25 @@
+#pragma once
+
+#include "check.hpp"
+
+#include <span>
+#include <vector>
+
+namespace cppfrontier {
+
+// The registered checks, in the order they run.
+[[nodiscard]] auto registered_checks() -> std::span<const check>;
+
+// Whether `phase` has a check whose experiment `options` enables.
+[[nodiscard]] auto has_checks(check_phase phase, const translation_options& options) -> bool;
+
+// Runs the checks of `phase` whose experiment is enabled, in registry order.
+auto run_checks(check_phase phase, const check_input& input, std::vector<diagnostic>& diagnostics)
+    -> void;
+
+// Removes from `compiled`, Clang's diagnostics, each one that restates a
+// typed error at its place: the runtime's mixed-sign check, and Clang's
+// narrowing error or warning on a narrowed literal.
+auto drop_restated(std::vector<diagnostic>& compiled, const std::vector<diagnostic>& typed) -> void;
+
+}

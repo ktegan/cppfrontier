@@ -1,0 +1,24 @@
+// Source: hello-world.md "Order-independent by default" and types.md
+// "Type aliases": an alias template whose value applies an operator to its
+// parameters (`sum_t`, and `twice_t` through it) calls the operator function
+// its arguments select where it is used, so a type whose member's type
+// (`K`) or a function whose signature (`total`) uses it with a later type
+// follows that type's later free operator. Upstream emits K before the
+// operator, and its output does not compile.
+sum_t: <T> type == decltype(std::declval<T>() + std::declval<T>());
+twice_t: <T> type == sum_t<T>;
+K: type = {
+    public k: sum_t<A> = A(5);
+    public t: twice_t<A> = A(6);
+}
+total: (a: A, b: A) -> sum_t<A> = a + b;
+A: type = {
+    public v: int = 1;
+    operator=: (out this, x: int) = { v = x; }
+    operator=: (out this, that) = { v = that.v; }
+}
+operator+: (a: A, b: A) -> A = A(a.v + b.v);
+main: () = {
+    k: K = ();
+    std::cout << k.k.v << " " << k.t.v << " " << total(A(1), A(2)).v << "\n";
+}

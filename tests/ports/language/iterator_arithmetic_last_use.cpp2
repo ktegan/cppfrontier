@@ -1,0 +1,26 @@
+// Source: LANGUAGE.md "Moves and last use": a local whose initializer is an
+// operand of `+` or `-`, or an argument of a function of `std`, that holds
+// an iterator, `q := p + 1` or `j := std::next(it)` for `p` and `it` that
+// refer into `v`, refers into `v` as they do, so a later mention
+// keeps `v` from being moved before it. Upstream moves `v`, `w` and `x`,
+// and the reads find freed memory.
+sink: (copy v: std::vector<int>) = std::cout << "sink " << v.ssize() << "\n";
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    p := v.begin();
+    q := p + 1 + 1;
+    sink(v);
+    std::cout << q* << "\n";
+
+    w: std::vector<int> = (4, 5, 6);
+    it := w.begin();
+    j := std::next(it);
+    sink(w);
+    std::cout << j* << "\n";
+
+    x: std::vector<int> = (7, 8, 9);
+    first := x.cbegin();
+    last := first + 2 - 1;
+    sink(x);
+    std::cout << last* << "\n";
+}

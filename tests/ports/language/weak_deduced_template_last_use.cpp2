@@ -1,0 +1,23 @@
+// Source: LANGUAGE.md "Moves and last use": a local made by a call of a
+// standard class template whose arguments the call deduces, with an
+// argument that observes a smart pointer, `t := std::tuple(0, h);`,
+// `p := std::pair(h, 1);` or `v := std::vector{h};` for a `std::weak_ptr`
+// `h`, observes it too, as does a copy of its member, `g := p.first;`, so a
+// later `lock()` through one keeps `o` from being moved before it: each
+// optional copies `o`, and `lock()` still finds the string.
+// Upstream moves `o` into the optional, and `lock()` returns an empty
+// pointer once it is reset.
+size_of: (p: std::shared_ptr<std::string>) -> std::size_t = { if p { return p*.size(); } return 0; }
+main: () = {
+    o: std::shared_ptr<std::string> = std::make_shared<std::string>("a shared string long enough for the heap");
+    h := std::weak_ptr(o);
+    t := std::tuple(0, h);
+    p := std::pair(h, 1);
+    v := std::vector{h};
+    g := p.first;
+    bag: std::optional<std::shared_ptr<std::string>> = o;
+    std::cout << size_of(bag*) << "\n";
+    bag.reset();
+    std::cout << size_of(std::get<1>(t).lock()) << " " << size_of(p.first.lock()) << "\n";
+    std::cout << size_of(v[0].lock()) << " " << size_of(g.lock()) << "\n";
+}

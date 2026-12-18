@@ -1,0 +1,21 @@
+// flags: -experiment=try-operator
+// `e?` is a postfix operator, so a subscript may follow it, as `f(x)?[0]`.
+values: (i: int) -> std::optional<std::vector<int>> = {
+    if i == 0 { return std::nullopt; }
+    return std::vector<int>(3, i);
+}
+pairs: (i: int) -> std::expected<std::map<int, std::pair<int, int>>, std::string> = {
+    if i < 0 { return std::unexpected<std::string>("negative"); }
+    m: std::map<int, std::pair<int, int>> = ();
+    m[i] = std::pair<int, int>(i, i * 2);
+    return m;
+}
+first: (i: int) -> std::optional<int> = values(i)?[2];
+second: (i: int) -> std::expected<int, std::string> = {
+    x := pairs(i)?[i].second;
+    return x + 1;
+}
+main: () = {
+    std::cout << first(4).value() << first(0).has_value() << "\n";
+    std::cout << second(3).value() << second(-1).error() << "\n";
+}

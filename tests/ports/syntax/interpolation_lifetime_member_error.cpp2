@@ -1,0 +1,27 @@
+// Source: LANGUAGE.md "String interpolation": a typed value of a view type,
+// `:V = lit`, refers into the interpolation's temporary std::string, as
+// `V(lit)` does, and a member of a view or pointer type assigned through an
+// object of a type declared here, `o.v = lit`, outlives it, as `this.v` does.
+// A std::string member is no error. Upstream emits all of them, and the views
+// dangle.
+// expect-error: (16,43): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive - use std::string
+// expect-error: (19,30): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive - use std::string
+// expect-error: (21,12): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive - use std::string
+// expect-error: (22,11): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive - use std::string
+holder: @struct type = {
+    sv: std::string_view = ();
+    p: *const char = "";
+    s: std::string = ();
+}
+set: (inout h: holder, x: int) = { h.sv = "(x)$"; h.s = "(x)$"; }
+main: () = {
+    x := 1;
+    w := :std::string_view = "(x)$";
+    h: holder = ();
+    h.sv = "(x)$";
+    h.p = "(x)$".c_str();
+    h.s = "(x)$";
+    t: std::string = :std::string_view = "(x)$";
+    h.set(x);
+    std::cout << w << h.sv << h.p << h.s << t;
+}

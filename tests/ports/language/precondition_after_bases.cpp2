@@ -1,0 +1,58 @@
+// Source: contracts.md "pre" and types.md "operator=". A constructor's
+// precondition that names `this` or a base's data member, or calls a member
+// function with `this`, its type's or a base's, in its group too, is checked
+// after the bases are initialized, so it may read them; one that names none is
+// checked first.
+reporter: type = {
+    public name: std::string;
+    operator=: (out this, n: std::string) = { name = n; std::cout << "reporter " << name << "\n"; }
+    ok: (this) -> bool = { std::cout << "ok? " << name << "\n"; return true; }
+}
+W: type = {
+    this: reporter = ("w");
+    operator=: (out this, x: int) pre(ok(), "ok") pre(x > 0) = { }
+}
+V: type = {
+    this: reporter = ("v");
+    public n: int;
+    operator=: (out this, x: int) pre(this.ok()) = { n = x; }
+}
+X: type = {
+    this: reporter = ("x");
+    public n: int = 1;
+    operator=: (out this, x: int) pre(check(x), "x") = { }
+    operator=: (out this, x: int, y: int) pre(this.name.ssize() == 1) = { n = x + y; }
+}
+Y: type = {
+    this: reporter = ("y");
+    public n: int = 1;
+    operator=: (out this, x: int) pre(name.ssize() == 1) = { n = x; }
+}
+G: type = {
+    this: reporter = ("g");
+    operator=: (out this, x: int) pre<this>(x > 0, "x") = { }
+    is_active: (this) -> bool = { std::cout << "is_active " << name << "\n"; return true; }
+    report_violation: (this, msg: * const char) = { std::cout << name << " violation " << msg << "\n"; }
+}
+holder: type = {
+    public grp: G = (1);
+}
+H: type = {
+    this: holder = ();
+    public n: int = 1;
+    operator=: (out this, x: int) pre<grp>(x > 0, "h") = { n = x; }
+}
+check: (x: int) -> bool = { std::cout << "check " << x << "\n"; return x > 0; }
+main: () = {
+    w: W = (3);
+    v: V = (4);
+    std::cout << v.n << "\n";
+    x: X = (1);
+    x2: X = (1, 2);
+    std::cout << x2.n << "\n";
+    y: Y = (5);
+    std::cout << y.n << "\n";
+    g: G = (0);
+    h: H = (0);
+    std::cout << h.n << "\n";
+}

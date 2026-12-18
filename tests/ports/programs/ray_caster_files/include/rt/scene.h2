@@ -1,0 +1,45 @@
+// A scene: surfaces, materials and a light, and the functions the
+// translation units define.
+#include "rt/hittable.h2"
+#include "rt/material.h2"
+#include <vector>
+
+rt: namespace = {
+
+scene: type = {
+    public objects: std::vector<std::unique_ptr<hittable>> = ();
+    public materials: std::vector<material> = ();
+    public light: vec3 = (-1.0, 2.0, -1.0);
+    public rays_cast: int = 0;
+
+    operator=: (out this) = { }
+    operator=: (out this, move that) = { }
+
+
+    add: (inout this, move h: std::unique_ptr<hittable>) = objects.push_back(h);
+
+    add_material: (inout this, m: material) -> int = {
+        materials.push_back(m);
+        return cpp2::unchecked_narrow<int>(materials.ssize()) - 1;
+    }
+
+    closest: (inout this, r: ray) -> std::optional<hit_record> = {
+        rays_cast++;
+        best: std::optional<hit_record> = ();
+        limit := 1e9;
+        for objects do (o) {
+            h := o*.hit(r, 0.001, limit);
+            if h {
+                limit = h*.t;
+                best = h;
+            }
+        }
+        return best;
+    }
+}
+
+}
+
+auto build_scene(int variant) -> rt::scene;
+auto render(rt::scene& s, int width, int height) -> std::string;
+auto describe(rt::scene const& s) -> std::string;

@@ -1,0 +1,20 @@
+// Source: safety.md "Integer mixed-sign <, <=, >, and >=", applied to `==`,
+// `!=` and an `is` test or inspect pattern with a value: `u == -1` for an
+// unsigned `u` converts `-1` to the largest value, so it is rejected, while
+// a non-negative decimal literal, `count == 0`, compares with either
+// signedness by value. Upstream compiles `==`, `!=` and `is`, with a
+// -Wsign-compare warning at most.
+// errors-from: clang
+// expect-error: 'u == -1' is a mixed signed/unsigned comparison
+// expect-error: 'u != i' is a mixed signed/unsigned comparison
+// expect-error: 'u is (-1)' is a mixed signed/unsigned comparison
+// expect-error: 'u is -1' is a mixed signed/unsigned comparison
+all_ones: (u: u32) -> bool = u == -1;
+differ: (u: u32, i: i32) -> bool = u != i;
+test_all_ones: (u: u32) -> bool = u is (-1);
+empty: (count: std::size_t) -> bool = count == 0;
+name: (u: u32) -> std::string = inspect u -> std::string { is -1 = "all ones"; is _ = "other"; };
+
+main: () = {
+    std::cout << all_ones(1u) << differ(1u, 1) << test_all_ones(1u) << empty(0u) << name(1u) << "\n";
+}

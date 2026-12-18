@@ -1,0 +1,28 @@
+// Source: LANGUAGE.md "Returned addresses": a returned part of the caller's
+// object, of an `in` or `inout` parameter of a class type, a pointer's
+// pointee or a view's element, is a view that outlives the function, as is
+// a view element of a local container of views, or a part of what a call
+// returns by reference or a view's element (`view_part_return_error` port).
+rec: @struct type = { name: std::string = (); }
+element: (v: std::vector<std::string>) -> std::string_view = v[0];
+last: (inout v: std::vector<std::string>) -> std::string_view = v.back();
+pointee: (p: * const std::string) -> std::string_view = p*;
+member: (x: rec) -> std::string_view = x.name;
+spanned: (s: std::span<const std::string>) -> std::string_view = s[1];
+viewed: (s: std::string) -> std::string_view = {
+    views: std::vector<std::string_view> = (s);
+    return views[0];
+}
+held: std::vector<std::string> = ("epsilon", "zeta");
+held_ref: () -> forward std::vector<std::string> = held;
+held_span: () -> std::span<std::string> = held;
+by_reference: () -> std::string_view = held_ref()[0];
+span_element: () -> std::string_view = held_span()[1];
+main: () = {
+    v: std::vector<std::string> = ("alpha", "beta");
+    s: std::string = "gamma";
+    r: rec = ("delta");
+    std::cout << element(v) << " " << last(v) << " " << pointee(s&) << " " << member(r) << " "
+              << spanned(v) << " " << viewed(s) << " " << by_reference() << " " << span_element()
+              << "\n";
+}

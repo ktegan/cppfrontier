@@ -1,0 +1,39 @@
+// Source: LANGUAGE.md "Moves and last use": an operator `b[s]` or `b(s)` of
+// a type of this program calls its member operator function, which a Cpp1
+// line cannot add to, also when a Cpp1 class declares an operator: a
+// container of `decltype(w)` for `w := b[s]` is a container of views, so a
+// later mention of it keeps `s` from being moved: `take(s)` copies. So does
+// `wt := b / t`, as no Cpp1 line spells `operator/`, so `take(t)` copies. A
+// Cpp1 line that spells `operator%` may declare another one taking `b`, so
+// the result of `b % u` is not known, and a container of `decltype(wu)` is
+// not known to refer: `take(u)` moves, and the program reads `wu` alone,
+// before it. Upstream moves `s` and `t`, and the views read freed memory.
+struct cpp1_cut { std::string_view operator[](const std::string& s) const { return s; } };
+struct cpp1_other { int k; };
+inline int operator%(cpp1_other o, int n) { return o.k % n; }
+splitter: @struct type = {
+    n: int;
+    operator[]: (this, s: std::string) -> std::string_view = std::string_view(s).substr(0, n);
+}
+operator/: (b: splitter, s: std::string) -> std::string_view = std::string_view(s).substr(0, b.n);
+operator%: (b: splitter, s: std::string) -> std::string_view = std::string_view(s).substr(0, b.n);
+take: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    b: splitter = (13);
+    s: std::string = "astonishingly long first word, then the rest";
+    w := b[s];
+    ws: std::vector<decltype(w)> = (w);
+    ns := take(s);
+    std::cout << ns << " [" << ws[0] << "]\n";
+
+    t: std::string = "astonishingly long first word, then the rest";
+    wt := b / t;
+    wts: std::vector<decltype(wt)> = (wt);
+    nt := take(t);
+    std::cout << nt << " [" << wts[0] << "]\n";
+
+    u: std::string = "astonishingly long first word, then the rest";
+    wu := b % u;
+    std::cout << "[" << wu << "] ";
+    std::cout << take(u) << "\n";
+}

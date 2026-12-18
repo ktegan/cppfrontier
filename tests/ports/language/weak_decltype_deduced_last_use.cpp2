@@ -1,0 +1,19 @@
+// Source: LANGUAGE.md "Moves and last use": a local whose type is unknown
+// but whose initializer observes, `g := std::get<1>(t);` for
+// `t := std::tuple(0, h);` and `h := std::weak_ptr(o);`, observes, and so
+// does a standard class template of its `decltype`,
+// `hs: std::vector<decltype(g)>`, which a `std::weak_ptr` inserted into it
+// makes observe `o` rather than take it over, so a later `hs.back().lock()`
+// keeps `o` from being moved before it: `take` copies.
+// Upstream moves `o`, and the lock finds it expired.
+take: (copy x: std::shared_ptr<std::string>) -> std::size_t = x*.size();
+main: () = {
+    o: std::shared_ptr<std::string> = std::make_shared<std::string>("a string a weak_ptr observes");
+    h := std::weak_ptr(o);
+    t := std::tuple(0, h);
+    g := std::get<1>(t);
+    hs: std::vector<decltype(g)> = ();
+    hs.emplace_back(g);
+    n := take(o);
+    std::cout << n << " " << (hs.back().lock() != nullptr) << "\n";
+}

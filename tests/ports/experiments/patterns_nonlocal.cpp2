@@ -1,0 +1,15 @@
+// Experiment patterns (docs/EXPERIMENTS.md) outside a function: an inspect
+// expression's lambda at namespace scope captures nothing, and an inspect
+// nested in its alternative's value, in the lambda's body, captures the
+// names the alternative binds.
+// flags: -experiment=patterns
+k: int = 3;
+tens: int = inspect k + 0 -> int {
+    is int as n = inspect n -> int { is (3) = n * 10; is _ = n; };
+    is _ = 0;
+};
+next: int = inspect k * 2 -> int {
+    is int as n = inspect n + 1 -> int { is (7) = n; is _ = 0; };
+    is _ = 0;
+};
+main: () = { std::cout << tens << " " << next << "\n"; }

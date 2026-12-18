@@ -1,0 +1,11 @@
+// flags: -experiment=linear
+// Source: docs/experiments/linear.md: the move assignment @linear generates
+// cannot assign a const member; the message says to write it, leaving the
+// member with 'k = _;', since @copy_constructible would make the type
+// copyable.
+// expect-error: (8,5): error: 'k' is const, so the 'operator=: (inout this, move that)' that @linear generates cannot assign it - write that assignment, which may leave 'k' as it is with 'k = _;'
+token: @linear type = {
+    public k: const int = 1;
+    done: (move this) = { }
+}
+main: () = { }

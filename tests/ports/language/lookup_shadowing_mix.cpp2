@@ -1,0 +1,50 @@
+// Source: cppfront lookup, shadowing and qualified UFCS, combined. A loop's
+// `next` names the outer `i` that a body local `i` shadows, and the outer `j`
+// that the loop parameter `j` shadows. `s.N::get()` and the other qualified
+// calls name a namespace through aliases, `s.N::S::get()` and `s.SA::get()`
+// the member. A default argument `3.f()` in `N` finds `N::f`, which hides
+// the global `f`. A generic lambda and a function template inside a type
+// with a member `size2` call the free `size2` the member hides.
+// Upstream lets the loop parameter shadow `j` in `next` and does not
+// compile `x.N::f()` for a free function or the hidden free function.
+N: namespace = {
+    S: @value type = { public v: int = 1; get: (this) -> int = v + 10; }
+    get: (s: S) -> int = s.v + 20;
+    I: namespace = { get: (s: S) -> int = s.v + 30; }
+}
+M: namespace == N;
+MI: namespace == N::I;
+get: (s: N::S) -> int = s.v + 40;
+SA: type == N::S;
+f: (x: int) -> int = 1;
+P: namespace = {
+    f: (x: double) -> int = 2;
+    g: (n: int = 3.f()) -> int = n;
+    k: () -> int = 3.f();
+}
+size2: (v: std::vector<int>) -> int = unchecked_narrow<int>(v.ssize()) * 2;
+T: type = {
+    size2: (this) -> int = 0;
+    run: (this) -> int = {
+        l := :(x) -> int = x.size2();
+        v: std::vector<int> = (1, 2);
+        return l(v);
+    }
+    tmpl: <U> (this, x: U) -> int = x.size2();
+}
+main: () = {
+    i := 0;
+    s := 0;
+    while i < 3 next i++ {
+        i := 10;
+        s += i;
+    }
+    j := 0;
+    for (1, 2, 3) next j++ do (j) { s += j; }
+    std::cout << i << " " << j << " " << s << "\n";
+    o: N::S = ();
+    std::cout << o.get() << " " << o.N::get() << " " << o.M::get() << " " << o.MI::get() << " "
+              << o.::get() << " " << o.N::S::get() << " " << o.SA::get() << "\n";
+    t: T = ();
+    std::cout << P::g() << P::k() << " " << t.run() << t.tmpl(:std::vector<int> = (1)) << "\n";
+}

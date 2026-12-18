@@ -1,0 +1,6 @@
+// expect-error: 4:12 [ufcs-no-viable]
+main: () = {
+    v: std::vector<int> = (1, 2);
+    x := v.frob<int>(0);
+    std::cout << x;
+}

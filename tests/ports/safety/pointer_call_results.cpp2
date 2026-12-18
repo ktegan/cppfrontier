@@ -1,0 +1,23 @@
+// Source: safety.md "Pointer arithmetic": arithmetic is rejected on what is a
+// pointer, and calling a function pointer gives what the function returns, so
+// `next(3)++` and `make()[1]` are not pointer arithmetic, nor is arithmetic on
+// a `bool` from comparing pointers. Upstream rejects all three.
+#include <iostream>
+#include <vector>
+
+square: (x: int) -> int = x * x;
+digits: () -> std::vector<int> = (4, 5, 6);
+
+main: () = {
+    next: *(x: int) -> int = square&;
+    r := next(3);
+    r++;
+    std::cout << r << " " << next(2) + 1 << " " << 1 + next(4) << "\n";
+    make: *() -> std::vector<int> = digits&;
+    std::cout << make()[1] << "\n";
+    i := 1;
+    p: *int = i&;
+    q: *int = i&;
+    same := p == q;
+    std::cout << same + 1 << "\n";
+}

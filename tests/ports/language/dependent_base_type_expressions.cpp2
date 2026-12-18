@@ -1,0 +1,28 @@
+// Source: Cpp1 [temp.dep]/3: a name of a dependent base is named through the
+// base, also in an expression in a type: `decltype(vt())` and
+// `sizeof(vt)` name the base's nested type `typename b<T>::vt`, and the
+// template argument `sv` names its static member `b<T>::sv`, in a data
+// member, a type alias, a parameter, a return type and a local. Upstream
+// emits the bare names, which do not compile.
+b: <T> type = {
+    vt: type == T;
+    sv: int == 3;
+}
+d: <T> type = {
+    this: b<T> = ();
+    m: decltype(vt()) = 3;
+    a: type == decltype(vt{});
+    arr: std::array<int, sizeof(vt)> = ();
+    arr2: std::array<int, sv> = ();
+    f: (this, x: decltype(vt())) -> a = x + m;
+    g: (this) -> std::array<int, sizeof(vt)> = arr;
+    h: (this) -> std::array<int, sv> = arr2;
+    k: (this, x: std::array<int, sv>) -> std::size_t = {
+        l: std::array<int, sv> = x;
+        return l.size() + arr2.size();
+    }
+}
+main: () = {
+    x: d<int> = ();
+    std::cout << x.f(1) << " " << x.g().size() << " " << x.h().size() << " " << x.k(x.h()) << "\n";
+}

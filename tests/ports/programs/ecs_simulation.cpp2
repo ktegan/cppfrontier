@@ -1,0 +1,250 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: an entity-component simulation with components in
+// a std::variant read through `is`, `as` and inspect, member function
+// templates returning pointers into the variant, systems behind an
+// @interface held in unique_ptr, a @polymorphic_base hierarchy three deep
+// with base constructor calls and a final override, `is` and `as` on
+// pointers to const, and a forward return of a vector element.
+
+#include <algorithm>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <string>
+#include <variant>
+#include <vector>
+
+position: @value type = {
+    public x: int = 0;
+    public y: int = 0;
+    operator=: (out this, x_: int, y_: int) = { x = x_; y = y_; }
+}
+
+velocity: @struct type = { dx: int = 0; dy: int = 0; }
+health: @struct type = { hp: int = 10; max_hp: int = 10; }
+tag: @struct type = { label: std::string = "?"; }
+
+component: type == std::variant<velocity, health, tag>;
+
+entity: type = {
+    public id: int = 0;
+    public pos: position = ();
+    public parts: std::vector<component> = ();
+    public alive: bool = true;
+
+    operator=: (out this, id_: int, p: position) = { id = id_; pos = p; }
+    operator=: (out this, that) = { id = that.id; pos = that.pos; parts = that.parts; alive = that.alive; }
+
+    find: <C> (inout this) -> * C = {
+        for parts do (inout c) {
+            if c is C { return std::get_if<C>(c&); }
+        }
+        return nullptr;
+    }
+
+    has: <C> (this) -> bool = std::ranges::any_of(parts, :(c: component) = c is C;);
+
+    name: (this) -> std::string = {
+        for parts do (c) {
+            if c is tag { return (c as tag).label; }
+        }
+        return "#(id)$";
+    }
+}
+
+world: type = {
+    public entities: std::vector<entity> = ();
+    public tick: int = 0;
+    public events: std::vector<std::string> = ();
+    next_id: int = 1;
+
+    spawn: (inout this, p: position, parts: std::vector<component>) -> forward entity = {
+        _ = entities.emplace_back(next_id, p);
+        next_id++;
+        entities.back().parts = parts;
+        return entities.back();
+    }
+
+    log: (inout this, s: std::string) = events.push_back("[(tick)$] (s)$");
+
+    at: (this, p: position) -> std::vector<int> = {
+        ids: std::vector<int> = ();
+        for entities do (e) {
+            if e.alive && e.pos == p { ids.push_back(e.id); }
+        }
+        return ids;
+    }
+}
+
+sim_system: @interface type = {
+    name: (this) -> std::string;
+    update: (inout this, inout w: world);
+}
+
+movement: type = {
+    this: sim_system = ();
+    width: int = 10;
+    height: int = 10;
+    public moves: int = 0;
+
+    operator=: (out this, w: int, h: int) = { width = w; height = h; }
+
+    name: (override this) -> std::string = "movement";
+
+    update: (override inout this, inout w: world) = {
+        for w.entities do (inout e) {
+            if !e.alive { continue; }
+            v := e.find<velocity>();
+            if !v { continue; }
+            nx := e.pos.x + v*.dx;
+            ny := e.pos.y + v*.dy;
+            if nx < 0 || nx >= width { v*.dx = -v*.dx; nx = e.pos.x + v*.dx; }
+            if ny < 0 || ny >= height { v*.dy = -v*.dy; ny = e.pos.y + v*.dy; }
+            e.pos = position(nx, ny);
+            moves++;
+        }
+    }
+}
+
+combat: type = {
+    this: sim_system = ();
+    damage: int = 3;
+
+    operator=: (out this, d: int) = { damage = d; }
+
+    name: (override this) -> std::string = "combat";
+
+    update: (override inout this, inout w: world) = {
+        for w.entities do (inout e) {
+            if !e.alive { continue; }
+            others := w.at(e.pos);
+            if others.ssize() < 2 { continue; }
+            h := e.find<health>();
+            if !h { continue; }
+            h*.hp -= damage * (cpp2::unchecked_narrow<int>(others.ssize()) - 1);
+            w.log("(e.name())$ hit, hp (h*.hp)$");
+            if h*.hp <= 0 {
+                e.alive = false;
+                w.log("(e.name())$ destroyed");
+            }
+        }
+    }
+}
+
+regen: type = {
+    this: sim_system = ();
+    every: int;
+
+    operator=: (out this, n: int) = { every = n; }
+
+    name: (override this) -> std::string = "regen every (every)$";
+
+    update: (override inout this, inout w: world) = {
+        if w.tick % every != 0 { return; }
+        for w.entities do (inout e) {
+            if e.alive {
+                h := e.find<health>();
+                if h && h*.hp < h*.max_hp { h*.hp++; }
+            }
+        }
+    }
+}
+
+// Agents: a small class hierarchy with a polymorphic base.
+agent: @polymorphic_base type = {
+    public entity_id: int = 0;
+    operator=: (out this, id: int) = { entity_id = id; }
+    decide: (virtual this, _: world) -> std::string = "idle";
+    kind: (virtual this) -> std::string = "agent";
+}
+
+hunter: type = {
+    this: agent;
+    public target: int = 0;
+    operator=: (out this, id: int, t: int) = { agent = (id); target = t; }
+    decide: (override this, w: world) -> std::string = {
+        for w.entities do (e) {
+            if e.id == target {
+                if e.alive { return "chase #(target)$"; }
+                return "celebrate";
+            }
+        }
+        return "search";
+    }
+    kind: (override this) -> std::string = "hunter";
+}
+
+coward: type = {
+    this: hunter;
+    operator=: (out this, id: int, t: int) = { hunter = (id, t); }
+    decide: (override this, w: world) -> std::string = {
+        d := hunter::decide(w);
+        if d.starts_with("chase") { return "flee from #(target)$"; }
+        return d;
+    }
+    kind: (final this) -> std::string = "coward";
+}
+
+describe: (a: agent, w: world) -> std::string = {
+    extra: std::string = "";
+    if a& is *const hunter { extra = " (target #((a& as *const hunter)*.target)$)"; }
+    return "(a.kind())$ of #(a.entity_id)$(extra)$: (a.decide(w))$";
+}
+
+render: (w: world, width: int, height: int) -> std::string = {
+    grid: std::vector<std::string> = (height as size_t, std::string(width as size_t, '.'));
+    for w.entities do (e) {
+        if !e.alive { continue; }
+        ch := '?';
+        if e.has<velocity>() { ch = 'm'; } else { ch = 's'; }
+        if e.has<health>() && ch == 'm' { ch = 'M'; }
+        cell := grid[e.pos.y]&;
+        if cell*[e.pos.x] != '.' { cell*[e.pos.x] = '*'; } else { cell*[e.pos.x] = ch; }
+    }
+    out: std::string = ();
+    for grid do (row) { out += row + "\n"; }
+    return out;
+}
+
+main: () = {
+    w: world = ();
+    _ = w.spawn(position(0, 0), :std::vector<component> = (velocity(1, 1), health(9, 9), tag("rover")));
+    _ = w.spawn(position(7, 7), :std::vector<component> = (velocity(-1, 0), health(12, 12), tag("drifter")));
+    _ = w.spawn(position(4, 4), :std::vector<component> = (health(30, 30), tag("tower")));
+    (inout last := w.spawn(position(9, 0), std::vector<component>())) {
+        last.parts.push_back(velocity(0, 1));
+        last.parts.push_back(health(5, 5));
+    }
+
+    systems: std::vector<std::unique_ptr<sim_system>> = ();
+    systems.push_back(std::make_unique<movement>(8, 8));
+    systems.push_back(std::make_unique<combat>(4));
+    systems.push_back(std::make_unique<regen>(3));
+    for systems do (s) { std::cout << "sim_system: (s*.name())$\n"; }
+
+    agents: std::vector<std::unique_ptr<agent>> = ();
+    agents.push_back(std::make_unique<agent>(3));
+    agents.push_back(std::make_unique<hunter>(1, 4));
+    agents.push_back(std::make_unique<coward>(2, 1));
+
+    std::cout << render(w, 10, 10);
+    for 1 ..= 12 do (t) {
+        w.tick = t;
+        for systems do (s) { s*.update(w); }
+    }
+    std::cout << "after (w.tick)$ ticks:\n" << render(w, 10, 10);
+    for w.events do (e) { std::cout << e << "\n"; }
+    for w.entities do (e) {
+        hp := 0;
+        for e.parts do (c) {
+            hp = inspect c -> int {
+                is health = std::get<health>(c).hp;
+                is _ = hp;
+            };
+        }
+        std::cout << "(e.name())$ at ((e.pos.x)$,(e.pos.y)$) hp (hp)$ alive (e.alive)$\n";
+    }
+    for agents do (a) { std::cout << describe(a*, w) << "\n"; }
+    m := systems[0].get() as *movement;
+    if m { std::cout << "moves: (m*.moves)$\n"; }
+}

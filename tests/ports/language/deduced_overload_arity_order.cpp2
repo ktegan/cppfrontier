@@ -1,0 +1,19 @@
+// Source: functions.md: an expression body `= expr;` deduces the result
+// type, and overloads are told apart by their parameters. A deduced
+// function needs only the overloads its calls' argument counts may select,
+// so two deduced overloads that each call a third with more arguments are
+// no cycle.
+// Upstream: compiles; reports nothing.
+#include <iostream>
+H: type = {
+    public total: int = 0;
+    add: (inout this, a: int, b: int, c: int) = { total += a + b + c; }
+    add: (inout this, a: int, b: int) = add(a, b, 0);
+    add: (inout this, a: int) = add(a, 0, 0);
+}
+main: () = {
+    h: H = ();
+    h.add(1);
+    h.add(2, 3);
+    std::cout << h.total << "\n";
+}

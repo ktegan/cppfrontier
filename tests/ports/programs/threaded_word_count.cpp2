@@ -1,0 +1,248 @@
+// Source: written for cppfrontier as a larger program that leans on the
+// standard library. Exercises: a parallel word count and job pipeline with
+// deterministic output: a bounded channel class template over a mutex and
+// condition variables, std::jthread workers capturing locals by address,
+// atomics with fetch_add, wait and notify and a compare-exchange loop,
+// std::latch, std::barrier, stop tokens, std::async futures and a
+// std::promise moved into a thread.
+
+#include <atomic>
+#include <barrier>
+#include <condition_variable>
+#include <format>
+#include <functional>
+#include <future>
+#include <iostream>
+#include <latch>
+#include <map>
+#include <mutex>
+#include <numeric>
+#include <optional>
+#include <queue>
+#include <string>
+#include <thread>
+#include <vector>
+
+// A bounded blocking queue that closes.
+channel: <T, capacity: std::size_t> type = {
+    mtx: std::mutex = ();
+    not_empty: std::condition_variable = ();
+    not_full: std::condition_variable = ();
+    items: std::queue<T> = ();
+    closed: bool = false;
+
+    operator=: (out this) = { }
+
+    push: (inout this, move value: T) -> bool = {
+        lock: std::unique_lock<std::mutex> = (mtx);
+        not_full.wait(lock, :() -> bool = closed || items.size() < capacity);
+        if closed { return false; }
+        items.push(value);
+        lock.unlock();
+        not_empty.notify_one();
+        return true;
+    }
+
+    pop: (inout this) -> std::optional<T> = {
+        lock: std::unique_lock<std::mutex> = (mtx);
+        not_empty.wait(lock, :() -> bool = closed || !items.empty());
+        if items.empty() { return std::nullopt; }
+        v: T = items.front();
+        items.pop();
+        lock.unlock();
+        not_full.notify_one();
+        return v;
+    }
+
+    close: (inout this) = {
+        (_: std::scoped_lock<std::mutex> = (mtx)) {
+            closed = true;
+        }
+        not_empty.notify_all();
+        not_full.notify_all();
+    }
+}
+
+job: @value type = {
+    public id: int = 0;
+    public text: std::string = ();
+    operator=: (out this, i: int, t: std::string) = { id = i; text = t; }
+}
+
+result: @struct type = {
+    id: int = 0;
+    words: int = 0;
+    longest: std::string = ();
+}
+
+count_words: (text: std::string_view) -> result = {
+    r: result = ();
+    in_word := false;
+    start: std::size_t = 0;
+    for std::views::iota(0uz, text.size() + 1) do (i) {
+        is_space := i == text.size() || text[i] == ' ';
+        if !is_space && !in_word { in_word = true; start = i; }
+        if is_space && in_word {
+            in_word = false;
+            r.words++;
+            w := text.substr(start, i - start);
+            if w.size() > r.longest.size() { r.longest = w; }
+        }
+    }
+    return r;
+}
+
+// Totals guarded by a mutex; a scoped lock in a statement parameter.
+tally: type = {
+    mtx: std::mutex = ();
+    by_id: std::map<int, result> = ();
+
+    add: (inout this, r: result) = {
+        (_: std::lock_guard<std::mutex> = (mtx)) {
+            by_id[r.id] = r;
+        }
+    }
+    snapshot: (inout this) -> std::map<int, result> = {
+        _: std::lock_guard<std::mutex> = (mtx);
+        return by_id;
+    }
+}
+
+parallel_sum: (data: std::vector<i64>, parts: int) -> i64 = {
+    futures: std::vector<std::future<i64>> = ();
+    chunk := data.ssize() / parts;
+    for std::views::iota(0, parts) do (p) {
+        first := p * chunk;
+        last := data.ssize();
+        if p != parts - 1 { last = first + chunk; }
+        futures.push_back(std::async(std::launch::async,
+            :() -> i64 = {
+                s: i64 = 0;
+                for std::views::iota(first$, last$) do (i) { s += data$[i]; }
+                return s;
+            }));
+    }
+    total: i64 = 0;
+    for futures do (inout f) { total += f.get(); }
+    return total;
+}
+
+main: () -> int = {
+    texts: std::vector<std::string> = (
+        "the quick brown fox jumps over the lazy dog",
+        "a journey of a thousand miles begins with a single step",
+        "to be or not to be",
+        "all that glitters is not gold",
+        "brevity is the soul of wit",
+        "the early bird catches the worm",
+        "fortune favours the bold",
+        "knowledge is power"
+    );
+
+    jobs: channel<job, 2> = ();
+    totals: tally = ();
+    processed: std::atomic<int> = 0;
+    words_seen: std::atomic<i64> = 0;
+
+    {
+        workers: std::vector<std::jthread> = ();
+        for std::views::iota(0, 3) do (_) {
+            _ = workers.emplace_back(:() = {
+                while true {
+                    j := jobs&$*.pop();
+                    if !j { break; }
+                    r := count_words(j*.text);
+                    r.id = j*.id;
+                    _ = words_seen&$*.fetch_add(r.words);
+                    totals&$*.add(r);
+                    processed&$*++;
+                }
+            });
+        }
+        id := 0;
+        for texts do (t) {
+            id++;
+            _ = jobs.push(job(id, t));
+        }
+        jobs.close();
+    }
+
+    std::cout << std::format("processed {} jobs, {} words\n", processed.load(), words_seen.load());
+    snap := totals.snapshot();
+    _ = totals;
+    for snap do (kv) {
+        std::cout << std::format("job {}: {} words, longest '{}'\n", kv.first, kv.second.words, kv.second.longest);
+    }
+    _ = jobs.push(job(99, "late"));
+    std::cout << "push after close accepted: " << jobs.push(job(100, "late")) << "\n";
+    _ = jobs;
+
+    // Phases with a barrier: each worker writes its slot, then all read all.
+    {
+        n := 4;
+        slots: std::vector<int> = ();
+        slots.resize(n as std::size_t);
+        sums := slots;
+        phase_done: std::barrier<> = (n);
+        ready: std::latch = (n);
+        threads: std::vector<std::jthread> = ();
+        for std::views::iota(0, n) do (w) {
+            _ = threads.emplace_back(:() = {
+                slots&$*[w$] = (w$ + 1) * 10;
+                phase_done&$*.arrive_and_wait();
+                sums&$*[w$] = std::accumulate(slots&$*.begin(), slots&$*.end(), 0) + w$;
+                ready&$*.count_down();
+            });
+        }
+        ready.wait();
+        std::cout << "barrier sums:";
+        for sums do (s) { std::cout << " " << s; }
+        std::cout << "\n";
+    }
+
+    // Stop tokens: a worker counts until asked to stop at a known value.
+    {
+        reached: std::atomic<int> = 0;
+        go: std::atomic<bool> = false;
+        worker: std::jthread = (:(st: std::stop_token) = {
+            while !st.stop_requested() {
+                if reached&$*.load() < 1000 { reached&$*++; }
+                else { go&$*.store(true); go&$*.notify_one(); std::this_thread::yield(); }
+            }
+        });
+        go.wait(false);
+        _ = worker.request_stop();
+        worker.join();
+        std::cout << "stopped at " << reached.load() << "\n";
+    }
+
+    // Futures over chunks.
+    data: std::vector<i64> = ();
+    for std::views::iota(1, 10001) do (i) { data.push_back(i * i % 97); }
+    std::cout << "parallel sum " << parallel_sum(data, 7) << " serial " << std::accumulate(data.begin(), data.end(), 0 as i64) << "\n";
+
+    // A promise fulfilled by another thread.
+    prom: std::promise<std::string> = ();
+    fut := prom.get_future();
+    t: std::jthread = (:(move p: std::promise<std::string>) = {
+        p.set_value("hello from a thread");
+    }, move prom);
+    std::cout << fut.get() << "\n";
+
+    // An atomic compare-exchange loop for a running maximum.
+    best: std::atomic<int> = 0;
+    {
+        ts: std::vector<std::jthread> = ();
+        for std::views::iota(0, 4) do (k) {
+            _ = ts.emplace_back(:() = {
+                for std::views::iota(0, 500) do (i) {
+                    v := (i * 37 + k$ * 101) % 1013;
+                    cur := best&$*.load();
+                    while cur < v && !best&$*.compare_exchange_weak(cur, v) { }
+                }
+            });
+        }
+    }
+    std::cout << "max " << best.load() << "\n";
+    return 0;
+}

@@ -1,0 +1,52 @@
+// Source: LANGUAGE.md "Moves and last use", Statement parameters: the
+// result of a member or UFCS call on an object of a type the translator
+// cannot see (a template parameter, a type deduced from a parameter `_` or
+// from Cpp1 code) may refer into it, whatever the member, so a later
+// mention of a local made from it, `h := o.view()`, `h := m.find(1)` or
+// `h := p.get()`, keeps the object from being moved before it. Upstream
+// moves the object into `take` and the result reads freed memory.
+#include <map>
+#include <memory>
+#include <string>
+inline auto make_record() { struct r { std::string text; auto view() const { return std::string_view(text); } }; return r{"a long string that is not in the small buffer"}; }
+
+record: type = {
+    public text: std::string = "a long string that is not in the small buffer";
+    operator=: (out this) = { }
+    operator=: (out this, that) = { text = that.text; }
+    view: (this) -> std::string_view = text;
+    text_ptr: (this) -> * const std::string = text&;
+}
+take: (copy x: _) -> int = 1;
+template_view: <T> (copy o: T) = {
+    h := o.view();
+    n := take(o);
+    std::cout << h << " " << n << "\n";
+}
+forward_pointer: (forward o: _) = {
+    h := o.text_ptr();
+    n := take(o);
+    std::cout << h* << " " << n << "\n";
+}
+template_find: <M> (copy m: M) = {
+    h := m.find(1);
+    n := take(m);
+    std::cout << h*.second << " " << n << "\n";
+}
+template_get: <P> (copy p: P) = {
+    h := p.get();
+    n := take(p);
+    std::cout << h* << " " << n << "\n";
+}
+main: () = {
+    template_view(record());
+    forward_pointer(record());
+    m: std::map<int, std::string> = ();
+    m[1] = "a long string that is not in the small buffer";
+    template_find(m);
+    template_get(std::make_shared<std::string>("a long string that is not in the small buffer"));
+    o := make_record();
+    h := o.view();
+    n := take(o);
+    std::cout << h << " " << n << "\n";
+}

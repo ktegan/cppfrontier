@@ -1,0 +1,17 @@
+// Experiment patterns: an inspect that may match no alternative needs `is _`:
+// a @flag_enum value may combine flags, and a guarded tuple pattern may fail.
+// flags: -experiment=patterns
+// errors-from: clang
+// expect-error: (11,25): error: an inspect expression must have an `is _` match-anything wildcard alternative
+// expect-error: (16,39): error: an inspect expression must have an `is _` match-anything wildcard alternative
+#include <utility>
+
+Flags: @flag_enum<u8> type = { a; b; }
+
+f7: (x: Flags) -> int = inspect x -> int {
+    is (Flags::a) = 1;
+    is (Flags::b) = 2;
+    is (Flags::none) = 0;
+};
+f8: (p: std::pair<int, int>) -> int = inspect p -> int { is (a, b) if a > b = 1; };
+main: () = { }

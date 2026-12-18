@@ -1,0 +1,18 @@
+// What a Cpp1 line of a header declares is declared at its `#include` line,
+// as its Cpp2 declarations are: a function whose signature names a header's
+// Cpp1 type, template or alias, a type template whose `requires` clause
+// names its concept, a type whose member function names its template, and
+// an object that calls its function, also by UFCS, follow that line.
+#include <iostream>
+f: (x: hx::s) -> int = x.v;
+g: (b: hx::box<int>) -> int = b.t;
+reg: <T: type> type requires has_v<T> = { public t: T = (); }
+al: (a: hx_alias) -> int = a.v + 10;
+holder: type = { public s: hx::s = (); m: (this, b: hx::box<hx::s>) -> int = b.t.v; }
+cnt: int = hx_free(hx::s()) + 1;
+uf: int = hx::s().hx_free();
+#include "header_later_files/mixed.h2"
+main: () = {
+    std::cout << f(hx::s()) << " " << g(hx::box<int>()) << " " << reg<hx::s>().t.v << " " << al(hx::s()) << " "
+              << holder().m(hx::box<hx::s>()) << " " << cnt << " " << uf << " " << hx2::cpp2_fn(hx::s()) << "\n";
+}

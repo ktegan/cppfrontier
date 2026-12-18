@@ -1,0 +1,48 @@
+// Source: types.md "operator= is generalized": a @struct or
+// @cpp1_rule_of_zero base, whose copies Cpp1 writes, has no assignment when
+// it has a const data member, or a base or data member of such a type, so as
+// for a @polymorphic_base, a derived type's (out this, that) gives no
+// assignments that would assign it, also when the base is declared after the
+// derived type.
+Late: type = {
+    this: LateBase = ();
+    public n: int = 2;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { LateBase = that; n = that.n; }
+}
+LateBase: @struct type = { k: const int = 7; }
+Fixed: @cpp1_rule_of_zero type = { public id: const int = 4; }
+Derived: <T> type = {
+    this: Fixed = ();
+    public n: T = 3;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { Fixed = that; n = that.n; }
+}
+Mid: @struct type = { this: LateBase = (); m: int = 1; }
+Holder: @struct type = { f: Fixed = (); }
+Twice: type = {
+    this: Mid = ();
+    this: Holder = ();
+    public n: int = 4;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { Mid = that; Holder = that; n = that.n; }
+}
+Plain: @struct type = { k: int = 1; }
+Assignable: type = {
+    this: Plain = ();
+    operator=: (out this) = { }
+    operator=: (out this, that) = { Plain = that; }
+}
+main: () = {
+    l: Late = ();
+    l.n = 5;
+    l2: Late = l;
+    d: Derived<int> = ();
+    d.n = 6;
+    d2: Derived<int> = d;
+    t: Twice = ();
+    t2: Twice = t;
+    std::cout << l2.n << l2.k << d2.n << d2.id << t2.n << std::is_copy_assignable_v<Late>
+              << std::is_copy_assignable_v<Derived<int>> << std::is_copy_assignable_v<Assignable>
+              << "\n";
+}

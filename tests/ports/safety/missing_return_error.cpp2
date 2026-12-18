@@ -1,0 +1,32 @@
+// Source: written for cppfrontier. A function with a written result type
+// whose body returns a value must not fall off the end of its body: a path
+// that reaches the closing brace without `return`, `throw` or a call of a
+// function that does not return is `missing-return` there. Upstream emits
+// the function, whose result is then undefined.
+// expect-error: (14,1): error: not every path returns a value
+// expect-error: (20,1): error: not every path returns a value
+// expect-error: (26,1): error: not every path returns a value
+// expect-error: (30,5): error: not every path returns a value
+#include <iostream>
+check: () -> bool = true;
+one_branch: (b: bool) -> int = {
+    if b { return 1; }
+}
+loop_ends: (n: int) -> int = {
+    i := 0;
+    while i < n next i++ {
+        if i == 3 { return i; }
+    }
+}
+breaks: () -> int = {
+    while true {
+        if check() { break; }
+        if check() { return 1; }
+    }
+}
+main: () = {
+    f := :() -> int = {
+        if check() { return 1; }
+    };
+    std::cout << f();
+}

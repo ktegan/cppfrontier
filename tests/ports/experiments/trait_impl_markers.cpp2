@@ -1,0 +1,24 @@
+// Experiment trait: an @impl<Trait, Type> marker looks Type up in its own
+// scope, also in a type, where Type may be a sibling nested type.
+// flags: -experiment=trait
+#include <iostream>
+#include <string>
+Shape: @trait type = { area: (this) -> double; }
+Outer: type = {
+    Inner: @value type = { area: (this) -> double = 3; }
+    Inner_is_Shape: @impl<Shape, Inner> type = { }
+    Deeper: type = {
+        Leaf: @impl<Shape> @value type = { area: (this) -> double = 4; }
+        Inner_too: @impl<Shape, Inner> type = { }
+    }
+}
+N: namespace = {
+    Sq: @value type = { area: (this) -> double = 5; }
+    Holder: type = { Sq_is_Shape: @impl<Shape, Sq> type = { } }
+}
+main: () = {
+    shapes: std::vector<dyn_Shape> = (Outer::Inner(), Outer::Deeper::Leaf(), N::Sq());
+    total := 0.0;
+    for shapes do (s) total += s.area();
+    std::cout << total << "\n";
+}

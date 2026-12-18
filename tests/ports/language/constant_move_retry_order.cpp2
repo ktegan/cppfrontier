@@ -1,0 +1,12 @@
+// Source: hello-world.md "Order-independent by default": a constant moves
+// ahead the constexpr functions it calls with the types they need complete;
+// one that could not move while the types it needs were still moving, as
+// `m` when `c`, which `e` holds, calls it, moves once they have.
+size: int == k() + m();
+j: () -> int == sizeof(e) / sizeof(int);
+k: () -> int == sizeof(d) / sizeof(int);
+c: @struct type = { v: int = k(); w: int = m(); }
+m: () -> int == j();
+e: @struct type = { a: c = (); b: d = (); }
+d: @struct type = { e: c = (); }
+main: () = { std::cout << size << " " << c().v << " " << c().w << "\n"; }

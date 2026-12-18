@@ -1,0 +1,27 @@
+// Source: LANGUAGE.md "Moves and last use": a value inserted into a local
+// of a holder type by `push` of a container adaptor, `q.push(s);`, by
+// `emplace_after` or `insert_after` of a `std::forward_list`, or by a
+// member with template arguments, `var.emplace<0>(s);` for a
+// `std::variant`, refers to the names it mentions, so a later mention of
+// the holder keeps `s` from being moved before it: each `take` copies.
+// Upstream moves the strings, and the views read freed memory.
+take: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    s: std::string = "a string a queue keeps a view of";
+    q: std::queue<std::string_view> = ();
+    q.push(s);
+    ns := take(s);
+    std::cout << ns << " [" << q.front() << "]\n";
+
+    t: std::string = "a string a forward list keeps a view of";
+    l: std::forward_list<std::string_view> = ();
+    l.emplace_after(l.before_begin(), t);
+    nt := take(t);
+    std::cout << nt << " [" << l.front() << "]\n";
+
+    u: std::string = "a string a variant keeps a view of";
+    var: std::variant<std::string_view, int> = 0;
+    var.emplace<0>(u);
+    nu := take(u);
+    std::cout << nu << " [" << std::get<0>(var) << "]\n";
+}

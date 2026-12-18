@@ -1,0 +1,345 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a stack virtual machine with an assembler, values held
+// in std::variant, and a small standard library of builtins. Upstream:
+// assigning a function expression with an inout parameter to a std::map of
+// std::function, for which upstream emits Cpp1 that does not compile.
+
+value: type == std::variant<std::monostate, i64, double, std::string, bool>;
+
+vm_error: type = {
+    public message: std::string = ();
+    public pc: int = -1;
+    operator=: (out this, m: std::string, p: int) = {
+        message = m;
+        pc = p;
+    }
+}
+
+show: (v: value) -> std::string = {
+    return inspect v -> std::string {
+        is std::monostate = "nil";
+        is i64 = cpp2::to_string(v as i64);
+        is double = "(v as double:.2f)$";
+        is std::string = "\"(v as std::string)$\"";
+        is bool = ok_text(v as bool);
+        is _ = "?";
+    };
+}
+
+ok_text: (b: bool) -> std::string = {
+    if b { return "true"; }
+    return "false";
+}
+
+truthy: (v: value) -> bool = {
+    if v is bool { return v as bool; }
+    if v is i64 { return (v as i64) != 0; }
+    if v is std::monostate { return false; }
+    return true;
+}
+
+opcode: @enum<u8> type = {
+    push_int;
+    push_float;
+    push_str;
+    push_nil;
+    load;
+    store;
+    add;
+    sub;
+    mul;
+    div;
+    lt;
+    eq;
+    not_;
+    jump;
+    jump_if_false;
+    call;
+    print;
+    pop;
+    dup;
+    halt;
+}
+
+instr: @struct type = {
+    op: opcode = opcode::halt;
+    i: i64 = 0;
+    f: double = 0.0;
+    s: std::string = ();
+}
+
+arith: <Op> (a: value, b: value, op: Op, pc: int) -> value = {
+    if a is i64 && b is i64 {
+        return op(a as i64, b as i64);
+    }
+    if (a is i64 || a is double) && (b is i64 || b is double) {
+        x: double = 0.0;
+        y: double = 0.0;
+        if a is i64 { x = unchecked_narrow<double>(a as i64); } else { x = a as double; }
+        if b is i64 { y = unchecked_narrow<double>(b as i64); } else { y = b as double; }
+        return op(x, y);
+    }
+    if a is std::string && b is std::string {
+        if constexpr std::is_same_v<Op, std::plus<>> {
+            return (a as std::string) + (b as std::string);
+        }
+    }
+    throw(vm_error("bad operands (show(a))$ and (show(b))$", pc));
+}
+
+machine: type = {
+    code: std::vector<instr>;
+    stack: std::vector<value> = ();
+    vars: std::map<std::string, value> = ();
+    builtins: std::map<std::string, std::function<(inout s: std::vector<value>) -> void>> = ();
+    public output: std::vector<std::string> = ();
+    public steps: int = 0;
+
+    operator=: (out this, move c: std::vector<instr>) = {
+        code = c;
+        builtins["len"] = :(inout s: std::vector<value>) = {
+            v := s.back();
+            s.pop_back();
+            if v is std::string {
+                s.push_back((v as std::string).ssize() as i64);
+            } else {
+                s.push_back(std::monostate());
+            }
+        };
+        builtins["sqrt"] = :(inout s: std::vector<value>) = {
+            v := s.back();
+            s.pop_back();
+            d: double = 0.0;
+            if v is i64 { d = unchecked_narrow<double>(v as i64); } else { d = v as double; }
+            s.push_back(std::sqrt(d));
+        };
+        out := output&;
+        builtins["log"] = :(inout s: std::vector<value>) = {
+            out$*.push_back("log: " + show(s.back()));
+        };
+    }
+
+    pop: (inout this, pc: int) -> value = {
+        if stack.empty() { throw(vm_error("stack underflow", pc)); }
+        v := stack.back();
+        stack.pop_back();
+        return v;
+    }
+
+    run: (inout this, limit: int) -> (ok: bool, last: value) = {
+        ok = false;
+        last = std::monostate();
+        pc := 0;
+        while pc < code.ssize() {
+            steps++;
+            if steps > limit { throw(vm_error("step limit", pc)); }
+            ins := code[pc]&;
+            next_pc := pc + 1;
+            op := ins*.op;
+            if op == opcode::push_int { stack.push_back(ins*.i); }
+            else if op == opcode::push_float { stack.push_back(ins*.f); }
+            else if op == opcode::push_str { stack.push_back(ins*.s); }
+            else if op == opcode::push_nil { stack.push_back(std::monostate()); }
+            else if op == opcode::load {
+                it := vars.find(ins*.s);
+                if it == vars.end() { throw(vm_error("undefined (ins*.s)$", pc)); }
+                stack.push_back(it*.second);
+            }
+            else if op == opcode::store { vars[ins*.s] = pop(pc); }
+            else if op == opcode::add || op == opcode::sub || op == opcode::mul || op == opcode::div {
+                b := pop(pc);
+                a := pop(pc);
+                if op == opcode::add { stack.push_back(arith(a, b, std::plus<>(), pc)); }
+                else if op == opcode::sub { stack.push_back(arith(a, b, std::minus<>(), pc)); }
+                else if op == opcode::mul { stack.push_back(arith(a, b, std::multiplies<>(), pc)); }
+                else {
+                    if b is i64 && (b as i64) == 0 { throw(vm_error("division by zero", pc)); }
+                    stack.push_back(arith(a, b, std::divides<>(), pc));
+                }
+            }
+            else if op == opcode::lt {
+                b := pop(pc);
+                a := pop(pc);
+                stack.push_back(arith(a, b, :(x, y) -> bool = x < y;, pc));
+            }
+            else if op == opcode::eq {
+                b := pop(pc);
+                a := pop(pc);
+                stack.push_back(a == b);
+            }
+            else if op == opcode::not_ { stack.push_back(!truthy(pop(pc))); }
+            else if op == opcode::jump { next_pc = unchecked_narrow<int>(ins*.i); }
+            else if op == opcode::jump_if_false {
+                if !truthy(pop(pc)) { next_pc = unchecked_narrow<int>(ins*.i); }
+            }
+            else if op == opcode::call {
+                it := builtins.find(ins*.s);
+                if it == builtins.end() { throw(vm_error("no builtin (ins*.s)$", pc)); }
+                it*.second(stack);
+            }
+            else if op == opcode::print { output.push_back(show(pop(pc))); }
+            else if op == opcode::pop { _ = pop(pc); }
+            else if op == opcode::dup {
+                v := pop(pc);
+                stack.push_back(v);
+                stack.push_back(v);
+            }
+            else if op == opcode::halt {
+                ok = true;
+                if !stack.empty() { last = stack.back(); }
+                return;
+            }
+            pc = next_pc;
+        }
+        throw(vm_error("ran off the end", pc));
+    }
+}
+
+// Assembler: one instruction per line, labels end with ':'.
+
+split_words: (line: std::string_view) -> std::vector<std::string> = {
+    words: std::vector<std::string> = ();
+    cur: std::string = ();
+    in_str := false;
+    for line do (c) {
+        if c == '"' { in_str = !in_str; cur.push_back(c); }
+        else if (c == ' ' || c == '\t') && !in_str {
+            if !cur.empty() { words.push_back(cur); cur.clear(); }
+        }
+        else { cur.push_back(c); }
+    }
+    if !cur.empty() { words.push_back(cur); }
+    return words;
+}
+
+assemble: (src: std::string) -> std::vector<instr> = {
+    lines: std::vector<std::vector<std::string>> = ();
+    labels: std::map<std::string, i64> = ();
+    stream: std::istringstream = (src);
+    line: std::string = ();
+    while std::getline(stream, line) {
+        w := split_words(line);
+        if w.empty() || w[0].starts_with("#") { continue; }
+        if w[0].ends_with(":") {
+            labels[w[0].substr(0, w[0].size() - 1)] = lines.ssize();
+            continue;
+        }
+        lines.push_back(w);
+    }
+    table: std::map<std::string, opcode> = (
+        std::pair("int", opcode::push_int), std::pair("float", opcode::push_float),
+        std::pair("str", opcode::push_str), std::pair("nil", opcode::push_nil),
+        std::pair("load", opcode::load), std::pair("store", opcode::store),
+        std::pair("add", opcode::add), std::pair("sub", opcode::sub),
+        std::pair("mul", opcode::mul), std::pair("div", opcode::div),
+        std::pair("lt", opcode::lt), std::pair("eq", opcode::eq),
+        std::pair("not", opcode::not_), std::pair("jmp", opcode::jump),
+        std::pair("jz", opcode::jump_if_false), std::pair("call", opcode::call),
+        std::pair("print", opcode::print), std::pair("pop", opcode::pop),
+        std::pair("dup", opcode::dup), std::pair("halt", opcode::halt)
+    );
+    code: std::vector<instr> = ();
+    for lines do (w) {
+        ins: instr = ();
+        it := table.find(w[0]);
+        if it == table.end() { throw(vm_error("unknown mnemonic (w[0])$", unchecked_narrow<int>(code.ssize()))); }
+        ins.op = it*.second;
+        if w.ssize() > 1 {
+            arg := w[1]&;
+            if ins.op == opcode::push_int { ins.i = std::stoll(arg*); }
+            else if ins.op == opcode::push_float { ins.f = std::stod(arg*); }
+            else if ins.op == opcode::push_str { ins.s = arg*.substr(1, arg*.size() - 2); }
+            else if ins.op == opcode::jump || ins.op == opcode::jump_if_false {
+                ins.i = labels.at(arg*);
+            }
+            else { ins.s = arg*; }
+        }
+        code.push_back(ins);
+    }
+    return code;
+}
+
+execute: (name: std::string_view, src: std::string) = {
+    std::cout << "== (name)$\n";
+    try {
+        m: machine = (assemble(src));
+        r := m.run(10000);
+        for m.output do (o) { std::cout << "  (o)$\n"; }
+        std::cout << "  ok=(r.ok)$ last=(show(r.last))$ steps=(m.steps)$\n";
+    }
+    catch (e: vm_error) {
+        std::cout << "  vm error at (e.pc)$: (e.message)$\n";
+    }
+}
+
+main: () = {
+    execute("factorial", R"(
+        int 1
+        store acc
+        int 10
+        store n
+    loop:
+        int 1
+        load n
+        lt
+        jz done
+        load acc
+        load n
+        mul
+        store acc
+        load n
+        int 1
+        sub
+        store n
+        jmp loop
+    done:
+        load acc
+        dup
+        print
+        halt
+    )");
+    execute("strings", R"(
+        str "hello"
+        str " world"
+        add
+        dup
+        call log
+        call len
+        print
+        float 2.5
+        int 2
+        mul
+        call sqrt
+        halt
+    )");
+    execute("errors", R"(
+        int 1
+        int 0
+        div
+        halt
+    )");
+    execute("types", R"(
+        str "a"
+        int 1
+        add
+        halt
+    )");
+    execute("forever", R"(
+    top:
+        jmp top
+    )");
+    execute("compare", R"(
+        int 3
+        float 3.5
+        lt
+        print
+        str "x"
+        str "x"
+        eq
+        not
+        print
+        nil
+        print
+        halt
+    )");
+}

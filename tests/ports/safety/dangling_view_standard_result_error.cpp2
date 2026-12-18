@@ -1,0 +1,30 @@
+// Source: LANGUAGE.md "Lifetimes" (dangling-view): a standard call that
+// returns a new string by value makes a temporary, as a function of this
+// translation unit that returns one does: `p.filename().string()` and the
+// other strings and decompositions of a std::filesystem::path,
+// `std::to_string(x)` and `std::format(f, x)`. `p.native()` refers into
+// the path, and a stored local is fine. Upstream emits each, and the
+// views dangle.
+// errors-from: clang
+// expect-error: (19,27): error: this expression makes a temporary std::string, which this view or pointer would outlive - store it in a local first
+// expect-error: (20,27): error: this expression makes a temporary std::string
+// expect-error: (21,27): error: this expression makes a temporary std::string
+// expect-error: (22,27): error: this expression makes a temporary std::string
+// expect-error: (23,27): error: this expression makes a temporary std::string
+// expect-error: (24,10): error: this expression makes a temporary std::string
+// expect-error: (25,23): error: this expression makes a temporary std::string
+#include <filesystem>
+main: () = {
+    p: std::filesystem::path = "/home/user/a_file_name_long_enough_for_the_heap.txt";
+    a: std::string_view = p.filename().string();
+    b: std::string_view = p.string();
+    c: std::string_view = p.parent_path().generic_string();
+    d: std::string_view = std::to_string(1234567);
+    e: std::string_view = std::format("{}", 42);
+    f := p.stem().string() as std::string_view;
+    g: * const char = p.extension().string().c_str();
+    name := p.filename().string();
+    h: std::string_view = name;
+    i: std::string_view = p.native();
+    std::cout << a << b << c << d << e << f << g << h << i << "\n";
+}

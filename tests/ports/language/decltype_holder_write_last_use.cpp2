@@ -1,0 +1,39 @@
+// Source: LANGUAGE.md "Moves and last use": `std::swap(a, b)` sets each
+// argument from the other, which is of the same type, so a local of any
+// type swapped with a view or pointer refers to what that refers to, here
+// a `decltype` local in a template whose element type is not known; and a
+// local of a `decltype` type, which may be a holder, passed to a candidate
+// that takes it `inout` is set from the call's other arguments. A later
+// mention of either keeps the owner from being moved before it. Upstream
+// moves the owner, and the reads use freed storage.
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+
+take: (copy x: _) = { std::cout << "took\n"; }
+
+set: <T> (inout r: T, x: T) = { r = x; }
+
+swapped: <T> (copy o: T) = {
+    p := o*.data();
+    w: std::vector<int> = (1);
+    q: decltype(p) = w.data();
+    std::swap(q, p);
+    _ = p;
+    take(o);
+    std::cout << q* << "\n";
+}
+
+assigned: (copy o: std::string) = {
+    p := o.c_str();
+    q: decltype(p) = "";
+    set(q, p);
+    take(o);
+    std::cout << q << "\n";
+}
+
+main: () = {
+    swapped(std::make_shared<std::vector<int>>(std::vector<int>(1000, 7)));
+    assigned("a string long enough to live on the heap");
+}

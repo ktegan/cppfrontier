@@ -1,0 +1,32 @@
+// The machine state and the interpreter's interface.
+#include "isa/instr.h2"
+#include <array>
+
+vm: namespace = {
+
+fault: @enum type = { none; bad_operand; stack_overflow; stack_underflow; div_zero; step_limit; }
+
+machine: type = {
+    public regs: std::array<i64, isa::register_count> = ();
+    public zero: bool = false;
+    public less: bool = false;
+    public pc: int = 0;
+    public stack: std::vector<i64> = ();
+    public output: std::vector<i64> = ();
+    public steps: int = 0;
+
+    stack_limit: int == 64;
+
+    dump: (this) -> std::string = {
+        s: std::string = "pc=(pc)$ steps=(steps)$ regs=[";
+        for 0 ..< isa::register_count do (i) {
+            if i > 0 { s += " "; }
+            s += "(regs[i])$";
+        }
+        return s + "]";
+    }
+}
+
+}
+
+auto execute(vm::machine& m, isa::program const& p, int max_steps) -> vm::fault;

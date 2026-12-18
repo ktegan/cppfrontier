@@ -1,0 +1,88 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a task tracker split into a .h2 header
+// (task_model.h2: an @enum, a @flag_enum, a @value id, a task type with
+// explicit constructors, a task list with a predicate member template and
+// forward and pointer returns, and an @interface) and this mixed file: a
+// Cpp1 class and a Cpp2 type implementing the header's @interface, sorting
+// with a header function, and function expressions as predicates.
+// Upstream: same output.
+#include "task_model.h2"
+#include <algorithm>
+#include <iostream>
+#include <sstream>
+
+// A Cpp1 storage that writes lines to a stream.
+class line_storage : public tracker::storage {
+public:
+    std::ostringstream out;
+    std::vector<tracker::task> kept;
+    void save(tracker::task const& t) override {
+        out << t.id.n << ';' << t.title << '\n';
+        kept.push_back(t);
+    }
+    auto load_all() const -> std::vector<tracker::task> override { return kept; }
+};
+
+// A Cpp2 storage that keeps only urgent tasks.
+urgent_storage: type = {
+    this: tracker::storage = ();
+    kept: std::vector<tracker::task> = ();
+    save: (override inout this, t: tracker::task) = {
+        if t.level == tracker::priority::urgent { kept.push_back(t); }
+    }
+    load_all: (override this) -> std::vector<tracker::task> = kept;
+}
+
+print_all: (heading: std::string, tasks: std::vector<tracker::task>) = {
+    std::cout << heading << ":\n";
+    for tasks do (t) { std::cout << "  " << t.describe() << "\n"; }
+}
+
+main: () -> int = {
+    list: tracker::task_list = ();
+    a := list.add("write parser", tracker::priority::high)&;
+    a*.tags.push_back("code");
+    a*.estimate = 3.5;
+    _ = list.add("fix build", tracker::priority::urgent);
+    b := list.add("update docs", tracker::priority::low)&;
+    b*.tags = ("docs", "easy");
+    b*.estimate = 1.0;
+    c := list.add("release", tracker::priority::medium)&;
+    c*.state |= tracker::status::blocked;
+    c*.estimate = 0.5;
+    _ = list.add("triage bugs", tracker::priority::urgent);
+
+    found := list.find(2);
+    if found {
+        found*.estimate = 2.0;
+        found*.tags.push_back("ci");
+    }
+    std::cout << "missing id 9: " << (list.find(9) == nullptr) << "\n";
+
+    all := list.select(:(_: tracker::task) -> bool = true;);
+    std::ranges::sort(all, tracker::by_priority);
+    print_all("by priority", all);
+
+    print_all("tagged ci or code", list.select(:(t: tracker::task) -> bool = t.tagged("ci") || t.tagged("code");));
+
+    limit := 1.5;
+    print_all("small", list.select(:(t: tracker::task) -> bool = t.estimate <= limit$ && t.estimate > 0.0;));
+
+    std::cout << "urgent: " << list.count_by(tracker::priority::urgent) << ", remaining estimate " << list.total_estimate() << "\n";
+    p := list.find(1);
+    p*.state |= tracker::status::done;
+    std::cout << "after finishing #1: " << list.total_estimate() << "\n";
+
+    lines: line_storage = ();
+    list.save_to(lines);
+    std::cout << lines.out.str();
+    std::cout << "line storage kept " << lines.load_all().size() << "\n";
+
+    urgent: urgent_storage = ();
+    list.save_to(urgent);
+    print_all("urgent storage", urgent.load_all());
+
+    id: tracker::task_id = (5);
+    std::cout << "ids: " << (id == tracker::task_id(5)) << (id < tracker::task_id(7)) << " " << list.size() << "\n";
+    return 0;
+}

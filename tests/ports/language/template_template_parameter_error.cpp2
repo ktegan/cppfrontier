@@ -1,0 +1,13 @@
+// A template parameter that is itself a template, `C: <T> type`, is not
+// supported: Cpp2 has no syntax for one. The message suggests a Cpp1
+// template, or a type parameter given an instantiated type.
+// expect-error: (8,24): error: template template parameters are not supported - write this template in Cpp1, or take a type, 'C: type', and pass an instantiated one such as 'std::vector<int>'
+// expect-error: (9,22): error: template template parameters are not supported - write this template in Cpp1, or take a type, 'H: type'
+// expect-error: (11,17): error: template template parameters are not supported - write this template in Cpp1, or take a type, 'C: type'
+#include <vector>
+first_of: <T: type, C: <U> type> (xs: C<T>) -> T = xs[0];
+holder: <T: type, H: <U, V> type> type = { }
+outer: type = {
+    member: <C: <U: type> type> () = { }
+}
+main: () = { }

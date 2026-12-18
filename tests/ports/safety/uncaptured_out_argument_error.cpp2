@@ -1,0 +1,15 @@
+// Source: LANGUAGE.md "Functions and parameters", Function expressions: an
+// expression body naming locals it does not capture, one passed `inout` as
+// a view, is `uncaptured-name`, and the last-use analysis, which indexes
+// only statement texts, reads no text that does not outlive it.
+// expect-error: uncaptured_out_argument_error.cpp2(11,28): error: 's' is declared outside this function expression, which does not capture it - capture it as 's$'
+// expect-error: uncaptured_out_argument_error.cpp2(11,31): error: 'v' is declared outside this function expression, which does not capture it - capture it as 'v$'
+head: (s: std::string, inout v: std::string_view) -> int = { v = s; return 1; }
+main: () = {
+    s: std::string = "a long string that is not in the small buffer at all";
+    v: std::string_view = "x";
+    l := :() -> int = head(s, v);
+    k := l();
+    t := s;
+    std::cout << v << k << t << "\n";
+}

@@ -1,0 +1,73 @@
+// A division by an operand that converts to an integer calls the operator /
+// or % the operands declare, unchanged, and is not checked: `Money` divides
+// by its own `/` and `%`, `Half` of value 0 by its member `/`, and an enum
+// by an `operator/` declared for it. `10 / h` and a `std::atomic<int>`
+// divisor, for which none is declared, are checked. The check is for the
+// operator used: `Ratio` declares only `/` and `/=`, so `r % 0` is checked,
+// `i /= w` checks a `W` that declares only `int / W`, and `r /= s` calls the
+// `/=` of `Ratio`.
+#include <atomic>
+struct Money {
+    long cents;
+    operator long() const { return cents; }
+};
+inline auto operator/(Money a, Money b) -> Money { return Money{a.cents * 100 / b.cents}; }
+inline auto operator%(Money, Money) -> long { return 77; }
+struct Half {
+    operator int() const { return 0; }
+    auto operator/(int) const -> int { return 9; }
+};
+enum level { none, low };
+inline auto operator/(int, level) -> int { return 42; }
+struct Ratio {
+    int v;
+    operator int() const { return v; }
+    auto operator/(int) const -> int { return 8; }
+    auto operator/=(Ratio const&) -> Ratio& { v = 21; return *this; }
+};
+struct W { operator int() const { return 0; } };
+inline auto operator/(int, W) -> int { return 5; }
+
+throw_violation: (msg: * const char, copy _: std::source_location) = {
+    throw(std::runtime_error(msg));
+}
+
+main: () = {
+    cpp2::type_safety.set_handler(throw_violation&);
+    a: Money = (500);
+    b: Money = (200);
+    z: Money = (0);
+    h: Half = ();
+    std::cout << (a / b).cents << " " << (a % b) << " " << (a % z) << " " << (h / 0) << " " << (5 / none) << "\n";
+    at: std::atomic<int> = 0;
+    try {
+        std::cout << (10 / h) << "\n";
+    }
+    catch (e: std::runtime_error) {
+        std::cout << e.what() << "\n";
+    }
+    try {
+        std::cout << (10 / at) << "\n";
+    }
+    catch (e: std::runtime_error) {
+        std::cout << e.what() << "\n";
+    }
+    r: Ratio = (3);
+    s: Ratio = (0);
+    w: W = ();
+    i := 7;
+    r /= s;
+    std::cout << r.v << " " << (r / 0) << " " << (i / w) << "\n";
+    try {
+        std::cout << (r % 0) << "\n";
+    }
+    catch (e: std::runtime_error) {
+        std::cout << e.what() << "\n";
+    }
+    try {
+        i /= w;
+    }
+    catch (e: std::runtime_error) {
+        std::cout << e.what() << "\n";
+    }
+}

@@ -1,0 +1,17 @@
+// A member may not redeclare a template parameter in scope ([temp.local]), so
+// a template parameter of a @regex type or of a template enclosing it may not
+// have the name of a member that the runtime calls: `context`, `entry`,
+// `get_named_group_index`, `to_string` or `<name>_matcher`.
+// expect-error: regex_template_parameters_error.cpp2(10,1): error: the template parameter 'entry' has the name of a member that @regex generates - rename it
+// expect-error: regex_template_parameters_error.cpp2(12,5): error: the template parameter 'context' has the name of a member that @regex generates - rename it
+// expect-error: regex_template_parameters_error.cpp2(15,5): error: the template parameter 'regex_x_matcher' has the name of a member that @regex generates - rename it
+// expect-error: regex_template_parameters_error.cpp2(17,1): error: the template parameter 'get_named_group_index' has the name of a member that @regex generates - rename it
+// expect-error: regex_template_parameters_error.cpp2(17,1): error: the template parameter 'to_string' has the name of a member that @regex generates - rename it
+m: @regex <entry: int> type = { regex := "a"; }
+o: <context> type = {
+    n: @regex type = { regex := "a"; }
+}
+p: <regex_x_matcher: type, regex_matcher: type> type = {
+    n: @regex type = { regex_x := "a"; }
+}
+q: @regex <get_named_group_index: int, to_string: int> type = { regex := "a"; }

@@ -1,0 +1,37 @@
+// Source: LANGUAGE.md "String interpolation": an interpolation converted to a
+// view, `lit as V`, `V(lit)` or `V{lit}`, or its `.c_str()` or `.data()`,
+// refers into the temporary std::string, so a view, a pointer or an object of
+// deduced type initialized, assigned or returned from it outlives it, also
+// a view type named through an alias. A std::string made from it, or an
+// argument, is no error. Upstream emits all of them, and the views dangle.
+// expect-error: (18,25): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive - use std::string
+// expect-error: (19,43): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive
+// expect-error: (20,36): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive
+// expect-error: (21,38): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive
+// expect-error: (24,43): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive
+// expect-error: (28,10): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive
+// expect-error: (29,23): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive
+// expect-error: (30,27): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive
+// expect-error: (32,9): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive
+// expect-error: (33,32): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive
+SV: type == std::string_view;
+alias: (x: int) -> SV = "(x)$";
+converted: (x: int) -> std::string_view = "(x)$" as std::string_view;
+pointer: (x: int) -> *const char = "(x)$".c_str();
+deduced: (x: int) = std::string_view{"(x)$"};
+holder: type = {
+    v: SV;
+    operator=: (out this, x: int) = { v = "(x)$"; }
+}
+main: () = {
+    x := 1;
+    a := "(x)$" as std::string_view;
+    p: *const char = ("(x)$").c_str();
+    q: std::string_view = "(x)$".data();
+    d: *const char;
+    d = "(x)$".data();
+    s := std::span<const char>("(x)$");
+    kept: std::string = "(x)$".c_str();
+    copied: std::string = "(x)$" as std::string_view;
+    std::cout << ("(x)$" as std::string_view) << "(x)$".c_str() << kept << copied << "\n";
+}

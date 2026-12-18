@@ -1,0 +1,28 @@
+// Source: objects.md "Guaranteed initialization": the first assignment to
+// a local declared without an initializer, to an `out` parameter or to a
+// named return value initializes it, so one value `v` or `(v)` of its own
+// type copies `v` there too, as `x: T = v` does, rather than making a
+// one-element `std::vector<std::any>`: each size is 3.
+#include <any>
+#include <vector>
+#include <iostream>
+anys: type == std::vector<std::any>;
+filled: (out r: anys, v: anys) = { r = (v); }
+named: (v: anys) -> (r: anys) = { r = v; }
+both: (v: anys) -> (r: anys, s: anys) = { r = v; s = (v); }
+generic: <T> (v: T) -> (r: T) = { r = v; }
+main: () = {
+    v: anys = (1, 2, 3);
+    d: anys;
+    d = v;
+    e: anys;
+    e = (v);
+    o: anys;
+    filled(out o, v);
+    t := both(v);
+    std::cout << d.size() << e.size() << o.size() << named(v).size() << t.r.size()
+              << t.s.size() << generic(v).size() << "\n";
+    p: anys = ();
+    filled(out p, v);
+    std::cout << p.size() << "\n";
+}

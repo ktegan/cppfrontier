@@ -1,0 +1,26 @@
+// Source: hello-world.md "Order-independent by default": a type whose
+// constant names a later type's constant follows that type, also when the
+// later type points back to it through a pointer, `std::unique_ptr`,
+// `std::shared_ptr` or `std::weak_ptr` in its data members, which do not
+// need it complete.
+#include <iostream>
+#include <memory>
+a: type = { public k: int == b::k + c::k + d::k; public n: int = 2; }
+b: type = {
+    public q: *a;
+    operator=: (out this, x: *a) = { q = x; }
+    public k: int == 4;
+}
+c: type = { public r: std::unique_ptr<a> = (); public k: int == 10; }
+d: type = {
+    public s: std::shared_ptr<a> = ();
+    public w: std::weak_ptr<a> = ();
+    public k: int == 100;
+}
+main: () = {
+    x: a = ();
+    y: b = (x&);
+    z: c = ();
+    z.r = std::make_unique<a>();
+    std::cout << a::k << " " << y.q*.n << z.r*.n << "\n";
+}

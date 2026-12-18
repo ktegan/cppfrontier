@@ -1,0 +1,5 @@
+// A header for header_alias_in_signature.cpp2.
+shapes: namespace = {
+    Circle: type = { public r: int = 1; }
+    Square: type = { public s: int = 2; }
+}

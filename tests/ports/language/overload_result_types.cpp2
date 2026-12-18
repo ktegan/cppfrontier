@@ -1,0 +1,26 @@
+// Source: Cpp1 [over.match] overload resolution: overloads that return
+// different types leave the type of a call to them to the Cpp1 compiler, also
+// when a using-declaration or using-directive adds one, so the receiver of
+// `v.g(y)` may be a `B`, whose `g` takes `y` by `in`, and `y`'s last use is
+// moved there. Upstream emits each using-declaration before the namespace it
+// names is declared, so it does not compile.
+A: @value type = { g: (this, inout x: int) -> int = { x++; return x; } }
+B: @value type = { g: (this, x: int) -> int = x + 10; }
+make: (x: int) -> A = { _ = x; return :A = (); }
+make: (x: std::string) -> B = { _ = x; return :B = (); }
+M: namespace = { build: (x: std::string) -> B = { _ = x; return :B = (); } }
+N: namespace = {
+    build: (x: int) -> A = { _ = x; return :A = (); }
+    using M::build;
+    run: () -> int = { v := build(std::string("s")); y := 2; return v.g(y); }
+}
+P: namespace = {
+    inner: namespace = { build: (x: std::string) -> B = { _ = x; return :B = (); } }
+    build: (x: int) -> A = { _ = x; return :A = (); }
+    run: () -> int = { using inner::_; y := 3; return build(std::string("s")).g(y); }
+}
+main: () = {
+    v := make(std::string("s"));
+    y := 1;
+    std::cout << v.g(y) << " " << N::run() << " " << P::run() << "\n";
+}

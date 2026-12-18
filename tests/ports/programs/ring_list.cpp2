@@ -1,0 +1,202 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a small container library: a ring buffer and a singly
+// linked list with iterators, generic algorithms, concepts and operators.
+// Upstream: a concept defined by a requires-expression, which upstream does
+// not parse.
+
+sized: <T> concept = requires (c: T) { c.size(); };
+
+ring: <T, N: int> type
+    requires (N > 0)
+= {
+    data: std::array<T, N> = ();
+    head: int = 0;
+    count: int = 0;
+
+    operator=: (out this) = { }
+
+    operator=: (out this, init: std::initializer_list<T>) = {
+        for init do (x) { push(x); }
+    }
+
+    size: (this) -> int = count;
+    capacity: (this) -> int == N;
+    empty: (this) -> bool = count == 0;
+    full: (this) -> bool = count == N;
+
+    push: (inout this, x: T) = {
+        data[(head + count) % N] = x;
+        if full() {
+            head = (head + 1) % N;
+        } else {
+            count++;
+        }
+    }
+
+    pop: (inout this) -> T
+        pre(!empty(), "pop from empty ring")
+    = {
+        v := data[head];
+        head = (head + 1) % N;
+        count--;
+        return v;
+    }
+
+    operator[]: (this, i: int) -> forward const T
+        pre(0 <= i < count)
+    = data[(head + i) % N];
+
+    iterator: type = {
+        owner: *const ring;
+        index: int = 0;
+
+        operator=: (out this, o: *const ring, i: int) = {
+            owner = o;
+            index = i;
+        }
+        operator*: (this) -> forward const T = owner*[index];
+        operator++: (inout this) -> forward iterator = {
+            index++;
+            return this;
+        }
+        operator==: (this, that) -> bool = index == that.index;
+    }
+
+    begin: (this) -> iterator = (this&, 0);
+    end: (this) -> iterator = (this&, count);
+}
+
+list: <T> type = {
+    node: @struct type = {
+        value: T;
+        next: std::unique_ptr<node>;
+    }
+
+    first: std::unique_ptr<node> = ();
+    n: int = 0;
+
+    operator=: (out this) = { }
+
+    operator=: (out this, that) = {
+        first = ();
+        n = 0;
+        tail: *std::unique_ptr<node> = first&;
+        p: *node = that.first.get();
+        while p != nullptr next p = p*.next.get() {
+            tail* = std::make_unique<node>(p*.value, std::unique_ptr<node>());
+            tail = tail*.get()*.next&;
+            n++;
+        }
+    }
+
+    push_front: (inout this, forward x: T) = {
+        first = std::make_unique<node>(T(x), (move first));
+        n++;
+    }
+
+    size: (this) -> int = n;
+
+    reverse: (inout this) = {
+        prev: std::unique_ptr<node> = ();
+        cur := (move first);
+        while cur {
+            nxt := (move cur*.next);
+            cur*.next = (move prev);
+            prev = (move cur);
+            cur = (move nxt);
+        }
+        first = (move prev);
+    }
+
+    iterator: type = {
+        p: *node;
+        operator=: (out this, q: *node) = { p = q; }
+        operator*: (this) -> forward T = p*.value;
+        operator++: (inout this) -> forward iterator = {
+            p = p*.next.get();
+            return this;
+        }
+        operator==: (this, that) -> bool = p == that.p;
+    }
+
+    begin: (this) -> iterator = (first.get());
+    end: (this) -> iterator = (nullptr as *node);
+}
+
+// Generic algorithms over anything with begin/end.
+
+sum_of: <C> (c: C) -> _ = {
+    total: std::remove_cvref_t<decltype(c.begin()*)> = ();
+    for c do (x) { total += x; }
+    return total;
+}
+
+count_if: <C, P> (c: C, copy pred: P) -> (n: int) = {
+    n = 0;
+    for c do (x) {
+        if pred(x) { n++; }
+    }
+}
+
+join: <C> (c: C, sep: std::string_view) -> std::string = {
+    s: std::string = ();
+    (copy first := true)
+    for c do (x) {
+        if !first { s += sep; }
+        first = false;
+        s += "(x)$";
+    }
+    return s;
+}
+
+describe: <C> (name: std::string_view, c: C) requires sized<C> = {
+    std::cout << "(name)$ [size (c.size())$]: (join(c, \", \"))$\n";
+}
+
+point: @value type = {
+    public x: int = 0;
+    public y: int = 0;
+    operator=: (out this, a: int, b: int) = { x = a; y = b; }
+    operator+=: (inout this, o: point) -> forward point = {
+        x += o.x;
+        y += o.y;
+        return this;
+    }
+    to_string: (this) -> std::string = "((x)$,(y)$)";
+}
+
+operator<<: (inout os: std::ostream, p: point) -> forward std::ostream = os << p.to_string();
+
+main: () = {
+    r: ring<int, 4> = ();
+    for (1, 2, 3, 4, 5, 6) do (i) { r.push(i); }
+    describe("ring", r);
+    std::cout << "sum (sum_of(r))$, capacity (r.capacity())$\n";
+    std::cout << "evens (count_if(r, :(x) = x % 2 == 0))$\n";
+    a := r.pop();
+    std::cout << "popped (a)$ then (r.pop())$\n";
+    describe("ring", r);
+
+    words: ring<std::string, 3> = ("alpha", "beta", "gamma", "delta");
+    describe("words", words);
+    limit := 4;
+    std::cout << "long words (count_if(words, :(w: std::string) = w.ssize() > limit$))$\n";
+
+    l: list<int> = ();
+    for (10, 20, 30) do (v) { l.push_front(v); }
+    describe("list", l);
+    l.reverse();
+    describe("reversed", l);
+    copy_of: list<int> = l;
+    l.push_front(5);
+    describe("original", l);
+    describe("copy", copy_of);
+    std::cout << "list sum (sum_of(l))$\n";
+
+    pts: list<point> = ();
+    pts.push_front(point(1, 2));
+    pts.push_front(point(3, 4));
+    describe("points", pts);
+    std::cout << "point sum (sum_of(pts))$\n";
+
+}

@@ -1,0 +1,4 @@
+// The headers of header_order.cpp2, included by this header, which has no
+// Cpp2 code of its own.
+#include "header_order_use.h2"
+#include "header_order_guarded.h2"

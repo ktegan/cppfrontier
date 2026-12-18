@@ -1,0 +1,130 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: text statistics: ranges and views, string_view
+// splitting, word frequencies, n-grams, a trie for prefix queries, and
+// Caesar/ROT ciphers with std::transform. Upstream: a multi-line raw string
+// constant, which upstream reports as an unexpected end of file.
+
+split: (s: std::string_view, delims: std::string_view) -> std::vector<std::string_view> = {
+    out: std::vector<std::string_view> = ();
+    start: size_t = 0;
+    while start < s.size() {
+        pos := s.find_first_of(delims, start);
+        if pos == std::string_view::npos { pos = s.size(); }
+        if pos > start { out.push_back(s.substr(start, pos - start)); }
+        start = pos + 1;
+    }
+    return out;
+}
+
+lower: (s: std::string_view) -> std::string = {
+    r: std::string = s;
+    for r do (inout c) { c = unchecked_narrow<char>(std::tolower(c as u8)); }
+    return r;
+}
+
+trie: type = {
+    node: @struct type = {
+        children: std::map<char, std::unique_ptr<node>> = ();
+        count: int = 0;
+        terminal: bool = false;
+    }
+    root: std::unique_ptr<node> = std::make_unique<node>();
+
+    insert: (inout this, word: std::string_view) = {
+        n := root.get();
+        for word do (c) {
+            slot := n*.children[c]&;
+            if !slot*  { slot* = std::make_unique<node>(); }
+            n = slot*.get();
+            n*.count++;
+        }
+        n*.terminal = true;
+    }
+
+    with_prefix: (this, prefix: std::string_view) -> int = {
+        n: *const node = root.get();
+        for prefix do (c) {
+            it := n*.children.find(c);
+            if it == n*.children.end() { return 0; }
+            n = it*.second.get();
+        }
+        return n*.count;
+    }
+
+    collect: (this, prefix: std::string) -> std::vector<std::string> = {
+        out: std::vector<std::string> = ();
+        n: *const node = root.get();
+        for prefix do (c) {
+            it := n*.children.find(c);
+            if it == n*.children.end() { return out; }
+            n = it*.second.get();
+        }
+        walk: std::function<(m: *const node, s: std::string) -> void> = ();
+        walk = :(m: *const node, s: std::string) = {
+            if m*.terminal { out&$*.push_back(s); }
+            for m*.children do (kv) { (walk&$*)(kv.second.get(), s + kv.first); }
+        };
+        walk(n, prefix);
+        return out;
+    }
+}
+
+rot: (s: std::string_view, k: int) -> std::string = {
+    r: std::string = s;
+    std::ranges::transform(r, r.begin(), :(c: char) -> char = {
+        if c >= 'a' && c <= 'z' { return unchecked_narrow<char>('a' + (c - 'a' + k$) % 26); }
+        if c >= 'A' && c <= 'Z' { return unchecked_narrow<char>('A' + (c - 'A' + k$) % 26); }
+        return c;
+    });
+    return r;
+}
+
+text: std::string_view == R"(The quick brown fox jumps over the lazy dog.
+The dog sleeps; the fox runs. A quick fox, a lazy dog,
+and the brown hen watch them: the end.)";
+
+main: () = {
+    words := split(text, " \n.,;:");
+    std::cout << "words: (words.ssize())$\n";
+
+    freq: std::map<std::string, int> = ();
+    for words do (w) { freq[lower(w)]++; }
+    by_count: std::vector<std::pair<std::string, int>> = (freq.begin(), freq.end());
+    std::ranges::stable_sort(by_count, :(a, b) -> bool = a.second > b.second;);
+    for by_count | std::views::take(4) do (kv) {
+        std::cout << "  (kv.first:<6)$ (kv.second)$\n";
+    }
+
+    long_words := words
+        | std::views::filter(:(w: std::string_view) -> bool = w.ssize() >= 5;)
+        | std::views::transform(:(w: std::string_view) -> std::string = lower(w););
+    std::cout << "long:";
+    for long_words do (w) { std::cout << " " << w; }
+    std::cout << "\n";
+
+    bigrams: std::map<std::string, int> = ();
+    (copy i: size_t = 0)
+    while i + 1 < words.size() next i++ {
+        bigrams[lower(words[i]) + " " + lower(words[i + 1])]++;
+    }
+    for bigrams do (kv) {
+        if kv.second > 1 { std::cout << "bigram '(kv.first)$' x(kv.second)$\n"; }
+    }
+
+    t: trie = ();
+    for freq do (kv) { t.insert(kv.first); }
+    for ("th", "d", "qu", "x") do (p) {
+        std::cout << "prefix (p)$: (t.with_prefix(p))$\n";
+    }
+    std::cout << "t*:";
+    for t.collect("t") do (w) { std::cout << " " << w; }
+    std::cout << "\n";
+
+    secret := rot("Hello, World!", 13);
+    std::cout << "(secret)$ -> (rot(secret, 13))$\n";
+
+    lengths := words | std::views::transform(:(w: std::string_view) -> int = unchecked_narrow<int>(w.ssize()););
+    total := std::ranges::fold_left(lengths, 0, std::plus<int>());
+    longest := std::ranges::max(lengths);
+    std::cout << "total letters (total)$, longest (longest)$, mean (unchecked_narrow<double>(total) / unchecked_narrow<double>(words.ssize()):.3f)$\n";
+}

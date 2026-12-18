@@ -1,0 +1,6 @@
+43 [a string long enough to live on the heap, s] [a string long enough to live on the heap, s]
+43 [a string long enough to live on the heap, a]
+43 [a string long enough to live on the heap, b]
+43 [a string long enough to live on the heap, c]
+1 [a key long enough to live on the heap]
+43 [a]

@@ -1,0 +1,29 @@
+open conn#1
+open conn#2
+got 1 and 2
+reused 1, idle 0
+idle 2 created 2
+close conn#2
+close conn#1
+open made#7
+took made#7
+open odd#1
+no handle for 2, valid false
+open odd#3
+no handle for 4, valid false
+3 at 1
+open reassigned#10
+open replacement#11
+close reassigned#10
+r is replacement#11
+close replacement#11
+close odd#1
+close odd#3
+enter a
+enter b
+enter c
+inner live=3
+leave c live=2
+leave b live=1
+outer live=1
+leave a live=0

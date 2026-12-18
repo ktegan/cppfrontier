@@ -1,0 +1,3 @@
+1 [owner long enough to be on the heap]
+1 [other owner long enough to be on the heap]
+45 [a viewed string long enough to be on the heap]

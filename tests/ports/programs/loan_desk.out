@@ -1,0 +1,26 @@
+rejected B002 'Contact': duplicate_id
+rejected B005 'Pale Blue Dot': no_copies
+rejected B006 'Beowulf': bad_year
+catalog holds 5 books
+    B004 Matilda (1988)
+    B007 The BFG (1982)
+before 1985: Dune Cosmos The BFG
+2025-03-01 M:ann takes B001 (Dune)
+2025-03-02 M:bob takes B001 (Dune)
+           M:cy refused B001: no copy left
+2025-03-03 M:ann takes B002 (Cosmos)
+2025-03-03 M:ann takes B003 (SPQR)
+           M:ann refused B004: loan limit
+           M:cy refused B009: unknown book
+2025-03-05 M:cy takes B007 (The BFG)
+2025-03-20 M:ann returns B001, fine 1.25
+2025-03-16 M:bob returns B001
+           M:bob refused B003: not on loan
+2025-03-21 M:cy takes B001 (Dune)
+2025-04-01 M:ann returns B002, fine 3.75
+fines collected 500
+  M:ann owes 500
+overdue on 25 Mar:
+  M:ann  SPQR due 03/17 (8 days)
+  M:cy   The BFG due 03/19 (6 days)
+member hash stable: 1, ann < bob: 1

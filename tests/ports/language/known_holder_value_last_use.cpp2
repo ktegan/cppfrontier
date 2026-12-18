@@ -1,0 +1,27 @@
+// Source: LANGUAGE.md "Moves and last use": a value whose known type is a
+// holder refers to the names it mentions: `o.value_or(s)` of a
+// `std::optional<std::string_view>` is a view, which may view `s`, and so
+// is an inspect whose result type is a view. Each `take` copies its
+// argument; upstream moves `s`, so the view reads a freed string, and
+// rejects the inspect as an initializer ("cppfront is still learning
+// 'inspect'").
+#include <iostream>
+#include <optional>
+#include <string>
+#include <string_view>
+take: (copy s: std::string) -> std::size_t = s.size();
+pick: (b: bool) = {
+    t: std::string = "a string long enough to live on the heap, t";
+    v := inspect b -> std::string_view { is true = t; is _ = "none"; };
+    nt := take(t);
+    std::cout << nt << " [" << v << "]\n";
+}
+main: () = {
+    s: std::string = "a string long enough to live on the heap, s";
+    o: std::optional<std::string_view> = ();
+    v := o.value_or(s);
+    ns := take(s);
+    std::cout << ns << " [" << v << "]\n";
+    pick(true);
+    pick(false);
+}

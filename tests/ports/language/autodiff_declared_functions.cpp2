@@ -1,0 +1,40 @@
+// Source: docs/UPSTREAM_AUDIT.md (`@autodiff` special functions): a function
+// the program declares with the name of a special function, `sin` in a type
+// and `exp` in a namespace, is the function a call names, so its derivative
+// is the declared function's, in forward and reverse mode. The derivatives
+// are checked against central finite differences. Upstream cppfront
+// differentiates the call as `std::sin` or `std::exp`.
+#include <cmath>
+#include <iostream>
+
+fw: @autodiff type = {
+    sin: (a: double) -> (s: double) = { s = a * a; }
+    f: (x: double) -> (r: double) = { r = sin(x) * x; }
+}
+
+n: namespace = {
+    exp: (a: double) -> (s: double) = { s = a * 3.0 + a * a; }
+    rv: @autodiff<"reverse"> type = {
+        f: (x: double) -> (r: double) = { r = exp(x) * x; }
+        g: (x: double) -> (r: double) = { r = cos(x) * exp(x); }
+    }
+}
+
+main: () = {
+    h := 1e-6;
+    for (0.5, 2.0) do (x) {
+        fd := (fw::f(x + h) - fw::f(x - h)) / (2.0 * h);
+        std::cout << "fw::f " << x << ": " << (std::abs(fw::f_d(x, 1.0).r_d - fd) < 1e-5) << "\n";
+        fd_f := (n::rv::f(x + h) - n::rv::f(x - h)) / (2.0 * h);
+        x_b := 0.0;
+        r_b := 1.0;
+        _ = n::rv::f_b(x, x_b, r_b);
+        std::cout << "n::rv::f " << x << ": " << (std::abs(x_b - fd_f) < 1e-5) << "\n";
+        fd_g := (n::rv::g(x + h) - n::rv::g(x - h)) / (2.0 * h);
+        x_b = 0.0;
+        r_b = 1.0;
+        _ = n::rv::g_b(x, x_b, r_b);
+        _ = r_b;
+        std::cout << "n::rv::g " << x << ": " << (std::abs(x_b - fd_g) < 1e-5) << "\n";
+    }
+}

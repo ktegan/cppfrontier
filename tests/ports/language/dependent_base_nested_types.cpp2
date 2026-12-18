@@ -1,0 +1,41 @@
+// Source: Cpp1 `typename b<T>::vt` for a nested type of a dependent base,
+// ported. In a class template, an unqualified name of a nested type, type
+// alias or type template of a base declared here is qualified by that base,
+// as Cpp1 does not look into a dependent base. Upstream emits `vt`, which
+// does not compile.
+b: <T> type = {
+    vt: type == T;
+    pair: @struct type = { public a: T = (); }
+    k: i32 == 7;
+    public d: i32 = 1;
+    get: (this) -> i32 = d;
+}
+s: <T> type = {
+    this: b<T> = ();
+    m: vt = 2;
+    items: std::vector<vt> = ();
+    f: (this, x: vt) -> vt = {
+        y: vt = x;
+        p: pair = ();
+        p.a = 1;
+        for items do (e: vt) { y += e; }
+        return y + k + d + get() + p.a + m;
+    }
+    g: (this) -> (r: vt) = { r = 3; }
+}
+t: <T> type = {
+    this: b<T> = ();
+    bt: <U> type = { public u: U = 4; }
+}
+c: <T> type = {
+    this: t<T> = ();
+    f: (this) -> int = {
+        q: bt<int> = ();
+        return q.u;
+    }
+}
+main: () = {
+    x: s<int> = ();
+    y: c<int> = ();
+    std::cout << x.f(10) << " " << x.g() << " " << y.f() << "\n";
+}

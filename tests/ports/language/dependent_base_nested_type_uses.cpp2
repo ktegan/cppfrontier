@@ -1,0 +1,39 @@
+// Source: Cpp1 `typename b<T>::vt` for a nested type of a dependent base,
+// ported. A nested type of a base declared here, named unqualified in a class
+// template, is qualified by that base in every position: a member alias, a
+// template parameter, the base of a nested type, a catch parameter, and an
+// expression, as a functional cast, a template argument, `sizeof` or a
+// requires clause.
+b: <T> type = {
+    vt: type == T;
+    bt: <U> type = { public u: U = 4; }
+    W: type = { public w: int = 5; }
+}
+s: <T> type = {
+    this: b<T> = ();
+    al: type == vt;
+    alt: <U> type == bt<U>;
+    f: <U: type = vt> (this) -> U requires std::is_integral_v<vt> = {
+        z := vt(3);
+        v := std::vector<vt>();
+        v.push_back(z);
+        n := bt<vt>();
+        r: al = unchecked_narrow<vt>(v.size() + sizeof(vt));
+        return r + n.u;
+    }
+    inner: type = { this: W = (); }
+    h: (this) -> int = {
+        i: inner = ();
+        a: alt<int> = ();
+        return i.w + a.u;
+    }
+    caught: (this) -> int = {
+        try { throw(vt(6)); }
+        catch (e: vt) { return e; }
+        return 0;
+    }
+}
+main: () = {
+    x: s<int> = ();
+    std::cout << x.f() << " " << x.h() << " " << x.caught() << "\n";
+}

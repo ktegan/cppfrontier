@@ -1,0 +1,45 @@
+// Source: Cpp1 `std::vector<typename traits<T>::value_type>` in a function
+// template, ported. A template argument of a dependent scope that lookup
+// finds to be a type, a member type, alias or member type template of a Cpp2
+// type template (also through an alias of it), lowers with `typename` in a
+// declared type, as in an expression; a static member, `traits<T>::n`, stays
+// a value, and a member of a Cpp1 template, which lookup does not see, needs
+// the `type` marker. Upstream emits `std::vector<traits<T>::value_type>`, a
+// type/value mismatch.
+traits: <T> type = {
+    value_type: type == T;
+    n: i32 == 3;
+    inner: @struct type = { x: T = (); }
+    tmpl: <U> type == std::pair<T, U>;
+    box: @struct <U> type = { u: U = (); }
+}
+template<class T> struct ctraits { using value_type = T; static constexpr int n = 2; };
+g: <T> (x: std::vector<traits<T>::value_type>) -> std::vector<traits<T>::value_type> = {
+    tr: type == traits<T>;
+    a: std::array<int, traits<T>::n> = ();
+    b: std::vector<tr::value_type> = (x);
+    c: std::array<int, ctraits<T>::n> = ();
+    d: std::vector<type ctraits<T>::value_type> = ();
+    e: std::optional<traits<T>::inner> = ();
+    p: std::vector<traits<T>::tmpl<int>> = (1);
+    q: std::vector<traits<T>::box<T>> = (2);
+    l := :(y: std::vector<traits<T>::value_type>) -> size_t = y.size();
+    std::cout << a.size() << b.size() << c.size() << d.size() << e.has_value() << l(x)
+              << p.size() << q.size() << "\n";
+    return b;
+}
+h: <T, U: type = std::vector<traits<T>::value_type>> () -> size_t = {
+    u: U = (1);
+    return u.size();
+}
+k: <T> type = {
+    public m: std::map<traits<T>::value_type, std::vector<traits<T>::inner>> = ();
+    f: (this) -> std::pair<traits<T>::value_type, int> = (T(), 1);
+}
+main: () = {
+    v := g<int>(std::vector<int>(2));
+    std::cout << v.size() << h<int>() << "\n";
+    kk: k<int> = ();
+    kk.m[1].push_back(:traits<int>::inner = ());
+    std::cout << kk.m.size() << kk.f().second << "\n";
+}

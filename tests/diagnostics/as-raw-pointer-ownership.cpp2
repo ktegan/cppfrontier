@@ -1,0 +1,7 @@
+// expect-error: 5:12 [as-raw-pointer-ownership]
+main: () = {
+    n: int = 1;
+    p: *int = n&;
+    u := p as std::unique_ptr<int>;
+    std::cout << (u.get() == nullptr);
+}

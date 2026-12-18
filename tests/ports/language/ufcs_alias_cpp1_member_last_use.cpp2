@@ -1,0 +1,29 @@
+// Source: functions.md (UFCS) and safety.md (definite last use). A last use
+// moved into a UFCS call `x.f()` whose receiver is of an alias of a type of
+// this file with a base from Cpp1 code, or of an alias of a Cpp1 type, may
+// call a member `f` that the translator cannot see, so a free
+// `clear: (inout n: int)` is not its only candidate and the call is not
+// `inout-last-use`, as for a receiver of the type itself.
+#include <iostream>
+#include <string>
+
+clear: (inout n: int) = n = 0;
+str: type == std::string;
+text_t: type = {
+    this: std::string = ("text");
+    operator=: (out this) = { }
+}
+text: type == text_t;
+words: type == text;
+
+main: () = {
+    s: str = "abc";
+    std::cout << s.size() << " ";
+    s.clear();
+    w: text = ();
+    std::cout << w.size() << " ";
+    w.clear();
+    v: words = ();
+    std::cout << v.size() << "\n";
+    v.clear();
+}

@@ -1,0 +1,13 @@
+polygon(4) area 4.00 centroid (1.00, 1.00)
+polygon(3) area 6.00 centroid (1.33, 1.00)
+circle area 3.14 centroid (1.00, 1.00)
+det 4.00
+t * (1,0) = (10.00, 2.00)
+  polygon(4) area 16.00 centroid (8.00, 2.00)
+  polygon(3) area 24.00 centroid (8.00, 2.67)
+  circle area 12.57 centroid (8.00, 2.00)
+  bounds (6.00, 0.00)-(10.00, 4.00)
+  bounds (4.00, 0.00)-(10.00, 8.00)
+  circle radius 2.00
+a (3.00, 4.00) |a| 5.00 b (9.00, 12.00) a==a true
+identity == identity: true

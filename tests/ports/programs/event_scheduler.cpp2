@@ -1,0 +1,128 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a discrete-event scheduler: a std::priority_queue
+// ordered by a function, std::function members and parameters written as
+// Cpp2 function types, a promise type template with continuations,
+// function expressions capturing by value, by pointer (x&$*) and nested in
+// one another, and a precondition with a message. Upstream: std::queue,
+// whose header upstream does not include for a pure Cpp2 file.
+
+time_point: type == i64;
+
+event: @struct type = {
+    at: time_point = 0;
+    seq: i64 = 0;
+    label: std::string = "";
+    action: std::function<() -> void> = ();
+}
+
+later: (a: event, b: event) -> bool = {
+    if a.at != b.at { return a.at > b.at; }
+    return a.seq > b.seq;
+}
+
+promise: <T: type> type = {
+    value: std::optional<T> = ();
+    waiters: std::vector<std::function<(v: T) -> void>> = ();
+
+    operator=: (out this) = { }
+
+    resolve: (inout this, v: T) = {
+        assert(!value.has_value(), "promise resolved twice");
+        value = v;
+        for waiters do (w) { w(v); }
+        waiters.clear();
+    }
+
+    then: (inout this, f: std::function<(v: T) -> void>) = {
+        if value { f(value*); }
+        else { waiters.push_back(f); }
+    }
+
+    ready: (this) -> bool = value.has_value();
+}
+
+scheduler: type = {
+    queue: std::priority_queue<event, std::vector<event>, std::function<(a: event, b: event) -> bool>> = (later);
+    now: time_point = 0;
+    seq: i64 = 0;
+    trace: std::vector<std::string> = ();
+
+    operator=: (out this) = { }
+
+    at: (inout this, t: time_point, label: std::string, f: std::function<() -> void>)
+        pre(t >= now, "cannot schedule in the past")
+    = {
+        seq++;
+        queue.push(:event = (t, seq, label, f));
+    }
+
+    after: (inout this, delay: time_point, label: std::string, f: std::function<() -> void>) = {
+        at(now + delay, label, f);
+    }
+
+    every: (inout this, period: time_point, count: int, label: std::string, f: std::function<(i: int) -> void>) = {
+        for 0 ..< count do (i) {
+            after(period * (i + 1), "(label)$#(i)$", :() = f$(i$););
+        }
+    }
+
+    log: (inout this, msg: std::string) = {
+        trace.push_back("t=(now)$ (msg)$");
+    }
+
+    run_until: (inout this, limit: time_point) -> int = {
+        ran := 0;
+        while !queue.empty() {
+            e := queue.top();
+            if e.at > limit { break; }
+            queue.pop();
+            now = e.at;
+            log(e.label);
+            e.action();
+            ran++;
+        }
+        return ran;
+    }
+
+    pending: (this) -> std::size_t = queue.size();
+    history: (this) -> forward std::vector<std::string> = trace;
+}
+
+delay_value: <T> (inout s: scheduler, d: time_point, v: T) -> std::shared_ptr<promise<T>> = {
+    p := std::make_shared<promise<T>>();
+    s.after(d, "resolve", :() = p$*.resolve(v$););
+    return p;
+}
+
+main: () = {
+    s: scheduler = ();
+    counter := 0;
+    sum: i64 = 0;
+
+    s.at(5, "hello", :() = std::cout << "hello at 5\n";);
+    s.at(1, "first", :() = { counter&$*++; });
+    s.every(3, 4, "tick", :(i: int) = {
+        sum&$* += i * 10;
+    });
+
+    pi := delay_value(s, 7, 42);
+    ps := delay_value(s, 2, std::string("text"));
+    pi*.then(:(v: int) = std::cout << "int ready: (v)$\n";);
+    ps*.then(:(v: std::string) = {
+        std::cout << "string ready: (v)$\n";
+    });
+
+    sp := s&;
+    s.at(4, "chain", :() = {
+        sp$*.after(2, "chained", :() = std::cout << "chained ran\n";);
+    });
+
+    ran := s.run_until(8);
+    std::cout << "ran (ran)$ events, pending (s.pending())$, counter (counter)$, sum (sum)$\n";
+    pi*.then(:(v: int) = std::cout << "late then: (v)$\n";);
+    std::cout << "ready (pi*.ready())$ (ps*.ready())$\n";
+
+    ran2 := s.run_until(100);
+    std::cout << "ran (ran2)$ more, sum (sum)$\n";
+    for s.history() do (line) { std::cout << line << "\n"; }
+}

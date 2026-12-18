@@ -1,0 +1,15 @@
+// Source: hello-world.md "Order-independent by default": a data member's
+// initializer that names `T::k` needs `T` complete, so a constexpr member
+// function of `T` that needs that type complete, or a type that holds it,
+// declared before or after `T`, is defined after the types.
+c: @struct type = { v: int = T::k(); }
+T: type = { k: () -> int == sizeof(c) / sizeof(int); }
+size: int == U::k() + U::m();
+U: type = {
+    k: () -> int == sizeof(d) / sizeof(int);
+    m: () -> int == sizeof(e) / sizeof(int);
+}
+f: @struct type = { v: int = U::k(); w: int = U::m(); }
+e: @struct type = { a: f = (); b: d = (); }
+d: @struct type = { e: f = (); }
+main: () = { std::cout << c().v << " " << size << " " << f().v << f().w << "\n"; }

@@ -1,0 +1,10 @@
+square: 9
+square: error: negative -1
+square: 49
+start#0 start#1 start#2 start#3 
+consumed 100, sum 5050, left 0
+alpha has 5 letters
+beta has 4 letters
+gamma has 5 letters
+blue=6 green=12 red=18 total 36
+async sum 30, data now null: 1

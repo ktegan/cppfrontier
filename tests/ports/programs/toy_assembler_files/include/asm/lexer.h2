@@ -1,0 +1,66 @@
+// Splits assembly source into tokens.
+#include "isa/instr.h2"
+#include <cctype>
+#include <expected>
+
+assembler: namespace = {
+
+tok_kind: @enum type = { ident; number; comma; colon; newline; end; }
+
+token: @struct type = {
+    kind: tok_kind = tok_kind::end;
+    text: std::string_view = ();
+    line: int = 1;
+}
+
+error: @struct type = {
+    line: int = 0;
+    message: std::string = ();
+}
+
+describe: (e: error) -> std::string = "line (e.line)$: (e.message)$";
+
+lexer: type = {
+    src: std::string_view;
+    pos: size_t = 0;
+    line: int = 1;
+
+    operator=: (out this, s: std::string_view) = { src = s; }
+
+    at_end: (this) -> bool = pos >= src.size();
+    peek_char: (this) -> char = src[pos];
+
+    word_char: (c: char) -> bool = std::isalnum(c as u8) != 0 || c == '_' || c == '.';
+
+    next: (inout this) -> std::expected<token, error> = {
+        while !at_end() && (peek_char() == ' ' || peek_char() == '\t') { pos++; }
+        if !at_end() && peek_char() == ';' {
+            while !at_end() && peek_char() != '\n' { pos++; }
+        }
+        if at_end() { return token(tok_kind::end, std::string_view(), line); }
+        start := pos;
+        c := peek_char();
+        pos++;
+        if c == '\n' {
+            t: token = (tok_kind::newline, src.substr(start, 1), line);
+            line++;
+            return t;
+        }
+        if c == ',' { return token(tok_kind::comma, src.substr(start, 1), line); }
+        if c == ':' { return token(tok_kind::colon, src.substr(start, 1), line); }
+        if c == '-' || std::isdigit(c as u8) != 0 {
+            while !at_end() && std::isdigit(peek_char() as u8) != 0 { pos++; }
+            if pos - start == 1 && c == '-' {
+                return std::unexpected(error(line, "'-' without digits"));
+            }
+            return token(tok_kind::number, src.substr(start, pos - start), line);
+        }
+        if word_char(c) {
+            while !at_end() && word_char(peek_char()) { pos++; }
+            return token(tok_kind::ident, src.substr(start, pos - start), line);
+        }
+        return std::unexpected(error(line, "unexpected character '(c)$'"));
+    }
+}
+
+}

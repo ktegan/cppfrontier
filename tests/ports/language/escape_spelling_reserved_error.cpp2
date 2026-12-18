@@ -1,0 +1,13 @@
+// Source: LANGUAGE.md "Reserved names": `cpp2_class` is the Cpp1 spelling of
+// `__identifier__class`, so declaring it is an error; otherwise the two
+// names would be one in Cpp1, and a local `__identifier__class` would hide
+// a global `cpp2_class`. Naming the runtime's `cpp2::cpp2_default` is fine.
+// expect-error: (7,1): error: 'cpp2_class' is the Cpp1 spelling of the name 'class' (__identifier__class) and cannot be declared
+// expect-error: (9,5): error: 'cpp2_new' is the Cpp1 spelling of the name 'new' (__identifier__new) and cannot be declared
+cpp2_class: int = 1;
+main: () = {
+    cpp2_new := 2;
+    __identifier__class: int = 22;
+    std::cout << __identifier__class << cpp2_new << "\n";
+    cpp2::cpp2_default.report_violation("unused");
+}

@@ -1,0 +1,27 @@
+// The second translation unit of event_queue_split.cpp2: the handlers.
+#include "event_queue_split.h2"
+
+sim: namespace = {
+
+typed: std::string = ();
+
+install_handlers: (inout q: queue) = {
+    // a tick reposts itself with one less, until zero
+    q.subscribe(event_kind::tick, :(inout q2: queue, e: event) = {
+        n := e.data.count();
+        if n > 0 { q2.post(10, event_kind::tick, tick_payload(n - 1)); }
+    });
+    q.subscribe(event_kind::key, :(inout _: queue, e: event) = {
+        typed&$*.push_back(e.data.letter());
+    });
+    q.subscribe(event_kind::key, :(inout q2: queue, e: event) = {
+        if e.data.letter() == 'c' {
+            q2.post(0, event_kind::message, text_payload("typed " + typed));
+        }
+    });
+    q.subscribe(event_kind::message, :(inout _: queue, e: event) = {
+        log.push_back("  handled message of length (e.data.text().size())$");
+    });
+}
+
+}

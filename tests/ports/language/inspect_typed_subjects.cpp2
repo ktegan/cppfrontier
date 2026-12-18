@@ -1,0 +1,34 @@
+// Source: written for cppfrontier. Exercises: an inspect whose subject's
+// type is named by a copy of the subject, `decltype((subject))`, for a UFCS
+// call, an interpolation, a bounds-checked subscript, a checked division, an
+// `as` and a last use, in a function, a member function, a capture, a
+// default argument of a member and of a namespace-scope function, a default
+// member initializer and a constexpr function.
+S: type = {
+    public v: int = 3;
+    public w: int = inspect v -> int { is 3 = 30; is _ = 0; };
+    n: int == 3;
+    f: (this) -> int = v;
+    g: (this, k: int = inspect n + 1 -> int { is 4 = 40; is _ = 0; }) -> int = k;
+    m: (this) -> std::string = inspect this.f() -> std::string { is 3 = "m3"; is _ = "mo"; };
+}
+twice: (s: S) -> int = s.v * 2;
+top: (k: int = inspect S::n -> int { is 3 = 7; is _ = 0; }) -> int = k;
+sq: (x: int) -> int == x * x;
+ce: (x: int) -> int == inspect sq(x) -> int { is 4 = 1; is _ = 2; };
+main: () = {
+    s: S = ();
+    v: std::vector<int> = (1, 2, 3);
+    x := 5;
+    std::cout << inspect s.f() -> std::string { is 3 = "three"; is _ = "other"; } << " ";
+    std::cout << inspect v.ssize() -> std::string { is 3 = "three"; is _ = "other"; } << " ";
+    std::cout << inspect "(x)$" -> std::string { is "5" = "five"; is _ = "other"; } << " ";
+    std::cout << inspect v[1] -> std::string { is 2 = "two"; is _ = "other"; } << " ";
+    std::cout << inspect x / 1 -> std::string { is 5 = "five"; is _ = "other"; } << " ";
+    std::cout << inspect x as long -> std::string { is 5 = "five"; is _ = "other"; } << "\n";
+    k := 2;
+    l := :() -> int = inspect k$ + 1 -> int { is 3 = 1; is _ = 0; };
+    static_assert(ce(2) == 1);
+    std::cout << s.w << " " << s.g() << " " << s.m() << " " << top() << " " << l() << " ";
+    std::cout << inspect s.twice() -> std::string { is 6 = "six"; is _ = "other"; } << "\n";
+}

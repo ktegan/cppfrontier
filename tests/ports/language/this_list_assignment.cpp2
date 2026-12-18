@@ -1,0 +1,28 @@
+// Source: types.md "implicit" and LANGUAGE.md "Constructors are explicit": a
+// list assigned to `this` in a member of a Cpp2 type assigned from itself
+// names the type, as for a local, so `this = (a, b)` may call an explicit
+// constructor and `this = ()` assigns the default value, also in a nested
+// type template. Upstream writes `(*this) = { a, b }`, which cannot call an
+// explicit constructor.
+#include <iostream>
+outer: type = {
+    pair2: <T: type> type = {
+        public a: T = ();
+        public b: T = ();
+        operator=: (out this) = { a = T(-1); }
+        operator=: (out this, x: T, y: T) = { a = x; b = y; }
+        operator=: (out this, that) = { a = that.a; b = that.b; }
+        set: (inout this, k: T) = { this = (k, k + k); }
+        clear: (inout this) = { this = (); }
+        swap: (inout this) = { t: pair2 = (b, a); this = t; }
+    }
+}
+main: () = {
+    p: outer::pair2<int> = (4, 5);
+    p.swap();
+    std::cout << p.a << p.b << "\n";
+    p.set(3);
+    std::cout << p.a << p.b << "\n";
+    p.clear();
+    std::cout << p.a << p.b << "\n";
+}

@@ -1,0 +1,20 @@
+// Source: LANGUAGE.md "Moves and last use": a local whose type is
+// `decltype(w)` of a `std::weak_ptr` local `w`, or a standard class template
+// with it as an argument, `std::variant<int, decltype(w)>`, observes as `w`
+// does, so a later `lock()` through it keeps the `std::shared_ptr` it was
+// made from: each `take` copies and the lock finds the object. Upstream
+// moves `p` and `q`, and the locks find nothing.
+take: (copy p: std::shared_ptr<std::string>) -> std::size_t = { q := p; return q*.size(); }
+put: (out x: std::weak_ptr<std::string>, y: std::weak_ptr<std::string>) = { x = y; }
+main: () = {
+    p := std::make_shared<std::string>("observed p");
+    w: std::weak_ptr<std::string> = p;
+    a: decltype(w);
+    put(out a, w);
+    std::cout << take(p) << " " << (a.lock() != nullptr) << "\n";
+
+    q := std::make_shared<std::string>("observed q");
+    v := std::weak_ptr(q);
+    b: std::variant<int, decltype(v)> = v;
+    std::cout << take(q) << " " << ((b as decltype(v)).lock() != nullptr) << "\n";
+}

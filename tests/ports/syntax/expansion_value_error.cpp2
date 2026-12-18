@@ -1,0 +1,25 @@
+// A pack expansion that ends an initializer, an assigned, discarded or
+// returned value, or a contract condition is a list of values, which no
+// single value is.
+// expect-error: (14,12): error: a pack expansion '...' is a list of values, so it is an item of a list, as in 'f(xs...)' - to combine the values, write a fold, as '(xs + ...)'
+// expect-error: (15,20): error: a pack expansion '...' is a list of values, so it is an item of a list, as in 'f(xs...)' - to combine the values, write a fold, as '(xs + ...)'
+// expect-error: (17,11): error: a pack expansion '...' is a list of values, so it is an item of a list, as in 'f(xs...)' - to combine the values, write a fold, as '(xs + ...)'
+// expect-error: (18,11): error: a pack expansion '...' is a list of values, so it is an item of a list, as in 'f(xs...)' - to combine the values, write a fold, as '(xs + ...)'
+// expect-error: (19,14): error: a pack expansion '...' is a list of values, so it is an item of a list, as in 'f(xs...)' - to combine the values, write a fold, as '(xs + ...)'
+// expect-error: (20,15): error: a pack expansion '...' is a list of values, so it is an item of a list, as in 'f(xs...)' - to combine the values, write a fold, as '(xs + ...)'
+// expect-error: (23,23): error: a pack expansion '...' is a list of values, so it is an item of a list, as in 'f(xs...)' - to combine the values, write a fold, as '(xs + ...)'
+
+f: (xs...: int) -> int = {
+    _ = (xs, ...);
+    a := xs...;
+    b: int = 1 + xs...;
+    c := 0;
+    c = xs...;
+    _ = xs...;
+    assert(xs...);
+    return -xs...;
+}
+
+g: (xs...: int) pre(xs...) = { }
+
+main: () = { }

@@ -1,0 +1,54 @@
+// Source: LANGUAGE.md "Moves and last use": a local whose destructor joins
+// a thread or waits for a task, a `std::jthread`, a `std::future` of
+// `std::async` or a container of them, uses what its thread or task refers
+// to until the end of its scope, so a name its function captures by
+// address, `s&$`, or through a view, has no last use in that scope: each
+// `take` copies while the thread still reads the string. Upstream moves
+// each string, and the thread reads it moved-from or races with the move.
+#include <chrono>
+#include <future>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+take: (copy s: std::string) -> size_t = s.size();
+
+nap: () = std::this_thread::sleep_for(std::chrono::milliseconds(20));
+
+main: () = {
+    a: std::string = "a string long enough to live on the heap a";
+    n: size_t = 0;
+    {
+        t: std::jthread = (:() = { nap(); n&$* = a&$*.size(); });
+        std::cout << "took " << take(a) << "\n";
+    }
+    std::cout << "thread saw " << n << "\n";
+
+    b: std::string = "a string long enough to live on the heap b";
+    w: std::string_view = b;
+    m: size_t = 0;
+    {
+        workers: std::vector<std::jthread> = ();
+        _ = workers.emplace_back(:() = { nap(); m&$* = w$.size(); });
+        std::cout << "took " << take(b) << " with " << workers.ssize() << " worker\n";
+    }
+    std::cout << "worker saw " << m << "\n";
+
+    c: std::string = "a string long enough to live on the heap c";
+    q: size_t = 0;
+    {
+        f := std::async(std::launch::async, :() = { nap(); q&$* = c&$*.size(); });
+        std::cout << "took " << take(c) << "\n";
+    }
+    std::cout << "task saw " << q << "\n";
+
+    // A thread that holds no address or view leaves the name to move.
+    d: std::string = "a string long enough to live on the heap d";
+    k := d.size();
+    {
+        t: std::jthread = (:() = { nap(); _ = k$; });
+        std::cout << "took " << take(d) << "\n";
+    }
+}

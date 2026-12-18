@@ -1,0 +1,69 @@
+// Source: LANGUAGE.md "Moves and last use", Statement parameters: what
+// refers to a string keeps it from being moved at a mention before its own
+// later use: a map of views that `counts[w]` inserted a key into, outside an
+// assignment; a view that `std::swap`, a member `swap` or `std::exchange`
+// set from another; a Cpp2 type with a `decltype` member; a Cpp1 class
+// nested in another's body or with a `decltype` member, which
+// `cpp2::owns_data` says refers. A `move` parameter
+// of the argument's own holder type takes the argument, and a call whose
+// result is a number holds none of its arguments. Upstream moves each
+// string, and the later use reads freed memory.
+struct outer { struct inner { std::string_view v; }; };
+struct typed { decltype(std::string_view()) v; int n; };
+template <> struct cpp2::owns_data<outer::inner> : std::false_type {};
+template <> struct cpp2::owns_data<typed> : std::false_type {};
+take: (copy s: std::string) -> std::size_t = s.size();
+rec: type = {
+    public v: decltype(std::string_view()) = ();
+    operator=: (out this, s: std::string_view) = { v = s; }
+}
+node: type = {
+    public next: *node;
+    public data: std::unique_ptr<int> = ();
+    operator=: (out this, move d: std::unique_ptr<int>) = { next = this&; data = (move d); }
+    operator=: (out this, move that) = { next = that.next; data = (move that.data); }
+}
+sinkn: (move n: node) -> int = n.data*;
+main: () = {
+    s1: std::string = "the first string, longer than a small buffer";
+    s2: std::string = "the second string, longer than a small buffer";
+    counts: std::map<std::string_view, int> = ();
+    n := counts[s1];
+    k1 := take(s1);
+    for counts do (e) { std::cout << e.first << " " << n << " " << k1 << "\n"; }
+    s3: std::string = "the third string, longer than a small buffer";
+    s4: std::string = "the fourth string, longer than a small buffer";
+    a: std::string_view = s3;
+    b: std::string_view = s4;
+    std::swap(a, b);
+    _ = b;
+    k2 := take(s4);
+    std::cout << a << " " << k2 << "\n";
+    c: std::string_view = s2;
+    d: std::string_view = "literal";
+    c.swap(d);
+    _ = c;
+    k3 := take(s2);
+    std::cout << d << " " << k3 << "\n";
+    s8: std::string = "the eighth string, longer than a small buffer";
+    f: std::string_view = "literal";
+    g: std::string_view = s8;
+    _ = std::exchange(f, g);
+    k8 := take(s8);
+    std::cout << f << " " << k8 << "\n";
+    s5: std::string = "the fifth string, longer than a small buffer";
+    r: rec = s5;
+    k4 := take(s5);
+    std::cout << r.v << " " << k4 << "\n";
+    s6: std::string = "the sixth string, longer than a small buffer";
+    i: outer::inner = (s6);
+    k5 := take(s6);
+    std::cout << i.v << " " << k5 << "\n";
+    s7: std::string = "the seventh string, longer than a small buffer";
+    t: typed = (s7, 1);
+    k6 := take(s7);
+    std::cout << t.v << " " << k6 << "\n";
+    m: node = (std::make_unique<int>(4));
+    k7 := sinkn(m);
+    std::cout << k7 << "\n";
+}

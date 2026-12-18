@@ -1,0 +1,35 @@
+// Source: objects.md "operator=": a constructor 'operator=: (out this, x)'
+// also generates the assignment from 'x' that the type does not write, with
+// the constructor's body. So 'this = x;' there, which calls that assignment,
+// makes the generated assignment call itself; upstream emits it, and it
+// recurses until the stack overflows. With the assignment written, the
+// constructor calls it.
+// expect-error: (12,9): error: the assignment generated from this constructor would call itself here - assign the members, or write the assignment
+// expect-error: (20,20): error: the assignment generated from this constructor would call itself here - assign the members, or write the assignment
+copied: type = {
+    public a: int = 1;
+    operator=: (out this, that) = {
+        this = that;
+    }
+    operator=: (out this) = { }
+}
+
+converted: type = {
+    public a: int = 1;
+    operator=: (out this, v: int) = {
+        if v > 0 { this = v; }
+    }
+}
+
+written: type = {
+    public a: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { this = that; }
+    operator=: (inout this, that) = { a = that.a + 10; }
+}
+
+main: () = {
+    w: written = ();
+    w2: written = w;
+    std::cout << w2.a << "\n";
+}

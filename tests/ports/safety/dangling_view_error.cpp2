@@ -1,0 +1,43 @@
+// A temporary of a standard owning type, as an interpolation's std::string
+// is, cannot be held by a view or pointer that outlives it (dangling-view):
+// a construction `std::string(...)`, also through an alias, a call of
+// functions declared here that return one by value, `s.substr(...)` of a string
+// and `a + b` of strings.
+// A `-> forward` result, a named string and a stored copy are not temporaries.
+// Upstream emits each, and the views dangle.
+// errors-from: clang
+// expect-error: (26,27): error: this expression makes a temporary std::string, which this view or pointer would outlive - store it in a local first
+// expect-error: (27,10): error: this expression makes a temporary std::string
+// expect-error: (28,11): error: this expression makes a temporary std::string
+// expect-error: (29,31): error: this expression makes a temporary std::vector<int>, which this view or pointer would outlive
+// expect-error: (30,27): error: this expression makes a temporary std::string
+// expect-error: (31,27): error: this expression makes a temporary Str
+// expect-error: (32,22): error: this expression makes a temporary std::string
+// expect-error: (38,9): error: this expression makes a temporary std::string
+// expect-error: (41,38): error: this expression makes a temporary std::string
+// expect-error: (42,52): error: this expression makes a temporary std::string
+mk: () -> std::string = "hello";
+mkv: () -> std::vector<int> = (1, 2, 3);
+first: (inout s: std::string) -> forward std::string = s;
+Str: type == std::string;
+main: () = {
+    s: std::string = "a";
+    t: std::string = "b";
+    x: std::string_view = mk();
+    y := mk() as std::string_view;
+    z := (s + t) as std::string_view;
+    w: std::span<const int> = mkv();
+    u: std::string_view = std::string("abc");
+    a: std::string_view = Str("q");
+    p: *const char = mk().c_str();
+    v: std::string_view = s;
+    c := mk();
+    d: std::string = s + t;
+    e: std::string_view = first(s);
+    f: std::string_view = c;
+    x = mk();
+    _ = s;
+}
+g: () -> std::string_view = { return mk(); }
+h: (s: std::string) -> std::string_view = { return s.substr(1); }
+k: (s: std::string_view) -> std::string_view = s.substr(1);

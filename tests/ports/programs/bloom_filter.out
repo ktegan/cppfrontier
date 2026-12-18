@@ -1,0 +1,6 @@
+bits 5 union 6 intersection 5 equal false
+set bits 202, fp estimate 0.0015
+apple:1 banana:1 cherry:1 date:1 word42:1 
+false positives in 2000 probes: 4
+f has zebra: false, merged: true
+x:true after remove x:false y:true remove z:false

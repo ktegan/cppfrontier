@@ -1,0 +1,256 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a graph<V, W> class template constrained by a concept,
+// Dijkstra with named returns, A* with a heuristic template parameter, BFS
+// levels, cycle detection through a recursive std::function capturing `&$`, a
+// labeled break, chained `-> forward` member calls and inspect over a
+// variant.
+#include <cmath>
+#include <functional>
+#include <iostream>
+#include <limits>
+#include <map>
+#include <optional>
+#include <queue>
+#include <set>
+#include <string>
+#include <variant>
+#include <vector>
+
+weight_like: <W> concept = std::regular<W> && std::totally_ordered<W> && requires(a: W, b: W) { a + b; };
+
+graph: <V, W> type requires weight_like<W> = {
+    public edge: @struct type = {
+        to: V;
+        w: W;
+    }
+    adj: std::map<V, std::vector<edge>> = ();
+    directed: bool = true;
+
+    operator=: (out this, d: bool) = { directed = d; }
+    operator=: (out this, that) = { adj = that.adj; directed = that.directed; }
+
+    add_vertex: (inout this, v: V) = { _ = adj.try_emplace(v); }
+
+    add_edge: (inout this, a: V, b: V, w: W) -> forward graph = {
+        add_vertex(a);
+        add_vertex(b);
+        adj[a].push_back(edge(b, w));
+        if !directed { adj[b].push_back(edge(a, w)); }
+        return this;
+    }
+
+    vertices: (this) -> std::vector<V> = {
+        out: std::vector<V> = ();
+        for adj do (kv) { out.push_back(kv.first); }
+        return out;
+    }
+
+    neighbors: (this, v: V) -> std::vector<edge> = {
+        it := adj.find(v);
+        if it == adj.end() { return (); }
+        return it*.second;
+    }
+
+    // Dijkstra: distances and predecessors from `src`.
+    shortest: (this, src: V) -> (dist: std::map<V, W>, prev: std::map<V, V>) = {
+        dist = ();
+        prev = ();
+        item: type == std::pair<W, V>;
+        pq: std::priority_queue<item, std::vector<item>, std::greater<item>> = ();
+        dist[src] = W();
+        pq.push(item(W(), src));
+        while !pq.empty() {
+            (copy top := pq.top()) {
+                pq.pop();
+                d := top.first;
+                u := top.second;
+                if d > dist[u] { continue; }
+                for neighbors(u) do (e) {
+                    nd := d + e.w;
+                    it := dist.find(e.to);
+                    if it == dist.end() || nd < it*.second {
+                        dist[e.to] = nd;
+                        prev[e.to] = u;
+                        pq.push(item(nd, e.to));
+                    }
+                }
+            }
+        }
+    }
+
+    path_to: (this, prev: std::map<V, V>, src: V, dst: V) -> std::vector<V> = {
+        out: std::vector<V> = ();
+        cur := dst;
+        while cur != src {
+            out.push_back(cur);
+            it := prev.find(cur);
+            if it == prev.end() { return (); }
+            cur = it*.second;
+        }
+        out.push_back(src);
+        std::ranges::reverse(out);
+        return out;
+    }
+
+    // A* with a heuristic function.
+    astar: <H> (this, src: V, dst: V, h: H) -> std::optional<std::pair<W, std::vector<V>>> = {
+        item: type == std::tuple<W, W, V>;
+        open: std::priority_queue<item, std::vector<item>, std::greater<item>> = ();
+        g: std::map<V, W> = ();
+        prev: std::map<V, V> = ();
+        closed: std::set<V> = ();
+        g[src] = W();
+        open.push(item(h(src), W(), src));
+        expanded := 0;
+        while !open.empty() {
+            (copy cur := open.top()) {
+                open.pop();
+                u := std::get<2>(cur);
+                if closed.contains(u) { continue; }
+                _ = closed.insert(u);
+                expanded++;
+                if u == dst {
+                    std::cout << "  (A* expanded (expanded)$ vertices)\n";
+                    return std::pair(g[u], path_to(prev, src, dst));
+                }
+                for neighbors(u) do (e) {
+                    ng := g[u] + e.w;
+                    it := g.find(e.to);
+                    if it == g.end() || ng < it*.second {
+                        g[e.to] = ng;
+                        prev[e.to] = u;
+                        open.push(item(ng + h(e.to), ng, e.to));
+                    }
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
+    bfs_levels: (this, src: V) -> std::vector<std::vector<V>> = {
+        levels: std::vector<std::vector<V>> = ();
+        seen: std::set<V> = (src);
+        frontier: std::vector<V> = (src);
+        while !frontier.empty() {
+            levels.push_back(frontier);
+            next_level: std::vector<V> = ();
+            for frontier do (u) {
+                for neighbors(u) do (e) {
+                    if seen.insert(e.to).second { next_level.push_back(e.to); }
+                }
+            }
+            frontier = next_level;
+        }
+        return levels;
+    }
+
+    has_cycle: (this) -> bool = {
+        color: std::map<V, int> = ();
+        visit: std::function<bool(V)> = ();
+        visit = :(u: V) -> bool = {
+            c := color&$;
+            (c*)[u] = 1;
+            for this&$*.neighbors(u) do (e) {
+                st := (c*)[e.to];
+                if st == 1 { return true; }
+                if st == 0 && (visit&$*)(e.to) { return true; }
+            }
+            (c*)[u] = 2;
+            return false;
+        };
+        for adj do (kv) {
+            if color[kv.first] == 0 && visit(kv.first) { return true; }
+        }
+        return false;
+    }
+}
+
+cell: @value type = {
+    public r: int = 0;
+    public c: int = 0;
+    operator=: (out this, r_: int, c_: int) = { r = r_; c = c_; }
+    to_string: (this) -> std::string = "((r)$,(c)$)";
+}
+
+describe: (x: std::variant<int, std::string, cell>) -> std::string = {
+    return inspect x -> std::string {
+        is int = "int (x as int)$";
+        is std::string = "text '(x as std::string)$'";
+        is cell = "cell ((x as cell).to_string())$";
+        is _ = "?";
+    };
+}
+
+main: () = {
+    // String-keyed road map.
+    roads: graph<std::string, int> = (false);
+    _ = roads.add_edge("A", "B", 4).add_edge("A", "C", 2).add_edge("B", "C", 5)
+             .add_edge("B", "D", 10).add_edge("C", "E", 3).add_edge("E", "D", 4).add_edge("D", "F", 11);
+    sp := roads.shortest("A");
+    dist := sp.dist;
+    prev := sp.prev;
+    for dist do (kv) {
+        p := roads.path_to(prev, "A", kv.first);
+        text: std::string = ();
+        for p do (v) { text += v; }
+        std::cout << "A -> (kv.first)$: (kv.second)$ via (text)$\n";
+    }
+    std::cout << "roads has cycle: " << roads.has_cycle() << "\n";
+
+    // A grid with walls, A* with a Manhattan heuristic.
+    rows := 6;
+    cols := 8;
+    walls: std::set<std::pair<int, int>> = ();
+    for 1 ..< 5 do (r) { _ = walls.insert(std::pair(r, 3)); }
+    for 0 ..< 4 do (r) { _ = walls.insert(std::pair(r, 5)); }
+    grid: graph<cell, int> = (true);
+    for 0 ..< rows do (r) {
+        for 0 ..< cols do (c) {
+            if walls.contains(std::pair(r, c)) { continue; }
+            for (:std::vector<std::pair<int, int>> = ((0, 1), (1, 0), (0, -1), (-1, 0))) do (d) {
+                nr := r + d.first;
+                nc := c + d.second;
+                if nr < 0 || nc < 0 || nr >= rows || nc >= cols { continue; }
+                if walls.contains(std::pair(nr, nc)) { continue; }
+                _ = grid.add_edge(cell(r, c), cell(nr, nc), 1);
+            }
+        }
+    }
+    goal := cell(0, 7);
+    manhattan := :(x: cell) -> int = std::abs(x.r - goal$.r) + std::abs(x.c - goal$.c);
+    (copy found := grid.astar(cell(0, 0), goal, manhattan)) if found {
+        std::cout << "A* cost (found*.first)$, path length (found*.second.size())$\n";
+        pic: std::vector<std::string> = (rows as std::size_t, std::string(cols as std::size_t, '.'));
+        for walls do (w) { pic[w.first as std::size_t][w.second as std::size_t] = '#'; }
+        for found*.second do (p) { pic[p.r as std::size_t][p.c as std::size_t] = '*'; }
+        for pic do (line) { std::cout << "  " << line << "\n"; }
+    }
+    unreachable: graph<cell, int> = (true);
+    _ = unreachable.add_edge(cell(0, 0), cell(0, 1), 1);
+    unreachable.add_vertex(cell(9, 9));
+    std::cout << "unreachable found: " << unreachable.astar(cell(0, 0), cell(9, 9), :(_: cell) -> int = 0).has_value() << "\n";
+
+    // BFS levels on an int graph, labeled loop to find the first level with a big vertex.
+    ints: graph<int, double> = (true);
+    for 1 ..= 15 do (i) {
+        if 2 * i <= 15 { _ = ints.add_edge(i, 2 * i, 1.0); }
+        if 2 * i + 1 <= 15 { _ = ints.add_edge(i, 2 * i + 1, 1.0); }
+    }
+    levels := ints.bfs_levels(1);
+    found_level := -1;
+    outer: for 0 ..< levels.ssize() do (li) {
+        for levels[li as std::size_t] do (v) {
+            if v > 10 {
+                found_level = unchecked_narrow<int>(li);
+                break outer;
+            }
+        }
+    }
+    std::cout << "levels: (levels.size())$, first with a vertex > 10: (found_level)$\n";
+    _ = ints.add_edge(15, 1, 0.5);
+    std::cout << "ints has cycle after back edge: " << ints.has_cycle() << "\n";
+
+    for (:std::vector<std::variant<int, std::string, cell>> = (3, std::string("hi"), cell(2, 5))) do (x) {
+        std::cout << describe(x) << "\n";
+    }
+}

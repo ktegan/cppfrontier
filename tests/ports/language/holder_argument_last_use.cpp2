@@ -1,0 +1,67 @@
+// Source: LANGUAGE.md "Moves and last use": a local initialized by a call
+// with an argument that holds a view, iterator or address of `s`,
+// `std::pair(std::string_view(s), 1)`, and a local container into which a
+// standard inserting member, `push_back`, `push_front`, `emplace_back`,
+// `insert` and the like, inserts one, refer to `s`, as does a copy of such
+// a container, so a later mention keeps `s` from being moved before it.
+// Into a container whose elements are standard views, any inserted argument
+// refers to what it names, `views.emplace_back(s)`; into another container
+// the argument is moved at its last use, `names.emplace_back(name)`.
+// Upstream moves `s` and each holder reads the destroyed string.
+sink: (copy s: std::string) = std::cout << "sink " << s.ssize() << "\n";
+sink_all: (copy v: std::vector<int>) = std::cout << "sink " << v.ssize() << "\n";
+text: std::string = "a string long enough to live on the heap";
+main: () = {
+    a: std::string = text;
+    p := std::pair(std::string_view(a), 1);
+    sink(a);
+    std::cout << p.first.size() << " " << p.second << "\n";
+
+    b: std::string = text;
+    view := std::string_view(b);
+    q := std::make_pair(view.substr(2), 2);
+    sink(b);
+    std::cout << q.first.size() << " " << q.second << "\n";
+
+    c: std::string = text;
+    views: std::vector<std::string_view> = ();
+    views.push_back(std::string_view(c));
+    sink(c);
+    std::cout << views[0].size() << "\n";
+
+    d: std::string = text;
+    front: std::deque<std::string_view> = ();
+    front.push_front(std::string_view(d).substr(9));
+    copied := front;
+    sink(d);
+    std::cout << copied[0].size() << "\n";
+
+    e: std::string = text;
+    keys: std::set<std::string_view> = ();
+    _ = keys.insert(std::string_view(e));
+    sink(e);
+    std::cout << keys.begin()*.size() << "\n";
+
+    numbers: std::vector<int> = (1, 2, 3);
+    places: std::vector<std::vector<int>::iterator> = ();
+    _ = places.emplace_back(numbers.begin());
+    sink_all(numbers);
+    std::cout << places[0]* << "\n";
+
+    f: std::string = text;
+    direct: std::vector<std::string_view> = ();
+    direct.emplace_back(f);
+    sink(f);
+    std::cout << direct[0].size() << "\n";
+
+    g: std::string = text;
+    counts := std::map<std::string_view, int>();
+    _ = counts.try_emplace(g, 1);
+    sink(g);
+    std::cout << counts.begin()*.first.size() << "\n";
+
+    name: std::string = text;
+    names: std::vector<std::string> = ();
+    names.emplace_back(name);
+    std::cout << names[0].size() << "\n";
+}

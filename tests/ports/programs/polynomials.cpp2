@@ -1,0 +1,237 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: exact polynomial arithmetic: a @value fraction with
+// contracts and gcd normalization, a @value template poly<C> with arithmetic
+// operators, long division with named returns (q, r), evaluation,
+// derivatives, a polynomial gcd and exact Newton steps. Upstream: an
+// explicit default constructor used by copy-list-initialization.
+#include <iostream>
+#include <vector>
+#include <string>
+#include <numeric>
+#include <cstdlib>
+#include <algorithm>
+#include <initializer_list>
+#include <utility>
+
+// Exact rational coefficients.
+fraction: @value type = {
+    num: i64 = 0;
+    den: i64 = 1;
+
+    operator=: (out this, n: i64) = {
+        num = n;
+        den = 1;
+    }
+
+    operator=: (out this, n: i64, d: i64)
+        pre(d != 0, "zero denominator")
+    = {
+        g := std::gcd(n, d);
+        sign: i64 = 1;
+        if d < 0 { sign = -1; }
+        num = sign * n / g;
+        den = sign * d / g;
+    }
+
+    numerator: (this) -> i64 = num;
+    denominator: (this) -> i64 = den;
+    is_zero: (this) -> bool = num == 0;
+
+    operator+: (this, that) -> fraction = (num * that.den + that.num * den, den * that.den);
+    operator-: (this, that) -> fraction = (num * that.den - that.num * den, den * that.den);
+    operator*: (this, that) -> fraction = (num * that.num, den * that.den);
+    operator/: (this, that) -> fraction
+        pre(!that.is_zero())
+    = (num * that.den, den * that.num);
+    operator-: (this) -> fraction = (-num, den);
+
+    to_string: (this) -> std::string = {
+        if den == 1 { return std::to_string(num); }
+        return "(num)$/(den)$";
+    }
+}
+
+operator<<: (inout os: std::ostream, f: fraction) -> forward std::ostream = os << f.to_string();
+
+// Dense polynomial: coeffs[i] multiplies x^i; no trailing zeros.
+poly: @value <C: type> type = {
+    coeffs: std::vector<C> = ();
+
+    operator=: (out this, c: std::vector<C>) = {
+        coeffs = c;
+        trim();
+    }
+
+    operator=: (out this, list: std::initializer_list<C>) = {
+        coeffs = list;
+        trim();
+    }
+
+    monomial: (c: C, power: std::size_t) -> poly = {
+        v: std::vector<C> = (power + 1, C());
+        v.back() = c;
+        return (v);
+    }
+
+    trim: (inout this) = {
+        while !coeffs.empty() && coeffs.back() == C() { coeffs.pop_back(); }
+    }
+
+    degree: (this) -> int = unchecked_narrow<int>(coeffs.ssize()) - 1;
+    is_zero: (this) -> bool = coeffs.empty();
+    lead: (this) -> C = {
+        if coeffs.empty() { return C(); }
+        return coeffs.back();
+    }
+
+    operator[]: (this, i: std::size_t) -> C = {
+        if i < coeffs.size() { return coeffs[i]; }
+        return C();
+    }
+
+    operator(): (this, x: C) -> C = {
+        acc: C = ();
+        for std::views::reverse(coeffs) do (c) {
+            acc = acc * x + c;
+        }
+        return acc;
+    }
+
+    operator+: (this, that) -> poly = {
+        n := std::max(coeffs.size(), that.coeffs.size());
+        v: std::vector<C> = ();
+        for 0 ..< n do (i) { v.push_back(this[i] + that[i]); }
+        return (v);
+    }
+
+    operator-: (this, that) -> poly = {
+        n := std::max(coeffs.size(), that.coeffs.size());
+        v: std::vector<C> = ();
+        for 0 ..< n do (i) { v.push_back(this[i] - that[i]); }
+        return (v);
+    }
+
+    operator*: (this, that) -> poly = {
+        if is_zero() || that.is_zero() { return (); }
+        v: std::vector<C> = (coeffs.size() + that.coeffs.size() - 1, C());
+        for 0 ..< coeffs.size() do (i) {
+            for 0 ..< that.coeffs.size() do (j) {
+                v[i + j] = v[i + j] + coeffs[i] * that.coeffs[j];
+            }
+        }
+        return (v);
+    }
+
+    operator+=: (inout this, that) -> forward poly = {
+        this = this + that;
+        return this;
+    }
+
+    // Polynomial long division: returns quotient and remainder.
+    divide: (this, d: poly) -> (q: poly, r: poly)
+        pre(!d.is_zero())
+    = {
+        q = ();
+        r = this;
+        while !r.is_zero() && r.degree() >= d.degree() {
+            t := monomial(r.lead() / d.lead(), (r.degree() - d.degree()) as std::size_t);
+            q += t;
+            r = r - t * d;
+        }
+    }
+
+    derivative: (this) -> poly = {
+        v: std::vector<C> = ();
+        for 1 ..< coeffs.size() do (i) {
+            v.push_back(coeffs[i] * C(unchecked_narrow<i64>(i)));
+        }
+        return (v);
+    }
+
+    to_string: (this) -> std::string = {
+        if is_zero() { return "0"; }
+        out: std::string = ();
+        i := coeffs.ssize();
+        while i > 0 next i-- {
+            c := coeffs[i - 1];
+            if c == C() { continue; }
+            power := i - 1;
+            if !out.empty() { out += " + "; }
+            if c != C(1) || power == 0 { out += "(c.to_string())$"; }
+            if power >= 1 { out += "x"; }
+            if power >= 2 { out += "^(power)$"; }
+        }
+        return out;
+    }
+}
+
+gcd: <C: type> (a: poly<C>, b: poly<C>) -> poly<C> = {
+    x := a;
+    y := b;
+    while !y.is_zero() {
+        r := x.divide(y).r;
+        x = y;
+        y = r;
+    }
+    // make it monic
+    if !x.is_zero() {
+        x = x * poly<C>(:std::vector<C> = (C(1) / x.lead()));
+    }
+    return x;
+}
+
+// Newton's method on fractions, a few exact steps.
+newton: (p: poly<fraction>, start: fraction, steps: int) -> fraction = {
+    dp := p.derivative();
+    x := start;
+    for 0 ..< steps do (_) {
+        x = x - p(x) / dp(x);
+    }
+    return x;
+}
+
+F: type == fraction;
+P: type == poly<fraction>;
+
+main: () -> int = {
+    // (x - 1)(x + 2) = x^2 + x - 2
+    a: P = (F(-1), F(1));
+    b: P = (F(2), F(1));
+    prod := a * b;
+    std::cout << "a = (a.to_string())$, b = (b.to_string())$\n";
+    std::cout << "a*b = (prod.to_string())$ degree (prod.degree())$\n";
+    std::cout << "a*b at 3 = (prod(F(3)))$, at 1/2 = (prod(F(1, 2)))$\n";
+    std::cout << "d/dx = (prod.derivative().to_string())$\n";
+
+    c: P = (F(1), F(0), F(3), F(2));   // 2x^3 + 3x^2 + 1
+    qr := c.divide(b);
+    q := qr.q;
+    r := qr.r;
+    std::cout << "c = (c.to_string())$\n";
+    std::cout << "c / b = (q.to_string())$ rem (r.to_string())$\n";
+    check := q * b + r;
+    std::cout << "q*b + r == c: (check == c)$\n";
+
+    g := gcd(prod * c, a * c);
+    std::cout << "gcd = (g.to_string())$\n";
+
+    sum: P = ();
+    for 0 ..< 4 do (k) {
+        sum += P::monomial(F(k as i64 + 1, 2), k as std::size_t);
+    }
+    std::cout << "sum = (sum.to_string())$, sum[2] = (sum[2u])$, sum[9] = (sum[9u])$\n";
+
+    // sqrt(2) via x^2 - 2
+    s: P = (F(-2), F(0), F(1));
+    root := newton(s, F(1), 3);
+    std::cout << "sqrt 2 ~ (root)$ (unchecked_narrow<double>(root.numerator()) / unchecked_narrow<double>(root.denominator()))$\n";
+
+    ints: poly<F> = ();
+    std::cout << "zero poly: (ints.to_string())$ degree (ints.degree())$ empty (ints.is_zero())$\n";
+    std::cout << "a == b: (a == b)$, a < b: (a < b)$\n";
+    fs: std::vector<F> = (F(3, 4), F(-1, 2), F(5, -10), F(0, 3));
+    std::ranges::sort(fs);
+    for fs do (f) { std::cout << f << " "; }
+    std::cout << "\n";
+    return 0;
+}

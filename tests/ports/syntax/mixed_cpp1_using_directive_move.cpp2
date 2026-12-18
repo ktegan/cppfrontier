@@ -1,0 +1,27 @@
+// Source: hello-world.md "Order-independent by default" and namespaces.md
+// "using": a Cpp1 `using namespace n;` line applies from where it appears,
+// so when a type, constant or function after it moves ahead of an earlier
+// use, a copy of the directive is emitted ahead of it, and the line stays.
+// A directive inside Cpp1 braces applies there only and is not copied.
+// Upstream emits the declarations in source order, which does not compile.
+#include <iostream>
+#include <string>
+user: type = { public b: later = (); }
+sized: (x: std::array<int, k> = ()) -> int = x.ssize();
+M: namespace = {
+    thing: @value type = { public v: int = 3; }
+    base: int == 4;
+}
+namespace other { using namespace std; inline int twice(int x) { return 2 * x; } }
+using namespace M;
+later: type = { public s: thing = (); public t: std::string = "s"; }
+using namespace std;
+k: int == base * 2;
+user2: type = { public w: later2 = (); }
+using namespace std::literals;
+later2: type = { public u: string = "abc"s; }
+main: () = {
+    u: user = ();
+    v: user2 = ();
+    std::cout << u.b.s.v << u.b.t << " " << sized() << " " << v.w.u << other::twice(2) << "\n";
+}

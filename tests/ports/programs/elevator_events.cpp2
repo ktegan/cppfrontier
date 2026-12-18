@@ -1,0 +1,239 @@
+// Source: written for cppfrontier as a larger program that leans on the
+// standard library. Exercises: a discrete-event elevator simulation: a
+// std::priority_queue of timed events held in a std::variant, visited with
+// an overloaded visitor built from a pack of bases `this: Fs...` and a pack
+// using-declaration, std::expected command parsing with and_then and
+// transform, a concept and a requires clause, std::set lower_bound and
+// upper_bound, out and inout parameters, and std::print. Upstream: a pack of
+// bases, which upstream does not parse.
+
+#include <algorithm>
+#include <chrono>
+#include <deque>
+#include <expected>
+#include <format>
+#include <map>
+#include <optional>
+#include <print>
+#include <queue>
+#include <ranges>
+#include <set>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+overloaded: <Fs...: type> type = {
+    this: Fs...;
+    operator=: (out this, fs...: Fs) = { Fs... = fs...; }
+    using Fs::operator()...;
+}
+
+ticks: type == std::chrono::duration<int, std::deci>;
+
+call: @struct type = { floor: int = 0; going_up: bool = true; }
+press: @struct type = { car: int = 0; floor: int = 0; }
+arrive: @struct type = { car: int = 0; floor: int = 0; }
+tick: @struct type = { }
+
+event_kind: type == std::variant<call, press, arrive, tick>;
+
+timed: @struct type = {
+    at: ticks = ();
+    seq: int = 0;
+    what: event_kind = ();
+}
+
+later: @struct type = {
+    operator(): (this, a: timed, b: timed) -> bool = {
+        if a.at != b.at { return a.at > b.at; }
+        return a.seq > b.seq;
+    }
+}
+
+direction: @enum type = { idle; up; down; }
+
+car_state: @struct type = {
+    id: int = 0;
+    floor: int = 0;
+    dir: direction = direction::idle;
+    stops: std::set<int> = ();
+    served: int = 0;
+}
+
+has_floor: <T> concept = requires (t: T) { { t.floor } -> std::convertible_to<int>; };
+
+distance_to: <T> (car: car_state, target: T) -> int requires has_floor<T> = std::abs(car.floor - target.floor);
+
+parse_error: @enum type = { empty; unknown; bad_number; out_of_range; }
+
+parse_int: (s: std::string_view, low: int, high: int) -> std::expected<int, parse_error> = {
+    if s.empty() { return std::unexpected(parse_error::empty); }
+    v := 0;
+    for s do (c) {
+        if c < '0' || c > '9' { return std::unexpected(parse_error::bad_number); }
+        v = v * 10 + (c - '0');
+    }
+    if v < low || v > high { return std::unexpected(parse_error::out_of_range); }
+    return v;
+}
+
+words: (s: std::string_view) -> std::vector<std::string_view> = {
+    out: std::vector<std::string_view> = ();
+    for s | std::views::split(' ') do (w) {
+        if !w.empty() { _ = out.emplace_back(w.begin(), w.end()); }
+    }
+    return out;
+}
+
+// "<time> call <floor> up|down" or "<time> press <car> <floor>"
+parse_command: (line: std::string_view, floors: int, cars: int) -> std::expected<timed, parse_error> = {
+    w := words(line);
+    if w.ssize() < 3 { return std::unexpected(parse_error::empty); }
+    t := parse_int(w[0], 0, 10000);
+    if !t { return std::unexpected(t.error()); }
+    if w[1] == "call" && w.ssize() == 4 {
+        dir := w[3];
+        return parse_int(w[2], 0, floors - 1).and_then(:(f: int) -> std::expected<timed, parse_error> = {
+            if dir$ != "up" && dir$ != "down" { return std::unexpected(parse_error::unknown); }
+            return timed(ticks(t$.value()), 0, call(f, dir$ == "up"));
+        });
+    }
+    if w[1] == "press" && w.ssize() == 4 {
+        car := parse_int(w[2], 0, cars - 1);
+        floor := parse_int(w[3], 0, floors - 1);
+        if !car { return std::unexpected(car.error()); }
+        return floor.transform(:(f: int) = timed(ticks(t$.value()), 0, press(car$.value(), f)));
+    }
+    return std::unexpected(parse_error::unknown);
+}
+
+// The next stop in the car's direction, else the nearest the other way.
+next_stop: (car: car_state) -> int
+    pre(!car.stops.empty())
+= {
+    above := car.stops.lower_bound(car.floor);
+    has_above := above != car.stops.end();
+    has_below := car.stops.begin()* <= car.floor;
+    if has_below && (car.dir == direction::down || !has_above) {
+        return std::prev(car.stops.upper_bound(car.floor))*;
+    }
+    return above*;
+}
+
+building: type = {
+    cars: std::vector<car_state> = ();
+    queue: std::priority_queue<timed, std::vector<timed>, later> = ();
+    seq: int = 0;
+    log: std::vector<std::string> = ();
+    waiting: std::deque<call> = ();
+
+    operator=: (out this, n: int) = {
+        for std::views::iota(0, n) do (i) { cars.push_back(car_state(i, 0, direction::idle, (), 0)); }
+    }
+
+    schedule: (inout this, copy e: timed) = {
+        seq++;
+        e.seq = seq;
+        queue.push(e);
+    }
+
+    nearest_car: (this, c: call) -> int = {
+        best := 0;
+        for std::views::iota(1, cars.ssize()) do (i) {
+            if distance_to(cars[i], c) < distance_to(cars[best], c) { best = i; }
+        }
+        return best;
+    }
+
+    move_step: (inout this, inout car: car_state, now: ticks) = {
+        if car.stops.empty() { car.dir = direction::idle; return; }
+        target := next_stop(car);
+        if target == car.floor {
+            _ = car.stops.erase(target);
+            car.served++;
+            log.push_back(std::format("{:>5} car {} opens at {}", now.count(), car.id, car.floor));
+            return;
+        }
+        if target > car.floor { car.dir = direction::up; car.floor++; }
+        else { car.dir = direction::down; car.floor--; }
+        if car.stops.contains(car.floor) {
+            schedule(timed(now + ticks(1), 0, arrive(car.id, car.floor)));
+        }
+    }
+
+    run: (inout this, until: ticks) -> (events: int, last: ticks) = {
+        events = 0;
+        last = ();
+        schedule(timed(ticks(5), 0, tick()));
+        while !queue.empty() next events++ {
+            e := queue.top();
+            queue.pop();
+            if e.at > until { break; }
+            last = e.at;
+            std::visit(overloaded(
+                :(c: call) = {
+                    b := this&$;
+                    i := b*.nearest_car(c);
+                    _ = b*.cars[i].stops.insert(c.floor);
+                    way: std::string_view = "down";
+                    if c.going_up { way = "up"; }
+                    b*.log.push_back(std::format("{:>5} call {} {} -> car {}", e$.at.count(), c.floor, way, i));
+                },
+                :(p: press) = {
+                    b := this&$;
+                    _ = b*.cars[p.car].stops.insert(p.floor);
+                    b*.log.push_back(std::format("{:>5} press car {} floor {}", e$.at.count(), p.car, p.floor));
+                },
+                :(a: arrive) = {
+                    this&$*.log.push_back(std::format("{:>5} car {} reaches {}", e$.at.count(), a.car, a.floor));
+                },
+                :(_: tick) = {
+                    b := this&$;
+                    for b*.cars do (inout car) { b*.move_step(car, e$.at); }
+                    b*.schedule(timed(e$.at + ticks(5), 0, tick()));
+                }
+            ), e.what);
+        }
+    }
+
+    report: (this, out lines: std::vector<std::string>) = {
+        lines = log;
+        for cars do (c) {
+            lines.push_back(std::format("car {} at floor {} served {} ({})", c.id, c.floor, c.served, c.dir.to_string()));
+        }
+    }
+}
+
+main: () -> int = {
+    script: std::vector<std::string> = (
+        "0 call 5 down",
+        "3 press 1 7",
+        "4 call 2 up",
+        "12 call 9 up",
+        "13 call 12 down",
+        "15 press 0 0",
+        "20 press 5 1",
+        "x call 1 up",
+        "30 call 3 sideways",
+        "40 call 1 up"
+    );
+    b: building = (2);
+    accepted := 0;
+    for script do (line) {
+        cmd := parse_command(line, 10, 2);
+        if cmd {
+            b.schedule(cmd.value());
+            accepted++;
+        } else {
+            std::println("rejected '{}': {}", line, cmd.error().to_string());
+        }
+    }
+    std::println("accepted {} of {}", accepted, script.size());
+    r := b.run(ticks(400));
+    std::println("handled {} events, last at {}s", r.events, std::chrono::duration<double>(r.last).count());
+    lines: std::vector<std::string> = ();
+    b.report(out lines);
+    for lines do (l) { std::println("{}", l); }
+    return 0;
+}

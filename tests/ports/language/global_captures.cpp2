@@ -1,0 +1,14 @@
+// Source: expressions.md "Capture": a capture's expression may be a qualified
+// name, one that begins with the global `::` too, in a function expression,
+// an interpolation inside one and a postcondition.
+g: int = 1;
+ns: namespace = { k: int = 2; inner: namespace = { j: int = 3; } }
+bump: () post(::g == ::g$ + 1) = { ::g++; }
+main: () = {
+    bump();
+    x := 10;
+    f := :() = ::g$ + ns::k$ + ns::inner::j$ + -::g$ + (x + 1)$;
+    s := :() = "g=(::g$)$ (::g$ + 1)$ (ns::inner::j$:>3)$";
+    h := :(y: int) = y * ::g$;
+    std::cout << f() << " " << s() << " " << h(5) << "\n";
+}

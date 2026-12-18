@@ -1,0 +1,53 @@
+// Source: LANGUAGE.md "Moves and last use": a value made whole from a local
+// of its own type, `y: cursor = (x)`, `y := x`, `y = x`, or inserted into or
+// assigned to a standard container or wrapper of that type, is a copy, which
+// refers to what the local refers to but not to the local, and so is a
+// call's result made from an argument that each candidate takes `copy` or
+// `move` as its own type, or bound to a parameter of its own type; so the
+// local is moved at its last use, as upstream does. A move-only holder type
+// does not compile when it is copied.
+text: std::string = "abcdef";
+cursor: type = {
+    public src: *std::string = text&;
+    public pos: int = 0;
+    public log: std::unique_ptr<std::string> = std::make_unique<std::string>("log");
+    operator=: (out this) = { }
+    operator=: (out this, move that) = { std::cout << "move "; }
+    operator=: (inout this, move that) = { std::cout << "move-assign "; }
+}
+counted: type = {
+    public src: *std::string = text&;
+    public pos: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { std::cout << "copy "; }
+    operator=: (out this, move that) = { std::cout << "move "; }
+}
+advance: (move c: cursor) -> cursor = { c.pos++; return c; }
+skip: (copy c: counted) -> counted = { c.pos++; return c; }
+peek: (c: counted) -> char = c.src*[c.pos];
+main: () = {
+    a: cursor = ();
+    b: cursor = (a);
+    c := b;
+    d: cursor = ();
+    d = c;
+    e := advance(d);
+    std::cout << e.src*[e.pos] << "\n";
+    all: std::vector<cursor> = ();
+    all.reserve(2);
+    all.push_back(e);
+    f: cursor = ();
+    all.emplace_back(f);
+    std::cout << all.ssize() << " " << all[0].src*[all[0].pos] << " " << all[1].log* << "\n";
+    byname: std::map<int, cursor> = ();
+    named: cursor = ();
+    byname.insert_or_assign(1, named);
+    maybe: std::optional<cursor> = ();
+    last: cursor = ();
+    maybe = last;
+    std::cout << byname.at(1).log* << maybe.value().pos << "\n";
+    g: counted = ();
+    h: counted = (g);
+    i := skip(h);
+    std::cout << peek(i) << " " << i.pos << "\n";
+}

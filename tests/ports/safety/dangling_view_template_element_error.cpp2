@@ -1,0 +1,38 @@
+// Source: LANGUAGE.md "Lifetimes" (dangling-view): the elements of a
+// `@struct` class template's specialization have the member types with
+// the written template arguments substituted, so a list or construction
+// of `rec<std::string_view>` or `kv<int, std::string_view>` stores each
+// value in a view element, also through an alias of the argument or of
+// the specialization, and a temporary std::string cannot initialize one.
+// A `rec<std::string>` owns its element, and a stored local is fine.
+// Upstream emits each, and the views dangle.
+// errors-from: clang
+// expect-error: (29,33): error: this expression makes a temporary std::string, which this view or pointer would outlive - store it in a local first
+// expect-error: (30,36): error: this expression makes a temporary std::string
+// expect-error: (31,32): error: this expression makes a temporary std::string
+// expect-error: (32,21): error: this expression makes a temporary std::string
+// expect-error: (33,20): error: this expression makes a temporary std::string
+// expect-error: (34,40): error: this expression makes a temporary std::string
+mk: () -> std::string = "a string long enough to live on the heap";
+rec: @struct <T> type = {
+    name: T;
+    count: int;
+}
+kv: @struct <K, V> type = {
+    key: K;
+    value: V;
+}
+view: type == std::string_view;
+view_rec: type == rec<std::string_view>;
+main: () = {
+    line: std::string = "key = value";
+    a: rec<std::string_view> = (mk(), 1);
+    b := :rec<std::string_view> = (mk(), 2);
+    c := rec<std::string_view>(mk(), 3);
+    d: rec<view> = (mk(), 4);
+    e: view_rec = (mk(), 5);
+    f: kv<int, std::string_view> = (6, line + "!");
+    g: rec<std::string> = (mk(), 7);
+    h: rec<std::string_view> = (line, 8);
+    std::cout << a.count << b.count << c.count << d.count << e.count << f.key << g.count << h.count << "\n";
+}

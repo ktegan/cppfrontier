@@ -1,0 +1,35 @@
+// Source: Cpp1 `std::vector<typename nest::deep>` in a class template,
+// ported. A qualified name that names a type nested in a type of an
+// enclosing template, `nest::deep` in `outer<T>`, or a nested type of a
+// dependent base, `B<T>::Inner`, is a type, so it lowers with `typename`
+// also in an expression: a template argument, a function type's return or
+// parameter type in one, a functional cast and a `sizeof` operand. A dependent name that the translator cannot see,
+// `T::value_type`, needs the `type` marker, as a value is also possible.
+// Upstream emits `std::vector<nest::deep>`, a type/value mismatch.
+B: <T> type = { Inner: type == long; }
+outer: <T> type = {
+    this: B<T> = ();
+    nest: type = {
+        deep: @struct type = { v: int = 4; }
+        box: <U> type = { public u: U = (); }
+        count: type == int;
+    }
+    items: std::vector<nest::deep> = ();
+    make: std::function<nest::deep(int)> = :(i: int) -> nest::deep = (i);
+    read: std::function<int(nest::deep, nest::box<int>)> = :(d: nest::deep, b: nest::box<int>) -> int = d.v + b.u;
+    count: (inout this) -> int = {
+        items.push_back(nest::deep());
+        more := std::vector<nest::deep>(2);
+        boxed := nest::box<nest::deep>();
+        n := nest::count(3) + B<T>::Inner(1);
+        t := (type T::value_type)(5);
+        return items[0].v + items.ssize() + more.ssize() + boxed.u.v + n + t +
+            (sizeof(nest::deep) == sizeof(int)) + read(make(2), ());
+    }
+    same: bool == std::is_same_v<nest::count, int>;
+}
+main: () = {
+    o: outer<std::vector<int>> = ();
+    std::cout << o.count() << " " << outer<std::vector<int>>::same << "\n";
+    _ = o;
+}

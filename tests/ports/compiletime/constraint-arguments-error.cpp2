@@ -1,0 +1,22 @@
+// Source: cppreference "Constraints and concepts": in a type-constraint
+// `C<A...>` the constrained type is the first argument, so `pair_like<int>`
+// constrains with two arguments and `pair_like<int, long>` with three; a
+// concept whose first parameter is a value cannot constrain a type, and one
+// with a defaulted parameter takes a range of arguments. A deduced value
+// template parameter `N: _ is C` takes the same checks.
+// Clang reports these, as upstream lets the Cpp1 compiler do.
+// errors-from: clang
+// expect-error: too many template arguments for concept 'pair_like'
+// expect-error: too many template arguments for concept 'small'
+// expect-error: concept named in type constraint is not a type concept
+// expect-error: 'pair_like' requires more than 1 template argument
+pair_like: <T, U> concept = std::is_same_v<T, U>;
+positive: <N: int> concept = N > 0;
+small: <T, U: type = int> concept = sizeof(T) <= sizeof(U);
+ok: (x: _ is pair_like<int>) = { }
+f: (x: _ is pair_like<int, long>) = { }
+g: (x: _ is positive) = { }
+h: (x: _ is small<long, int>) = { }
+fine: (x: _ is small<long>) = { }
+k: <N: _ is pair_like> () -> int = 2;
+main: () = { }

@@ -1,0 +1,34 @@
+// Source: LANGUAGE.md "Moves and last use": a standard regular expression
+// result, `std::smatch` or another `std::match_results`, `std::sub_match`,
+// or a regular expression iterator, is a holder type, and
+// `std::regex_search(s, m, re)` or `std::regex_match(s, m, re)` sets `m` to
+// refer into `s`, so a later mention of `m` keeps `s` from being moved:
+// each `lines.push_back(line)` copies its argument. Upstream moves `line`
+// into the vector, and the match reads a freed string. A match's `prefix()`
+// and `suffix()` are parts of it, which refer where it does.
+#include <regex>
+main: () = {
+    re: std::regex = ("(\\w+)=(\\w+)");
+    lines: std::vector<std::string> = ();
+    for (std::string("first_key_long_enough_for_heap=value_long_enough_for_heap"),
+         std::string("second_key_long_enough_for_heap=other_long_enough_for_heap")) do (copy line) {
+        m: std::smatch = ();
+        if std::regex_search(line, m, re) {
+            lines.push_back(line);
+            std::cout << m[1].str() << " -> " << m[2].str() << "\n";
+        }
+    }
+    whole: std::string = "only_key_long_enough_for_the_heap=only_value_long_enough";
+    w: std::smatch = ();
+    matched := std::regex_match(whole, w, re);
+    lines.push_back(whole);
+    key: std::ssub_match = w[1];
+    std::cout << matched << " " << key.str() << " " << lines.ssize() << "\n";
+    text: std::string = "prefix_long_enough_for_the_heap one=two suffix_long_enough_for_the_heap";
+    t: std::smatch = ();
+    _ = std::regex_search(text, t, re);
+    before := t.prefix();
+    after := t.suffix();
+    lines.push_back(text);
+    std::cout << before.str() << "|" << after.str() << " " << lines.ssize() << "\n";
+}

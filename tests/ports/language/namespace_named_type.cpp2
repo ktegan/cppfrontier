@@ -1,0 +1,9 @@
+// Source: a namespace named `type`, ported. `type` marks a dependent type
+// only before a name, `type T::x`; before `::`, `type::x` names a member of
+// a namespace `type`, as upstream.
+type: namespace = {
+    x: int = 3;
+}
+main: () = {
+    std::cout << type::x << "\n";
+}

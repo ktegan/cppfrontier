@@ -1,0 +1,205 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: an inventory and order system: value types with
+// converting constructors, returned lists, contracts with postconditions on
+// named returns, and generated assignments. Upstream: a postcondition on a
+// named return value, which upstream reports as a use before initialization.
+
+money: type = {
+    cents: i64 = 0;
+
+    operator=: (implicit out this) = { }
+    operator=: (out this, c: i64) = { cents = c; }
+    operator=: (out this, dollars: int, c: int)
+        pre(0 <= c < 100)
+    = { cents = (dollars as i64) * 100 + c; }
+    operator=: (out this, that) = { cents = that.cents; }
+
+    value: (this) -> i64 = cents;
+    operator+: (this, o: money) -> money = (cents + o.cents);
+    operator-: (this, o: money) -> money = (cents - o.cents);
+    operator*: (this, n: int) -> money = (cents * n);
+    operator<=>: (this, that) -> std::strong_ordering;
+    operator==: (this, that) -> bool;
+
+    to_string: (this) -> std::string = {
+        sign: std::string = "";
+        c := cents;
+        if c < 0 { sign = "-"; c = -c; }
+        return "(sign)$$(c / 100)$.(c % 100:02)$";
+    }
+}
+
+sku: @value type = {
+    code: std::string = ();
+    operator=: (out this, c: std::string_view)
+        pre(c.size() == 6, "sku codes have six characters")
+    = { code = c; }
+    text: (this) -> std::string = code;
+}
+
+item: @struct type = {
+    id: sku = ();
+    name: std::string = ();
+    price: money = ();
+    stock: int = 0;
+}
+
+line: @struct type = {
+    id: sku = ();
+    qty: int = 0;
+}
+
+order_status: @enum type = { open; paid; shipped; cancelled; }
+
+order: type = {
+    public lines: std::vector<line> = ();
+    public status: order_status = order_status::open;
+    public number: int;
+
+    operator=: (out this, n: int) = { number = n; }
+    operator=: (out this, that) = { }
+
+    add: (inout this, id: sku, qty: int)
+        pre(status == order_status::open)
+        pre(qty > 0)
+        post(lines.size() >= lines.size()$)
+    = {
+        for lines do (inout l) {
+            if l.id == id {
+                l.qty += qty;
+                return;
+            }
+        }
+        lines.push_back(:line = (id, qty));
+    }
+}
+
+shop: type = {
+    items: std::map<std::string, item> = ();
+    orders: std::deque<order> = ();
+    next_number: int = 100;
+    public journal: std::vector<std::string> = ();
+
+    operator=: (out this) = { }
+
+    stock_item: (inout this, code: std::string_view, name: std::string, price: money, n: int) = {
+        id: sku = (code);
+        items[id.text()] = (id, name, price, n);
+    }
+
+    find: (inout this, id: sku) -> forward item = {
+        it := items.find(id.text());
+        if it == items.end() { throw(std::out_of_range("no item (id.text())$")); }
+        return it*.second;
+    }
+
+    open_order: (inout this) -> forward order = {
+        orders.push_back(order(next_number));
+        next_number++;
+        return orders.back();
+    }
+
+    total: (inout this, o: order) -> (sum: money, count: int)
+        post(count >= 0)
+        post(sum >= money())
+    = {
+        sum = ();
+        count = 0;
+        for o.lines do (l) {
+            sum = sum + find(l.id).price * l.qty;
+            count += l.qty;
+        }
+    }
+
+    pay: (inout this, inout o: order) -> (ok: bool, reason: std::string)
+        post(!ok || o.status == order_status::paid)
+    = {
+        ok = false;
+        reason = "";
+        if o.status != order_status::open {
+            reason = "order (o.number)$ is (o.status.to_string())$";
+            return;
+        }
+        for o.lines do (l) {
+            have := find(l.id).stock;
+            if have < l.qty {
+                reason = "only (have)$ of (l.id.text())$";
+                return;
+            }
+        }
+        for o.lines do (l) { find(l.id).stock -= l.qty; }
+        o.status = order_status::paid;
+        ok = true;
+        t := total(o);
+        journal.push_back("paid #(o.number)$: (t.count)$ items, (t.sum.to_string())$");
+    }
+
+    restock_low: (inout this, threshold: int, amount: int) -> std::vector<std::string> = {
+        changed: std::vector<std::string> = ();
+        for items do (inout kv) {
+            if kv.second.stock < threshold {
+                kv.second.stock += amount;
+                changed.push_back(kv.first);
+            }
+        }
+        return changed;
+    }
+
+    price_range: (this) -> std::pair<money, money> = {
+        lo: money = (i64(1) << 60);
+        hi: money = ();
+        for items do (kv) {
+            p := kv.second.price;
+            if p < lo { lo = p; }
+            if hi < p { hi = p; }
+        }
+        return (lo, hi);
+    }
+}
+
+discount: (m: money, percent: int) -> (r: money)
+    pre(0 <= percent <= 100)
+    post(r <= m)
+= {
+    r = (m.value() * (100 - percent) / 100);
+}
+
+main: () = {
+    s: shop = ();
+    s.stock_item("WID001", "widget", money(2, 50), 10);
+    s.stock_item("GAD002", "gadget", money(12, 0), 3);
+    s.stock_item("DOO003", "doohickey", money(0, 99), 0);
+
+    o1 := s.open_order()&;
+    o1*.add(sku("WID001"), 4);
+    o1*.add(sku("GAD002"), 1);
+    o1*.add(sku("WID001"), 2);
+    t := s.total(o1*);
+    std::cout << "order (o1*.number)$: (t.count)$ items, total (t.sum.to_string())$\n";
+    r := s.pay(o1*);
+    std::cout << "pay: (r.ok)$ (r.reason)$\n";
+    again := s.pay(o1*);
+    std::cout << "pay again: (again.ok)$ (again.reason)$\n";
+
+    o2 := s.open_order()&;
+    o2*.add(sku("GAD002"), 5);
+    r2 := s.pay(o2*);
+    std::cout << "pay o2: (r2.ok)$ (r2.reason)$\n";
+    restocked := s.restock_low(5, 10);
+    for restocked do (c) { std::cout << "restocked (c)$\n"; }
+    r3 := s.pay(o2*);
+    std::cout << "pay o2 again: (r3.ok)$ (r3.reason)$\n";
+
+    range := s.price_range();
+    std::cout << "prices (range.first.to_string())$ .. (range.second.to_string())$\n";
+    std::cout << "discounted (discount(money(10, 0), 15).to_string())$ (discount(money(0, 99), 50).to_string())$\n";
+    neg := money(1, 0) - money(3, 25);
+    std::cout << "negative (neg.to_string())$\n";
+
+    try {
+        _ = s.find(sku("NOPE00"));
+    } catch (e: std::out_of_range) {
+        std::cout << "caught (e.what())$\n";
+    }
+    for s.journal do (j) { std::cout << j << "\n"; }
+}

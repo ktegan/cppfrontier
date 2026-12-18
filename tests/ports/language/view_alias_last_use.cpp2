@@ -1,0 +1,46 @@
+// Source: LANGUAGE.md "Moves and last use": a local, statement or range
+// `for` parameter whose type is a standard view, or whose initializer
+// constructs one, refers to its initializer's objects, also where the view
+// type is named through a type alias, an alias template or a local alias,
+// so a later mention keeps them from being moved. Upstream moves `s` into
+// `d`, and the view reads the moved-from short string, which is empty.
+sv: type == std::string_view;
+view_t: <T> type == std::span<T>;
+typed: (copy s: std::string) -> char = {
+    v: sv = s;
+    d := s;
+    return v[0] + (d.size() - d.size());
+}
+constructed: (copy s: std::string) -> char = {
+    v := sv(s);
+    d := s;
+    return v[0] + (d.size() - d.size());
+}
+spanned: <T> (copy c: std::vector<T>) -> T = {
+    v: view_t<T> = c;
+    d := c;
+    return v[0] + T(d.size() - d.size());
+}
+local_alias: <T> (copy s: std::basic_string<T>) -> T = {
+    V: type == std::basic_string_view<T>;
+    v: V = s;
+    d := s;
+    return v[0] + (d.size() - d.size());
+}
+statement: (copy s: std::string) -> char = {
+    (copy v: sv = s) {
+        d := s;
+        return v[0] + (d.size() - d.size());
+    }
+}
+loop: (copy words: std::vector<std::string>) -> char = {
+    for words do (copy w: sv) {
+        d := words;
+        return w[0] + (d.size() - d.size());
+    }
+    return '-';
+}
+main: () = {
+    std::cout << typed("ab") << constructed("cd") << spanned(std::vector<int>(1, 7)) << "\n";
+    std::cout << local_alias(std::string("ef")) << statement("gh") << loop(std::vector<std::string>(1, "ij")) << "\n";
+}

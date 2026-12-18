@@ -1,0 +1,30 @@
+// Source: Cpp1 `auto use_d = a.d();` after a class whose deduced member
+// reads a later Cpp1 function, ported. A Cpp1 line that names an object at
+// namespace scope and a member function of its type that is constexpr or
+// deduces its result type follows that member's definition, as for `A().d()`:
+// a Cpp1 object on a line that names the type, also an enclosing type of it,
+// or a Cpp2 object or constant of that type. Upstream defines the members
+// after every Cpp1 line, so they cannot be evaluated or deduced there.
+#include <iostream>
+A: type = {
+    k: (this) -> int == helper(2);
+    d: (this) -> _ = helper(3);
+}
+inline constexpr int helper(int x) { return x * 10; }
+A a1;
+constexpr A a2;
+auto use_d = a1.d();
+static_assert(a2.k() == 20);
+auto use_b = b.d();
+static_assert(c.k() == 20);
+b: A = ();
+c :== A();
+Outer: type = {
+    Inner: type = {
+        v: (this) -> int == lim * 2;
+    }
+}
+constexpr int lim = 5;
+constexpr Outer::Inner inner;
+static_assert(inner.v() == 10);
+main: () = std::cout << use_d << " " << a2.k() << " " << use_b << " " << c.k() << " " << inner.v() << "\n";

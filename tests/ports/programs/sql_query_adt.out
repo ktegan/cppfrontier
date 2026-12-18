@@ -1,0 +1,42 @@
+> SELECT * FROM people
+  plan: scan project 
+  |        1 |    'ann' |       34 |   'oslo' |
+  |        2 |    'bob' |       27 |   'rome' |
+  |        3 |    'cid' |       45 |   'oslo' |
+  |        4 |    'dee' |       19 |   'lima' |
+  |        5 |    'eve' |       27 |   'oslo' |
+> select name, age from people where age > 26 and city = 'oslo' order by age desc
+  where (age > 26 AND city = 'oslo')
+  plan: scan filter sort project 
+  |    'cid' |       45 |
+  |    'ann' |       34 |
+  |    'eve' |       27 |
+> SELECT name FROM people WHERE (age < 20 OR age >= 45) ORDER BY name
+  where (age < 20 OR age >= 45)
+  plan: scan filter sort project 
+  |    'cid' |
+  |    'dee' |
+> SELECT name, city FROM people ORDER BY age LIMIT 2
+  plan: scan sort limit project 
+  |    'dee' |   'lima' |
+  |    'bob' |   'rome' |
+> SELECT name FROM people WHERE age = 'x' OR name != 'bob'
+  where (age = 'x' OR name != 'bob')
+  plan: scan filter project 
+  |    'ann' |
+  |    'cid' |
+  |    'dee' |
+  |    'eve' |
+> SELECT nope FROM people
+  plan: scan project 
+  error: no column nope
+> SELECT name FROM pets
+  plan: scan project 
+  error: no table pets
+> SELECT name FROM people WHERE age > 'unterminated
+  lex error: unterminated string at 36
+> SELECT name people
+  parse error: expected FROM
+> SELECT name FROM people LIMIT x
+  parse error: LIMIT needs a number
+row id 7 less true

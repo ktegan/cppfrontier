@@ -1,0 +1,68 @@
+  0: v0 = li #0
+  1: v1 = li #0
+  2: v2 = li #5
+  3: v3 = li #1
+  4: label loop
+  5: v4 = mul v0 v0
+  6: v5 = add v1 v4
+  7: v1 = mov v5
+  8: v6 = add v0 v3
+  9: v0 = mov v6
+ 10: blt v0 v2 loop
+ 11: print v1
+ 12: v7 = li #1
+ 13: v8 = li #1
+ 14: v9 = li #6
+ 15: label fact
+ 16: v10 = mul v7 v8
+ 17: v7 = mov v10
+ 18: v11 = add v8 v3
+ 19: v8 = mov v11
+ 20: blt v8 v9 fact
+ 21: print v7
+ 22: v12 = sub v7 v1
+ 23: ret v12
+results: 30 120 90
+  v0 [ 0, 10] len 10
+  v1 [ 1, 22] len 21
+  v2 [ 2, 10] len 8
+  v3 [ 3, 20] len 17
+  v4 [ 5,  6] len 1
+  v5 [ 6,  7] len 1
+  v6 [ 8,  9] len 1
+  v7 [12, 22] len 10
+  v8 [13, 20] len 7
+  v9 [14, 20] len 6
+ v10 [16, 17] len 1
+ v11 [18, 19] len 1
+ v12 [22, 23] len 1
+overlapping pairs 40
+-- 2 registers: 6 spills
+-- 3 registers: 4 spills
+   [sp+24] = li #0
+   [sp+8] = li #0
+   r2 = li #5
+   [sp+16] = li #1
+   label loop
+   r1 = mul [sp+24] [sp+24]
+   r0 = add [sp+8] r1
+   [sp+8] = mov r0
+   r0 = add [sp+24] [sp+16]
+   [sp+24] = mov r0
+   blt [sp+24] r2 loop
+   print [sp+8]
+   [sp+32] = li #1
+   r1 = li #1
+   r2 = li #6
+   label fact
+   r0 = mul [sp+32] r1
+   [sp+32] = mov r0
+   r0 = add r1 [sp+16]
+   r1 = mov r0
+   blt r1 r2 fact
+   print [sp+32]
+   r0 = sub [sp+32] [sp+8]
+   ret r0
+-- 6 registers: 0 spills
+registers 13 of 13, programs built 2
+(caller_saved, argument) blt

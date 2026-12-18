@@ -1,0 +1,36 @@
+// Experiments checked-arithmetic and newtype (docs/EXPERIMENTS.md): each
+// operator of a `@quantity<U>` computes its result by a compound assignment
+// to a `U`, so a `U` narrower than `int` is checked against `U` by `+`, `-`,
+// unary `-`, `*`, `/` and the ratio as it is by `+=`, although the plain
+// operator's result fits `int`. A floating-point quantity keeps the sign of
+// a negated zero. Unary `-` multiplies by `-1`, so its violation is a
+// multiplication overflow.
+// flags: -experiment=checked-arithmetic -experiment=newtype
+#include <cmath>
+Small: @quantity<i8> type = { }
+Real: @quantity<double> type = { }
+show: (q: Small) = { std::cout << ((q as i8) as int) << "\n"; }
+main: () = {
+    cpp2::arithmetic_safety.set_handler(:(msg: * const char, copy _: std::source_location) = {
+        std::cout << "violation: " << msg << "\n";
+    });
+    a := 100 as Small;
+    low := -128 as Small;
+    two: i8 = 2;
+    minus: i8 = -1;
+    show(a + (20 as Small));
+    show(a + a);
+    show(low - a);
+    show(-a);
+    show(-low);
+    show(a * two);
+    show(two * a);
+    show(low / minus);
+    std::cout << ((low / (-1 as Small)) as int) << "\n";
+    b := a;
+    b += a;
+    show(b);
+    std::cout << (((a + a) / (5 as Small)) as int) << "\n";
+    z := -(0.0 as Real);
+    std::cout << std::signbit(z as double) << " " << ((-(1.5 as Real)) as double) << "\n";
+}

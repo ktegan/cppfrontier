@@ -1,0 +1,26 @@
+// Source: LANGUAGE.md "Lifetimes" (dangling-view): a view of a temporary
+// std::string, or a pointer into it, dangles whatever object holds it: a
+// std::variant with a std::string alternative takes the view itself, and
+// a std::any holds a copy of it. A std::string, container or path, a
+// std::optional of one, or a std::variant with an alternative of one and
+// none of a view or pointer, copies what it refers to. Upstream emits each,
+// and the views dangle.
+// errors-from: clang
+// expect-error: (17,71): error: this expression makes a temporary std::string, which this view or pointer would outlive - store it in a local first
+// expect-error: (18,54): error: this expression makes a temporary std::string
+// expect-error: (19,36): error: this expression makes a temporary std::string
+// expect-error: (20,34): error: this expression makes a temporary std::string
+mk: () -> std::string = "a string long enough to live on the heap";
+holder: @struct type = { view: std::string_view; }
+text: type == std::string;
+main: () = {
+    a: std::variant<std::string, std::string_view> = std::string_view(mk());
+    b: std::variant<std::string, std::string_view> = mk() as std::string_view;
+    c: std::any = std::string_view(mk());
+    h: holder = std::string_view(mk());
+    s: std::string = mk().c_str();
+    t: text = std::string_view(mk());
+    o: std::optional<std::string> = mk().data();
+    v: std::variant<std::string, int> = mk().c_str();
+    std::cout << std::get<1>(a) << std::get<1>(b) << std::any_cast<std::string_view>(c) << h.view << s << t << o.value() << std::get<0>(v) << "\n";
+}

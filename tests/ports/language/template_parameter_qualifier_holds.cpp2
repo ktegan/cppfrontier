@@ -1,0 +1,15 @@
+// Source: Cpp1 [temp.inst]: a class template specialization's member
+// declarations are instantiated with it, so a parameter that qualifies a
+// name in one, `T::value_type`, needs its argument complete there. A type
+// holding `W<Later>` follows `Later`, as one holding `Later` would.
+W: @struct <T> type = {
+    f: (this, x: T::value_type) -> int = x;
+    v: type == T::value_type;
+}
+D: @struct type = { w: W<Later> = (); }
+Later: @struct type = { value_type: type == int; }
+main: () = {
+    d: D = ();
+    x: W<Later>::v = 4;
+    std::cout << d.w.f(3) + x << "\n";
+}

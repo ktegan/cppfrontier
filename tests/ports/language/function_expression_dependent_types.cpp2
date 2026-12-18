@@ -1,0 +1,64 @@
+// A function expression in a template names dependent types as its enclosing
+// declarations do: a nested type of an enclosing class template,
+// `inner::deep`, a member alias of a dependent type, `A::value_type`, and a
+// local alias of one declared before it, `B::size_type`, also in a generic
+// function, in an enclosing function expression and as the last statement of
+// a block, lower with `typename` (and `template` before a member template) in
+// its parameter and return types. Upstream emits them bare, which does not
+// compile.
+
+outer: <T> type = {
+    A: type == T;
+    inner: type = {
+        deep: @value type = { public w: int = 5; }
+        rebind: <U> type == std::vector<U>;
+        use: () -> int = {
+            f := :(d: inner::deep, v: A::value_type) -> int = d.w + v;
+            g := :() -> inner::rebind<char> = (:std::vector<char> = ('a', 'b'));
+            return f((type inner::deep)(), 1) + g().ssize();
+        }
+    }
+    sum: std::function<int(int)> = :(x: int) -> int = {
+        y: A::value_type = x;
+        return y * 10;
+    };
+    get: (this) -> int = sum(3);
+}
+
+local: <T> (t: T) -> int = {
+    B: type == T;
+    C: type == B::value_type;
+    k := :(x: B::size_type, y: C) -> int = unchecked_narrow<int>(x) + y;
+    if true {
+        D: type == T;
+        m := :(z: D::value_type) -> int = z * 2;
+        return k(1u, t[0]) + m(t[0]);
+    }
+    return 0;
+}
+
+generic: (t: _) -> int = {
+    D: type == std::remove_cvref_t<decltype(t)>;
+    k := :(x: D::value_type) -> int = x + 1;
+    return k(t[0]);
+}
+
+enclosed: <T> (t: T) -> int = {
+    f := :(u: T) -> int = {
+        E: type == T;
+        h := :(z: E::value_type) -> int = z * 3;
+        return h(u[0]);
+    };
+    if true {
+        G: type == T;
+        _ = :(z: G::size_type) -> int = unchecked_narrow<int>(z);
+    }
+    return f(t);
+}
+
+main: () = {
+    o: outer<std::vector<int>> = ();
+    std::cout << outer<std::vector<int>>::inner::use() << " " << o.get() << " "
+              << local(std::vector<int>(1, 4)) << " "
+              << generic(std::vector<int>(1, 4)) << " " << enclosed(std::vector<int>(1, 4)) << "\n";
+}

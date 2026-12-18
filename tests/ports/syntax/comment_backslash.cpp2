@@ -1,0 +1,19 @@
+// Source: LANGUAGE.md "Line splices": Cpp2 code has no line splices, so a
+// line comment that ends with a backslash ends with its line. Comments kept
+// in the Cpp1 code drop the backslash, which would splice the next line into
+// them; upstream emits it, and the next line is lost.
+#include <iostream>
+#include <vector>
+
+f: (a: int, // first \
+    b: int) -> int = a + b;
+
+main: () = {
+    v: std::vector<int // element \
+        > = (1, 2);
+    y := f(1, // note \
+           2);
+    w := :(x) -> int = x * // lambda \
+        2;
+    std::cout << y << " " << v.size() << " " << w(3) << "\n";
+}

@@ -1,0 +1,53 @@
+// Source: LANGUAGE.md "Moves and last use": a member call that may take
+// its receiver `inout` assigns the receiver from the call's arguments also
+// when the receiver is a part of a local, a member `o.inner.add(s)`, the
+// object a smart pointer owns, `up*.add(s)`, or a local that a local
+// pointer points to, `p*.add(s)` for `p := b&;`, also as a UFCS call of a
+// function taking it `inout`. A later mention of the local, or of the
+// pointer, keeps `s` from being moved before it. Upstream moves each
+// string, and the reads use freed storage.
+#include <iostream>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+take: (copy s: std::string) = { std::cout << "took " << s.size() << "\n"; }
+
+book: type = {
+    public names: std::vector<std::string_view> = ();
+    operator=: (out this) = { }
+    add: (inout this, s: std::string) = { names.push_back(s); }
+}
+
+append: (inout b: book, s: std::string) = { b.names.push_back(s); }
+
+shelf: @struct type = { inner: book = (); }
+
+main: () = {
+    a: std::string = "a string long enough to live on the heap a";
+    ba: book = ();
+    pa := ba&;
+    pa*.add(a);
+    take(a);
+    std::cout << ba.names[0] << "\n";
+
+    b: std::string = "a string long enough to live on the heap b";
+    bb: book = ();
+    pb := bb&;
+    pb*.append(b);
+    take(b);
+    std::cout << pb*.names[0] << "\n";
+
+    c: std::string = "a string long enough to live on the heap c";
+    up := std::make_unique<book>();
+    up*.add(c);
+    take(c);
+    std::cout << up*.names[0] << "\n";
+
+    d: std::string = "a string long enough to live on the heap d";
+    o: shelf = ();
+    o.inner.add(d);
+    take(d);
+    std::cout << o.inner.names[0] << "\n";
+}

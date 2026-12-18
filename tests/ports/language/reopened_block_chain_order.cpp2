@@ -1,0 +1,23 @@
+// Source: namespaces in hello-world.md "Order-independent by default": a
+// constant or type that a declaration in an earlier block of a reopened
+// namespace needs moves ahead into that block with what it needs from
+// further blocks, through any number of them. A type also waits for a
+// constant a Cpp1 function defines.
+// Upstream: emits each block in source order, so the uses do not compile.
+#include <array>
+#include <iostream>
+N: namespace = {
+    user: type = { public a: std::array<int, k> = (); }
+    j: int == 100;
+    holder: @struct type = { b: B = (); }
+    A: @struct type = { v: int = 7; }
+}
+N: namespace = { i: int == j; C: @struct type = { a: A = (); } }
+N: namespace = { k: int == i + 1; B: @struct type = { c: C = (); } }
+kept: type = { public a: std::array<int, m> = (); }
+constexpr int helper(int x) { return x * 2; }
+m: int == helper(2);
+main: () = {
+    h: N::holder = ();
+    std::cout << N::user().a.size() << " " << h.b.c.a.v << " " << kept().a.size() << "\n";
+}

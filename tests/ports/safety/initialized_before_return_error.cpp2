@@ -1,0 +1,27 @@
+// A named return value initialized only on a path that returns is not
+// initialized on every path, which is what is reported, rather than that it
+// is never initialized. A local needs it only on the paths that continue, so
+// `h` is accepted. One that only a loop's `break` reaches past the loop is
+// never initialized, since `while true` ends only by a `break`.
+// expect-error: named return value r must be initialized on every path
+// expect-error: out parameter o is never initialized
+g: (x: int) -> (r: int) = {
+    if x > 0 {
+        r = x;
+        return;
+    }
+}
+h: (x: int) -> int = {
+    y: int;
+    if x > 0 {
+        y = x;
+        return y;
+    }
+    return 0;
+}
+k: (x: int, out o: int) = {
+    while true {
+        if x > 0 { break; }
+    }
+}
+main: () = { std::cout << g(2) << h(1) << "\n"; }

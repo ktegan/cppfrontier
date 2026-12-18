@@ -1,0 +1,13 @@
+// Source: LANGUAGE.md "Template arguments" (Types): in an expression, a template
+// argument that is a function type, also one without parameters,
+// `() -> int`, is a type-id, in a call, a typed value and a nested
+// template argument list.
+answer: () -> int = 42;
+main: () = {
+    f := std::function<() -> int>(answer);
+    g := :std::function<() -> int> = :() -> int = 7;
+    h := std::vector<std::function<() -> int>>();
+    h.push_back(f);
+    t := std::is_function_v<() -> int>;
+    std::cout << f() << " " << g() << " " << h.size() << " " << t << "\n";
+}

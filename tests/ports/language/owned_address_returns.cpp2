@@ -1,0 +1,90 @@
+// Source: functions.md parameter passing: a returned pointer may point into
+// the caller's objects, an `inout` parameter, `this` or its members, a
+// namespace object, an `inout` statement or range parameter, what a
+// pointer points to, `p*&`, a local holding the address of one of these,
+// `q := x&; return q;`, or an `in` parameter of a standard container or
+// string, a `std::array`, `std::optional` or `std::pair`, a standard view,
+// also of a template parameter, a type that names a function template's own
+// template parameter, which it takes as `T const&`, or a type declared
+// here, in Cpp2 or as a Cpp1 `struct` or `union`, also by a typedef of
+// its body, each a class, which `in` passes by reference, and a view of the caller's objects
+// (`owned_address_return_error` port).
+g: int = 1;
+S: type = {
+    public m: int = 2;
+    member: (inout this) -> * int = m&;
+    self: (inout this) -> * S = this&;
+}
+param: (inout x: int) -> * int = x&;
+global: () -> * int = { return g&; }
+element: (inout v: std::vector<int>) -> * int = {
+    for v do (inout e) { if e == 3 { return e&; } }
+    (inout first := v[0]) { return first&; }
+}
+pointee: (p: * int) -> * int = { return p*&; }
+held: (inout x: int) -> * int = { p := x&; q := p; return q; }
+first: (v: std::vector<int>) -> * const int = v[0]&;
+text: (s: std::string) -> * const char = { return s[1]&; }
+holder: type = {
+    public v: std::vector<int> = (1, 2);
+    operator=: (out this) = { }
+    operator=: (out this, that) = { v = that.v; }
+}
+firsts: (h: holder) -> * const std::vector<int> = h.v&;
+point: @value type = { public x: int = 4; }
+px: (p: point) -> * const int = p.x&;
+view_of: (s: std::string) -> std::string_view = s;
+view_held: (s: std::string) -> std::string_view = { v: std::string_view = s; return v.substr(1); }
+span_of: (v: std::vector<int>) -> std::span<const int> = { return v; }
+plain: @struct type = { x: int = 5; }
+plain_x: (p: plain) -> * const int = p.x&;
+plain_ref: (p: plain) -> forward const int = p.x;
+array_view: (a: std::array<int, 2>) -> std::span<const int> = a;
+pair_first: (p: std::pair<int, int>) -> forward const int = p.first;
+held_value: (o: std::optional<int>) -> forward const int = o*;
+struct cpp1_point { int x = 6; };
+union cpp1_bits { int i; float f; };
+using cpp1_alias = cpp1_point;
+typedef struct { int y = 8; } cpp1_anon, *cpp1_anon_ptr;
+cpp1_x: (p: cpp1_point) -> * const int = p.x&;
+cpp1_member: (p: cpp1_point) -> forward const int = p.x;
+cpp1_i: (b: cpp1_bits) -> * const int = b.i&;
+cpp1_aliased: (p: cpp1_alias) -> * const int = p.x&;
+cpp1_anon_y: (a: cpp1_anon) -> * const int = a.y&;
+span_first: <T> (s: std::span<T>) -> forward T = s[0];
+view_param: (s: std::string_view) -> * const std::string_view = s&;
+template_addr: <T> (x: T) -> * const T = x&;
+template_pick: <T> (x: T) -> forward const T = x;
+template_first: <T, N: std::size_t> (a: std::array<T, N>) -> * const T = a[0]&;
+main: () = {
+    s: S = ();
+    s.member()* = 5;
+    std::cout << s.m << (s.self() == s&) << "\n";
+    x := 1;
+    param(x)* = 6;
+    global()* = 7;
+    v: std::vector<int> = (8, 3);
+    element(v)* = 9;
+    std::cout << x << g << v[1] << pointee(v[0]&)* << held(x)* << "\n";
+    t: std::string = "ab";
+    std::cout << (first(v) == v[0]&) << (text(t) == t[1]&) << "\n";
+    h: holder = ();
+    p: point = ();
+    std::cout << (firsts(h) == h.v&) << (px(p) == p.x&) << "\n";
+    std::cout << view_of(t) << view_held(t) << span_of(v).size() << "\n";
+    q: plain = ();
+    a: std::array<int, 2> = (1, 2);
+    std::cout << (plain_x(q) == q.x&) << (plain_ref(q)& == q.x&) << (array_view(a).data() == a.data()) << "\n";
+    pr: std::pair<int, int> = (1, 2);
+    o: std::optional<int> = 3;
+    std::cout << (pair_first(pr)& == pr.first&) << (held_value(o)& == o*&) << "\n";
+    cp: cpp1_point = ();
+    cb: cpp1_bits = (7);
+    std::cout << (cpp1_x(cp) == cp.x&) << (cpp1_member(cp)& == cp.x&) << (cpp1_i(cb) == cb.i&) << (cpp1_aliased(cp) == cp.x&) << "\n";
+    an: cpp1_anon = ();
+    ap: cpp1_anon_ptr = an&;
+    std::cout << (cpp1_anon_y(an) == ap*.y&) << "\n";
+    sv: std::string_view = t;
+    std::cout << (span_first(std::span(v))& == v[0]&) << (view_param(sv) == sv&) << "\n";
+    std::cout << (template_addr(x) == x&) << (template_pick(x)& == x&) << (template_first(a) == a[0]&) << "\n";
+}

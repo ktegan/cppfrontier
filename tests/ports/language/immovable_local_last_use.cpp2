@@ -1,0 +1,100 @@
+// Exercises: a local of a standard type that can be neither copied nor
+// moved, a mutex, condition variable, `std::atomic`, `std::atomic_flag`,
+// `std::once_flag`, `std::latch`, semaphore, `std::seed_seq` or
+// `std::random_device`, or a `std::array` or `std::optional` of one, also
+// constructed as
+// `std::mutex()`, through a type alias or as `std::atomic_int`, and such a
+// member or a lock member of a `move this` function's object, is not
+// moved at its last use, so a constructor or function
+// that takes it by reference, as the standard ones do, compiles. Upstream
+// moves it, which the Cpp1 compiler rejects.
+#include <atomic>
+#include <condition_variable>
+#include <latch>
+#include <mutex>
+#include <random>
+#include <semaphore>
+
+auto bump(std::atomic<int>& a) -> int { return ++a; }
+auto count(std::atomic_int& a) -> int { return a += 10; }
+auto set(std::atomic_flag& f) -> bool { return f.test_and_set(); }
+void notify(std::condition_variable& cv) { cv.notify_all(); }
+void arrive(std::latch& l) { l.count_down(); }
+void release(std::binary_semaphore& s) { s.release(); }
+void once(std::once_flag& f, int& n) { std::call_once(f, [&] { ++n; }); }
+auto engaged(std::optional<std::mutex>& o) -> bool { return o.has_value(); }
+
+locked: () -> bool = {
+    m: std::mutex = ();
+    lock: std::unique_lock<std::mutex> = (m);
+    return lock.owns_lock();
+}
+guarded: () -> bool = {
+    m := std::mutex();
+    lock: std::lock_guard<std::mutex> = (m);
+    return true;
+}
+guard_mutex: type == std::mutex;
+guard_lock: type == std::unique_lock<guard_mutex>;
+aliased: () -> bool = {
+    m: guard_mutex = ();
+    lock: guard_lock = (m);
+    return lock.owns_lock();
+}
+counter: type = {
+    n: int = 3;
+    m: std::mutex = ();
+    a: std::atomic<int> = 4;
+    operator=: (out this) = { }
+    finish: (move this) -> int = {
+        r := n;
+        return r + bump(a);
+    }
+    locked: (move this) -> int = {
+        r := n;
+        lock: std::unique_lock<std::mutex> = (m);
+        return r + lock.owns_lock();
+    }
+}
+optional_locked: () -> bool = {
+    o: std::optional<std::mutex> = ();
+    _ = o.emplace();
+    lock: std::lock_guard<std::mutex> = (o*);
+    return true;
+}
+sn: namespace == std;
+optional_aliased: () -> bool = {
+    o: std::optional<sn::mutex> = ();
+    _ = o.emplace();
+    return engaged(o);
+}
+array_locked: () -> bool = {
+    ms: std::array<std::mutex, 2> = ();
+    lock: std::unique_lock<std::mutex> = (ms.front());
+    return lock.owns_lock();
+}
+main: () = {
+    std::cout << optional_locked() << array_locked() << optional_aliased() << "\n";
+    c: counter = ();
+    d: counter = ();
+    std::cout << c.finish() << " " << d.locked() << "\n";
+    a: std::atomic<int> = 1;
+    x := bump(a);
+    ai: std::atomic_int = 2;
+    y := count(ai);
+    f: std::atomic_flag = ();
+    s := set(f);
+    cv: std::condition_variable = ();
+    notify(cv);
+    l: std::latch = 1;
+    arrive(l);
+    sem: std::binary_semaphore = 0;
+    release(sem);
+    n := 0;
+    o: std::once_flag = ();
+    once(o, n);
+    seq: std::seed_seq = (1, 2, 3);
+    gen: std::mt19937 = (seq);
+    std::cout << gen() % 2u + 1u << "\n";
+    std::cout << locked() << guarded() << aliased() << " (x)$ (y)$ (s)$ (n)$\n";
+}

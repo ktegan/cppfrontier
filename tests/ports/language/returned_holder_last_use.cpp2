@@ -1,0 +1,57 @@
+// Source: LANGUAGE.md "Moves and last use": a local initialized by a call
+// of a function of this program that returns a pointer, a holder type, or a
+// container's iterator type, also through a type alias, or whose deduced
+// return type `-> _` returns one, refers to the names the call mentions,
+// since the result may point into an argument, so a later mention of it
+// keeps them from being moved: each `take` and `total` copies its argument.
+// A deduced return of a number refers to nothing: `b` moves. Upstream moves
+// `a`, `v`, `u`, `q`, `x` and `y`, and the result reads freed memory.
+take: (copy s: std::string) -> std::size_t = s.size();
+total: (copy v: std::vector<int>) -> int = std::accumulate(v.begin(), v.end(), 0);
+first_word: (s: std::string) -> std::string_view = std::string_view(s).substr(0, s.find(' '));
+second: (v: std::vector<int>) -> * const int = v[1]&;
+largest: (v: std::vector<int>) -> std::vector<int>::const_iterator = std::max_element(v.begin(), v.end());
+const_it: type == std::vector<int>::const_iterator;
+nth: (v: std::vector<int>, n: std::size_t) -> const_it = v.begin() + n;
+word: (s: std::string) -> _ = std::string_view(s).substr(0, s.find(' '));
+length: (s: std::string) -> _ = s.size();
+split: (s: std::string) -> std::pair<std::string_view, std::string_view> = {
+    at := s.find(' ');
+    return (std::string_view(s).substr(0, at), std::string_view(s).substr(at + 1));
+}
+main: () = {
+    a: std::string = "astonishingly long first word, then the rest";
+    w := first_word(a);
+    na := take(a);
+    std::cout << na << " [" << w << "]\n";
+
+    v: std::vector<int> = (3, 9, 2);
+    p := second(v);
+    nv := total(v);
+    std::cout << nv << " [" << p* << "]\n";
+
+    u: std::vector<int> = (3, 9, 2);
+    it := largest(u);
+    nu := total(u);
+    std::cout << nu << " [" << it* << "]\n";
+
+    q: std::string = "a sentence long enough to be on the heap";
+    halves := split(q);
+    nq := take(q);
+    std::cout << nq << " [" << halves.first << "|" << halves.second << "]\n";
+
+    x: std::vector<int> = (3, 9, 2);
+    i := nth(x, 1);
+    nx := total(x);
+    std::cout << nx << " [" << i* << "]\n";
+
+    y: std::string = "astonishingly long first word, then the rest";
+    wy := word(y);
+    ny := take(y);
+    std::cout << ny << " [" << wy << "]\n";
+
+    b: std::string = "astonishingly long first word, then the rest";
+    lb := length(b);
+    nb := take(b);
+    std::cout << nb << " " << lb << "\n";
+}

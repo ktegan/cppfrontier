@@ -1,0 +1,124 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: cellular automata on a torus: a class template with
+// int parameters holding a std::bitset, == member functions, a member
+// function template taking the rule, rules as function expressions returned
+// through std::function, an inspect on a bool, ranges with ..< and ..=,
+// loop counters in for parameters, a function template deducing the board's
+// parameters and named returns. Upstream: `is true` on a bool, and deducing
+// the template's int parameters, both of which upstream's Cpp1 rejects.
+#include <iostream>
+#include <array>
+#include <string>
+#include <vector>
+#include <functional>
+#include <set>
+#include <bitset>
+
+board: @value <W: int, H: int> type = {
+    cells: std::bitset<W * H> = ();
+
+    width:  () -> int == W;
+    height: () -> int == H;
+
+    index: (x: int, y: int) -> size_t = {
+        wx := ((x % W) + W) % W;
+        wy := ((y % H) + H) % H;
+        return unchecked_narrow<size_t>(wy * W + wx);
+    }
+    get: (this, x: int, y: int) -> bool = cells[index(x, y)];
+    set: (inout this, x: int, y: int, v: bool) = { cells[index(x, y)] = v; }
+    population: (this) -> size_t = cells.count();
+    key: (this) -> std::string = cells.to_string();
+
+    neighbours: (this, x: int, y: int) -> int = {
+        n := 0;
+        for -1 ..= 1 do (dy) {
+            for -1 ..= 1 do (dx) {
+                if (dx != 0 || dy != 0) && get(x + dx, y + dy) { n++; }
+            }
+        }
+        return n;
+    }
+
+    step: <Rule> (this, rule: Rule) -> board = {
+        next: board = ();
+        for 0 ..< H do (y) {
+            for 0 ..< W do (x) {
+                next.set(x, y, rule(get(x, y), neighbours(x, y)));
+            }
+        }
+        return next;
+    }
+
+    from_text: (rows: std::vector<std::string>) -> board
+        pre(rows.ssize() <= H)
+    = {
+        b: board = ();
+        (copy y := 0) for rows next y++ do (row) {
+            assert(row.ssize() <= W);
+            (copy x := 0) for row next x++ do (ch) {
+                if ch == '#' { b.set(x, y, true); }
+            }
+        }
+        return b;
+    }
+
+    print: (this, indent: std::string) = {
+        for 0 ..< H do (y) {
+            line: std::string = indent;
+            for 0 ..< W do (x) { line += inspect get(x, y) -> char { is true = '#'; is _ = '.'; }; }
+            std::cout << line << "\n";
+        }
+    }
+}
+
+rule_kind: @enum type = { life; highlife; seeds; }
+
+make_rule: (k: rule_kind) -> std::function<bool(bool, int)> = {
+    if k == rule_kind::life { return :(alive: bool, n: int) -> bool = n == 3 || (alive && n == 2); }
+    if k == rule_kind::highlife { return :(alive: bool, n: int) -> bool = n == 3 || (!alive && n == 6) || (alive && n == 2); }
+    return :(alive: bool, n: int) -> bool = !alive && n == 2;
+}
+
+// Runs until the board repeats; reports the period and when it started.
+classify: <W: int, H: int> (start: board<W, H>, k: rule_kind, limit: int) -> (first: int, period: int) = {
+    seen: std::vector<std::string> = ();
+    rule := make_rule(k);
+    current := start;
+    first = -1;
+    period = 0;
+    (copy gen := 0) while gen < limit next gen++ {
+        key := current.key();
+        if std::ranges::find(seen, key) != seen.end() {
+            prior := std::ranges::find(seen, key) - seen.begin();
+            first = unchecked_narrow<int>(prior);
+            period = gen - first;
+            return;
+        }
+        seen.push_back(key);
+        current = current.step(rule);
+    }
+}
+
+main: () = {
+    blinker := board<5, 5>::from_text(:std::vector<std::string> = ("", "", ".###."));
+    std::cout << "blinker:\n";
+    blinker.print("  ");
+    one := blinker.step(make_rule(rule_kind::life));
+    std::cout << "after one step:\n";
+    one.print("  ");
+    std::cout << "same after two: (blinker == one.step(make_rule(rule_kind::life)))$\n";
+
+    glider := board<6, 6>::from_text(:std::vector<std::string> = (".#", "..#", "###"));
+    g := glider;
+    for 0 ..< 24 do (_) { g = g.step(make_rule(rule_kind::life)); }
+    std::cout << "glider returns home after 24 steps on a 6x6 torus: (g == glider)$, population (g.population())$\n";
+
+    kinds: std::array<rule_kind, 3> = (rule_kind::life, rule_kind::highlife, rule_kind::seeds);
+    for kinds do (k) {
+        c := classify(glider, k, 200);
+        std::cout << "glider under (k.to_string())$: cycle starts at (c.first)$ with period (c.period)$\n";
+    }
+    _ = board<4, 4>::width();
+    std::cout << "board size (board<7, 3>::width())$x(board<7, 3>::height())$\n";
+}

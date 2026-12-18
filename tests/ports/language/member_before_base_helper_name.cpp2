@@ -1,0 +1,14 @@
+// Source: types.md "this: Base": a data member declared before a base lives
+// in a helper base whose name is reserved for the translator, so a user type
+// named as upstream's helper, `S_m_as_base`, does not collide with it.
+B: type = { public x: int = 2; }
+S_m_as_base: type = { public y: int = 3; }
+S: type = {
+    public m: int = 1;
+    this: B = ();
+}
+main: () = {
+    s: S = ();
+    t: S_m_as_base = ();
+    std::cout << s.m << s.x << t.y << "\n";
+}

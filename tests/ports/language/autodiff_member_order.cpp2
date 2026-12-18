@@ -1,0 +1,34 @@
+// Source: written for cppfrontier. @autodiff on types whose member functions
+// read data members declared after them, in forward and reverse mode, since
+// member functions see every data member of their type in any order.
+#include <iostream>
+
+fw: @autodiff type = {
+    scale: (this, s: double) -> (r: double) = { r = a * s + b; }
+    public a: double = 2.0;
+    public b: double = 1.0;
+}
+
+rv: @autodiff<"reverse"> type = {
+    grow: (inout this, s: double) -> (r: double) = {
+        a = a * s;
+        r = a * a;
+    }
+    public a: double = 2.0;
+}
+
+main: () = {
+    p: fw = ();
+    p_d: fw_d = ();
+    p_d.a_d = 1.0;
+    f := p.scale_d(p_d, 3.0, 0.0);
+    std::cout << "scale " << f.r << " " << f.r_d << "\n";
+
+    q: rv = ();
+    q_b: rv_b = ();
+    s_b := 0.0;
+    r_b := 1.0;
+    r := q.grow_b(q_b, 3.0, s_b, r_b);
+    _ = r_b;
+    std::cout << "grow " << r << " " << q.a << " " << q_b.a_b << " " << s_b << "\n";
+}

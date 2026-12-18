@@ -1,0 +1,224 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a single-threaded event loop: a priority queue of
+// timers with a @struct comparator, cancellation, a repeating timer that
+// reschedules itself through a std::weak_ptr to its own std::function, a
+// promise type template with continuations and a map member template, a
+// variadic signal type template whose slots disconnect themselves, and
+// function expressions capturing pointers, values and copies of captures
+// for nested function expressions.
+// Upstream: a member function named post, which upstream parses as a
+// postcondition.
+#include <iostream>
+#include <functional>
+#include <queue>
+#include <vector>
+#include <string>
+#include <map>
+#include <memory>
+#include <optional>
+
+task: type == std::function<void()>;
+
+timer: @struct type = {
+    due: int;
+    seq: int;
+    id: int;
+    work: task;
+}
+
+timer_later: @struct type = {
+    operator(): (this, a: timer, b: timer) -> bool = {
+        if a.due != b.due { return a.due > b.due; }
+        return a.seq > b.seq;
+    }
+}
+
+event_loop: type = {
+    now: int = 0;
+    seq: int = 0;
+    next_id: int = 1;
+    ready: std::queue<task> = ();
+    timers: std::priority_queue<timer, std::vector<timer>, timer_later> = ();
+    cancelled: std::vector<int> = ();
+    public log: std::vector<std::string> = ();
+
+    post: (inout this, t: task) = { ready.push(t); }
+
+    after: (inout this, delay: int, t: task) -> int = {
+        id := next_id;
+        next_id++;
+        seq++;
+        timers.push(:timer = (now + delay, seq, id, t));
+        return id;
+    }
+
+    // Repeats every period until the callback returns false.
+    every: (inout this, period: int, f: std::function<bool()>) = {
+        self := this&;
+        repeat: std::shared_ptr<std::function<void()>> = std::make_shared<std::function<void()>>();
+        weak: std::weak_ptr<std::function<void()>> = repeat;
+        repeat* = :() = {
+            if f$() {
+                again := weak$.lock();
+                if again {
+                    _ = self$*.after(period$, :() = again$*(););
+                }
+            }
+        };
+        _ = after(period, :() = { repeat$*(); });
+    }
+
+    cancel: (inout this, id: int) = { cancelled.push_back(id); }
+
+    is_cancelled: (this, id: int) -> bool = {
+        for cancelled do (c) {
+            if c == id { return true; }
+        }
+        return false;
+    }
+
+    run_ready: (inout this) = {
+        while !ready.empty() {
+            t := ready.front();
+            ready.pop();
+            t();
+        }
+    }
+
+    run: (inout this, until: int) = {
+        run_ready();
+        while !timers.empty() && timers.top().due <= until {
+            t := timers.top();
+            timers.pop();
+            now = t.due;
+            if is_cancelled(t.id) { continue; }
+            t.work();
+            run_ready();
+        }
+        now = until;
+    }
+
+    time: (this) -> int = now;
+
+    note: (inout this, s: std::string) = {
+        log.push_back("t=(now)$ (s)$");
+    }
+}
+
+// A one-shot value with continuations.
+promise: <T: type> type = {
+    state: std::shared_ptr<shared> = std::make_shared<shared>();
+
+    shared: type = {
+        public value: std::optional<T> = ();
+        public waiters: std::vector<std::function<void(T)>> = ();
+    }
+
+    operator=: (out this) = { }
+    operator=: (out this, that) = { state = that.state; }
+
+    resolve: (this, v: T) = {
+        if state*.value { return; }
+        state*.value = v;
+        for state*.waiters do (w) { w(v); }
+        state*.waiters.clear();
+    }
+
+    then: (this, f: std::function<void(T)>) = {
+        if state*.value {
+            f(state*.value*);
+        } else {
+            state*.waiters.push_back(f);
+        }
+    }
+
+    // A promise for f applied to this one's value.
+    map: <F: type> (this, f: F) -> promise<std::invoke_result_t<F, T>> = {
+        result: promise<std::invoke_result_t<F, T>> = ();
+        then(:(v: T) = { result$.resolve(f$(v)); });
+        return result;
+    }
+}
+
+// Named signals with any number of slots; a slot can disconnect itself.
+signal: <Args...: type> type = {
+    slots: std::map<int, std::function<bool(Args...)>> = ();
+    next: int = 0;
+
+    connect: (inout this, f: std::function<bool(Args...)>) -> int = {
+        id := next;
+        next++;
+        slots[id] = f;
+        return id;
+    }
+
+    emit: (inout this, args...: Args) -> int = {
+        called := 0;
+        dropped: std::vector<int> = ();
+        for slots do (entry) {
+            called++;
+            if !entry.second(args...) { dropped.push_back(entry.first); }
+        }
+        for dropped do (id) { _ = slots.erase(id); }
+        return called;
+    }
+}
+
+main: () -> int = {
+    loop: event_loop = ();
+    l := loop&;
+
+    loop.post(:() = l$*.note("first ready task"););
+    _ = loop.after(5, :() = l$*.note("timer at 5"););
+    doomed := loop.after(7, :() = l$*.note("never runs"););
+    _ = loop.after(3, :() = {
+        inner := l$;
+        inner*.note("timer at 3 posts work");
+        inner*.post(:() = inner$*.note("posted from timer"););
+    });
+    loop.cancel(doomed);
+
+    ticks := 0;
+    loop.every(4, :() -> bool = {
+        ticks&$*++;
+        l$*.note("tick (ticks&$*)$");
+        return ticks&$* < 3;
+    });
+
+    p: promise<int> = ();
+    doubled := p.map(:(x: int) -> int = x * 2;);
+    text := doubled.map(:(x: int) -> std::string = "value (x)$";);
+    text.then(:(s: std::string) = l$*.note("promise chain: " + s););
+    _ = loop.after(6, :() = { l$*.note("resolving"); p$.resolve(21); });
+    p.then(:(x: int) = l$*.note("first waiter got (x)$"););
+
+    clicks: signal<int, std::string> = ();
+    total := 0;
+    _ = clicks.connect(:(x: int, who: std::string) -> bool = {
+        total&$* += x;
+        l$*.note("click (x)$ by (who)$");
+        return true;
+    });
+    _ = clicks.connect(:(x: int, _: std::string) -> bool = {
+        l$*.note("once-only slot saw (x)$");
+        return false;
+    });
+    _ = loop.after(2, :() = {
+        n := clicks&$*.emit(1, "ann");
+        l$*.note("emit reached (n)$ slots");
+    });
+    _ = loop.after(9, :() = {
+        n := clicks&$*.emit(10, "bob");
+        l$*.note("emit reached (n)$ slots");
+    });
+
+    loop.run(20);
+    for loop.log do (line) { std::cout << line << "\n"; }
+    std::cout << "ticks " << ticks << ", clicks total " << total << ", now " << loop.time() << "\n";
+
+    late: promise<std::string> = ();
+    late.resolve("early");
+    late.resolve("ignored");
+    late.then(:(s: std::string) = std::cout << "late then: " << s << "\n";);
+    return 0;
+}

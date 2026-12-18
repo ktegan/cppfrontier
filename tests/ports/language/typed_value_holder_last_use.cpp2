@@ -1,0 +1,24 @@
+// Source: LANGUAGE.md "Moves and last use": a local whose initializer is a
+// typed value of a holder type, `:std::string_view = s` or
+// `:std::pair<std::string_view, int> = (t, 1)`, refers to the names the
+// value mentions, as `std::string_view(s)` does, so a later mention keeps
+// them from being moved: each `take` copies. A typed value of an owning
+// type, `:std::string = u`, refers to nothing, and `u` moves. Upstream
+// moves `s` and `t`, and the views read freed memory.
+take: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    s: std::string = "astonishingly long first word, then the rest";
+    w := :std::string_view = s;
+    ns := take(s);
+    std::cout << ns << " [" << w << "]\n";
+
+    t: std::string = "a sentence long enough to be on the heap";
+    p := :std::pair<std::string_view, int> = (t, 1);
+    nt := take(t);
+    std::cout << nt << " [" << p.first << "] " << p.second << "\n";
+
+    u: std::string = "a sentence long enough to be on the heap";
+    c := :std::string = u;
+    nu := take(u);
+    std::cout << nu << " [" << c << "]\n";
+}

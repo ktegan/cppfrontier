@@ -1,0 +1,155 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: role-based access control: a @flag_enum<u16> of
+// permissions, an @enum<i8> with negative values, an @hashable @value
+// resource key with its own hasher for std::unordered_map, a concept with a
+// requires expression, a member function template constrained by it, a
+// variadic member template with a requires fold and a binary fold, a
+// recursive std::function walk through captured pointers, and interpolation
+// with a format specification. Upstream: a negative enumerator value, which
+// upstream's @enum rejects as non-numeric.
+#include <iostream>
+#include <string>
+#include <vector>
+#include <map>
+#include <unordered_map>
+#include <set>
+#include <functional>
+#include <concepts>
+#include <sstream>
+
+perm: @flag_enum<u16> type = {
+    read;
+    write;
+    remove;
+    share;
+    admin;
+}
+
+level: @enum<i8> type = {
+    guest := -1;
+    member := 0;
+    owner := 5;
+}
+
+resource: @hashable @value type = {
+    public kind: std::string = ();
+    public id: int = 0;
+    operator=: (out this, k: std::string, i: int) = { kind = k; id = i; }
+    label: (this) -> std::string = "(kind)$#(id)$";
+}
+
+resource_hash: @struct type = {
+    operator(): (this, r: resource) -> size_t = r.hash();
+}
+
+sink: <S> concept = requires (inout s: S, line: std::string) { s.write(line); };
+
+memory_sink: type = {
+    public lines: std::vector<std::string> = ();
+    write: (inout this, line: std::string) = { lines.push_back(line); }
+}
+
+counting_sink: type = {
+    public allowed: int = 0;
+    public denied: int = 0;
+    write: (inout this, line: std::string) = {
+        if line.find("deny") != std::string::npos { denied++; } else { allowed++; }
+    }
+}
+
+role: @struct type = {
+    name: std::string;
+    grants: perm;
+    parents: std::vector<std::string> = ();
+}
+
+policy: type = {
+    roles: std::map<std::string, role> = ();
+    members: std::map<std::string, std::vector<std::string>> = ();
+    overrides: std::unordered_map<resource, std::map<std::string, perm>, resource_hash> = ();
+
+    add_role: (inout this, r: role) = { roles[r.name] = r; }
+    assign: (inout this, user: std::string, r: std::string)
+        pre(roles.contains(r), "unknown role (r)$")
+    = {
+        members[user].push_back(r);
+    }
+
+    // Grants each of perms to user on res, in addition to the roles.
+    grant: <Ps...: type> (inout this, user: std::string, res: resource, ps...: Ps)
+        requires (std::same_as<Ps, perm> && ...)
+    = {
+        p := overrides[res][user];
+        overrides[res][user] = (p | ... | ps);
+    }
+
+    effective: (this, user: std::string, res: resource) -> perm = {
+        result: perm = perm::none;
+        seen: std::set<std::string> = ();
+        // A recursive walk through the role graph, through a std::function
+        // that refers to itself.
+        walk: std::function<void(std::string)> = ();
+        walk = :(name: std::string) = {
+            if !seen&$*.insert(name).second { return; }
+            r := roles$.at(name);
+            result&$* |= r.grants;
+            for r.parents do (parent) { (walk&$*)(parent); }
+        };
+        if members.contains(user) {
+            for members.at(user) do (r) { walk(r); }
+        }
+        if overrides.contains(res) && overrides.at(res).contains(user) {
+            result |= overrides.at(res).at(user);
+        }
+        return result;
+    }
+
+    check: <S> (this, inout audit: S, user: std::string, res: resource, wanted: perm) -> bool
+        requires sink<S>
+    = {
+        have := effective(user, res);
+        ok := (have & wanted) == wanted || have.has(perm::admin);
+        verdict := inspect ok -> std::string { is true = "allow"; is _ = "deny"; };
+        audit.write("(verdict)$ (user:>6)$ (wanted.to_string())$ on (res.label())$");
+        return ok;
+    }
+}
+
+main: () = {
+    pol: policy = ();
+    pol.add_role(role("viewer", perm::read));
+    pol.add_role(role("editor", perm::write | perm::share, :std::vector<std::string> = ("viewer")));
+    pol.add_role(role("moderator", perm::remove, :std::vector<std::string> = ("editor", "viewer")));
+    pol.add_role(role("root", perm::admin));
+    pol.assign("ana", "viewer");
+    pol.assign("ben", "moderator");
+    pol.assign("cy", "root");
+
+    doc: resource = ("doc", 7);
+    pic: resource = ("pic", 1);
+    pol.grant("ana", doc, perm::write, perm::share);
+
+    log: memory_sink = ();
+    tally: counting_sink = ();
+    users: std::vector<std::string> = ("ana", "ben", "cy", "dee");
+    wants: std::vector<perm> = (perm::read, perm::write | perm::share, perm::remove);
+    for users do (u) {
+        for (:std::vector<resource> = (doc, pic)) do (res) {
+            for wants do (w) {
+                _ = pol.check(log, u, res, w);
+                _ = pol.check(tally, u, res, w);
+            }
+        }
+    }
+    for log.lines do (line) { std::cout << line << "\n"; }
+    std::cout << "allowed (tally.allowed)$, denied (tally.denied)$\n";
+
+    for users do (u) {
+        e := pol.effective(u, doc);
+        std::cout << "(u)$ on (doc.label())$: (e.to_string())$ = (e.get_raw_value())$\n";
+    }
+    std::cout << "levels: (level::guest.to_string())$=(level::guest.get_raw_value() as int)$ (level::owner.to_string())$=(level::owner.get_raw_value() as int)$\n";
+    std::cout << "hash differs: (doc.hash() != pic.hash())$, ordered: (pic < doc)$\n";
+    lvl := level::from_string("owner");
+    std::cout << "parsed level (lvl.to_string())$ is member: (lvl == level::member)$\n";
+}

@@ -1,0 +1,26 @@
+sink 3
+it 1
+sink 2
+found two
+sink 3
+data 4
+sink 2
+last 8
+sink 37
+first a
+sink 43
+text another string longer than the small buffer
+sink 3
+second 2
+sink 3
+third 3
+sink 44
+raw 44
+sink 3
+at 5
+best 9
+max 8
+sink 1
+n 1
+sink right
+e left

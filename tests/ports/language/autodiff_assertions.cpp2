@@ -1,0 +1,49 @@
+// Source: docs/UPSTREAM_DIFFERENCES.md (`@autodiff`): an `assert` in a
+// differentiated function is checked by its derivatives where the function
+// checks it, once, in the forward derivative and in the reverse derivative's
+// primal pass, which the backprop pass's rerun of a block does not repeat; an
+// `assert<unevaluated>` is left out. Upstream drops the assertions.
+#include <iostream>
+
+logger: (msg: *const char, copy _: std::source_location) = {
+    std::cout << "violation: " << msg << "\n";
+}
+on: bool = true;
+rv: @autodiff<"reverse"> type = {
+    g: (x: double) -> (r: double) = {
+        assert(x < 100.0, "x small (x)$");
+        r = x * x;
+        if x > 1.0 {
+            assert<_, on>(r < 1000.0, "r small");
+            r = r * x;
+        }
+        assert<unevaluated>(nonsense(x));
+    }
+}
+fw: @autodiff type = {
+    h: (x: double) -> (r: double) = {
+        r = x;
+        i := 0;
+        while i < 2
+        next i++ {
+            assert<cpp2::cpp2_default, on>(r < 1000.0, "loop r small");
+            r = r * x;
+        }
+    }
+}
+main: () = {
+    cpp2::cpp2_default.set_handler(logger);
+    x_b := 0.0;
+    r_b := 1.0;
+    g := rv::g_b(200.0, x_b, r_b);
+    std::cout << "g: " << g << "\n";
+    _ = r_b;
+    std::cout << "g': " << x_b << "\n";
+    h := fw::h_d(200.0, 1.0);
+    std::cout << "h': " << h.r_d << "\n";
+    x_b = 0.0;
+    r_b = 1.0;
+    _ = rv::g_b(2.0, x_b, r_b);
+    _ = r_b;
+    std::cout << "g'(2): " << x_b << "\n";
+}

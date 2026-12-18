@@ -1,0 +1,51 @@
+// Source: LANGUAGE.md "Lifetimes" (dangling-view): a Cpp2 function's result
+// refers into the arguments that its returned values refer into: a
+// `-> forward` result into an `in` parameter's argument, and a view or
+// pointer result into the argument it views, also through a local view, a
+// parameter of a view type, another Cpp2 function and each of several
+// returns, in each instantiation of a template. So a view or pointer that
+// one returns from a temporary argument dangles once stored. Upstream emits
+// each, and the views dangle.
+// errors-from: clang
+// expect-error: (36,16): error: this expression makes a temporary std::vector<int>, which this view or pointer would outlive - store it in a local first (in `use_front<() -> std::vector<int>>`)
+// expect-error: (40,22): error: this expression makes a temporary std::vector<int>
+// expect-error: (41,35): error: this expression makes a temporary std::string
+// expect-error: (42,44): error: this expression makes a temporary std::string
+// expect-error: (43,39): error: this expression makes a temporary std::string
+// expect-error: (43,46): error: this expression makes a temporary std::string
+// expect-error: (44,51): error: this expression makes a temporary std::string
+// expect-error: (45,28): error: this expression makes a temporary std::string
+// expect-error: (46,24): error: this expression makes a temporary std::vector<int>
+// expect-error: (47,21): error: this expression makes a temporary std::vector<int>
+// expect-error: (48,27): error: this expression makes a temporary std::vector<int>
+mkv: () -> std::vector<int> = (1, 2, 3);
+mks: () -> std::string = "a string long enough to live on the heap";
+first: (v: std::vector<int>) -> forward const int = v[0];
+word: (s: std::string) -> std::string_view = s;
+tail: (s: std::string) -> std::string_view = { w: std::string_view = s; return w.substr(1); }
+longer: (a: std::string, b: std::string) -> std::string_view = {
+    if a.size() > b.size() { return a; }
+    return b;
+}
+second: (a: std::string, b: std::string) -> std::string_view = { _ = a; return b; }
+rest: (s: std::string_view) -> std::string_view = s.substr(1);
+data_of: (v: std::vector<int>) -> * const int = v.data();
+again: (v: std::vector<int>) -> forward const int = first(v);
+front: <T> (c: T) -> forward _ = c.front();
+use_front: <T> (make: T) = {
+    p := front(make())&;
+    std::cout << p* << "\n";
+}
+main: () = {
+    element := first(mkv())&;
+    view: std::string_view = word(mks());
+    through_local: std::string_view = tail(mks());
+    either: std::string_view = longer(mks(), mks());
+    only_second: std::string_view = second(mks(), mks());
+    view_parameter := rest(mks());
+    pointer := data_of(mkv());
+    nested := again(mkv())&;
+    instantiated := front(mkv())&;
+    use_front(mkv);
+    std::cout << element* << view << through_local << either << only_second << view_parameter << pointer* << nested* << instantiated* << "\n";
+}

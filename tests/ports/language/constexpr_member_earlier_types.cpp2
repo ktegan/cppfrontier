@@ -1,0 +1,43 @@
+// Source: hello-world.md "Order-independent by default" and declarations.md
+// `==`: a constexpr member function that names only types declared before its
+// type (`other`, `N::base`) is defined in its type, so a constant that
+// evaluates it can size a later type's member, parameter and return types,
+// also when a type before them all holds that type (`X`). A constexpr
+// function that names only earlier types is defined in place, so a Cpp1
+// `static_assert` after it evaluates it. A type declared before that needs
+// the type complete, holding it through a nested type (`ring`), deriving
+// from it (`derived`) or through another type (`via`), is defined after it,
+// so the member that names it is defined after the types.
+ring: type = {
+    public n: int = 1;
+    operator=: (out this) == { }
+    holder: type = { public x: u2 = (); }
+}
+derived: type = { this: u2 = (); public d: int = 2; }
+via: type = { public w: wrap = (); }
+wrap: type = { public x: u2 = (); }
+u2: type = {
+    public z: int = 1;
+    f: () -> int == ring().n + sizeof(derived) + sizeof(via);
+}
+X: type = { public a: u = (); }
+N: namespace = { base: <T> type = { public w: T = 4; } }
+other: type = { public v: int = 3; }
+u: type = {
+    f: () -> int == other().v + N::base<int>().w;
+    g: (n: int) -> int == n * other().v;
+}
+k :== u::f();
+h: () -> int == other().v * 2;
+static_assert(h() == 6);
+t: type = {
+    public data: std::array<int, k> = ();
+    public first: int = k;
+    m: (this, a: std::array<int, k>) -> std::array<int, u::g(k)> = { _ = a; return (); }
+}
+main: () = {
+    x: X = ();
+    b: std::array<int, 7> = ();
+    v: t = ();
+    std::cout << v.data.ssize() << " " << v.first << " " << v.m(b).ssize() << " " << x.a.f() << " " << u2::f() << "\n";
+}

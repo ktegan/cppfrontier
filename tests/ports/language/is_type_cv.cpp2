@@ -1,0 +1,22 @@
+// Source: expressions.md "is": `x is T` tests the type of `x`. The top-level
+// cv-qualifiers of neither `T` nor the type of `x` change the test, so a
+// `const int` is an `int` and an `int` a `const int`, also as an alternative
+// of a `std::variant`, where `as` finds such an alternative whatever its
+// qualifiers. Upstream: `x is const int` is false for an `int x`, and `v as
+// const int` does not compile for a `std::variant<const int, double>`.
+using vint = volatile int;
+
+main: () = {
+    c: const int = 1;
+    x: int = 2;
+    vi: vint = 3;
+    vp: *vint = vi&;
+    std::cout << (c is int) << (x is const int) << (c is const int) << (vp is *int) << "\n";
+    v: std::variant<const int, double> = (std::in_place_index<0>, 5);
+    std::cout << (v is const int) << (v is int) << (v is double) << "\n";
+    std::cout << (v as const int) << " " << (v as int) << "\n";
+    w: std::variant<int, const int> = (std::in_place_index<1>, 7);
+    std::cout << (w is int) << " " << (w as int) << "\n";
+    o: std::optional<int> = 1;
+    std::cout << (o is const std::optional<int>) << (o is const int) << "\n";
+}

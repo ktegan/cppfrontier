@@ -1,0 +1,18 @@
+// Source: LANGUAGE.md "Comparisons": a relational fold is rejected in a
+// `requires` clause, a template parameter's default, an alias's value and a
+// concept's value as in a body (comparison_template_mixed_sign_error.cpp2
+// has the mixed-sign comparisons there). A fold there would otherwise compile
+// and compare a bool with the next element, so `ordered<3, 1, 2>` would be
+// satisfied.
+// expect-error: (10,46): error: a fold over '<' compares the bool result
+// expect-error: (12,20): error: a fold over '>' compares the bool result
+// expect-error: (14,46): error: a fold over '<' compares the bool result
+ordered: <Ns...: int> () -> bool requires (0 < ... < Ns) = true;
+S: <Ns...: int> type = {
+    k: bool == (Ns > ...);
+}
+Ordered: <Ts...: type> concept = (sizeof(Ts) < ...);
+
+main: () = {
+    std::cout << ordered<1, 2>() << S<2, 1>::k << Ordered<char, int> << "\n";
+}

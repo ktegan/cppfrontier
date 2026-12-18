@@ -1,0 +1,187 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: CSV parsing with quoted fields and `while ... next`,
+// validation with std::regex and std::expected, a function expression
+// returning std::unexpected, an `inout` statement parameter bound to a map
+// element, a member function template taking a key function, std::format
+// and interpolation with format specifications, and ranges sort with a
+// projection, take, filter and keys.
+
+#include <algorithm>
+#include <expected>
+#include <format>
+#include <iostream>
+#include <map>
+#include <numeric>
+#include <ranges>
+#include <regex>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+sale: @struct type = {
+    date: std::string = ();
+    region: std::string = ();
+    product: std::string = ();
+    units: int = 0;
+    cents: i64 = 0;
+}
+
+row_error: @struct type = {
+    line: int = 0;
+    reason: std::string = ();
+}
+
+// Splits one CSV line; a quoted field may hold commas and doubled quotes.
+split_csv: (line: std::string_view) -> std::vector<std::string> = {
+    fields: std::vector<std::string> = (1);
+    quoted := false;
+    i: size_t = 0;
+    while i < line.size() next i++ {
+        c := line[i];
+        if quoted {
+            if c == '"' {
+                if i + 1 < line.size() && line[i + 1] == '"' {
+                    fields.back() += '"';
+                    i++;
+                }
+                else { quoted = false; }
+            }
+            else { fields.back() += c; }
+        }
+        else if c == '"' { quoted = true; }
+        else if c == ',' { _ = fields.emplace_back(); }
+        else { fields.back() += c; }
+    }
+    return fields;
+}
+
+date_rx: std::regex = (R"(^(\d{4})-(\d{2})-(\d{2})$)");
+money_rx: std::regex = (R"(^\$?(\d+)(?:\.(\d{2}))?$)");
+
+parse_money: (text: std::string) -> std::optional<i64> = {
+    m: std::smatch = ();
+    if !std::regex_match(text, m, money_rx) { return std::nullopt; }
+    cents: i64 = std::stoll(m[1].str()) * 100;
+    if m[2].matched { cents += std::stoll(m[2].str()); }
+    return cents;
+}
+
+parse_row: (line_no: int, line: std::string_view) -> std::expected<sale, row_error> = {
+    f := split_csv(line);
+    bad := :(why: std::string) -> std::unexpected<row_error> = std::unexpected(row_error(line_no$, why));
+    if f.ssize() != 5 { return bad("expected 5 fields, found (f.ssize())$"); }
+    m: std::smatch = ();
+    if !std::regex_match(f[0], m, date_rx) { return bad("bad date '(f[0])$'"); }
+    month := std::stoi(m[2].str());
+    if month < 1 || month > 12 { return bad("month (month)$ out of range"); }
+    units := 0;
+    (copy s := f[3]) {
+        if s.empty() || !std::ranges::all_of(s, :(c: char) -> bool = std::isdigit(c as u8) != 0;) {
+            return bad("units '(s)$' not a number");
+        }
+        units = std::stoi(s);
+    }
+    price := parse_money(f[4]);
+    if !price { return bad("price '(f[4])$' not money"); }
+    return sale(f[0], f[1], f[2], units, units * price*);
+}
+
+dollars: (cents: i64) -> std::string = std::format("${}.{:02}", cents / 100, cents % 100);
+
+summary: @struct type = {
+    units: int = 0;
+    cents: i64 = 0;
+    orders: int = 0;
+}
+
+report: type = {
+    public sales: std::vector<sale> = ();
+    public errors: std::vector<row_error> = ();
+
+    load: (inout this, text: std::string) = {
+        in: std::istringstream = (text);
+        line: std::string = ();
+        line_no := 0;
+        while std::getline(in, line) {
+            line_no++;
+            if line_no == 1 || line.empty() || line.starts_with('#') { continue; }
+            r := parse_row(line_no, line);
+            if r { sales.push_back(r*); }
+            else { errors.push_back(r.error()); }
+        }
+    }
+
+    group_by: <Key> (this, key: Key) -> std::map<std::string, summary> = {
+        out: std::map<std::string, summary> = ();
+        for sales do (s) {
+            (inout g := out[key(s)]) {
+                g.units += s.units;
+                g.cents += s.cents;
+                g.orders++;
+            }
+        }
+        return out;
+    }
+
+    total: (this) -> i64 =
+        std::accumulate(sales.begin(), sales.end(), i64(0), :(acc: i64, s: sale) -> i64 = acc + s.cents;);
+}
+
+print_table: (title: std::string, groups: std::map<std::string, summary>, grand: i64) = {
+    std::cout << "(title)$\n";
+    std::cout << std::format("  {:<10} {:>6} {:>7} {:>11} {:>6}\n", "", "orders", "units", "revenue", "share");
+    for groups do (kv) {
+        share := 100.0 * cpp2::unchecked_narrow<double>(kv.second.cents) / cpp2::unchecked_narrow<double>(grand);
+        std::cout << "  (kv.first:<10)$ (kv.second.orders:>6)$ (kv.second.units:>7)$ (dollars(kv.second.cents):>11)$ (share:>5.1f)$%\n";
+    }
+}
+
+csv: std::string_view == R"(date,region,product,units,price
+2024-01-05,North,Widget,10,$2.50
+2024-01-09,South,Gadget,3,19.99
+2024-02-11,North,"Gizmo, large",2,$105.00
+2024-02-14,East,Widget,25,2.50
+2024-13-01,West,Widget,1,2.50
+2024-03-02,South,Widget,7,2.5
+# a comment line
+2024-03-03,East,"Say ""hi"" card",40,$1.25
+2024-03-07,West,Gadget,x,19.99
+2024-03-09,West,Gadget,4,19.99
+2024-03-10,North,Widget
+2024-03-15,East,Gadget,1,$19.99
+)";
+
+main: () = {
+    r: report = ();
+    r.load(std::string(csv));
+    grand := r.total();
+    std::cout << "rows: (r.sales.ssize())$, errors: (r.errors.ssize())$, total: (dollars(grand))$\n";
+    for r.errors do (e) { std::cout << "  line (e.line)$: (e.reason)$\n"; }
+
+    print_table("by region", r.group_by(:(s: sale) -> std::string = s.region;), grand);
+    print_table("by product", r.group_by(:(s: sale) -> std::string = s.product;), grand);
+    print_table("by month", r.group_by(:(s: sale) -> std::string = s.date.substr(0, 7);), grand);
+
+    // The three largest orders.
+    ranked := r.sales;
+    std::ranges::sort(ranked, std::greater<>(), :(s: sale) -> i64 = s.cents;);
+    std::cout << "top orders:\n";
+    for ranked | std::views::take(3) do (s) {
+        std::cout << "  (s.date)$ (s.region)$ (s.product)$ (dollars(s.cents))$\n";
+    }
+
+    // Products sold in every region that bought anything.
+    regions: std::set<std::string> = ();
+    for r.sales do (s) { _ = regions.insert(s.region); }
+    by_product: std::map<std::string, std::set<std::string>> = ();
+    for r.sales do (s) { _ = by_product[s.product].insert(s.region); }
+    everywhere := by_product
+        | std::views::filter(:(kv: std::pair<const std::string, std::set<std::string>>) -> bool = kv.second == regions$;)
+        | std::views::keys;
+    std::cout << "in all (regions.size())$ regions:";
+    for everywhere do (p) { std::cout << " (p)$"; }
+    std::cout << "\n";
+    big := std::ranges::count_if(r.sales, :(s: sale) -> bool = s.cents >= 5000;);
+    std::cout << "orders of $50 or more: (big)$\n";
+}

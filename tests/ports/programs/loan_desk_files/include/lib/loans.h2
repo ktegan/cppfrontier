@@ -1,0 +1,88 @@
+// Loans over calendar days, with fines and an event log.
+#include "lib/catalog.h2"
+#include <chrono>
+#include <map>
+#include <set>
+#include <variant>
+
+lib: namespace = {
+
+day: type == std::chrono::sys_days;
+
+loan_period: std::chrono::days == std::chrono::days(14);
+fine_per_day: int == 25;
+max_loans: int == 3;
+
+checkout_event: @struct type = { who: member_id = (); what: book_id = (); when: day = (); }
+return_event: @struct type = { who: member_id = (); what: book_id = (); when: day = (); fine: int = 0; }
+refused_event: @struct type = { who: member_id = (); what: book_id = (); why: std::string = (); }
+
+event: type == std::variant<checkout_event, return_event, refused_event>;
+
+loan: @struct type = { what: book_id = (); due: day = (); }
+
+desk: type = {
+    shelf: catalog;
+    out: std::map<member_id, std::vector<loan>> = ();
+    available: std::unordered_map<book_id, int> = ();
+    log: std::vector<event> = ();
+
+    operator=: (out this, c: catalog) = {
+        shelf = c;
+        for c.select(:(_: book) -> bool = true) do (b) { available[b.id] = b.copies; }
+    }
+
+    checkout: (inout this, who: member_id, what: book_id, when: day) -> bool = {
+        reason: std::string = "";
+        if !shelf.find(what) { reason = "unknown book"; }
+        else if available[what] == 0 { reason = "no copy left"; }
+        else if out[who].ssize() >= max_loans { reason = "loan limit"; }
+        if !reason.empty() {
+            log.push_back(refused_event(who, what, reason));
+            return false;
+        }
+        available[what]--;
+        out[who].push_back(loan(what, when + loan_period));
+        log.push_back(checkout_event(who, what, when));
+        return true;
+    }
+
+    give_back: (inout this, who: member_id, what: book_id, when: day) -> int = {
+        loans := out[who]&;
+        it := std::ranges::find(loans*, what, :(l: loan) = l.what);
+        if it == loans*.end() {
+            log.push_back(refused_event(who, what, "not on loan"));
+            return 0;
+        }
+        late := (when - it*.due).count();
+        fine := 0;
+        if late > 0 { fine = unchecked_narrow<int>(late) * fine_per_day; }
+        _ = loans*.erase(it);
+        available[what]++;
+        log.push_back(return_event(who, what, when, fine));
+        return fine;
+    }
+
+    overdue: (this, today: day) -> std::vector<std::pair<member_id, loan>> = {
+        result: std::vector<std::pair<member_id, loan>> = ();
+        for out do (kv) {
+            for kv.second do (l) {
+                if l.due < today { result.push_back(std::pair(kv.first, l)); }
+            }
+        }
+        return result;
+    }
+
+    events: (this) -> forward const std::vector<event> = log;
+    title_of: (this, id: book_id) -> std::string = {
+        b := shelf.find(id);
+        if !b { return "?"; }
+        return b*.title;
+    }
+}
+
+}
+
+// Defined in reports.tu.cpp2.
+auto print_log(lib::desk const& d) -> void;
+auto fines_by_member(lib::desk const& d) -> std::map<lib::member_id, int>;

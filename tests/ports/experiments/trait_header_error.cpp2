@@ -1,0 +1,14 @@
+// Experiments trait and given: a header's trait is checked as one of this
+// file, so a given of it defines each of its functions, and a header's type
+// that is not a trait is not one to `@impl`.
+// flags: -experiment=given
+// expect-error: the given of 'Shape' for 'int' does not define 'name'
+// expect-error: 'Plain' does not name a trait declared in this translation unit
+#include "trait_header.h2"
+geo: namespace = {
+    Shape_int: @given<Shape, int> type = {
+        area: (x: int) -> double = x;
+    }
+    Square: @impl<Plain> type = { }
+}
+main: () = { }

@@ -1,0 +1,8 @@
+// Source: contracts.md "pre": a function checks its preconditions on entry,
+// before its named return values are initialized, so a precondition cannot
+// read one, also with a default; a postcondition's capture can.
+// expect-error: (6,37): error: named return value r is used before it was initialized
+// expect-error: (7,34): error: named return value s is used before it was initialized
+f: (x: int) -> (r: int = 0) pre(x + r == 0) = { r += 1; }
+g: (x: int) -> (s: int) pre(x == s) post(s > s$) = { s = 1; }
+main: () = { }

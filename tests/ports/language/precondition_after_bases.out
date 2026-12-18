@@ -1,0 +1,19 @@
+reporter w
+ok? w
+reporter v
+ok? v
+4
+check 1
+reporter x
+reporter x
+3
+reporter y
+5
+reporter g
+is_active g
+g violation x
+reporter g
+is_active g
+is_active g
+g violation h
+0

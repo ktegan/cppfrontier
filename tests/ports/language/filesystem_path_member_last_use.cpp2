@@ -1,0 +1,21 @@
+// Source: LANGUAGE.md "Moves and last use": `p.filename()`, `p.stem()`,
+// `p.parent_path()` and `string()` of a `std::filesystem::path` are of
+// unknown type, so a local's type decides when the Cpp1 is compiled: a
+// string, `name := p.filename().string()`, does not refer into `p`, and the
+// last mention `sink(p)` moves `p` while `name` is used later, also for a
+// path named through a namespace alias.
+#include <filesystem>
+fs: namespace == std::filesystem;
+sink: (move p: fs::path) -> std::size_t = p.string().size();
+main: () = {
+    p: std::filesystem::path = "/srv/data/archive/report.final.txt";
+    name := p.filename().string();
+    stem := p.stem().generic_string();
+    dir := p.parent_path().filename().string();
+    n := sink(p);
+    std::cout << n << " " << name << " " << stem << " " << dir << "\n";
+    q: fs::path = "/srv/data/notes.md";
+    ext := q.extension().string();
+    m := sink(q);
+    std::cout << m << " " << ext << "\n";
+}

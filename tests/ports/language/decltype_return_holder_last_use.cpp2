@@ -1,0 +1,20 @@
+// Source: LANGUAGE.md "Moves and last use": a call of a function whose
+// written return type is a `decltype`, which may be a holder type, refers
+// to the names the call mentions, as one returning a view does:
+// `same: (x: std::string_view) -> decltype(x)` and a function expression
+// `:() -> decltype(w) = w$;` that returns its view capture. A later mention
+// of the result keeps the string from being moved before it: each `take`
+// copies. Upstream moves `s` and `t`, and the views read freed storage.
+same: (x: std::string_view) -> decltype(x) = x;
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+main: () = {
+    s: std::string = "a string long enough to live on the heap s";
+    a := same(s);
+    std::cout << take(s) << " [" << a << "]\n";
+
+    t: std::string = "a string long enough to live on the heap t";
+    w: std::string_view = t;
+    f := :() -> decltype(w) = w$;
+    b := f();
+    std::cout << take(t) << " [" << b << "]\n";
+}

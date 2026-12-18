@@ -1,0 +1,212 @@
+#pragma once
+
+#include <cppfrontier/diagnostic.hpp>
+
+#include <cppfrontier/lowered.hpp>
+
+#include "check/check.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+// What the C++ compiler knows about a Cpp2 program, keyed by Cpp2 node and
+// instantiation. Checks read it without depending on the compiler.
+
+namespace cppfrontier {
+
+using type_ref = std::uint32_t;
+using decl_ref = std::uint32_t;
+// An instantiation of a template, or the pattern.
+using context_id = std::uint32_t;
+// The template pattern, or code that is not in a template.
+inline constexpr context_id pattern_context = 0;
+
+// A parameter's passing; a Cpp1 parameter's is read from its C++ type.
+enum class passing : std::uint8_t { in, inout, out, move, forward, copy };
+enum class value_category : std::uint8_t { lvalue, xvalue, prvalue };
+// Whether a type owns what it refers to, from gsl attributes, its fields, or a known view.
+enum class ownership : std::uint8_t { owner, pointer, value, unknown };
+
+struct type_info final {
+    // The type's spelling in Cpp2 and in Cpp1.
+    std::string cpp2;
+    std::string cpp1;
+    bool dependent = false;
+    bool scalar = false;
+    bool integral = false;
+    bool is_signed = false;
+    bool pointer = false;
+    bool reference = false;
+    bool is_const = false;
+    // An array, which decays to a pointer, as a string literal's `const char[4]`.
+    bool array = false;
+    bool floating = false;
+    // `bool`, and plain `char`, whose signedness is the platform's.
+    bool boolean = false;
+    bool plain_char = false;
+    // The width in bits of a fundamental arithmetic type, `bool`'s 1; else 0.
+    std::uint32_t bits = 0;
+    // The class or enumeration the type names, below references and cv-qualifiers.
+    std::optional<decl_ref> declaration;
+    // May refer to an object it does not own: a reference, a pointer to an
+    // object, a view or iterator (`gsl::Pointer`), a standard class template
+    // with such a type argument, or another class with such a member or
+    // base. A smart pointer, `std::function` and `std::any` own what they hold.
+    bool refers = false;
+    // A class with data of its own that a view of it refers into: a
+    // `gsl::Owner` (a standard string or container), a standard class other
+    // than a view or iterator, or another class with such a member or base.
+    bool holds = false;
+    // A `gsl::Owner` class, as a standard string or container, which holds
+    // its data itself rather than in its template arguments' types.
+    bool owner = false;
+    // A class template specialization's type arguments, a pack's expanded.
+    std::vector<type_ref> arguments;
+    // What a list `(a, b)` initializes in order: an aggregate's bases and
+    // members, a `std::pair`'s or `std::tuple`'s elements.
+    std::vector<type_ref> elements;
+};
+
+// The function a call resolves to.
+struct callee_info final {
+    decl_ref function{};
+    std::vector<passing> parameters;
+    std::vector<type_ref> parameter_types;
+    // How a non-static member function other than a constructor takes its
+    // object, `this`: `in` when it is const, `move` when it is `&&`-qualified,
+    // else `inout`. `parameters` does not hold it.
+    std::optional<passing> object;
+    // A UFCS call that resolves to a member function.
+    bool member = false;
+    // `[[clang::lifetimebound]]` on the object and on each parameter.
+    bool object_lifetimebound = false;
+    std::vector<bool> lifetimebound;
+    bool constructor = false;
+    // The callee's declaration, when it is declared in the translated file,
+    // in Cpp2 or on a Cpp1 line; the generated node of one a metafunction
+    // generates.
+    std::optional<cpp2_ref> cpp2_declaration;
+    // The context the callee's body is bound in: its instantiation's, or
+    // else the pattern's.
+    context_id context = pattern_context;
+};
+
+struct decl_info final {
+    std::string qualified_name;
+    std::string file;
+    std::uint32_t line = 0;
+    // The declaration, when it is declared in the translated file, in Cpp2
+    // or on a Cpp1 line; the generated node of one a metafunction generates.
+    std::optional<cpp2_ref> cpp2;
+    // The class or enumeration that declares it, for a member.
+    std::optional<decl_ref> parent;
+    // A non-static data member.
+    bool field = false;
+};
+
+// Each query answers `std::nullopt` (or an empty list) for what is unknown or
+// dependent in that context; checks skip such nodes.
+class facts {
+public:
+    virtual ~facts() = default;
+    // The contexts of a function or class: the pattern first, then each instantiation.
+    [[nodiscard]] virtual auto contexts(const cpp2_ref& entity) const -> std::vector<context_id> = 0;
+    // An instantiation's name, such as "show<int>".
+    [[nodiscard]] virtual auto context_name(context_id context) const -> std::string = 0;
+    [[nodiscard]] virtual auto type_of(const cpp2_ref& node, context_id context) const
+        -> std::optional<type_ref> = 0;
+    [[nodiscard]] virtual auto category(const cpp2_ref& node, context_id context) const
+        -> std::optional<value_category> = 0;
+    [[nodiscard]] virtual auto callee(const cpp2_ref& call, context_id context) const
+        -> std::optional<callee_info> = 0;
+    // The declaration a name refers to.
+    [[nodiscard]] virtual auto declaration(const cpp2_ref& name, context_id context) const
+        -> std::optional<decl_ref> = 0;
+    // The types a pack expands to.
+    [[nodiscard]] virtual auto pack(const cpp2_ref& node, context_id context) const
+        -> std::vector<type_ref> = 0;
+    [[nodiscard]] virtual auto type(type_ref value) const -> const type_info& = 0;
+    [[nodiscard]] virtual auto decl(decl_ref value) const -> const decl_info& = 0;
+    [[nodiscard]] virtual auto owns(type_ref value) const -> ownership = 0;
+    // Whether two types are the same, ignoring top-level cv-qualifiers.
+    [[nodiscard]] virtual auto same(type_ref left, type_ref right) const -> bool = 0;
+    [[nodiscard]] virtual auto satisfies(type_ref value, std::string_view concept_name) const
+        -> std::optional<bool> = 0;
+};
+
+// The facts of one file of a translation, its main file (0) or a header
+// (n), as checks of that file's program read them: its nodes are in file 0,
+// and a declaration in another file is none of its own.
+class file_facts final : public facts {
+public:
+    file_facts(const facts& all, std::uint32_t file) : all_{all}, file_{file} {}
+
+    [[nodiscard]] auto contexts(const cpp2_ref& entity) const -> std::vector<context_id> override;
+    [[nodiscard]] auto context_name(context_id context) const -> std::string override;
+    [[nodiscard]] auto type_of(const cpp2_ref& node, context_id context) const
+        -> std::optional<type_ref> override;
+    [[nodiscard]] auto category(const cpp2_ref& node, context_id context) const
+        -> std::optional<value_category> override;
+    [[nodiscard]] auto callee(const cpp2_ref& call, context_id context) const
+        -> std::optional<callee_info> override;
+    [[nodiscard]] auto declaration(const cpp2_ref& name, context_id context) const
+        -> std::optional<decl_ref> override;
+    [[nodiscard]] auto pack(const cpp2_ref& node, context_id context) const -> std::vector<type_ref> override;
+    [[nodiscard]] auto type(type_ref value) const -> const type_info& override;
+    [[nodiscard]] auto decl(decl_ref value) const -> const decl_info& override;
+    [[nodiscard]] auto owns(type_ref value) const -> ownership override;
+    [[nodiscard]] auto same(type_ref left, type_ref right) const -> bool override;
+    [[nodiscard]] auto satisfies(type_ref value, std::string_view concept_name) const
+        -> std::optional<bool> override;
+
+private:
+    [[nodiscard]] auto in(cpp2_ref node) const -> cpp2_ref;
+    [[nodiscard]] auto out(const std::optional<cpp2_ref>& node) const -> std::optional<cpp2_ref>;
+
+    const facts& all_;
+    std::uint32_t file_;
+    // The declarations read, with their nodes as this file's.
+    mutable std::map<decl_ref, decl_info> decls_;
+};
+
+// A Cpp2 declaration of a file of the unit: its node, in file 0 as that
+// file's program has it, with that program and the facts of its checks.
+struct unit_declaration final {
+    const ir_program& program;
+    const facts& types;
+    cpp2_ref node;
+};
+
+// The Cpp2 declaration of `declaration`, in any file of `input.unit`, as a
+// header's; without a unit, in the checked file.
+[[nodiscard]] auto unit_declaration_of(const check_input& input, decl_ref declaration)
+    -> std::optional<unit_declaration>;
+
+// The diagnostics `check(context)` reports in each context of `entity`, each
+// (position, code) once. A diagnostic first reported in an instantiation
+// names it.
+[[nodiscard]] auto for_each_instantiation(const facts& known, const cpp2_ref& entity, auto&& check)
+    -> std::vector<diagnostic> {
+    auto result = std::vector<diagnostic>{};
+    for (const auto context : known.contexts(entity)) {
+        for (auto&& value : check(context)) {
+            const auto seen = std::any_of(result.begin(), result.end(), [&](const diagnostic& other) {
+                return other.span.begin == value.span.begin && other.code == value.code;
+            });
+            if (seen) continue;
+            if (context != pattern_context) {
+                value.message += " (in `" + known.context_name(context) + "`)";
+            }
+            result.push_back(std::move(value));
+        }
+    }
+    return result;
+}
+
+}

@@ -1,0 +1,44 @@
+// A value template argument written as a call without arguments, `pt()`, of
+// a Cpp2 template reaches Cpp1 parenthesized, `(pt())`, where it would read as
+// a function type; a Cpp1 template's, as `std::function<int()>`, stays a type.
+// Upstream emits `pt()`, which Cpp1 rejects.
+pt: @value type = { public k: int = 3; }
+N: namespace = {
+    h: <V: pt> type = { get: () -> int = V.k; }
+}
+h: <V: pt> type = {
+    public n: int = V.k;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { }
+    get: () -> int = V.k;
+}
+w: <V: pt, T> type = { get: () -> int = V.k + sizeof(T); }
+vs: <Vs...: pt> type = { get: () -> int = (0 + ... + Vs.k); }
+f: <V: pt> () -> int = V.k;
+g: <N: int> () -> int = N + 1;
+A: type == h<pt()>;
+B: <T> type == w<pt(), T>;
+x: h<pt()> = ();
+y: N::h<pt()> = ();
+holder: type = {
+    public m: h<pt()> = ();
+    get: (this, p: h<pt()>) -> int = p.get() + m.get();
+}
+tf: <T> (t: T) -> int = {
+    a: w<pt(), T> = ();
+    return a.get() + w<pt(), T>::get() + t;
+}
+fn: std::function<int()> = :() -> int = 4;
+main: () = {
+    a: A = ();
+    b: B<char> = ();
+    c: vs<pt(), pt()> = ();
+    std::cout << a.get() << b.get() << c.get() << x.get() << y.get() << N::h<pt()>::get() << "\n";
+    std::cout << holder().get(h<pt()>()) << tf(1) << f<pt()>() << g<int()>() << fn() << "\n";
+    d := :h<pt()> = ();
+    e: std::any = h<pt()>();
+    std::cout << d.n << (e is h<pt()>) << (e as h<pt()>).n << "\n";
+    p: std::unique_ptr<h<pt()>> = std::make_unique<h<pt()>>();
+    q := new<h<pt()>>();
+    std::cout << p*.get() << q*.n << std::is_same_v<decltype(d), h<pt()>> << "\n";
+}

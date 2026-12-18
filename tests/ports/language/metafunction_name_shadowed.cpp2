@@ -1,0 +1,29 @@
+// Source: metafunctions.md. A metafunction's name names no declaration: a
+// type of the program named `value` or `copyable`, declared after a type
+// that applies `@value` or `@copyable` and holding one, does not order that
+// type after itself. Upstream: translates it.
+symbol: @value type = {
+    public name: std::string = ();
+    operator=: (out this, n: std::string_view) = { name = n; }
+}
+pair_of: @copyable type = {
+    public n: int = 0;
+    operator=: (out this, x: int) = { n = x; }
+}
+value: @copyable type = {
+    public v: std::variant<int, symbol, std::vector<value>> = ();
+    operator=: (out this, s: symbol) = { v = s; }
+    operator=: (out this, items: std::vector<value>) = { v = items; }
+}
+copyable: type = {
+    public p: pair_of = 3;
+    operator=: (out this) = { }
+}
+main: () = {
+    items: std::vector<value> = ();
+    items.push_back(value(symbol("a")));
+    items.push_back(value(symbol("b")));
+    list: value = items;
+    c: copyable = ();
+    std::cout << (list.v as std::vector<value>).size() << " " << c.p.n << "\n";
+}

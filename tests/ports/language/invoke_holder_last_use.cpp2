@@ -1,0 +1,51 @@
+// Source: LANGUAGE.md "Moves and last use": `std::invoke(f, x)` and
+// `std::invoke_r<R>(f, x)` are a call `f(x)`, and `std::apply(f, t)` a
+// call of `f`, so the rules for a call of `f` apply: a result that may
+// refer into an argument, as `f` returns a view, refers to the names the
+// call mentions, and an argument that `f` takes `inout` is assigned from
+// the others. A later mention of the result or of that argument keeps the
+// string from being moved before it. Upstream moves each string, and the
+// reads use freed storage.
+#include <functional>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <vector>
+
+auto cpp1_first(const std::string& s) -> std::string_view { return s; }
+
+take: (copy s: std::string) = { std::cout << "took " << s.size() << "\n"; }
+take_tuple: (copy t: std::tuple<std::string, int>) = { std::cout << "took " << std::get<0>(t).size() << "\n"; }
+
+first: (s: std::string) -> std::string_view = s;
+whole: (s: std::string, n: int) -> std::string_view = { _ = n; return s; }
+remember: (inout views: std::vector<std::string_view>, s: std::string) = { views.push_back(s); }
+
+main: () = {
+    a: std::string = "a string long enough to live on the heap a";
+    wa := std::invoke(first, a);
+    take(a);
+    std::cout << wa << "\n";
+
+    b: std::string = "a string long enough to live on the heap b";
+    wb := std::invoke_r<std::string_view>(first, b);
+    take(b);
+    std::cout << wb << "\n";
+
+    c: std::string = "a string long enough to live on the heap c";
+    wc := std::invoke(cpp1_first, c);
+    take(c);
+    std::cout << wc << "\n";
+
+    d: std::tuple<std::string, int> = ("a string long enough to live on the heap d", 1);
+    wd := std::apply(whole, d);
+    take_tuple(d);
+    std::cout << wd << "\n";
+
+    e: std::string = "a string long enough to live on the heap e";
+    views: std::vector<std::string_view> = ();
+    std::invoke(remember, views, e);
+    take(e);
+    std::cout << views[0] << "\n";
+}

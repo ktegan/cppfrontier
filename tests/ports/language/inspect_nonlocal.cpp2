@@ -1,0 +1,19 @@
+// Source: expressions.md "inspect" and declarations.md `==`: an inspect
+// expression initializes objects and `==` objects in namespace and type scope
+// and default arguments, where its lambda captures nothing, and an `==`
+// value ends at the `;` after the inspect's braces.
+limit: int = 4;
+scaled: int = inspect limit -> int { is (4) = 40; is _ = 0; };
+nine: int == inspect 3 -> int { is (3) = 9; is _ = 0; };
+pad: (x: int, y: int = inspect limit -> int { is (4) = 10; is _ = 20; }) -> int = x + y;
+Box: type = {
+    public m: int = inspect limit -> int { is (4) = 7; is _ = 0; };
+    s: int == inspect 3 -> int { is (3) = 2; is _ = 0; };
+    f: (this) -> int == inspect 3 -> int { is (3) = 1; is _ = 0; };
+}
+main: () = {
+    l: int == inspect nine -> int { is (9) = 5; is _ = 0; };
+    static_assert(nine == 9 && Box::s == 2 && l == 5);
+    b: Box = ();
+    std::cout << scaled << " " << nine << " " << pad(1) << " " << b.m << Box::s << b.f() << l << "\n";
+}

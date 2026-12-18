@@ -1,0 +1,14 @@
+// Source: Cpp1 [lex.string]: adjacent string literals are one literal, and an
+// interpolation makes it a std::string, so no piece of a run that
+// interpolates may have an encoding prefix or a user-defined literal suffix.
+// Upstream joins them, which does not compile.
+// expect-error: (11,21): error: a 'L' string literal cannot join a string literal with an interpolation
+// expect-error: (12,10): error: a string literal with the suffix 's' cannot join a string literal with an interpolation
+// expect-error: (13,21): error: a 'u8' string literal cannot join a string literal with an interpolation
+using namespace std::literals;
+main: () = {
+    x := 1;
+    a := "(x)$" " " L"b";
+    b := "a"s "(x)$";
+    c := "(\"(x)$\" u8\"b\")$";
+}

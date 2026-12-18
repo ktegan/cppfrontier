@@ -1,0 +1,16 @@
+// Source: LANGUAGE.md "Moves and last use": a `move` argument that a local
+// of unknown type may refer to, `p := w.data();`, is decided by that local's
+// type (`cpp2::impl::last_use_argument`), so when a pointer holds it the
+// compiler reports `move-argument-held` (`move_argument_held_error` for
+// the holders the translator knows). Upstream moves `w` and leaves `p`
+// dangling.
+// errors-from: clang
+// expect-error: move_argument_held_trait_error.cpp2(14,10): error: 'w' is passed 'move' while 'p', which may refer to it, is used later, on line 15, so it is not moved - use 'p' before this call, or pass a copy
+take: (move w: std::vector<int>) = { _ = w.size(); }
+main: () = {
+    w: std::vector<int> = (1, 2, 3);
+    p := w.data();
+    x: std::string = "moved";
+    take(w);
+    std::cout << p* << x << "\n";
+}

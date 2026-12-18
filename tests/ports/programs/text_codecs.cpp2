@@ -1,0 +1,182 @@
+// Source: written for cppfrontier. Text codecs: UTF-8 encode/decode with
+// error reporting through std::expected-like results, Base64 and hex
+// encoding, and a CRC-16 over the encoded bytes.
+
+codec: namespace = {
+
+    octet: (c: char) -> u32 = std::bit_cast<u8>(c);
+
+    decode_error: @enum type = {
+        none;
+        truncated;
+        bad_continuation;
+        overlong;
+        surrogate;
+        out_of_range;
+    }
+
+    decoded: @struct type = {
+        points: std::vector<char32_t> = ();
+        error: decode_error = decode_error::none;
+        offset: size_t = 0;
+    }
+
+    utf8_encode: (cp: char32_t) -> std::string
+        pre(cp <= 0x10FFFFu)
+        pre(cp < 0xD800u || cp > 0xDFFFu)
+    = {
+        v := cp as u32;
+        out: std::string = ();
+        if v < 0x80u {
+            out.push_back(cpp2::unchecked_narrow<char>(v));
+        }
+        else if v < 0x800u {
+            out.push_back(cpp2::unchecked_narrow<char>(0xC0 | (v >> 6)));
+            out.push_back(cpp2::unchecked_narrow<char>(0x80 | (v & 0x3F)));
+        }
+        else if v < 0x10000u {
+            out.push_back(cpp2::unchecked_narrow<char>(0xE0 | (v >> 12)));
+            out.push_back(cpp2::unchecked_narrow<char>(0x80 | ((v >> 6) & 0x3F)));
+            out.push_back(cpp2::unchecked_narrow<char>(0x80 | (v & 0x3F)));
+        }
+        else {
+            out.push_back(cpp2::unchecked_narrow<char>(0xF0 | (v >> 18)));
+            out.push_back(cpp2::unchecked_narrow<char>(0x80 | ((v >> 12) & 0x3F)));
+            out.push_back(cpp2::unchecked_narrow<char>(0x80 | ((v >> 6) & 0x3F)));
+            out.push_back(cpp2::unchecked_narrow<char>(0x80 | (v & 0x3F)));
+        }
+        return out;
+    }
+
+    utf8_decode: (bytes: std::string_view) -> (result: decoded = ()) = {
+        i: size_t = 0;
+        fail := :(e: decode_error) = {
+            result&$*.error = e;
+            result&$*.offset = i&$*;
+        };
+        while i < bytes.size() {
+            b0 := octet(bytes[i]);
+            length: size_t = 0;
+            cp: u32 = 0;
+            if b0 < 0x80u { length = 1; cp = b0; }
+            else if (b0 & 0xE0) == 0xC0 { length = 2; cp = b0 & 0x1F; }
+            else if (b0 & 0xF0) == 0xE0 { length = 3; cp = b0 & 0x0F; }
+            else if (b0 & 0xF8) == 0xF0 { length = 4; cp = b0 & 0x07; }
+            else { fail(decode_error::bad_continuation); return; }
+
+            if i + length > bytes.size() { fail(decode_error::truncated); return; }
+            for 1 ..< length do (k) {
+                b := octet(bytes[i + k]);
+                if (b & 0xC0) != 0x80 { fail(decode_error::bad_continuation); return; }
+                cp = (cp << 6) | (b & 0x3F);
+            }
+            minimum: std::array<u32, 5> = (0, 0, 0x80, 0x800, 0x10000);
+            if cp < minimum[length] { fail(decode_error::overlong); return; }
+            if cp >= 0xD800u && cp <= 0xDFFFu { fail(decode_error::surrogate); return; }
+            if cp > 0x10FFFFu { fail(decode_error::out_of_range); return; }
+            result.points.push_back(cp as char32_t);
+            i += length;
+        }
+    }
+
+    alphabet: std::string_view == "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+    base64_encode: (data: std::string_view) -> std::string = {
+        out: std::string = ();
+        i: size_t = 0;
+        while i + 3 <= data.size() next i += 3 {
+            n := (octet(data[i]) << 16) | (octet(data[i + 1]) << 8) | (octet(data[i + 2]));
+            for (18, 12, 6, 0) do (shift) {
+                out.push_back(alphabet[(n >> shift) & 63]);
+            }
+        }
+        rest := data.size() - i;
+        if rest == 1 {
+            n := octet(data[i]) << 16;
+            out += alphabet[n >> 18];
+            out += alphabet[(n >> 12) & 63];
+            out += "==";
+        }
+        else if rest == 2 {
+            n := (octet(data[i]) << 16) | (octet(data[i + 1]) << 8);
+            out += alphabet[n >> 18];
+            out += alphabet[(n >> 12) & 63];
+            out += alphabet[(n >> 6) & 63];
+            out += '=';
+        }
+        return out;
+    }
+
+    base64_decode: (text: std::string_view) -> std::optional<std::string> = {
+        if text.size() % 4 != 0 { return std::nullopt; }
+        out: std::string = ();
+        bits: u32 = 0;
+        count: i32 = 0;
+        for text do (c) {
+            if c == '=' { break; }
+            index := alphabet.find(c);
+            if index == std::string_view::npos { return std::nullopt; }
+            bits = (bits << 6) | cpp2::unchecked_narrow<u32>(index);
+            count += 6;
+            if count >= 8 {
+                count -= 8;
+                out.push_back(cpp2::unchecked_narrow<char>((bits >> count) & 0xFF));
+            }
+        }
+        return out;
+    }
+
+    hex: (data: std::string_view) -> std::string = {
+        digits: std::string_view = "0123456789abcdef";
+        out: std::string = ();
+        for data do (c) {
+            b := octet(c);
+            out += digits[b >> 4];
+            out += digits[b & 15];
+        }
+        return out;
+    }
+
+    crc16: (data: std::string_view) -> u16 = {
+        crc: u16 = 0xFFFF;
+        for data do (c) {
+            crc ^= cpp2::unchecked_narrow<u16>(octet(c) << 8);
+            for 0 ..< 8 do (_) {
+                if crc & 0x8000 {
+                    crc = cpp2::unchecked_narrow<u16>((crc << 1) ^ 0x1021);
+                } else {
+                    crc = cpp2::unchecked_narrow<u16>(crc << 1);
+                }
+            }
+        }
+        return crc;
+    }
+
+    to_string: (e: decode_error) -> std::string = e.to_string();
+}
+
+main: () = {
+    text: std::u32string = U"héllo, wörld € 😀";
+    encoded: std::string = ();
+    for text do (cp) { encoded += codec::utf8_encode(cp); }
+    std::cout << "utf8 bytes: (encoded.size())$ hex: (codec::hex(encoded))$\n";
+
+    back := codec::utf8_decode(encoded);
+    std::cout << "decoded (back.points.size())$ points, round trip: (back.points == std::vector<char32_t>(text.begin(), text.end()))$\n";
+
+    bad: std::vector<std::string> = ("abc\xC3", "\xC3\x28", "\xC0\xAF", "\xED\xA0\x80", "\xF4\x90\x80\x80", "\xFF");
+    for bad do (b) {
+        r := codec::utf8_decode(b);
+        std::cout << "  (codec::hex(b))$: (codec::to_string(r.error))$ at (r.offset)$\n";
+    }
+
+    samples: std::vector<std::string> = ("", "f", "fo", "foo", "foob", "fooba", "foobar", encoded);
+    for samples do (s) {
+        e := codec::base64_encode(s);
+        d := codec::base64_decode(e);
+        ok := d.has_value() && d* == s;
+        std::cout << "'(e)$' (ok)$ crc=(codec::crc16(s))$\n";
+    }
+    if !codec::base64_decode("abc") { std::cout << "rejects bad length\n"; }
+    if !codec::base64_decode("ab!d") { std::cout << "rejects bad char\n"; }
+}

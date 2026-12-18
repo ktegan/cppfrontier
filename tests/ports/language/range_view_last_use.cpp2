@@ -1,0 +1,59 @@
+// Source: LANGUAGE.md "Moves and last use": a local or statement parameter
+// whose whole initializer constructs a range adaptor's view, a pipeline
+// `v | std::views::filter(f)` or a call of a function of `std::views` or a
+// view type of `std::ranges`, or a part of a constructed view,
+// `std::span(u).first(2)`, refers to the names it mentions, as does a
+// copy of it, also as an element of a list or a capture `view$`, so a later mention keeps them from being moved: `sink(v)`
+// before `for odd` reads `v` copies. Upstream moves `v`, `w`, `x`, `y`, `z`,
+// `u`, `t` and `c`, and the view reads the destroyed parameter's elements.
+sink: (copy v: std::vector<int>) = std::cout << "sink " << v.ssize() << "\n";
+part: @struct type = { values: std::span<int>; scale: int; }
+main: () = {
+    v: std::vector<int> = (1, 2, 3, 4, 5);
+    odd := v | std::views::filter(:(n: int) = n % 2 == 1) | std::views::transform(:(n: int) = n * 10);
+    sink(v);
+    for odd do (n) { std::cout << n << " "; }
+    std::cout << "\n";
+
+    w: std::vector<int> = (1, 2, 3);
+    backwards := std::views::reverse(w);
+    copied := backwards;
+    sink(w);
+    for copied do (n) { std::cout << n << " "; }
+    std::cout << "\n";
+
+    x: std::vector<int> = (6, 7, 8);
+    (copy tail := std::span(x) | std::views::drop(1)) {
+        sink(x);
+        for tail do (n) { std::cout << n << " "; }
+        std::cout << "\n";
+    }
+
+    y: std::vector<int> = (9, 10);
+    all := std::ranges::ref_view(y);
+    sink(y);
+    std::cout << all.size() << " " << all[1] << "\n";
+
+    z: std::vector<int> = (11, 12, 13);
+    pairs := std::ranges::views::zip(z, z | std::views::drop(1));
+    sink(z);
+    for pairs do (p) { std::cout << std::get<0>(p) + std::get<1>(p) << " "; }
+    std::cout << "\n";
+
+    u: std::vector<int> = (14, 15, 16);
+    head := std::span(u).first(2);
+    sink(u);
+    std::cout << head[0] << " " << head[1] << "\n";
+
+    t: std::vector<int> = (17, 18);
+    whole := std::span(t);
+    scaled: part = (whole, 2);
+    sink(t);
+    std::cout << scaled.values[1] * scaled.scale << "\n";
+
+    c: std::vector<int> = (19, 20);
+    view := std::span(c);
+    last := :() -> int = view$.back();
+    sink(c);
+    std::cout << last() << "\n";
+}

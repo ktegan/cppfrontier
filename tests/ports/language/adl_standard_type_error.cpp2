@@ -1,0 +1,24 @@
+// Source: written for cppfrontier. Argument-dependent lookup of an argument
+// of a standard type searches `std`, which holds no function of this program,
+// and the namespaces of its template arguments, so `f(s)` finds only the
+// `N::f` that `using N::f;` names, not `M::f`, and `fill(v)` finds `P::fill`:
+// both pass a last use to an `inout` parameter.
+// expect-error: adl_standard_type_error.cpp2(21,7): error: 's' is passed 'inout' at its last use
+// expect-error: adl_standard_type_error.cpp2(23,10): error: 'v' is passed 'inout' at its last use
+N: namespace = {
+    f: (inout s: std::string) = { s += "!"; }
+}
+M: namespace = {
+    f: (copy s: std::string) = { std::cout << s; }
+}
+P: namespace = {
+    T: type = { public n: int = 0; }
+    fill: (inout v: std::vector<T>) = { v.push_back(T()); }
+}
+main: () = {
+    using N::f;
+    s: std::string = "a";
+    f(s);
+    v: std::vector<P::T> = ();
+    fill(v);
+}

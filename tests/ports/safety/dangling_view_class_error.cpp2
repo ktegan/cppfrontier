@@ -1,0 +1,76 @@
+// Source: LANGUAGE.md "Lifetimes" (dangling-view): the temporary that a
+// call returns by value of any class but a standard view, as a
+// std::optional, std::expected, std::array or a type declared here, or that
+// a path `/` makes, is checked as a temporary string is, also through a
+// part of it. A part that is a view or a pointer is a copy, and so is a
+// copy of the whole. A type declared here whose data members and bases
+// are all views or pointers is a view, not checked; one with a string or a
+// vector of views among them owns it. Upstream emits each, and the views
+// that the errors report dangle.
+// errors-from: clang
+// expect-error: (29,67): error: this expression makes a temporary std::filesystem::path, which this view or pointer would outlive - store it in a local first
+// expect-error: (55,27): error: this expression makes a temporary std::optional<std::string>
+// expect-error: (56,27): error: this expression makes a temporary std::optional<std::string>
+// expect-error: (57,27): error: this expression makes a temporary std::expected<std::string, int>
+// expect-error: (58,28): error: this expression makes a temporary std::filesystem::path
+// expect-error: (59,27): error: this expression makes a temporary record
+// expect-error: (60,10): error: this expression makes a temporary std::optional<std::string>
+// expect-error: (61,31): error: this expression makes a temporary std::array<int, 4>
+// expect-error: (62,42): error: this expression makes a temporary std::optional<std::string>
+// expect-error: (72,10): error: this expression makes a temporary mixed
+// expect-error: (73,44): error: this expression makes a temporary views
+#include <filesystem>
+mk: () -> std::string = "a string long enough to live on the heap";
+opt: () -> std::optional<std::string> = mk();
+exp: () -> std::expected<std::string, int> = mk();
+record: @struct type = { name: std::string; }
+rec: () -> record = (mk());
+arr: () -> std::array<int, 4> = (1, 2, 3, 4);
+child: (p: std::filesystem::path) -> std::string_view = { return (p / "x").native(); }
+optv: () -> std::optional<std::string_view> = "abc";
+vsv: () -> std::vector<std::string_view> = ("abc", "def");
+span_ref: @struct type = { s: std::string_view; data: (this) -> * const char = s.data(); }
+cref: @struct type = { p: * const char; v: std::string_view; c_str: (this) -> * const char = p; }
+nested: @struct type = { r: span_ref; }
+sv_like: type = {
+    this: std::string_view;
+    operator=: (out this, v: std::string_view) = { std::string_view = v; }
+}
+ptr_box: <T> type = {
+    p: * const T;
+    operator=: (out this, q: * const T) = { p = q; }
+    data: (this) -> * const T = p;
+}
+mixed: @struct type = { owned: std::string; v: std::string_view; c_str: (this) -> * const char = owned.c_str(); }
+views: @struct type = { v: std::vector<std::string_view>; }
+text: std::string = mk();
+mkview: () -> span_ref = (text);
+mkc: () -> cref = (text.c_str(), text);
+mknest: () -> nested = (mkview());
+mksv: () -> sv_like = (text);
+mkbox: () -> ptr_box<char> = (text.c_str());
+mkmixed: () -> mixed = (mk(), text);
+mkviews: () -> views = (vsv());
+main: (args) = {
+    a: std::string_view = opt().value();
+    b: std::string_view = opt()*;
+    c: std::string_view = exp().value();
+    d: std::string_view = (std::filesystem::path(args[0]) / "x").native();
+    e: std::string_view = rec().name;
+    f := opt().value().c_str();
+    g: std::span<const int> = arr();
+    h: std::optional<std::string_view> = opt();
+    i: std::string_view = optv().value();
+    j: std::string_view = vsv().front();
+    k := opt().value();
+    l: std::string_view = mksv();
+    m := mkview().data();
+    n := mkc().c_str();
+    o := mknest().r.data();
+    p: std::span<const char> = mksv();
+    q := mkbox().data();
+    r := mkmixed().c_str();
+    t: std::span<const std::string_view> = mkviews().v;
+    std::cout << a << b << c << d << e << f << g[0] << h.value() << i << j << k << child(args[0]) << "\n";
+    std::cout << l << m << n << o << p.size() << q << r << t[0] << "\n";
+}

@@ -1,0 +1,24 @@
+// Headers in a subdirectory that include each other in a cycle (`a.h2` and
+// `b.h2`), share a header (`common.h2`, a diamond) and are included twice.
+// What they declare is known here: `c.g::counter::get()` calls the member,
+// a last use of a header type moves, `v = ()` and `v = (x)` assign through
+// the type's own assignments, and the overload of `g::span` takes
+// `span_ret_2`, as the header's takes `span_ret`.
+#include <iostream>
+#include "header_graph_files/a.h2"
+#include "header_graph_files/b.h2"
+#include "header_graph_files/a.h2"
+g: namespace = {
+    span: (c: counter, width: int) -> (lo: int, hi: int) = { lo = c.n; hi = c.n + width; }
+}
+main: () = {
+    c: g::counter = (5);
+    g::bump(c);
+    std::cout << c.g::counter::get() << " " << a_total(c) << "\n";
+    v: g::counter = ();
+    v = (7);
+    std::cout << v.n << " ";
+    v = ();
+    std::cout << v.n << " " << g::span(c).hi << " " << g::span(c, 2).hi << "\n";
+    _ = c;
+}

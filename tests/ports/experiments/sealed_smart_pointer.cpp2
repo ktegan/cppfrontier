@@ -1,0 +1,23 @@
+// Experiment sealed (docs/experiments/sealed.md): the dereference `p*` of a
+// std::unique_ptr or std::shared_ptr of a @sealed type is the sealed type, so
+// an inspect of it that covers each derived type needs no `is _`.
+// flags: -experiment=sealed
+#include <iostream>
+#include <memory>
+#include <string>
+
+Shape: @sealed @polymorphic_base type = {
+    area: (virtual this) -> int;
+}
+Square: type = { this: Shape = (); operator=: (out this) = { } area: (override this) -> int = 4; }
+Circle: type = { this: Shape = (); operator=: (out this) = { } area: (override this) -> int = 3; }
+
+unique_name: (p: std::unique_ptr<Shape>) -> std::string =
+    inspect p* -> std::string { is Square = "square"; is Circle = "circle"; };
+shared_name: (p: std::shared_ptr<const Shape>) -> std::string =
+    inspect p* -> std::string { is Square = "square"; is Circle = "circle"; };
+
+main: () = {
+    std::cout << unique_name(std::make_unique<Circle>()) << " "
+              << shared_name(std::make_shared<Square>()) << "\n";
+}

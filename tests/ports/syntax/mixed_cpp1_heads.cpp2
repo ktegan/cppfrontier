@@ -1,0 +1,25 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2: a Cpp2 type whose template
+// head, `requires` clause or template parameter defaults name what an earlier
+// Cpp1 line declares, and a concept that names it or such a concept, are
+// declared in source order after that line, where upstream declares the types
+// first and rejects them.
+#include <iostream>
+first: () -> int = 1;
+#define MAKE(name) struct name { int value = 9; }
+MAKE(Made);
+constexpr int limit = 3;
+template<class T> concept small = sizeof(T) <= 8;
+Box: <T: type = Made> type = { public v: T = (); }
+Limited: <T> type requires (sizeof(T) < std::size_t(limit) * 8u) = { public v: T = (); }
+fits: <T> concept = small<T> && (limit > 0);
+fits_too: <T> concept = fits<T>;
+Holder: <T: fits_too> type = { public v: T = (); }
+Row: <N: int = limit> type = { public a: std::array<int, N> = (); }
+main: () = {
+    b: Box = ();
+    l: Limited<int> = ();
+    h: Holder<int> = ();
+    r: Row = ();
+    std::cout << first() << " " << b.v.value << " " << l.v << " " << h.v << " "
+              << r.a.ssize() << "\n";
+}

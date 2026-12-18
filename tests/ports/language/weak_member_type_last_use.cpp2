@@ -1,0 +1,35 @@
+// Source: LANGUAGE.md "Moves and last use": a type of this program with a
+// `std::weak_ptr` data member observes the `std::shared_ptr` it is made
+// from, also a class template whose member's type is a template parameter
+// given one, `hbox<decltype(w)>` for `hbox: <T> type = { v: T; }`, or a
+// type with such a base, so a later `lock()` through it keeps the
+// `std::shared_ptr`: each `take` copies and the lock finds the object.
+// Upstream moves `p`, `q`, `r` and `u`, and the locks find nothing.
+hbox: @struct <T> type = { v: T; }
+wplain: @struct type = { w: std::weak_ptr<std::string>; }
+wderived: type = {
+    this: wplain = ();
+    operator=: (out this, p: std::shared_ptr<std::string>) = { this.w = p; }
+}
+take: (copy p: std::shared_ptr<std::string>) -> std::size_t = { q := p; return q*.size(); }
+run: <T> (copy o: T) = {
+    w := std::weak_ptr(o);
+    b: hbox<decltype(w)> = (w);
+    std::cout << take(o) << " " << (b.v.lock() != nullptr) << "\n";
+}
+main: () = {
+    p := std::make_shared<std::string>("observed p");
+    w := std::weak_ptr(p);
+    a: hbox<decltype(w)> = (w);
+    std::cout << take(p) << " " << (a.v.lock() != nullptr) << "\n";
+
+    q := std::make_shared<std::string>("observed q");
+    b: wplain = (q);
+    std::cout << take(q) << " " << (b.w.lock() != nullptr) << "\n";
+
+    r := std::make_shared<std::string>("observed r");
+    c: wderived = (r);
+    std::cout << take(r) << " " << (c.w.lock() != nullptr) << "\n";
+
+    run(std::make_shared<std::string>("observed u"));
+}

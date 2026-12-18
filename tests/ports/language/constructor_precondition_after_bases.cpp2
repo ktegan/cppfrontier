@@ -1,0 +1,41 @@
+// Source: contracts.md preconditions and types.md operator=. A constructor's
+// precondition that names the object is checked after the bases, so a base
+// initialized from a parameter that precondition reads is given a copy, not
+// the parameter's last use; one the program moves itself is moved.
+B: type = {
+    public s: std::string;
+    operator=: (out this, copy x: std::string) = { s = x; }
+}
+
+D: type = {
+    this: B;
+    operator=: (out this, copy n: std::string)
+        pre(s.empty() || !n.empty(), "copied base") = { B = (n); }
+}
+
+E: type = {
+    this: B;
+    public t: std::string = ();
+    operator=: (out this, copy n: std::string)
+        pre(this.s.size() == n.size(), "copied base before a member") = { B = (n); t = n; }
+}
+
+M: type = {
+    this: B;
+    operator=: (out this, copy n: std::string)
+        pre(s.empty() || !n.empty(), "moved base") = { B = (move n); }
+}
+
+report: (msg: * const char, copy _: std::source_location) = {
+    std::cout << "violation: " << msg << "\n";
+}
+
+main: () = {
+    cpp2::cpp2_default.set_handler(report&);
+    d: D = ("abc");
+    std::cout << d.s << "\n";
+    e: E = ("abc");
+    std::cout << e.s << e.t << "\n";
+    m: M = ("abc");
+    std::cout << m.s << "\n";
+}

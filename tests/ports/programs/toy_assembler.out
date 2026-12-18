@@ -1,0 +1,75 @@
+== factorials
+  3	mov r0, 1
+  4	mov r1, 1
+  5	mul r1, r0
+  6	out r1
+  7	add r0, 1
+  8	cmp r0, 7
+  9	jlt 2
+  10	halt
+  output: 1 2 6 24 120 720
+  fault: none, pc=8 steps=33 regs=[7 720 0 0 0 0 0 0]
+== gcd
+  2	mov r0, 1071
+  3	mov r1, 462
+  4	call 9
+  5	out r0
+  6	mov r0, 270
+  7	mov r1, 192
+  8	call 9
+  9	out r0
+  10	halt
+  11	cmp r1, 0
+  12	jz 16
+  13	mov r2, r0
+  14	mod r2, r1
+  15	mov r0, r1
+  16	mov r1, r2
+  17	jmp 9
+  18	ret
+  output: 21 6
+  fault: none, pc=9 steps=64 regs=[6 0 0 0 0 0 0 0]
+== fibonacci
+  2	mov r0, 0
+  3	mov r1, 1
+  4	mov r3, 10
+  5	out r0
+  6	push r1
+  7	add r1, r0
+  8	pop r0
+  9	sub r3, 1
+  10	cmp r3, 0
+  11	jnz 3
+  12	halt
+  output: 0 1 1 2 3 5 8 13 21 34
+  fault: none, pc=11 steps=74 regs=[55 89 0 0 0 0 0 0]
+== unknown opcode
+  error: line 2: unknown opcode 'jump'
+== bad register
+  error: line 1: no register r9
+== undefined label
+  error: line 1: undefined label 'nowhere'
+== operand count
+  error: line 1: add takes 2 operand(s), found 1
+== duplicate label
+  error: line 2: label 'a' defined twice
+== bad character
+  error: line 1: unexpected character '#'
+== divide by zero
+  1	mov r0, 5
+  2	div r0, r1
+  3	halt
+  output:
+  fault: div_zero, pc=2 steps=2 regs=[5 0 0 0 0 0 0 0]
+== runaway
+  1	jmp 0
+  output:
+  fault: step_limit, pc=0 steps=50 regs=[0 0 0 0 0 0 0 0]
+== deep recursion
+  1	call 0
+  output:
+  fault: stack_overflow, pc=1 steps=65 regs=[0 0 0 0 0 0 0 0]
+== ret on empty stack
+  1	ret
+  output:
+  fault: stack_underflow, pc=1 steps=1 regs=[0 0 0 0 0 0 0 0]

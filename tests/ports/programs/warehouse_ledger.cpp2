@@ -1,0 +1,317 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a warehouse ledger: a @value money type with
+// contracts and std::optional parsing, @value keys of a std::map, @enum and
+// @flag_enum fields, a custom contract group whose violation throws,
+// postconditions with captures, an inspect over enum values, string_view
+// tokenizing with std::from_chars, and interpolation with format
+// specifications. Upstream: an inspect expression that initializes a local,
+// which upstream reports as an unsupported inspect statement.
+
+money: @value type = {
+    cents: i64 = 0;
+
+    operator=: (out this, c: i64) = { cents = c; }
+
+    from_parts: (dollars: i64, c: i64) -> money
+        pre(0 <= c < 100, "cents (c)$ out of range")
+    = money(dollars * 100 + c);
+
+    parse: (text: std::string_view) -> std::optional<money> = {
+        if text.empty() { return std::nullopt; }
+        neg := text.front() == '-';
+        t := text;
+        if neg { t.remove_prefix(1); }
+        dot := t.find('.');
+        whole: i64 = 0;
+        frac: i64 = 0;
+        int_part := t.substr(0, dot);
+        if int_part.empty() { return std::nullopt; }
+        for int_part do (ch) {
+            if !std::isdigit(ch as u8) { return std::nullopt; }
+            whole = whole * 10 + (ch - '0');
+        }
+        if dot != std::string_view::npos {
+            f := t.substr(dot + 1);
+            if f.size() != 2 { return std::nullopt; }
+            for f do (ch) {
+                if !std::isdigit(ch as u8) { return std::nullopt; }
+                frac = frac * 10 + (ch - '0');
+            }
+        }
+        m := from_parts(whole, frac);
+        if neg { m = money(-m.cents); }
+        return m;
+    }
+
+    raw: (this) -> i64 = cents;
+    is_negative: (this) -> bool = cents < 0;
+
+    operator+: (this, o: money) -> money = money(cents + o.cents);
+    operator-: (this, o: money) -> money = money(cents - o.cents);
+    operator*: (this, n: i64) -> money = money(cents * n);
+    operator+=: (inout this, o: money) = { cents += o.cents; }
+
+    to_string: (this) -> std::string = {
+        c := cents;
+        sign: std::string_view = "";
+        if c < 0 { sign = "-"; c = -c; }
+        return "(sign)$$(c / 100)$.(c % 100:02)$";
+    }
+}
+
+sku: @value type = {
+    public category: std::string = ();
+    public number: int = 0;
+
+    operator=: (out this, cat: std::string_view, n: int) = {
+        category = cat;
+        number = n;
+    }
+
+    to_string: (this) -> std::string = "(category)$-(number:04)$";
+}
+
+movement_kind: @enum type = {
+    receive;
+    ship;
+    adjust;
+    write_off;
+}
+
+flags: @flag_enum<u8> type = {
+    fragile;
+    perishable;
+    hazardous;
+}
+
+item: @struct type = {
+    name: std::string = ();
+    unit_price: money = ();
+    on_hand: int = 0;
+    reorder_at: int = 0;
+    attrs: flags = flags::none;
+}
+
+movement: @struct type = {
+    kind: movement_kind = movement_kind::receive;
+    id: sku = ();
+    qty: int = 0;
+    note: std::string = ();
+}
+
+ledger_error: type = {
+    public what: std::string = ();
+    operator=: (out this, w: std::string) = { what = w; }
+}
+
+// Contract violations in the ledger throw, so callers can recover.
+throwing_checks: type = {
+    report_violation: (this, msg: * const char) = {
+        throw(std::runtime_error(msg));
+    }
+    is_active: (this) -> bool = true;
+}
+
+checks: throwing_checks = ();
+
+ledger: type = {
+    items: std::map<sku, item> = ();
+    history: std::vector<movement> = ();
+    total_value_cache: std::optional<money> = ();
+
+    add_item: (inout this, id: sku, it: item)
+        pre<checks>(!items.contains(id), "duplicate sku (id.to_string())$")
+        post(items.size() == items.size()$ + 1)
+    = {
+        items[id] = it;
+        total_value_cache = std::nullopt;
+    }
+
+    find: (this, id: sku) -> std::optional<item> = {
+        pos := items.find(id);
+        if pos == items.end() { return std::nullopt; }
+        return pos*.second;
+    }
+
+    apply: (inout this, m: movement) -> bool = {
+        pos := items.find(m.id);
+        if pos == items.end() {
+            throw(ledger_error("unknown sku (m.id.to_string())$"));
+        }
+        it := pos*.second&;
+        delta := inspect m.kind -> int {
+            is (movement_kind::receive) = m.qty;
+            is (movement_kind::ship) = -m.qty;
+            is (movement_kind::adjust) = m.qty;
+            is _ = -it*.on_hand;
+        };
+        if it*.on_hand + delta < 0 {
+            return false;
+        }
+        it*.on_hand += delta;
+        history.push_back(m);
+        total_value_cache = std::nullopt;
+        return true;
+    }
+
+    total_value: (inout this) -> money = {
+        if total_value_cache.has_value() { return total_value_cache*; }
+        sum: money = ();
+        for items do (entry) {
+            sum += entry.second.unit_price * entry.second.on_hand;
+        }
+        total_value_cache = sum;
+        return sum;
+    }
+
+    below_reorder: (this) -> std::vector<sku> = {
+        out: std::vector<sku> = ();
+        for items do (entry) {
+            if entry.second.on_hand <= entry.second.reorder_at {
+                out.push_back(entry.first);
+            }
+        }
+        return out;
+    }
+
+    count_by_kind: (this) -> std::map<movement_kind, int> = {
+        counts: std::map<movement_kind, int> = ();
+        for history do (m) { counts[m.kind]++; }
+        return counts;
+    }
+
+    report: (this, inout out: std::ostream) = {
+        out << "(\"sku\":<10)$ (\"name\":<14)$ (\"qty\":>5)$ (\"price\":>9)$ flags\n";
+        for items do (entry) {
+            id := entry.first;
+            it := entry.second;
+            out << "(id.to_string():<10)$ (it.name:<14)$ (it.on_hand:>5)$ (it.unit_price.to_string():>9)$ (it.attrs.to_string())$\n";
+        }
+    }
+
+    category_totals: (this) -> std::map<std::string, std::pair<int, money>, std::less<>> = {
+        out: std::map<std::string, std::pair<int, money>, std::less<>> = ();
+        for items do (entry) {
+            slot := out[entry.first.category]&;
+            slot*.first += entry.second.on_hand;
+            slot*.second += entry.second.unit_price * entry.second.on_hand;
+        }
+        return out;
+    }
+}
+
+parse_movement: (line: std::string_view) -> std::optional<movement> = {
+    // format: kind category number qty [note...]
+    words: std::vector<std::string_view> = ();
+    rest := line;
+    while !rest.empty() {
+        while !rest.empty() && rest.front() == ' ' { rest.remove_prefix(1); }
+        if rest.empty() { break; }
+        end := rest.find(' ');
+        if words.size() == 4 { end = std::string_view::npos; }
+        words.push_back(rest.substr(0, end));
+        if end == std::string_view::npos { rest = ""; }
+        else { rest.remove_prefix(end); }
+    }
+    if words.ssize() < 4 { return std::nullopt; }
+    kind := movement_kind::from_string(words[0]);
+    n: int = 0;
+    q: int = 0;
+    if std::from_chars(words[2].data(), std::to_address(words[2].end()), n).ec != std::errc() { return std::nullopt; }
+    if std::from_chars(words[3].data(), std::to_address(words[3].end()), q).ec != std::errc() { return std::nullopt; }
+    note: std::string = ();
+    if words.ssize() > 4 { note = words[4]; }
+    return movement(kind, sku(words[1], n), q, note);
+}
+
+main: () -> int = {
+    l: ledger = ();
+    l.add_item(sku("tool", 12), item("hammer", money::from_parts(12, 99), 10, 3, flags::none));
+    l.add_item(sku("tool", 7), item("wrench", money::from_parts(8, 5), 4, 5, flags::none));
+    l.add_item(sku("food", 1), item("cheese", money::from_parts(4, 50), 20, 8, flags::perishable));
+    l.add_item(sku("chem", 3), item("bleach", money::from_parts(3, 0), 6, 2, flags::hazardous | flags::fragile));
+
+    std::cout << "initial value: (l.total_value().to_string())$\n";
+
+    script: std::vector<std::string_view> = (
+        "receive tool 7 6 restock from supplier",
+        "ship food 1 15",
+        "ship tool 12 11 too many",
+        "adjust chem 3 -1 broken bottle",
+        "write_off food 1 0 expired",
+        "ship tool 99 1",
+        "bogus line",
+        "ship tool 12 7"
+    );
+
+    for script do (text) {
+        m := parse_movement(text);
+        if !m {
+            std::cout << "skip: '(text)$'\n";
+            continue;
+        }
+        try {
+            ok := l.apply(m*);
+            note := m*.note;
+            if note.empty() { note = "-"; }
+            std::cout << "(m*.kind.to_string():<9)$ (m*.id.to_string())$ x(m*.qty)$: (ok)$ [(note)$]\n";
+        }
+        catch (e: ledger_error) {
+            std::cout << "error: (e.what)$\n";
+        }
+    }
+
+    l.report(std::cout);
+    std::cout << "value now: (l.total_value().to_string())$\n";
+
+    low := l.below_reorder();
+    std::cout << "reorder:";
+    for low do (id) { std::cout << " (id.to_string())$"; }
+    std::cout << "\n";
+
+    for l.count_by_kind() do (kv) {
+        std::cout << "(kv.first.to_string())$=(kv.second)$ ";
+    }
+    std::cout << "\n";
+
+    for l.category_totals() do (kv) {
+        std::cout << "(kv.first)$: (kv.second.first)$ units, (kv.second.second.to_string())$\n";
+    }
+
+    // money parsing and ordering
+    texts: std::array<std::string_view, 6> = ("12.34", "-0.05", "7", "1.2", "x1", "");
+    parsed: std::vector<money> = ();
+    for texts do (t) {
+        p := money::parse(t);
+        if p {
+            std::cout << "parse '(t)$' -> (p*.to_string())$\n";
+            parsed.push_back(p*);
+        }
+        else {
+            std::cout << "parse '(t)$' -> invalid\n";
+        }
+    }
+    std::ranges::sort(parsed);
+    std::cout << "sorted:";
+    for parsed do (m) { std::cout << " (m.to_string())$"; }
+    std::cout << "\n";
+    std::cout << "max: (std::ranges::max(parsed).to_string())$, equal: (money(5) == money::from_parts(0, 5))$\n";
+
+    // ordered keys compare by category, then number
+    a := sku("tool", 12);
+    b := sku("tool", 7);
+    c := sku("chem", 99);
+    std::cout << "(a < b)$ (c < b)$ (a == sku(\"tool\", 12))$ ((a <=> b) > 0)$\n";
+
+    f := flags::fragile | flags::hazardous;
+    std::cout << "flags: (f.to_string())$ has fragile: (f.has(flags::fragile))$ perishable: (f.has(flags::perishable))$\n";
+
+    try {
+        l.add_item(sku("tool", 7), item("dup", money(1), 1, 1, flags::none));
+    }
+    catch (e: std::exception) {
+        std::cout << "caught: (e.what())$\n";
+    }
+    std::cout << "items: (l.find(sku(\"tool\", 7))*.on_hand)$\n";
+    return 0;
+}

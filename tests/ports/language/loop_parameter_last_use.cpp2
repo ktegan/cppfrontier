@@ -1,0 +1,46 @@
+// Source: written for cppfrontier (functions.md, definite last use). A range
+// `for` loop's parameter, other than a `copy` one, refers to the elements of
+// its range, so while it is used the names the range mentions are not moved:
+// `w := arr;` before `return s + w[0];` copies `arr`, whose element `s` is.
+// Through nested loops too. The range itself is moved at its last use, before
+// the parameter refers into it, and a mention after the parameter's last use
+// may move.
+take: (move a: std::array<std::string, 2>) -> std::string = a[0] + a[1];
+first_after: (copy arr: std::array<std::string, 2>, key: std::string) -> std::string = {
+    for arr do (s) {
+        if s == key {
+            w := arr;
+            return s + w[0];
+        }
+    }
+    return "none";
+}
+nested: (copy grid: std::array<std::array<std::string, 2>, 2>) -> std::string = {
+    for grid do (inout row) {
+        for row do (inout cell) {
+            if cell == "c" {
+                g := grid;
+                cell += "!";
+                return cell + g[0][0];
+            }
+        }
+    }
+    return "none";
+}
+moved: (copy arr: std::array<std::string, 2>) -> std::string = {
+    for arr do (s) {
+        if s == "b" {
+            std::cout << s;
+            return take(arr);
+        }
+    }
+    return "none";
+}
+main: () = {
+    std::cout << first_after(:std::array<std::string, 2> = ("a", "b"), "b") << "\n";
+    grid: std::array<std::array<std::string, 2>, 2> = ();
+    grid[0][0] = "a";
+    grid[1][0] = "c";
+    std::cout << nested(grid) << "\n";
+    std::cout << moved(:std::array<std::string, 2> = ("a", "b")) << "\n";
+}

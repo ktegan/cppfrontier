@@ -1,0 +1,36 @@
+// Source: LANGUAGE.md "Lifetimes" (dangling-view): a standard type named
+// through a namespace alias of `std` or of a namespace in it, `n::string`
+// for `n: namespace == std`, is the standard type, so its construction,
+// its `substr`, a std::filesystem::path of `fs: namespace ==
+// std::filesystem` and `n::to_string(x)` make temporary strings, and so do
+// `n::invoke(mk)` and `n::apply(mk, t)` of a function that returns one and
+// `substr` of the string an `n::make_shared<std::string>(...)` allocates.
+// Upstream emits each, and the views dangle.
+// errors-from: clang
+// expect-error: (26,27): error: this expression makes a temporary std::string, which this view or pointer would outlive - store it in a local first
+// expect-error: (27,27): error: this expression makes a temporary std::string
+// expect-error: (28,27): error: this expression makes a temporary std::string
+// expect-error: (29,27): error: this expression makes a temporary std::string
+// expect-error: (30,27): error: this expression makes a temporary std::string
+// expect-error: (32,27): error: this expression makes a temporary std::invoke_result_t<() -> std::string>
+// expect-error: (33,27): error: this expression makes a temporary std::string
+// expect-error: (34,27): error: this expression makes a temporary std::string
+#include <filesystem>
+n: namespace == std;
+fs: namespace == std::filesystem;
+mk: () -> std::string = "a string long enough to live on the heap";
+main: () = {
+    s: n::string = "a string long enough to live on the heap";
+    p: fs::path = "/home/user/a_file_name_long_enough_for_the_heap.txt";
+    t: n::tuple<> = ();
+    a: std::string_view = n::string("a string long enough to live on the heap");
+    b: std::string_view = :n::string = "a string long enough to live on the heap";
+    c: std::string_view = s.substr(1);
+    d: std::string_view = p.filename().string();
+    e: std::string_view = n::to_string(1234567);
+    f: std::string_view = s;
+    g: std::string_view = n::invoke(mk);
+    h: std::string_view = n::apply(mk, t);
+    i: std::string_view = n::make_shared<std::string>("a string long enough to live on the heap")*.substr(1);
+    std::cout << a << b << c << d << e << f << g << h << i << "\n";
+}

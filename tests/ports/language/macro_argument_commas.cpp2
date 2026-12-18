@@ -1,0 +1,21 @@
+// A list assignment's target and a concept test's subject are copied into
+// `CPP2_TYPEOF`, parenthesized when they hold a comma outside parentheses.
+grid: type = {
+    public v: std::array<std::pair<int, int>, 4> = ();
+    operator[]: (inout this, i: int, j: int) -> forward std::pair<int, int> = v[i * 2 + j];
+}
+C: <T> concept = std::copyable<T>;
+main: () = {
+    g: grid = ();
+    g[1, 0] = (3, 4);
+    std::cout << g.v[2].first << g.v[2].second << "\n";
+    v: std::vector<std::pair<int, int>> = (3);
+    v[(:(x: int) -> int = x;)(1)] = (5, 6);
+    std::cout << v[1].first << v[1].second << "\n";
+    b := std::pair<int,
+        int>(1,
+        2) is C;
+    c := (:(x: int) -> int = x;) is C;
+    d := std::get<std::tuple_element_t<0, std::tuple<int, int>>>(std::tuple<int, int>()) is C;
+    std::cout << b << c << d << "\n";
+}

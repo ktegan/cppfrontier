@@ -1,0 +1,16 @@
+// Source: hello-world.md "Order-independent by default". A Cpp1 line that
+// names a later Cpp2 object follows it, though the line holds a word of the
+// object's qualified type (`string` of `std::string`): a qualified name may
+// be declared by a Cpp1 line only through its first part. So `seen` reads
+// `N::count` initialized and `g` reads `x` declared.
+#include <iostream>
+#include <string>
+std::string seen = "C:" + std::to_string(N::count);
+std::string g = x;
+N: namespace = {
+    label: std::string = make();
+    count: i64 = label.ssize();
+    make: () -> _ = std::string("lbl");
+}
+x: std::string = "41";
+main: () = { std::cout << seen << " " << g << "\n"; }

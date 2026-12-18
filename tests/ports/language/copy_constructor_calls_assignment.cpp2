@@ -1,0 +1,33 @@
+// Source: types.md "operator=": a written copy constructor gives the move
+// constructor and a written copy assignment the move assignment, each with
+// the body it is generated from. The members are set first, memberwise from
+// `that`, so a constructor body `this = that;` then calls the written
+// assignment on a constructed object; in the move constructor it calls the
+// move assignment generated from it, which moves `that` at its last use.
+// Upstream assigns in the first member's initializer, before the members are
+// constructed, and its program does not print these lines.
+#include <iostream>
+#include <string>
+
+tagged: type = {
+    public a: std::string = "a";
+    public b: std::string = "b";
+    operator=: (out this) = { }
+    operator=: (out this, that) = { this = that; }
+    operator=: (inout this, that) = {
+        a = that.a + "+";
+        b = that.b + "+";
+    }
+}
+
+main: () = {
+    x: tagged = ();
+    y: tagged = x;
+    std::cout << y.a << " " << y.b << "\n";
+    z: tagged = (move y);
+    std::cout << z.a << " " << z.b << " [" << y.a << "] [" << y.b << "]\n";
+    z = x;
+    std::cout << z.a << " " << z.b << "\n";
+    z = (move x);
+    std::cout << z.a << " " << z.b << " [" << x.b << "]\n";
+}

@@ -1,0 +1,15 @@
+// Source: LANGUAGE.md "Using and namespace aliases": a use of a `std` alias,
+// using-declaration or using-directive in a function body counts where the
+// body is emitted, after the Cpp1 lines, so the alias follows a later
+// `#include` that declares its name.
+#include <iostream>
+using std::chrono::seconds;
+ns: namespace = {
+    using std::chrono::minutes;
+    later: () -> int = minutes(2).count();
+}
+using std::chrono::_;
+twice: () -> int = seconds(2).count() * 2;
+deduced: () = hours(1).count();
+#include <chrono>
+main: () = std::cout << ns::later() << " " << twice() << " " << deduced() << "\n";

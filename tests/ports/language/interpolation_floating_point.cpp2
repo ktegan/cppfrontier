@@ -1,0 +1,19 @@
+// Source: LANGUAGE.md "String interpolation": a floating-point value converts
+// to the shortest text that reads back as the same value, as
+// `std::format("{}", x)` writes it, also through `cpp2::to_string`, in a
+// `std::optional` and in a `std::pair`; a format specification still applies.
+// Upstream's `std::to_string` prints six decimals: `0.100000`, `1.000000` and
+// the 101 digits of `1e100`.
+main: () = {
+    big := 1e100;
+    tenth := 0.1f;
+    one := 1.0;
+    third := 1.0 / 3;
+    wide: longdouble = 2.5;
+    zero := -0.0;
+    std::cout << "(big)$ (tenth)$ (one)$ (third)$ (wide)$ (zero)$\n";
+    std::cout << "(1e-7)$ (123456789.0)$ (std::numeric_limits<double>::infinity())$\n";
+    std::cout << "(one:.2f)$ (big:e)$ (cpp2::to_string(tenth))$\n";
+    o: std::optional<double> = 0.5;
+    std::cout << "(o)$ (std::pair(1.5, 2))$\n";
+}

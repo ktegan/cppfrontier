@@ -1,0 +1,21 @@
+// Source: LANGUAGE.md "Moves and last use": a value assigned through an
+// iterator local into a container of views, `it* = s;` for
+// `it := views.begin();`, or through an iterator call, `v.begin()* = t;`, is
+// assigned to a part of the container, so a later mention of it keeps `s` or
+// `t` from being moved: each `take` copies.
+// Upstream moves `s` and `t`, and the views read freed memory.
+take: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    s: std::string = "astonishingly long first word, then the rest";
+    views: std::vector<std::string_view> = (1);
+    it := views.begin();
+    it* = s;
+    ns := take(s);
+    std::cout << ns << " [" << views[0] << "]\n";
+
+    t: std::string = "a sentence long enough to be on the heap";
+    v: std::vector<std::string_view> = (1);
+    std::next(v.begin(), 0)* = t;
+    nt := take(t);
+    std::cout << nt << " [" << v[0] << "]\n";
+}

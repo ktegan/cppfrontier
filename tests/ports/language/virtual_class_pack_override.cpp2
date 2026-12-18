@@ -1,0 +1,46 @@
+// Source: Cpp1 [class.virtual]: an override has its base function's parameter
+// types. A virtual function's pack of its class's pack, `xs...: Ts`, is `in`
+// as a single parameter is, so an override that names the elements, in a
+// class that is not a template or in one with other parameters, overrides
+// it. Upstream emits a member template, which cannot be virtual.
+Handler: @polymorphic_base <Ts...: type> type = {
+    handle: (virtual this, xs...: Ts) -> std::string = "base";
+    count: (virtual this) -> int = sizeof...(Ts);
+    Inner: @polymorphic_base type = {
+        take: (virtual this, xs...: Ts) -> int = 0;
+    }
+}
+Printer: <Ts...: type> type = {
+    this: Handler<Ts...> = ();
+    handle: (override this, xs...: Ts) -> std::string = {
+        s: std::string = "";
+        (s.append(cpp2::to_string(xs) + ","), ...);
+        return s;
+    }
+}
+Fixed: type = {
+    this: Handler<int, std::string> = ();
+    handle: (override this, a: int, b: std::string) -> std::string = "fixed " + b + std::to_string(a);
+}
+Half: <T> type = {
+    this: Handler<T, double> = ();
+    handle: (final this, a: T, b: double) -> std::string = "half " + std::to_string(a + b);
+}
+Taker: type = {
+    this: Handler<int, int>::Inner = ();
+    take: (override this, a: int, b: int) -> int = a * b;
+}
+main: () = {
+    p: Printer<int, long> = ();
+    h: *Handler<int, long> = p&;
+    std::cout << h*.handle(1, 2) << " " << h*.count() << "\n";
+    f: Fixed = ();
+    hf: *Handler<int, std::string> = f&;
+    std::cout << hf*.handle(3, "x") << "\n";
+    g: Half<int> = ();
+    hg: *Handler<int, double> = g&;
+    std::cout << hg*.handle(1, 0.5) << "\n";
+    t: Taker = ();
+    ht: *Handler<int, int>::Inner = t&;
+    std::cout << ht*.take(6, 7) << "\n";
+}

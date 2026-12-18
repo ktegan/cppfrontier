@@ -1,0 +1,21 @@
+// Source: LANGUAGE.md "Moves and last use": `std::minmax(a, b)` returns a
+// pair of references to its arguments, as `std::tie(a, b)` does, so a later
+// use of the pair keeps `a` from being moved before it: each `take` copies.
+// Given one list, `std::minmax` returns copies, and the last `take` moves.
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+main: () = {
+    a: std::string = "a string long enough to live on the heap a";
+    b: std::string = "a string long enough to live on the heap b";
+    h := std::minmax(a, b);
+    std::cout << take(a) << " [" << h.first << "]\n";
+
+    c: std::string = "a string long enough to live on the heap c";
+    d: std::string = "a string long enough to live on the heap d";
+    g := std::minmax(c, d, std::greater<std::string>());
+    std::cout << take(d) << " [" << g.first << "]\n";
+
+    e: std::string = "a string long enough to live on the heap e";
+    f: std::string = "a string long enough to live on the heap f";
+    l := std::minmax(:std::initializer_list<std::string> = (e, f));
+    std::cout << take(e) << " [" << l.first << "]\n";
+}

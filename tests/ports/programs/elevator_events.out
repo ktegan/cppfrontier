@@ -1,0 +1,26 @@
+rejected '13 call 12 down': out_of_range
+rejected '20 press 5 1': out_of_range
+rejected 'x call 1 up': bad_number
+rejected '30 call 3 sideways': unknown
+accepted 6 of 10
+handled 92 events, last at 40s
+    0 call 5 down -> car 0
+    3 press car 1 floor 7
+    4 call 2 up -> car 0
+   11 car 0 reaches 2
+   12 call 9 up -> car 0
+   15 press car 0 floor 0
+   15 car 0 opens at 2
+   31 car 0 reaches 5
+   35 car 0 opens at 5
+   36 car 1 reaches 7
+   40 call 1 up -> car 0
+   40 car 1 opens at 7
+   56 car 0 reaches 9
+   60 car 0 opens at 9
+  101 car 0 reaches 1
+  105 car 0 opens at 1
+  111 car 0 reaches 0
+  115 car 0 opens at 0
+car 0 at floor 0 served 5 (idle)
+car 1 at floor 7 served 1 (idle)

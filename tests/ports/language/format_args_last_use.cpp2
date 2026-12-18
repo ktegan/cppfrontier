@@ -1,0 +1,11 @@
+// Source: LANGUAGE.md "Moves and last use": `std::make_format_args(s, n)`
+// makes a store of references to its arguments, a reference holder as
+// `std::tie(s, n)` is. A later mention of the store keeps the string from
+// being moved before it: `take` copies.
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+main: () = {
+    s: std::string = "a string long enough to live on the heap s";
+    n := 7;
+    args := std::make_format_args(s, n);
+    std::cout << take(s) << " [" << std::vformat("{} {}", args) << "]\n";
+}

@@ -1,0 +1,19 @@
+// Source: hello-world.md "Order-independent by default": a nested type
+// template or a member function template whose template parameter defaults
+// name a later nested type, as a type, a constant of it or `sizeof` of it,
+// is defined after that nested type, so the defaults find it complete.
+// Upstream emits members in source order.
+S: type = {
+    box: <T: type = inner, N: int = inner::k> type = { public t: T = (); public n: int = N; }
+    public b: box<> = ();
+    sized: <N: std::size_t = sizeof(inner)> type = { public n: std::size_t = N; }
+    public z: sized<> = ();
+    f: <T: type = inner> (this) -> int = T().v;
+    g: <N: int = inner::k> (this) -> int = N * 2;
+    inner: @struct type = { k: int == 3; v: int = 7; }
+}
+main: () = {
+    s: S = ();
+    std::cout << s.b.t.v << " " << s.b.n << " " << (s.z.n == sizeof(S::inner)) << " "
+              << s.f() << " " << s.g() << "\n";
+}

@@ -1,0 +1,19 @@
+// Source: functions.md "Named return values", in `==` functions whose named
+// return values have a Cpp2 type. Such a function waits for that type, and
+// is defined where it appears or ahead of a later use, as `x` uses `h`; its
+// result struct `f_ret` is declared with that definition.
+P: @value type = {
+    public a: int = 0;
+}
+cls: (n: int) -> (p: P, s: int) == { p = (); s = n; }
+one: (n: int) -> (p: P) == { p = (); p.a = n; }
+N: namespace = {
+    Q: @value type = { public b: int = 1; }
+    g: (n: int) -> (q: Q, k: int) == { q = (); k = n + q.b; }
+}
+early: () -> int = h(2).m;
+x: int = h(3).m;
+h: (n: int) -> (p: P, m: int) == { p = (); m = n * 10; }
+main: () = {
+    std::cout << cls(2).s << one(5).a << N::g(4).k << early() << x << "\n";
+}

@@ -1,0 +1,13 @@
+// Source: expressions.md "Capture in string interpolation": a format
+// specification `(expr:spec)$` ends at its first `)`, and a `(` before that
+// `)` begins an interpolation in it, so in `(x:>(y)$)$` the format is not
+// closed: `(y)$` is an interpolation in the text `(x:>`, and the last `)$`
+// matches no `(`, also in a raw string and a function expression.
+// expect-error: (10,29): error: no matching ( for string interpolation ending in )$
+// expect-error: (11,32): error: no matching ( for string interpolation ending in )$
+// expect-error: (12,41): error: no matching ( for string interpolation ending in )$
+main: () = {
+    std::cout << "a (x:>(y)$)$ b";
+    std::cout << $R"(a (x:>(y)$)$ b)";
+    l := :() -> std::string = "(x$:>(y)$)$";
+}

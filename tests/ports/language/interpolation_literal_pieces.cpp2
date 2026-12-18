@@ -1,0 +1,28 @@
+// Source: expressions.md "String interpolation": a string literal with an
+// interpolation is a std::string of its text, so a null character in a
+// literal piece, also in a raw or adjacent piece, is kept with what follows
+// it, and the interpolations of adjacent literals are evaluated left to
+// right. Upstream's ends a piece at its null character and joins adjacent
+// pieces with an unsequenced `+`. Literals without an interpolation, also a
+// `$R` one, are a Cpp1 array.
+show: (s: std::string) = {
+    for s do (c) {
+        if c == '\0' { std::cout << "\\0"; }
+        else { std::cout << c; }
+    }
+    std::cout << " " << s.size() << "\n";
+}
+
+n: int = 0;
+next: () -> int = { n++; return n; }
+
+main: () = {
+    x := 1;
+    show("a\0b(x)$c\000d");
+    show("(x)$" "\0" "e");
+    show($R"(r(x)$)" "\0z");
+    show("(next())$ " "(next())$" $R"( (next())$)" " (next():>2)$");
+    std::cout << ("(next())$" "(x)$").size() << " " << "<" "(x)$" "b"[1] << "\n";
+    r := "m" $R"(n)";
+    std::cout << std::is_pointer_v<decltype(r)> << " " << std::string_view(r) << "\n";
+}

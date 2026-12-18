@@ -1,0 +1,41 @@
+// Source: LANGUAGE.md "Moves and last use": a static member function of a
+// Cpp1 class, called `words::first(s)`, and a member `operator[]` or
+// `operator*` of a Cpp1 class, used as `t[0]` or `t*`, are of unknown
+// result type, so a local they initialize refers into their arguments and
+// object as its type decides when the Cpp1 is compiled: a later mention of
+// a view keeps `s`, `t` or `u` from being moved: each `take` copies. An
+// operator returning an owning type refers to nothing, and `x` moves.
+// Upstream moves them all, and the views read freed strings.
+#include <iostream>
+#include <string>
+#include <string_view>
+struct words {
+    std::string text;
+    static std::string_view first(const std::string& s) { return std::string_view(s).substr(0, s.find(' ')); }
+    std::string_view operator[](int) const { return text; }
+    std::string_view operator*() const { return std::string_view(text).substr(2); }
+    std::size_t operator~() const { return text.size(); }
+};
+take: (copy s: std::string) -> std::size_t = s.size();
+size: (copy w: words) -> std::size_t = w.text.size();
+main: () = {
+    s: std::string = "astonishingly long first word, then the rest";
+    w := words::first(s);
+    ns := take(s);
+    std::cout << ns << " [" << w << "]\n";
+
+    t: words = ("a sentence long enough to be on the heap");
+    v := t[0];
+    nt := size(t);
+    std::cout << nt << " [" << v << "]\n";
+
+    u: words = ("a sentence long enough to be on the heap");
+    p := u*;
+    nu := size(u);
+    std::cout << nu << " [" << p << "]\n";
+
+    x: words = ("a sentence long enough to be on the heap");
+    n := x~;
+    nx := size(x);
+    std::cout << nx << " " << n << "\n";
+}

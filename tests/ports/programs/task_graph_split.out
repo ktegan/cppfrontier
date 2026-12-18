@@ -1,0 +1,13 @@
+order: a b e c d f g
+started 6, finished 6, max parallel <= 3: true
+  a        fn:a     done       out='2'
+  b        fn:b     done       out='3'
+  c        fn:c     done       out='50'
+  d        fn:d     done       out='50'
+  e        fn:e     failed     out=''
+  f        fn:f     skipped    out=''
+  g        fn:g     done       out='350'
+done: a b c d g 
+not done: e f 
+total runs: 6
+cycle detected: 1

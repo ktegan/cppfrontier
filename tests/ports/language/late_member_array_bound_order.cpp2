@@ -1,0 +1,25 @@
+// Source: hello-world.md "Order-independent by default": a type whose data
+// member's array bound calls a constexpr member function defined after the
+// types (`B::size` needs the later `C` complete), or reads a constant that
+// calls one, is defined with the function definitions, after it, and so is
+// what then needs that type complete: `D`, which holds an `N::A`, and `sz`,
+// which applies `sizeof` to it.
+#include <array>
+#include <iostream>
+use_a: () -> int = { x: N::A = (); return x.get() + D().a.get() + unchecked_narrow<int>(E().e.size()); }
+D: type = { public a: N::A = (); public n: int = N::A::n; }
+E: type = { public e: std::array<int, k> = (); }
+k: int == B::size() + 1;
+N: namespace = {
+    A: type = {
+        public a: std::array<int, B::size()> = ();
+        n: int == 7;
+        get: (this) -> int = unchecked_narrow<int>(a.size());
+        twice: (this) -> _ = get() * 2;
+    }
+}
+g: N::A = ();
+sz: () -> int == sizeof(N::A) / sizeof(int);
+B: type = { size: () -> int == sizeof(C) / sizeof(int); }
+C: type = { public x: int = 0; public y: int = 0; }
+main: () = { std::cout << use_a() << " " << g.twice() << " " << sz() << "\n"; }

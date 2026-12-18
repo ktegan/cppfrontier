@@ -1,0 +1,179 @@
+// Source: written for cppfrontier. A multi-level feedback queue CPU
+// scheduler: tasks with @flag_enum attributes, three priority levels with
+// growing time slices, demotion on a used-up slice, periodic priority boost
+// against starvation, I/O blocking, and per-task statistics in a report.
+// Upstream: a string literal inside an interpolation,
+// escaped as \"...\", does not parse.
+
+os: namespace = {
+
+    traits: @flag_enum<u8> type = {
+        interactive;
+        io_bound;
+        realtime;
+        background;
+    }
+
+    burst: @struct type = {
+        cpu: i32 = 0;   // ticks of CPU before the next I/O wait
+        io: i32 = 0;    // ticks of I/O wait after it, 0 for the last burst
+    }
+
+    task: type = {
+        public name: std::string;
+        public flags: traits;
+        public bursts: std::deque<burst>;
+        public level: i32 = 0;
+        public used_in_slice: i32 = 0;
+        public blocked_until: i32 = -1;
+        public arrival: i32 = 0;
+        public first_run: i32 = -1;
+        public finish: i32 = -1;
+        public ran: i32 = 0;
+
+        operator=: (out this, n: std::string, f: traits, at: i32, b: std::vector<burst>) = {
+            name = n;
+            flags = f;
+            bursts = (b.begin(), b.end());
+            arrival = at;
+        }
+        operator=: (out this, that) = {
+            name = that.name;
+            flags = that.flags;
+            bursts = that.bursts;
+            level = that.level;
+            used_in_slice = that.used_in_slice;
+            blocked_until = that.blocked_until;
+            arrival = that.arrival;
+            first_run = that.first_run;
+            finish = that.finish;
+            ran = that.ran;
+        }
+
+        done: (this) -> bool = bursts.empty();
+    }
+
+    scheduler: type = {
+        levels: std::array<std::deque<i32>, 3> = ();
+        slices: std::array<i32, 3> == (2, 4, 8);
+        boost_every: i32;
+        tasks: std::vector<task> = ();
+        now: i32 = 0;
+        timeline: std::string = ();
+
+        operator=: (out this, boost: i32) = { boost_every = boost; }
+
+        add: (inout this, t: task) = { tasks.push_back(t); }
+
+        admit: (inout this) = {
+            for 0 ..< tasks.ssize() do (i) {
+                t := tasks[i]&;
+                if t*.arrival == now {
+                    t*.level = 0;
+                    if t*.flags.has(traits::background) { t*.level = 2; }
+                    levels[t*.level].push_back(cpp2::unchecked_narrow<i32>(i));
+                }
+                if t*.blocked_until == now {
+                    t*.blocked_until = -1;
+                    // returning from I/O keeps the level; interactive tasks move up
+                    if t*.flags.has(traits::interactive) && t*.level > 0 { t*.level--; }
+                    levels[t*.level].push_back(cpp2::unchecked_narrow<i32>(i));
+                }
+            }
+        }
+
+        boost: (inout this) = {
+            for 1 ..< 3 do (l) {
+                while !levels[l].empty() {
+                    id := levels[l].front();
+                    levels[l].pop_front();
+                    tasks[id].level = 0;
+                    levels[0].push_back(id);
+                }
+            }
+        }
+
+        pick: (inout this) -> std::optional<i32> = {
+            for levels do (inout q) {
+                if !q.empty() {
+                    id := q.front();
+                    q.pop_front();
+                    return id;
+                }
+            }
+            return std::nullopt;
+        }
+
+        higher_waiting: (this, level: i32) -> bool = {
+            waiting := levels&;
+            return std::ranges::any_of(0 ..< level, :(l) = !waiting$*[l].empty());
+        }
+
+        run: (inout this, limit: i32) = {
+            current: std::optional<i32> = ();
+            while now < limit next now++ {
+                if now > 0 && now % boost_every == 0 { boost(); }
+                admit();
+                if current && higher_waiting(tasks[current*].level) {
+                    // preempted: keep the slice used so far, go back to the queue
+                    levels[tasks[current*].level].push_front(current*);
+                    current = std::nullopt;
+                }
+                if !current { current = pick(); }
+                if !current {
+                    timeline += '.';
+                    if std::ranges::all_of(tasks, :(t) = t.done()) { break; }
+                    continue;
+                }
+                t := tasks[current*]&;
+                if t*.first_run < 0 { t*.first_run = now; }
+                timeline += t*.name[0];
+                t*.ran++;
+                t*.used_in_slice++;
+                t*.bursts.front().cpu--;
+                if t*.bursts.front().cpu == 0 {
+                    io := t*.bursts.front().io;
+                    t*.bursts.pop_front();
+                    t*.used_in_slice = 0;
+                    if t*.bursts.empty() { t*.finish = now + 1; }
+                    else { t*.blocked_until = now + 1 + io; }
+                    current = std::nullopt;
+                }
+                else if t*.used_in_slice == slices[t*.level] {
+                    t*.used_in_slice = 0;
+                    if t*.level < 2 && !t*.flags.has(traits::realtime) { t*.level++; }
+                    levels[t*.level].push_back(current*);
+                    current = std::nullopt;
+                }
+            }
+        }
+
+        report: (this) = {
+            std::cout << "timeline: (timeline)$\n";
+            total_turnaround := 0;
+            for tasks do (t) {
+                turnaround := t.finish - t.arrival;
+                total_turnaround += turnaround;
+                std::cout << std::format("{:<6} {:<26} cpu {:>2} response {:>2} turnaround {:>2} level {}\n",
+                    t.name, t.flags.to_string(), t.ran, t.first_run - t.arrival, turnaround, t.level);
+            }
+            std::cout << "average turnaround: (std::format(\"{:.2f}\", double(total_turnaround) / double(tasks.size())))$\n";
+        }
+    }
+}
+
+main: () = {
+    s: os::scheduler = (12);
+    s.add(os::task("Batch", os::traits::background, 0, :std::vector<os::burst> = (os::burst(14, 0))));
+    s.add(os::task("Editor", os::traits::interactive | os::traits::io_bound, 1,
+        :std::vector<os::burst> = (os::burst(1, 3), os::burst(1, 3), os::burst(2, 2), os::burst(1, 0))));
+    s.add(os::task("Compile", os::traits(), 2, :std::vector<os::burst> = (os::burst(9, 0))));
+    s.add(os::task("Audio", os::traits::realtime, 4, :std::vector<os::burst> = (os::burst(2, 1), os::burst(2, 1), os::burst(2, 0))));
+    s.run(80);
+    s.report();
+
+    f := os::traits::interactive | os::traits::realtime;
+    std::cout << "flags (f.to_string())$ has realtime (f.has(os::traits::realtime))$ has io (f.has(os::traits::io_bound))$\n";
+    f.clear(os::traits::realtime);
+    std::cout << "after clear (f.to_string())$, none is (os::traits::none.to_string())$\n";
+}

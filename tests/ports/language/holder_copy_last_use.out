@@ -1,0 +1,4 @@
+move move move-assign move b
+move move 2 b log
+move move log0
+move move move b 1

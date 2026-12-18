@@ -1,0 +1,26 @@
+// Source: hello-world.md "Order-independent by default": a namespace-scope
+// object read through a using-declaration, unqualified or qualified by the
+// namespace that holds the using-declaration, is the object it names, so an
+// initializer that reads one declared later reads it before it is
+// initialized. Reading one declared earlier is accepted. Upstream accepts the
+// read.
+// expect-error: (17,27): error: 'later' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
+// expect-error: (21,27): error: 'N::later' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
+M: namespace = {
+    early: std::string = "early, long enough to need the heap";
+}
+N: namespace = {
+    using M::early;
+    using M::later;
+    first: std::string = early + "!";
+    where: *std::string = later&;
+    second: std::string = later + "!";
+}
+P: namespace = {
+    third: std::size_t = N::early.size();
+    fourth: std::size_t = N::later.size();
+}
+M: namespace = {
+    later: std::string = "later, long enough to need the heap";
+}
+main: () = { std::cout << N::first << N::second << P::third << P::fourth << N::where*; }

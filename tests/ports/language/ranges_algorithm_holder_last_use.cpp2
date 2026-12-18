@@ -1,0 +1,20 @@
+// Source: LANGUAGE.md "Moves and last use": an algorithm of `std::ranges`
+// given a container of views whole may write the other arguments into it,
+// as through its iterators, `std::ranges::fill(views, s);` or
+// `std::ranges::replace(views, old, t);`, so a later mention of the
+// container keeps `s` or `t` from being moved: each `take` copies.
+// Upstream moves `s` and `t`, and the views read freed memory.
+take: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    s: std::string = "a string filled into every element";
+    views: std::vector<std::string_view> = (2);
+    std::ranges::fill(views, s);
+    ns := take(s);
+    std::cout << ns << " [" << views[1] << "]\n";
+
+    t: std::string = "a string replacing the empty views";
+    w: std::vector<std::string_view> = (2);
+    std::ranges::replace(w, std::string_view(), t);
+    nt := take(t);
+    std::cout << nt << " [" << w[0] << "]\n";
+}

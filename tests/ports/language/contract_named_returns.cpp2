@@ -1,0 +1,25 @@
+// Source: functions.md "Return parameter lists" and contracts.md: a
+// postcondition's `$` capture takes a named return value's value on entry,
+// after the named return values are initialized, as upstream; the
+// preconditions are checked before that (`precondition_named_return_error`).
+divide: (a: int, b: int) -> (q: int = 0, r: int = 0)
+    pre(b != 0, "divisor (b)$")
+    post(q$ == 0)
+    post(q * b + r == a)
+= {
+    if a < b { r = a; return; }
+    q = a / b;
+    r = a % b;
+}
+
+count: (n: int) -> (total: int = 100)
+    post(total == total$ + n)
+= {
+    total += n;
+}
+
+main: () = {
+    d := divide(17, 5);
+    e := divide(3, 5);
+    std::cout << d.q << " " << d.r << " " << e.q << " " << e.r << " " << count(7) << "\n";
+}

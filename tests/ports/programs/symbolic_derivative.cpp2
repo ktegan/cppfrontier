@@ -1,0 +1,201 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: symbolic differentiation and simplification
+// of an @adt expression tree of std::shared_ptr nodes reached through a type
+// alias, exhaustive inspects of `e*`, a @trait implemented for the alias by
+// @given and used as a concept and as a dyn_ value, let-else, std::expected
+// evaluation with `?`, a defer that restores a depth counter, and
+// destructuring of named returns.
+// Upstream: none of these experiments.
+// flags: -experiment=defer -experiment=destructuring -experiment=given -experiment=adt -experiment=try-operator -experiment=condition-bindings -experiment=let-else
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+#include <map>
+#include <optional>
+#include <expected>
+#include <variant>
+#include <ranges>
+
+
+trace_depth: int = 0;
+trace_log: std::vector<std::string> = ();
+
+Expr: @adt type = {
+    Num: (v: i64);
+    Var: (name: std::string);
+    Add: (l: std::shared_ptr<Expr>, r: std::shared_ptr<Expr>);
+    Mul: (l: std::shared_ptr<Expr>, r: std::shared_ptr<Expr>);
+    Pow: (base: std::shared_ptr<Expr>, exp: i64);
+    Neg: (e: std::shared_ptr<Expr>);
+}
+
+E: type == std::shared_ptr<Expr>;
+
+num: (v: i64) -> E = std::make_shared<Expr>(Expr::Num(v));
+var: (n: std::string) -> E = std::make_shared<Expr>(Expr::Var(n));
+add: (a: E, b: E) -> E = std::make_shared<Expr>(Expr::Add(a, b));
+mul: (a: E, b: E) -> E = std::make_shared<Expr>(Expr::Mul(a, b));
+pow: (a: E, k: i64) -> E = std::make_shared<Expr>(Expr::Pow(a, k));
+neg: (a: E) -> E = std::make_shared<Expr>(Expr::Neg(a));
+
+Show: @trait type = {
+    show: (this) -> std::string;
+}
+
+ShowExpr: @given<Show, E> type = {
+    show: (e: E) -> std::string = inspect e* -> std::string {
+        is Expr::Num(v) = std::to_string(v);
+        is Expr::Var(n) = n;
+        is Expr::Add(l, r) = "(" + show(l) + " + " + show(r) + ")";
+        is Expr::Mul(l, r) = show(l) + "*" + show(r);
+        is Expr::Pow(b, k) = show(b) + "^" + std::to_string(k);
+        is Expr::Neg(x) = "-" + show(x);
+    };
+}
+
+describe_all: <T: Show> (items: std::vector<T>) -> std::string = {
+    s: std::string = "";
+    for items do (i) { s += "[" + i.show() + "]"; }
+    return s;
+}
+
+as_num: (e: E) -> std::optional<i64> = {
+    if e* is Expr::Num(v) { return v; }
+    return std::nullopt;
+}
+
+simplify: (e: E) -> E = {
+    trace_depth++;
+    defer trace_depth--;
+    return inspect e* -> E {
+        is Expr::Add(l0, r0) = simplify_add(simplify(l0), simplify(r0));
+        is Expr::Mul(l0, r0) = simplify_mul(simplify(l0), simplify(r0));
+        is Expr::Pow(b0, k) = simplify_pow(simplify(b0), k);
+        is Expr::Neg(x0) = simplify_neg(simplify(x0));
+        is _ = e;
+    };
+}
+
+simplify_add: (l: E, r: E) -> E = {
+    a := as_num(l);
+    b := as_num(r);
+    if a && b { return num(a* + b*); }
+    if a && a* == 0 { return r; }
+    if b && b* == 0 { return l; }
+    return add(l, r);
+}
+
+simplify_mul: (l: E, r: E) -> E = {
+    a := as_num(l);
+    b := as_num(r);
+    if a && b { return num(a* * b*); }
+    if (a && a* == 0) || (b && b* == 0) { return num(0); }
+    if a && a* == 1 { return r; }
+    if b && b* == 1 { return l; }
+    if b { return mul(r, l); }
+    return mul(l, r);
+}
+
+simplify_pow: (b: E, k: i64) -> E = {
+    if k == 0 { return num(1); }
+    if k == 1 { return b; }
+    n := as_num(b) as i64 else { return pow(b, k); }
+    acc: i64 = 1;
+    for 1 ..= k do (_) { acc *= n; }
+    return num(acc);
+}
+
+simplify_neg: (x: E) -> E = {
+    if x* is Expr::Num(v) { return num(-v); }
+    if x* is Expr::Neg(inner) { return inner; }
+    return neg(x);
+}
+
+derive: (e: E, x: std::string) -> E = {
+    return inspect e* -> E {
+        is Expr::Num(_) = num(0);
+        is Expr::Var(n) = num(inspect n == x -> i64 { is true = 1; is _ = 0; });
+        is Expr::Add(l, r) = add(derive(l, x), derive(r, x));
+        is Expr::Mul(l, r) = add(mul(derive(l, x), r), mul(l, derive(r, x)));
+        is Expr::Pow(b, k) = mul(mul(num(k), pow(b, k - 1)), derive(b, x));
+        is Expr::Neg(inner) = neg(derive(inner, x));
+    };
+}
+
+eval: (e: E, env: std::map<std::string, i64>) -> std::expected<i64, std::string> = {
+    if e* is Expr::Num(v) { return v; }
+    if e* is Expr::Var(n) {
+        it := env.find(n);
+        if it == env.end() { return std::unexpected("unbound " + n); }
+        return it*.second;
+    }
+    if e* is Expr::Add(l, r) {
+        a := eval(l, env)?;
+        b := eval(r, env)?;
+        return a + b;
+    }
+    if e* is Expr::Mul(l, r) {
+        a := eval(l, env)?;
+        b := eval(r, env)?;
+        return a * b;
+    }
+    if e* is Expr::Pow(b, k) {
+        base := eval(b, env)?;
+        acc: i64 = 1;
+        for 0 ..< k do (_) { acc *= base; }
+        return acc;
+    }
+    if e* is Expr::Neg(inner) {
+        v := eval(inner, env)?;
+        return -v;
+    }
+    return std::unexpected<std::string>("bad node");
+}
+
+count_nodes: (e: E) -> (total: int, leaves: int) = {
+    total = 1;
+    leaves = 0;
+    kids: std::vector<E> = inspect e* -> std::vector<E> {
+        is Expr::Add(l, r) = (l, r);
+        is Expr::Mul(l, r) = (l, r);
+        is Expr::Pow(b, _) = (b);
+        is Expr::Neg(inner) = (inner);
+        is _ = ();
+    };
+    if kids.empty() { leaves = 1; }
+    for kids do (k) {
+        (t, l) := count_nodes(k);
+        total += t;
+        leaves += l;
+    }
+}
+
+main: () = {
+    x := var("x");
+    y := var("y");
+    // f = 3x^3 + 2xy - (x + 4)
+    f := add(add(mul(num(3), pow(x, 3)), mul(mul(num(2), x), y)), neg(add(x, num(4))));
+    std::cout << "f      = " << show(f) << "\n";
+    df := derive(f, "x");
+    std::cout << "df/dx  = " << show(df) << "\n";
+    sdf := simplify(df);
+    std::cout << "simpl. = " << show(sdf) << "\n";
+    std::cout << "df/dy  = " << show(simplify(derive(f, "y"))) << "\n";
+    std::cout << "depth after simplify " << trace_depth << "\n";
+
+    env: std::map<std::string, i64> = (("x", 2), ("y", 5));
+    for (f, df, sdf, add(x, var("z"))) do (e) {
+        r := eval(e, env);
+        if r { std::cout << "  = (r*)$\n"; }
+        else { std::cout << "  error: (r.error())$\n"; }
+    }
+    (t, l) := count_nodes(df);
+    (t2, l2) := count_nodes(sdf);
+    std::cout << "nodes (t)$/(l)$ -> (t2)$/(l2)$\n";
+    std::cout << describe_all(:std::vector<E> = (x, num(7), pow(y, 2))) << "\n";
+    shows: std::vector<dyn_Show> = (x, neg(num(1)));
+    for shows do (s) { std::cout << s.show() << " "; }
+    std::cout << "\n";
+    std::cout << show(simplify(pow(add(num(1), num(2)), 4))) << " " << show(simplify(neg(neg(x)))) << "\n";
+}

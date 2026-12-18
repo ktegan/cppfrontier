@@ -1,0 +1,316 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a thread pool over a mutex and condition_variable
+// queue whose submit returns a std::future of a packaged_task, task groups,
+// cancellation through an atomic flag, continuation chaining, a parallel map
+// and a fold over futures.
+#include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <future>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <numeric>
+#include <optional>
+#include <string>
+#include <thread>
+#include <type_traits>
+#include <vector>
+
+// Cpp1 helper: a move-only function wrapper (std::move_only_function is C++23
+// but some libraries lack it; keep it simple).
+namespace detail {
+struct task_base {
+    virtual ~task_base() = default;
+    virtual void run() = 0;
+};
+template <typename F>
+struct task_impl : task_base {
+    F f;
+    explicit task_impl(F&& fn) : f(std::move(fn)) {}
+    void run() override { f(); }
+};
+}
+
+unique_task: type = {
+    impl: std::unique_ptr<detail::task_base> = ();
+
+    operator=: (out this) = { }
+    operator=: <F> (out this, move f: F) = {
+        impl = std::make_unique<detail::task_impl<F>>(move f);
+    }
+    operator=: (out this, move that) = {
+        impl = (move that).impl;
+    }
+    operator(): (inout this) = {
+        if impl { impl*.run(); }
+    }
+    valid: (this) -> bool = impl != nullptr;
+}
+
+pool_stats: @struct type = {
+    submitted: int = 0;
+    completed: int = 0;
+    rejected: int = 0;
+}
+
+thread_pool: type = {
+    mtx: std::mutex = ();
+    cv: std::condition_variable = ();
+    idle_cv: std::condition_variable = ();
+    queue: std::deque<unique_task> = ();
+    workers: std::vector<std::thread> = ();
+    stopping: bool = false;
+    active: int = 0;
+    stats: pool_stats = ();
+
+    operator=: (out this, n: int) = {
+        workers.reserve(n as std::size_t);
+        for std::views::iota(0, n) do (_) {
+            _ = workers.emplace_back(:() = this&$*.worker_loop());
+        }
+    }
+
+    operator=: (move this) = {
+        shutdown();
+    }
+
+    worker_loop: (inout this) = {
+        while true {
+            t: unique_task = ();
+            {
+                lock: std::unique_lock<std::mutex> = (mtx);
+                cv.wait(lock, :() -> bool = this&$*.stopping || !this&$*.queue.empty());
+                if queue.empty() { return; }
+                t = (move queue.front());
+                queue.pop_front();
+                active++;
+            }
+            t();
+            _ = t;
+            {
+                _: std::lock_guard<std::mutex> = (mtx);
+                active--;
+                stats.completed++;
+            }
+            idle_cv.notify_all();
+        }
+    }
+
+    submit: <F> (inout this, move f: F) -> std::future<std::invoke_result_t<F>> = {
+        R: type == std::invoke_result_t<F>;
+        task := std::make_shared<std::packaged_task<R()>>(move f);
+        fut := task*.get_future();
+        {
+            _: std::lock_guard<std::mutex> = (mtx);
+            if stopping {
+                stats.rejected++;
+                return std::future<R>();
+            }
+            _ = queue.emplace_back(:() = (task$)*());
+            stats.submitted++;
+        }
+        cv.notify_one();
+        return fut;
+    }
+
+    wait_idle: (inout this) = {
+        lock: std::unique_lock<std::mutex> = (mtx);
+        idle_cv.wait(lock, :() -> bool = this&$*.queue.empty() && this&$*.active == 0);
+    }
+
+    shutdown: (inout this) = {
+        {
+            _: std::lock_guard<std::mutex> = (mtx);
+            if stopping { return; }
+            stopping = true;
+        }
+        cv.notify_all();
+        for workers do (inout w) {
+            if w.joinable() { w.join(); }
+        }
+    }
+
+    get_stats: (inout this) -> pool_stats = {
+        _: std::lock_guard<std::mutex> = (mtx);
+        return stats;
+    }
+}
+
+// Run a function over each element in parallel and collect results in order.
+parallel_map: <T, F> (inout pool: thread_pool, items: std::vector<T>, f: F)
+    -> std::vector<std::invoke_result_t<F, T>>
+    requires std::is_copy_constructible_v<F>
+= {
+    R: type == std::invoke_result_t<F, T>;
+    futures: std::vector<std::future<R>> = ();
+    for items do (x) {
+        futures.push_back(pool.submit(:() -> R = f$(x$)));
+    }
+    out: std::vector<R> = ();
+    for futures do (inout fu) { out.push_back(fu.get()); }
+    return out;
+}
+
+// A fold over a pack of futures.
+sum_all: <Fs...: type> (inout fs...: Fs) -> _ = {
+    return (... + fs.get());
+}
+
+// A task group counts outstanding tasks and records the first error.
+task_group: type = {
+    pending: std::atomic<int> = 0;
+    first_error: std::string = ();
+    err_mtx: std::mutex = ();
+    done_mtx: std::mutex = ();
+    done_cv: std::condition_variable = ();
+
+    operator=: (out this) = { }
+
+    run: <F> (inout this, inout pool: thread_pool, move f: F) = {
+        pending++;
+        _ = pool.submit(:() = {
+            g := this&$;
+            (copy fn := f$) {
+                try {
+                    fn();
+                }
+                catch (e: std::exception) {
+                    _: std::lock_guard<std::mutex> = (g*.err_mtx);
+                    if g*.first_error.empty() { g*.first_error = e.what(); }
+                }
+            }
+            if g*.pending.fetch_sub(1) == 1 {
+                _: std::lock_guard<std::mutex> = (g*.done_mtx);
+                g*.done_cv.notify_all();
+            }
+        });
+    }
+
+    wait: (inout this) -> std::optional<std::string> = {
+        lock: std::unique_lock<std::mutex> = (done_mtx);
+        done_cv.wait(lock, :() -> bool = this&$*.pending.load() == 0);
+        if first_error.empty() { return std::nullopt; }
+        return first_error;
+    }
+}
+
+fib: (n: int) -> i64 = {
+    if n < 2 { return n; }
+    a: i64 = 0;
+    b: i64 = 1;
+    for std::views::iota(1, n) do (_) {
+        c := a + b;
+        a = b;
+        b = c;
+    }
+    return b;
+}
+
+is_prime: (n: int) -> bool = {
+    if n < 2 { return false; }
+    i := 2;
+    while i * i <= n next i++ {
+        if n % i == 0 { return false; }
+    }
+    return true;
+}
+
+main: () -> int = {
+    pool: thread_pool = (4);
+
+    // Simple futures.
+    f1 := pool.submit(:() -> int = 6 * 7);
+    f2 := pool.submit(:() -> std::string = "hello from the pool");
+    f3 := pool.submit(:() -> i64 = fib(50));
+    std::cout << "f1 = " << f1.get() << "\n";
+    std::cout << "f2 = " << f2.get() << "\n";
+    std::cout << "f3 = " << f3.get() << "\n";
+
+    // parallel_map with a capturing lambda.
+    offset := 100;
+    squares := parallel_map(pool, :std::vector<int> = (1, 2, 3, 4, 5, 6, 7, 8), :(x: int) -> int = x * x + offset$);
+    std::cout << "squares:";
+    for squares do (s) { std::cout << " " << s; }
+    std::cout << "\n";
+
+    names: std::vector<std::string> = ("ada", "grace", "linus", "barbara");
+    lengths := parallel_map(pool, names, :(s: std::string) -> std::size_t = s.size());
+    std::cout << "lengths:";
+    for lengths do (l) { std::cout << " " << l; }
+    std::cout << "\n";
+
+    // Fold over a pack of futures.
+    a := pool.submit(:() -> int = 1);
+    b := pool.submit(:() -> int = 20);
+    c := pool.submit(:() -> int = 300);
+    std::cout << "sum_all = " << sum_all(a, b, c) << "\n";
+    _ = a; _ = b; _ = c;
+
+    // Count primes with a task group writing into slots.
+    counts: std::vector<int> = ();
+    counts.resize(8);
+    group: task_group = ();
+    for std::views::iota(0, 8) do (i) {
+        group.run(pool, :() = {
+            lo := i$ * 1000;
+            hi := lo + 1000;
+            n := 0;
+            for std::views::iota(lo, hi) do (k) {
+                if is_prime(k) { n++; }
+            }
+            counts&$*[i$ as std::size_t] = n;
+        });
+    }
+    err := group.wait();
+    _ = group;
+    std::cout << "group error: " << err.value_or("none") << "\n";
+    std::cout << "primes per block:";
+    for counts do (n) { std::cout << " " << n; }
+    std::cout << "\ntotal primes below 8000: " << std::accumulate(counts.begin(), counts.end(), 0) << "\n";
+
+    // A task group with a failing task.
+    bad: task_group = ();
+    bad.run(pool, :() = { });
+    bad.run(pool, :() = { throw(std::runtime_error("block 3 failed")); });
+    bad.run(pool, :() = { });
+    std::cout << "bad group error: " << bad.wait().value_or("none") << "\n";
+    _ = bad;
+
+    // Exceptions propagate through futures.
+    boom := pool.submit(:() -> int = {
+        throw(std::runtime_error("boom"));
+        return 0;
+    });
+    try {
+        _ = boom.get();
+    }
+    catch (e: std::exception) {
+        std::cout << "caught: " << e.what() << "\n";
+    }
+
+    // A shared counter updated from many tasks.
+    counter: std::atomic<int> = 0;
+    for std::views::iota(0, 100) do (_) {
+        _ = pool.submit(:() = { _ = counter&$*.fetch_add(1, std::memory_order_relaxed); });
+    }
+    pool.wait_idle();
+    std::cout << "counter = " << counter.load() << "\n";
+
+    // A promise fulfilled by another task.
+    p: std::promise<std::string> = ();
+    pf := p.get_future();
+    _ = pool.submit(:() = { p&$*.set_value("promised"); });
+    std::cout << "promise: " << pf.get() << "\n";
+
+    pool.wait_idle();
+    pool.shutdown();
+    late := pool.submit(:() -> int = 1);
+    std::cout << "late valid: " << late.valid() << "\n";
+    st := pool.get_stats();
+    _ = pool;
+    std::cout << "submitted " << st.submitted << ", completed " << st.completed << ", rejected " << st.rejected << "\n";
+    return 0;
+}

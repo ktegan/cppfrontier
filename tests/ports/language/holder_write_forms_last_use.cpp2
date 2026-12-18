@@ -1,0 +1,75 @@
+// Source: LANGUAGE.md "Moves and last use": a value that a compound
+// assignment `b += s;` or an operator function taking its left operand
+// `inout`, `b << s;`, stores into a holder, one inserted into a part of a
+// local, `o.inner.items.push_back(s);`, also through a smart pointer that
+// owns it or a local pointer to it, `p*.push_back(s);` for `p := v&;`, and
+// one stored through an `inout` statement parameter or range `for`
+// parameter that names a local, refers
+// to the names it mentions, so a later mention of the local keeps them from
+// being moved before it. Upstream moves each string, and the reads use
+// freed storage.
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+take: (copy s: std::string) = { std::cout << "took " << s.size() << "\n"; }
+
+bag: type = {
+    public items: std::vector<std::string_view> = ();
+    operator+=: (inout this, s: std::string_view) -> forward bag = {
+        items.push_back(s);
+        return this;
+    }
+    operator<<: (inout this, s: std::string_view) -> forward bag = {
+        items.push_back(s);
+        return this;
+    }
+}
+
+outer: @struct type = { inner: bag = (); }
+
+main: () = {
+    a: std::string = "a string long enough to live on the heap a";
+    ba: bag = ();
+    ba += a;
+    take(a);
+    std::cout << ba.items[0] << "\n";
+
+    b: std::string = "a string long enough to live on the heap b";
+    bb: bag = ();
+    bb << b;
+    take(b);
+    std::cout << bb.items[0] << "\n";
+
+    c: std::string = "a string long enough to live on the heap c";
+    o: outer = ();
+    o.inner.items.push_back(c);
+    take(c);
+    std::cout << o.inner.items[0] << "\n";
+
+    d: std::string = "a string long enough to live on the heap d";
+    vd: std::vector<std::string_view> = ();
+    (inout r := vd) { r.push_back(d); }
+    take(d);
+    std::cout << vd[0] << "\n";
+
+    e: std::string = "a string long enough to live on the heap e";
+    ve: std::vector<std::string_view> = (std::string_view());
+    for ve do (inout x) { x = e; }
+    take(e);
+    std::cout << ve[0] << "\n";
+
+    f: std::string = "a string long enough to live on the heap f";
+    vf: std::vector<std::string_view> = ();
+    p := vf&;
+    p*.push_back(f);
+    take(f);
+    std::cout << vf[0] << "\n";
+
+    g: std::string = "a string long enough to live on the heap g";
+    up := std::make_unique<std::vector<std::string_view>>();
+    up*.push_back(g);
+    take(g);
+    std::cout << up*[0] << "\n";
+}

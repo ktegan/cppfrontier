@@ -1,0 +1,43 @@
+// Source: functions.md "definite last use", for a `copy` catch parameter,
+// which is an object of the handler as a `copy` statement parameter is: its
+// last use is moved, in a call and in a rethrow of a changed copy, and a
+// mention after a use keeps that use a copy. An `in` catch parameter is the
+// exception object, and is never moved.
+#include <iostream>
+#include <string>
+
+tracked: type = {
+    public name: std::string = "";
+    operator=: (out this, n: std::string) = { name = n; }
+    operator=: (out this, that) = {
+        name = that.name;
+        std::cout << "  copy " << name << "\n";
+    }
+    operator=: (out this, move that) = {
+        name = that.name;
+        std::cout << "  move " << name << "\n";
+    }
+}
+
+keep: (copy t: tracked) = { std::cout << "  kept " << t.name << "\n"; }
+
+main: () = {
+    std::cout << "last use\n";
+    try { throw(tracked("a")); }
+    catch (copy e: tracked) { keep(e); }
+
+    std::cout << "used again\n";
+    try { throw(tracked("b")); }
+    catch (copy e: tracked) { keep(e); std::cout << "  then " << e.name << "\n"; }
+
+    std::cout << "rethrown\n";
+    try {
+        try { throw(tracked("c")); }
+        catch (copy e: tracked) { e.name += "2"; throw(e); }
+    }
+    catch (e: tracked) { std::cout << "  caught " << e.name << "\n"; }
+
+    std::cout << "in\n";
+    try { throw(tracked("d")); }
+    catch (e: tracked) { keep(e); }
+}

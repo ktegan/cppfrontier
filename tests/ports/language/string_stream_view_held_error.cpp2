@@ -1,0 +1,15 @@
+// Source: LANGUAGE.md "Moves and last use": a string stream holds its
+// buffer, and its `view()` refers into it, so a `move` parameter cannot
+// take the stream while the view is used later. The view's type is the
+// compiler's, so the compiler reports it.
+// errors-from: clang
+// expect-error: string_stream_view_held_error.cpp2(13,17): error: 'out' is passed 'move' while 'text', which may refer to it, is used later, on line 14, so it is not moved - use 'text' before this call, or pass a copy
+consume: (move s: std::ostringstream) -> int = { s << "!"; return 1; }
+main: () = {
+    out: std::ostringstream = ();
+    out << "a string long enough to live on the heap";
+    text := out.view();
+    n := 0;
+    n = consume(out);
+    std::cout << n << " [" << text << "]\n";
+}

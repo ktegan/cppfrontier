@@ -1,0 +1,44 @@
+// Experiment newtype (docs/EXPERIMENTS.md): `x as T` between distinct types
+// is rejected by type, whether either is named qualified or through an alias,
+// for a deduced local, and through a capture `a$`, which has the type of what
+// it copies. Each failing `as` is reported at its own line.
+// flags: -experiment=newtype
+// errors-from: clang
+// expect-error: (25,11): error: no 'as' conversion from 'lib::Id' to 'lib::Other'
+// expect-error: (27,11): error: no 'as' conversion from 'lib::Id' to 'lib::Other'
+// expect-error: (28,16): error: no 'as' conversion from 'lib::Id' to 'lib::Other'
+// expect-error: (30,11): error: no 'as' conversion from 'lib::Id' to 'lib::Other'
+// expect-error: (32,33): error: no 'as' conversion from 'lib::Id' to 'lib::Other'
+// expect-error: (33,25): error: no 'as' conversion from 'lib::Id' to 'lib::Other'
+// expect-error: (42,12): error: no 'as' conversion from 'Apples' to 'Pears'
+
+lib: namespace = {
+    Id: @newtype<i64> type = { }
+    Other: @newtype<i64> type = { }
+    c: Id = 3 as Id;
+}
+Alias: type == lib::Id;
+Same: type == lib::Other;
+
+main: () = {
+    a: lib::Id = 1 as lib::Id;
+    _ = a as lib::Other;
+    b: Alias = 2 as Alias;
+    _ = b as lib::Other;
+    _ = lib::c as Same;
+    d := lib::Id(4);
+    _ = d as lib::Other;
+    _ = a as Alias;
+    f := :() -> lib::Other = a$ as lib::Other;
+    g := :() = { _ = d$ as lib::Other; };
+    h := :() -> Alias = a$ as Alias;
+}
+
+Apples: @newtype<i32> type = { }
+Pears: @newtype<i32> type = { }
+
+pears: () -> i32 = {
+    a := 7 as Apples;
+    p := a as Pears;
+    return p as i32;
+}

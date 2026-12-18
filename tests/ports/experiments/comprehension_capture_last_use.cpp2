@@ -1,0 +1,21 @@
+// Experiment comprehension: a function expression in a for-comprehension's
+// guard or value is made once per element, so a capture `x$` there is taken
+// each time and is never the last use that moves `x`.
+// flags: -experiment=comprehension
+#include <iostream>
+#include <string>
+#include <vector>
+
+main: () = {
+    xs: std::vector<int> = (1, 2, 3);
+    prefix: std::string = "item-";
+    for (for xs do (e) yield :(v: int) = prefix$ + std::to_string(v);(e)) do (d) std::cout << d << " ";
+    std::cout << "\n";
+    keep: std::string = "keep";
+    for (for xs do (e) if :(v: int) = keep$.size() > v as std::size_t;(e) yield e) do (d) std::cout << d << " ";
+    std::cout << "\n";
+    ys: std::vector<int> = (10, 20);
+    tag: std::string = "t";
+    for (for xs do (x) for ys do (y) yield :() = tag$ + std::to_string(x$ + y$);()) do (d) std::cout << d << " ";
+    std::cout << "\n";
+}

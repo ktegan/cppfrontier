@@ -1,0 +1,35 @@
+// `Ts...` expands a pack of types into a list of types, which a template
+// argument list holds, as `std::tuple<Ts...>`, and a type's bases do,
+// `this: Ts...`. A declared object, member, alias, return or typed value has
+// one type, so a pack there is reported; a parameter pack is declared with
+// `...` after its name, also for a deduced type, `xs...: _`. Upstream rejects
+// each as a syntax error.
+// expect-error: (17,23): error: a parameter pack is declared as 'xs...: _'
+// expect-error: (18,22): error: a parameter pack is declared as 'p...: *Ts'
+// expect-error: (19,24): error: '*Ts...' expands a pack of types, which only a template argument list, as 'std::tuple<Ts...>', or a pack of bases 'this: Ts...' holds; a pack of values is a parameter 'xs...: Ts'
+// expect-error: (21,8): error: 'Ts...' expands a pack of types, which only a template argument list, as 'std::tuple<Ts...>', or a pack of bases 'this: Ts...' holds; a pack of values is a parameter 'xs...: Ts'
+// expect-error: (22,11): error: 'Ts...' expands a pack of types, which only a template argument list, as 'std::tuple<Ts...>', or a pack of bases 'this: Ts...' holds; a pack of values is a parameter 'xs...: Ts'
+// expect-error: (25,8): error: 'Ts...' expands a pack of types, which only a template argument list, as 'std::tuple<Ts...>', or a pack of bases 'this: Ts...' holds; a pack of values is a parameter 'xs...: Ts'
+// expect-error: (26,20): error: 'Ts...' expands a pack of types, which only a template argument list, as 'std::tuple<Ts...>', or a pack of bases 'this: Ts...' holds; a pack of values is a parameter 'xs...: Ts'
+
+base: type = { }
+
+f: <Ts...: type> (xs: _...) = { }
+g: <Ts...: type> (p: *Ts...) = { }
+h: <Ts...: type> () -> *Ts... = { }
+k: <Ts...: type> (x: int) = {
+    y: Ts... = x;
+    _ = (:Ts... = x);
+}
+holder: <Ts...: type> type = {
+    m: Ts...;
+    alias: type == Ts...;
+}
+bases: <Ts...: type> type = {
+    this: Ts... = ();
+    t: std::tuple<*Ts...> = ();
+}
+
+main: () = {
+    b: bases<base> = ();
+}

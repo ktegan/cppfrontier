@@ -1,0 +1,77 @@
+// Source: LANGUAGE.md "Moves and last use": a definite last use whose move
+// makes its call ill-formed, and that the call binds to an lvalue reference
+// without the move, is not moved; Clang's decision round finds each, in a
+// second parse, and `-translate-only` knows them: a parameter that a Cpp1
+// line declares, also for a UFCS receiver, `std::exchange`'s first,
+// `std::swap`'s, a member `swap`'s, a `std::atomic_ref`'s, a
+// `compare_exchange_*`'s expected value, `std::tie`'s,
+// `std::make_format_args`'s, `std::ref`'s, `std::getline`'s string (with
+// Clang its stream too) and the generator of `std::generate_canonical` or of
+// a call of a standard random number distribution. Each call is the last
+// use of its arguments, and each compiles. A Cpp1 function with an rvalue
+// reference overload, `sink`, takes the last use either way, so it moves
+// into it.
+// Upstream moves each and the Cpp1 does not compile.
+void bump(int& n) { ++n; std::cout << "bump " << n << "\n"; }
+void twice(int& n, int k) { n *= k; std::cout << "twice " << n << "\n"; }
+void sink(std::string& s) { std::cout << "sink lvalue " << s << "\n"; }
+void sink(std::string&& s) { std::cout << "sink rvalue " << s << "\n"; }
+show_first: (t) = std::cout << "tie " << std::get<0>(t) << "\n";
+show_ref: (r) = std::cout << "ref " << r.get() << "\n";
+main: () = {
+    a: int = 1;
+    bump(a);
+    b: int = 2;
+    b.twice(3);
+    t: std::string = "t";
+    sink(t);
+
+    s: std::string = "old";
+    old := std::exchange(s, "new");
+    std::cout << "exchange " << old << "\n";
+
+    x: std::string = "x";
+    y: std::string = "y";
+    std::swap(x, y);
+    std::cout << "swapped\n";
+
+    v: std::vector<int> = (1, 2, 3);
+    w: std::vector<int> = ();
+    w.swap(v);
+    std::cout << "member swap " << w.size() << "\n";
+
+    n: int = 4;
+    std::cout << "atomic_ref " << std::atomic_ref<int>(n).fetch_add(1) << "\n";
+    m: int = 5;
+    r: std::atomic_ref<int> = (m);
+    std::cout << "atomic_ref declared " << r.load() << "\n";
+    o: int = 12;
+    std::cout << "atomic_ref typed " << (:std::atomic_ref<int> = o).load() << "\n";
+
+    at: std::atomic<int> = 6;
+    expected: int = 6;
+    std::cout << "compare_exchange " << at.compare_exchange_strong(expected, 7) << " " << at.load() << "\n";
+
+    i: int = 8;
+    j: int = 9;
+    show_first(std::tie(i, j));
+    k: int = 10;
+    show_ref(std::ref(k));
+    l: int = 11;
+    show_ref(std::cref(l));
+    f: int = 13;
+    std::cout << std::vformat("format {}\n", std::make_format_args(f));
+
+    in: std::istringstream = ("line one\nline two");
+    line: std::string = ();
+    std::getline(in, line);
+    std::cout << "getline\n";
+
+    gen: std::mt19937 = (42u);
+    d: std::uniform_int_distribution<int> = (1, 6);
+    roll := d(gen);
+    std::cout << "distribution " << (1 <= roll && roll <= 6) << "\n";
+    canonical_gen: std::minstd_rand = (7u);
+    c := std::generate_canonical<double, 10>(canonical_gen);
+    std::cout << "generate_canonical " << (0.0 <= c && c < 1.0) << "\n";
+}

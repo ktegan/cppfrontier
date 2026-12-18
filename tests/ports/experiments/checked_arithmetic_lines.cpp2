@@ -1,0 +1,18 @@
+// Experiment checked-arithmetic (docs/EXPERIMENTS.md): the lines of the
+// operands of checked arithmetic that spans lines, which its rendering
+// through `cpp2::checked_*` keeps.
+// flags: -experiment=checked-arithmetic
+failures: int = 0;
+z: (got: int, want: int) -> int = {
+    if got != want { std::cout << "line " << want << " reported as " << got << "\n"; failures++; }
+    return 0;
+}
+main: () = {
+    a := 1;
+    e := a +
+         a -
+         a + z(__LINE__, 14) * (2 -
+         z(__LINE__, 15));
+    std::cout << e << " " << z(__LINE__, 16) << "\n";
+    std::cout << "failures: " << failures << "\n";
+}

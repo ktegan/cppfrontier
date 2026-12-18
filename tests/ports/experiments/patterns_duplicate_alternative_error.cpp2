@@ -1,0 +1,17 @@
+// Experiment patterns (docs/experiments/patterns.md): an alternative whose
+// pattern before `as` is spelled as an earlier unguarded alternative's can
+// never be chosen, whatever name it binds and whatever its guard; one after
+// a guarded alternative with that pattern is chosen when the guard is false.
+// flags: -experiment=patterns
+// expect-error: (10,5): error: this alternative's pattern is an earlier alternative's, which is chosen first, so it can never be chosen
+kind: (v: std::variant<int, std::string>) -> int = inspect v -> int {
+    is int as i if i < 0 = 0;
+    is int as i = i;
+    is int as j if j > 0 = j;
+    is std::string as s = std::ssize(s);
+    is _ = 0;
+};
+
+main: () = {
+    std::cout << kind(1) << "\n";
+}

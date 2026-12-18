@@ -1,0 +1,33 @@
+// Source: written for cppfrontier. An inspect whose subject is a UFCS call, in
+// a function template, a generic function, a function expression, a member of
+// a class template and a nested inspect: the subject is a generic lambda's
+// argument there, since Clang 20 crashes on a UFCS call's generic lambda in
+// the type of a parameter.
+S: type = {
+    public v: int = 3;
+    val: (this) -> int = v;
+}
+describe: <T> (t: T) -> std::string = inspect t.val() -> std::string {
+    is int = "int (t.val())$";
+    is _ = "other";
+};
+nested: <T> (t: T) -> int = inspect t.val() -> int {
+    is int = inspect t.val() + 1 -> int { is 4 = 40; is _ = 0; };
+    is _ = 1;
+};
+lam: <T> (t: T) -> int = {
+    f := :(x) -> int = inspect x.val() -> int { is 3 = 30; is _ = 0; };
+    return f(t);
+}
+gen: (t) -> int = inspect t.val() -> int { is 3 = 33; is _ = 0; };
+holder: <T> type = {
+    t: T = ();
+    run: (this) -> int = inspect t.val() -> int { is 3 = 300; is _ = 0; };
+    run2: (this) -> int = inspect this.t.val() -> int { is 3 = 301; is _ = 0; };
+}
+main: () = {
+    s: S = ();
+    std::cout << describe(s) << " " << nested(s) << " " << lam(s) << " " << gen(s) << "\n";
+    h: holder<S> = ();
+    std::cout << h.run() << " " << h.run2() << " " << inspect s.val() -> int { is 3 = 3; is _ = 0; } << "\n";
+}

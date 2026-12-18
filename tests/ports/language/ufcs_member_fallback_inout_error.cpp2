@@ -1,0 +1,16 @@
+// Source: functions.md (UFCS) and safety.md (definite last use). `x.g(5)`
+// calls the non-member `g`, since the member takes no argument, so its
+// receiver is passed `inout` at its last use, as `g(x, 5)` would be.
+// Upstream reports the static assertion "implicit discard of an object's
+// modified value is not allowed".
+// expect-error: ufcs_member_fallback_inout_error.cpp2(15,18): error: 'x' is passed 'inout' at its last use
+counter: type = {
+    public n: int = 1;
+    g: (inout this) -> int = 20;
+    operator=: (out this) = { }
+}
+g: (inout c: counter, k: int) -> int = { c.n += k; return c.n; }
+main: () = {
+    x: counter = ();
+    std::cout << x.g(5) << "\n";
+}

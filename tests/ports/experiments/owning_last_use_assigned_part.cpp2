@@ -1,0 +1,34 @@
+// Source: docs/experiments/owning-last-use.md: a value assigned to a local
+// that may refer, or inserted into it, refers to what it names even when
+// it is of an owning type: `std::get<1>(t)` is a `std::string` part of
+// `t`, which a container of views or a view keeps a view of. A later
+// mention of the local keeps `t` from being moved before it.
+// flags: -experiment=owning-last-use
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <vector>
+
+take: (copy x: std::string) = { std::cout << "took " << x.size() << "\n"; }
+
+inserted: () = {
+    t: std::tuple<int, std::string> = (0, "a string long enough to live on the heap");
+    views: std::vector<std::string_view> = ();
+    views.push_back(std::get<1>(t));
+    take(std::get<1>(t));
+    std::cout << views[0] << "\n";
+}
+
+assigned: () = {
+    t: std::tuple<int, std::string> = (0, "another string long enough for the heap");
+    view: std::string_view = ();
+    view = std::get<1>(t);
+    take(std::get<1>(t));
+    std::cout << view << "\n";
+}
+
+main: () = {
+    inserted();
+    assigned();
+}

@@ -1,0 +1,43 @@
+// Source: LANGUAGE.md "Moves and last use": a value inserted into a
+// standard container is a copy that does not refer to it only when its
+// type is the element it goes into: a map's key or mapped type by its
+// position, `m.emplace(k, v)`, `m.try_emplace(k, v)`, `m[k] = v`, a
+// part's own type, `p.second = s`, and a `std::expected`'s value type.
+// Each `take` but the last copies, since the map, pair or expected views
+// `s`; the last moves `s`, which the map's key copies. Upstream moves each
+// `s`, so printing the view reads freed memory.
+take: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    m: std::map<std::string, std::string_view> = ();
+    s: std::string = "an emplaced string long enough to allocate";
+    _ = m.emplace("k", s);
+    n := take(s);
+    std::cout << n << " " << m["k"] << "\n";
+
+    u: std::unordered_map<std::string, std::string_view> = ();
+    t: std::string = "a string assigned through try_emplace";
+    _ = u.try_emplace("k", t);
+    nt := take(t);
+    std::cout << nt << " " << u["k"] << "\n";
+
+    a: std::string = "a string assigned through the subscript";
+    m["a"] = a;
+    na := take(a);
+    std::cout << na << " " << m["a"] << "\n";
+
+    p: std::pair<std::string, std::string_view> = ();
+    w: std::string = "a string assigned to a pair's view";
+    p.second = w;
+    nw := take(w);
+    std::cout << nw << " " << p.second << "\n";
+
+    e: std::string = "a string viewed by an expected";
+    x: std::expected<std::string_view, std::string> = e;
+    ne := take(e);
+    std::cout << ne << " " << x.value() << "\n";
+
+    keys: std::map<std::string, std::string_view> = ();
+    k: std::string = "a key the map copies";
+    _ = keys.emplace(k, "v");
+    std::cout << take(k) << " " << keys.size() << "\n";
+}

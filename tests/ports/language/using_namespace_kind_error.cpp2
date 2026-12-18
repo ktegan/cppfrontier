@@ -1,0 +1,31 @@
+// Source: namespaces.md "using": `using M::name;` brings one name of `M`
+// into scope and `using M::_;` every name of the namespace `M`, as a
+// namespace alias names a namespace. A using-declaration of a namespace, and
+// a using-directive or namespace alias naming a type or object, are
+// rejected, also in a function body. Upstream emits them, and since the
+// translator declares namespace members ahead, the Cpp1 compiler would
+// report that `M` has not been declared.
+// expect-error: (15,5): error: 'M::Inner' is a namespace, which a using-declaration cannot name - write 'using M::Inner::_;' for its names
+// expect-error: (16,5): error: a using-directive names a namespace, and 'M::Box' is not one
+// expect-error: (17,5): error: a namespace alias names a namespace, and 'M::count' is not one
+// expect-error: (18,5): error: a namespace alias names a namespace, and 'M::Box' is not one
+// expect-error: (21,9): error: 'M::Inner' is a namespace, which a using-declaration cannot name - write 'using M::Inner::_;' for its names
+// expect-error: (22,9): error: a using-directive names a namespace, and 'M::count' is not one
+N: namespace = {
+    using M::Inner;
+    using M::Box::_;
+    C: namespace == M::count;
+    B: namespace == M::Box;
+    A: namespace == M::Inner;
+    use: () = {
+        using M::Inner;
+        using M::count::_;
+        using A::_;
+    }
+}
+M: namespace = {
+    Inner: namespace = { x: int = 1; }
+    Box: type = { }
+    count: int = 0;
+}
+main: () = { }

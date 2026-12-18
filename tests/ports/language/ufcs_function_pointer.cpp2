@@ -1,0 +1,23 @@
+// Source: expressions.md (UFCS) and types.md (pointers to functions).
+// Exercises: a UFCS call `x.f()` where `f` is a local, a parameter or a
+// namespace object of pointer-to-function type, also `* const`. A pointer to
+// a function is callable, so the call stays UFCS and its fallback calls
+// through the pointer, as upstream, which rejects a `* const` pointer to a
+// function; a pointer to an object is not, so there `x.f()` is the member call.
+#include <iostream>
+
+triple: (x: int) -> int = x * 3;
+negate: (x: int) -> int = -x;
+
+op: *(x: int) -> int = triple&;
+
+apply: (f: *(x: int) -> int, v: int) -> int = v.f();
+apply_const: (f: * const (x: int) -> int, v: int) -> int = v.f() + 1;
+
+main: () = {
+    f: *(x: int) -> int = negate&;
+    std::cout << 4.f() << " " << f(4) << "\n";
+    std::cout << apply(triple&, 2) << " " << apply_const(negate&, 5) << "\n";
+    std::cout << 7.op() << "\n";
+    (copy g: *(x: int) -> int = triple&) std::cout << 6.g() << "\n";
+}

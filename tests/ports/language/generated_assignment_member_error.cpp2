@@ -1,0 +1,53 @@
+// Source: types.md "operator=": a generated assignment sets every data
+// member, so one that would assign a `const` member, or a reference member,
+// which Cpp1 would assign through rather than rebind, is reported at the
+// member, also through an alias, naming the generated function, with how
+// to do without it: a copy
+// constructor `(out this, that)` generates no assignment when the move
+// constructor is written too, `@copy_constructible` generates the
+// constructors without the assignments, and a written assignment may leave
+// the member. A
+// written assignment that sets such a member by default, from `that` or
+// its default initializer, is reported too.
+// expect-error: 
+// expect-error: (21,5): error: 'k' is const, so the 'operator=: (inout this, that)' generated from the operator= at 22:5 cannot assign it - write 'operator=: (out this, move that) = { }' too, so that no assignment is generated
+// expect-error: (25,5): error: 'k' is const, so the 'operator=: (inout this, that)' that @value generates cannot assign it - @copy_constructible generates the copy and move constructors without the assignments
+// expect-error: (29,5): error: 'k' is const, so the 'operator=: (inout this, that)' at 30:5, which sets it from 'that', cannot assign it - leave it as it is with 'k = _;' in that operator=
+// expect-error: (35,5): error: 'r' is a reference, so the 'operator=: (inout this, that)' generated from the operator= at 38:5 cannot rebind it - write 'operator=: (out this, move that) = { }' too, so that no assignment is generated
+// expect-error: (36,5): error: 'k' is const, so the 'operator=: (inout this, that)' generated from the operator= at 38:5 cannot assign it - write 'operator=: (out this, move that) = { }' too, so that no assignment is generated
+// expect-error: (41,5): error: 'k' is const, so the 'operator=: (inout this, that)' at 45:5, which sets it from 'that', cannot assign it - leave it as it is with 'k = _;' in that operator=
+// expect-error: (49,5): error: 'k' is const, so the 'operator=: (inout this, y: int)' at 51:5, which sets it from its default initializer, cannot assign it - leave it as it is with 'k = _;' in that operator=
+copied: type = {
+    k: const int = 1;
+    operator=: (out this, that) = { }
+}
+valued: @value type = {
+    k: const int = 1;
+}
+assigned: type = {
+    operator=: (out this, that) = { }
+    k: const int = 1;
+    operator=: (inout this, that) = { }
+}
+refs: namespace = { R: type == cpp1_ref<int>; K: type == const int; }
+aliased: type = {
+    R2: type == refs::R;
+    r: R2;
+    k: refs::K = 1;
+    operator=: (out this, inout i: int) = { r = i; }
+    operator=: (out this, that) = { r = that.r; }
+}
+written: type = {
+    k: const int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { }
+    operator=: (out this, move that) = { }
+    operator=: (inout this, that) = { }
+    operator=: (inout this, move that) = { k = _; }
+}
+written_converting: type = {
+    k: const int = 1;
+    operator=: (out this) = { }
+    operator=: (inout this, y: int) = { _ = y; }
+}
+main: () = { }

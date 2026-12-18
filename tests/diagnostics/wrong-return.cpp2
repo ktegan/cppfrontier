@@ -1,0 +1,5 @@
+// expect-error: 3:12 [return-conversion]
+name: () -> int = {
+    return std::string("x");
+}
+main: () = { std::cout << name(); }

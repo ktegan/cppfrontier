@@ -1,0 +1,20 @@
+// Source: LANGUAGE.md "Moves and last use": `emplace_back()` and
+// `emplace_front()` return the element they insert, so
+// `views.emplace_back() = s;` assigns an element of `views` from `s`, and a
+// later mention of `views` keeps `s` from being moved before it: each
+// `take` copies.
+// Upstream moves `s` and `t`, and the views read freed memory.
+take: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    s: std::string = "a string assigned to the element emplace_back returns";
+    views: std::vector<std::string_view> = ();
+    views.emplace_back() = s;
+    ns := take(s);
+    std::cout << ns << " [" << views[0] << "]\n";
+
+    t: std::string = "a string assigned to the element emplace_front returns";
+    front: std::deque<std::string_view> = ();
+    front.emplace_front() = t;
+    nt := take(t);
+    std::cout << nt << " [" << front[0] << "]\n";
+}

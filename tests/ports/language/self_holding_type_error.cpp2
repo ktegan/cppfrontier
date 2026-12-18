@@ -1,0 +1,39 @@
+// Source: hello-world.md "Order-independent by default": a type is complete
+// only after its definition, so a type whose data member holds the type
+// itself whole, directly or through a template that holds its arguments
+// (`std::optional`, `std::array`, `std::pair`, a template of the program,
+// an alias), has no order, as a cycle of two types has none; so has a type
+// and its nested types holding each other whole. A pointer or `std::vector`
+// member does not hold it whole, and a nested type may hold a type it does not
+// hold back.
+// Upstream: emits it, which the Cpp1 compiler rejects inside the template.
+// expect-error: no declaration order: 'direct' (line 19) needs 'direct' (line 19) complete
+// expect-error: no declaration order: 'node' (line 20) needs 'node' (line 20) complete
+// expect-error: no declaration order: 'twice' (line 21) needs 'twice' (line 21) complete
+// expect-error: no declaration order: 'boxed' (line 23) needs 'boxed' (line 23) complete
+// expect-error: no declaration order: 'aliased' (line 24) needs 'aliased' (line 24) complete
+// expect-error: no declaration order: 'outer::inner' (line 26) needs 'outer::inner' (line 26) complete
+// expect-error: no declaration order: 'tree' (line 28) needs 'tree' (line 28) complete
+// expect-error: no declaration order: 'list' (line 29) needs 'list::link' (line 30) complete, which needs 'list' (line 29) complete
+// expect-error: no declaration order: 'pairs::a' (line 34) needs 'pairs::b' (line 35) complete, which needs 'pairs::a' (line 34) complete
+direct: type = { public x: direct = (); }
+node: type = { public next: std::optional<node> = (); }
+twice: type = { public pair: std::pair<int, std::array<twice, 2>> = (); }
+box: <T> type = { public value: T = (); }
+boxed: type = { public value: box<boxed> = (); }
+aliased: type = { public m: held = (); held: type == std::variant<int, aliased>; }
+outer: type = {
+    inner: type = { public m: std::optional<outer::inner> = (); }
+}
+tree: <T> type = { public value: T = (); public children: std::optional<tree<T>> = (); }
+list: type = {
+    link: type = { public rest: std::optional<list> = (); }
+    public head: link = ();
+}
+pairs: type = {
+    a: type = { public m: b = (); }
+    b: type = { public m: std::array<a, 1> = (); }
+    c: type = { public m: pairs = (); }
+}
+fine: type = { public next: std::vector<fine> = (); public p: std::unique_ptr<fine> = (); }
+main: () = { }

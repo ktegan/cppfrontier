@@ -1,0 +1,9 @@
+// Source: LANGUAGE.md "Declaration order": a default argument is part of a
+// declaration, so a function whose default argument calls one declared
+// after a later `#include` follows that function's declaration, past the
+// `#include`.
+twice: (x: int, n: int = calc(1)) -> int = 2 * x + n;
+main: () = { std::cout << twice(1) << "\n"; }
+#include <functional>
+#include <iostream>
+calc: (x: int, f: std::function<int(int)> = :(y: int) -> int = y * 10;) -> int = f(x);

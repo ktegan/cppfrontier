@@ -1,0 +1,185 @@
+// Source: written for cppfrontier as a larger program that leans on the
+// standard library. Exercises: a directory scanner over std::filesystem on
+// a scratch tree: recursive_directory_iterator, @flag_enum<u8> attributes,
+// @interface rules held in unique pointers, a labeled continue, error codes
+// instead of exceptions, multiple named return values, and string
+// interpolation.
+
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <ranges>
+#include <set>
+#include <string>
+#include <system_error>
+#include <vector>
+
+fs: namespace == std::filesystem;
+
+attr: @flag_enum<u8> type = { source; header; script; hidden; large; empty_file; }
+
+rule: @interface type = {
+    name: (this) -> std::string;
+    matches: (this, p: fs::path, size: std::uintmax_t) -> bool;
+}
+
+ext_rule: type = {
+    this: rule = ();
+    ext: std::string;
+    label: std::string;
+    operator=: (out this, e: std::string, l: std::string) = { ext = e; label = l; }
+    name: (override this) -> std::string = label;
+    matches: (override this, p: fs::path, _: std::uintmax_t) -> bool = p.extension() == ext;
+}
+
+size_rule: type = {
+    this: rule = ();
+    limit: std::uintmax_t;
+    operator=: (out this, l: std::uintmax_t) = { limit = l; }
+    name: (override this) -> std::string = "over (limit)$ bytes";
+    matches: (override this, _: fs::path, size: std::uintmax_t) -> bool = size > limit;
+}
+
+write_file: (p: fs::path, content: std::string_view) = {
+    fs::create_directories(p.parent_path());
+    out: std::ofstream = (p);
+    out << content;
+}
+
+make_tree: (root: fs::path) = {
+    fs::remove_all(root);
+    write_file(root / "README.md", "# demo\n");
+    write_file(root / "src" / "main.cpp", "int main() { return 0; }\n");
+    write_file(root / "src" / "util.cpp", std::string(300, 'u'));
+    write_file(root / "src" / "util.h", "#pragma once\n");
+    write_file(root / "src" / "detail" / "impl.h", "");
+    write_file(root / "scripts" / "build.sh", "#!/bin/sh\nmake\n");
+    write_file(root / ".config" / "settings", "x=1\n");
+    write_file(root / "docs" / "big.txt", std::string(1024, 'd'));
+    fs::create_directories(root / "empty_dir");
+}
+
+classify: (p: fs::path, size: std::uintmax_t) -> attr = {
+    a: attr = attr::none;
+    e := p.extension().string();
+    if e == ".cpp" { a |= attr::source; }
+    if e == ".h" { a |= attr::header | attr::source; }
+    if e == ".sh" { a |= attr::script; }
+    for p do (part) {
+        if part.string().starts_with('.') && part != "." && part != ".." { a |= attr::hidden; }
+    }
+    if size >= 1000u { a |= attr::large; }
+    if size == 0 { a |= attr::empty_file; }
+    return a;
+}
+
+// Counts and byte totals in one pass.
+summarize: (root: fs::path) -> (files: int, dirs: int, bytes: std::uintmax_t, deepest: int) = {
+    files = 0;
+    dirs = 0;
+    bytes = 0;
+    deepest = 0;
+    it: fs::recursive_directory_iterator = (root);
+    for it do (entry) {
+        if entry.is_directory() { dirs++; }
+        else if entry.is_regular_file() {
+            files++;
+            bytes += entry.file_size();
+        }
+        deepest = std::max(deepest, it.depth());
+    }
+}
+
+relative_sorted: (root: fs::path) -> std::vector<fs::path> = {
+    out: std::vector<fs::path> = ();
+    for fs::recursive_directory_iterator(root) do (entry) {
+        out.push_back(fs::relative(entry.path(), root));
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
+find_first: (root: fs::path, rules: std::vector<std::unique_ptr<rule>>) -> std::map<std::string, std::string> = {
+    found: std::map<std::string, std::string> = ();
+    paths := relative_sorted(root);
+    outer: for rules do (r) {
+        for paths do (p) {
+            if fs::is_directory(root / p) { continue; }
+            if r*.matches(p, fs::file_size(root / p)) {
+                found[r*.name()] = p.generic_string();
+                continue outer;
+            }
+        }
+        found[r*.name()] = "(none)";
+    }
+    return found;
+}
+
+main: () -> int = {
+    root := fs::temp_directory_path() / ("cpp2_scan_demo_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    make_tree(root);
+
+    paths := relative_sorted(root);
+    std::cout << "tree:\n";
+    for paths do (p) {
+        depth := std::ranges::distance(p.begin(), p.end()) - 1;
+        is_dir := fs::is_directory(root / p);
+        suffix: std::string = "";
+        if is_dir { suffix = "/"; }
+        size: std::uintmax_t = 0;
+        if !is_dir { size = fs::file_size(root / p); }
+        std::cout << "(std::string(2 * depth as std::size_t, ' '))$(p.filename().string())$(suffix)$";
+        if !is_dir {
+            a := classify(p, size);
+            std::cout << " (size)$ [(a.to_string())$]";
+        }
+        std::cout << "\n";
+    }
+
+    s := summarize(root);
+    std::cout << "files=(s.files)$ dirs=(s.dirs)$ bytes=(s.bytes)$ deepest=(s.deepest)$\n";
+
+    // Attribute totals.
+    counts: std::map<std::string, int> = ();
+    sources := 0;
+    for paths do (p) {
+        if fs::is_directory(root / p) { continue; }
+        a := classify(p, fs::file_size(root / p));
+        if a.has(attr::source) { sources++; }
+        if a.has(attr::header) { counts["header"]++; }
+        if a.has(attr::hidden) { counts["hidden"]++; }
+        if (a & (attr::large | attr::empty_file)) != attr::none { counts["odd size"]++; }
+    }
+    std::cout << "sources=(sources)$\n";
+    for counts do (kv) { std::cout << "  (kv.first)$: (kv.second)$\n"; }
+
+    // Polymorphic rules.
+    rules: std::vector<std::unique_ptr<rule>> = ();
+    rules.push_back(unique.new<ext_rule>(".h", "first header"));
+    rules.push_back(unique.new<ext_rule>(".py", "first python"));
+    rules.push_back(unique.new<size_rule>(500u));
+    rules.push_back(unique.new<ext_rule>(".sh", "first script"));
+    for find_first(root, rules) do (kv) {
+        std::cout << "(kv.first)$ => (kv.second)$\n";
+    }
+
+    // Error codes instead of exceptions.
+    ec: std::error_code = ();
+    missing := fs::file_size(root / "nope.txt", ec);
+    std::cout << "missing file: (ec.value() != 0)$ (missing == std::numeric_limits<std::uintmax_t>::max())$\n";
+
+    // Rename and remove, then count again.
+    fs::rename(root / "docs" / "big.txt", root / "big.txt");
+    _ = fs::remove(root / "docs");
+    removed := fs::remove_all(root / "src");
+    after := summarize(root);
+    std::cout << "removed (removed)$, now files=(after.files)$ dirs=(after.dirs)$\n";
+
+    fs::remove_all(root);
+    std::cout << "exists after cleanup: (fs::exists(root))$\n";
+    return 0;
+}

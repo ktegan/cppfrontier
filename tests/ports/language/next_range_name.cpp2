@@ -1,0 +1,15 @@
+// Source: declarations.md "Names": `next` can name an object, and it is an
+// operand where a loop's next clause cannot begin. Right after `for` it is the
+// range when `do`, `next` or an operator follows it; `for next i++ do (x)`
+// is a misplaced next clause.
+#include <iostream>
+#include <vector>
+
+main: () = {
+    next: std::vector<int> = (1, 2, 3);
+    for next do (x) { std::cout << x; }
+    std::cout << "\n";
+    n := 0;
+    for next next n++ do (x) { std::cout << x * 10 << " "; }
+    std::cout << n << "\n";
+}

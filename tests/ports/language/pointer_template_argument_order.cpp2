@@ -1,0 +1,11 @@
+// Source: types.md "Pointers": a pointer to a type needs it only declared,
+// also as a template argument in an expression, `unchecked_cast<*A>(p)`. So
+// the nested type `B::inner`, whose member is initialized so, is defined
+// before `A`, whose alias names it.
+// Upstream: emits `A` first, where `B` is incomplete.
+A: type = {
+    R: type == B::inner;
+    f: (this, r: R) -> int = r.v;
+}
+B: type = { inner: @struct type = { v: int = 8; a: *A = cpp2::unchecked_cast<*A>(0); } }
+main: () = { a: A = (); std::cout << a.f(B::inner()) << "\n"; }

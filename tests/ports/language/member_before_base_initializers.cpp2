@@ -1,0 +1,65 @@
+// Source: types.md "Data members before a base" and "memberwise operator=":
+// a data member declared before a base is initialized before it, by a
+// leading `member = value;` statement or by its default initializer, which
+// may read the members before it and may be a list or call an explicit
+// constructor. A base is set by `Base = value;` or `this.Base = value;`.
+// Upstream gives the helper base its member by aggregate initialization, so
+// a list `(x, 2)` there is "too many initializers".
+#include <iostream>
+#include <string>
+#include <vector>
+
+counter: type = {
+    public n: int = 0;
+    operator=: (out this, v: int) = { n = v; }
+    operator=: (out this, that) = { n = that.n; }
+}
+
+base: type = {
+    public v: int = 5;
+    operator=: (out this) = { }
+    operator=: (out this, x: int) = { v = x; }
+    operator=: (out this, that) = { v = that.v; }
+}
+
+holder: type = {
+    public a: int = 1;
+    public b: int = a + 1;
+    public w: std::vector<int> = (3, b);
+    public c: counter = (b * 10);
+    this: base = (b * 100);
+    public d: int = v + 1;
+    operator=: (out this) = { }
+    operator=: (out this, x: int) = {
+        a = x;
+        w = (x, 7);
+        c = (x);
+        this.base = (x * 2);
+    }
+    operator=: (out this, that) = { }
+    print: (this) = {
+        std::cout << a << " " << b << " " << w.size() << ":" << w.back() << " " << c.n
+                  << " " << v << " " << d << "\n";
+    }
+}
+
+plain: @struct type = {
+    p: int = 8;
+}
+
+// Cpp1's default constructor gives the helper base its member's default.
+zero: @cpp1_rule_of_zero type = {
+    public a: int = 4;
+    this: plain = ();
+}
+
+main: () = {
+    h: holder = ();
+    h.print();
+    g: holder = (6);
+    g.print();
+    k := g;
+    k.print();
+    z: zero = ();
+    std::cout << z.a << " " << z.p << "\n";
+}

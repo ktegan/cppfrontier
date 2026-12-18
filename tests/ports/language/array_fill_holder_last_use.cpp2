@@ -1,0 +1,13 @@
+// Source: LANGUAGE.md "Moves and last use": `fill` of a `std::array` of
+// views assigns each element from its argument, so `views.fill(s);`
+// inserts `s` into `views`, and a later mention of `views` keeps `s` from
+// being moved before it: `take` copies.
+// Upstream moves `s`, and the views read freed memory.
+take: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    s: std::string = "a string an array fills its elements with";
+    views: std::array<std::string_view, 2> = ();
+    views.fill(s);
+    ns := take(s);
+    std::cout << ns << " [" << views[1] << "]\n";
+}

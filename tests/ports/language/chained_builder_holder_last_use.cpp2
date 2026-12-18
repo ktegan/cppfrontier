@@ -1,0 +1,45 @@
+// Source: LANGUAGE.md "Moves and last use": the result of a member call
+// of a function that returns a reference, `-> forward T`, may be its
+// object, so in a builder chain `vs.add(a).add(c)` for
+// `add: (inout this, s: std::string_view) -> forward views` the outer
+// call's receiver is a part of `vs`, which is assigned from its arguments:
+// a later mention of `vs` keeps `c` from being moved before it, and so
+// does one of `b` for a function expression capturing `d&$` given to
+// `b.on(...).on(...)`. Upstream moves each string, and the reads use freed
+// storage.
+#include <functional>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+views: type = {
+    public v: std::vector<std::string_view> = ();
+    operator=: (out this) = {}
+    add: (inout this, s: std::string_view) -> forward views = { v.push_back(s); return this; }
+}
+
+bus: type = {
+    handlers: std::vector<std::function<void()>> = ();
+    operator=: (out this) = {}
+    on: (inout this, f: std::function<void()>) -> forward bus = { handlers.push_back(f); return this; }
+    run: (this) = { for handlers do (h) { h(); } }
+}
+
+take: (copy s: std::string) = { std::cout << "took " << s.size() << "\n"; }
+
+main: () = {
+    vs: views = ();
+    a: std::string = "a string long enough to live on the heap a";
+    c: std::string = "a string long enough to live on the heap c";
+    _ = vs.add(a).add("literal").add(c);
+    take(a);
+    take(c);
+    for vs.v do (x) { std::cout << x << "\n"; }
+
+    b: bus = ();
+    d: std::string = "a string long enough to live on the heap d";
+    _ = b.on(:() = std::cout << "first\n";).on(:() = std::cout << d&$* << "\n";);
+    take(d);
+    b.run();
+}

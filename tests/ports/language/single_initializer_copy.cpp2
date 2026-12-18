@@ -1,0 +1,50 @@
+// Source: objects.md "Guaranteed initialization": an object initialized
+// from one value of its own type is a copy of it. `std::vector<std::any>{v}`
+// would make a one-element vector holding `v`, so a deduced `w := v` is
+// `auto w = v;`, and a typed `x: T = v` copies `v` when it is a `T` and is
+// otherwise `T{v}`: in every place one initializer is given, a typed value
+// `:T = v` and an inspect's value among them, each size is 3.
+#include <any>
+#include <vector>
+#include <iostream>
+anys: type == std::vector<std::any>;
+nv: anys = (1, 2, 3);
+nx: std::vector<std::any> = nv;
+ny: anys = (nv);
+holder: type = {
+    public m: anys = nv;
+    public k: anys = (nv);
+    public c: anys;
+    operator=: (out this) = { c = nv; }
+    operator=: (out this, that) = { }
+    operator=: (inout this, that) = { }
+}
+boxed: <T> type = {
+    public m: T;
+    operator=: (out this, x: T) = { m = x; }
+}
+returned: (x: anys = (nv)) -> anys = { return (x); }
+copied: <T> (x: T) -> T = { r: T = x; return r; }
+forwarded: <T> (forward x: T) -> int = { r: T = x; return std::ssize(r); }
+main: () = {
+    v: anys = (1, 2, 3);
+    w := v;
+    x: std::vector<std::any> = v;
+    y := (v);
+    z: const anys = (v);
+    std::cout << w.size() << x.size() << y.size() << z.size() << "\n";
+    std::cout << nx.size() << ny.size() << "\n";
+    (copy i := v) { std::cout << i.size(); }
+    (i: anys = (v)) { std::cout << i.size(); }
+    (copy i: anys = v) { std::cout << i.size() << "\n"; }
+    h: holder = ();
+    g := h;
+    std::cout << h.m.size() << h.k.size() << h.c.size() << g.m.size() << g.c.size() << "\n";
+    b: boxed<anys> = v;
+    std::cout << b.m.size() << returned().size() << copied(v).size() << forwarded(v) << "\n";
+    std::cout << (:anys = v).size() << (:anys = (v)).size() << (:anys = (v, v)).size();
+    std::cout << (inspect v -> anys { is _ = v; }).size() << "\n";
+    n: std::vector<int> = (5, 1);
+    m := n;
+    std::cout << n.size() << m.size() << "\n";
+}

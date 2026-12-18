@@ -1,0 +1,11 @@
+// Source: LANGUAGE.md "`>=` and `>>=` after `<`": a joined `>>` or `>=` is
+// one operator, so it never closes a template argument list; the hint writes
+// the close apart from the operator after it.
+// expect-error: (8,12): error: 'int' is a type, not a value - a '>' joined to the next token does not end a template argument list; write 'v<int> > 0'
+// expect-error: (9,12): error: 'int' is a type, not a value - a '>' joined to the next token does not end a template argument list; write 'v<int> >= 0'
+v: <T> T == 1;
+main: () = {
+    b := v<int>>0;
+    c := v<int>>=0;
+    std::cout << b << c << "\n";
+}

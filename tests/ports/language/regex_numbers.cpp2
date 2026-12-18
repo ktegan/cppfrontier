@@ -1,0 +1,51 @@
+// Source: perlre and perlrebackslash, "Absolute referencing" and "Octal
+// escapes": `\0` and a number of two or more digits that is not the number of
+// a group before it start an octal character of up to three digits, so `\12`
+// is a newline and `\18` is `\1` followed by `8`, while `\1` to `\9` and a
+// number of a group before it are group references. As in Perl, a group may
+// be referenced before it, by number or by name, and such a reference fails
+// until the group has matched. Each line was checked against perl 5.40.
+// Upstream cppfront reads every number of three or more digits as octal and
+// rejects `\01`, `\12` with fewer than 12 groups and a reference to a later
+// group.
+#include <iostream>
+
+show: (name: std::string, r) = {
+    std::cout << name << ":";
+    if !r.matched {
+        std::cout << " no\n";
+        return;
+    }
+    i := 0;
+    while i < cpp2::unchecked_narrow<int>(r.group_number()) next i++ {
+        std::cout << " " << r.group_start(i) << "-" << r.group_end(i);
+    }
+    std::cout << "\n";
+}
+
+m: @regex type = {
+    regex_newline := R"(a\12b)";
+    regex_one := R"(\01)";
+    regex_short := R"(\18)";
+    regex_long := R"(\1011)";
+    regex_after_group := R"((x)\11)";
+    regex_tenth := R"((a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\10)";
+    regex_tenth_before := R"(\10(a)(b)(c)(d)(e)(f)(g)(h)(i)(j))";
+    regex_forward := R"((?:\1b|(a))+)";
+    regex_forward_name := R"((?:\k<n>b|(?<n>a))+)";
+    regex_unset := R"(\1(a))";
+}
+
+main: () = {
+    v: m = ();
+    show("newline", v.regex_newline.search("xa\nb"));
+    show("one", v.regex_one.search("x\001"));
+    show("short", v.regex_short.search("\0018"));
+    show("long", v.regex_long.search("AA1"));
+    show("after group", v.regex_after_group.search("xx\t"));
+    show("tenth", v.regex_tenth.search("abcdefghijj"));
+    show("tenth before", v.regex_tenth_before.search("\babcdefghij"));
+    show("forward", v.regex_forward.search("aabab"));
+    show("forward name", v.regex_forward_name.search("aabab"));
+    show("unset", v.regex_unset.search("aa"));
+}

@@ -1,0 +1,21 @@
+// Source: LANGUAGE.md "Moves and last use": `a.compare_exchange_strong(e, p)`
+// and `a.compare_exchange_weak(e, p)` may store their argument into the
+// atomic as `a.store(p)` does, so a later `a.load()` keeps the string from
+// being moved before it: each `take` copies.
+#include <atomic>
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+main: () = {
+    a: std::string = "a string long enough to live on the heap a";
+    at: std::atomic<*std::string> = ();
+    e := at.load();
+    _ = at.compare_exchange_strong(e, a&);
+    pa := at.load();
+    std::cout << take(a) << " [" << pa* << "]\n";
+
+    b: std::string = "a string long enough to live on the heap b";
+    bt: std::atomic<*std::string> = ();
+    f := bt.load();
+    _ = bt.compare_exchange_weak(f, b&);
+    pb := bt.load();
+    std::cout << take(b) << " [" << pb* << "]\n";
+}

@@ -1,0 +1,385 @@
+#include "phrasing.hpp"
+
+#include <clang/Basic/DiagnosticSema.h>
+
+#include <array>
+#include <functional>
+#include <map>
+#include <regex>
+#include <set>
+
+namespace cppfrontier {
+
+namespace {
+
+using clang::DiagnosticsEngine;
+namespace diag = clang::diag;
+
+auto argument(const clang_report& report, std::size_t index) -> std::string {
+    return index < report.arguments.size() ? report.arguments[index] : std::string{};
+}
+
+auto note_with(const clang_report_group& group, std::string_view text) -> const clang_report* {
+    for (const auto& note : group.notes) {
+        if (note.message.find(text) != std::string::npos) return &note;
+    }
+    return nullptr;
+}
+
+// The argument index of a note's "for 2nd argument".
+auto argument_index(const std::string& message) -> unsigned {
+    static const auto ordinal = std::regex{R"(for (\d+)(st|nd|rd|th) argument)"};
+    auto match = std::smatch{};
+    return std::regex_search(message, match, ordinal) ? static_cast<unsigned>(std::stoul(match[1]) - 1) : 0;
+}
+
+// The `n`th quoted text of `message`.
+auto quoted(const std::string& message, std::size_t n = 0) -> std::string {
+    auto at = std::size_t{0};
+    for (std::size_t index = 0;; ++index) {
+        const auto open = message.find('\'', at);
+        if (open == std::string::npos) return {};
+        const auto close = message.find('\'', open + 1);
+        if (close == std::string::npos) return {};
+        if (index == n) return message.substr(open + 1, close - open - 1);
+        at = close + 1;
+    }
+}
+
+auto plural(const std::string& count, std::string_view noun) -> std::string {
+    return count + " " + std::string{noun} + (count == "1" ? "" : "s");
+}
+
+auto joined(const std::vector<std::string>& values) -> std::string {
+    auto text = std::string{};
+    for (const auto& value : values) text += (text.empty() ? "" : ", ") + value;
+    return text;
+}
+
+// The instantiation note of the runtime function `name` (qualified), or null.
+auto instantiation_of(const clang_report_group& group, std::string_view name) -> const clang_report* {
+    for (const auto& note : group.notes) {
+        if (note.id == diag::note_function_template_spec_here && note.function == name) return &note;
+    }
+    return nullptr;
+}
+
+// A failed `static_assert(c, "cpp2:<code>: text")` of the runtime.
+auto runtime_assertion(const clang_report_group& group, std::string_view code, std::string text) -> phrased {
+    auto result = phrased{.code = std::string{code}};
+    if (code == "ufcs-no-viable" || code == "inout-last-use") {
+        // The kind `ufcs_local<"f">` in the condition names the function.
+        const auto& condition = argument(group.primary, 0);
+        auto name = std::string{"$NAME"};
+        if (const auto open = condition.find("{\""); open != std::string::npos) {
+            if (const auto close = condition.find("\"}", open); close != std::string::npos) {
+                name = condition.substr(open + 2, close - open - 2);
+            }
+        }
+        const auto* receiver = instantiation_of(group, "cpp2::ufcs_receiver::operator()");
+        if (code == "inout-last-use") {
+            result.message = "'" + name + "' takes its object only as an lvalue, such as an 'inout' parameter, "
+                "but this is the object's definite last use, so the value the call leaves in it is never used - "
+                "to discard it, add '_ = obj;' after the call";
+            return result;
+        }
+        result.message = "no '" + name + "' can be called as 'obj." + name + "(...)' or '" + name + "(obj, ...)'";
+        if (receiver != nullptr && receiver->class_types.size() > 1) {
+            result.message += ", where the object is '" + receiver->class_types[1] + "' and the arguments are " +
+                (receiver->types.empty() ? std::string{"none"} : "(" + joined(receiver->types) + ")");
+        }
+        return result;
+    }
+    if (code == "mixed-sign-comparison") {
+        // `cmp_less(a, b)` checks the types of `a < b` with `cmp_mixed_signedness_check<A, B>`.
+        static constexpr auto comparisons = std::array<std::pair<std::string_view, std::string_view>, 4>{
+            {{"cmp_less", "<"}, {"cmp_less_eq", "<="}, {"cmp_greater", ">"}, {"cmp_greater_eq", ">="}}};
+        const auto* types = instantiation_of(group, "cpp2::cmp_mixed_signedness_check");
+        for (const auto& [name, op] : comparisons) {
+            if (types == nullptr || types->types.size() != 2 ||
+                instantiation_of(group, "cpp2::" + std::string{name}) == nullptr) {
+                continue;
+            }
+            result.message = "comparing " + types->types[0] + " with " + types->types[1] + " by '" + std::string{op} +
+                "' is a mixed signed/unsigned comparison, which is unsafe - use 'as' to change the signedness of "
+                "one operand, or unchecked_" + std::string{name} + " to opt out";
+            return result;
+        }
+    }
+    if (code.starts_with("as-")) {
+        const auto* cast = instantiation_of(group, "cpp2::as_");
+        if (cast == nullptr) cast = instantiation_of(group, "cpp2::as");
+        if (cast != nullptr && cast->types.size() >= 2) {
+            if (code == "as-no-conversion") {
+                result.message = "no 'as' conversion from '" + cast->types[1] + "' to '" + cast->types[0] + "'";
+                return result;
+            }
+            result.message = text + " (from '" + cast->types[1] + "' to '" + cast->types[0] + "')";
+            return result;
+        }
+    }
+    result.message = std::move(text);
+    return result;
+}
+
+auto narrowing(const clang_report_group& group, node_kind) -> phrased {
+    const auto from = argument(group.primary, 0);
+    const auto to = argument(group.primary, 1);
+    if (group.primary.id == diag::ext_init_list_constant_narrowing) {
+        return {.code = "narrowing-conversion",
+                .message = "the value " + from + " does not fit in '" + to + "'; write 'unchecked_narrow<" + to +
+                    ">(...)' or change a type"};
+    }
+    return {.code = "narrowing-conversion",
+            .message = "initializing '" + to + "' from '" + from + "' narrows; write 'unchecked_narrow<" + to +
+                ">(...)' or change a type"};
+}
+
+// The codes of the runtime's assertions, which begin their messages with
+// `cpp2:<code>: ` (runtime/README.md).
+const auto runtime_codes = std::set<std::string, std::less<>>{
+    "abstract-base-assignment", "as-bool-integer", "as-bool-pointer", "as-expected-value",
+    "as-narrowing", "as-no-conversion", "as-optional-value", "as-raw-pointer-ownership",
+    "as-unsafe-pointer", "as-variant-alternative", "bool-ordering", "comprehension-guard",
+    "dangling-reference", "downcast-not-polymorphic", "downcast-without-rtti", "gcc-version",
+    "incompatible-comparison", "inout-last-use", "int-to-string-base", "is-value-incomparable",
+    "mixed-sign-comparison", "move-argument-held", "move-only-held", "reference-without-initializer",
+    "ufcs-no-viable"};
+
+auto static_assertion(const clang_report_group& group, node_kind) -> phrased {
+    const auto& message = group.primary.message;
+    static const auto coded = std::regex{R"(cpp2:([a-z0-9]+(-[a-z0-9]+)*): )"};
+    auto match = std::smatch{};
+    if (std::regex_search(message, match, coded) && runtime_codes.contains(match[1].str())) {
+        return runtime_assertion(group, match[1].str(), message.substr(match.position(0) + match.length(0)));
+    }
+    // The translator's or the program's own assertion: its message, if any.
+    const auto text = group.primary.id == diag::err_static_assert_requirement_failed
+        ? argument(group.primary, 2) : argument(group.primary, 1);
+    if (!text.empty()) {
+        return {.code = "static-assertion", .message = "static assertion failed: " + text, .notes_explain = true};
+    }
+    return {.code = "static-assertion", .message = message, .clang_text = true, .notes_explain = true};
+}
+
+auto no_viable_call(const clang_report_group& group, node_kind) -> phrased {
+    const auto name = argument(group.primary, 0);
+    static const auto arity = std::regex{R"(requires (at least |at most |)(\d+) arguments?, but (\d+))"};
+    for (const auto& note : group.notes) {
+        auto match = std::smatch{};
+        if (std::regex_search(note.message, match, arity)) {
+            return {.code = "argument-count",
+                    .message = "'" + name + "' takes " + match[1].str() + plural(match[2].str(), "argument") +
+                        ", but this call passes " + match[3].str()};
+        }
+    }
+    if (const auto* note = note_with(group, "expects an lvalue for")) {
+        const auto index = argument_index(note->message);
+        return {.code = "argument-not-lvalue",
+                .message = "argument " + std::to_string(index + 1) + " of '" + name +
+                    "' must be an lvalue: its parameter is 'inout' or 'out'",
+                .at = phrased::place::argument, .argument = index};
+    }
+    if (note_with(group, "constraints not satisfied")) {
+        auto why = std::string{};
+        for (const auto& note : group.notes) {
+            if (note.message.find("does not satisfy") != std::string::npos ||
+                note.message.find("evaluated to false") != std::string::npos) {
+                why = note.message.starts_with("because ") ? note.message.substr(8) : note.message;
+                break;
+            }
+        }
+        return {.code = "constraint-not-satisfied",
+                .message = "no '" + name + "' accepts these arguments: " +
+                    (why.empty() ? std::string{"a constraint is not satisfied"} : why)};
+    }
+    if (const auto* note = note_with(group, "no known conversion from")) {
+        const auto index = argument_index(note->message);
+        return {.code = "argument-conversion",
+                .message = "argument " + std::to_string(index + 1) + " of '" + name + "' has type '" +
+                    quoted(note->message, 0) + "', which does not convert to '" + quoted(note->message, 1) + "'",
+                .at = phrased::place::argument, .argument = index};
+    }
+    return {.code = "no-viable-call", .message = "no '" + name + "' can be called with these arguments"};
+}
+
+using phrase_function = std::function<phrased(const clang_report_group&, node_kind)>;
+
+// Keyed by the primary diagnostic; an entry may read the notes and the kind of node.
+auto table() -> const std::map<unsigned, phrase_function>& {
+    static const auto entries = std::map<unsigned, phrase_function>{
+        {diag::err_ovl_no_viable_function_in_call, no_viable_call},
+        {diag::err_ovl_no_viable_object_call, [](const clang_report_group& group, node_kind) -> phrased {
+            // A namespace-scope UFCS call, which has no static assertion.
+            if (group.primary.function == "cpp2::ufcs_receiver" && group.primary.class_types.size() > 1) {
+                return {.code = "ufcs-no-viable",
+                        .message = "no '$NAME' can be called as 'obj.$NAME(...)' or '$NAME(obj, ...)', where the object is '" +
+                            group.primary.class_types[1] + "'"};
+            }
+            return {.code = "no-viable-call", .message = "no '$NAME' can be called with these arguments"};
+        }},
+        {diag::err_ovl_ambiguous_call, [](const clang_report_group& group, node_kind) -> phrased {
+            auto count = 0;
+            for (const auto& note : group.notes) count += candidate_note(note.id) ? 1 : 0;
+            return {.code = "ambiguous-call",
+                    .message = "call to '" + argument(group.primary, 0) + "' is ambiguous: " +
+                        std::to_string(count) + " overloads match equally well"};
+        }},
+        {diag::err_ovl_deleted_init, [](const clang_report_group& group, node_kind) -> phrased {
+            return {.code = "deleted-copy",
+                    .message = "'" + argument(group.primary, 0) +
+                        "' cannot be copied: its copy constructor is deleted; is this the last use, or should it "
+                        "be 'move'd?",
+                    .at = phrased::place::range};
+        }},
+        {diag::err_ovl_deleted_call, [](const clang_report_group& group, node_kind) -> phrased {
+            return {.code = "deleted-function", .message = "'" + argument(group.primary, 1) + "' is deleted"};
+        }},
+        {diag::err_ovl_deleted_oper, [](const clang_report_group& group, node_kind) -> phrased {
+            const auto operation = argument(group.primary, 0);
+            return {.code = "deleted-function",
+                    .message = "operator '" + operation + "' is deleted for these operands" +
+                        (operation == "=" ? std::string{"; the value cannot be copied - is this its last use, or "
+                                                        "should it be 'move'd?"}
+                                          : std::string{})};
+        }},
+        {diag::err_no_member, [](const clang_report_group& group, node_kind) -> phrased {
+            return {.code = "no-member",
+                    .message = "'" + argument(group.primary, 1) + "' has no member '" + argument(group.primary, 0) + "'"};
+        }},
+        {diag::err_no_member_suggest, [](const clang_report_group& group, node_kind) -> phrased {
+            return {.code = "no-member",
+                    .message = "'" + argument(group.primary, 1) + "' has no member '" + argument(group.primary, 0) +
+                        "'; did you mean '" + argument(group.primary, 3) + "'?"};
+        }},
+        {diag::err_undeclared_var_use, [](const clang_report_group& group, node_kind) -> phrased {
+            return {.code = "undeclared-name", .message = "'" + argument(group.primary, 0) + "' is not declared"};
+        }},
+        {diag::err_undeclared_use_suggest, [](const clang_report_group& group, node_kind) -> phrased {
+            return {.code = "undeclared-name",
+                    .message = "'" + argument(group.primary, 0) + "' is not declared; did you mean '" +
+                        argument(group.primary, 1) + "'?"};
+        }},
+        {diag::err_init_conversion_failed, [](const clang_report_group& group, node_kind) -> phrased {
+            return {.code = "no-conversion", .message = group.primary.message, .clang_text = true, .notes_explain = true};
+        }},
+        {diag::err_typecheck_nonviable_condition, [](const clang_report_group& group, node_kind) -> phrased {
+            if (argument(group.primary, 0) == "1") {
+                return {.code = "return-conversion",
+                        .message = "cannot return '" + argument(group.primary, 1) +
+                            "' from a function whose return type is '" + argument(group.primary, 2) + "'"};
+            }
+            return {.code = "no-conversion",
+                    .message = "no conversion from '" + argument(group.primary, 1) + "' to '" +
+                        argument(group.primary, 2) + "'"};
+        }},
+        {diag::err_ovl_no_viable_member_function_in_call, [](const clang_report_group& group, node_kind) -> phrased {
+            if (const auto* note = note_with(group, "no known conversion from")) {
+                return {.code = "argument-conversion",
+                        .message = "no '" + argument(group.primary, 0) + "' takes '" + quoted(note->message, 0) + "'"};
+            }
+            return {.code = "no-viable-call",
+                    .message = "no member '" + argument(group.primary, 0) + "' can be called with these arguments"};
+        }},
+        {diag::err_ovl_no_viable_function_in_init, [](const clang_report_group& group, node_kind) -> phrased {
+            static const auto counts =
+                std::regex{R"(requires (single argument|(at least |at most |)\d+ arguments?)[^,]*, but (\d+))"};
+            auto takes = std::set<std::string>{};
+            auto given = std::string{};
+            for (const auto& note : group.notes) {
+                auto match = std::smatch{};
+                if (std::regex_search(note.message, match, counts)) {
+                    takes.insert(match[1] == "single argument" ? "1 argument" : match[1].str());
+                    given = match[3];
+                }
+            }
+            if (!given.empty()) {
+                auto list = std::string{};
+                for (const auto& value : takes) list += (list.empty() ? "" : " or ") + value;
+                return {.code = "constructor-arguments",
+                        .message = "'" + argument(group.primary, 0) + "' cannot be constructed from " +
+                            plural(given, "argument") + "; its constructors take " + list};
+            }
+            return {.code = "constructor-arguments",
+                    .message = "no constructor of '" + argument(group.primary, 0) + "' accepts these arguments"};
+        }},
+        {diag::err_typecheck_invalid_operands, [](const clang_report_group& group, node_kind) -> phrased {
+            return {.code = "invalid-operands",
+                    .message = "no operator takes operands of types '" + argument(group.primary, 0) + "' and '" +
+                        argument(group.primary, 1) + "'"};
+        }},
+        {diag::err_typecheck_assign_const, [](const clang_report_group& group, node_kind) -> phrased {
+            return {.code = "assign-to-const",
+                    .message = "cannot assign to '" + quoted(group.primary.message) + "': it is const",
+                    .at = phrased::place::range};
+        }},
+        {diag::ext_init_list_type_narrowing, narrowing},
+        {diag::ext_init_list_variable_narrowing, narrowing},
+        {diag::ext_init_list_constant_narrowing, narrowing},
+        {diag::err_static_assert_failed, static_assertion},
+        {diag::err_static_assert_requirement_failed, static_assertion},
+    };
+    return entries;
+}
+
+}
+
+auto phrase(const clang_report_group& group, node_kind kind) -> phrased {
+    if (const auto found = table().find(group.primary.id); found != table().end()) {
+        return found->second(group, kind);
+    }
+    const auto warning = group.primary.level == DiagnosticsEngine::Warning;
+    return {.code = warning ? "compiler-warning" : "compiler-error", .message = group.primary.message,
+            .clang_text = true, .notes_explain = true};
+}
+
+auto context_note(unsigned id) -> bool {
+    switch (id) {
+    case diag::note_template_class_instantiation_here:
+    case diag::note_template_member_class_here:
+    case diag::note_function_template_spec_here:
+    case diag::note_template_member_function_here:
+    case diag::note_template_static_data_member_def_here:
+    case diag::note_template_type_alias_instantiation_here:
+    case diag::note_template_exception_spec_instantiation_here:
+    case diag::note_template_nsdmi_here:
+    case diag::note_template_default_arg_checking:
+    case diag::note_in_declaration_of_implicit_special_member:
+    case diag::note_function_template_deduction_instantiation_here:
+    case diag::note_template_requirement_instantiation_here:
+    case diag::note_checking_constraints_for_function_here:
+    case diag::note_checking_constraints_for_template_id_here:
+    case diag::note_constraint_substitution_here:
+    case diag::note_init_list_narrowing_silence:
+        return true;
+    default: return false;
+    }
+}
+
+auto declaration_note(unsigned id) -> bool {
+    switch (id) {
+    case diag::note_declared_at:
+    case diag::note_previous_decl:
+    case diag::note_entity_declared_at:
+    case diag::note_callee_decl:
+    case diag::note_member_declared_at:
+    case diag::note_previous_definition:
+    case diag::note_typecheck_assign_const:
+        return true;
+    default: return false;
+    }
+}
+
+auto candidate_note(unsigned id) -> bool {
+    static const auto candidates = [] {
+        auto ids = std::set<unsigned>{};
+#define DIAG(ENUM, ...) \
+    if (std::string_view{#ENUM}.starts_with("note_ovl_candidate")) ids.insert(diag::ENUM);
+#include <clang/Basic/DiagnosticSemaKinds.inc>
+#undef DIAG
+        return ids;
+    }();
+    return candidates.contains(id);
+}
+
+}

@@ -1,0 +1,17 @@
+// Source: metafunctions.md "enum" and "flag_enum": the underlying type is an
+// integer type, a character type included, spelled with a Cpp2, Cpp1 or
+// `<cstdint>` name, a name of an alias of one, or a `decltype`.
+myint: type == i32;
+a: @enum<myint> type = { x; y; }
+b: @enum<char> type = { x; y; }
+c: @enum<std::size_t> type = { x; y; }
+d: @flag_enum<ulong> type = { x; y; }
+z: i16 = 0;
+e: @enum<decltype(z)> type = { x; y; }
+f: @enum<char16_t> type = { x; y; }
+g: @flag_enum<char8_t> type = { x; y; }
+main: () = {
+    std::cout << a::y.to_string() << " " << b::y.to_string() << " " << c::y.to_string() << " "
+              << (d::x | d::y).to_string() << " " << e::y.to_string() << " " << f::y.to_string() << " " << (g::x | g::y).to_string() << "\n";
+    std::cout << sizeof(b) << sizeof(f) << "\n";
+}

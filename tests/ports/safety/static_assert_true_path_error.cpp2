@@ -1,0 +1,7 @@
+// Source: written for cppfrontier. Only `static_assert(false)` ends a path:
+// one whose condition holds falls through.
+// expect-error: (6,1): error: not every path returns a value
+kind: <T> (x: T) -> int = {
+    if constexpr std::is_integral_v<T> { return 1; } else { static_assert(sizeof(T) > 0u); }
+}
+main: () = { _ = kind(1); }

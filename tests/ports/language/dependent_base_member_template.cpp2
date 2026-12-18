@@ -1,0 +1,21 @@
+// Source: Cpp1 `template<class U> using Inner = typename B<T>::template
+// Inner<U>;` for a member template of a dependent base, ported. Cpp1 cannot
+// name a member template in a using-declaration, so `using B<T>::Inner;`
+// lowers to an alias template of it. Upstream emits `using B<T>::Inner;`,
+// which leaves `Inner<int>` unparsed.
+B: <T> type = {
+    Inner: <U> type = { public v: U = (); }
+}
+D: <T> type = {
+    this: B<T> = ();
+    using B<T>::Inner;
+    get: (this) -> int = {
+        i: Inner<int> = ();
+        i.v = 5;
+        return i.v;
+    }
+}
+main: () = {
+    d: D<long> = ();
+    std::cout << d.get() << "\n";
+}

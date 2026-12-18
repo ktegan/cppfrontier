@@ -1,0 +1,22 @@
+// Source: LANGUAGE.md "Types on the left of `is`": the initializer of a
+// variable template, at namespace or type scope, sees its template
+// parameters, so `T is int` and `inspect T` there query the type, as in a
+// class template's members. Upstream emits `cpp2::impl::is<int>(T)`, which
+// does not compile.
+Num: <T> concept = std::integral<T>;
+is_int: <T> bool == T is int;
+kind: <T> std::string_view == inspect T -> std::string_view { is int = "int"; is Num = "integral"; is _ = "other"; };
+S: type = {
+    is_int: <T> bool == T is int;
+    kind: <T> std::string_view == inspect T -> std::string_view { is int = "int"; is _ = "other"; };
+}
+X: <T> type = {
+    is_int: bool == T is int;
+    kind: std::string_view == inspect T -> std::string_view { is int = "int"; is _ = "other"; };
+}
+main: () = {
+    std::cout << is_int<int> << is_int<char> << " " << kind<int> << " " << kind<long> << " "
+              << kind<double> << "\n";
+    std::cout << S::is_int<int> << S::is_int<char> << " " << S::kind<int> << " " << S::kind<char> << "\n";
+    std::cout << X<int>::is_int << X<char>::is_int << " " << X<int>::kind << " " << X<char>::kind << "\n";
+}

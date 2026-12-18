@@ -1,0 +1,18 @@
+// Experiment comprehension: a comprehension in a `decltype` in a type, of an
+// alias, a signature or a local, is lowered as one in an expression is.
+// flags: -experiment=comprehension
+#include <iostream>
+#include <ranges>
+#include <vector>
+
+v: std::vector<int> = (1, 2, 3);
+halves: type == std::ranges::range_value_t<decltype((for v do (e) yield e * 0.5))>;
+
+first_half: (t: std::vector<int>) -> std::ranges::range_value_t<decltype((for t do (e) yield e * 0.5))> = t[0] * 0.5;
+
+main: () = {
+    w: std::vector<int> = (3, 4);
+    x: std::ranges::range_value_t<decltype((for w do (e) yield e * 0.5))> = w[1] * 0.5;
+    y: halves = 3.5;
+    std::cout << first_half(w) << " " << x << " " << y << "\n";
+}

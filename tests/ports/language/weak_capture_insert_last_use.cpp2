@@ -1,0 +1,35 @@
+// Source: LANGUAGE.md "Moves and last use": a function expression that
+// captures a local that observes a smart pointer, `:() = h$.lock()` for a
+// `std::weak_ptr` `h`, refers to what it observes, so a holder it is
+// inserted into, `handlers.push_back(...)` or `b.add(...)`, observes it
+// too, and a later call through the holder keeps `o` from being moved
+// before it: each optional copies `o`, and `lock()` still finds the
+// string.
+// Upstream moves `o` into the optional, and `lock()` returns an empty
+// pointer once it is reset.
+size_of: (p: std::shared_ptr<std::string>) -> std::size_t = { if p { return p*.size(); } return 0; }
+bus: type = {
+    handlers: std::vector<std::function<std::size_t()>> = ();
+    operator=: (out this) = { }
+    add: (inout this, f: std::function<std::size_t()>) = { handlers.push_back(f); }
+    run: (this) -> std::size_t = { r: std::size_t = 0; for handlers do (f) { r += f(); } return r; }
+}
+main: () = {
+    o: std::shared_ptr<std::string> = std::make_shared<std::string>("a shared string long enough for the heap");
+    h := std::weak_ptr(o);
+    b: bus = ();
+    b.add(:() -> std::size_t = size_of(h$.lock()));
+    bag: std::optional<std::shared_ptr<std::string>> = o;
+    std::cout << size_of(bag*) << "\n";
+    bag.reset();
+    std::cout << b.run() << "\n";
+
+    p: std::shared_ptr<std::string> = std::make_shared<std::string>("another shared string for a vector of handlers");
+    w := std::weak_ptr(p);
+    handlers: std::vector<std::function<std::size_t()>> = ();
+    handlers.push_back(:() -> std::size_t = size_of(w$.lock()));
+    other: std::optional<std::shared_ptr<std::string>> = p;
+    std::cout << size_of(other*) << "\n";
+    other.reset();
+    std::cout << handlers[0]() << "\n";
+}

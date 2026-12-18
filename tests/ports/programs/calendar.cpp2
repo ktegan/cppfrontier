@@ -1,0 +1,168 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: calendar arithmetic: an @ordered date with
+// constructors checked by preconditions, a postcondition comparing serial()
+// with its captured old value serial()$, days-from-civil conversions, an
+// @enum weekday with a member function, month grids printed with
+// std::format, a labeled while loop with continue, and the n-th weekday of
+// a month. Upstream: an inspect initializing a local, which upstream
+// reports as an unsupported inspect statement.
+#include <iostream>
+#include <string>
+#include <vector>
+#include <array>
+#include <format>
+
+weekday: @enum type = {
+    monday; tuesday; wednesday; thursday; friday; saturday; sunday;
+    short_name: (this) -> std::string = to_string().substr(0, 2);
+}
+
+weekday_at: (i: int) -> weekday
+    pre(0 <= i && i < 7)
+= {
+    all: std::array<weekday, 7> = (weekday::monday, weekday::tuesday, weekday::wednesday,
+        weekday::thursday, weekday::friday, weekday::saturday, weekday::sunday);
+    return all[i];
+}
+
+is_leap: (y: int) -> bool = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+
+days_in: (y: int, m: int) -> int
+    pre(1 <= m && m <= 12, "month (m)$ out of range")
+= {
+    lengths: std::array<int, 12> = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31);
+    if m == 2 && is_leap(y) { return 29; }
+    return lengths[m - 1];
+}
+
+date: @ordered type = {
+    public year: int = 1970;
+    public month: int = 1;
+    public day: int = 1;
+
+    operator=: (out this) = { }
+    operator=: (out this, y: int, m: int, d: int)
+        pre(1 <= d && d <= days_in(y, m), "day (d)$ out of range for (y)$-(m)$")
+    = {
+        year = y;
+        month = m;
+        day = d;
+    }
+    operator=: (out this, that) = { year = that.year; month = that.month; day = that.day; }
+    operator=: (inout this, that) = { year = that.year; month = that.month; day = that.day; }
+
+    // Days since 1970-01-01 (Howard Hinnant's days_from_civil).
+    serial: (this) -> i64 = {
+        y: i64 = year;
+        if month <= 2 { y--; }
+        era: i64 = y / 400;
+        if y < 0 && y % 400 != 0 { era = (y - 399) / 400; }
+        yoe := y - era * 400;
+        mp: i64 = (month + 9) % 12;
+        doy := (153 * mp + 2) / 5 + day - 1;
+        doe := yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        return era * 146097 + doe - 719468;
+    }
+
+    from_serial: (z0: i64) -> date = {
+        z := z0 + 719468;
+        era: i64 = z / 146097;
+        if z < 0 { era = (z - 146096) / 146097; }
+        doe := z - era * 146097;
+        yoe := (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+        doy := doe - (365 * yoe + yoe / 4 - yoe / 100);
+        mp := (5 * doy + 2) / 153;
+        d := doy - (153 * mp + 2) / 5 + 1;
+        m := inspect mp < 10 -> i64 { is true = mp + 3; is _ = mp - 9; };
+        y := yoe + era * 400 + (m <= 2) as i64;
+        return date(unchecked_narrow<int>(y), unchecked_narrow<int>(m), unchecked_narrow<int>(d));
+    }
+
+    weekday_of: (this) -> weekday = {
+        // 1970-01-01 was a Thursday
+        w := ((serial() % 7) + 7 + 3) % 7;
+        return weekday_at(unchecked_narrow<int>(w));
+    }
+
+    add_days: (inout this, n: i64)
+        post(serial() == serial()$ + n)
+    = {
+        this = from_serial(serial() + n);
+    }
+
+    to_string: (this) -> std::string = std::format("{:04}-{:02}-{:02}", year, month, day);
+}
+
+operator-: (a: date, b: date) -> i64 = a.serial() - b.serial();
+
+print_month: (y: int, m: int) = {
+    first: date = (y, m, 1);
+    std::cout << std::format("     {:04}-{:02}\n", y, m);
+    for 0 ..< 7 do (i) { std::cout << " " << weekday_at(i).short_name(); }
+    std::cout << "\n";
+    column := first.weekday_of().get_raw_value();
+    line: std::string = std::string(unchecked_narrow<size_t>(column * 3), ' ');
+    (copy d := 1) while d <= days_in(y, m) next d++ {
+        line += std::format("{:3}", d);
+        column++;
+        if column == 7 {
+            std::cout << line << "\n";
+            line = "";
+            column = 0;
+        }
+    }
+    if !line.empty() { std::cout << line << "\n"; }
+}
+
+// The n-th given weekday of a month, or the last one for n == -1.
+nth_weekday: (y: int, m: int, w: weekday, n: int) -> date
+    pre(n == -1 || (1 <= n && n <= 5))
+= {
+    found: std::vector<date> = ();
+    (copy d := 1) outer: while d <= days_in(y, m) next d++ {
+        candidate: date = (y, m, d);
+        if candidate.weekday_of() != w { continue outer; }
+        found.push_back(candidate);
+    }
+    if n == -1 { return found.back(); }
+    return found[n - 1];
+}
+
+main: () = {
+    epoch: date = ();
+    std::cout << "epoch " << epoch.to_string() << " is a " << epoch.weekday_of().to_string() << "\n";
+    moon: date = (1969, 7, 20);
+    std::cout << "moon landing serial " << moon.serial() << " on a " << moon.weekday_of().to_string() << "\n";
+    y2k: date = (2000, 1, 1);
+    std::cout << "days from moon landing to 2000: " << y2k - moon << "\n";
+    leap: date = (2024, 2, 28);
+    leap.add_days(1);
+    std::cout << "after 2024-02-28 comes " << leap.to_string() << "\n";
+    leap.add_days(366);
+    std::cout << "366 days later " << leap.to_string() << "\n";
+    back := leap;
+    back.add_days(-800000);
+    std::cout << "800000 days earlier " << back.to_string() << " (round trip " << (date::from_serial(back.serial()) == back) << ")\n";
+
+    ok := true;
+    (copy s: i64 = -1000000) while s <= 1000000 next s += 997 {
+        if date::from_serial(s).serial() != s { ok = false; }
+    }
+    std::cout << "serial round trips: " << ok << "\n";
+
+    std::cout << "ordered: " << (moon < y2k) << " " << (y2k <= y2k) << " " << (leap > y2k) << "\n";
+    print_month(2024, 2);
+    print_month(2026, 11);
+    std::cout << "thanksgiving 2026: " << nth_weekday(2026, 11, weekday::thursday, 4).to_string() << "\n";
+    std::cout << "last monday of may 2026: " << nth_weekday(2026, 5, weekday::monday, -1).to_string() << "\n";
+
+    meetings: std::vector<date> = ();
+    d: date = (2026, 1, 31);
+    for 0 ..< 4 do (_) {
+        meetings.push_back(d);
+        d.add_days(14);
+    }
+    std::cout << "meetings:";
+    for meetings do (m) { std::cout << " " << m.to_string() << "/" << m.weekday_of().short_name(); }
+    std::cout << "\n";
+}

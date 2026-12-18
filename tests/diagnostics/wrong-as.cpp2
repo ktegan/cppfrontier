@@ -1,0 +1,6 @@
+// expect-error: 4:12 [as-no-conversion]
+main: () = {
+    v: std::vector<int> = (1, 2);
+    s := v as std::string;
+    std::cout << s;
+}

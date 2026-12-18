@@ -1,0 +1,31 @@
+// Source: LANGUAGE.md "`#if` branches": a declaration that an earlier
+// declaration needs moves out of its conditional branch to before that one,
+// inside copies of the branch's directives, as it would without the `#if`:
+// the type `Inner` before `Outer`, which holds one, the constexpr function
+// `twice` and the constant `width` before the constant `size` and the type
+// `Frame` that use them, and `Deep`, in a branch nested in the one that holds
+// `Shell`, out of the inner branch only.
+#include <iostream>
+#define HAS_INNER 1
+#define HAS_SIZE 1
+#define HAS_DEEP 1
+Outer: type = { public inner: Inner = (); }
+size: int == twice(width);
+Frame: type = { public w: int = width; }
+#if HAS_INNER
+Inner: type = { public x: int = 42; }
+#endif
+#if HAS_SIZE
+twice: (n: int) -> int == n * 2;
+width: int == 3;
+#endif
+#if HAS_INNER
+Shell: type = { public deep: Deep = (); }
+#if HAS_DEEP
+Deep: type = { public d: int = 7; }
+#endif
+#endif
+main: () = {
+    std::cout << Outer().inner.x << " " << size << " " << Frame().w << " "
+              << Shell().deep.d << "\n";
+}

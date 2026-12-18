@@ -1,0 +1,11 @@
+arith: 42 7 (steps 9, depth 0)
+fact: 120 (steps 63, depth 0)
+swap: 1 2 (steps 5, depth 0)
+underflow: error at 2: stack underflow
+loop: error at 0: step limit
+bad: error: unknown op frobnicate
+push 2; dup; mul; print; halt; 
+ops: push add sub mul dup swap jz jmp load store print halt 
+from_string: op::jz1
+halt as u8: 11
+<empty> "hi"

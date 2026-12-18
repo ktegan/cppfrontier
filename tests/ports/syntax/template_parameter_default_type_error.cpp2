@@ -1,0 +1,12 @@
+// Source: declarations.md: a type parameter's default is a type, checked as
+// any declared type is, so a name juxtaposed with it or a C-style array is
+// reported where it is written.
+// expect-error: (8,18): error: 'zs::inner' is not part of the type - is a ',', '=' or ';' missing?
+// expect-error: (9,32): error: 'x' is not part of the type - is a ',', '=' or ';' missing?
+// expect-error: (10,18): error: C-style array types are not allowed, use std::array instead
+zs: namespace = { inner: type = { } }
+g: <T: type = zs zs::inner> type = { }
+h: <T: type = std::vector<int> x> () = { }
+k: <T: type = int[3]> type = { }
+ok: <T: type = std::vector<std::vector<int>>, U: type = zs::inner> type = { }
+main: () = { }

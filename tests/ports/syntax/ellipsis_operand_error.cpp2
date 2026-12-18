@@ -1,0 +1,15 @@
+// A '...' that is a whole item of a list has no operand to expand or fold;
+// a ',' in a call's parentheses separates arguments, never a fold's operands.
+// expect-error: (9,13): error: '...' needs an operand
+// expect-error: (10,17): error: '...' needs an operand
+// expect-error: (11,16): error: '...' needs an operand
+// expect-error: (12,13): error: '...' needs an operand
+// expect-error: (13,40): error: '...' needs an operand
+g: (x...: int) = { }
+f: () = { g(...); }
+h: () = { x := (...); }
+k: () = { g(1, ...); }
+m: () = { g(..., 1); }
+n: (xs...: int) = { g(1, xs...); g(xs, ...); }
+
+main: () = { }

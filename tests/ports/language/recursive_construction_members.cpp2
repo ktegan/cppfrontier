@@ -1,0 +1,87 @@
+// Source: types.md "operator=": a copy or move constructor may read `that`'s
+// members, pass `that` by `in`, or make another type from it, none of which
+// constructs its own type from `that`. In a move constructor `that` is moved
+// only at its last use, so a copy before it calls the copy constructor. A
+// template parameter `U` that the call names, `f<summary>(that)`, is not
+// deduced, and a `move` parameter binds `move that` without constructing.
+// recursive_construction_error.cpp2 has the forms that call the constructor
+// being defined.
+#include <iostream>
+
+summary: type = {
+    public total: int = 0;
+    operator=: (implicit out this, x: widget) = { total = x.v * 10; }
+}
+
+holder: type = {
+    public v: int = 0;
+    operator=: (out this, move x: sprocket) = { v = x.v; }
+}
+
+widget: type = {
+    public v: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = {
+        v = that.v + 1;
+        s: summary = that;
+        std::cout << "copy widget " << s.total << " " << read(that) << "\n";
+        f := :() -> int = that.v$;
+        v += f();
+        std::cout << "as summary " << total_of<summary>(that) << "\n";
+    }
+}
+
+read: (x: widget) -> int = x.v;
+total_of: <U> (copy x: U) -> int = x.total;
+
+gadget: type = {
+    public v: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = {
+        v = that.v;
+        std::cout << "copy gadget\n";
+    }
+    operator=: (out this, move that) = {
+        before := that;
+        v = before.v + that.v;
+        std::cout << "move gadget " << v << "\n";
+    }
+}
+
+sprocket: type = {
+    public v: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { v = that.v; }
+    operator=: (out this, move that) = {
+        h: holder = (move that);
+        v = h.v + 5;
+        std::cout << "move sprocket " << v << "\n";
+    }
+}
+
+bolt: type = {
+    public v: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { v = that.v; }
+    operator=: (out this, move that) = {
+        v = peek(move that) + 1;
+        std::cout << "move bolt " << v << "\n";
+    }
+}
+
+peek: <U> (move x: U) -> int = x.v;
+
+main: () = {
+    a: widget = ();
+    b: widget = a;
+    std::cout << b.v << "\n";
+    c: gadget = ();
+    d: gadget = (move c);
+    std::cout << d.v << "\n";
+    e: sprocket = ();
+    f: sprocket = (move e);
+    std::cout << f.v << "\n";
+    g: bolt = ();
+    h: bolt = (move g);
+    std::cout << h.v << "\n";
+}

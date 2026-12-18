@@ -1,0 +1,463 @@
+// Source: written for cppfrontier as a whole program. A small TOML-like
+// configuration reader: a tokenizer over a string_view, a parser producing
+// a table tree of variant values, and a formatter.
+// Exercises: string_view tokens, a std::variant value tree owned through
+// unique_ptr tables, std::optional and std::expected results, moves of
+// subtrees into parents, and a formatter over the tree.
+
+#include <cctype>
+#include <charconv>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+tok_kind: @enum type = {
+    ident;
+    string_lit;
+    integer;
+    floating;
+    boolean;
+    equals;
+    lbracket;
+    rbracket;
+    comma;
+    dot;
+    newline;
+    eof;
+    bad;
+}
+
+token: @struct type = {
+    kind: tok_kind = tok_kind::eof;
+    text: std::string_view = ();
+    line: int = 0;
+    col: int = 0;
+}
+
+lexer: type = {
+    src: std::string_view;
+    pos: std::size_t = 0;
+    line: int = 1;
+    line_start: std::size_t = 0;
+
+    operator=: (out this, s: std::string_view) = { src = s; }
+
+    at_end: (this) -> bool = pos >= src.size();
+    peek: (this) -> char = { if at_end() { return '\0'; } return src[pos]; }
+
+    skip_blank: (inout this) = {
+        while !at_end() {
+            c := peek();
+            if c == ' ' || c == '\t' || c == '\r' { pos++; }
+            else if c == '#' {
+                while !at_end() && peek() != '\n' { pos++; }
+            }
+            else { break; }
+        }
+    }
+
+    make: (this, k: tok_kind, start: std::size_t) -> token = {
+        return (k, src.substr(start, pos - start), line, cpp2::unchecked_narrow<int>(start - line_start + 1));
+    }
+
+    next: (inout this) -> token = {
+        skip_blank();
+        start := pos;
+        if at_end() { return make(tok_kind::eof, start); }
+        c := peek();
+        pos++;
+        if c == '\n' {
+            t := make(tok_kind::newline, start);
+            line++;
+            line_start = pos;
+            return t;
+        }
+        if c == '=' { return make(tok_kind::equals, start); }
+        if c == '[' { return make(tok_kind::lbracket, start); }
+        if c == ']' { return make(tok_kind::rbracket, start); }
+        if c == ',' { return make(tok_kind::comma, start); }
+        if c == '.' { return make(tok_kind::dot, start); }
+        if c == '"' {
+            while !at_end() && peek() != '"' && peek() != '\n' {
+                if peek() == '\\' { pos++; }
+                pos++;
+            }
+            if at_end() || peek() != '"' { return make(tok_kind::bad, start); }
+            pos++;
+            return make(tok_kind::string_lit, start);
+        }
+        if std::isdigit(c as u8) != 0 || c == '-' || c == '+' {
+            is_float := false;
+            while !at_end() && (std::isdigit(peek() as u8) != 0 || peek() == '.' || peek() == '_') {
+                if peek() == '.' { is_float = true; }
+                pos++;
+            }
+            if is_float { return make(tok_kind::floating, start); }
+            return make(tok_kind::integer, start);
+        }
+        if std::isalpha(c as u8) != 0 || c == '_' {
+            while !at_end() && (std::isalnum(peek() as u8) != 0 || peek() == '_' || peek() == '-') { pos++; }
+            word := src.substr(start, pos - start);
+            if word == "true" || word == "false" { return make(tok_kind::boolean, start); }
+            return make(tok_kind::ident, start);
+        }
+        return make(tok_kind::bad, start);
+    }
+}
+
+// Values: a table owns its children through unique_ptr so the tree can be
+// moved around cheaply.
+
+
+array_value: @struct type = {
+    items: std::vector<std::variant<std::int64_t, double, bool, std::string>> = ();
+}
+
+value: type == std::variant<std::int64_t, double, bool, std::string, array_value, std::unique_ptr<table>>;
+
+table: type = {
+    public entries: std::map<std::string, value, std::less<>> = ();
+    public order: std::vector<std::string> = ();
+
+    set: (inout this, key: std::string, move v: value) -> bool = {
+        if entries.contains(key) { return false; }
+        order.push_back(key);
+        _ = entries.emplace(key, move v);
+        return true;
+    }
+
+    find: (this, key: std::string_view) -> * const value = {
+        it := entries.find(key);
+        if it == entries.end() { return nullptr; }
+        return it*.second&;
+    }
+
+    // Find or create the sub-table at key.
+    subtable: (inout this, key: std::string_view) -> std::optional<* table> = {
+        it := entries.find(key);
+        if it == entries.end() {
+            child := unique.new<table>();
+            raw := child.get();
+            _ = set(std::string(key), move child);
+            return raw;
+        }
+        if std::holds_alternative<std::unique_ptr<table>>(it*.second) {
+            return std::get<std::unique_ptr<table>>(it*.second).get();
+        }
+        return std::nullopt;
+    }
+}
+
+parse_error: @struct type = {
+    message: std::string = ();
+    line: int = 0;
+    col: int = 0;
+}
+
+unescape: (raw: std::string_view) -> std::string = {
+    assert(raw.ssize() >= 2);
+    inner := raw.substr(1, raw.size() - 2);
+    out: std::string = ();
+    out.reserve(inner.size());
+    i: std::size_t = 0;
+    while i < inner.size() next i++ {
+        c := inner[i];
+        if c == '\\' && i + 1 < inner.size() {
+            i++;
+            e := inner[i];
+            if e == 'n' { out.push_back('\n'); }
+            else if e == 't' { out.push_back('\t'); }
+            else { out.push_back(e); }
+        }
+        else { out.push_back(c); }
+    }
+    return out;
+}
+
+parse_int: (text: std::string_view) -> std::optional<std::int64_t> = {
+    digits: std::string = ();
+    for text do (c) { if c != '_' && c != '+' { digits.push_back(c); } }
+    result: std::int64_t = 0;
+    first := digits.data();
+    last := std::to_address(digits.end());
+    r := std::from_chars(first, last, result);
+    if r.ec != std::errc() || r.ptr != last { return std::nullopt; }
+    return result;
+}
+
+parse_float: (text: std::string_view) -> std::optional<double> = {
+    result: double = 0;
+    r := std::from_chars(text.data(), std::to_address(text.end()), result);
+    if r.ec != std::errc() { return std::nullopt; }
+    return result;
+}
+
+scalar: type == std::variant<std::int64_t, double, bool, std::string>;
+
+parser: type = {
+    lex: lexer;
+    cur: token = ();
+    public errors: std::vector<parse_error> = ();
+
+    operator=: (out this, src: std::string_view) = {
+        lex = (src);
+        cur = lex.next();
+    }
+
+    advance: (inout this) -> token = {
+        t := cur;
+        cur = lex.next();
+        return t;
+    }
+
+    error: (inout this, msg: std::string, t: token) = {
+        errors.push_back(:parse_error = (msg, t.line, t.col));
+    }
+
+    skip_line: (inout this) = {
+        while cur.kind != tok_kind::newline && cur.kind != tok_kind::eof { _ = advance(); }
+    }
+
+    expect: (inout this, k: tok_kind, what: std::string_view) -> bool = {
+        if cur.kind == k { _ = advance(); return true; }
+        error("expected (what)$, found '(cur.text)$'", cur);
+        return false;
+    }
+
+    key_path: (inout this, out path: std::vector<std::string_view>) -> bool = {
+        path = ();
+        if cur.kind != tok_kind::ident && cur.kind != tok_kind::string_lit {
+            error("expected a key", cur);
+            return false;
+        }
+        path.push_back(advance().text);
+        while cur.kind == tok_kind::dot {
+            _ = advance();
+            if cur.kind != tok_kind::ident {
+                error("expected a key after '.'", cur);
+                return false;
+            }
+            path.push_back(advance().text);
+        }
+        return true;
+    }
+
+    parse_scalar: (inout this) -> std::optional<scalar> = {
+        t := advance();
+        if t.kind == tok_kind::string_lit { return scalar(unescape(t.text)); }
+        if t.kind == tok_kind::boolean { return scalar(t.text == "true"); }
+        if t.kind == tok_kind::integer {
+            if parse_int(t.text) is (std::nullopt) {
+                error("bad integer", t);
+                return std::nullopt;
+            }
+            return scalar(parse_int(t.text)*);
+        }
+        if t.kind == tok_kind::floating {
+            f := parse_float(t.text);
+            if !f { error("bad float", t); return std::nullopt; }
+            return scalar(f*);
+        }
+        error("expected a value, found '(t.text)$'", t);
+        return std::nullopt;
+    }
+
+    parse_value: (inout this) -> std::optional<value> = {
+        if cur.kind == tok_kind::lbracket {
+            _ = advance();
+            arr: array_value = ();
+            while cur.kind != tok_kind::rbracket {
+                s := parse_scalar();
+                if !s { return std::nullopt; }
+                arr.items.push_back(s*);
+                if cur.kind == tok_kind::comma { _ = advance(); }
+                else if cur.kind != tok_kind::rbracket {
+                    error("expected ',' or ']'", cur);
+                    return std::nullopt;
+                }
+            }
+            _ = advance();
+            return value(arr);
+        }
+        s := parse_scalar();
+        if !s { return std::nullopt; }
+        return std::visit(:(x) -> value = x, s*);
+    }
+
+    // Descend from root along path, creating tables.
+    descend: (inout this, root: *table, path: std::span<const std::string_view>, t: token) -> *table = {
+        tab := root;
+        for path do (part) {
+            next := tab*.subtable(part);
+            if !next {
+                error("'(part)$' is not a table", t);
+                return nullptr;
+            }
+            tab = next*;
+        }
+        return tab;
+    }
+
+    parse_document: (inout this) -> std::unique_ptr<table> = {
+        root := unique.new<table>();
+        current := root.get();
+        while cur.kind != tok_kind::eof {
+            if cur.kind == tok_kind::newline { _ = advance(); continue; }
+            start := cur;
+            if cur.kind == tok_kind::lbracket {
+                _ = advance();
+                path: std::vector<std::string_view>;
+                if !key_path(out path) || !expect(tok_kind::rbracket, "']'") {
+                    skip_line();
+                    continue;
+                }
+                d := descend(root.get(), path, start);
+                if d { current = d; }
+                else { skip_line(); }
+                continue;
+            }
+            path: std::vector<std::string_view>;
+            if !key_path(out path) { skip_line(); continue; }
+            if !expect(tok_kind::equals, "'='") { skip_line(); continue; }
+            v := parse_value();
+            if !v { skip_line(); continue; }
+            parent := descend(current, std::span(path).first(path.size() - 1), start);
+            if !parent { skip_line(); continue; }
+            key := std::string(path.back());
+            if !parent*.set(key, move v*) {
+                error("duplicate key '(key)$'", start);
+            }
+            if cur.kind != tok_kind::newline && cur.kind != tok_kind::eof {
+                error("trailing text '(cur.text)$'", cur);
+                skip_line();
+            }
+        }
+        return root;
+    }
+}
+
+format_scalar: (s: scalar) -> std::string = {
+    return inspect s -> std::string {
+        is std::int64_t = std::to_string(s as std::int64_t);
+        is double = std::format("{}", s as double);
+        is bool = std::string(inspect s as bool -> std::string_view { is true = "true"; is _ = "false"; });
+        is std::string = "\"" + (s as std::string) + "\"";
+        is _ = "?";
+    };
+}
+
+print_table: (t: table, prefix: std::string, inout out: std::string) = {
+    for t.order do (key) {
+        v := t.entries.at(key)&;
+        if std::holds_alternative<std::unique_ptr<table>>(v*) { continue; }
+        out += prefix + key + " = ";
+        out += inspect v* -> std::string {
+            is std::int64_t = format_scalar(scalar(std::get<std::int64_t>(v*)));
+            is double = format_scalar(scalar(std::get<double>(v*)));
+            is bool = format_scalar(scalar(std::get<bool>(v*)));
+            is std::string = format_scalar(scalar(std::get<std::string>(v*)));
+            is array_value = std::invoke(:() -> std::string = {
+                parts: std::string = "[";
+                sep: std::string_view = "";
+                for std::get<array_value>(v$*).items do (item) {
+                    parts += sep;
+                    parts += format_scalar(item);
+                    sep = ", ";
+                }
+                return parts + "]";
+            });
+            is _ = "?";
+        };
+        out += "\n";
+    }
+    for t.order do (key) {
+        v := t.entries.at(key)&;
+        if std::holds_alternative<std::unique_ptr<table>>(v*) {
+            child := std::get<std::unique_ptr<table>>(v*).get();
+            name := prefix + key;
+            out += "[" + name + "]\n";
+            print_table(child*, name + ".", out);
+        }
+    }
+}
+
+lookup: (root: table, dotted: std::string_view) -> * const value = {
+    tab := root&;
+    rest := dotted;
+    while true {
+        dot := rest.find('.');
+        if dot == std::string_view::npos { return tab*.find(rest); }
+        head := rest.substr(0, dot);
+        rest = rest.substr(dot + 1);
+        v := tab*.find(head);
+        if !v || !std::holds_alternative<std::unique_ptr<table>>(v*) { return nullptr; }
+        tab = std::get<std::unique_ptr<table>>(v*).get();
+    }
+}
+
+get_int: (root: table, key: std::string_view, fallback: std::int64_t) -> std::int64_t = {
+    v := lookup(root, key);
+    if v && std::holds_alternative<std::int64_t>(v*) { return std::get<std::int64_t>(v*); }
+    return fallback;
+}
+
+// Load a document, returning the tree and the error list.
+load: (text: std::string) -> (doc: std::unique_ptr<table>, errs: std::vector<parse_error>) = {
+    p: parser = (text);
+    doc = p.parse_document();
+    errs = p.errors;
+}
+
+main: () = {
+    source: std::string = R"(# server config
+title = "demo \"server\""
+version = 3
+ratio = 0.75
+debug = false
+
+[server]
+host = "localhost"
+port = 8_080
+tags = ["a", "b", 3, true]
+
+[server.limits]
+max_conn = 100
+timeout = 2.5
+
+[client]
+retries = 5
+server.port = 9
+)";
+    r := load(source);
+    out: std::string = ();
+    print_table(r.doc*, "", out);
+    std::cout << out;
+    std::cout << "errors: " << r.errs.ssize() << "\n";
+
+    std::cout << "server.port = " << get_int(r.doc*, "server.port", -1) << "\n";
+    std::cout << "server.limits.max_conn = " << get_int(r.doc*, "server.limits.max_conn", -1) << "\n";
+    std::cout << "missing = " << get_int(r.doc*, "server.nope", -1) << "\n";
+
+    // Ownership transfer: move the server table out of the document.
+    moved: std::unique_ptr<table> = ();
+    it := r.doc*.entries.find("server");
+    if it != r.doc*.entries.end() && std::holds_alternative<std::unique_ptr<table>>(it*.second) {
+        moved = std::get<std::unique_ptr<table>>(move it*.second);
+        it*.second = std::int64_t(0);
+    }
+    if moved {
+        std::cout << "moved server has " << moved*.order.ssize() << " keys\n";
+    }
+
+    bad: std::string = "a = \nb = [1, 2\n[x\nc = \"open\nd == 4\ne = 1 2\ne = 3\nf = 1\nf = 2\n";
+    r2 := load(bad);
+    for r2.errs do (e) {
+        std::cout << "error (e.line)$:(e.col)$: (e.message)$\n";
+    }
+}

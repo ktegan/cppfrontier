@@ -1,0 +1,20 @@
+// Experiment trait: an operator function template constrained by a trait is
+// checked against the archetype, also operator<, whose name ends in '<'.
+// flags: -experiment=trait
+#include <iostream>
+Shape: @trait type = { area: (this) -> double; }
+C: type = {
+    public a: double = 2;
+    area: (this) -> double = a;
+    operator=: (out this) = { }
+}
+operator<: <T: Shape> (x: T, y: T) -> bool = x.area() < y.area();
+operator<=: <T: Shape> (x: T, y: T) -> bool = x.area() <= y.area();
+operator+: <T: Shape> (x: T, y: T) -> double = x.area() + y.area();
+operator<<: <T: Shape> (inout o: std::ostream, x: T) -> forward std::ostream = o << "area " << x.area();
+main: () = {
+    small: C = ();
+    big: C = ();
+    big.a = 3;
+    std::cout << (small < big) << (big <= small) << " " << (small + big) << " " << big << "\n";
+}

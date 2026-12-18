@@ -1,0 +1,9 @@
+// Source: declarations.md "From functions to local scopes, and back again":
+// statement parameters are a parameter list, which may be empty, as upstream:
+// `() { }` is a block and `() while` a loop.
+main: () = {
+    y := 5;
+    () { std::cout << y; }
+    () while y < 7 next y++ { std::cout << y; }
+    std::cout << "\n";
+}

@@ -1,0 +1,24 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2: a call of a Cpp2 function that
+// a Cpp1 line may overload may take that overload, so an `inout` argument at
+// its last use, which moves it, is not reported.
+#include <iostream>
+#include <string>
+int clear(long x) { return int(x) + 100; }
+clear: (inout x: int) = { x = 0; }
+std::string label(std::string&& s) { return s + "!"; }
+label: (inout s: std::string) -> std::string = { s += "?"; return s; }
+N: namespace = {
+    bump: (inout x: int) -> int = { x += 1; return x; }
+}
+namespace N { inline int bump(int&& x) { return x + 10; } }
+main: () = {
+    v: int = 3;
+    std::cout << clear(v) << "\n";
+    w: int = 4;
+    clear(w);
+    std::cout << w << "\n";
+    s: std::string = "a";
+    std::cout << label(s) << "\n";
+    n: int = 5;
+    std::cout << N::bump(n) << "\n";
+}

@@ -1,0 +1,247 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: an undo and redo history over a @union of
+// insert, erase and style commands held as @struct types, a @flag_enum<u8>
+// of styles, a command that records what it overwrote when applied, a
+// generic replay over any forwarded range, and destructuring of a named
+// return.
+// Upstream: an unnamed object at expression scope cannot have a deduced
+// type, for the destructuring declaration.
+// flags: -experiment=destructuring
+#include <iostream>
+#include <vector>
+#include <string>
+#include <variant>
+#include <optional>
+#include <map>
+#include <memory>
+#include <algorithm>
+#include <functional>
+
+doc: namespace = {
+
+style: @flag_enum<u8> type = {
+    bold;
+    italic;
+    underline;
+    strike;
+}
+
+insert_cmd: @struct type = {
+    pos: std::size_t = 0;
+    text: std::string = ();
+}
+
+erase_cmd: @struct type = {
+    pos: std::size_t = 0;
+    count: std::size_t = 0;
+    removed: std::string = ();
+}
+
+style_cmd: @struct type = {
+    from: std::size_t = 0;
+    to: std::size_t = 0;
+    add: style = ();
+    previous: std::vector<style> = ();
+}
+
+command: @union type = {
+    ins: insert_cmd;
+    del: erase_cmd;
+    sty: style_cmd;
+    batch: std::vector<int>;  // indices into a group table
+}
+
+document: type = {
+    public text: std::string = ();
+    public styles: std::vector<style> = ();
+
+    operator=: (out this) = { }
+    operator=: (out this, s: std::string) = {
+        text = s;
+        styles = std::vector<style>(s.size(), style::none);
+    }
+
+    render: (this) -> (res: std::string) = {
+        res = "";
+        prev := style::none;
+        for 0 ..< text.ssize() do (i) {
+            s := styles[i];
+            if s != prev {
+                res += "<(s)$>";
+                prev = s;
+            }
+            res += text[i];
+        }
+    }
+}
+
+// Applies a command, filling in what undo needs; returns false when rejected.
+apply: (inout d: document, inout c: command) -> bool = {
+    if c.is_ins() {
+        ic := c.ins()&;
+        if ic*.pos > d.text.size() { return false; }
+        _ = d.text.insert(ic*.pos, ic*.text);
+        _ = d.styles.insert(d.styles.begin() + ic*.pos as std::ptrdiff_t, ic*.text.size(), style::none);
+        return true;
+    }
+    if c.is_del() {
+        ec := c.del()&;
+        if ec*.pos + ec*.count > d.text.size() { return false; }
+        ec*.removed = d.text.substr(ec*.pos, ec*.count);
+        _ = d.text.erase(ec*.pos, ec*.count);
+        first := d.styles.begin() + ec*.pos as std::ptrdiff_t;
+        _ = d.styles.erase(first, first + ec*.count as std::ptrdiff_t);
+        return true;
+    }
+    if c.is_sty() {
+        sc := c.sty()&;
+        if sc*.to > d.text.size() || sc*.from > sc*.to { return false; }
+        sc*.previous.clear();
+        for sc*.from ..< sc*.to do (i) {
+            sc*.previous.push_back(d.styles[i]);
+            d.styles[i] |= sc*.add;
+        }
+        return true;
+    }
+    return false;
+}
+
+revert: (inout d: document, c: command) = {
+    if c.is_ins() {
+        _ = d.text.erase(c.ins().pos, c.ins().text.size());
+        first := d.styles.begin() + c.ins().pos as std::ptrdiff_t;
+        _ = d.styles.erase(first, first + c.ins().text.size() as std::ptrdiff_t);
+    } else if c.is_del() {
+        e := c.del();
+        _ = d.text.insert(e.pos, e.removed);
+        _ = d.styles.insert(d.styles.begin() + e.pos as std::ptrdiff_t, e.removed.size(), style::none);
+    } else if c.is_sty() {
+        s := c.sty();
+        i := s.from;
+        for s.previous do (p) {
+            d.styles[i] = p;
+            i++;
+        }
+    }
+}
+
+describe: (c: command) -> std::string = {
+    if c.is_ins() { return "insert \"(c.ins().text)$\" at (c.ins().pos)$"; }
+    if c.is_del() { return "erase (c.del().count)$ at (c.del().pos)$ (\"(c.del().removed)$\")"; }
+    if c.is_sty() { return "style [(c.sty().from)$, (c.sty().to)$) +(c.sty().add)$"; }
+    if c.is_batch() { return "batch of (c.batch().ssize())$"; }
+    return "empty";
+}
+
+history: type = {
+    done: std::vector<command> = ();
+    undone: std::vector<command> = ();
+    public log: std::vector<std::string> = ();
+
+    operator=: (out this) = { }
+
+    execute: (inout this, inout d: document, copy c: command) -> bool = {
+        if !apply(d, c) {
+            log.push_back("rejected: (describe(c))$");
+            return false;
+        }
+        log.push_back("do: (describe(c))$");
+        done.push_back(c);
+        undone.clear();
+        return true;
+    }
+
+    undo: (inout this, inout d: document) -> bool = {
+        if done.empty() { return false; }
+        c := done.back();
+        done.pop_back();
+        revert(d, c);
+        log.push_back("undo: (describe(c))$");
+        undone.push_back(c);
+        return true;
+    }
+
+    redo: (inout this, inout d: document) -> bool = {
+        if undone.empty() { return false; }
+        c := undone.back();
+        undone.pop_back();
+        ok := apply(d, c);
+        assert(ok);
+        log.push_back("redo: (describe(c))$");
+        done.push_back(c);
+        return true;
+    }
+
+    depth: (this) -> (done_n: i64, undone_n: i64) = {
+        done_n = done.ssize();
+        undone_n = undone.ssize();
+    }
+}
+
+make_insert: (pos: std::size_t, text: std::string) -> command = {
+    c: command = ();
+    c.set_ins(insert_cmd(pos, text));
+    return c;
+}
+
+make_erase: (pos: std::size_t, n: std::size_t) -> command = {
+    c: command = ();
+    c.set_del(erase_cmd(pos, n, ""));
+    return c;
+}
+
+make_style: (from: std::size_t, to: std::size_t, s: style) -> command = {
+    c: command = ();
+    c.set_sty(style_cmd(from, to, s, :std::vector<style> = ()));
+    return c;
+}
+
+} // namespace doc
+
+replay: <Seq> (inout h: doc::history, inout d: doc::document, forward cmds: Seq) -> int
+    requires std::ranges::range<std::remove_cvref_t<Seq>>
+= {
+    accepted := 0;
+    for cmds do (c) {
+        if h.execute(d, c) { accepted++; }
+    }
+    return accepted;
+}
+
+main: () = {
+    d: doc::document = ("hello world");
+    h: doc::history = ();
+
+    cmds: std::vector<doc::command> = (
+        doc::make_insert(5, ","),
+        doc::make_style(0, 5, doc::style::bold),
+        doc::make_style(3, 9, doc::style::italic | doc::style::underline),
+        doc::make_erase(6, 6),
+        doc::make_insert(99, "bad"),
+        doc::make_insert(6, " there")
+    );
+    n := replay(h, d, cmds);
+    std::cout << "accepted (n)$ of (cmds.ssize())$\n";
+    std::cout << d.render() << "\n";
+
+    (dn, un) := h.depth();
+    std::cout << "depth (dn)$/(un)$\n";
+
+    while h.undo(d) {
+        std::cout << "  " << d.render() << "\n";
+    }
+    for 1 ..= 3 do (_) {
+        _ = h.redo(d);
+    }
+    std::cout << "after 3 redos: " << d.render() << "\n";
+    _ = h.execute(d, doc::make_erase(0, 1));
+    std::cout << "redo now: (h.redo(d))$\n";
+    std::cout << d.render() << "\n";
+
+    for h.log do (line) { std::cout << "log: " << line << "\n"; }
+
+    s := doc::style::bold | doc::style::strike;
+    std::cout << "has bold (s.has(doc::style::bold))$ has italic (s.has(doc::style::italic))$ (s)$\n";
+    s.clear(doc::style::bold);
+    std::cout << "cleared: (s)$ none: (doc::style::none)$\n";
+}

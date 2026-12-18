@@ -1,0 +1,26 @@
+// A template parameter's type, and a templated function's parameter and return
+// types, cannot contain a function expression or an inspect expression, which
+// lowers to a lambda: the declaration and the definition of the template would each have
+// their own lambda, and so declare different templates, as for a 'requires'
+// clause. Upstream emits both, and the Cpp1 compiler reports an ambiguous call.
+// expect-error: (13,18): error: a template parameter's type, or a templated function's parameter or return type, cannot contain a function expression
+// expect-error: (14,18): error: a template parameter's type, or a templated function's parameter or return type, cannot contain a function expression
+// expect-error: (15,8): error: a template parameter's type, or a templated function's parameter or return type, cannot contain a function expression
+// expect-error: (16,14): error: a template parameter's type, or a templated function's parameter or return type, cannot contain a function expression
+// expect-error: (17,18): error: a template parameter's type, or a templated function's parameter or return type, cannot contain an inspect expression
+// expect-error: (18,8): error: a template parameter's type, or a templated function's parameter or return type, cannot contain a function expression
+// expect-error: (20,24): error: a template parameter's type, or a templated function's parameter or return type, cannot contain a function expression
+a: <T> (t: T) -> decltype(:(x: T) -> T = x;(t)) = t;
+b: <T> (t: T, u: std::array<int, :() -> int = 2;()>) -> T = t;
+c: <N: decltype(:() -> int = 1;())> () -> int = N;
+d: (t: _) -> decltype(:() -> int = 1;()) = t;
+e: <T> (t: T) -> decltype(inspect t -> int { is _ = 1; }) = 2;
+Y: <N: decltype(:() -> int = 1;())> type = { }
+X: <T> type = {
+    m: (this, t: T) -> decltype(:() -> int = 1;()) = t;
+}
+// Defaults are written once, and a function that is not a template has one
+// signature.
+f: <T, N: int = :() -> int = 2;()> (t: T, g := :(x: T) -> T = x + 1;) -> T = g(t) * N;
+h: (t: int) -> decltype(:() -> int = 1;()) = t;
+main: () = { }

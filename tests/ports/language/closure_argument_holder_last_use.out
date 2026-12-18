@@ -1,0 +1,3 @@
+2 [ranges::for_each first, long enough for the heap]
+2 [a function of this program second]
+2 [a closure local second]

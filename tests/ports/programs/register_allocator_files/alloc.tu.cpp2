@@ -1,0 +1,69 @@
+// The second unit: linear-scan allocation and rewriting to physical registers.
+#include "liveness.h2"
+#include <algorithm>
+
+ra: namespace = {
+
+linear_scan: (ivs: std::vector<interval>, regs: int) -> allocation
+    pre(regs > 0)
+    pre(std::ranges::is_sorted(ivs, :(a: interval, b: interval) -> bool = a.start < b.start;))
+= {
+    result: allocation = ();
+    active: std::vector<interval> = ();
+    free_regs: std::set<int> = ();
+    for 0 ..< regs do (r) { _ = free_regs.insert(r); }
+    next_slot := 0;
+
+    for ivs do (cur) {
+        // expire old intervals
+        expired := std::ranges::partition(active, :(a: interval) -> bool = a.end >= cur$.start;);
+        for expired do (e) { _ = free_regs.insert(result.phys[e.reg]); }
+        _ = active.erase(expired.begin(), expired.end());
+
+        if free_regs.empty() {
+            // spill the active interval that ends last, or the current one
+            last := std::ranges::max_element(active, :(a: interval, b: interval) -> bool = a.end < b.end;);
+            if last* .end > cur.end {
+                victim := last*;
+                result.phys[cur.reg] = result.phys[victim.reg];
+                _ = result.phys.erase(victim.reg);
+                result.slots[victim.reg] = next_slot++;
+                last* = cur;
+            } else {
+                result.slots[cur.reg] = next_slot++;
+            }
+            result.spills++;
+        } else {
+            r := free_regs.begin()*;
+            _ = free_regs.erase(free_regs.begin());
+            result.phys[cur.reg] = r;
+            active.push_back(cur);
+        }
+    }
+    return result;
+}
+
+where: (r: ir::vreg, a: allocation) -> std::string = {
+    if a.phys.contains(r) { return "r(a.phys.at(r))$"; }
+    if a.slots.contains(r) { return "[sp+(a.slots.at(r) * 8)$]"; }
+    return "?";
+}
+
+rewrite: (p: ir::program, a: allocation) -> std::vector<std::string> = {
+    lines: std::vector<std::string> = ();
+    for p.code do (ins) {
+        s: std::string = "";
+        if ins.dst.valid() { s = where(ins.dst, a) + " = "; }
+        s += ins.op.to_string();
+        for ins.args do (o) {
+            s += " ";
+            if o.is_reg() { s += where(o.reg(), a); }
+            else { s += ir::show(o); }
+        }
+        lines.push_back(s);
+    }
+    ir::built_programs++;
+    return lines;
+}
+
+} // namespace ra

@@ -1,0 +1,110 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: metafunctions on class templates: @interface, @union,
+// @value, @struct with a requires clause, @polymorphic_base, a variadic
+// holder with a fold through std::apply, and @enum<u8> and @flag_enum<u8>.
+#include <format>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+
+// Metafunctions on templates.
+sink: @interface <T> type = {
+    put: (inout this, x: T);
+    flushed: (this) -> std::vector<T>;
+}
+
+vector_sink: <T> type = {
+    this: sink<T> = ();
+    items: std::vector<T> = ();
+    operator=: (out this) = { }
+    put: (override inout this, x: T) = { items.push_back(x); }
+    flushed: (override this) -> std::vector<T> = items;
+}
+
+either: @union <L, R> type = {
+    left: L;
+    right: R;
+}
+
+pair_of: @value <A, B> type = {
+    public a: A = ();
+    public b: B = ();
+    operator=: (out this, x: A, y: B) = { a = x; b = y; }
+}
+
+point_t: @struct <T> type requires std::is_arithmetic_v<T> = {
+    x: T = 0;
+    y: T = 0;
+    norm1: (this) -> T = std::abs(x) + std::abs(y);
+}
+
+base_shape: @polymorphic_base <Scalar> type = {
+    area: (virtual this) -> Scalar;
+    name: (virtual this) -> std::string = "shape";
+}
+
+rect: <Scalar> type = {
+    this: base_shape<Scalar> = ();
+    w: Scalar = 0;
+    h: Scalar = 0;
+    operator=: (out this, w_: Scalar, h_: Scalar) = { w = w_; h = h_; }
+    area: (override this) -> Scalar = w * h;
+    name: (override this) -> std::string = "rect";
+}
+
+holder: <Ts...: type> type = {
+    public values: std::tuple<Ts...> = ();
+    operator=: (out this, xs...: Ts) = { values = (xs...); }
+    operator=: (out this, that) = { values = that.values; }
+    size: () -> std::size_t == sizeof...(Ts);
+    sum: (this) -> _ = std::apply(:(vs...: _) -> _ = (vs + ...), values);
+}
+
+level: @enum<u8> type = {
+    low;
+    mid;
+    high;
+}
+
+perms: @flag_enum<u8> type = {
+    read;
+    write;
+    exec;
+}
+
+use_sink: <T> (inout s: sink<T>, xs: std::vector<T>) = {
+    for xs do (x) { s.put(x); }
+}
+
+main: () = {
+    vs: vector_sink<int> = ();
+    use_sink(vs, :std::vector<int> = (1, 2, 3));
+    for vs.flushed() do (x) { std::cout << x << " "; }
+    std::cout << "\n";
+
+    e: either<int, std::string> = ();
+    e.set_left(5);
+    std::cout << "is_left " << e.is_left() << " " << e.left() << "\n";
+    e.set_right("text");
+    std::cout << "is_right " << e.is_right() << " " << e.right() << "\n";
+
+    p1: pair_of<int, std::string> = (1, "b");
+    p2: pair_of<int, std::string> = (1, "a");
+    std::cout << "p1 < p2: " << (p1 < p2) << ", p1 == p1: " << (p1 == p1) << "\n";
+
+    pt: point_t<double> = (-1.5, 2.0);
+    std::cout << "norm1 " << pt.norm1() << "\n";
+
+    shapes: std::vector<std::unique_ptr<base_shape<double>>> = ();
+    shapes.push_back(std::make_unique<rect<double>>(2.0, 3.5));
+    for shapes do (s) { std::cout << s*.name() << " area " << s*.area() << "\n"; }
+
+    h: holder<int, double, long> = (1, 2.5, 3l);
+    std::cout << "holder size " << holder<int, double, long>::size() << " sum " << h.sum() << "\n";
+
+    lv := level::mid;
+    std::cout << "level " << lv.to_string() << " " << (lv < level::high) << "\n";
+    pm := perms::read | perms::exec;
+    std::cout << "perms " << pm.to_string() << " has write " << ((pm & perms::write) == perms::write) << "\n";
+}

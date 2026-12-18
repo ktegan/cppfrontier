@@ -1,0 +1,170 @@
+#include "runner.hpp"
+
+#include <algorithm>
+#include <array>
+
+namespace cppfrontier {
+
+// The checks. Each is defined in its own file and listed once in `checks`.
+
+// Type constraints `_ is C` whose `C` is not a concept: not a name, or a
+// name that this translation unit declares as something else, which Clang
+// reports only as a declaration specifier error; and template parameters of
+// a type that a member of a base hides in Cpp1. Clang reports a concept's
+// arguments. (constraint_checker.cpp)
+auto check_constraints(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
+
+// `this` in a function without a `this` parameter, or in a function
+// expression in one, a name qualified by an object, `s::m`, and a member
+// of a namespace named with `.`, `N.x`. (check/language_rules.cpp)
+auto check_object_names(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
+
+// Null initialization and assignment, arithmetic and bitwise operations on
+// pointers. (check/pointer_checks.cpp)
+auto check_pointer_safety(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
+
+// Mixed-sign equality and `is` tests, literal conversions that narrow,
+// division by zero, `is std::nullopt_t` on a `std::optional` and pointers
+// compared with string literals. (check/operand_types.cpp)
+auto check_operand_types(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
+
+// The `patterns` experiment: removes the `inspect_wildcard_message` error of
+// each inspect whose coverage `check_inspect_exhaustiveness` decides.
+// (inspect_patterns.cpp)
+auto check_inspect_patterns(const check_input& input, std::vector<diagnostic>& diagnostics)
+    -> void;
+
+// The `patterns` experiment: an inspect without `is _` whose subject's type,
+// in each instantiation, is not an `@adt` or `@enum` type (or, with `sealed`,
+// a `@sealed` type) is `invalid-inspect`, and one whose unguarded
+// alternatives do not name every case of it is `inspect-not-exhaustive`.
+// (inspect_patterns.cpp)
+auto check_inspect_exhaustiveness(const check_input& input, std::vector<diagnostic>& diagnostics)
+    -> void;
+
+// The `try-operator` experiment: `?` outside a function body statement that can
+// return early, in a function with a deduced return type or named returns, or
+// on the right of `&&` or `||`. Removes the `use-before-initialization` that
+// the early return of a statement with such an error reports. (try_operator.cpp)
+auto check_try_operator(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
+
+// The `try-operator` experiment: `?` in a function whose declared return
+// type, in an instantiation, is neither a `std::expected` nor a
+// `std::optional`. (try_operator.cpp)
+auto check_try_return_type(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
+
+// The `exclusivity` experiment: an object passed `inout`, `out` or `move` to a
+// function declared in the translated file while another argument of the
+// same call mentions it or a part of it, with the passing of the function
+// that Clang chose in each instantiation. (exclusivity.cpp)
+auto check_exclusivity(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
+
+// The `use-after-move` experiment: a use of a local or parameter after an
+// explicit move, on every path (`use-after-move`) or some
+// (`use-after-maybe-move`), and a move in a loop that the next iteration
+// uses (`move-in-loop`), of a name whose type is not a scalar in an
+// instantiation. With `linear`, it also checks the `@linear` values.
+// (use_after_move.cpp)
+auto check_use_after_move(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
+
+// The `linear` experiment: a value of a `@linear` type that a path does not
+// consume (`linear-not-consumed`) or consumes twice (`linear-consumed-twice`),
+// where a call consumes it when the function Clang chose takes it `copy`,
+// `move` or `forward`. Under `use-after-move` its check does this.
+// (use_after_move.cpp)
+auto check_linear(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
+
+// A temporary that a view, pointer or reference stored past its
+// full-expression refers into: through a `[[clang::lifetimebound]]`
+// parameter or a standard function that returns a reference or a view, or
+// a view made of it. (check/dangling_views.cpp)
+auto check_dangling_views(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
+
+// A returned view of an object the function owns, `v[0]` of a local
+// `std::vector<std::string>` returned as a `std::string_view`, where the
+// type of the part is the compiler's. (check/dangling.cpp)
+auto check_returned_views(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
+
+namespace {
+
+constexpr auto checks = std::array{
+    check{.name = "constraints", .phase = check_phase::pre_clang, .run = check_constraints},
+    // A parameter list or base that recovery skipped may leave `this` undeclared.
+    check{.name = "object-names", .phase = check_phase::pre_clang, .run = check_object_names,
+          .after_errors = false},
+    check{.name = "pointer-safety", .phase = check_phase::typed, .run = check_pointer_safety},
+    check{.name = "operand-types", .phase = check_phase::typed, .run = check_operand_types},
+    check{.name = "dangling-views", .phase = check_phase::typed, .run = check_dangling_views},
+    check{.name = "returned-views", .phase = check_phase::typed, .run = check_returned_views},
+    check{.name = "inspect-patterns", .phase = check_phase::pre_clang,
+          .experiment = experiment_id{"patterns"}, .run = check_inspect_patterns},
+    check{.name = "try-operator", .phase = check_phase::pre_clang,
+          .experiment = experiment_id{"try-operator"}, .run = check_try_operator},
+    check{.name = "inspect-exhaustiveness", .phase = check_phase::typed,
+          .experiment = experiment_id{"patterns"}, .run = check_inspect_exhaustiveness},
+    check{.name = "try-return-type", .phase = check_phase::typed,
+          .experiment = experiment_id{"try-operator"}, .run = check_try_return_type},
+    check{.name = "exclusivity", .phase = check_phase::typed,
+          .experiment = experiment_id{"exclusivity"}, .run = check_exclusivity},
+    check{.name = "use-after-move", .phase = check_phase::typed,
+          .experiment = experiment_id{"use-after-move"}, .run = check_use_after_move},
+    check{.name = "linear", .phase = check_phase::typed,
+          .experiment = experiment_id{"linear"}, .run = check_linear},
+};
+
+}
+
+auto registered_checks() -> std::span<const check> { return checks; }
+
+namespace {
+
+auto runs(const check& entry, check_phase phase, const translation_options& options) -> bool {
+    return entry.phase == phase && (!entry.experiment || options.experiments.enabled(*entry.experiment));
+}
+
+}
+
+auto has_checks(check_phase phase, const translation_options& options) -> bool {
+    return std::ranges::any_of(checks, [&](const check& entry) { return runs(entry, phase, options); });
+}
+
+auto run_checks(check_phase phase, const check_input& input, std::vector<diagnostic>& diagnostics)
+    -> void {
+    for (const auto& entry : checks) {
+        if (!runs(entry, phase, input.options)) continue;
+        if (!entry.after_errors &&
+            std::any_of(diagnostics.begin(), diagnostics.end(), [](const diagnostic& value) {
+                return value.severity == diagnostic_severity::error;
+            })) {
+            continue;
+        }
+        entry.run(input, diagnostics);
+    }
+}
+
+auto drop_restated(std::vector<diagnostic>& compiled, const std::vector<diagnostic>& typed) -> void {
+    const auto restates = [](std::string_view typed_code, std::string_view code) {
+        if (typed_code == "mixed-sign-comparison") return code == typed_code;
+        // Clang's -Wdangling: "object backing the pointer 'a' will be destroyed ...".
+        if (typed_code == "dangling-view") return code == "compiler-warning";
+        return typed_code == "narrowing-assignment" && (code == "narrowing-conversion" || code == "compiler-warning");
+    };
+    // Clang reports the early return of a `?` at the start of its line's
+    // statement, "cannot return 'std::nullopt_t' from ...".
+    const auto restates_try = [](const diagnostic& error, const diagnostic& value) {
+        return error.code == "try-operator-return-type" && value.code == "return-conversion" &&
+            value.span.begin.line == error.span.begin.line && value.span.begin <= error.span.begin &&
+            (value.message.starts_with("cannot return 'std::nullopt_t'") ||
+             value.message.starts_with("cannot return 'std::unexpected<"));
+    };
+    std::erase_if(compiled, [&](const diagnostic& value) {
+        return std::ranges::any_of(typed, [&](const diagnostic& error) {
+            return error.severity == diagnostic_severity::error &&
+                ((restates(error.code, value.code) && error.span.begin <= value.span.begin &&
+                  value.span.begin <= error.span.end) ||
+                 restates_try(error, value));
+        });
+    });
+}
+
+}

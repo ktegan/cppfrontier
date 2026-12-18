@@ -1,0 +1,32 @@
+// Source: hello-world.md "Order-independent by default": a type holds whole
+// the arguments of `std::optional`, `std::variant`, `std::pair`, `std::tuple`
+// and `std::array`, so it is defined after them when they name it only
+// through `std::shared_ptr`, directly or through aliases, also for templates.
+#include <array>
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <tuple>
+#include <variant>
+#include <vector>
+node: @struct type = { v: std::variant<alt, rep>; }
+rep: @struct type = { body: std::shared_ptr<node> = (); }
+alt: @struct type = { options: std::vector<std::shared_ptr<node>> = (); }
+holder: @struct type = {
+    o: std::optional<leaf> = ();
+    p: std::pair<leaf, int> = ();
+    t: std::tuple<int, leaf> = ();
+    a: std::array<leaf, 2> = ();
+}
+leaf: @struct type = { up: std::shared_ptr<holder> = (); k: int = 7; }
+tnode: type == tnode_t<int>;
+tnode_t: @struct <T: type> type = { v: std::variant<trep, T>; }
+trep: type == trep_t<int>;
+trep_t: @struct <T: type> type = { body: std::shared_ptr<tnode> = (); }
+main: () = {
+    n: node = (rep());
+    h: holder = ();
+    t: tnode = (trep());
+    std::cout << n.v.index() << " " << h.p.first.k << std::get<1>(h.t).k << h.a[1].k << " "
+              << h.o.has_value() << " " << t.v.index() << "\n";
+}

@@ -1,0 +1,29 @@
+// Source: LANGUAGE.md "Macros in Cpp2": a later Cpp1 line outside braces
+// that names a macro may declare the words it holds through it, so what
+// names `Made`, `foo`, `lim` or `Thing` follows `MAKE(Made);`,
+// `DECLARE_FOO;`, `CONST(lim, 3);` or `MAKE(Thing);`: a function's
+// declaration, a type template whose parameter default names it, an alias,
+// a concept, an object, a type and a function in a namespace.
+#include <iostream>
+#define MAKE(name) struct name { int value = 9; }
+#define CONST(name, v) constexpr int name = v
+#define DECLARE_FOO struct foo { int value = 4; }
+f: (x: foo) -> int = x.value;
+Box: <T: type = Made> type = { public v: T = (); }
+A: type == Made;
+is_made: <T> concept = std::same_as<T, Made>;
+twice_lim: int = lim * 2;
+holder: type = { public m: Made = (); get: (this, x: Made) -> int = x.value + m.value; }
+N: namespace = {
+    g: (x: Thing) -> int = x.value + 1;
+}
+CONST(lim, 3);
+MAKE(Made);
+DECLARE_FOO;
+namespace N { MAKE(Thing); }
+main: () = {
+    b: Box = ();
+    a: A = ();
+    std::cout << f(foo()) << " " << b.v.value << " " << a.value << " " << is_made<A> << " "
+              << twice_lim << " " << holder().get(Made()) << " " << N::g(N::Thing()) << "\n";
+}

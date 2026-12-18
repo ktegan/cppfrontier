@@ -1,0 +1,51 @@
+// Source: LANGUAGE.md "Moves and last use": a local or statement parameter
+// of type `std::reference_wrapper`, or initialized by `std::ref(s)`,
+// `std::cref(s)`, `std::addressof(s)`, `std::tie(s)` or
+// `std::forward_as_tuple(s)`, or of a standard class template with a view
+// argument,
+// `std::optional<std::string_view>`, refers to the names its initializer
+// mentions, as a view does, so a later mention keeps them from being moved
+// before it. Upstream moves `s`, `t`, `u`, `p`, `q`, `a`, `b` and `c`, and the reads
+// find a moved-from string or freed memory.
+sinks: (copy s: std::string) = std::cout << "sinks " << s.ssize() << "\n";
+main: () = {
+    s: std::string = "a string long enough to be on the heap";
+    r := std::ref(s);
+    sinks(s);
+    std::cout << r.get().ssize() << "\n";
+
+    t: std::string = "another string long enough for the heap";
+    w: std::reference_wrapper<std::string> = t;
+    copied := w;
+    sinks(t);
+    std::cout << copied.get().ssize() << "\n";
+
+    u: std::string = "a third string long enough for the heap";
+    (c := std::cref(u)) {
+        sinks(u);
+        std::cout << c.get().ssize() << "\n";
+    }
+
+    p: std::string = "a string whose address is taken by a call";
+    at := std::addressof(p);
+    sinks(p);
+    std::cout << at*.ssize() << "\n";
+
+    q: std::string = "a string that tuples of references hold";
+    tied := std::tie(q);
+    forwarded := std::forward_as_tuple(q);
+    sinks(q);
+    std::cout << std::get<0>(tied).ssize() << " " << std::get<0>(forwarded).ssize() << "\n";
+
+    a: std::string = "a fourth string long enough for the heap";
+    o: std::optional<std::string_view> = a;
+    sinks(a);
+    std::cout << o*.substr(0, 8) << "\n";
+
+    b: std::string = "a fifth string long enough for the heap";
+    c: std::string = "a sixth string long enough for the heap";
+    words: std::vector<std::pair<std::string_view, int>> = ((b, 1), (c, 2));
+    sinks(b);
+    sinks(c);
+    for words do (w) { std::cout << w.first.substr(2, 5) << w.second << "\n"; }
+}

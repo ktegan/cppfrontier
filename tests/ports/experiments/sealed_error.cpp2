@@ -1,0 +1,17 @@
+// Experiment sealed: an inspect of a @sealed type that misses a derived type,
+// and one that misses a case of a @sealed derived type.
+// flags: -experiment=sealed
+// errors-from: clang
+// expect-error: inspect of 'Shape' does not cover Square - add alternatives or 'is _'
+// expect-error: inspect of 'Node' does not cover Branch - add alternatives or 'is _'
+Shape: @sealed @polymorphic_base type = { area: (virtual this) -> double; }
+Circle: type = { this: Shape = (); area: (override this) -> double = 1.0; }
+Square: type = { this: Shape = (); area: (override this) -> double = 2.0; }
+name: (s: Shape) -> int = inspect s -> int { is Circle = 1; };
+Node: @sealed @interface type = { size: (this) -> int; }
+Leaf: type = { this: Node = (); size: (override this) -> int = 1; }
+Branch: @sealed @interface type = { this: Node = (); }
+Pair: type = { this: Branch = (); size: (override this) -> int = 2; }
+Many: type = { this: Branch = (); size: (override this) -> int = 3; }
+count: (n: Node) -> int = inspect n -> int { is Leaf = 1; is Pair = 2; };
+main: () = { }

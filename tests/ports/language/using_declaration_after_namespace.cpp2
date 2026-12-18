@@ -1,0 +1,19 @@
+// Source: namespaces.md "using" and hello-world.md "Order-independent by
+// default": a namespace `M` whose type, object or function names its later
+// constant `j` defines `j` ahead of that member, inside `M`; a later
+// `using M::j;` in another namespace does not move ahead of `M` with it, so
+// it follows the definition of `M::j`. Upstream emits the using-declarations
+// before `M::j` and `M::k` are declared, so it does not compile.
+M: namespace = {
+    T: type = { public v: int = j * 10; }
+    a: std::array<int, j> = ();
+    f: () -> int = j + k;
+    j: int == 3;
+    k: int == 4;
+}
+N: namespace = {
+    using M::j;
+    using M::k;
+    g: () -> int = j * k;
+}
+main: () = { std::cout << M::T().v << " " << M::a.size() << " " << M::f() << " " << N::j << " " << N::g() << "\n"; }

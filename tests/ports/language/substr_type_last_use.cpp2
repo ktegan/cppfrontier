@@ -1,0 +1,18 @@
+// Source: LANGUAGE.md "Moves and last use", Statement parameters: `substr`
+// of a standard string is a string of its type, so `text.substr(2).size()`
+// is a standard size, a number that refers to nothing, and `text` is moved
+// at its last use, as upstream does. A `substr` of a view is still a view
+// of what that view refers to.
+sink: (move s: std::string) -> std::size_t = s.size();
+take: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    text: std::string = "hello world";
+    n := text.substr(2).size();
+    std::cout << sink(text) << "\n";
+    std::cout << n << "\n";
+    owner: std::string = "a long string that is not in the small buffer";
+    view: std::string_view = owner;
+    part := view.substr(2).substr(0, 4);
+    std::cout << take(owner) << "\n";
+    std::cout << part << "\n";
+}

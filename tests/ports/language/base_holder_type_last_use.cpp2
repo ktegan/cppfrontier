@@ -1,0 +1,29 @@
+// Source: LANGUAGE.md "Moves and last use": a type of this program with a
+// base of a holder type is a holder type, `derived` with `this: base` for a
+// `base` holding views. So a value assigned to a local of it, also through
+// a member of the base, `d.add(s)`, or of its own, `d.add_twice(t)`, refers
+// to the names it mentions, and a later mention of the local keeps each
+// string from being moved before it: each `take` copies. Upstream moves `s`
+// and `t`, and the reads use freed storage.
+base: type = {
+    public names: std::vector<std::string_view> = ();
+    operator=: (out this) = { }
+    add: (inout this, s: std::string) = { names.push_back(s); }
+}
+derived: type = {
+    this: base = ();
+    operator=: (out this) = { }
+    add_twice: (inout this, s: std::string) = { add(s); add(s); }
+}
+take: (copy s: std::string) -> std::size_t = { u := s; return u.size(); }
+main: () = {
+    s: std::string = "a string long enough to live on the heap s";
+    d: derived = ();
+    d.add(s);
+    std::cout << take(s) << " [" << d.names[0] << "]\n";
+
+    t: std::string = "a string long enough to live on the heap t";
+    e: derived = ();
+    e.add_twice(t);
+    std::cout << take(t) << " [" << e.names[1] << "]\n";
+}

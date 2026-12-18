@@ -1,0 +1,29 @@
+// Source: LANGUAGE.md "Moves and last use": a `std::shared_ptr` assigned or
+// inserted into a part of a local whose type is a `std::weak_ptr`, or a
+// standard class template of them, `h.w = sp;` or `g.ws.push_back(tp);`,
+// is observed rather than taken over, so a later mention of the local
+// keeps the shared pointer from being moved before it: each `take` copies,
+// and `lock()` still finds the string.
+// Upstream moves `sp` and `tp`, and `lock()` returns an empty pointer.
+whandle: @struct type = {
+    w: std::weak_ptr<std::string> = ();
+    ws: std::vector<std::weak_ptr<std::string>> = ();
+}
+take: (copy p: std::shared_ptr<std::string>) -> std::size_t = {
+    n := p*.size();
+    p.reset();
+    return n;
+}
+main: () = {
+    sp := std::make_shared<std::string>("a shared string long enough for the heap");
+    h: whandle = ();
+    h.w = sp;
+    n := take(sp);
+    std::cout << n << " [" << h.w.lock()* << "]\n";
+
+    tp := std::make_shared<std::string>("another shared string long enough for the heap");
+    g: whandle = ();
+    g.ws.push_back(tp);
+    m := take(tp);
+    std::cout << m << " [" << g.ws[0].lock()* << "]\n";
+}

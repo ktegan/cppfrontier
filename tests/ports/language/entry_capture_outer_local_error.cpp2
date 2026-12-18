@@ -1,0 +1,31 @@
+// Source: contracts.md postconditions and expressions.md "Captures": a
+// function expression's postcondition capture that names one of its parameters
+// or its named return value is taken on entry to each call, inside the
+// function expression, where a local outside it is not in scope, also in an
+// interpolation and in a nested function expression; the local is captured on
+// its own. A compile-time mention and a member, which `this` reaches, are not
+// errors. Upstream does not accept contracts on a function expression.
+// expect-error: (18,70): error: 'n' is declared outside this function expression, but this postcondition capture names its parameter or return value, so it is taken on entry to each call, where 'n' is not in scope - capture 'n' on its own, as 'n$'
+// expect-error: (19,65): error: 'n' is declared outside this function expression
+// expect-error: (20,45): error: 'n' is declared outside this function expression
+// expect-error: (23,73): error: 'k' is declared outside this function expression
+X: type = {
+    public m: int = 1;
+    get: (this) = :(w: int) post(w + m == (w + m)$) = { };
+}
+main: () = {
+    n := 2;
+    a := :(inout w: std::vector<int>) post(w.ssize() == (w.ssize() + n)$ - 1) = w.push_back(1);
+    b := :(inout w: std::vector<int>) post(true, "((w.ssize() + n)$)$") = w.push_back(1);
+    c := :() -> (r: int = 0) post(r == (r + n)$) = { };
+    d := :(w: int) post(w == (w + sizeof(n))$ - sizeof(n)) = { };
+    e := :(k: int) = {
+        f := :(inout w: std::vector<int>) post(w.ssize() > (w.ssize() - k)$) = w.push_back(1);
+        _ = f;
+    };
+    _ = a;
+    _ = b;
+    _ = c;
+    _ = d;
+    _ = e;
+}

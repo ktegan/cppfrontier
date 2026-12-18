@@ -1,0 +1,30 @@
+// Source: functions.md: overloads are told apart by their parameters, an
+// expression body deduces the result type, and `x.f(args)` calls the member
+// `f` of `x`'s type, or `f(x, args)` when it has none. Such a call waits only
+// for the overloads its arguments select: `A().f(1)` for `f: (this, n: int)`,
+// `B().val()` for `val: (b: B)`, `this.f(0.5)` for `f: (this, d: double)`,
+// so none forms a cycle with the overload that calls it.
+// Upstream: emits them in source order, which the Cpp1 compiler rejects.
+#include <iostream>
+#include <string>
+A: type = {
+    public v: int = 2;
+    f: (this, n: int) -> _ = v + n + B().g(0.5);
+    f: (this, s: std::string) -> _ = s.ssize() + B().h();
+    f: (this, d: double) -> _ = d * 2;
+    k: (this, n: int) -> _ = n + this.f(0.5);
+}
+B: type = {
+    g: (this, d: double) -> _ = d * 2;
+    h: (this) -> _ = A().f(1);
+}
+P: @struct type = { v: int = 2; }
+Q: @struct type = { w: int = 3; }
+val: (p: P) -> _ = p.v + Q().val();
+val: (q: Q) -> _ = q.w + P().cnt();
+cnt: (p: P) -> _ = p.v;
+cnt: (q: Q) -> _ = q.w + Q().val();
+main: () = {
+    std::cout << A().f(std::string("ab")) << " " << A().k(1) << " " << P().val() << " "
+              << Q().cnt() << "\n";
+}

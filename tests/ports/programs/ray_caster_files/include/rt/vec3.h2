@@ -1,0 +1,51 @@
+// Three-component vectors with value semantics.
+#include <cmath>
+#include <format>
+#include <string>
+
+rt: namespace = {
+
+vec3: @partially_ordered_value type = {
+    public x: double = 0.0;
+    public y: double = 0.0;
+    public z: double = 0.0;
+
+    operator=: (out this, x_: double, y_: double, z_: double) = {
+        x = x_;
+        y = y_;
+        z = z_;
+    }
+
+    operator+: (this, o: vec3) -> vec3 = vec3(x + o.x, y + o.y, z + o.z);
+    operator-: (this, o: vec3) -> vec3 = vec3(x - o.x, y - o.y, z - o.z);
+    operator*: (this, k: double) -> vec3 = vec3(x * k, y * k, z * k);
+    operator-: (this) -> vec3 = vec3(-x, -y, -z);
+    operator+=: (inout this, o: vec3) -> forward vec3 = {
+        x += o.x;
+        y += o.y;
+        z += o.z;
+        return this;
+    }
+
+    length_squared: (this) -> double = x * x + y * y + z * z;
+    length: (this) -> double = std::sqrt(length_squared());
+}
+
+operator*: (k: double, v: vec3) -> vec3 = v * k;
+
+dot: (a: vec3, b: vec3) -> double = a.x * b.x + a.y * b.y + a.z * b.z;
+
+cross: (a: vec3, b: vec3) -> vec3 =
+    vec3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+
+unit: (v: vec3) -> vec3
+    pre(v.length_squared() > 0.0, "unit of a zero vector")
+= v * (1.0 / v.length());
+
+lerp: (a: double, b: double, t: double) -> double == a + (b - a) * t;
+
+clamp01: (v: double) -> double == std::max(0.0, std::min(1.0, v));
+
+to_string: (v: vec3) -> std::string = "((v.x:.2f)$, (v.y:.2f)$, (v.z:.2f)$)";
+
+}

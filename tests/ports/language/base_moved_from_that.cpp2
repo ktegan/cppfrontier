@@ -1,0 +1,32 @@
+// Source: types.md "operator=": the move constructor and move assignment
+// generated from a copy constructor and copy assignment that write
+// `Base = that;` move the base at that last use of `that`, as the
+// generated memberwise `Base = that` does, instead of copying it.
+#include <iostream>
+counted: type = {
+    public copies: int = 0;
+    public moves: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { copies = that.copies + 1; moves = that.moves; }
+    operator=: (out this, move that) = { copies = that.copies; moves = that.moves + 1; }
+    operator=: (inout this, that) = { copies = that.copies + 1; moves = that.moves; }
+    operator=: (inout this, move that) = { copies = that.copies; moves = that.moves + 1; }
+}
+derived: type = {
+    this: counted = ();
+    operator=: (out this) = { }
+    operator=: (out this, that) = { counted = that; }
+    operator=: (inout this, that) = { counted = that; }
+}
+main: () = {
+    x: derived = ();
+    y: derived = x;
+    std::cout << y.copies << y.moves << " ";
+    z: derived = (move y);
+    std::cout << z.copies << z.moves << " ";
+    z = x;
+    std::cout << z.copies << z.moves << " ";
+    w: derived = ();
+    w = (move z);
+    std::cout << w.copies << w.moves << "\n";
+}

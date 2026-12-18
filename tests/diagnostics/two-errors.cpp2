@@ -1,0 +1,8 @@
+// expect-error: 6:20 [no-member]
+// expect-error: 7:18 [undeclared-name]
+point: type = { public x: int = 0; }
+main: () = {
+    p: point = ();
+    std::cout << p.y;
+    std::cout << q;
+}

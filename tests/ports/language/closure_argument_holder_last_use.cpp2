@@ -1,0 +1,33 @@
+// Source: LANGUAGE.md "Moves and last use": a call given a function
+// expression that captures the address of a local, `v&$`, or a local
+// pointer to one, `p$` for `p := v&;`, or given a local initialized with
+// one, may call it with its other arguments or their elements, so it
+// assigns that local from them: after
+// `std::ranges::for_each(words, :(w: std::string) = v&$*.push_back(w););` or
+// `each(words, g);`, a later mention of `v` keeps `words` from being moved:
+// each `count` copies.
+// Upstream moves each vector, and the views read freed memory.
+count: (copy v: std::vector<std::string>) -> std::size_t = v.size();
+each: (v: std::vector<std::string>, f) = { for v do (x) f(x); }
+mk: (s: std::string) -> std::vector<std::string> = (s + " first, long enough for the heap", s + " second");
+main: () = {
+    a := mk("ranges::for_each");
+    va: std::vector<std::string_view> = ();
+    _ = std::ranges::for_each(a, :(w: std::string) = va&$*.push_back(w););
+    na := count(a);
+    std::cout << na << " [" << va[0] << "]\n";
+
+    b := mk("a function of this program");
+    vb: std::vector<std::string_view> = ();
+    pb := vb&;
+    each(b, :(w: std::string) = pb$*.push_back(w););
+    nb := count(b);
+    std::cout << nb << " [" << vb[1] << "]\n";
+
+    c := mk("a closure local");
+    vc: std::string_view = ();
+    g := :(w: std::string) = { vc&$* = w; };
+    each(c, g);
+    nc := count(c);
+    std::cout << nc << " [" << vc << "]\n";
+}

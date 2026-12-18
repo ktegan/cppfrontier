@@ -1,0 +1,18 @@
+// Source: types.md operator= and upstream's parser: a destructor, a move
+// function (`move that`) and `swap(this, that)` are noexcept, so declaring
+// one `throws` is an error rather than a program that terminates when it
+// throws. A copy function and other `move this` functions may throw.
+// expect-error: (11,28): error: a destructor, move or swap function is noexcept, so it cannot be declared 'throws'
+// expect-error: (12,38): error: a destructor, move or swap function is noexcept, so it cannot be declared 'throws'
+// expect-error: (13,40): error: a destructor, move or swap function is noexcept, so it cannot be declared 'throws'
+// expect-error: (14,30): error: a destructor, move or swap function is noexcept, so it cannot be declared 'throws'
+resource: type = {
+    operator=: (out this) = { }
+    operator=: (move this) throws = { }
+    operator=: (out this, move that) throws = { }
+    operator=: (inout this, move that) throws = { }
+    swap: (inout this, that) throws = { }
+    operator=: (out this, that) throws = { }
+    release: (move this) throws = { }
+}
+main: () = { }

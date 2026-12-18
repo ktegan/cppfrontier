@@ -1,0 +1,13 @@
+// Source: cppfront options.md "-output" (a `.h2` header is translated to a
+// `.h`): a header with its own `#ifndef` guard keeps the definitions of its
+// Cpp2 declarations under the guard with their declarations, so with the
+// guard's macro already defined it declares and defines nothing, and this
+// file's `shared` and `counter` are the only ones.
+#include <iostream>
+#define HEADER_USER_GUARD
+#include "header_user_guard.h2"
+counter: type = { public n: int = 1; }
+shared: () -> int = 5;
+main: () = {
+    std::cout << shared() << " " << counter().n << "\n";
+}

@@ -1,0 +1,11 @@
+// Source: function expressions are unnamed, so no `::` qualifies one; the
+// `::` is reported, not emitted before the lambda.
+// expect-error: (7,10): error: '::' is not part of an expression - is an operand missing?
+// expect-error: (8,11): error: '::' is not part of an expression - is an operand missing?
+N: namespace = { }
+main: () = {
+    f := :: :() -> int = 1;
+    h := N:: :() -> int = 3;
+    g := :() -> int = 2;
+    std::cout << f() + g() + h();
+}

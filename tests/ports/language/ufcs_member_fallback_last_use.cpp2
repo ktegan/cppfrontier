@@ -1,0 +1,21 @@
+// Source: functions.md (UFCS): `x.f()` calls the member when it can, else the
+// non-member. A `const` receiver binds no `inout this` member, and a call
+// with another number of arguments than every member takes calls a
+// non-member, so the last uses `cx.g()` and `x.g(5)` pass their receivers to
+// the non-member `g`, which takes them `in`: neither is `inout-last-use`.
+#include <iostream>
+
+counter: type = {
+    public n: int = 1;
+    g: (inout this) -> int = { n++; return 20; }
+    operator=: (out this) = { }
+}
+g: (c: counter) -> int = 30 + c.n;
+g: (c: counter, k: int) -> int = 40 + k + c.n;
+
+main: () = {
+    cx: const counter = ();
+    std::cout << cx.g() << "\n";
+    x: counter = ();
+    std::cout << x.g(5) << "\n";
+}

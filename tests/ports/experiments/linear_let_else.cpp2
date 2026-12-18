@@ -1,0 +1,35 @@
+// Experiment linear (docs/EXPERIMENTS.md) with let-else: `move h` consumes
+// a @linear let-else name, also a destructured one, which refers into its
+// value (linear_let_else_error.cpp2).
+// flags: -experiment=linear -experiment=let-else -experiment=destructuring
+#include <iostream>
+
+Handle: @linear type = {
+    public id: int;
+    operator=: (out this, id_: int) = { id = id_; }
+    release: (move this) = { }
+}
+
+close: (move h: Handle) = {
+    std::cout << "close " << h.id << "\n";
+    h.release();
+}
+
+make: (i: int) -> std::optional<Handle> = {
+    if i > 1 { return (); }
+    return Handle(i);
+}
+
+pair: (move v: std::variant<int, std::pair<Handle, int>>) = {
+    (a, b) := v as std::pair<Handle, int> else { return; }
+    close(move a);
+    std::cout << b << "\n";
+}
+
+main: () = {
+    for (0, 1, 2) do (i) {
+        h := make(i) as Handle else { continue; }
+        close(move h);
+    }
+    pair(std::pair(Handle(5), 6));
+}

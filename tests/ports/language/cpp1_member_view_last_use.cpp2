@@ -1,0 +1,36 @@
+// Source: LANGUAGE.md "Moves and last use": a member function of a Cpp1
+// class is of unknown result type, so a local initialized by `p.name()`
+// refers into its object and arguments as its type decides when the Cpp1
+// is compiled: a view keeps `p` from being moved while it is used. One of
+// an owning type does not, and an operator function is not a data member,
+// so `person` is not a holder type and the copy `r` does not refer to `q`:
+// `q` moves. Each `take` but the last copies its argument; upstream moves
+// `p` and `t`, so the views read freed strings.
+#include <iostream>
+#include <string>
+#include <string_view>
+struct person {
+    std::string n;
+    std::string_view name() const { return n; }
+    [[nodiscard]] const char* text() const;
+    std::string upper() const { return std::string(1, char(n[0] - 32)) + n.substr(1); }
+    person& operator=(const person&) = default;
+    bool operator==(const person&) const = default;
+};
+inline const char* person::text() const { return n.c_str(); }
+take: (copy p: person) -> std::size_t = p.n.size();
+main: () = {
+    p: person = ("a name long enough to live on the heap, p");
+    v := p.name();
+    np := take(p);
+    std::cout << np << " [" << v << "]\n";
+    t: person = ("a name long enough to live on the heap, t");
+    c := t.text();
+    nt := take(t);
+    std::cout << nt << " [" << c << "]\n";
+    q: person = ("a name long enough to live on the heap, q");
+    u := q.upper();
+    r: person = q;
+    nq := take(q);
+    std::cout << nq << " [" << u << "] " << (r == person("a name long enough to live on the heap, q")) << "\n";
+}

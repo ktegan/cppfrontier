@@ -1,0 +1,169 @@
+// The IR shared by every unit: opcodes, virtual registers, operands and
+// instructions of a straight-line program with labels and jumps.
+#include <iostream>
+#include <string>
+#include <vector>
+#include <map>
+#include <set>
+#include <unordered_map>
+#include <optional>
+#include <functional>
+
+ir: namespace = {
+
+opcode: @enum type = {
+    li;      // dst = imm
+    add;     // dst = a + b
+    sub;
+    mul;
+    mov;     // dst = a
+    blt;     // if a < b goto label
+    jmp;
+    label;
+    ret;     // return a
+    print;
+}
+
+reg_class: @flag_enum type = {
+    caller_saved;
+    callee_saved;
+    argument;
+}
+
+vreg: @ordered @hashable type = {
+    public id: int = -1;
+    operator=: (out this) = { }
+    operator=: (out this, i: int) = { id = i; }
+    operator=: (out this, that) = { id = that.id; }
+    valid: (this) -> bool = id >= 0;
+    to_string: (this) -> std::string = "v(id)$";
+}
+
+operand: @union type = {
+    reg: vreg;
+    imm: i64;
+    target: std::string;
+}
+
+reg_op: (r: vreg) -> operand = {
+    o: operand = ();
+    o.set_reg(r);
+    return o;
+}
+imm_op: (v: i64) -> operand = {
+    o: operand = ();
+    o.set_imm(v);
+    return o;
+}
+label_op: (s: std::string) -> operand = {
+    o: operand = ();
+    o.set_target(s);
+    return o;
+}
+
+show: (o: operand) -> std::string = {
+    if o.is_reg() { return o.reg().to_string(); }
+    if o.is_imm() { return "#(o.imm())$"; }
+    if o.is_target() { return o.target(); }
+    return "_";
+}
+
+instr: @copyable type = {
+    public op: opcode = opcode::ret;
+    public dst: vreg = ();
+    public args: std::vector<operand> = ();
+
+    operator=: (out this) = { }
+    operator=: (out this, o: opcode, d: vreg, a: std::vector<operand>) = {
+        op = o;
+        dst = d;
+        args = a;
+    }
+
+    uses: (this) -> (res: std::vector<vreg>) = {
+        res = ();
+        for args do (a) {
+            if a.is_reg() { res.push_back(a.reg()); }
+        }
+    }
+
+    to_string: (this) -> std::string = {
+        s: std::string = "";
+        if dst.valid() { s = "(dst.to_string())$ = "; }
+        s += "(op)$";
+        for args do (a) { s += " " + show(a); }
+        return s;
+    }
+}
+
+program: type = {
+    public code: std::vector<instr> = ();
+    next_reg: int = 0;
+
+    operator=: (out this) = { }
+    operator=: (out this, that) = {
+        code = that.code;
+        next_reg = that.next_reg;
+    }
+
+    fresh: (inout this) -> vreg = {
+        r: vreg = (next_reg);
+        next_reg++;
+        return r;
+    }
+    reg_count: (this) -> int = next_reg;
+
+    emit: (inout this, o: opcode, d: vreg, args: std::vector<operand>) -> vreg = {
+        code.push_back(instr(o, d, args));
+        return d;
+    }
+
+    // dst-producing helpers
+    li: (inout this, v: i64) -> vreg = {
+        d := fresh();
+        return emit(opcode::li, d, :std::vector<operand> = (imm_op(v)));
+    }
+    bin: (inout this, o: opcode, a: vreg, b: vreg) -> vreg
+        pre(o == opcode::add || o == opcode::sub || o == opcode::mul)
+    = {
+        d := fresh();
+        return emit(o, d, :std::vector<operand> = (reg_op(a), reg_op(b)));
+    }
+    mov: (inout this, d: vreg, a: vreg) = { _ = emit(opcode::mov, d, :std::vector<operand> = (reg_op(a))); }
+    label: (inout this, name: std::string) = { _ = emit(opcode::label, vreg(), :std::vector<operand> = (label_op(name))); }
+    blt: (inout this, a: vreg, b: vreg, target: std::string) = {
+        _ = emit(opcode::blt, vreg(), :std::vector<operand> = (reg_op(a), reg_op(b), label_op(target)));
+    }
+    jmp: (inout this, target: std::string) = { _ = emit(opcode::jmp, vreg(), :std::vector<operand> = (label_op(target))); }
+    print: (inout this, a: vreg) = { _ = emit(opcode::print, vreg(), :std::vector<operand> = (reg_op(a))); }
+    ret: (inout this, a: vreg) = { _ = emit(opcode::ret, vreg(), :std::vector<operand> = (reg_op(a))); }
+
+    labels: (this) -> std::map<std::string, std::size_t> = {
+        m: std::map<std::string, std::size_t> = ();
+        for 0 ..< code.ssize() do (i) {
+            if code[i].op == opcode::label { m[code[i].args[0].target()] = i as std::size_t; }
+        }
+        return m;
+    }
+
+    dump: (this, inout out: std::ostream) = {
+        for 0 ..< code.ssize() do (i) {
+            out << "(i:3)$: (code[i].to_string())$\n";
+        }
+    }
+}
+
+// Counts instructions built across all units.
+built_programs: int = 0;
+
+for_each_reg: <F> (p: program, f: F) requires std::invocable<F, vreg> = {
+    seen: std::set<vreg> = ();
+    for p.code do (i) {
+        if i.dst.valid() && seen.insert(i.dst).second { f(i.dst); }
+        for i.uses() do (u) {
+            if seen.insert(u).second { f(u); }
+        }
+    }
+}
+
+} // namespace ir

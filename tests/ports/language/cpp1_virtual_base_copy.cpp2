@@ -1,0 +1,36 @@
+// Source: types.md "memberwise operator=", with Cpp1 bases.
+// Exercises: a virtual base of Cpp1 bases is initialized by the most derived
+// type, as in Cpp1, which Cpp2 cannot name as a base, so a written
+// `(out this, that)` and the move constructor generated from it
+// default-initialize it, while the `= default` copy constructor of a
+// `@value` and every copy assignment copy it.
+#include <iostream>
+struct V { int v = 0; };
+struct L : virtual V { };
+struct R : virtual V { };
+written: type = {
+    this: L = ();
+    this: R = ();
+    public n: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { n = that.n; }
+}
+valued: @value type = {
+    this: L = ();
+    this: R = ();
+    public n: int = 0;
+}
+main: () = {
+    d: written = ();
+    d.v = 5;
+    d.n = 2;
+    e: written = d;
+    f: written = ();
+    f = d;
+    std::cout << e.v << e.n << " " << f.v << f.n << "\n";
+    g: valued = ();
+    g.v = 5;
+    g.n = 2;
+    h: valued = g;
+    std::cout << h.v << h.n << "\n";
+}

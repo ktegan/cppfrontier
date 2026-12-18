@@ -1,0 +1,67 @@
+// Source: written for cppfrontier as a larger program split into a header and
+// two translation units. Exercises: a lexer of string_view tokens and a
+// recursive-descent parser in a `.h2` header building an expression tree of
+// unique_ptr nodes, Cpp1 declarations of the evaluator at its end and Cpp1
+// helper functions and a struct, and the evaluator and name collection in a
+// second unit.
+// link: calc_split.tu.cpp2
+#include "calc_split.h2"
+#include <iostream>
+
+// Cpp1 helpers that return views into their argument.
+inline auto first_word(const std::string& s) -> std::string_view {
+    auto end = s.find(' ');
+    return std::string_view(s).substr(0, end);
+}
+struct labeled { std::string_view label; double value; };
+
+report: (src: std::string_view, r: calc::parse_result) = {
+    if r.error {
+        std::cout << "error at " << r.error*.line << ": " << r.error*.text << "\n";
+        std::cout << "  " << src << "\n  " << std::string(unchecked_narrow<size_t>(r.error*.line), ' ') << "^\n";
+    }
+}
+
+stash: (copy s: std::string) -> size_t = s.size();
+
+main: () = {
+    vars: calc::env = ();
+    defs: std::vector<std::string> = ("x 3", "y 4.5", "rate 0.25");
+    for defs do (d) {
+        name := first_word(d);
+        vars[name] = std::stod(d.substr(name.size() + 1));
+    }
+    inputs: std::vector<std::string> = ("x * (y + 1)", "rate * 100 - x", "2 * (x + ", "x y", "unknown + 1");
+    results: std::vector<labeled> = ();
+    for inputs do (src) {
+        r := calc::parse(src);
+        report(src, r);
+        if !r.error {
+            v := calc::eval(r.tree*, vars);
+            used: std::vector<std::string_view> = ();
+            calc::names(r.tree*, used);
+            std::cout << src << " = " << v << " (names:";
+            for used do (u) { std::cout << " " << u; }
+            std::cout << ")\n";
+            results.push_back(labeled(src, v));
+        }
+    }
+    best := std::ranges::max_element(results, :(a: labeled, b: labeled) -> bool = a.value < b.value);
+    std::cout << "largest: " << best*.label << " = " << best*.value << "\n";
+
+    // A line built here: its tokens view it while it is handed over by copy.
+    line: std::string = "alpha + beta * 2";
+    lx: calc::lexer = (line);
+    toks := lx.all();
+    total := stash(line);
+    std::cout << "tokens " << toks.size() << " of " << total << " chars:";
+    for toks do (t) { std::cout << " [" << t.text << "]"; }
+    std::cout << " (" << lx.count << " calls)\n";
+
+    // A parse of a temporary owned here, kept alive by the vector it moves into.
+    owned: std::vector<std::string> = ();
+    expr_text: std::string = "x + rate";
+    owned.push_back(expr_text);
+    r2 := calc::parse(owned.back());
+    std::cout << owned.back() << " = " << calc::eval(r2.tree*, vars) << "\n";
+}

@@ -1,0 +1,51 @@
+// Source: LANGUAGE.md "Moves and last use": a call of a local whose function
+// expression captures the address of a local, `b&$`, or a pointer to one,
+// may write into that local, and through the pointers and
+// `std::reference_wrapper`s it holds, from the function's other captures as
+// from its arguments: after `f();` for `f := :() = b&$*.add(s&$*);`, a later
+// mention of `b` keeps `s` from being moved before it, so each `take` below
+// copies. Moving the string would leave the book's view reading freed storage.
+book: @struct type = {
+    names: std::vector<std::string_view> = ();
+    add: (inout this, s: std::string) = { names.push_back(s); }
+}
+append: (inout b: book, s: std::string) = b.add(s);
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+main: () = {
+    a: std::string = "a string long enough to live on the heap a";
+    b1: book = ();
+    f1 := :() = { b1&$*.add(a&$*); };
+    f1();
+    std::cout << take(a) << " [" << b1.names[0] << "]\n";
+
+    b: std::string = "a string long enough to live on the heap b";
+    b2: book = ();
+    p2 := b2&;
+    f2 := :() = { p2$*.add(b&$*); };
+    f2();
+    std::cout << take(b) << " [" << b2.names[0] << "]\n";
+
+    c: std::string = "a string long enough to live on the heap c";
+    b3: book = ();
+    v3: std::vector<*book> = ();
+    v3.push_back(b3&);
+    f3 := :() = { v3&$*[0]*.add(c&$*); };
+    f3();
+    std::cout << take(c) << " [" << b3.names[0] << "]\n";
+
+    d: std::string = "a string long enough to live on the heap d";
+    b4: book = ();
+    v4: std::vector<std::reference_wrapper<book>> = ();
+    v4.push_back(b4);
+    f4 := :() = { for v4&$* do (r) append(r, d&$*); };
+    f4();
+    std::cout << take(d) << " [" << b4.names[0] << "]\n";
+
+    e: std::string = "a string long enough to live on the heap e";
+    w: std::string_view = e;
+    b5: book = ();
+    f5 := :() = { b5&$*.names.push_back(w$); };
+    g5 := f5;
+    g5();
+    std::cout << take(e) << " [" << b5.names[0] << "]\n";
+}

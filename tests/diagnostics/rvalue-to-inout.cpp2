@@ -1,0 +1,7 @@
+// expect-error: 6:10 [argument-not-lvalue]
+pt: type = { public x: int = 0; }
+bump: (inout x: int) = { x++; }
+make: () -> pt = ();
+main: () = {
+    bump(make().x);
+}

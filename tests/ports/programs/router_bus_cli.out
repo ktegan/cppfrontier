@@ -1,0 +1,24 @@
+200 user ada
+200 post 77 of 2
+404 no user 9
+404 not found
+404 no user 3
+201 created
+200 user new (hits 5)
+log: GET /users/1
+log: GET /users/2/posts/77
+log: GET /users/9
+log: 404 /nothing/here
+log: GET /users/3
+log: POST /users/3
+log: GET /users/3
+evt:ada
+evt:grace
+evt:linus
+evt:barbara
+count 21 published 6 archive 1
+flags: v q dry-run
+named: level=3 out=result.txt
+positional: input.txt -literal tail
+errors: 1
+out=result.txt history 1

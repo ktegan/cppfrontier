@@ -1,0 +1,36 @@
+// The header of contract_header_link.cpp2, included by both of its
+// translation units: a contract group, its handler, and functions, a
+// constructor, a generated assignment and a template with contracts.
+violations: int = 0;
+count_violation: (msg: * const char, copy where: std::source_location) = {
+    violations++;
+    std::cout << "  " << where.line() << ": " << msg << "\n";
+}
+checks: cpp2::contract_group = (count_violation);
+
+meter: type = {
+    public n: int = 0;
+    operator=: (out this, v: int)
+        pre<checks>(v >= 0, "meter value")
+    = {
+        n = v;
+    }
+    add: (inout this, d: int)
+        post<checks>(n == n$ + d$, "meter add")
+        post<checks>(n < 100, "meter limit")
+    = {
+        n += d;
+    }
+}
+
+halve: <T> (x: T) -> (r: T)
+    pre<checks>(x % 2 == 0, "halve even")
+    post<checks>(r + r == x, "halve result")
+= {
+    r = x / 2;
+}
+
+bounded: (x: int) -> int = {
+    assert<checks>(x < 10, "bounded");
+    return x;
+}

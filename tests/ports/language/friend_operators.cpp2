@@ -1,0 +1,29 @@
+// Source: written for cppfrontier. A type's operator without a `this`
+// parameter is a friend defined in the type: it reads private members, may be
+// a member of a type template and may name the type's nested types and later
+// declarations. Upstream emits only `<<`, `>>` and binary `+ - * / %` as
+// friends defined after the type, which fails for a template or a nested type
+// name, and emits the others as `static`, which Cpp1 rejects. A function
+// whose name only begins with `operator` stays `static`.
+N: namespace = {
+    Vec: <T> type = {
+        x: T = 0;
+        Scale: type == int;
+        operator=: (implicit out this, v: T) = { x = v; }
+        operator+: (a: Vec, b: Vec) -> Vec = a.x + b.x;
+        operator*: (a: Vec, k: Scale) -> Vec = a.x * k;
+        operator-: (a: Vec) -> Vec = -a.x;
+        operator==: (a: Vec, b: Vec) -> bool = a.x == b.x;
+        operator<<: (inout o: std::ostream, v: Vec) -> forward std::ostream = {
+            o << "(" << v.x << ")";
+            return o;
+        }
+        operator+: <U> (a: Vec, u: U) -> U = a.x + u + Later().k;
+        operator_count: () -> int = 7;
+    }
+}
+Later: @struct type = { k: int = 100; }
+main: () = {
+    v: N::Vec<int> = (2);
+    std::cout << (v + v) << (v * 3) << (-v) << (v == v) << (v + 0.5) << N::Vec<int>::operator_count() << "\n";
+}

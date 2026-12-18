@@ -1,0 +1,15 @@
+// Source: LANGUAGE.md "Moves and last use": an argument that a candidate
+// binds to a parameter of a holder type, as `std::span<int>` or
+// `std::string_view`, is never moved at its last use: the parameter refers
+// to it, and a moved array or vector would not convert to a `std::span<int>`.
+// Upstream moves each and does not compile.
+h: (z: std::span<int>) -> int = z[0];
+k: (z: std::string_view) -> int = z.ssize();
+main: () = {
+    a: std::array<int, 1> = (1);
+    std::cout << h(a) << "\n";
+    v: std::vector<int> = (2, 3);
+    std::cout << h(v) << "\n";
+    s: std::string = "abc";
+    std::cout << k(s) << "\n";
+}

@@ -1,0 +1,22 @@
+// Source: hello-world.md "Order-independent by default": a type that needs a
+// later type complete, here for `A::k` in a template argument, follows it,
+// although the later type names the earlier one in member function
+// signatures, which need it only declared.
+#include <array>
+
+B: @struct type = { arr: std::array<int, A::k> = (); }
+A: type = {
+    k: int == 4;
+    make: (this) -> B = ();
+    size: (this, b: B) -> int = b.arr.ssize() + k;
+}
+C: @struct type = { a: A = (); n: int = D::m; }
+D: type = {
+    m: int == 2;
+    get: (c: C) -> int = c.n * m;
+}
+
+main: () = {
+    a: A = ();
+    std::cout << a.make().arr.size() << " " << a.size(B()) << " " << D::get(C()) << "\n";
+}

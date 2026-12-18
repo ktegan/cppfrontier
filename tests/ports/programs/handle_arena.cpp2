@@ -1,0 +1,277 @@
+// Source: written for cppfrontier as a whole program. A generational arena
+// with typed handles, holding move-only resources, plus a scene graph that
+// refers to its nodes only by handle.
+// Exercises: @value handles with generations, move-only resources in
+// std::optional slots, std::expected lookups, std::function visitors, and
+// handles that outlive the objects they named.
+
+#include <cstdint>
+#include <expected>
+#include <functional>
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+handle: @value <Tag> type = {
+    public index: u32 = 0;
+    public generation: u32 = 0;
+    operator=: (out this, i: u32, g: u32) = { index = i; generation = g; }
+    valid: (this) -> bool = generation != 0;
+}
+
+arena_error: @enum type = {
+    stale;
+    out_of_range;
+    empty;
+}
+
+to_text: (e: arena_error) -> std::string_view = {
+    if e == arena_error::stale { return "stale handle"; }
+    if e == arena_error::out_of_range { return "index out of range"; }
+    return "empty slot";
+}
+
+arena: <T, Tag> type
+    requires std::is_move_constructible_v<T>
+= {
+    slot: @struct type = {
+        value: std::optional<T> = ();
+        generation: u32 = 1;
+    }
+    slots: std::vector<slot> = ();
+    free_list: std::vector<u32> = ();
+    live: int = 0;
+
+    operator=: (out this) = { }
+    operator=: (out this, move that) = { }
+
+    insert: (inout this, forward value: T) -> handle<Tag> = {
+        live++;
+        if !free_list.empty() {
+            i := free_list.back();
+            free_list.pop_back();
+            s := slots[i]&;
+            s*.value.emplace(forward value);
+            return (i, s*.generation);
+        }
+        slots.push_back(:slot = (std::optional<T>(forward value), 1u));
+        return (cpp2::unchecked_narrow<u32>(slots.size() - 1), 1u);
+    }
+
+    emplace: <Args...> (inout this, forward args...: Args) -> handle<Tag> = {
+        return insert(T(args...));
+    }
+
+    check: (this, h: handle<Tag>) -> std::expected<u32, arena_error> = {
+        if h.index >= slots.size() { return std::unexpected(arena_error::out_of_range); }
+        if slots[h.index].generation != h.generation { return std::unexpected(arena_error::stale); }
+        if !slots[h.index].value { return std::unexpected(arena_error::empty); }
+        return h.index;
+    }
+
+    get: (inout this, h: handle<Tag>) -> std::expected<std::reference_wrapper<T>, arena_error> = {
+        i := check(h);
+        if !i { return std::unexpected(i.error()); }
+        return std::ref(slots[i*].value*);
+    }
+
+    take: (inout this, h: handle<Tag>) -> std::expected<T, arena_error> = {
+        i := check(h);
+        if !i { return std::unexpected(i.error()); }
+        s := slots[i*]&;
+        result: T = (move s*.value*);
+        s*.value.reset();
+        s*.generation++;
+        free_list.push_back(i*);
+        live--;
+        return result;
+    }
+
+    remove: (inout this, h: handle<Tag>) -> bool = take(h).has_value();
+
+    size: (this) -> int = live;
+
+    for_each: (inout this, f: std::function<(h: handle<Tag>, inout v: T) -> void>) = {
+        i: u32 = 0;
+        while i < slots.size() next i++ {
+            if slots[i].value {
+                f(:handle<Tag> = (i, slots[i].generation), slots[i].value*);
+            }
+        }
+    }
+}
+
+// A move-only resource: a named buffer.
+buffer: type = {
+    public name: std::string;
+    public data: std::unique_ptr<int[]>;
+    public len: int;
+
+    operator=: (out this, n: std::string, l: int) = {
+        name = n;
+        data = std::make_unique<int[]>(l as std::size_t);
+        len = l;
+        i := 0;
+        while i < len next i++ { data[i] = i * i; }
+    }
+    operator=: (out this, move that) = { }
+
+    sum: (this) -> i64 = {
+        s: i64 = 0;
+        i := 0;
+        while i < len next i++ { s += data[i]; }
+        return s;
+    }
+}
+
+buffers_tag: @struct type = { }
+nodes_tag: @struct type = { }
+
+scene_node: @struct type = {
+    name: std::string = ();
+    parent: handle<nodes_tag> = ();
+    children: std::vector<handle<nodes_tag>> = ();
+    mesh: std::optional<handle<buffers_tag>> = ();
+}
+
+scene: type = {
+    public nodes: arena<scene_node, nodes_tag> = ();
+    public buffers: arena<buffer, buffers_tag> = ();
+    root: handle<nodes_tag> = ();
+
+    operator=: (out this) = {
+        nodes = ();
+        buffers = ();
+        root = nodes.insert(:scene_node = ("root", (), (), ()));
+    }
+
+    add: (inout this, parent: handle<nodes_tag>, name: std::string_view) -> handle<nodes_tag> = {
+        h := nodes.insert(:scene_node = (std::string(name), parent, (), ()));
+        p := nodes.get(parent);
+        if p { p*.get().children.push_back(h); }
+        return h;
+    }
+
+    attach: (inout this, node: handle<nodes_tag>, move b: buffer) -> bool = {
+        n := nodes.get(node);
+        if !n { return false; }
+        bh := buffers.insert(move b);
+        n*.get().mesh = bh;
+        return true;
+    }
+
+    // Remove a subtree, releasing its buffers; returns the number of nodes removed.
+    remove: (inout this, node: handle<nodes_tag>) -> int = {
+        taken := nodes.take(node);
+        if !taken { return 0; }
+        n := (move taken*);
+        count := 1;
+        for n.children do (c) { count += remove(c); }
+        if n.mesh { _ = buffers.remove(n.mesh*); }
+        p := nodes.get(n.parent);
+        if p {
+            kids := p*.get().children&;
+            std::erase_if(kids*, :(h: handle<nodes_tag>) -> bool = h == node$);
+        }
+        return count;
+    }
+
+    path: (inout this, node: handle<nodes_tag>) -> std::string = {
+        parts: std::vector<std::string_view> = ();
+        cur := node;
+        while true {
+            n := nodes.get(cur);
+            if !n { break; }
+            parts.push_back(n*.get().name);
+            if cur == root { break; }
+            cur = n*.get().parent;
+        }
+        out: std::string = ();
+        for std::views::reverse(parts) do (p) {
+            if !out.empty() { out += "/"; }
+            out += p;
+        }
+        return out;
+    }
+
+    print: (inout this, node: handle<nodes_tag>, depth: int) = {
+        n := nodes.get(node);
+        if !n { return; }
+        nd := n*.get()&;
+        std::cout << std::string(depth as std::size_t * 2, ' ') << nd*.name;
+        if nd*.mesh {
+            b := buffers.get(nd*.mesh*);
+            if b { std::cout << " [" << b*.get().name << " sum=" << b*.get().sum() << "]"; }
+        }
+        std::cout << "\n";
+        kids := nd*.children;
+        for kids do (c) { print(c, depth + 1); }
+    }
+
+    top: (this) -> handle<nodes_tag> = root;
+}
+
+main: () = {
+    s: scene = ();
+    world := s.top();
+    a := s.add(world, "terrain");
+    b := s.add(world, "props");
+    c := s.add(b, "tree");
+    d := s.add(b, "rock");
+    e := s.add(c, "leaves");
+    _ = s.attach(a, :buffer = ("heightmap", 5));
+    _ = s.attach(c, :buffer = ("trunk", 3));
+    _ = s.attach(e, :buffer = ("foliage", 4));
+    s.print(world, 0);
+    std::cout << "path(e) = " << s.path(e) << "\n";
+    std::cout << "nodes " << s.nodes.size() << ", buffers " << s.buffers.size() << "\n";
+
+    removed := s.remove(c);
+    std::cout << "removed " << removed << "; nodes " << s.nodes.size() << ", buffers " << s.buffers.size() << "\n";
+    s.print(world, 0);
+
+    // Stale handles are detected after slot reuse.
+    f := s.add(b, "bush");
+    std::cout << "e is " << to_text(s.nodes.get(e).error()) << "\n";
+    std::cout << "f path " << s.path(f) << "\n";
+    bad: handle<nodes_tag> = (99u, 1u);
+    std::cout << "bad is " << to_text(s.nodes.check(bad).error()) << "\n";
+
+    // Take a buffer out and keep it alive past its arena slot.
+    detached: std::optional<buffer> = ();
+    s.buffers.for_each(:(h: handle<buffers_tag>, inout v: buffer) = {
+        if v.name == "heightmap" {
+            std::cout << "found heightmap at " << h.index << "\n";
+        }
+    });
+    an := s.nodes.get(a);
+    if an && an*.get().mesh {
+        t := s.buffers.take(an*.get().mesh*);
+        if t { detached.emplace(move t*); }
+    }
+    if detached {
+        std::cout << "detached " << detached*.name << " sum " << detached*.sum() << "\n";
+    }
+    std::cout << "buffers " << s.buffers.size() << "\n";
+
+    ints: arena<std::unique_ptr<int>, buffers_tag> = ();
+    h1 := ints.insert(std::make_unique<int>(7));
+    h2 := ints.emplace(new<int>(8));
+    up := std::make_unique<int>(9);
+    h3 := ints.insert(move up);
+    total := 0;
+    ints.for_each(:(h: handle<buffers_tag>, inout v: std::unique_ptr<int>) = {
+        total&$* += v*;
+        _ = h;
+    });
+    std::cout << "ints total " << total << "\n";
+    x := ints.take(h2);
+    if x { std::cout << "took " << x** << ", left " << ints.size() << "\n"; }
+    _ = h1;
+    _ = h3;
+}

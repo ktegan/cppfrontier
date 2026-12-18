@@ -1,0 +1,12 @@
+// Source: LANGUAGE.md "String interpolation": the message of a
+// `static_assert` is a constant, which a string interpolation, a std::string
+// made at run time, never is; a plain literal is no error. Upstream emits the
+// message, which Cpp1 rejects when the condition is false.
+// expect-error: (9,25): error: a 'static_assert' message cannot be a string interpolation '(...)$', which makes a std::string at run time - write a string literal
+// expect-error: (10,26): error: a 'static_assert' message cannot be a string interpolation '(...)$', which makes a std::string at run time - write a string literal
+main: () = {
+    x := 1;
+    static_assert(true, "(x)$");
+    static_assert(true, ("x is (x)$"));
+    static_assert(true, "x");
+}

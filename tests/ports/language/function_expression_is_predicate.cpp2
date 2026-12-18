@@ -1,0 +1,12 @@
+// Source: expressions.md "is" (value predicates) and
+// pure2-is-with-unnamed-predicates.cpp2: a function expression after `is` is
+// a value predicate, parenthesized or not; unparenthesized, its expression
+// body extends to the end of the statement, as upstream.
+main: () = {
+    x := 5;
+    y := 2;
+    big := x is :(v) = v > y$;
+    small := x is :(v: int) = v < 3;
+    both := x is (:(v) = v > 3) && x is (:(v) = v < 9);
+    std::cout << big << small << both << "\n";
+}

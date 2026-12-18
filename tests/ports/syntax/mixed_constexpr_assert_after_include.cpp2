@@ -1,0 +1,17 @@
+// Source: LANGUAGE.md "Words of Cpp1 lines": an `#include` may declare any
+// name but a word of Cpp2, so a constexpr function after one whose
+// assertion names `assert` moves ahead of it, to be defined before the
+// constant that an earlier constexpr function computes with it.
+twice: (x: int) -> int == {
+    a := x;
+    increment(a);
+    increment(a);
+    return a;
+}
+six: int == twice(4);
+main: () = { std::cout << six << "\n"; }
+#include <iostream>
+increment: (inout x: int) == {
+    x = x + 1;
+    assert(x != 0);
+}

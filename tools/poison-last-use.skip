@@ -1,0 +1,55 @@
+# Known false positives of tools/poison-last-use.sh: programs whose output
+# depends on what a poisoned move does differently from a plain one, and
+# programs that fail under the sanitizers unpoisoned too.
+
+# A copy, move, destructor or live-count trace sees the extra copy, the reset
+# or the copy that is never destroyed.
+port experiments/linear_move_only_base
+port experiments/move_only_to_known_callees_default
+port experiments/try_operator_temporaries
+port language/anonymous_members
+port language/anonymous_members_generated
+port language/base_move_only_assignment
+port language/constexpr_special_members
+port language/copy_constructor_calls_assignment
+port language/generic_constructor_copy
+port language/holder_copy_last_use
+port language/metafunction_nesting
+port language/pure_virtual_destructor
+port language/recursive_construction_members
+port language/shapes
+port language/template_member_before_base
+port language/that_whole_captures
+port language/union_empty_assignment
+port language/union_lifetimes
+port programs/doc_model_builder
+port programs/resource_pool
+port programs/signal_slots
+port programs/stock_ticker
+corpus pure2-bugfix-for-memberwise-base-assignment
+
+# A poisoned move of a local that joins a thread leaks the copy, whose thread
+# is never joined.
+port language/joining_local_last_use
+
+# The program prints whether an argument was moved by comparing its buffer's
+# address, which the poisoned copy changes.
+port language/cpp1_reference_return_copy_last_use
+
+# The program reads the moved-from value on purpose, which the reset changes.
+port language/base_moved_from_that
+port language/cpp1_virtual_base_copy
+# An explicit `forward v`, poisoned like a last use, written more than once.
+corpus mixed-is-as-variant
+
+# The copy does not compile: a member's copy constructor is declared but cannot
+# be instantiated (std::vector of a move-only type).
+port language/container_holder_cycle
+
+# Fails under the sanitizers without poisoning too: expected UBSan overflow
+# reports, a null-pointer test that -fsanitize=undefined makes non-constant,
+# deep regex recursion under ASan.
+port experiments/checked_arithmetic_all_experiments
+port language/pointer_forms
+port language/regex_long_input
+port syntax/postfix_star_template_arguments

@@ -1,0 +1,30 @@
+// Source: LANGUAGE.md "Moves and last use": a standard range view refers to
+// the objects it is made from, as a standard view does: `std::generator`,
+// whose coroutine frame holds the arguments it was called with,
+// `std::ranges::subrange` and a `std::ranges::X_view`. A Cpp1 function that
+// returns one refers into its arguments, so a later use of what it returned
+// keeps them from being moved: each `take(x)` below copies. Moving them would
+// leave the generator, subrange and view reading freed storage.
+#include <generator>
+std::generator<char> chars(std::string_view w) { for (char c : w) co_yield c; }
+auto firsts(std::vector<int>& v) -> std::ranges::subrange<std::vector<int>::iterator> { return {v.begin(), v.begin() + 2}; }
+auto taker(std::vector<int>& v) -> std::ranges::take_view<std::ranges::ref_view<std::vector<int>>> { return std::views::take(v, 2); }
+take: <T> (copy x: T) -> int = x.ssize();
+main: () = {
+    s: std::string = "a string long enough to live on the heap";
+    g := chars(s);
+    n := take(s);
+    std::cout << n << " ";
+    for g do (c) { std::cout << c; }
+    std::cout << "\n";
+
+    a: std::vector<int> = (1, 2, 3, 4, 5, 6, 7, 8, 9);
+    r := firsts(a);
+    m := take(a);
+    std::cout << m << " " << r.front() << " " << r.back() << "\n";
+
+    b: std::vector<int> = (9, 8, 7, 6, 5, 4, 3, 2, 1);
+    t: std::ranges::take_view<std::ranges::ref_view<std::vector<int>>> = taker(b);
+    k := take(b);
+    std::cout << k << " " << t.front() << "\n";
+}

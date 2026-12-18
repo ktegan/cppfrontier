@@ -1,0 +1,11 @@
+// A hexadecimal, octal or binary literal of a signed type compares with an
+// unsigned operand by value in an equality; one of an unsigned type compares
+// with an unsigned operand everywhere.
+main: () = {
+    u: u32 = 0xFFFF'FFFFu;
+    i: i32 = 7;
+    l: u64 = 0x1'0000'0000u;
+    std::cout << (u == 0xFFFF'FFFF) << (u < 0xFFFF'FFFF) << (u == 0x7) << (u != 017) << (u is (0b11)) << "\n";
+    std::cout << (i == 0x7) << (i < 0x7FFF'FFFF) << (i > -0x8) << (i <= 07) << "\n";
+    std::cout << (l == 0x1'0000'0000u) << (l > 0x8000'0000) << (i < 0x1'0000'0000) << "\n";
+}

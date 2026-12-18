@@ -1,0 +1,74 @@
+// Source: types.md "operator= can generalize (A)ssignment from construction".
+// Exercises: a converting constructor gives no assignment in a type with a
+// `const` or reference data member, also one named through an alias or in a
+// class template, or a member of a standard type without a copy assignment
+// (a mutex, condition variable, thread, `std::atomic_flag`, `std::once_flag`,
+// semaphore, or a `std::array` of one or of `std::atomic`) or of a Cpp2 type without one, as that assignment could not set the member; a written
+// converting assignment may leave it with `k = _;`. Upstream generates the
+// assignment, which the Cpp1 compiler rejects.
+#include <array>
+#include <atomic>
+#include <condition_variable>
+#include <iostream>
+#include <mutex>
+#include <semaphore>
+#include <thread>
+#include <type_traits>
+refs: namespace = { R: type == cpp1_ref<int>; K: type == const int; }
+constant: type = {
+    public k: const int;
+    operator=: (out this, x: int) = { k = x; }
+}
+referring: type = {
+    public r: refs::R;
+    operator=: (out this, inout i: int) = { r = i; }
+}
+converted: <T> type = {
+    public k: refs::K = 1;
+    public v: T = ();
+    operator=: (out this, x: T) = { v = x; }
+}
+written: type = {
+    public k: const int = 1;
+    public v: int = 0;
+    operator=: (out this, x: int) = { v = x; }
+    operator=: (inout this, x: int) = { k = _; v = x + 100; }
+}
+guarded: type = {
+    m: std::mutex = ();
+    cv: std::condition_variable = ();
+    t: std::jthread = ();
+    public n: int = 0;
+    operator=: (out this, x: int) = { n = x; }
+}
+flagged: type = {
+    f: std::atomic_flag = ();
+    o: std::once_flag = ();
+    s: std::binary_semaphore = (0);
+    counts: std::array<std::atomic<int>, 2> = ();
+    public n: int = 0;
+    operator=: (out this, x: int) = { n = x; }
+}
+plain: type = { }
+holder: type = {
+    p: plain = ();
+    public v: int = 0;
+    operator=: (out this, x: int) = { v = x; }
+}
+template<class T> constexpr bool assignable = std::is_assignable_v<T&, int>;
+main: () = {
+    i := 5;
+    c: constant = 2;
+    r: referring = i;
+    t: converted<int> = 3;
+    w: written = 4;
+    g: guarded = 8;
+    h: holder = 9;
+    fl: flagged = 3;
+    i = 7;
+    std::cout << c.k << " " << r.r << " " << t.k << t.v << " " << w.k << w.v << " " << g.n << h.v << fl.n << "\n";
+    w = 6;
+    std::cout << w.k << w.v << "\n";
+    std::cout << assignable<constant> << assignable<referring> << assignable<converted<int>>
+              << assignable<written> << assignable<guarded> << assignable<holder> << assignable<flagged> << "\n";
+}

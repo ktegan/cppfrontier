@@ -1,0 +1,17 @@
+// Source: cppreference "Pack indexing" (C++26, P2662) and safety.md
+// "definite last use": a `copy` or `move` pack parameter indexed at its last
+// use, `xs...[I]`, is not moved, since its other elements remain, as in a
+// fold; a `copy` pack expanded at its last use is forwarded element by
+// element. Upstream: emits `CPP2_ASSERT_IN_BOUNDS(cpp2::move(xs)..., I)`.
+// cxx-std: c++26
+#include <iostream>
+#include <string>
+
+nth: <I: std::size_t, Ts...> (copy xs...: Ts) -> _ = xs...[I];
+last: <Ts...> (move xs...: Ts) -> _ = { n :== sizeof...(Ts) - 1; return xs...[n]; }
+count: <Ts...> (copy xs...: Ts) -> std::size_t = (std::string(xs).size() + ...);
+main: () = {
+    s := std::string("b");
+    std::cout << nth<1>(1, std::string("two"), 3.0) << " " << last(std::string("a"), std::string("b")) << " "
+              << count(s, std::string("cd")) << "\n";
+}

@@ -1,0 +1,15 @@
+int
+double
+E
+other
+none
+even 0
+even 2
+make b
+drop b
+make b2
+make a2
+a2 b2
+rethrown 30
+drop a2
+drop b2

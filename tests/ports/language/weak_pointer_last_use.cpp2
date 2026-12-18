@@ -1,0 +1,23 @@
+// Source: LANGUAGE.md "Moves and last use": a `std::weak_ptr` local made
+// from a `std::shared_ptr` local, or a container of them that one is
+// inserted into, observes it, so a later `lock()` keeps it from being moved:
+// each `take` copies, and the object is still alive at the `lock()`.
+// Upstream moves `sp`, `sq` and `sr`, so each `lock()` finds the object gone.
+take: (copy s: std::shared_ptr<std::string>) -> std::size_t = s*.size();
+main: () = {
+    sp := std::make_shared<std::string>("astonishingly long first word, then the rest");
+    wp: std::weak_ptr<std::string> = sp;
+    np := take(sp);
+    std::cout << np << " " << (wp.lock() != nullptr) << "\n";
+
+    sq := std::make_shared<std::string>("a sentence long enough to be on the heap");
+    ws: std::vector<std::weak_ptr<std::string>> = ();
+    ws.push_back(sq);
+    nq := take(sq);
+    std::cout << nq << " " << (ws[0].lock() != nullptr) << "\n";
+
+    sr := std::make_shared<std::string>("a sentence long enough to be on the heap");
+    wr := std::weak_ptr(sr);
+    nr := take(sr);
+    std::cout << nr << " " << (wr.lock() != nullptr) << "\n";
+}

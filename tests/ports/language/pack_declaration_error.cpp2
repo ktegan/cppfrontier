@@ -1,0 +1,12 @@
+// Source: declarations.md: a name can be variadic, but only a parameter or
+// template parameter names a pack. Upstream reads a namespace-scope one as
+// Cpp1, and drops the '...' of a member or local.
+// expect-error: (8,7): error: only a parameter or template parameter can be a pack, not 'values'
+// expect-error: (9,2): error: only a parameter or template parameter can be a pack, not 'f'
+// expect-error: (10,15): error: only a parameter or template parameter can be a pack, not 'ys'
+// expect-error: (11,23): error: only a parameter or template parameter can be a pack, not 'zs'
+values...: int = 1;
+f...: () = { }
+T: type = { ys...: int = 0; }
+g: (xs...: int) = { zs... := (xs + ...); }
+main: () = { }

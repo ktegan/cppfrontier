@@ -1,0 +1,25 @@
+// Source: types.md (members) and functions.md (UFCS). A member may have the
+// name of a namespace or concept: `x.N()` and `x.small()` are member calls,
+// since a namespace or concept cannot be called as `N(x)`, and in the type
+// `N::helper()` names the namespace past the member function `N`, as
+// `std::abs` names `std` past the data member `std`.
+#include <cmath>
+#include <iostream>
+
+N: namespace = {
+    helper: () -> int = 4;
+    T: type == int;
+}
+small: <T> concept = sizeof(T) < 4u;
+X: type = {
+    std: int = 3;
+    N: (this) -> int = N::helper() + 1;
+    small: (this) -> bool = true;
+    get: (this) -> int = std + std::abs(-2) + (:N::T = 5);
+    operator=: (out this) = { }
+}
+
+main: () = {
+    x: X = ();
+    std::cout << x.N() << " " << x.small() << " " << x.get() << "\n";
+}

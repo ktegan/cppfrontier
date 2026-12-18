@@ -1,0 +1,2 @@
+55 [a string written through the iterator std::find returns]
+47 [a string written through a max_element iterator]

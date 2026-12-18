@@ -1,0 +1,50 @@
+// Source: LANGUAGE.md "Moves and last use": a receiver reached through a
+// pointer that a local holds, `y[0]*.add(s)`, is taken to be written also
+// by a member call that may take a function the translator cannot see, as
+// one of a receiver of unknown type, `u: decltype(w)`, and
+// TYPE_INFORMATION.md: a local deduced from a whole name, `y := x`, is of
+// `x`'s type however long the chain of such locals. Either way the call
+// writes into the local the pointer points to, and a later mention of it
+// keeps the string from being moved before it: each `take` copies.
+// Upstream moves the string, and the reads use freed storage.
+book: @struct type = {
+    names: std::vector<std::string_view> = ();
+    add: (inout this, s: std::string) = { names.push_back(s); }
+}
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+main: () = {
+    a: std::string = "a string long enough to live on the heap a";
+    b1: book = ();
+    y0: std::vector<*book> = ();
+    y0.push_back(b1&);
+    y1 := y0;
+    y2 := y1;
+    y3 := y2;
+    y4 := y3;
+    y5 := y4;
+    y6 := y5;
+    y7 := y6;
+    y8 := y7;
+    y9 := y8;
+    y10 := y9;
+    y11 := y10;
+    y12 := y11;
+    y13 := y12;
+    y14 := y13;
+    y15 := y14;
+    y16 := y15;
+    y17 := y16;
+    y18 := y17;
+    y19 := y18;
+    y20 := y19;
+    y20[0]*.add(a);
+    std::cout << take(a) << " [" << b1.names[0] << "]\n";
+
+    b: std::string = "a string long enough to live on the heap b";
+    b2: book = ();
+    w: std::vector<*book> = ();
+    w.push_back(b2&);
+    u: decltype(w) = w;
+    u[0]*.add(b);
+    std::cout << take(b) << " [" << b2.names[0] << "]\n";
+}

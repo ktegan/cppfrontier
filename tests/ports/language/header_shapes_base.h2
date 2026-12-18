@@ -1,0 +1,9 @@
+// A header that header_shapes.h2 includes after its own Cpp2 code.
+geo: namespace = {
+    shape: @polymorphic_base type = {
+        area: (virtual this) -> int;
+        name: (virtual this) -> std::string = "shape";
+    }
+    side_limit: int == 10;
+    clamp: (x: int) -> int = std::min(x, side_limit);
+}

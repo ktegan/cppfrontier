@@ -1,0 +1,139 @@
+// Source: functions.md "Move/forward from definite last use".
+// Exercises: in a `move this` member function, a mention of a data member is a
+// use of `this`, so the last one moves (`cpp2::move(*this).m`), an inherited
+// member's included, while a nested type, a type alias, an `==` member and a
+// function without `this` are not part of the object: they are not moved, and
+// they do not keep an earlier member mention from being the last use. A
+// function that has an overload with `this` is a use. A
+// function expression that names a member reads it through the `this` it
+// captures by reference, so no member is moved, while one that names none, or
+// captures a member's value, leaves the moves alone. A postcondition that names
+// a member reads it after the body, so no member is moved, while one that
+// captures a member's value on entry does not. A call of an `inout this`
+// member, `rename()`, passes the receiver, so `_ = this;` after it keeps it
+// from being the last use (`inout-last-use`).
+#include <iostream>
+#include <string>
+#include <vector>
+
+item: type = {
+    public name: std::string;
+    operator=: (out this, n: std::string) = { name = n; }
+    operator=: (out this, that) = { name = that.name; std::cout << "  copy (name)$\n"; }
+    operator=: (out this, move that) = { name = that.name; std::cout << "  move (name)$\n"; }
+}
+
+sink: (copy x: item) = { }
+
+base: type = {
+    public b: item = "b";
+    operator=: (out this) = { }
+}
+
+box: type = {
+    this: base = ();
+    public a: item = "a";
+    inner: @struct type = { v: int = 3; }
+    numbers: type == std::vector<int>;
+    k: int == 7;
+    seven: () -> int = 7;
+    name_of: () -> std::string = "static";
+    name_of: (this, n: int) -> std::string = a.name + std::to_string(n);
+
+    operator=: (out this) = { }
+
+    nested_type: (move this) = {
+        sink(a);
+        y := inner();
+        std::cout << "  inner (y.v)$\n";
+    }
+    alias: (move this) = {
+        sink(a);
+        z := numbers(2);
+        std::cout << "  numbers (z.ssize())$\n";
+    }
+    constant: (move this) = {
+        sink(a);
+        std::cout << "  k (k)$\n";
+    }
+    function: (move this) = {
+        sink(a);
+        std::cout << "  seven (seven())$\n";
+    }
+    overloaded: (move this) = {
+        sink(a);
+        std::cout << "  name_of (name_of(1))$\n";
+    }
+    inherited: (move this) = {
+        sink(b);
+    }
+    inherited_read: (move this) = {
+        sink(b);
+        std::cout << "  b (b.name)$\n";
+    }
+    member: (move this) = {
+        sink(a);
+        std::cout << "  a (a.name)$\n";
+    }
+    lambda_member: (move this) = {
+        show := :() = std::cout << "  show (a.name)$\n";
+        sink(a);
+        show();
+    }
+    lambda_capture: (move this) = {
+        show := :() = std::cout << "  show (a$.name)$\n";
+        sink(a);
+        show();
+    }
+    lambda_other: (move this) = {
+        twice := :(n: int) -> int = 2 * n;
+        std::cout << "  twice (twice(2))$\n";
+        sink(a);
+    }
+    checked: (move this) post(a.name == "a") = {
+        sink(a);
+        std::cout << "  checked\n";
+    }
+    captured: (move this) post(a.name$ == "a") = {
+        sink(a);
+        std::cout << "  captured\n";
+    }
+    rename: (inout this) = { a.name = "renamed"; }
+    renamed: (move this) = {
+        rename();
+        std::cout << "  (a.name)$\n";
+        rename();
+        _ = this;
+    }
+}
+
+main: () = {
+    std::cout << "nested type\n";
+    box().nested_type();
+    std::cout << "alias\n";
+    box().alias();
+    std::cout << "constant\n";
+    box().constant();
+    std::cout << "function\n";
+    box().function();
+    std::cout << "overloaded\n";
+    box().overloaded();
+    std::cout << "inherited\n";
+    box().inherited();
+    std::cout << "inherited read\n";
+    box().inherited_read();
+    std::cout << "member\n";
+    box().member();
+    std::cout << "lambda member\n";
+    box().lambda_member();
+    std::cout << "lambda capture\n";
+    box().lambda_capture();
+    std::cout << "lambda other\n";
+    box().lambda_other();
+    std::cout << "postcondition\n";
+    box().checked();
+    std::cout << "postcondition capture\n";
+    box().captured();
+    std::cout << "inout this\n";
+    box().renamed();
+}

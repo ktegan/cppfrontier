@@ -1,0 +1,12 @@
+CLOSED -> LISTEN  [port 8080]
+LISTEN -> SYN_RCVD  [port 8080]
+SYN_RCVD -> LISTEN  [port 8080]
+LISTEN -> SYN_RCVD  [port 8080]
+SYN_RCVD -> ESTABLISHED  [10.0.0.3 sent 0]
+ESTABLISHED -> CLOSING  [0 pending]
+CLOSING -> CLOSED  [closed: closed by 10.0.0.3]
+CLOSED -> LISTEN  [port 9090]
+LISTEN -> SYN_RCVD  [port 9090]
+SYN_RCVD -> ESTABLISHED  [10.0.0.4 sent 0]
+ESTABLISHED -> CLOSED  [closed: idle 10.0.0.4]
+11 transitions, final CLOSED

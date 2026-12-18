@@ -1,0 +1,15 @@
+// A fold over an assignment operator, `(r += ... += xs)` or `(xs = ...)`,
+// is an assignment: a statement, never a value (assignment_folds port).
+// expect-error: (8,20): error: an assignment is not a value - write it as its own statement, before the expression that uses it
+// expect-error: (9,11): error: an assignment is not a value - write it as its own statement, before the expression that uses it
+// expect-error: (12,36): error: an assignment is not a value - write it as its own statement, before the expression that uses it
+f: (copy xs...: int) -> int = {
+    r := 0;
+    y := (r += ... += xs);
+    g((xs = ...));
+    return y;
+}
+h: (copy xs...: int) -> int = (... *= xs);
+g: (x: int) = { }
+
+main: () = { }

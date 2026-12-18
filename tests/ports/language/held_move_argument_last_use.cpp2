@@ -1,0 +1,46 @@
+// Source: LANGUAGE.md "Moves and last use", Statement parameters: a name
+// that a holder used later refers to is not moved or forwarded at its last
+// mention, so passing it to a `move` parameter there is `move-argument-held`,
+// not the Cpp1 compiler's "cannot bind rvalue reference", also for a member
+// path of it, `o.text`, a template or `forward` parameter, and a member in a
+// `move this` function.
+// expect-error: held_move_argument_last_use.cpp2(20,15): error: 'o' is passed 'move' while 'h', which refers to it, is used later, on line 21, so it is not moved - use 'h' before this call, or pass a copy
+// expect-error: held_move_argument_last_use.cpp2(25,15): error: 'o' is passed 'move' while 'h', which refers to it, is used later, on line 26, so it is not moved - use 'h' before this call, or pass a copy
+// expect-error: held_move_argument_last_use.cpp2(30,15): error: 'o' is passed 'move' while 'h', which refers to it, is used later, on line 31, so it is not moved - use 'h' before this call, or pass a copy
+// expect-error: held_move_argument_last_use.cpp2(35,15): error: 'o' is passed 'move' while 'h', which refers to it, is used later, on line 36, so it is not moved - use 'h' before this call, or pass a copy
+// expect-error: held_move_argument_last_use.cpp2(43,19): error: 'name' is passed 'move' while 'h', which refers to it, is used later, on line 44, so it is not moved - use 'h' before this call, or pass a copy
+rec: @struct type = {
+    text: std::string;
+    n: int;
+}
+sink: (move s: std::string) -> int = s.ssize();
+part: () = {
+    o: rec = ("a long string that is not in the small buffer", 1);
+    h: std::string_view = o.text;
+    n := sink(o.text);
+    std::cout << h << n << "\n";
+}
+template_parameter: <T> (copy o: T) = {
+    h: std::string_view = o;
+    n := sink(o);
+    std::cout << h << n << "\n";
+}
+forward_parameter: (forward o: _) = {
+    h: std::string_view = o;
+    n := sink(o);
+    std::cout << h << n << "\n";
+}
+template_part: <T> (copy o: T) = {
+    h: std::string_view = o.text;
+    n := sink(o.text);
+    std::cout << h << n << "\n";
+}
+named: type = {
+    name: std::string = "a long string that is not in the small buffer";
+    operator=: (out this) = { }
+    run: (move this) = {
+        h: std::string_view = name;
+        n := sink(name);
+        std::cout << h << n << "\n";
+    }
+}

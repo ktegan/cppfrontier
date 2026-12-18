@@ -1,0 +1,11 @@
+// Source: expressions.md "is" and "inspect": a parenthesized inspect
+// alternative is a value pattern, so `is (int)` uses the type `int` as a
+// value; `is int` tests the type. Upstream emits Cpp1 that does not compile.
+// expect-error: 'int' is a type, not a value
+f: (v: int) -> int = {
+    return inspect v -> int {
+        is (int) = 1;
+        is _ = 0;
+    };
+}
+main: () = { _ = f(1); }

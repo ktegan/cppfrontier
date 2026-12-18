@@ -1,0 +1,63 @@
+// Source: functions.md "Named return values" and objects.md "Guaranteed
+// initialization", in `==` functions evaluated at compile time. A named
+// return value without an initializer, a local declared without one and an
+// object passed as an `out` argument are each initialized later, which the
+// runtime's `deferred_init` and `out` also do in a constant evaluation.
+// Upstream's `deferred_init` constructs with placement new into a byte
+// array, which a constant evaluation cannot do.
+#include <array>
+#include <iostream>
+#include <utility>
+
+PI: type == std::pair<int, int>;
+
+square: (x: int) -> (r: int) == { r = x * x; }
+
+minmax: (a: int, b: int) -> (lo: int, hi: int) == {
+    if a < b { lo = a; hi = b; return; }
+    lo = b;
+    hi = a;
+}
+
+halves: (n: int) -> (p: PI, sum: int) == {
+    p = (n / 2, n - n / 2);
+    sum = p.first + p.second;
+}
+
+constant: (n: int) -> (r: const int) == { r = n; }
+
+filled: (n: int) -> (a: std::array<int, 3>) == { a = (n, n + 1, n + 2); }
+
+set: (out x: int, v: int) == { x = v; }
+
+set_pair: (out p: PI, v: int) == { p = (v, -v); }
+
+locals: (n: int) -> int == {
+    x: int;
+    if n > 0 { x = n; } else { x = -n; }
+    y: int;
+    set(out y, 10);
+    q: PI;
+    set_pair(out q, 3);
+    return x + y + q.second;
+}
+
+S: type = {
+    pair: (x: int) -> (a: int, b: int) == { a = x; b = x * 2; }
+}
+
+table: std::array<int, square(3)> = ();
+
+main: () = {
+    static_assert(square(4) == 16);
+    static_assert(minmax(5, 2).lo == 2 && minmax(5, 2).hi == 5);
+    static_assert(minmax(1, 7).lo == 1);
+    static_assert(halves(7).p.second == 4 && halves(7).sum == 7);
+    static_assert(constant(9) == 9);
+    static_assert(filled(1)[2] == 3);
+    static_assert(locals(-4) == 4 + 10 - 3);
+    static_assert(S::pair(3).b == 6);
+    std::cout << table.size() << " " << square(5) << " " << minmax(8, 3).lo << " ";
+    std::cout << halves(9).p.first << " " << constant(2) << " " << filled(4)[0] << " ";
+    std::cout << locals(6) << " " << S::pair(4).b << "\n";
+}

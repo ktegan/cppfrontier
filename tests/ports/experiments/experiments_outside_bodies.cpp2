@@ -1,0 +1,27 @@
+// docs/EXPERIMENTS.md: an experiment applies to every expression of the
+// program, also outside function bodies. Checked arithmetic, the wrapping
+// functions and non-negative literal comparisons apply in a default argument
+// of a function, a member function and a function expression, and in a
+// requires clause, as in a body.
+// flags: -experiment=checked-arithmetic -experiment=nonnegative-literal-comparisons
+#include <limits>
+big: i32 = std::numeric_limits<i32>::max();
+n: u8 = 200;
+u: u32 = 5;
+next: (b: i32 = big + 1) -> i32 = b;
+product: (w: int = n.wrapping_mul(n)) -> int = w;
+positive: (p: bool = u > 0) -> bool = p;
+holder: type = {
+    twice: (this, b: i32 = big * 2) -> i32 = b;
+}
+limited: <T> (x: T) -> bool requires (sizeof(T) > 0) = x > 0;
+main: () = {
+    cpp2::arithmetic_safety.set_handler(:(msg: * const char, copy _: std::source_location) = {
+        std::cout << "violation: " << msg << "\n";
+    });
+    _ = next();
+    std::cout << product() << " " << positive() << " " << limited(u) << "\n";
+    _ = holder().twice();
+    l := :(y: i32 = big + 1) -> i32 = y;
+    _ = l();
+}

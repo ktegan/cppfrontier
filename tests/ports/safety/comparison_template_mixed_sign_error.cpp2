@@ -1,0 +1,17 @@
+// Source: safety.md "Integer mixed-sign <, <=, >, and >=": a mixed-sign
+// comparison is rejected in a template parameter's default, an alias's value
+// and a `requires` clause as in a body.
+// errors-from: clang
+// expect-error: (11,20): error: 'u < i' is a mixed signed/unsigned comparison
+// expect-error: (12,12): error: 'u >= i' is a mixed signed/unsigned comparison
+// expect-error: (13,41): error: 'i > u' is a mixed signed/unsigned comparison
+u: u32 == 5;
+i: i32 == -1;
+
+small: <B: bool = (u < i)> () -> bool = B;
+k: bool == u >= i;
+positive: <N: int> () -> bool requires (i > u) = true;
+
+main: () = {
+    std::cout << small() << k << positive<1>() << "\n";
+}

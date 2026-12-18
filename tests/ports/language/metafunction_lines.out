@@ -1,0 +1,4 @@
+9: 
+14: can't convert string 'blue' to enum of type color
+14: can't convert string 'blue' to enum of type color
+16: can't convert string '(exec)' to flag_enum of type mode

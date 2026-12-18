@@ -1,0 +1,237 @@
+#include "binder.hpp"
+
+#include <algorithm>
+#include <set>
+
+namespace cppfrontier {
+
+namespace {
+
+// The sources whose bindings answer for a node of `kind`, in order of preference.
+auto preferred(node_kind kind) -> std::vector<binding_source> {
+    using enum binding_source;
+    switch (kind) {
+    case node_kind::call: return {ufcs, call, construct, is_as, name, type, expression};
+    case node_kind::is_as: return {is_as, call, name};
+    case node_kind::inspect: return {inspect};
+    case node_kind::parameter:
+    case node_kind::local:
+    case node_kind::declaration: return {declaration, name, type};
+    case node_kind::operator_: return {operator_call};
+    default: return {name, declaration, type, call, construct, operator_call, dereference, expression};
+    }
+}
+
+const auto no_bindings = std::vector<binding>{};
+
+}
+
+auto binding_state_name(binding_state state) -> const char* {
+    switch (state) {
+    case binding_state::bound: return "bound";
+    case binding_state::dependent_only: return "bound-dependent-only";
+    case binding_state::callee_unresolved: return "callee-unresolved";
+    case binding_state::ambiguous: return "ambiguous";
+    case binding_state::unbound: return "unbound";
+    }
+    return "";
+}
+
+auto clang_facts::contexts(const cpp2_ref& entity) const -> std::vector<context_id> {
+    auto result = std::vector<context_id>{pattern_context};
+    const auto found = entity_ranges_.find(entity);
+    const auto inside = [](const auto& ranges, std::uint32_t begin, std::uint32_t end) {
+        return std::any_of(ranges.begin(), ranges.end(), [&](const auto& range) {
+            return range.first <= begin && end <= range.second;
+        });
+    };
+    for (std::size_t index = 1; index < contexts_.size(); ++index) {
+        const auto& context = contexts_[index];
+        if (!context.entity) continue;
+        auto related = *context.entity == entity;
+        if (!related && found != entity_ranges_.end()) {
+            // An instantiation of a declaration inside the entity.
+            related = inside(found->second, context.offset, context.offset + 1);
+            // Or of one around it, which instantiates the entity too.
+            if (const auto outer = entity_ranges_.find(*context.entity); !related && outer != entity_ranges_.end()) {
+                related = std::any_of(found->second.begin(), found->second.end(), [&](const auto& range) {
+                    return inside(outer->second, range.first, range.second);
+                });
+            }
+        }
+        if (related) result.push_back(static_cast<context_id>(index));
+    }
+    return result;
+}
+
+auto clang_facts::context_name(context_id context) const -> std::string {
+    return context < contexts_.size() ? contexts_[context].name : std::string{};
+}
+
+auto clang_facts::chosen(const cpp2_ref& node, context_id context) const -> std::vector<const binding*> {
+    const auto& all = bindings(node);
+    for (const auto at : {context, pattern_context}) {
+        for (const auto source : preferred(node.kind)) {
+            auto result = std::vector<const binding*>{};
+            for (const auto& value : all) {
+                if (value.context == at && value.source == source) result.push_back(&value);
+            }
+            if (!result.empty()) return result;
+        }
+        if (at == pattern_context) break;
+    }
+    if (context != pattern_context) return {};
+    for (const auto source : preferred(node.kind)) {
+        auto result = std::vector<const binding*>{};
+        for (const auto& value : all) {
+            if (contexts_[value.context].variant && value.source == source) result.push_back(&value);
+        }
+        if (!result.empty()) return result;
+    }
+    return {};
+}
+
+auto clang_facts::single(const cpp2_ref& node, context_id context) const -> const binding* {
+    const auto values = chosen(node, context);
+    if (values.empty()) return nullptr;
+    for (const auto* value : values) {
+        if (value->signature != values.front()->signature) return nullptr;
+    }
+    return values.front();
+}
+
+auto clang_facts::type_of(const cpp2_ref& node, context_id context) const -> std::optional<type_ref> {
+    const auto* value = single(node, context);
+    if (!value || !value->type || types_[*value->type].info.dependent) return std::nullopt;
+    return value->type;
+}
+
+auto clang_facts::category(const cpp2_ref& node, context_id context) const -> std::optional<value_category> {
+    const auto* value = single(node, context);
+    if (!value || (value->type && types_[*value->type].info.dependent)) return std::nullopt;
+    return value->category;
+}
+
+auto clang_facts::callee(const cpp2_ref& call, context_id context) const -> std::optional<callee_info> {
+    const auto* value = single(call, context);
+    if (!value || !value->callee || !value->resolved) return std::nullopt;
+    return callees_[*value->callee];
+}
+
+auto clang_facts::declaration(const cpp2_ref& name, context_id context) const -> std::optional<decl_ref> {
+    const auto* value = single(name, context);
+    if (!value || !value->resolved) return std::nullopt;
+    return value->declaration;
+}
+
+auto clang_facts::pack(const cpp2_ref& node, context_id context) const -> std::vector<type_ref> {
+    const auto values = chosen(node, context);
+    auto result = std::vector<type_ref>{};
+    if (values.size() < 2) return result;
+    const auto from_pack = std::any_of(values.begin(), values.end(), [](const binding* value) { return value->in_pack; });
+    const auto one_entity = std::all_of(values.begin(), values.end(), [&](const binding* value) {
+        return value->entity == values.front()->entity;
+    });
+    if (!from_pack && !one_entity) return result;
+    for (const auto* value : values) {
+        if (!value->type) return {};
+        result.push_back(*value->type);
+    }
+    return result;
+}
+
+auto clang_facts::type(type_ref value) const -> const type_info& { return types_.at(value).info; }
+
+auto clang_facts::decl(decl_ref value) const -> const decl_info& { return decls_.at(value); }
+
+auto clang_facts::owns(type_ref value) const -> ownership { return types_.at(value).owns; }
+
+auto clang_facts::same(type_ref left, type_ref right) const -> bool {
+    return left == right || types_.at(left).unqualified == types_.at(right).unqualified;
+}
+
+auto clang_facts::satisfies(type_ref value, std::string_view concept_name) const -> std::optional<bool> {
+    const auto found = satisfied_.find({types_.at(value).canonical, std::string{concept_name}});
+    if (found == satisfied_.end()) return std::nullopt;
+    return found->second;
+}
+
+auto clang_facts::bindings(const cpp2_ref& node) const -> const std::vector<binding>& {
+    auto found = bindings_.find(node);
+    // A name and a type written as the same tokens are one node.
+    if (found == bindings_.end() && (node.kind == node_kind::name || node.kind == node_kind::type)) {
+        found = bindings_.find({node.file, node.span, node.kind == node_kind::name ? node_kind::type : node_kind::name});
+    }
+    return found == bindings_.end() ? no_bindings : found->second;
+}
+
+auto clang_facts::nodes() const -> std::vector<cpp2_ref> {
+    auto result = std::vector<cpp2_ref>{};
+    for (const auto& [node, values] : bindings_) result.push_back(node);
+    return result;
+}
+
+auto clang_facts::report(const cpp2_ref& node) const -> binding_report {
+    auto result = binding_report{};
+    const auto& all = bindings(node);
+    if (all.empty()) return result;
+    // The first preferred source with a binding outside a pattern, else with any.
+    auto values = std::vector<const binding*>{};
+    for (const auto concrete : {true, false}) {
+        for (const auto source : preferred(node.kind)) {
+            const auto any = std::any_of(all.begin(), all.end(), [&](const binding& value) {
+                return value.source == source && (!concrete || !value.dependent);
+            });
+            if (!any) continue;
+            for (const auto& value : all) {
+                if (value.source == source) values.push_back(&value);
+            }
+            break;
+        }
+        if (!values.empty()) break;
+    }
+    if (values.empty()) return result;
+    auto signatures = std::map<std::pair<context_id, bool>, std::set<std::string>>{};
+    auto entities = std::map<std::pair<context_id, bool>, std::set<std::string>>{};
+    auto concrete = false;
+    auto resolved = false;
+    for (const auto* value : values) {
+        signatures[{value->context, value->dependent}].insert(value->signature);
+        entities[{value->context, value->dependent}].insert(value->entity);
+        if (!value->dependent) {
+            concrete = true;
+            resolved = resolved || value->resolved;
+        }
+        if (!value->entity.empty()) result.names.push_back(value->entity);
+        const auto line = "[" + (value->context == pattern_context ? std::string{value->dependent ? "pattern" : "file"}
+                                                                    : contexts_[value->context].name) +
+            "] " + value->text;
+        if (std::find(result.detail.begin(), result.detail.end(), line) == result.detail.end()) {
+            result.detail.push_back(line);
+        }
+    }
+    auto ambiguous = false;
+    for (const auto& [context, set] : signatures) {
+        // Patterns matter only where nothing is instantiated.
+        if (set.size() < 2 || (concrete && context.second)) continue;
+        // One name, several nodes: the elements of an expanded pack.
+        if (entities[context].size() == 1 && values.front()->source == binding_source::name) result.pack = true;
+        else ambiguous = true;
+    }
+    const auto from_pack = std::any_of(values.begin(), values.end(), [](const binding* value) { return value->in_pack; });
+    if (ambiguous && from_pack) {
+        ambiguous = false;
+        result.pack = true;
+    }
+    std::sort(result.names.begin(), result.names.end());
+    result.names.erase(std::unique(result.names.begin(), result.names.end()), result.names.end());
+    if (ambiguous) result.state = binding_state::ambiguous;
+    else if (!concrete) result.state = binding_state::dependent_only;
+    else if ((node.kind == node_kind::call || node.kind == node_kind::is_as) && !resolved) {
+        result.state = binding_state::callee_unresolved;
+    }
+    else result.state = binding_state::bound;
+    return result;
+}
+
+}

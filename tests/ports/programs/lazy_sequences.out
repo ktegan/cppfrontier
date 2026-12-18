@@ -1,0 +1,8 @@
+evens: 0 2 4 6 8 10
+below 20: 1,4,7,10,13,16,19
+squares = 1 mod 3: 1 4 16 25 49
+collatz 27: 112 values, peak 9232
+collatz 6: 6 -> 3 -> 10 -> 5 -> 16 -> 8 -> 4 -> 2 -> 1
+fibonacci: 0 1 1 2 3 5 8 13 21 34 55 89, sum 232, generator kept: 1
+primes < 50: 2 3 5 7 11 13 17 19 23 29 31 37 41 43 47
+increment: 0 then 2, equal false, in place: 4

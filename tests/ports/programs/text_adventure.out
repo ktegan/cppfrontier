@@ -1,0 +1,46 @@
+> look
+Great Hall: A draughty hall. You see: lamp. Exits: north up
+> take lamp
+Taken: lamp.
+> n
+Library: Dusty shelves line the walls. You see: book desk. Exits: south east(locked)
+> take desk
+The desk will not budge.
+> take book
+Taken: book.
+> e
+The door is locked.
+> unlock east
+You need a key.
+> dance
+I don't know how to dance.
+> s
+Great Hall: A draughty hall. Exits: north up
+> up
+Tower: Wind howls through the arrow slits. You see: key. Exits: down
+> take key
+Taken: key.
+> d
+Great Hall: A draughty hall. Exits: north up
+> drop lamp
+Dropped: lamp.
+> north
+Library: Dusty shelves line the walls. You see: desk. Exits: south east(locked)
+> unlock e
+Click.
+> east
+Vault: Gold glitters in the dark. You see: gold. Exits: west
+> take gold
+Taken: gold.
+> inventory
+You carry: book(1) gold(10) key(1)
+> west
+Library: Dusty shelves line the walls. You see: desk. Exits: south east
+> go sideways
+'sideways' is not a direction.
+> 
+Pardon?
+> quit
+Bye.
+score 110 in 7 moves
+11

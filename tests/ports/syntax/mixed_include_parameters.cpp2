@@ -1,0 +1,12 @@
+// Source: LANGUAGE.md "Declarations", the order of constants and constexpr
+// functions: after an `#include`, only a name not declared in Cpp2 keeps a
+// constexpr function from moving ahead of an earlier use, and its own
+// parameters, template parameters and named return values are declared in
+// Cpp2: `twice`, `pick` and `sum` move ahead of `size` past `<vector>`.
+#include <iostream>
+size: int == twice(3) + pick<int>() + sum(2);
+#include <vector>
+twice: (n: int) -> int == n * 3;
+pick: <T> () -> T == 4;
+sum: (n: int) -> (r: int) == { r = n; return; }
+main: () = { std::cout << size << "\n"; }

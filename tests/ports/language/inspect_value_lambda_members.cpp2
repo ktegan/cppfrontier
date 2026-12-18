@@ -1,0 +1,25 @@
+// Source: types.md "this" and LANGUAGE.md "inspect": a function expression in
+// an inspect value of a member function captures `this`, and in a template the
+// value is still checked for the subject's type in a requires-expression, so
+// an alternative whose value does not fit that type is left out; outside a
+// template its value is checked for convertibility.
+h: type = {
+    k: int = 7;
+    length: <T> (this, x: T) -> std::string = inspect x -> std::string {
+        is std::string = std::to_string(:(s: std::string) -> int = s.ssize();(x.substr(1)));
+        is _ = "none";
+    };
+    generic: (this, x) -> std::string = inspect x -> std::string {
+        is int = :() -> std::string = "int " + std::to_string(x$);();
+        is _ = "other";
+    };
+    plain: (this, x: int) -> int = inspect x -> int {
+        is 1 = :() -> int = x$ + 1;();
+        is _ = :(v: int) -> int = v * 2;(x);
+    };
+}
+main: () = {
+    o: h = ();
+    std::cout << o.length(std::string("abc")) << " " << o.length(4) << " " << o.generic(3) << " "
+              << o.generic(2.5) << " " << o.plain(1) << o.plain(3) << "\n";
+}

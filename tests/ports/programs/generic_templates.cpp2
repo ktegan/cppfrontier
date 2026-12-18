@@ -1,0 +1,202 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a fixed_string non-type template parameter, a template
+// with a value parameter `V: _` and a defaulted type parameter, an @ordered
+// interval with a nested iterator, an overloaded visitor, inspect over a
+// variant, std::any and std::optional with is and as, function expressions
+// capturing packs, a @copyable accumulator and a static local.
+#include <any>
+#include <compare>
+#include <format>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <string>
+#include <tuple>
+#include <variant>
+#include <vector>
+
+// A value template parameter of deduced type and a defaulted type parameter.
+fixed_string: <N: std::size_t> type = {
+    public chars: std::array<char, N> = ();
+    operator=: (out this, s: std::string_view) = {
+        for std::views::iota(0uz, std::min(N, s.size())) do (i) { chars[i] = s[i]; }
+    }
+    view: (this) -> std::string_view = (chars.data(), N);
+}
+
+tagged: <V: _, T: type = int> type = {
+    public value: T = ();
+    tag: () -> _ = V;
+    operator=: (out this, v: T) = { value = v; }
+}
+
+// An ordered template with a nested type that names the outer parameter.
+interval: @ordered <T> type requires std::totally_ordered<T> = {
+    public lo: T = ();
+    public hi: T = ();
+    operator=: (out this, l: T, h: T) = { lo = std::min(l, h); hi = std::max(l, h); }
+    operator=: (out this, that) = { lo = that.lo; hi = that.hi; }
+
+    iterator: type = {
+        public cur: T = ();
+        operator=: (out this, c: T) = { cur = c; }
+        operator*: (this) -> T = cur;
+        operator++: (inout this) -> forward iterator = { cur++; return this; }
+        operator==: (this, that) -> bool = cur == that.cur;
+    }
+    begin: (this) -> iterator = (lo);
+    end: (this) -> iterator = (hi);
+
+    contains: (this, x: T) -> bool = lo <= x && x < hi;
+    intersect: (this, o: interval) -> std::optional<interval> = {
+        l := std::max(lo, o.lo);
+        h := std::min(hi, o.hi);
+        if l >= h { return std::nullopt; }
+        return interval(l, h);
+    }
+    length: (this) -> T requires std::is_arithmetic_v<T> = hi - lo;
+}
+
+// Overload set built from a pack of lambdas, in Cpp1.
+template <typename... Fs> struct overloaded : Fs... { using Fs::operator()...; };
+
+describe_variant: (v: std::variant<int, double, std::string, std::vector<int>>) -> std::string = {
+    return std::visit(:overloaded = (
+        :(i: int) -> std::string = std::format("int {}", i),
+        :(d: double) -> std::string = std::format("double {:.2f}", d),
+        :(s: std::string) -> std::string = "string '" + s + "'",
+        :(v: std::vector<int>) -> std::string = std::format("vector of {}", v.size())), v);
+}
+
+describe_inspect: <T> (x: T) -> std::string = {
+    return inspect x -> std::string {
+        is int = "an int";
+        is std::string = "a string";
+        is (42) = "forty-two";
+        is _ = "something else";
+    };
+}
+
+classify_any: (a: std::any) -> std::string = {
+    if a is int { return std::format("any int {}", a as int); }
+    if a is std::string { return "any string " + (a as std::string); }
+    if !a.has_value() { return "empty any"; }
+    return "any other";
+}
+
+classify_opt: (o: std::optional<int>) -> std::string = {
+    if o is int { return std::format("has {}", o as int); }
+    return "empty";
+}
+
+// Pack captures and nested function expressions.
+make_printer: <Ts...: type> (prefix: std::string, xs...: Ts) -> std::function<std::string(std::string)> = {
+    return :(sep: std::string) -> std::string = {
+        out: std::string = prefix$;
+        first := true;
+        add := :(x: _) = {
+            if !first&$* { out&$* += sep$; }
+            first&$* = false;
+            out&$* += std::format("{}", x);
+        };
+        (add(xs$), ...);
+        return out;
+    };
+}
+
+// Perfect forwarding through a pack into a factory.
+make_tuple_of: <Ts...: type> (forward xs...: Ts) -> _ = std::tuple<std::remove_cvref_t<Ts>...>(forward xs...);
+
+apply_n: <F, T> (f: F, x: T, n: int) -> T = {
+    r := x;
+    for std::views::iota(0, n) do (_) { r = f(r); }
+    return r;
+}
+
+compose: <F, G> (f: F, g: G) -> _ = :(x: _) -> _ = f$(g$(x));
+
+// Accumulator with a generic member function template and a requires clause.
+accumulator: @copyable <T> type = {
+    items: std::vector<T> = ();
+    operator=: (out this) = { }
+    add: <U> (inout this, forward u: U) -> forward accumulator requires std::convertible_to<U, T> = {
+        items.push_back(forward u);
+        return this;
+    }
+    sum: (this) -> T = {
+        s: T = ();
+        for items do (i) { s += i; }
+        return s;
+    }
+    transformed: <F> (this, f: F) -> accumulator<std::invoke_result_t<F, T>> = {
+        out: accumulator<std::invoke_result_t<F, T>> = ();
+        for items do (i) { _ = out.add(f(i)); }
+        return out;
+    }
+    count: (this) -> std::size_t = items.size();
+}
+
+counter: <T> type = {
+    public static_total: int = 0;
+    bump: () -> int = {
+        static n: int = 0;
+        n++;
+        return n;
+    }
+}
+
+main: () = {
+    fs: fixed_string<5> = ("hello world");
+    std::cout << "fixed: " << fs.view() << "\n";
+
+    t1: tagged<'x'> = (3);
+    t2: tagged<7u, std::string> = ("seven");
+    std::cout << "tagged: " << t1.tag() << " " << t1.value << " " << t2.tag() << " " << t2.value << "\n";
+
+    a: interval<int> = (10, 3);
+    b: interval<int> = (5, 20);
+    std::cout << "a = [" << a.lo << ", " << a.hi << "), length " << a.length() << "\n";
+    std::cout << "a < b: " << (a < b) << ", a == a: " << (a == a) << ", a <=> b is less: " << ((a <=> b) < 0) << "\n";
+    (copy i := a.intersect(b)) if i {
+        std::cout << "a & b = [" << i*.lo << ", " << i*.hi << ")\n";
+    }
+    std::cout << "iterate a:";
+    for a do (x) { std::cout << " " << x; }
+    std::cout << "\n";
+    c: interval<std::string> = ("pear", "apple");
+    std::cout << "c contains 'banana': " << c.contains("banana") << ", 'zebra': " << c.contains("zebra") << "\n";
+    ivs: std::vector<interval<int>> = (b, a, interval<int>(1, 2), interval<int>(3, 4));
+    std::ranges::sort(ivs);
+    std::cout << "sorted:";
+    for ivs do (iv) { std::cout << " [" << iv.lo << "," << iv.hi << ")"; }
+    std::cout << "\n";
+
+    vs: std::vector<std::variant<int, double, std::string, std::vector<int>>> = (1, 2.5, std::string("hi"), std::vector<int>(3));
+    for vs do (v) { std::cout << describe_variant(v) << "\n"; }
+    std::cout << describe_inspect(42) << ", " << describe_inspect(std::string("x")) << ", " << describe_inspect(1.5) << "\n";
+    std::cout << classify_any(7) << "; " << classify_any(std::string("seven")) << "; " << classify_any(std::any()) << "; " << classify_any(1.0) << "\n";
+    std::cout << classify_opt(5) << "; " << classify_opt(std::nullopt) << "\n";
+
+    pr := make_printer("<", 1, "two", 3.5);
+    std::cout << pr(", ") << " | " << pr("-") << "\n";
+
+    s: std::string = "moved";
+    tup := make_tuple_of(1, s, std::string("temp"));
+    std::cout << "tuple: " << std::get<0>(tup) << " " << std::get<1>(tup) << " " << std::get<2>(tup) << " s='" << s << "'\n";
+
+    inc := :(x: int) -> int = x + 1;
+    dbl := :(x: int) -> int = x * 2;
+    std::cout << "apply_n: " << apply_n(compose(inc, dbl), 1, 3) << "\n";
+
+    acc: accumulator<double> = ();
+    _ = acc.add(1).add(2.5f).add(3.25);
+    sq := acc.transformed(:(x: double) -> double = x * x);
+    std::cout << "acc sum " << acc.sum() << ", squares sum " << sq.sum() << ", count " << sq.count() << "\n";
+    strs := acc.transformed(:(x: double) -> std::string = std::format("<{}>", x));
+    std::cout << "strings: " << strs.sum() << "\n";
+
+    _ = counter<int>::bump();
+    _ = counter<int>::bump();
+    std::cout << "counter<int> " << counter<int>::bump() << ", counter<char> " << counter<char>::bump() << "\n";
+}

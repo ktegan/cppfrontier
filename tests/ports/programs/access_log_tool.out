@@ -1,0 +1,30 @@
+parsed 7 requests, 1 unparsed
+ok: 5, errors: 2
+total bytes: 3360960 (3.2 MiB)
+10.0.0.1       0x0a000001 2 req 5.0 KiB
+10.0.0.2       0x0a000002 2 req 200.1 KiB
+10.0.0.3       0x0a000003 1 req 128 B
+192.168.1.20   0xc0a80114 1 req 3.0 MiB
+300.1.1.1         invalid 1 req 5.0 KiB
+   GET /index.html ext=html
+   GET /img/logo.png?v=3 ext=png [v=3]
+  POST /api/login?user=ann&next=home ext=(none) [user=ann] [next=home]
+   GET /docs/guide.pdf ext=pdf
+   GET /missing ext=(none)
+   GET /index.html ext=html
+DELETE /api/item?id=7 ext=(none) [id=7]
+big: /docs/guide.pdf 3145728
+big: /img/logo.png?v=3 204800
+big: /index.html 5120
+the:4 end:2 brown:1 dog:1 
+Khoor, Zruog! -> Hello, World!
+|the quick brown |
+|fox jumps over  |
+|the lazy dog and|
+|keeps on running|
+'42': int=true u8=true as u16: true
+'-7': int=true u8=false as u16: false
+'x9': int=false u8=false
+'4294967296': int=false u8=false
+'255': int=true u8=true as u16: true
+desserts 8 3

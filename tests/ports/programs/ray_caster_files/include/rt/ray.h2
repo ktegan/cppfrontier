@@ -1,0 +1,13 @@
+// A ray: an origin and a direction.
+#include "rt/vec3.h2"
+
+rt: namespace = {
+
+ray: @struct type = {
+    origin: vec3 = ();
+    dir: vec3 = ();
+
+    at: (this, t: double) -> vec3 = origin + dir * t;
+}
+
+}

@@ -1,0 +1,15 @@
+// Source: cppfront "x.T::f()" qualified UFCS on a type from a `.h2` header,
+// ported. The header declares `hb`, the declared type of `h`, so `h.hb::get()`
+// calls its member function `get`; `tb<long>::both` is a member and a static
+// function, so `CPP2_UFCS(tb<long>::both)(t)` tries each, and
+// `t.tb<long>::both(3)` calls the static `both(t, 3)`. A qualifier that names
+// no declaration is a namespace, `cn::twice(x)`.
+#include "ufcs_qualified_header_type.h2"
+namespace cn { inline int twice(int x) { return 2 * x; } }
+main: () = {
+    h: hb = ();
+    x := 5;
+    std::cout << h.hb::get() << " " << x.cn::twice() << "\n";
+    t: tb<long> = ();
+    std::cout << t.tb<long>::both() << " " << t.tb<long>::both(3) << "\n";
+}

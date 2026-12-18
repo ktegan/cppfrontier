@@ -1,0 +1,16 @@
+// Source: parameters.md: a passing style is written before a parameter's
+// name, and objects are not references, so a local cannot be `forward` or
+// `inout`; a pointer refers to another object. `x: forward _` and
+// `inout c := y;` are diagnosed by name. Upstream reports a missing ';', an
+// ill-formed initializer or an invalid statement.
+// expect-error: 'forward' is a passing style, written before a parameter's name, as 'forward a: T'; other objects are not references
+// expect-error: 'inout' is a passing style, written before a parameter's name, as 'inout x: T'; other objects are not references
+// expect-error: 'inout' is a passing style, written only before a parameter's name; other objects are not references
+// expect-error: 'copy' is a passing style, written only before a parameter's name; other objects are not references
+f: (x: inout int) = { x = 1; }
+main: () = {
+    v: std::vector<int> = (1, 2);
+    a: forward _ = v[0];
+    inout c := v[1];
+    copy d := v[1];
+}

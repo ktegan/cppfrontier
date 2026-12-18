@@ -1,0 +1,65 @@
+// Shortest paths: breadth-first by hops and Dijkstra by weight.
+#include "graph/core.h2"
+#include <queue>
+
+graph: namespace = {
+
+path: @struct <K, W> type = {
+    nodes: std::vector<K> = ();
+    cost: W = ();
+}
+
+bfs_order: <K, W> (g: digraph<K, W>, start: K) -> std::vector<K> = {
+    seen: std::set<K> = (start);
+    order: std::vector<K> = ();
+    todo: std::queue<K> = ();
+    todo.push(start);
+    while !todo.empty() {
+        k := todo.front();
+        todo.pop();
+        order.push_back(k);
+        for g.out_edges(k) do (e) {
+            if seen.insert(e.to).second { todo.push(e.to); }
+        }
+    }
+    return order;
+}
+
+dijkstra: <K, W> (g: digraph<K, W>, from: K, to: K) -> std::optional<path<K, W>> = {
+    dist: std::map<K, W> = ();
+    prev: std::map<K, K> = ();
+    item: type == std::pair<W, K>;
+    frontier: std::priority_queue<item, std::vector<item>, std::greater<item>> = ();
+    dist[from] = W();
+    frontier.push(item(W(), from));
+    while !frontier.empty() {
+        (copy top := frontier.top()) {
+            frontier.pop();
+            d := top.first;
+            k := top.second;
+            if dist.contains(k) && dist[k] < d { continue; }
+            if k == to { break; }
+            for g.out_edges(k) do (e) {
+                nd := d + e.w;
+                if !dist.contains(e.to) || nd < dist[e.to] {
+                    dist[e.to] = nd;
+                    prev[e.to] = k;
+                    frontier.push(item(nd, e.to));
+                }
+            }
+        }
+    }
+    if !dist.contains(to) { return std::nullopt; }
+    p: path<K, W> = ();
+    p.cost = dist[to];
+    k := to;
+    p.nodes.push_back(k);
+    while k != from {
+        k = prev[k];
+        p.nodes.push_back(k);
+    }
+    std::ranges::reverse(p.nodes);
+    return p;
+}
+
+}

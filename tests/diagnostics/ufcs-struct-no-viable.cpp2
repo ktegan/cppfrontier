@@ -1,0 +1,6 @@
+// expect-error: 5:7 [ufcs-no-viable]
+point: @struct type = { x: int = 0; y: int = 0; }
+main: () = {
+    p: point = ();
+    p.frob(1);
+}

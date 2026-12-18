@@ -1,0 +1,31 @@
+// Experiments linear and move-only-to-known-callees with grouping parentheses:
+// `(x)` is `x` (LANGUAGE.md "(x) is grouping"), so `close((h))` and
+// `x := (h);` consume a @linear value as `close(h)` and `x := h;` do, and
+// a grouped argument of an unknown callee, `std::exchange((s), "b")`, is not
+// moved.
+// flags: -experiment=linear -experiment=move-only-to-known-callees
+#include <iostream>
+#include <string>
+#include <utility>
+
+Handle: @linear type = {
+    public id: int;
+    operator=: (out this, id_: int) = { id = id_; }
+    release: (move this) = { }
+}
+
+open: (id: int) -> Handle = { h := Handle(id); return h; }
+reopen: (id: int) -> Handle = { h := open(id); g := (h); return g; }
+close: (move h: Handle) = {
+    std::cout << "closed " << h.id << "\n";
+    h.release();
+}
+replaced: (copy s: std::string) = { std::cout << std::exchange((s), "b") << s << "\n"; }
+
+main: () = {
+    a := open(1);
+    close((a));
+    b := reopen(2);
+    close(((b)));
+    replaced("a");
+}

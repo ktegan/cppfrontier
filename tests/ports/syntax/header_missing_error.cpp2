@@ -1,0 +1,5 @@
+// A `.h2` header that is not beside the file nor in an include directory is
+// an error at its `#include` line, naming the paths searched.
+// expect-error: cannot find the header "header_missing_nowhere.h2" (searched
+#include "header_missing_nowhere.h2"
+main: () = { }

@@ -1,0 +1,27 @@
+// Source: LANGUAGE.md "Moves and last use": a range `for` parameter that is
+// not `copy` names an element of the range, so a call that may write into
+// it, `h.set(s);` for `set: (inout this, s: std::string_view)` or
+// `put(h, t);` for `put: (inout h: holder, s: std::string)`, writes into the
+// local the range is, and a later mention of it keeps `s` or `t` from
+// being moved before it: each `take` copies.
+// Upstream moves `s` and `t`, and the views read freed memory.
+take: (copy s: std::string) -> std::size_t = s.size();
+holder: type = {
+    public v: std::string_view = ();
+    operator=: (out this) = { }
+    set: (inout this, s: std::string_view) = { v = s; }
+}
+put: (inout h: holder, s: std::string) = { h.v = s; }
+main: () = {
+    s: std::string = "a string a loop's member call keeps a view of";
+    hs: std::vector<holder> = (2);
+    for hs do (inout h) { h.set(s); }
+    ns := take(s);
+    std::cout << ns << " [" << hs[1].v << "]\n";
+
+    t: std::string = "a string a loop's call keeps a view of";
+    more: std::vector<holder> = (1);
+    for more do (inout h) { put(h, t); }
+    nt := take(t);
+    std::cout << nt << " [" << more[0].v << "]\n";
+}

@@ -1,0 +1,23 @@
+// Source: LANGUAGE.md "Moves and last use": a candidate that takes a local
+// `forward` binds it as a non-const reference and may write into it, as one
+// taking it `inout` may, so `store(views, s);` for
+// `store: (forward v: _, s: std::string)`, or `store(h.views, t);` for a part,
+// assigns the local from the other arguments, and a later mention of it
+// keeps `s` or `t` from being moved: each `take` copies.
+// Upstream moves `s` and `t`, and the views read freed memory.
+take: (copy s: std::string) -> std::size_t = s.size();
+store: (forward v: _, s: std::string) = { v.push_back(s); }
+shelf: @struct type = { views: std::vector<std::string_view> = (); }
+main: () = {
+    s: std::string = "a string stored through a forward parameter";
+    views: std::vector<std::string_view> = ();
+    store(views, s);
+    ns := take(s);
+    std::cout << ns << " [" << views[0] << "]\n";
+
+    t: std::string = "a string stored into a part through forward";
+    h: shelf = ();
+    store(h.views, t);
+    nt := take(t);
+    std::cout << nt << " [" << h.views[0] << "]\n";
+}

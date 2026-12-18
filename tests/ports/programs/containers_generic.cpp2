@@ -1,0 +1,194 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: generic containers: a ring<T, Cap> template with a
+// nested iterator type whose `inout this` operator* returns `forward T`,
+// used by range for, std::accumulate and std::max_element; a @copyable
+// flat_set<T, Less> with a nested @struct result, an initializer_list
+// constructor and std::ranges::set_union; a generic print function taking
+// `forward c`; a free operator<< and a @basic_value comparator.
+
+lib: namespace = {
+
+// A fixed-capacity ring buffer whose iterator is a nested type.
+ring: <T, Cap: size_t> type = {
+    capacity: size_t == Cap;
+
+    items: std::array<T, Cap> = ();
+    head: size_t = 0;
+    count: size_t = 0;
+
+    iterator: type = {
+        owner: *ring<T, Cap>;
+        index: size_t = 0;
+
+        operator=: (out this, o: *ring<T, Cap>, i: size_t) = {
+            owner = o;
+            index = i;
+        }
+        operator=: (out this, that) = {
+            owner = that.owner;
+            index = that.index;
+        }
+
+        operator*: (inout this) -> forward T = owner*.items[(owner*.head + index) % Cap];
+        operator++: (inout this) -> forward iterator = {
+            index++;
+            return this;
+        }
+        operator==: (this, o: iterator) -> bool = owner == o.owner && index == o.index;
+    }
+
+    operator=: (out this) = { }
+    operator=: (out this, that) = {
+        items = that.items;
+        head = that.head;
+        count = that.count;
+    }
+
+    push: (inout this, x: T) -> bool = {
+        if count == Cap {
+            items[head] = x;
+            head = (head + 1) % Cap;
+            return false;
+        }
+        items[(head + count) % Cap] = x;
+        count++;
+        return true;
+    }
+
+    pop: (inout this) -> std::optional<T> = {
+        if count == 0u { return std::nullopt; }
+        x := items[head];
+        head = (head + 1) % Cap;
+        count--;
+        return x;
+    }
+
+    size: (this) -> size_t = count;
+    empty: (this) -> bool = count == 0u;
+    full: (this) -> bool = count == Cap;
+
+    begin: (inout this) -> iterator = (this&, 0u);
+    end: (inout this) -> iterator = (this&, count);
+
+    operator[]: (this, i: size_t) -> T
+        pre<bounds_safety>(i < count, "ring index (i)$ out of range")
+    = items[(head + i) % Cap];
+}
+
+// A sorted vector set, with a nested result type.
+flat_set: @copyable <T, Less: type = std::less<T>> type = {
+    data: std::vector<T> = ();
+
+    insert_result: @struct type = {
+        position: size_t = 0;
+        inserted: bool = false;
+    }
+
+    operator=: (out this) = { }
+    operator=: (out this, values: std::initializer_list<T>) = {
+        for values do (v) { _ = insert(v); }
+    }
+
+    insert: (inout this, x: T) -> insert_result = {
+        it := std::lower_bound(data.begin(), data.end(), x, Less());
+        pos := (it - data.begin()) as size_t;
+        if it != data.end() && !Less()(x, it*) {
+            return (pos, false);
+        }
+        _ = data.insert(it, x);
+        return (pos, true);
+    }
+
+    contains: (this, x: T) -> bool = std::binary_search(data.begin(), data.end(), x, Less());
+    size: (this) -> size_t = data.size();
+    begin: (this) -> _ = data.cbegin();
+    end: (this) -> _ = data.cend();
+
+    merged: (this, o: flat_set<T, Less>) -> flat_set<T, Less> = {
+        r: flat_set<T, Less> = ();
+        std::ranges::set_union(data, o.data, std::back_inserter(r.data), Less());
+        return r;
+    }
+
+    intersect: (this, o: flat_set<T, Less>) -> flat_set<T, Less> = {
+        r: flat_set<T, Less> = ();
+        for data do (x) {
+            if o.contains(x) { r.data.push_back(x); }
+        }
+        return r;
+    }
+}
+
+print_all: <C> (inout out: std::ostream, forward c: C, sep: std::string_view) = {
+    first := true;
+    for c do (x) {
+        if !first { out << sep; }
+        out << x;
+        first = false;
+    }
+    out << "\n";
+}
+
+}
+
+// A Cpp1-style stream operator for a Cpp2 type.
+temperature: @partially_ordered_value type = {
+    public celsius: double = 0;
+    operator=: (out this, c: double) = { celsius = c; }
+    fahrenheit: (this) -> double = celsius * 9.0 / 5.0 + 32.0;
+}
+
+operator<<: (inout os: std::ostream, t: temperature) -> forward std::ostream = {
+    os << t.celsius << "C";
+    return os;
+}
+
+by_length: @basic_value type = {
+    operator(): (this, a: std::string, b: std::string) -> bool = {
+        if a.size() != b.size() { return a.size() < b.size(); }
+        return a < b;
+    }
+}
+
+main: () -> int = {
+    r: lib::ring<int, 4> = ();
+    (copy i := 1) while i <= 6 next i++ {
+        if !r.push(i * 10) { std::cout << "overwrote at (i)$\n"; }
+    }
+    std::cout << "size (r.size())$ full (r.full())$ front (r[0])$ capacity (lib::ring<int, 4>::capacity)$\n";
+    lib::print_all(std::cout, r, ", ");
+
+    for r do (inout x) { x += 1; }
+    lib::print_all(std::cout, r, " ");
+    std::cout << "sum (std::accumulate(r.begin(), r.end(), 0))$\n";
+
+    copy_of := r;
+    _ = r.pop();
+    std::cout << "popped: (r.size())$ vs copy (copy_of.size())$\n";
+    while !r.empty() {
+        v := r.pop();
+        std::cout << "pop (v.value())$\n";
+    }
+
+    temps: lib::ring<temperature, 3> = ();
+    _ = temps.push(temperature(21.5));
+    _ = temps.push(temperature(-4));
+    lib::print_all(std::cout, temps, " | ");
+    hottest := std::max_element(temps.begin(), temps.end());
+    std::cout << "max F: (hottest*.fahrenheit())$\n";
+    _ = hottest;
+
+    a: lib::flat_set<int> = (5, 1, 9, 3, 5);
+    b: lib::flat_set<int> = (3, 4, 5);
+    res := a.insert(7);
+    dup := a.insert(9);
+    std::cout << "insert 7 at (res.position)$ (res.inserted)$, 9 again (dup.inserted)$\n";
+    lib::print_all(std::cout, a, " ");
+    lib::print_all(std::cout, a.merged(b), " ");
+    lib::print_all(std::cout, a.intersect(b), " ");
+
+    words: lib::flat_set<std::string, by_length> = ("pear", "fig", "banana", "kiwi", "fig");
+    lib::print_all(std::cout, words, ",");
+    std::cout << "has kiwi: (words.contains(\"kiwi\"))$, has plum: (words.contains(\"plum\"))$\n";
+    return 0;
+}

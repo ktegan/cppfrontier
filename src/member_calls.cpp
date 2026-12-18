@@ -1,0 +1,219 @@
+#include "member_calls.hpp"
+
+#include <algorithm>
+#include <utility>
+
+namespace cppfrontier {
+
+namespace {
+using kind = scope_model::entry_kind;
+}
+
+auto visibly_not_callable(const scope_model::entry& value) -> bool {
+    if (value.kind != kind::object && value.kind != kind::parameter &&
+        value.kind != kind::statement_parameter) {
+        return false;
+    }
+    const auto& type = value.type.kind == type_kind::constant && !value.type.children.empty()
+        ? value.type.children.front() : value.type;
+    if (type.kind == type_kind::fundamental) return true;
+    if (type.kind == type_kind::pointer) {
+        // A pointer to a function is callable.
+        const auto* pointee = type.children.empty() ? nullptr : &type.children.front();
+        if (pointee != nullptr && pointee->kind == type_kind::constant) {
+            pointee = pointee->children.empty() ? nullptr : &pointee->children.front();
+        }
+        return pointee == nullptr || pointee->kind != type_kind::function;
+    }
+    const auto deduced = type.empty() ||
+        (type.kind == type_kind::deduced && type.constraint() == nullptr);
+    const auto* form = value.declaring_statement == nullptr || !deduced ? nullptr
+        : std::get_if<statement::declaration_form>(&value.declaring_statement->form);
+    if (form == nullptr || !form->declaration) return false;
+    const auto& tree = form->declaration->initializer.tree();
+    const auto& children = tree.root.children;
+    return children.size() == 1 && children.front().kind == expression_kind::literal;
+}
+
+namespace {
+
+// The name a declared type names, `T` in `T<int>`, without template arguments.
+auto type_name(const type_id& type) -> std::string {
+    auto name = std::string{type.is_global ? "::" : ""};
+    for (const auto& component : type.components) {
+        name += (&component == &type.components.front() ? "" : "::") + component.identifier;
+    }
+    return name;
+}
+
+// The declaration the type `type` names at `point`, also a member of an
+// alias of a specialization, as `f` in `A<int>::f`.
+auto declaration_of(const type_id& type, const scope_model& scopes, scope_point point)
+    -> const scope_model::entry* {
+    if (type.kind != type_kind::name) return nullptr;
+    const auto* found = scopes.lookup(type_name(type), point);
+    if (found == nullptr && type.components.size() > 1) {
+        auto qualifier = type;
+        qualifier.components.pop_back();
+        if (const auto* owner = declaration_of(qualifier, scopes, point); owner != nullptr) {
+            found = scopes.member(*owner, type.components.back().identifier);
+        }
+    }
+    return found != nullptr ? scopes.resolve(*found) : nullptr;
+}
+
+// The function the members of an enclosing type hide from the fallback of the
+// call `site` of `found`; see `member_call::hidden`.
+auto hidden_function(const member_call_site& site, const scope_model::entry& found,
+                     std::pair<std::size_t, std::size_t> operands, const scope_model& scopes,
+                     scope_point point) -> const scope_model::entry* {
+    if (!scopes.no_member_takes(found, operands.first, operands.second) ||
+        scopes.in_dependent_base(site.name, point) ||
+        site.receiver.kind == call_receiver::form::this_object) {
+        return nullptr;
+    }
+    // The type declared here that `x` is of: an object's declared type, or
+    // the type a construction `T(...)` constructs.
+    const auto* type = site.receiver.kind == call_receiver::form::object ? site.receiver.type
+                                                                         : nullptr;
+    const auto* declared = site.receiver.kind == call_receiver::form::constructed
+        ? site.receiver.entry
+        : type == nullptr ? nullptr
+        : declaration_of(*type, scopes, site.receiver.point.valid() ? site.receiver.point : point);
+    if (declared != nullptr) {
+        const auto* own = scopes.member(*declared, site.name);
+        if (own != nullptr && own->kind == kind::function) return nullptr;
+    }
+    const auto* outermost = scopes.enclosing_type(point);
+    for (const auto* outer = outermost; outer != nullptr;
+         outer = scopes.enclosing_type(outer->point())) {
+        outermost = outer;
+    }
+    if (outermost == nullptr) return nullptr;
+    // What lookup finds, unresolved, so that the fallback names a
+    // using-declaration's namespace, whose `f` also holds its own overloads.
+    const auto outside = outermost->point();
+    const auto* hidden = scopes.lookup(site.name, outside);
+    if (hidden != nullptr && scopes.resolve(*hidden) == nullptr) hidden = nullptr;
+    if (hidden == nullptr) {
+        // Functions of Cpp1 code's namespace braces.
+        const auto cpp1 = scopes.lookup_cpp1(site.name, outside);
+        if (!cpp1.empty() && std::ranges::all_of(cpp1, [](const auto* value) {
+                return value->kind == kind::function;
+            })) {
+            return cpp1.front();
+        }
+        // A function of the namespace of `x`'s type, which argument-dependent
+        // lookup finds, or, of unknown type, of the one namespace that
+        // declares such functions.
+        if (declared != nullptr) return namespace_function(*declared, site.name, scopes, outside);
+        if ((site.receiver.kind == call_receiver::form::object ||
+             site.receiver.kind == call_receiver::form::other) &&
+            (type == nullptr || type->is_wildcard())) {
+            const auto functions = scopes.namespace_functions(site.name);
+            if (functions.size() == 1) return functions.front();
+        }
+    }
+    const auto* function = hidden == nullptr ? nullptr : scopes.resolve(*hidden);
+    return function != nullptr && function->kind == kind::function ? hidden : nullptr;
+}
+
+// Whether the receiver visibly has no member `name`.
+auto lacks_member(const call_receiver& receiver, std::string_view name,
+                  const scope_model& scopes, scope_point point) -> bool {
+    const auto without = [&](const scope_model::entry* type) {
+        return type != nullptr && type->kind == kind::type && type->alias.empty() &&
+            type->bases.empty() && scopes.member(*type, name) == nullptr;
+    };
+    switch (receiver.kind) {
+    case call_receiver::form::literal:
+        return true;
+    case call_receiver::form::this_object:
+    case call_receiver::form::that_object:
+        return without(scopes.enclosing_type(point));
+    case call_receiver::form::constructed:
+        return receiver.entry != nullptr && receiver.entry->bases.empty() &&
+            scopes.member(*receiver.entry, name) == nullptr;
+    case call_receiver::form::object: {
+        if (receiver.type == nullptr) return false;
+        if (receiver.type->kind == type_kind::fundamental) return true;
+        // The type, where it is written or the object is declared if that is known.
+        if (receiver.type->kind != type_kind::name) return false;
+        const auto declared = receiver.point.valid() ? receiver.point
+            : receiver.entry == nullptr ? point
+            : scope_point{receiver.entry->scope, receiver.entry->ordinal};
+        const auto* type = scopes.lookup(type_name(*receiver.type), declared);
+        return without(type == nullptr ? nullptr : scopes.resolve(*type));
+    }
+    case call_receiver::form::other:
+        return false;
+    }
+    return false;
+}
+
+}
+
+auto decide_member_call(const member_call_site& site, const scope_model& scopes,
+                        scope_point point) -> member_call {
+    const auto* found = scopes.lookup(site.name, point);
+    const auto* function = found != nullptr ? scopes.resolve(*found) : nullptr;
+    const auto ufcs = [&](const scope_model::entry* hidden) {
+        return member_call{lacks_member(site.receiver, site.name, scopes, point) ? call_kind::free
+                                                                                 : call_kind::ufcs,
+                           hidden, function};
+    };
+    const auto member = member_call{call_kind::member, nullptr, function};
+    if (found == nullptr) return ufcs(nullptr);
+    if (scopes.under_initialization(*found, point) ||
+        scopes.outside_function_expression(*found, point)) {
+        return member;
+    }
+    found = function;
+    // A namespace or concept cannot be called, so `f(x, args)` calls nothing.
+    if (visibly_not_callable(*found) || found->kind == kind::namespace_node ||
+        found->kind == kind::concept_declaration) {
+        return member;
+    }
+    if (site.templated && !found->is_template &&
+        (found->kind == kind::object || found->kind == kind::parameter ||
+         found->kind == kind::statement_parameter)) {
+        return member;
+    }
+    // Only a member function's overloads may take too few or too many operands.
+    if (found->kind != kind::function) return ufcs(nullptr);
+    const auto operands = site.operands();
+    const auto* hidden = hidden_function(site, *found, operands, scopes, point);
+    // Cpp1 lookup of `f(x, args)` skips a dependent base.
+    if (scopes.no_member_takes(*found, operands.first, operands.second) &&
+        !scopes.in_dependent_base(site.name, point) && hidden == nullptr) {
+        return member;
+    }
+    return ufcs(hidden);
+}
+
+auto namespace_function(const scope_model::entry& declared, std::string_view name,
+                        const scope_model& scopes, scope_point point)
+    -> const scope_model::entry* {
+    const auto* named = scopes.aliased(declared);
+    for (const auto* outer = named; outer != nullptr;
+         outer = scopes.enclosing_type(outer->point())) {
+        named = outer;
+    }
+    const auto qualified = named == nullptr ? std::string{} : scopes.qualified_name(*named);
+    const auto separator = qualified.rfind("::");
+    if (separator == std::string::npos) return nullptr;
+    const auto* found = scopes.lookup(qualified.substr(0, separator + 2) + std::string{name}, point);
+    const auto* function = found == nullptr ? nullptr : scopes.resolve(*found);
+    return function != nullptr && function->kind == kind::function ? found : nullptr;
+}
+
+auto hidden_function_name(const scope_model::entry& hidden, const scope_model& scopes)
+    -> std::string {
+    if (hidden.cpp1 != nullptr) {
+        const auto& space = hidden.cpp1->space;
+        return "::" + (space.empty() ? "" : space + "::") + hidden.name;
+    }
+    return scopes.qualified_name(hidden);
+}
+
+}

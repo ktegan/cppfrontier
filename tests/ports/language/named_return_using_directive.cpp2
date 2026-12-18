@@ -1,0 +1,15 @@
+// Source: Cpp1 `using namespace A;` beside a function of the same name,
+// ported. A namespace shares the names of its named-return structs with the
+// namespaces its using-directives nominate, whose names its lookup also
+// finds, so `f` here returns `f_ret_2` beside `A::f`'s `f_ret`. Upstream
+// declares `f_ret` in both, which lookup finds as ambiguous.
+A: namespace = {
+    f: (x: int) -> (r: int, s: int) = { r = x + 1; s = 0; }
+}
+using A::_;
+f: (x: double) -> (r: double, s: int) = { r = x * 2; s = 1; }
+main: () = {
+    a := f(1);
+    b := f(1.5);
+    std::cout << a.r << " " << a.s << " " << b.r << " " << b.s << "\n";
+}

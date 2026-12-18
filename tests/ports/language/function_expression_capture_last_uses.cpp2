@@ -1,0 +1,55 @@
+// Source: functions.md "Definite last use" and expressions.md "Function
+// expressions": a capture is a use of the name where the function expression
+// is written. One in a loop body, condition or next clause runs on every
+// iteration, so it does not move a name declared outside the loop; two
+// captures of a name in one statement are not its last use; and a capture in
+// one branch or inspect alternative is a last use only on its own path.
+// Upstream moves in each of the loop cases, and in `both`.
+both: (a: std::function<std::string()>, b: std::function<std::string()>) -> std::string = a() + "|" + b();
+pick: (b: bool) -> std::string = {
+    s: std::string = "abc";
+    if b {
+        f := :() -> std::string = s$ + "1";
+        return f();
+    }
+    g := :() -> std::string = s$ + "2";
+    return g() + s;
+}
+alternatives: (n: int) -> std::string = {
+    s: std::string = "xy";
+    return inspect n -> std::string {
+        is 1 = (:() -> std::string = s$;)();
+        is _ = s + (:() -> std::string = s$;)();
+    };
+}
+main: () = {
+    s: std::string = "ab";
+    fs: std::vector<std::function<std::string()>> = ();
+    i := 0;
+    while i < 3 next i++ {
+        fs.push_back(:() -> std::string = s$ + "(i$)$";);
+    }
+    for fs do (f) { std::cout << f() << " "; }
+    std::cout << "\n";
+    t: std::string = "abc";
+    j := 0;
+    while (:() -> bool = t$.ssize() > 1;)() && j < 3 next j++ { std::cout << j; }
+    std::cout << "\n";
+    u: std::string = "u";
+    r: std::string = "";
+    k := 0;
+    while k < 3 next r += (:() -> std::string = u$;)() { k++; }
+    std::cout << r << "\n";
+    w: std::string = "w";
+    m := 0;
+    do { m++; } while (:() -> bool = w$.ssize() == 1;)() && m < 3;
+    std::cout << m << "\n";
+    for (1, 2) do (e) {
+        g := :() -> std::string = w$ + "(e$)$";
+        std::cout << g();
+    }
+    std::cout << "\n";
+    x: std::string = "x";
+    std::cout << both(:() -> std::string = x$;, :() -> std::string = "(x$)$";) << "\n";
+    std::cout << pick(true) << " " << pick(false) << " " << alternatives(1) << " " << alternatives(2) << "\n";
+}

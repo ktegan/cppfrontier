@@ -1,0 +1,44 @@
+// Source: LANGUAGE.md "Moves and last use": the result of a standard member
+// called on a data member of a class that a Cpp1 line declares,
+// `o.text.substr(3)`, is of unknown type, so the local's type decides when
+// the Cpp1 is compiled: a new string does not keep `o`, which moves at its
+// last use: `take` has a `move` parameter, so it compiles only where `o`
+// moves. A member of a member, `h.inner.text`, is as well. A view,
+// `c.view.substr(2, 6)`, still refers to what it views, so `s` is not moved
+// before `v` is read, and a pointer member `p.at` keeps `t` too.
+// `cpp2::owns_data` says that `cursor` and `pointer` refer.
+#include <iostream>
+#include <string>
+#include <string_view>
+struct record { std::string text; int n = 0; };
+struct shelf { record inner; std::string label; };
+struct cursor { std::string_view view; };
+struct pointer { const std::string* at; };
+template <> struct cpp2::owns_data<cursor> : std::false_type {};
+template <> struct cpp2::owns_data<pointer> : std::false_type {};
+take: (move r: record) = std::cout << "take " << r.text.ssize() << "\n";
+take_shelf: (move s: shelf) = std::cout << "take " << s.label << "\n";
+take_text: (copy s: std::string) = std::cout << "take " << s.ssize() << "\n";
+main: () = {
+    o: record = ("a string long enough to live on the heap", 1);
+    tail := o.text.substr(36);
+    take(o);
+    std::cout << "tail " << tail << "\n";
+
+    h: shelf = (("another string long enough to live on the heap", 2), "shelf");
+    word := h.inner.text.substr(0, 7);
+    take_shelf(h);
+    std::cout << "word " << word << "\n";
+
+    s: std::string = "a viewed string long enough to live on the heap";
+    c: cursor = (s);
+    v := c.view.substr(2, 6);
+    take_text(s);
+    std::cout << "view " << v << "\n";
+
+    t: std::string = "a pointed string long enough to live on the heap";
+    p: pointer = (t&);
+    at := p.at;
+    take_text(t);
+    std::cout << "at " << at*.substr(2, 7) << "\n";
+}

@@ -1,0 +1,23 @@
+// Source: types.md "Type aliases" and metafunctions.md "enum": a nested
+// type that an earlier member's signature names is declared first in its
+// enclosing type, then defined; its constants of its own type, an `@enum`'s
+// enumerators or a `@value` type's `==` constant, are still defined after
+// the enclosing type, where the nested type is complete. A nested template
+// declared first keeps its template parameter defaults only there.
+Outer: type = {
+    pick: (this, m: mode) -> mode = { if m == mode::slow { return mode::fast; } return mode::slow; }
+    start: (this) -> P = P::origin;
+    sized: (this, b: Box<>) -> int = b.n;
+    mode: @enum type = { slow; fast; }
+    P: @value type = {
+        public v: int = 0;
+        operator=: (out this, x: int) == { v = x; }
+        origin: P == (3);
+    }
+    Box: <N: int = 4> type = { public n: int = N; }
+}
+main: () = {
+    o: Outer = ();
+    std::cout << o.pick(Outer::mode::slow).to_string() << " " << o.start().v << " "
+              << o.sized(Outer::Box<>()) << "\n";
+}

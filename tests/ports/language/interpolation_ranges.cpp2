@@ -1,0 +1,20 @@
+// `(x)$` converts a value with no other conversion to text as `std::format`
+// formats it, as a range, so `(v)$` is the text that `(v:)$` is; a range of
+// values `std::format` cannot format is still "(customize me ...)", with a
+// deprecation warning. Upstream: "(customize me ...)" for each of these.
+#include <map>
+#include <set>
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    m: std::map<int, std::string> = ();
+    m[1] = "a";
+    s: std::set<char> = ('x', 'y');
+    vv: std::vector<std::vector<int>> = ();
+    vv.push_back(v);
+    a: std::array<int, 2> = (4, 5);
+    sp: std::span<int> = a;
+    std::cout << "(v)$ (v:)$ (m)$ (s)$ (vv)$\n";
+    std::cout << "(a)$ (sp)$ (std::pair(v, 3))$ (std::vector<bool>(2, true))$\n";
+    o: std::vector<std::optional<int>> = ();
+    std::cout << "(o)$\n";
+}

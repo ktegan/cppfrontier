@@ -1,0 +1,28 @@
+// Experiment linear (docs/experiments/linear.md): the closure of a function
+// expression holds a capture `c$` for every call, so its body may read a
+// linear capture but not consume it. linear_capture.cpp2 is the accepted case.
+// flags: -experiment=linear
+// errors-from: clang
+// expect-error: (23,29): error: b$ is consumed in a function expression, whose body each call runs with the same capture - consume the outer value, or take it as a parameter
+// expect-error: (25,35): error: c$ is consumed in a function expression, whose body each call runs with the same capture - consume the outer value, or take it as a parameter
+// expect-error: (27,16): error: d$ is consumed in a function expression, whose body each call runs with the same capture - consume the outer value, or take it as a parameter
+#include <iostream>
+
+Handle: @linear type = {
+    public id: int;
+    operator=: (out this, id_: int) = { id = id_; }
+    release: (move this) = { }
+}
+
+close: (move h: Handle) = { h.release(); }
+
+main: () = {
+    a := Handle(1);
+    f := :() = { std::cout << a$.id << "\n"; };
+    b := Handle(2);
+    g := :() = { close(move b$); };
+    c := Handle(3);
+    h := :() -> Handle = { return c$; };
+    d := Handle(4);
+    k := :() = d$.release();
+}

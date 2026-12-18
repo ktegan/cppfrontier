@@ -1,0 +1,31 @@
+// flags: -experiment=exclusivity
+// errors-from: clang
+// Source: docs/experiments/exclusivity.md. An operator of a type declared
+// here calls its operator function with the left operand as receiver, so
+// `a += a`, `a << a.n` and `a[a.n]` pass `a` to `inout this` while the other
+// operand reads it, as does `a -= a.n` with a non-member `operator-=`. An
+// operator that takes `in` operands, and the operators of other types,
+// are not checked.
+// expect-error: exclusivity_operator_error.cpp2(23,10): error: 'a' is passed inout and also used by another argument of the same call
+// expect-error: exclusivity_operator_error.cpp2(24,10): error: 'a' is passed inout and also used by another argument of the same call
+// expect-error: exclusivity_operator_error.cpp2(25,11): error: 'a' is passed inout and also used by another argument of the same call
+// expect-error: exclusivity_operator_error.cpp2(26,10): error: 'a' is passed inout and also used by another argument of the same call
+Acc: @value type = {
+    public n: int = 1;
+    operator+=: (inout this, o: Acc) -> forward Acc = { n += o.n; return this; }
+    operator<<: (inout this, x: int) -> forward Acc = { n = n * 10 + x; return this; }
+    operator[]: (inout this, i: int) -> forward int = n;
+    operator+: (this, o: Acc) -> Acc = { r := this; r.n += o.n; return r; }
+}
+operator-=: (inout a: Acc, x: int) -> forward Acc = { a.n -= x; return a; }
+main: () = {
+    a: Acc = ();
+    a += a;
+    a << a.n;
+    _ = a[a.n];
+    a -= a.n;
+    b := a + a;
+    s: std::string = "x";
+    s += s;
+    std::cout << b.n << s;
+}

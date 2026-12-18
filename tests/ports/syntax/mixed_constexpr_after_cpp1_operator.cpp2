@@ -1,0 +1,10 @@
+// Source: LANGUAGE.md "Declaration order": a constexpr function stays after
+// a Cpp1 line that may declare what it names, also an operator function its
+// operator tokens may call, so `twice` is defined after `operator+` and the
+// constant before both that calls it after it.
+early: int == twice(V(2));
+#include <iostream>
+main: () = std::cout << early << "\n";
+V: @struct type = { public x: int = 1; }
+constexpr V operator+(V a, V b) { return V{a.x + b.x}; }
+twice: (v: V) -> int == (v + v).x;

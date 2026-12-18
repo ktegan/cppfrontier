@@ -1,0 +1,268 @@
+// Source: LANGUAGE.md "Moves and last use": the pointers or
+// `std::reference_wrapper`s that a local holds point to the locals whose
+// address or `std::ref` is put into it, as an element, `v.push_back(b&)`,
+// `v[0] = b&;` or `v.push_back(std::ref(b))`, or by assignment,
+// `p = b&;`, also as an argument of a construction or call that makes it,
+// `std::vector<*book>(1, b&)`, `:std::vector<*book> = (1, b&)` or
+// `std::make_unique<*book>(b&)`, or of an inserting member,
+// `v.assign(2, b&)` or `v.insert(v.begin(), 2, b&)`, also through a copy
+// of an element, `p := v[0];`, and a smart
+// pointer element shares the object of the local it copies, also through a
+// chain or cycle of copies, `w = v; v = w;`. A write through
+// one, `v[0]*.add(s)`, `v.front()*.names.push_back(s)`, `v.begin()**.add(s)`,
+// `v[0].get().add(s)`, `append(v[0]*, s)`, `appendp(v[0], s)`, `p*.add(s)`
+// for `for v do (p)`, `std::ranges::for_each(v, f)`, or an assignment
+// `w[0]*.label = s;`, writes into each such local, and a later mention of
+// it keeps the string from being moved before it: each `take` copies.
+// Upstream moves the string, and the reads use freed storage.
+book: @struct type = {
+    names: std::vector<std::string_view> = ();
+    add: (inout this, s: std::string) = { names.push_back(s); }
+}
+tag: @struct type = { label: std::string_view = (); }
+append: (inout b: book, s: std::string) = b.add(s);
+appendp: (b: *book, s: std::string) = b*.add(s);
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+main: () = {
+    a: std::string = "a string long enough to live on the heap a";
+    b1: book = ();
+    v1: std::vector<*book> = ();
+    v1.push_back(b1&);
+    v1[0]*.add(a);
+    std::cout << take(a) << " [" << b1.names[0] << "]\n";
+
+    b: std::string = "a string long enough to live on the heap b";
+    b2: book = ();
+    v2: std::vector<*book> = ();
+    v2.push_back(b2&);
+    for v2 do (p) p*.add(b);
+    std::cout << take(b) << " [" << b2.names[0] << "]\n";
+
+    c: std::string = "a string long enough to live on the heap c";
+    b3: book = ();
+    v3: std::vector<std::reference_wrapper<book>> = ();
+    v3.push_back(std::ref(b3));
+    v3[0].get().add(c);
+    std::cout << take(c) << " [" << b3.names[0] << "]\n";
+
+    d: std::string = "a string long enough to live on the heap d";
+    b4: book = ();
+    v4: std::vector<*book> = ();
+    v4.push_back(b4&);
+    v4.front()*.names.push_back(d);
+    std::cout << take(d) << " [" << b4.names[0] << "]\n";
+
+    e: std::string = "a string long enough to live on the heap e";
+    b5: book = ();
+    v5: std::vector<*book> = ();
+    v5.push_back(b5&);
+    v5.begin()**.add(e);
+    std::cout << take(e) << " [" << b5.names[0] << "]\n";
+
+    f: std::string = "a string long enough to live on the heap f";
+    b6: book = ();
+    v6: std::vector<*book> = ();
+    v6.push_back(b6&);
+    append(v6[0]*, f);
+    std::cout << take(f) << " [" << b6.names[0] << "]\n";
+
+    g: std::string = "a string long enough to live on the heap g";
+    b7: book = ();
+    v7: std::vector<*book> = ();
+    v7.push_back(b7&);
+    appendp(v7[0], g);
+    std::cout << take(g) << " [" << b7.names[0] << "]\n";
+
+    h: std::string = "a string long enough to live on the heap h";
+    b8: book = ();
+    v8: std::vector<std::reference_wrapper<book>> = ();
+    v8.push_back(b8);
+    for v8 do (r) append(r, h);
+    std::cout << take(h) << " [" << b8.names[0] << "]\n";
+
+    i: std::string = "a string long enough to live on the heap i";
+    b9: book = ();
+    other: book = ();
+    v9: std::vector<*book> = (other&);
+    v9[0] = b9&;
+    v9[0]*.add(i);
+    std::cout << take(i) << " [" << b9.names[0] << "]\n";
+
+    j: std::string = "a string long enough to live on the heap j";
+    b10: book = ();
+    v10: std::vector<*book> = ();
+    v10.push_back(b10&);
+    p10 := v10[0];
+    p10*.add(j);
+    std::cout << take(j) << " [" << b10.names[0] << "]\n";
+
+    k: std::string = "a string long enough to live on the heap k";
+    b11: book = ();
+    v11: std::vector<*book> = ();
+    v11.push_back(b11&);
+    std::ranges::for_each(v11, :(p) = p*.add(k&$*));
+    std::cout << take(k) << " [" << b11.names[0] << "]\n";
+
+    l: std::string = "a string long enough to live on the heap l";
+    b12: book = ();
+    p12: *book;
+    p12 = b12&;
+    p12*.add(l);
+    std::cout << take(l) << " [" << b12.names[0] << "]\n";
+
+    m: std::string = "a string long enough to live on the heap m";
+    sp := std::make_shared<book>();
+    v13: std::vector<std::shared_ptr<book>> = ();
+    v13.push_back(sp);
+    v13[0]*.add(m);
+    std::cout << take(m) << " [" << sp*.names[0] << "]\n";
+
+    n: std::string = "a string long enough to live on the heap n";
+    t: tag = ();
+    w: std::vector<*tag> = ();
+    w.push_back(t&);
+    w[0]*.label = n;
+    std::cout << take(n) << " [" << t.label << "]\n";
+
+    o: std::string = "a string long enough to live on the heap o";
+    q: std::string = "a string long enough to live on the heap q";
+    b14: book = ();
+    v14: std::vector<*book> = ();
+    w14: std::vector<*book> = ();
+    v14.push_back(b14&);
+    w14 = v14;
+    v14 = w14;
+    w14[0]*.add(o);
+    v14[0]*.add(q);
+    std::cout << take(o) << " " << take(q) << " [" << b14.names[0] << "] [" << b14.names[1] << "]\n";
+
+    r: std::string = "a string long enough to live on the heap r";
+    x: std::string = "a string long enough to live on the heap x";
+    b15: book = ();
+    u15: std::vector<*book> = ();
+    v15: std::vector<*book> = ();
+    w15: std::vector<*book> = ();
+    u15.push_back(b15&);
+    v15 = u15;
+    w15 = v15;
+    u15 = w15;
+    w15[0]*.add(r);
+    u15[0]*.add(x);
+    std::cout << take(r) << " " << take(x) << " [" << b15.names[0] << "] [" << b15.names[1] << "]\n";
+
+    z: std::string = "a string long enough to live on the heap z";
+    zz: std::string = "a string long enough to live on the heap zz";
+    b16: book = ();
+    v16: std::vector<*book> = ();
+    w16: std::vector<*book> = ();
+    (copy index := 0) while index < 2 next index++ {
+        if index == 0 { v16.push_back(b16&); }
+        w16 = v16;
+        v16 = w16;
+    }
+    for w16 do (p) p*.add(z);
+    for v16 do (p) p*.add(zz);
+    std::cout << take(z) << " " << take(zz) << " [" << b16.names[0] << "] [" << b16.names[1] << "]\n";
+
+    y: std::string = "a string long enough to live on the heap y";
+    b17: book = ();
+    y0: std::vector<*book> = ();
+    y0.push_back(b17&);
+    y1: std::vector<*book> = y0;
+    y2: std::vector<*book> = y1;
+    y3: std::vector<*book> = y2;
+    y4: std::vector<*book> = y3;
+    y5: std::vector<*book> = y4;
+    y6: std::vector<*book> = y5;
+    y7: std::vector<*book> = y6;
+    y8: std::vector<*book> = y7;
+    y9: std::vector<*book> = y8;
+    y10: std::vector<*book> = y9;
+    y11: std::vector<*book> = y10;
+    y12: std::vector<*book> = y11;
+    y13: std::vector<*book> = y12;
+    y14: std::vector<*book> = y13;
+    y15: std::vector<*book> = y14;
+    y16: std::vector<*book> = y15;
+    y17: std::vector<*book> = y16;
+    y18: std::vector<*book> = y17;
+    y18[0]*.add(y);
+    std::cout << take(y) << " [" << b17.names[0] << "]\n";
+
+    s1: std::string = "a string long enough to live on the heap s1";
+    c1: book = ();
+    h1 := std::vector<*book>(1, c1&);
+    h1[0]*.add(s1);
+    std::cout << take(s1) << " [" << c1.names[0] << "]\n";
+
+    s2: std::string = "a string long enough to live on the heap s2";
+    c2: book = ();
+    h2 := :std::vector<*book> = (1, c2&);
+    h2[0]*.add(s2);
+    std::cout << take(s2) << " [" << c2.names[0] << "]\n";
+
+    s3: std::string = "a string long enough to live on the heap s3";
+    c3: book = ();
+    h3 := std::vector<std::reference_wrapper<book>>(1, std::ref(c3));
+    h3[0].get().add(s3);
+    std::cout << take(s3) << " [" << c3.names[0] << "]\n";
+
+    s4: std::string = "a string long enough to live on the heap s4";
+    c4: book = ();
+    h4 := std::vector<std::reference_wrapper<book>>(1, c4);
+    h4[0].get().add(s4);
+    std::cout << take(s4) << " [" << c4.names[0] << "]\n";
+
+    s5: std::string = "a string long enough to live on the heap s5";
+    c5 := std::make_shared<book>();
+    h5 := std::vector<std::shared_ptr<book>>(1, c5);
+    h5[0]*.add(s5);
+    std::cout << take(s5) << " [" << c5*.names[0] << "]\n";
+
+    s6: std::string = "a string long enough to live on the heap s6";
+    c6: book = ();
+    h6 := std::vector<*book>(std::vector<*book>(1, c6&));
+    h6[0]*.add(s6);
+    std::cout << take(s6) << " [" << c6.names[0] << "]\n";
+
+    s7: std::string = "a string long enough to live on the heap s7";
+    c7: book = ();
+    h7: std::vector<*book> = ();
+    h7 = std::vector<*book>(1, c7&);
+    h7[0]*.add(s7);
+    std::cout << take(s7) << " [" << c7.names[0] << "]\n";
+
+    s8: std::string = "a string long enough to live on the heap s8";
+    c8: book = ();
+    h8 := std::make_unique<*book>(c8&);
+    h8**.add(s8);
+    std::cout << take(s8) << " [" << c8.names[0] << "]\n";
+
+    s9: std::string = "a string long enough to live on the heap s9";
+    c9: book = ();
+    h9: std::vector<*book> = ();
+    _ = h9.emplace_back(c9&);
+    h9[0]*.add(s9);
+    std::cout << take(s9) << " [" << c9.names[0] << "]\n";
+
+    s10: std::string = "a string long enough to live on the heap s10";
+    c10: book = ();
+    h10: std::vector<*book> = ();
+    h10.assign(2, c10&);
+    h10[1]*.add(s10);
+    std::cout << take(s10) << " [" << c10.names[0] << "]\n";
+
+    s11: std::string = "a string long enough to live on the heap s11";
+    c11: book = ();
+    h11: std::vector<*book> = ();
+    _ = h11.insert(h11.begin(), 2, c11&);
+    h11[1]*.add(s11);
+    std::cout << take(s11) << " [" << c11.names[0] << "]\n";
+
+    s12: std::string = "a string long enough to live on the heap s12";
+    c12: book = ();
+    h12: std::vector<*book> = ();
+    _ = h12.emplace(h12.begin(), c12&);
+    h12[0]*.add(s12);
+    std::cout << take(s12) << " [" << c12.names[0] << "]\n";
+}

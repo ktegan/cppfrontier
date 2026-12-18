@@ -1,0 +1,19 @@
+// Source: mixed-mode files: a constant defined late, since the constexpr
+// member it calls names a later type, is defined before the first Cpp1 line
+// that names it, after that member, in its namespaces; a later type that
+// member needs, `x`, moves ahead of the line.
+#include <iostream>
+t: type = { limit: () -> int == s::k + 1; }
+s: type = { k: int == 3; }
+k: int == t::limit();
+N: namespace = {
+    u: type = { twice: () -> int == v::k * 2; }
+    v: type = { k: int == 5; }
+    j: int == u::twice() + k;
+}
+w: type = { limit: () -> int == x::k; }
+m: int == w::limit();
+static_assert(k == 4 && m == 7);
+int cpp1_value = k + N::j + m;
+x: type = { k: int == 7; }
+main: () = { std::cout << k << " " << cpp1_value << "\n"; }

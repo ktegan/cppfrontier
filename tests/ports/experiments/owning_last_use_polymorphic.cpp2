@@ -1,0 +1,45 @@
+// Source: docs/experiments/owning-last-use.md rule 1 with experiment trait:
+// a type with a virtual function may be the base of an object that refers to
+// more, so a smart pointer to it, or a `dyn_` value that holds one, is not
+// known to own its data and keeps the string it is made from unmoved.
+// flags: -experiment=owning-last-use -experiment=trait
+#include <iostream>
+#include <memory>
+#include <string>
+#include <string_view>
+
+Base: @polymorphic_base type = {
+    show: (virtual this) = { }
+}
+
+Viewer: type = {
+    this: Base = ();
+    v: std::string_view = ();
+    operator=: (out this, s: std::string_view) = { Base = (); v = s; }
+    show: (override this) = { std::cout << v << "\n"; }
+}
+
+Show: @trait type = {
+    show: (this);
+}
+
+Word: @impl<Show> @copyable type = {
+    v: std::string_view = ();
+    operator=: (implicit out this, s: std::string_view) = { v = s; }
+    show: (this) = { std::cout << v << "\n"; }
+}
+
+take: (copy s: std::string) = { std::cout << "took " << s.size() << "\n"; }
+
+main: () = {
+    s: std::string = "a string long enough to live on the heap";
+    b: std::unique_ptr<Base> = unique.new<Viewer>(s);
+    take(s);
+    b*.show();
+
+    t: std::string = "another string long enough for the heap";
+    w: Word = t;
+    d: dyn_Show = w;
+    take(t);
+    d.show();
+}

@@ -1,0 +1,18 @@
+fib: 0 1 1 2 3 5 8 13 21 34 55 89 144 233 377
+even fib: 0 2 8 34 144 610 2584 10946 46368
+first fib over a million: 1346269 (index 31)
+collatz 6: 6 3 10 5 16 8 4 2 1
+longest collatz below 30: 27 with 112 steps
+peak of 27: 9232
+1: [alpha beta] 10
+2: [] 0
+3: [gamma] 5
+4: [delta epsilon zeta] 18
+5: [last] 4
+longest line: delta epsilon zeta
+non-empty lines: 4
+words: 7
+multipass: alpha beta  true
+powers of 3: 1 3 9 27 81 243 729 2187
+lcg mod 100: 75 12 1 54 83 80
+(0, 7) (1, 22) (1, 11) (2, 34) (3, 17) 

@@ -1,0 +1,4 @@
+constructor_precondition_location.cpp2(32) holder::holder: short
+constructor_precondition_location.cpp2(33) holder::holder: not positive
+constructor_precondition_location.cpp2(38) holder::holder: small base
+ab, after bases

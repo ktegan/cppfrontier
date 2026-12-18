@@ -1,0 +1,8 @@
+// Source: metafunctions.md "enum": an enumerator is `name;` or `name := value;`.
+// Every other member declaration has a ':' after its name, so the Cpp1 enum
+// form `b = 5;` and the typo `c == 6;`, which declared a constant that is no
+// enumerator, are rejected, as upstream rejects both.
+// expect-error: (7,22): error: expected ':' after declaration name
+// expect-error: (7,29): error: expected ':' after declaration name
+e: @enum type = { a; b = 5; c == 6; d := 7; }
+main: () = { }

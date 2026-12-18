@@ -1,0 +1,15 @@
+// Source: LANGUAGE.md "Moves and last use": a local pointer initialized by
+// `std::addressof` of a local points to it, as one initialized by its
+// address does, so `p*.push_back(s);` for `p := std::addressof(views);`
+// inserts into `views`, and a later mention of `views` keeps `s` from
+// being moved before it: `take` copies.
+// Upstream moves `s`, and the view reads freed memory.
+take: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    s: std::string = "a string inserted through std::addressof";
+    views: std::vector<std::string_view> = ();
+    p := std::addressof(views);
+    p*.push_back(s);
+    ns := take(s);
+    std::cout << ns << " [" << views[0] << "]\n";
+}

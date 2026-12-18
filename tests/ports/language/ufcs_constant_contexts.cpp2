@@ -1,0 +1,67 @@
+// Source: expressions.md (UFCS) with types.md (`@enum`) and functions.md
+// (`==` constant functions).
+// Exercises: UFCS calls of constant functions where a constant is needed:
+// `static_assert`, `if constexpr`, a constant local, an array bound in a
+// function, a type, a type template and a type-scope constant, enumerator
+// values, and a requires-expression in an `if constexpr` of a function
+// template, which takes the non-local macro; and UFCS calls in function
+// expressions at namespace and type scope, a nested one included. Upstream
+// does not parse a requires-expression after `else if constexpr`.
+#include <array>
+#include <functional>
+#include <iostream>
+#include <vector>
+
+sq: (x: int) -> int == x * x;
+tw: <T> (x: T) -> T == x + x;
+dbl: (x: int) -> int = x * 2;
+
+color: @enum<i32> type = {
+    red := 2.sq();
+    green := 3.sq();
+}
+
+holder: type = {
+    k: int == 4.sq();
+    arr: std::array<int, 2.sq()> == ();
+}
+
+sized: <N: int> type = {
+    v: int == N.sq();
+    public a: std::array<int, N.tw()> = ();
+}
+
+probe: <T> (x: T) -> int = {
+    if constexpr requires { x.dbl(); } {
+        return x.dbl();
+    } else if constexpr requires { x.size(); } {
+        return unchecked_narrow<int>(x.size());
+    } else {
+        return -1;
+    }
+}
+
+g: std::function<int(int)> = :(x: int) -> int = x.dbl() + (:(y: int) -> int = y.dbl();)(x);
+k: == :(x: int) -> int = x.dbl();
+v: int = (:() -> int = 5.dbl();)();
+
+callbacks: type = {
+    cb: std::function<int(int)> = :(x: int) -> int = x.dbl() + 1;
+    run: (this, x: int) -> int = cb(x);
+}
+
+main: () = {
+    static_assert(3.sq() == 9);
+    static_assert(3.tw() == 6, "tw");
+    if constexpr 2.sq() == 4 {
+        std::cout << "constexpr\n";
+    }
+    n: int == 5.sq();
+    a: std::array<int, 2.tw()> = ();
+    std::cout << n << " " << a.size() << "\n";
+    std::cout << color::red.get_raw_value() << " " << color::green.get_raw_value() << "\n";
+    std::cout << holder::k << " " << holder::arr.size() << " " << sized<3>::v << " " <<
+        sized<3>().a.size() << "\n";
+    std::cout << probe(4) << " " << probe(std::vector<int>(3)) << " " << probe("") << "\n";
+    std::cout << g(1) << " " << k(2) << " " << v << " " << callbacks().run(3) << "\n";
+}

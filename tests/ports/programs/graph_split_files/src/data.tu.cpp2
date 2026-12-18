@@ -1,0 +1,31 @@
+// The demo graphs.
+#include "graph/demo.h2"
+
+road_map: () -> graph::digraph<std::string, units::km> = {
+    g: graph::digraph<std::string, units::km> = ();
+    road := :(inout gr: graph::digraph<std::string, units::km>, a: std::string, b: std::string, d: int) =
+        gr.add_undirected(a, b, units::km(d));
+    road(g, "Aston", "Birch", 7);
+    road(g, "Aston", "Cobb", 9);
+    road(g, "Aston", "Fenn", 14);
+    road(g, "Birch", "Cobb", 10);
+    road(g, "Birch", "Dale", 15);
+    road(g, "Cobb", "Dale", 11);
+    road(g, "Cobb", "Fenn", 2);
+    road(g, "Dale", "Eyre", 6);
+    road(g, "Eyre", "Fenn", 9);
+    g.add_node("Isle");
+    return g;
+}
+
+course_plan: (with_cycle: bool) -> graph::digraph<std::string, int> = {
+    g: graph::digraph<std::string, int> = ();
+    for (
+        std::pair("intro", "data"), std::pair("intro", "logic"), std::pair("data", "algos"),
+        std::pair("logic", "algos"), std::pair("algos", "compilers"), std::pair("logic", "compilers")
+    ) do (p) {
+        g.add_edge(p.first, p.second, 1);
+    }
+    if with_cycle { g.add_edge("compilers", "data", 1); }
+    return g;
+}

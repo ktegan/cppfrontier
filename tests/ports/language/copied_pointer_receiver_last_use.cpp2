@@ -1,0 +1,28 @@
+// Source: LANGUAGE.md "Moves and last use": a receiver reached through a
+// copy of a local pointer, `q*.add(s)` for `q := p;` and `p := b&;`, is a
+// part of the local `b` the pointer points to, and one reached through a
+// copy of a smart pointer local, `sp2*.add(s)` for `sp2 := sp;`, is a part
+// of `sp`, which shares its object. The call assigns that local from its
+// arguments, so a later mention of `b` or `sp` keeps the string from being
+// moved before it: each `take` copies. Upstream moves `a` and `b0`, and the
+// reads use freed storage.
+book: @struct type = {
+    names: std::vector<std::string_view> = ();
+    add: (inout this, s: std::string) = { names.push_back(s); }
+}
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+main: () = {
+    a: std::string = "a string long enough to live on the heap a";
+    sp := std::make_shared<book>();
+    sp2 := sp;
+    sp2*.add(a);
+    std::cout << take(a) << " [" << sp*.names[0] << "]\n";
+
+    b0: std::string = "a string long enough to live on the heap b";
+    b: book = ();
+    p := b&;
+    q := p;
+    r: *book = q;
+    r*.add(b0);
+    std::cout << take(b0) << " [" << b.names[0] << "]\n";
+}

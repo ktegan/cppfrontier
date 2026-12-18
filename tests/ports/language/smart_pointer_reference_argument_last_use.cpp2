@@ -1,0 +1,19 @@
+// Source: LANGUAGE.md "Moves and last use": a smart pointer named whole as an
+// argument of a call that makes a local is taken over by it, unless every
+// candidate takes it by reference, `in` or `inout`: then the local may
+// refer to the object it owns, as `object_of(owner)` for
+// `object_of: (in o: std::shared_ptr<std::string>) -> *std::string`. A later
+// mention of the result keeps the owner from being moved before it: each
+// `drop` copies, and the object lives on.
+object_of: (in o: std::shared_ptr<std::string>) -> *std::string = o.get();
+text_of: (inout o: std::shared_ptr<std::string>) -> _ = o*.data();
+drop: (copy o: std::shared_ptr<std::string>) -> int = { o = nullptr; return 1; }
+main: () = {
+    a := std::make_shared<std::string>("a string long enough to live on the heap a");
+    pa := object_of(a);
+    std::cout << drop(a) << " [" << pa* << "]\n";
+
+    b := std::make_shared<std::string>("a string long enough to live on the heap b");
+    pb := text_of(b);
+    std::cout << drop(b) << " [" << pb << "]\n";
+}

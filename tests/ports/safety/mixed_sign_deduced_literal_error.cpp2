@@ -1,0 +1,15 @@
+// A local deduced from an `int` or `unsigned int` literal has the literal's
+// type, so its comparison with an operand of the other signedness is
+// mixed-sign: `u == m` would hold for `m := -1` and the largest `u`.
+// errors-from: clang
+// expect-error: 'u == m' is a mixed signed/unsigned comparison
+// expect-error: 'n < u' is a mixed signed/unsigned comparison
+// expect-error: 'i != h' is a mixed signed/unsigned comparison
+check: (u: u32, i: i32) -> bool = {
+    m := -1;
+    n := 0;
+    h := 0xFFFF'FFFF;
+    return u == m || n < u || i != h;
+}
+
+main: () = { }

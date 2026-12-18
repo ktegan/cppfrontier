@@ -1,0 +1,22 @@
+// Source: LANGUAGE.md "Moves and last use": `a.store(p)`, `a.exchange(p)`,
+// `pr.set_value(v)` and `pr.set_value_at_thread_exit(v)` assign their
+// argument into the object as an inserting member does, and `a.load()`,
+// `a.exchange(p)`, `pr.get_future()` and `f.share()` are parts that refer
+// where the object does. A later mention keeps the string from being moved
+// before it: each `take` copies.
+#include <atomic>
+#include <future>
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+main: () = {
+    a: std::string = "a string long enough to live on the heap a";
+    at: std::atomic<*std::string> = ();
+    at.store(a&);
+    pa := at.load();
+    std::cout << take(a) << " [" << pa* << "]\n";
+
+    b: std::string = "a string long enough to live on the heap b";
+    pr: std::promise<std::string_view> = ();
+    pr.set_value(b);
+    f := pr.get_future();
+    std::cout << take(b) << " [" << f.get() << "]\n";
+}

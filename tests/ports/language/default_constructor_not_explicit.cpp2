@@ -1,0 +1,14 @@
+// Source: types.md "operator=": a default constructor `(out this)` converts
+// nothing, so it is not explicit, and `{}` copy-list-initializes a value in
+// Cpp1 code, as in `return {};` and an array's elements.
+#include <array>
+X: type = {
+    public v: int = 3;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { v = that.v; }
+}
+auto make() -> X { return {}; }
+main: () = {
+    a: std::array<X, 2> = ();
+    std::cout << make().v << a[1].v << "\n";
+}

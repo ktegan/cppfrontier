@@ -1,0 +1,20 @@
+// A call of a macro that a Cpp1 line of the file defines may evaluate an
+// argument more than once, so a name in its arguments is not moved there,
+// even at its last use.
+#include <iostream>
+#include <string>
+
+#define SHOW_TWICE(x) (show(x), show(x))
+#define LONGER(a, b) ((a).size() >= (b).size() ? (a) : (b))
+
+show: (copy s: std::string) = { std::cout << "[" << s << "]"; }
+
+main: () = {
+    s: std::string = "twice";
+    SHOW_TWICE(s);
+    std::cout << "\n";
+    a: std::string = "first";
+    b: std::string = "second";
+    longer: std::string = LONGER(a, b);
+    std::cout << longer << "\n";
+}

@@ -1,0 +1,27 @@
+// Source: LANGUAGE.md "Moves and last use": a call given an iterator into a
+// local that may refer, or an inserting iterator of one, `views.begin()` or
+// `std::back_inserter(views)`, may write the call's other arguments through
+// it, so a later mention of the local keeps them from being moved: each
+// `take` copies. An iterator into a container of owning elements refers to
+// nothing: `take(c)` moves.
+// Upstream moves `words` and `more`, and the views read freed memory.
+take: (copy v: std::vector<std::string>) -> std::size_t = v.size();
+main: () = {
+    words: std::vector<std::string> = ("astonishingly long first word", "then the rest of it");
+    views: std::vector<std::string_view> = (2);
+    _ = std::ranges::copy(words, views.begin());
+    nw := take(words);
+    std::cout << nw << " [" << views[0] << "]\n";
+
+    more: std::vector<std::string> = ("a sentence long enough to be on the heap");
+    found: std::vector<std::string_view> = ();
+    _ = std::ranges::copy(more, std::back_inserter(found));
+    nm := take(more);
+    std::cout << nm << " [" << found[0] << "]\n";
+
+    c: std::vector<std::string> = ("a sentence long enough to be on the heap");
+    copies: std::vector<std::string> = (1);
+    _ = std::ranges::copy(c, copies.begin());
+    nc := take(c);
+    std::cout << nc << " [" << copies[0] << "]\n";
+}

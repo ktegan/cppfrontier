@@ -1,0 +1,44 @@
+// Source: LANGUAGE.md "Moves and last use": a call of a local whose
+// function expression captures the address of a local, `v&$`, or a local
+// pointer to one, `p$` for `p := v&;`, inserts its arguments into that
+// local, which the function may store them in: after `g(s);` for
+// `g := :(x: std::string) = v&$*.push_back(x);`, a later mention of `v`
+// keeps `s` from being moved before it. Upstream moves each string, and
+// the reads use freed storage.
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+take: (copy s: std::string) = { std::cout << "took " << s.size() << "\n"; }
+
+main: () = {
+    a: std::string = "a string long enough to live on the heap a";
+    va: std::vector<std::string_view> = ();
+    g := :(x: std::string) = va&$*.push_back(x);
+    g(a);
+    take(a);
+    std::cout << va[0] << "\n";
+
+    b: std::string = "a string long enough to live on the heap b";
+    w: std::string_view = "unset";
+    set := :(x: std::string) = { w&$* = x; };
+    set(b);
+    take(b);
+    std::cout << w << "\n";
+
+    c: std::string = "a string long enough to live on the heap c";
+    vc: std::vector<std::string_view> = ();
+    p := vc&;
+    add := :(x: std::string) = p$*.push_back(x);
+    add(c);
+    take(c);
+    std::cout << vc[0] << "\n";
+
+    d: std::string = "a string long enough to live on the heap d";
+    counts: std::vector<int> = ();
+    count := :(x: std::string) = counts&$*.push_back(x.ssize());
+    count(d);
+    take(d);
+    std::cout << counts[0] << "\n";
+}

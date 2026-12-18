@@ -1,0 +1,52 @@
+// Source: perlrecharclass, "Bracketed Character Classes": a bracketed class
+// holds characters, ranges, backslash sequences such as `\d`, `\h` and `\v`,
+// and POSIX classes, each of which may be negated. With `i` a class matches a
+// character when it holds either case of it, and `[:upper:]` and `[:lower:]`
+// match every letter, so `[[:^upper:]]` and `[[:^lower:]]` match no letter.
+// Each line was checked against perl 5.40. Upstream cppfront emits Cpp1 that
+// does not compile for `[\v]` and `[\V]`, and rejects `[:^lower:]`.
+#include <iostream>
+
+show: (name: std::string, r) = {
+    std::cout << name << ":";
+    if !r.matched {
+        std::cout << " no\n";
+        return;
+    }
+    std::cout << " " << r.group_start(0) << "-" << r.group_end(0) << "\n";
+}
+
+m: @regex type = {
+    regex_vertical := R"([\v]+)";
+    regex_not_vertical := R"([\V]+)";
+    regex_horizontal := R"([\h\v]+)";
+    regex_not_upper := R"(/[[:^upper:]]+/i)";
+    regex_not_lower := R"(/[[:^lower:]]+/i)";
+    regex_not_upper_case := R"([[:^upper:]]+)";
+    regex_not_upper_or_b := R"(/[[:^upper:]b]+/i)";
+    regex_not_not_upper := R"(/[^[:^upper:]]+/i)";
+    regex_group_case := R"((?i:[[:^lower:]])x)";
+    regex_upper := R"(/[[:upper:]]+/i)";
+    regex_range := R"(/[^A-Z]+/i)";
+    regex_shorthands := R"([^\W\d]+)";
+    regex_punct := R"([[:punct:]]+)";
+    regex_xdigit := R"([[:xdigit:]]+)";
+}
+
+main: () = {
+    v: m = ();
+    show("vertical", v.regex_vertical.search("a\n\r\fb"));
+    show("not vertical", v.regex_not_vertical.search("\nab \n"));
+    show("horizontal", v.regex_horizontal.search("a \t\nb"));
+    show("not upper", v.regex_not_upper.search("aB12c"));
+    show("not lower", v.regex_not_lower.search("aB-+c"));
+    show("not upper case", v.regex_not_upper_case.search("ABcd1E"));
+    show("not upper or b", v.regex_not_upper_or_b.search("a1Bb2"));
+    show("not not upper", v.regex_not_not_upper.search("1aB2"));
+    show("group case", v.regex_group_case.search("ax1x"));
+    show("upper", v.regex_upper.search("1aB2"));
+    show("range", v.regex_range.search("aB12c"));
+    show("shorthands", v.regex_shorthands.search("1_a2"));
+    show("punct", v.regex_punct.search("a!?b"));
+    show("xdigit", v.regex_xdigit.search("x0fAg"));
+}

@@ -1,0 +1,6 @@
+// expect-error: 5:20 [no-member]
+point: type = { public x: int = 0; }
+main: () = {
+    p: point = ();
+    std::cout << p.y << q;
+}

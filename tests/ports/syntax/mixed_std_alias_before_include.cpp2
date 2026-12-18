@@ -1,0 +1,19 @@
+// Source: LANGUAGE.md "Using and namespace aliases": a namespace alias,
+// using-declaration or using-directive of a `std` name written before the
+// `#include` that declares it, after code, follows each `#include` written
+// before its first use, which for the using-directive is the first name
+// bound to no declaration or Cpp1 line.
+#include <iostream>
+show: () = std::cout << "start\n";
+fs: namespace == std::filesystem;
+using std::filesystem::path;
+using std::chrono::_;
+#include <chrono>
+#include <filesystem>
+inline int early() { return 1; }
+stem_of: (p: path) -> std::string = p.stem().string();
+main: () = {
+    show();
+    std::cout << early() << " " << fs::path("a/b.txt").filename().string() << " ";
+    std::cout << stem_of(path("c/d.cpp")) << " " << duration_cast<milliseconds>(seconds(2)).count() << "\n";
+}

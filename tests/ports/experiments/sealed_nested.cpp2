@@ -1,0 +1,44 @@
+// Experiment sealed: a case that is itself @sealed is covered when each of its
+// own cases is, so naming the leaves of the hierarchy needs no `is _`.
+// flags: -experiment=sealed
+#include <iostream>
+#include <string>
+
+Shape: @sealed @interface type = {
+    area: (this) -> int;
+}
+
+Polygon: @sealed @interface type = {
+    this: Shape = ();
+    sides: (this) -> int;
+}
+
+Circle: type = {
+    this: Shape = ();
+    area: (override this) -> int = 3;
+}
+
+Triangle: type = {
+    this: Polygon = ();
+    area: (override this) -> int = 1;
+    sides: (override this) -> int = 3;
+}
+
+Square: type = {
+    this: Polygon = ();
+    area: (override this) -> int = 4;
+    sides: (override this) -> int = 4;
+}
+
+name: (s: Shape) -> std::string = inspect s -> std::string {
+    is Circle = "circle";
+    is Triangle = "triangle";
+    is Square = "square";
+};
+
+main: () = {
+    c: Circle = ();
+    t: Triangle = ();
+    q: Square = ();
+    std::cout << name(c) << " " << name(t) << " " << name(q) << "\n";
+}

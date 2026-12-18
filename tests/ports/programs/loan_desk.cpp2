@@ -1,0 +1,71 @@
+// Source: written for cppfrontier as a multi-file program. A library
+// circulation desk split over `.h2` headers in a subdirectory, found through
+// an include directory (`-I`) and including each other, and two translation
+// units. Exercises: @value, @ordered and @hashable id types in unordered
+// containers, a @copyable catalog with std::expected results, an @enum,
+// namespace-scope == constants of std::chrono types, an event log of
+// std::variant alternatives, and reports in another unit declared on Cpp1
+// lines.
+// flags: -I loan_desk_files/include
+// link: loan_desk_files/src/reports.tu.cpp2
+#include "lib/loans.h2"
+#include <iostream>
+
+ymd: (y: int, m: unsigned, d: unsigned) -> lib::day =
+    std::chrono::year(y) / std::chrono::month(m) / std::chrono::day(d);
+
+main: () -> int = {
+    shelf: lib::catalog = ();
+    books: std::vector<lib::book> = (
+        lib::book(lib::book_id(1), "Dune", "Frank Herbert", 1965, lib::genre::fiction, 2),
+        lib::book(lib::book_id(2), "Cosmos", "Carl Sagan", 1980, lib::genre::science, 1),
+        lib::book(lib::book_id(3), "SPQR", "Mary Beard", 2015, lib::genre::history, 1),
+        lib::book(lib::book_id(4), "Matilda", "Roald Dahl", 1988, lib::genre::children, 3),
+        lib::book(lib::book_id(2), "Contact", "Carl Sagan", 1985, lib::genre::fiction, 1),
+        lib::book(lib::book_id(5), "Pale Blue Dot", "Carl Sagan", 1994, lib::genre::science, 0),
+        lib::book(lib::book_id(6), "Beowulf", "unknown", 1000, lib::genre::history, 1),
+        lib::book(lib::book_id(7), "The BFG", "Roald Dahl", 1982, lib::genre::children, 1)
+    );
+    for books do (b) {
+        r := shelf.add(b);
+        if !r { std::cout << std::format("rejected {} '{}': {}\n", b.id, b.title, lib::error_name(r.error())); }
+    }
+    std::cout << std::format("catalog holds {} books\n", shelf.size());
+    for shelf.by_author("Dahl") do (b) { std::cout << std::format("  {:>6} {} ({})\n", b.id, b.title, b.year); }
+    old := shelf.select(:(b: lib::book) -> bool = b.year < 1985);
+    std::cout << "before 1985:";
+    for old do (b) { std::cout << " " << b.title; }
+    std::cout << "\n";
+
+    d: lib::desk = (shelf);
+    ann := lib::member_id("ann");
+    bob := lib::member_id("bob");
+    cy := lib::member_id("cy");
+    _ = d.checkout(ann, lib::book_id(1), ymd(2025, 3, 1));
+    _ = d.checkout(bob, lib::book_id(1), ymd(2025, 3, 2));
+    _ = d.checkout(cy, lib::book_id(1), ymd(2025, 3, 2));
+    _ = d.checkout(ann, lib::book_id(2), ymd(2025, 3, 3));
+    _ = d.checkout(ann, lib::book_id(3), ymd(2025, 3, 3));
+    _ = d.checkout(ann, lib::book_id(4), ymd(2025, 3, 4));
+    _ = d.checkout(cy, lib::book_id(9), ymd(2025, 3, 4));
+    _ = d.checkout(cy, lib::book_id(7), ymd(2025, 3, 5));
+    paid := d.give_back(ann, lib::book_id(1), ymd(2025, 3, 20));
+    paid += d.give_back(bob, lib::book_id(1), ymd(2025, 3, 16));
+    paid += d.give_back(bob, lib::book_id(3), ymd(2025, 3, 16));
+    _ = d.checkout(cy, lib::book_id(1), ymd(2025, 3, 21));
+    paid += d.give_back(ann, lib::book_id(2), ymd(2025, 4, 1));
+
+    print_log(d);
+    std::cout << std::format("fines collected {}\n", paid);
+    for fines_by_member(d) do (kv) { std::cout << std::format("  {} owes {}\n", kv.first, kv.second); }
+
+    today := ymd(2025, 3, 25);
+    std::cout << std::format("overdue on {:%d %b}:\n", today);
+    for d.overdue(today) do (o) {
+        std::cout << std::format("  {:<6} {} due {:%m/%d} ({} days)\n", o.first, d.title_of(o.second.what),
+            o.second.due, (today - o.second.due).count());
+    }
+    hash_ok := std::hash<lib::member_id>()(ann) == std::hash<lib::member_id>()(lib::member_id("ann"));
+    std::cout << "member hash stable: " << hash_ok << ", ann < bob: " << (ann < bob) << "\n";
+    return 0;
+}

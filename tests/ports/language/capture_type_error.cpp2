@@ -1,0 +1,21 @@
+// Source: expressions.md "Captures": a capture copies a value, so one that
+// names a type, a namespace or a concept declared here is an error. A local
+// that hides a type's name is a value and may be captured. Upstream emits the
+// capture `_0 = Point`, which does not compile.
+// expect-error: (15,16): error: 'Point' is not a value, which a '$' capture copies - use 'Point' without '$'
+// expect-error: (16,16): error: 'Alias' is not a value
+// expect-error: (17,16): error: 'util' is not a value
+Point: @value type = { public x: int = 1; }
+util: namespace = { scale: int = 3; }
+main: () = {
+    Alias: type == Point;
+    w := :() -> int = { Point: int = 5; return (:() = Point$ + 1;)(); };
+    std::cout << w() << "\n";
+    _ = :() = Point().x;
+    a := :() = Point$().x;
+    b := :() = Alias$().x;
+    c := :() = util$::scale;
+    _ = a;
+    _ = b;
+    _ = c;
+}

@@ -1,0 +1,34 @@
+// Source: metafunctions.md "basic_value": a value type is default
+// constructible, so `@value` generates `operator=: (out this) = { }` unless
+// the type has a default constructor. A constructor whose parameters all
+// have defaults, or are a pack, is callable without arguments, so it is one,
+// and none is generated beside it.
+#include <iostream>
+
+defaulted: @value type = {
+    public n: int = 0;
+    operator=: (out this, x: int = 5) = { n = x; }
+}
+
+summed: @basic_value type = {
+    public n: int = 0;
+    operator=: (out this, args...: int) = { n = (0 + ... + args); }
+}
+
+pair_default: @value type = {
+    public a: int = 0;
+    public b: int = 0;
+    operator=: (out this, x: int = 1, y: int = 2) = { a = x; b = y; }
+}
+
+main: () = {
+    d: defaulted = ();
+    e: defaulted = 3;
+    d = 4;
+    s: summed = ();
+    t: summed = (3, 4);
+    u := t;
+    p: pair_default = ();
+    q: pair_default = (7);
+    std::cout << d.n << e.n << s.n << t.n << u.n << p.a << p.b << q.a << q.b << (d < e) << "\n";
+}

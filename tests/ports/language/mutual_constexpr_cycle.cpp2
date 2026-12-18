@@ -1,0 +1,14 @@
+// Source: LANGUAGE.md "Namespace-scope objects": constexpr functions that
+// call each other and take a namespace type, so they are declared after the
+// types, move ahead of the constant that calls them: the one called back
+// is declared first, then each is defined. Upstream emits the constant
+// before either function is declared.
+N: namespace = {
+    num: @struct type = { v: int; }
+}
+k: bool == even(N::num(4));
+even: (n: N::num) -> bool == n.v == 0 || odd(N::num(n.v - 1));
+odd: (n: N::num) -> bool == n.v != 0 && even(N::num(n.v - 1));
+main: () = {
+    std::cout << k << " " << odd(N::num(3)) << "\n";
+}

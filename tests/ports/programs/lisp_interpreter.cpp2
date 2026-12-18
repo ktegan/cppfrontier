@@ -1,0 +1,273 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a small Lisp interpreter: a @polymorphic_base cell
+// hierarchy held by std::shared_ptr, a reader, environments chained through
+// shared pointers, special forms, closures, builtins stored as
+// std::function values built from function expressions with captures, and
+// errors reported through exceptions. Upstream: none; upstream prints the
+// same output.
+
+cell: @polymorphic_base type = {
+    to_text: (virtual this) -> std::string;
+    truthy: (virtual this) -> bool = true;
+}
+
+value: type == std::shared_ptr<cell>;
+
+number: type = {
+    this: cell = ();
+    public n: i64 = 0;
+    operator=: (out this, v: i64) = { n = v; }
+    to_text: (override this) -> std::string = std::to_string(n);
+    truthy: (override this) -> bool = n != 0;
+}
+
+symbol: type = {
+    this: cell = ();
+    public name: std::string = "";
+    operator=: (out this, s: std::string) = { name = s; }
+    to_text: (override this) -> std::string = name;
+}
+
+list: type = {
+    this: cell = ();
+    public items: std::vector<value> = ();
+    operator=: (out this, v: std::vector<value>) = { items = v; }
+    to_text: (override this) -> std::string = {
+        s: std::string = "(";
+        for items do (x) {
+            if s.ssize() > 1 { s += " "; }
+            s += x*.to_text();
+        }
+        return s + ")";
+    }
+    truthy: (override this) -> bool = !items.empty();
+}
+
+environment: type = {
+    vars: std::map<std::string, value> = ();
+    outer: std::shared_ptr<environment> = ();
+
+    operator=: (out this, o: std::shared_ptr<environment>) = { outer = o; }
+
+    find: (this, name: std::string) -> value = {
+        it := vars.find(name);
+        if it != vars.end() { return it*.second; }
+        if outer { return outer*.find(name); }
+        throw(std::runtime_error("unbound symbol (name)$"));
+    }
+    define: (inout this, name: std::string, v: value) = { vars[name] = v; }
+    clear: (inout this) = vars.clear();
+    set: (inout this, name: std::string, v: value) -> bool = {
+        if vars.contains(name) { vars[name] = v; return true; }
+        if outer { return outer*.set(name, v); }
+        return false;
+    }
+}
+
+env_ptr: type == std::shared_ptr<environment>;
+
+builtin: type = {
+    this: cell = ();
+    public name: std::string = "";
+    public fn: std::function<(a: std::vector<value>) -> value> = ();
+    operator=: (out this, n: std::string, f: std::function<(a: std::vector<value>) -> value>) = {
+        name = n;
+        fn = f;
+    }
+    to_text: (override this) -> std::string = "<builtin (name)$>";
+}
+
+lambda: type = {
+    this: cell = ();
+    public params: std::vector<std::string> = ();
+    public body: value = ();
+    public env: env_ptr = ();
+    operator=: (out this, p: std::vector<std::string>, b: value, e: env_ptr) = {
+        params = p;
+        body = b;
+        env = e;
+    }
+    to_text: (override this) -> std::string = "<lambda/(params.size())$>";
+}
+
+num: (n: i64) -> value = std::make_shared<number>(n);
+nil: () -> value = std::make_shared<list>(std::vector<value>());
+
+// Reader
+tokenize: (src: std::string_view) -> std::vector<std::string> = {
+    out: std::vector<std::string> = ();
+    cur: std::string = "";
+    flush := :(inout o: std::vector<std::string>, inout c: std::string) = {
+        if !c.empty() { o.push_back(c); c.clear(); }
+    };
+    for src do (ch) {
+        if ch == '(' || ch == ')' || ch == '\'' {
+            flush(out, cur);
+            out.push_back(std::string(1, ch));
+        }
+        else if std::isspace(ch as u8) {
+            flush(out, cur);
+        }
+        else {
+            cur += ch;
+        }
+    }
+    flush(out, cur);
+    _ = cur;
+    return out;
+}
+
+reader: type = {
+    toks: std::vector<std::string> = ();
+    pos: std::size_t = 0;
+    operator=: (out this, t: std::vector<std::string>) = { toks = t; }
+
+    done: (this) -> bool = pos >= toks.size();
+
+    read: (inout this) -> value = {
+        if done() { throw(std::runtime_error("unexpected end of input")); }
+        t := toks[pos];
+        pos++;
+        if t == "(" {
+            items: std::vector<value> = ();
+            while !done() && toks[pos] != ")" {
+                items.push_back(read());
+            }
+            if done() { throw(std::runtime_error("missing )")); }
+            pos++;
+            return std::make_shared<list>(items);
+        }
+        if t == ")" { throw(std::runtime_error("unexpected )")); }
+        if t == "'" {
+            q: std::vector<value> = (std::make_shared<symbol>("quote"), read());
+            return std::make_shared<list>(q);
+        }
+        if std::isdigit(t[0] as u8) || (t.ssize() > 1 && t[0] == '-') {
+            return num(std::stoll(t));
+        }
+        return std::make_shared<symbol>(t);
+    }
+}
+
+as_number: (v: value) -> i64 = {
+    p := std::dynamic_pointer_cast<number>(v);
+    if !p { throw(std::runtime_error("not a number: (v*.to_text())$")); }
+    return p*.n;
+}
+
+eval: (x: value, env: env_ptr) -> value = {
+    if std::dynamic_pointer_cast<number>(x) { return x; }
+    (s := std::dynamic_pointer_cast<symbol>(x))
+    if s {
+        return env*.find(s*.name);
+    }
+    l := std::dynamic_pointer_cast<list>(x);
+    if l*.items.empty() { return x; }
+    head := std::dynamic_pointer_cast<symbol>(l*.items[0]);
+    args := l*.items;
+    if head {
+        h := head*.name;
+        if h == "quote" { return args[1]; }
+        if h == "if" {
+            test := eval(args[1], env);
+            if test*.truthy() { return eval(args[2], env); }
+            if args.ssize() > 3 { return eval(args[3], env); }
+            return nil();
+        }
+        if h == "define" {
+            v := eval(args[2], env);
+            env*.define(std::dynamic_pointer_cast<symbol>(args[1])*.name, v);
+            return v;
+        }
+        if h == "set!" {
+            v := eval(args[2], env);
+            if !env*.set(std::dynamic_pointer_cast<symbol>(args[1])*.name, v) {
+                throw(std::runtime_error("set! of unbound symbol"));
+            }
+            return v;
+        }
+        if h == "lambda" {
+            names: std::vector<std::string> = ();
+            for std::dynamic_pointer_cast<list>(args[1])*.items do (p) {
+                names.push_back(std::dynamic_pointer_cast<symbol>(p)*.name);
+            }
+            return std::make_shared<lambda>(names, args[2], env);
+        }
+        if h == "begin" {
+            result := nil();
+            for 1 ..< args.size() do (i) { result = eval(args[i], env); }
+            return result;
+        }
+    }
+    f := eval(args[0], env);
+    vals: std::vector<value> = ();
+    for 1 ..< args.size() do (i) { vals.push_back(eval(args[i], env)); }
+    (b := std::dynamic_pointer_cast<builtin>(f))
+    if b {
+        return b*.fn(vals);
+    }
+    (lam := std::dynamic_pointer_cast<lambda>(f))
+    if lam {
+        if lam*.params.size() != vals.size() {
+            throw(std::runtime_error("arity mismatch: want (lam*.params.size())$, got (vals.size())$"));
+        }
+        inner := std::make_shared<environment>(lam*.env);
+        for 0 ..< vals.size() do (i) { inner*.define(lam*.params[i], vals[i]); }
+        return eval(lam*.body, inner);
+    }
+    throw(std::runtime_error("not callable: (f*.to_text())$"));
+}
+
+arith: (name: std::string, op: std::function<i64(i64, i64)>) -> value = {
+    return std::make_shared<builtin>(name, :(args: std::vector<value>) -> value = {
+        acc := as_number(args[0]);
+        for 1 ..< args.size() do (i) { acc = op$(acc, as_number(args[i])); }
+        return num(acc);
+    });
+}
+
+global_env: () -> env_ptr = {
+    e := std::make_shared<environment>(env_ptr());
+    e*.define("+", arith("+", :(a: i64, b: i64) -> i64 = a + b;));
+    e*.define("-", arith("-", :(a: i64, b: i64) -> i64 = a - b;));
+    e*.define("*", arith("*", :(a: i64, b: i64) -> i64 = a * b;));
+    e*.define("<", std::make_shared<builtin>("<", :(a: std::vector<value>) -> value = num(as_number(a[0]) < as_number(a[1]));));
+    e*.define("=", std::make_shared<builtin>("=", :(a: std::vector<value>) -> value = num(as_number(a[0]) == as_number(a[1]));));
+    e*.define("list", std::make_shared<builtin>("list", :(a: std::vector<value>) -> value = std::make_shared<list>(a);));
+    e*.define("car", std::make_shared<builtin>("car", :(a: std::vector<value>) -> value = std::dynamic_pointer_cast<list>(a[0])*.items.front();));
+    e*.define("cdr", std::make_shared<builtin>("cdr", :(a: std::vector<value>) -> value = {
+        items := std::dynamic_pointer_cast<list>(a[0])*.items;
+        return std::make_shared<list>(std::vector<value>(items.begin() + 1, items.end()));
+    }));
+    return e;
+}
+
+run: (env: env_ptr, src: std::string) = {
+    try {
+        r: reader = (tokenize(src));
+        while !r.done() {
+            v := eval(r.read(), env);
+            std::cout << v*.to_text() << "\n";
+        }
+    }
+    catch (e: std::exception) {
+        std::cout << "error: " << e.what() << "\n";
+    }
+}
+
+main: () = {
+    env := global_env();
+    run(env, "(+ 1 2 (* 3 4))");
+    run(env, "(define fact (lambda (n) (if (< n 2) 1 (* n (fact (- n 1))))))");
+    run(env, "(fact 10)");
+    run(env, "(define make-counter (lambda () (begin (define c 0) (lambda () (begin (set! c (+ c 1)) c)))))");
+    run(env, "(define k (make-counter)) (k) (k) (k)");
+    run(env, "(define map (lambda (f xs) (if xs (cons-cell f xs) (list))))");
+    run(env, "(car (cdr '(1 2 3)))");
+    run(env, "(list 1 (list 2 3) '(a b))");
+    run(env, "(fact 3 4)");
+    run(env, "(undefined-thing)");
+    run(env, "(+ 1");
+    run(env, "(define fib (lambda (n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))))  (fib 15)");
+    env*.clear();
+}

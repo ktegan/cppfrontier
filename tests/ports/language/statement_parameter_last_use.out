@@ -1,0 +1,13 @@
+in
+  copy a
+  x a
+inout
+  copy b
+  x b!
+forward
+  copy c
+  x c
+copy
+  copy d
+  move d
+  x d

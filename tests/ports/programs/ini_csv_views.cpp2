@@ -1,0 +1,246 @@
+// Source: written for cppfrontier as a larger program centred on non-owning
+// references. Exercises: INI and CSV readers over std::string_view that
+// return views into their input, sections and records holding views, trimming
+// and splitting helpers in a namespace, and an archive of input strings that
+// outlives the views.
+
+text_util: namespace = {
+    is_space: (c: char) -> bool = c == ' ' || c == '\t' || c == '\r';
+
+    trim: (s: std::string_view) -> std::string_view = {
+        b: size_t = 0;
+        e := s.size();
+        while b < e && is_space(s[b]) { b++; }
+        while e > b && is_space(s[e - 1]) { e--; }
+        return s.substr(b, e - b);
+    }
+
+    // Split on a separator; each piece views `s`.
+    split: (s: std::string_view, sep: char) -> std::vector<std::string_view> = {
+        out: std::vector<std::string_view> = ();
+        start: size_t = 0;
+        while true {
+            pos := s.find(sep, start);
+            if pos == std::string_view::npos {
+                out.push_back(s.substr(start));
+                return out;
+            }
+            out.push_back(s.substr(start, pos - start));
+            start = pos + 1;
+        }
+    }
+
+    lines: (s: std::string_view) -> std::vector<std::string_view> = split(s, '\n');
+
+    starts_with: (s: std::string_view, p: std::string_view) -> bool = s.starts_with(p);
+}
+
+ini: namespace = {
+    entry: @struct type = {
+        key: std::string_view = ();
+        value: std::string_view = ();
+        line: int = 0;
+    }
+
+    section: @struct type = {
+        name: std::string_view = ();
+        entries: std::vector<entry> = ();
+    }
+
+    parse_error: @struct type = {
+        line: int = 0;
+        message: std::string = ();
+    }
+
+    document: @copyable type = {
+        public sections: std::vector<section> = ();
+        public errors: std::vector<parse_error> = ();
+        operator=: (out this) = {}
+
+        find: (this, sec: std::string_view, key: std::string_view) -> std::optional<std::string_view> = {
+            for sections do (s) {
+                if s.name == sec {
+                    for s.entries do (e) {
+                        if e.key == key { return e.value; }
+                    }
+                }
+            }
+            return std::nullopt;
+        }
+
+        section_named: (this, name: std::string_view) -> * const section = {
+            for sections do (s) {
+                if s.name == name { return s&; }
+            }
+            return nullptr;
+        }
+
+        count: (this) -> int = {
+            n := 0;
+            for sections do (s) { n += unchecked_narrow<int>(s.entries.ssize()); }
+            return n;
+        }
+    }
+
+    parse: (text: std::string_view) -> document = {
+        doc: document = ();
+        doc.sections.push_back(section());
+        n := 0;
+        for text_util::lines(text) do (raw) {
+            n++;
+            l := text_util::trim(raw);
+            if l.empty() || l[0] == ';' || l[0] == '#' { continue; }
+            if l[0] == '[' {
+                close := l.find(']');
+                if close == std::string_view::npos {
+                    doc.errors.push_back(parse_error(n, "unterminated section"));
+                    continue;
+                }
+                doc.sections.push_back(section(text_util::trim(l.substr(1, close - 1)), ()));
+                continue;
+            }
+            eq := l.find('=');
+            if eq == std::string_view::npos {
+                doc.errors.push_back(parse_error(n, "expected key = value"));
+                continue;
+            }
+            doc.sections.back().entries.push_back(entry(text_util::trim(l.substr(0, eq)), text_util::trim(l.substr(eq + 1)), n));
+        }
+        return doc;
+    }
+}
+
+csv: namespace = {
+    row: @copyable type = {
+        public fields: std::vector<std::string_view> = ();
+        operator=: (out this) = {}
+        operator=: (out this, f: std::vector<std::string_view>) = { fields = f; }
+        size: (this) -> size_t = fields.size();
+        operator[]: (this, i: size_t) -> std::string_view = fields[i];
+    }
+
+    table: @copyable type = {
+        public header: row = ();
+        public rows: std::vector<row> = ();
+        operator=: (out this) = {}
+
+        column: (this, name: std::string_view) -> std::optional<size_t> = {
+            for 0 ..< header.size() do (i) {
+                if header[i] == name { return i; }
+            }
+            return std::nullopt;
+        }
+
+        // Rows whose `col` field satisfies `pred`; the returned rows view the same input.
+        where: (this, col: std::string_view, pred: std::function<bool(std::string_view)>) -> std::vector<row> = {
+            out: std::vector<row> = ();
+            c := column(col);
+            if !c { return out; }
+            for rows do (r) {
+                if pred(r[c*]) { out.push_back(r); }
+            }
+            return out;
+        }
+    }
+
+    read: (text: std::string_view) -> table = {
+        t: table = ();
+        first := true;
+        for text_util::lines(text) do (l) {
+            if text_util::trim(l).empty() { continue; }
+            fs := text_util::split(l, ',');
+            for fs do (inout f) { f = text_util::trim(f); }
+            if first {
+                t.header = row(fs);
+                first = false;
+            } else {
+                t.rows.push_back(row(fs));
+            }
+        }
+        return t;
+    }
+}
+
+// An archive keeps every input it was given; the inputs it hands back
+// are not moved again.
+archive: type = {
+    texts: std::vector<std::string> = ();
+    operator=: (out this) = {}
+    keep: (inout this, s: std::string) -> std::string_view = {
+        texts.push_back(s);
+        return texts.back();
+    }
+    size: (this) -> size_t = texts.size();
+}
+
+make_config: () -> std::string = {
+    s: std::string = "; sample\nname = demo\n\n[server]\nhost = example.org \nport= 8080\n[client]\nretries = 3\n timeout=2.5\nbad line\n[broken\n";
+    return s;
+}
+
+show_doc: (d: ini::document) = {
+    for d.sections do (s) {
+        std::cout << "[" << s.name << "] " << s.entries.size() << " entries\n";
+        for s.entries do (e) {
+            std::cout << "  " << e.key << " = '" << e.value << "' (line " << e.line << ")\n";
+        }
+    }
+    for d.errors do (e) {
+        std::cout << "  error line " << e.line << ": " << e.message << "\n";
+    }
+}
+
+ini_demo: () = {
+    text := make_config();
+    doc := ini::parse(text);
+    show_doc(doc);
+    host := doc.find("server", "host");
+    port := doc.find("server", "port");
+    std::cout << "host=" << host.value_or("?") << " port=" << port.value_or("?") << "\n";
+    client := doc.section_named("client");
+    if client {
+        std::cout << "client has " << client*.entries.size() << " entries, total " << doc.count() << "\n";
+    }
+    // The text is still needed by the document: copy it into a log instead of moving it.
+    log: std::vector<std::string> = ();
+    log.push_back(text);
+    std::cout << "logged " << log[0].size() << " chars; first key " << doc.sections[0].entries[0].key << "\n";
+}
+
+csv_demo: () = {
+    input: std::string = "name, city , score\nada, london, 91\nbob,paris,78\n cyd ,london, 85\n\ndee,rome,60\n";
+    t := csv::read(input);
+    std::cout << "columns:";
+    for t.header.fields do (f) { std::cout << " <" << f << ">"; }
+    std::cout << "\n";
+    londoners := t.where("city", :(c: std::string_view) -> bool = c == "london");
+    high := t.where("score", :(s: std::string_view) -> bool = {
+        v := 0;
+        _ = std::from_chars(s.data(), std::to_address(s.end()), v);
+        return v >= 80;
+    });
+    arch: archive = ();
+    kept := arch.keep(input);
+    for londoners do (r) { std::cout << "london: " << r[0] << "\n"; }
+    for high do (r) { std::cout << "high: " << r[0] << " " << r[2] << "\n"; }
+    std::cout << "archived " << arch.size() << " (" << kept.size() << " chars)\n";
+}
+
+// Views into a string that a loop rebuilds each round.
+rounds_demo: () = {
+    words: std::vector<std::string_view> = ();
+    buffer: std::string = ();
+    for (0 ..< 3) do (i) {
+        buffer = "r" + std::to_string(i) + ",x,y";
+        parts := text_util::split(buffer, ',');
+        words.push_back(parts[0]);
+        std::cout << "round " << i << ": " << parts.size() << " parts, first " << words.back() << "\n";
+        words.clear();
+    }
+}
+
+main: () = {
+    ini_demo();
+    csv_demo();
+    rounds_demo();
+}

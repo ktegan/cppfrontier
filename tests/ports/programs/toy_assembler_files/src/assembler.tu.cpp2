@@ -1,0 +1,104 @@
+// Two passes: parse each line into an instruction or a label, then
+// resolve label operands to instruction indexes.
+#include "asm/assembler.h2"
+
+fail: (line: int, message: std::string) -> std::unexpected<assembler::error> =
+    std::unexpected(assembler::error(line, message));
+
+parse_operand: (t: assembler::token) -> std::expected<isa::operand, assembler::error> = {
+    if t.kind == assembler::tok_kind::number {
+        v: i64 = 0;
+        (copy s := std::string(t.text)) {
+            v = std::stoll(s);
+        }
+        return isa::make_imm(v);
+    }
+    if t.kind != assembler::tok_kind::ident {
+        return fail(t.line, "expected an operand, found '(t.text)$'");
+    }
+    if t.text.size() == 2 && t.text[0] == 'r' && std::isdigit(t.text[1] as u8) != 0 {
+        r := t.text[1] - '0';
+        if r >= isa::register_count {
+            return fail(t.line, "no register (t.text)$");
+        }
+        return isa::make_reg(r);
+    }
+    o: isa::operand = ();
+    o.set_label(std::string(t.text));
+    return o;
+}
+
+read_line: (inout lex: assembler::lexer) -> std::expected<std::vector<assembler::token>, assembler::error> = {
+    tokens: std::vector<assembler::token> = ();
+    while true {
+        t := lex.next();
+        if !t { return std::unexpected(t.error()); }
+        if t*.kind == assembler::tok_kind::newline { break; }
+        tokens.push_back(t*);
+        if t*.kind == assembler::tok_kind::end { break; }
+    }
+    return tokens;
+}
+
+assemble: (source: std::string_view) -> std::expected<isa::program, assembler::error> = {
+    lex: assembler::lexer = (source);
+    prog: isa::program = ();
+    labels: std::map<std::string, int, std::less<>> = ();
+    done := false;
+    while !done {
+        line := read_line(lex);
+        if !line { return std::unexpected(line.error()); }
+        toks := line*;
+        if !toks.empty() && toks.back().kind == assembler::tok_kind::end {
+            toks.pop_back();
+            done = true;
+        }
+        i := 0;
+        // Labels: `name:` at the start of the line.
+        while i + 1 < toks.ssize() && toks[i + 1].kind == assembler::tok_kind::colon {
+            name := std::string(toks[i].text);
+            if labels.contains(name) {
+                return fail(toks[i].line, "label '(name)$' defined twice");
+            }
+            labels[name] = cpp2::unchecked_narrow<int>(prog.ssize());
+            i += 2;
+        }
+        if i == toks.ssize() { continue; }
+        head := toks[i];
+        op := isa::parse_opcode(head.text);
+        if !op { return fail(head.line, "unknown opcode '(head.text)$'"); }
+        ins: isa::instr = (op*, std::vector<isa::operand>(), head.line);
+        i++;
+        while i < toks.ssize() {
+            if !ins.args.empty() {
+                if toks[i].kind != assembler::tok_kind::comma {
+                    return fail(toks[i].line, "expected ',' before '(toks[i].text)$'");
+                }
+                i++;
+                if i == toks.ssize() { return fail(head.line, "operand missing after ','"); }
+            }
+            a := parse_operand(toks[i]);
+            if !a { return std::unexpected(a.error()); }
+            ins.args.push_back(a*);
+            i++;
+        }
+        want := isa::operand_count(ins.op);
+        if ins.args.ssize() != want {
+            return fail(ins.line, "(ins.op.to_string())$ takes (want)$ operand(s), found (ins.args.ssize())$");
+        }
+        prog.push_back(ins);
+    }
+    // Second pass: labels become instruction indexes.
+    for prog do (inout ins) {
+        for ins.args do (inout a) {
+            if a.is_label() {
+                it := labels.find(a.label());
+                if it == labels.end() {
+                    return fail(ins.line, "undefined label '(a.label())$'");
+                }
+                a.set_imm(it*.second);
+            }
+        }
+    }
+    return prog;
+}

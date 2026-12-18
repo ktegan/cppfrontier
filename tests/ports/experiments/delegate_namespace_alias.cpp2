@@ -1,0 +1,27 @@
+// Experiment delegate (docs/EXPERIMENTS.md): a member whose type is named
+// through a namespace alias, `I::Counter` for `I: namespace == L::inner;`,
+// forwards that type's functions.
+// flags: -experiment=delegate
+lib: namespace = {
+    inner: namespace = {
+        Counter: type = {
+            n: int = 0;
+            operator=: (out this) = { }
+            add: (inout this, k: int) = { n += k; }
+            get: (this) -> int = n;
+        }
+    }
+}
+app: namespace = {
+    L: namespace == lib;
+    I: namespace == L::inner;
+    Service: @delegate<c> type = {
+        c: I::Counter = ();
+        operator=: (out this) = { }
+    }
+}
+main: () = {
+    s: app::Service = ();
+    s.add(5);
+    std::cout << s.get() << "\n";
+}

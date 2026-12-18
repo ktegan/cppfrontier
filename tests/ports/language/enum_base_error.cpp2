@@ -1,0 +1,14 @@
+// Source: metafunctions.md "enum": an enum's value, of its underlying type,
+// is its only data, and each enumerator is declared without a type. A base
+// type would be taken for an enumerator named `this`; upstream fails to
+// parse its own generated code. A member with the type's name names its
+// constructors in Cpp1.
+// expect-error: (10,26): error: an @enum cannot have a base type, since its value is its only data
+// expect-error: (11,28): error: an @flag_enum cannot have a base type, since its value is its only data
+// expect-error: (12,30): error: an enumerator is declared without a type, since its type is the enum
+// expect-error: (13,27): error: a member cannot have the name of its type 'light', which names the type's constructors in Cpp1
+color: @enum type = { a; this: std::string; }
+perms: @flag_enum type = { this: std::string; r; }
+shade: @enum<u8> type = { a; public y: int = 0; }
+light: @enum type = { on; light; }
+main: () = { }

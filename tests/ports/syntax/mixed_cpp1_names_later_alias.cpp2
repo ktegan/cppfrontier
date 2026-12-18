@@ -1,0 +1,20 @@
+// Source: mixed.md: Cpp1 code may use the Cpp2 declarations of its file. A
+// Cpp1 line that names a later Cpp2 namespace alias follows its declaration,
+// as one that names a later type alias, concept or constant follows it.
+// Upstream emits the Cpp1 lines before the aliases and constants.
+#include <iostream>
+#include <vector>
+inline V make_v() { return V{1, 2, 3}; }
+template <Small T> int small_size() { return sizeof(T); }
+static_assert(nsa::f() == 7);
+inline int via_alias() { return nsa::g(); }
+constexpr int twice_k = k2 * 2;
+V: type == std::vector<int>;
+Small: <T> concept = sizeof(T) <= 4u;
+inner: namespace = {
+    f: () -> int == 7;
+    g: () -> int = 8;
+}
+nsa: namespace == inner;
+k2: i32 == 21;
+main: () = std::cout << make_v().size() << small_size<int>() << twice_k << via_alias() << "\n";

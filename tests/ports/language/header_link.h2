@@ -1,0 +1,32 @@
+// The header that header_link.cpp2 and header_link.tu.cpp2 both include.
+#include "header_link_base.h2"
+
+twice: (x: int) -> int = 2 * x;
+first: <T> (v: std::vector<T>) -> T = v.front();
+point: @value type = {
+    public x: int = 0;
+    public y: int = 0;
+    operator=: (out this, a: int, b: int) = { x = a; y = b; }
+    sum: (this) -> int = x + y;
+}
+color: @enum type = { red; green; blue; }
+mode: @flag_enum type = { read; write; }
+number: @union type = { i: int; d: double; }
+tally: type = {
+    public n: int = 0;
+    operator=: (out this) = { }
+    operator=: (implicit out this, v: int) = { n = v; }
+    operator++: (inout this) -> forward tally = { n++; return this; }
+    operator=: (move this) = { trail += "~"; }
+    limit: int == 9;
+}
+trail: std::string = "";
+hits: int = 0;
+calls: namespace = {
+    count: () -> (n: int, doubled: int) = {
+        hits++;
+        n = hits;
+        doubled = twice(hits);
+    }
+    name: std::string = "calls";
+}

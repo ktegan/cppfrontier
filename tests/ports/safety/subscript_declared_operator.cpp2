@@ -1,0 +1,29 @@
+// An index of a class that converts to an integer is converted once and
+// checked, unless an operator[] of the container takes that class: `v[k]`
+// calls `V`'s own `operator[](Key)`, while `w[k]` on a `std::vector` indexes
+// by the value `k` converts to and is checked.
+struct Key { int i; operator int() const { return i; } };
+struct V : std::vector<int> {
+    using std::vector<int>::vector;
+    using std::vector<int>::operator[];
+    auto operator[](Key k) -> int { return 90 + k.i; }
+};
+
+throw_violation: (msg: * const char, copy _: std::source_location) = {
+    throw(std::runtime_error(msg));
+}
+
+main: () = {
+    cpp2::bounds_safety.set_handler(throw_violation&);
+    v: V = (1, 2, 3);
+    w: std::vector<int> = (1, 2, 3);
+    k: Key = (7);
+    j: Key = (1);
+    std::cout << v[k] << " " << v[1] << " " << w[j] << "\n";
+    try {
+        std::cout << w[k] << "\n";
+    }
+    catch (e: std::runtime_error) {
+        std::cout << e.what() << "\n";
+    }
+}

@@ -1,0 +1,33 @@
+sink 37
+pa 37
+sink 37
+pz 37
+pb 37
+sink 37
+sink 37
+size 37
+sink 37
+first a
+sink 37
+pk 37
+sink 37
+view a string longer than the small buffer
+sink 3
+span 3
+sink 37
+deduced a string longer than the small buffer
+sink 37
+braced a string longer than the small buffer
+sink 3
+deduced_span 3
+sink 37
+pq a string longer than the small buffer
+sink 37
+qr 37
+sink 37
+copied a string longer than the small buffer
+sink 37
+word string
+sink 37
+qx 37
+pv 1

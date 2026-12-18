@@ -1,0 +1,17 @@
+// Source: Cpp1 overloads ordered by constraint subsumption, ported. A deduced
+// `move` parameter takes only rvalues through the concept
+// `cpp2::not_lvalue_reference`, on the placeholder for `x: _`
+// (`cpp2::not_lvalue_reference auto&& x`) and on `T` for `x: T`, so two
+// overloads that differ by one more constraint are ordered by subsumption
+// and the more constrained one is chosen.
+f: (move x: _) -> std::string = "any";
+f: (move x: _) -> std::string requires std::integral<std::remove_cvref_t<decltype(x)>> = "integral";
+g: <T> (move x: T) -> std::string = "any";
+g: <T: std::integral> (move x: T) -> std::string = "integral";
+h: <T> (move x: T) -> std::string = "any";
+h: <T> (move x: T) -> std::string requires std::floating_point<T> = "floating";
+main: () = {
+    std::cout << f(1) << " " << f(2.5) << "\n";
+    std::cout << g(1) << " " << g(2.5) << "\n";
+    std::cout << h(1) << " " << h(2.5) << "\n";
+}

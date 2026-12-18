@@ -1,0 +1,34 @@
+// Source: LANGUAGE.md "`#if` branches": a declaration moves ahead of an
+// earlier one that needs it in a region that does not hold it, before that
+// region, which is left and entered again by copies of its directives:
+// `Inner` before `Outer` and `limit` before `Box`, each in its own `#if 1`,
+// `scale` before the `#pragma` push region that holds `Frame`, and `depth`,
+// outside every region, before `Probe`.
+#include <iostream>
+#if 1
+Outer: type = { public inner: Inner = (); }
+#endif
+#if 1
+Box: type = { public n: int = limit; }
+#endif
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-variable"
+Frame: type = { public s: int = scale; }
+#pragma GCC diagnostic pop
+#if 1
+Probe: type = { public d: int = depth; }
+#endif
+#if 1
+Inner: type = { public x: int = 42; }
+#endif
+#if 1
+limit: int == 7;
+#endif
+#if 1
+scale: int == 5;
+#endif
+depth: int == 4;
+main: () = {
+    std::cout << Outer().inner.x << " " << Box().n << " " << Frame().s << " "
+              << Probe().d << "\n";
+}

@@ -1,0 +1,86 @@
+// Source: upstream cpp2util.h "implicit discard of an object's modified value
+// is not allowed": a definite last use is moved, and an rvalue does not bind
+// to an `inout` parameter, whose new value would be discarded. When every
+// candidate of a call in this file takes the argument in an `inout`
+// parameter other than the `this` of a virtual function (which has no
+// ref-qualifier), as `grow(a)`, `b.grow2()`, `pad(c, 1)` and `t.fill()` do, the
+// call is diagnosed; `_ = d;` after the call discards the value explicitly.
+// `show(e)` has an `in` candidate, and `v.poke()` a virtual `inout this`. In a
+// `move this` function, the receiver is passed to `fill()` and `this.fill()`,
+// and a member of a type of this file to `grow(m)` and `m.fill()`, and a
+// member `s` of a Cpp1 type to `grow(s)`, as a local's last use. A pack is
+// passed to an `inout` pack in `grow_all(xs...)` and in a fold, and is
+// discarded with `_ = (xs, ...);`. A qualified call passes its receiver as
+// the function it names takes it: `f.N::grow()` as `N::grow(f)`, and
+// `g.holder2::fill()` as `this`. A local or `copy` parameter of a Cpp1
+// type, such as `h: std::string` and `copied`'s `s`, which its last use
+// forwards, is moved there too.
+// Upstream reports a Cpp1 binding error, or the static assertion for a UFCS call.
+// expect-error: 'a' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = a;' after the call
+// expect-error: 'b' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = b;' after the call
+// expect-error: 'c' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = c;' after the call
+// expect-error: inout_last_use_error.cpp2(73,5): error: 't' is passed 'inout' at its last use
+// expect-error: inout_last_use_error.cpp2(43,31): error: 'this' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = this;' after the call
+// expect-error: inout_last_use_error.cpp2(44,32): error: 'this' is passed 'inout'
+// expect-error: inout_last_use_error.cpp2(45,35): error: 'm' is passed 'inout'
+// expect-error: inout_last_use_error.cpp2(46,27): error: 'm' is passed 'inout'
+// expect-error: inout_last_use_error.cpp2(47,32): error: 's' is passed 'inout'
+// expect-error: inout_last_use_error.cpp2(58,44): error: 'xs' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = (xs, ...);' after the call
+// expect-error: inout_last_use_error.cpp2(59,40): error: 'xs' is passed 'inout'
+// expect-error: inout_last_use_error.cpp2(77,5): error: 'f' is passed 'inout'
+// expect-error: 'h' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = h;' after the call
+// expect-error: 's' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = s;' after the call
+// expect-error: inout_last_use_error.cpp2(79,5): error: 'g' is passed 'inout'
+grow: (inout s: std::string) = { s += "!"; }
+pad: (inout s: std::string, n: int) = { s += std::string(n, ' '); }
+show: (s: std::string) = { std::cout << s; }
+show: (inout s: std::string, _: bool) = { std::cout << s; }
+holder: type = {
+    public n: int = 0;
+    public m: holder2 = ();
+    public s: std::string = "s";
+    fill: (inout this) = { n++; }
+    implicit: (move this) = { fill(); }
+    qualified: (move this) = { this.fill(); }
+    member: (move this) = { grow2(m); }
+    ufcs: (move this) = { m.fill(); }
+    cpp1: (move this) = { grow(s); }
+}
+holder2: type = {
+    public n: int = 0;
+    fill: (inout this) = { n++; }
+}
+grow2: (inout h: holder2) = { h.n++; }
+virt: @polymorphic_base type = {
+    poke: (virtual inout this) = { }
+}
+grow_all: (inout xs...: holder2) = { (xs.fill(), ...); }
+spread: (copy xs...: holder2) = { grow_all(xs...); }
+fold: (copy xs...: holder2) = { (grow2(xs), ...); }
+main: () = {
+    a := std::string("a");
+    grow(a);
+    b := holder2();
+    b.grow2();
+    c := std::string("c");
+    pad(c, 1);
+    d := std::string("d");
+    grow(d);
+    _ = d;
+    e := std::string("e");
+    show(e);
+    t: holder = ();
+    t.fill();
+    v: virt = ();
+    v.poke();
+    f := std::string("f");
+    f.N::grow();
+    g := holder2();
+    g.holder2::fill();
+    h: std::string = "h";
+    grow(h);
+}
+copied: (copy s: std::string) = { grow(s); }
+N: namespace = {
+    grow: (inout s: std::string) = { s += "?"; }
+}

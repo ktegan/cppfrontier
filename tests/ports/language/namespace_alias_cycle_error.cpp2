@@ -1,0 +1,19 @@
+// Source: namespaces.md: a namespace alias names a namespace, and the
+// translator finds what one names wherever it is declared, so aliases that
+// name each other, or one that names itself, name no namespace and are
+// rejected at each alias. The Cpp1 compiler would report that a name is not
+// a namespace-name.
+// expect-error: (11,1): error: 'Second' is a namespace alias that names itself through namespace aliases, so it names no namespace
+// expect-error: (12,1): error: 'First' is a namespace alias that names itself through namespace aliases, so it names no namespace
+// expect-error: (14,5): error: 'Own' is a namespace alias that names itself through namespace aliases, so it names no namespace
+// expect-error: (17,5): error: 'First' is a namespace alias that names itself through namespace aliases, so it names no namespace
+// expect-error: (18,5): error: 'Fine' is a namespace alias that names itself through namespace aliases, so it names no namespace
+First: namespace == Second;
+Second: namespace == First;
+Outer: namespace = {
+    Own: namespace == Own;
+}
+main: () = {
+    using First::_;
+    Fine: namespace == Fine;
+}

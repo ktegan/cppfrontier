@@ -1,0 +1,46 @@
+// Source: LANGUAGE.md "Moves and last use": a value that holds an iterator
+// into a container refers to it: the result of `emplace`, `try_emplace`,
+// `insert` or `insert_or_assign` of a standard container, a
+// `std::pair<C::iterator, bool>`, also its `first`, and the result of a
+// function whose type holds such an iterator among its template arguments,
+// `std::pair<std::vector<int>::iterator, int>`, or in a data member of a
+// type of this program, so each container is not moved while the iterator
+// is used later: each `take` copies. Upstream moves each container, so the
+// iterator reads freed memory.
+spot: @struct type = { it: std::vector<int>::iterator; n: int; }
+first_of: (inout v: std::vector<int>) -> std::pair<std::vector<int>::iterator, int> = (v.begin(), 1);
+spot_of: (inout v: std::vector<int>) -> spot = (v.begin(), 2);
+take_map: (copy m: std::map<int, int>) -> std::size_t = m.size();
+take_set: (copy s: std::set<int>) -> std::size_t = s.size();
+take_vector: (copy v: std::vector<int>) -> std::size_t = v.size();
+main: () = {
+    m: std::map<int, int> = ();
+    r := m.emplace(1, 10);
+    nm := take_map(m);
+    std::cout << nm << " " << r.first*.second << "\n";
+
+    t: std::map<int, int> = ();
+    q := t.try_emplace(2, 20);
+    nt := take_map(t);
+    std::cout << nt << " " << q.first*.second << "\n";
+
+    s: std::set<int> = ();
+    i := s.insert(3);
+    ns := take_set(s);
+    std::cout << ns << " " << i.first* << "\n";
+
+    u: std::map<int, int> = ();
+    f := u.emplace(4, 40).first;
+    nu := take_map(u);
+    std::cout << nu << " " << f*.second << "\n";
+
+    v: std::vector<int> = (5, 6);
+    p := first_of(v);
+    nv := take_vector(v);
+    std::cout << nv << " " << p.first* << "\n";
+
+    w: std::vector<int> = (7, 8);
+    h := spot_of(w);
+    nw := take_vector(w);
+    std::cout << nw << " " << h.it* << "\n";
+}

@@ -1,0 +1,382 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a JSON reader and writer: a value type with
+// shared_ptr children, a recursive-descent parser over string_view with
+// error offsets and std::expected, @flag_enum writer options, sorting
+// fields through a captured pointer, @hashable keys in an unordered_map,
+// path lookup over ranges split, and an @interface visitor. Upstream:
+// rejects the raw string document ("closing } does not match a prior {").
+
+json_kind: @enum type = {
+    null_;
+    boolean;
+    number;
+    text;
+    array;
+    object;
+}
+
+write_flags: @flag_enum<u8> type = {
+    pretty;
+    sort_keys;
+    ascii;
+}
+
+json: type = {
+    public kind: json_kind = json_kind::null_;
+    public b: bool = false;
+    public n: double = 0;
+    public s: std::string = ();
+    public items: std::vector<std::shared_ptr<json>> = ();
+    public fields: std::vector<std::pair<std::string, std::shared_ptr<json>>> = ();
+
+    operator=: (out this) = { }
+    operator=: (out this, that) = {
+        kind = that.kind;
+        b = that.b;
+        n = that.n;
+        s = that.s;
+        items = that.items;
+        fields = that.fields;
+    }
+
+    find: (this, key: std::string_view) -> *const json = {
+        for fields do (f) {
+            if f.first == key { return f.second.get(); }
+        }
+        return nullptr;
+    }
+
+    size: (this) -> size_t = {
+        if kind == json_kind::array { return items.size(); }
+        if kind == json_kind::object { return fields.size(); }
+        return 0;
+    }
+}
+
+parse_error: @struct type = {
+    message: std::string = ();
+    offset: size_t = 0;
+}
+
+parser: type = {
+    src: std::string_view;
+    pos: size_t = 0;
+    depth: int = 0;
+
+    operator=: (out this, s: std::string_view) = { src = s; }
+
+    fail: (this, what: std::string_view) -> parse_error = (std::string(what), pos);
+
+    skip_ws: (inout this) = {
+        while pos < src.size() && std::isspace(src[pos] as u8) != 0 { pos++; }
+    }
+
+    peek: (inout this) -> char = {
+        skip_ws();
+        if pos >= src.size() { return '\0'; }
+        return src[pos];
+    }
+
+    expect: (inout this, c: char) = {
+        if peek() != c { throw(fail("expected '(c)$'")); }
+        pos++;
+    }
+
+    literal: (inout this, word: std::string_view) -> bool = {
+        if src.substr(pos).starts_with(word) {
+            pos += word.size();
+            return true;
+        }
+        return false;
+    }
+
+    value: (inout this) -> std::shared_ptr<json> = {
+        depth++;
+        if depth > 32 { throw(fail("too deep")); }
+        result := std::make_shared<json>();
+        c := peek();
+        if c == '{' { parse_object(result*); }
+        else if c == '[' { parse_array(result*); }
+        else if c == '"' {
+            result*.kind = json_kind::text;
+            result*.s = string_literal();
+        }
+        else if literal("true") { result*.kind = json_kind::boolean; result*.b = true; }
+        else if literal("false") { result*.kind = json_kind::boolean; }
+        else if literal("null") { }
+        else { parse_number(result*); }
+        depth--;
+        return result;
+    }
+
+    parse_object: (inout this, inout out: json) = {
+        out.kind = json_kind::object;
+        expect('{');
+        if peek() == '}' { pos++; return; }
+        while true {
+            if peek() != '"' { throw(fail("expected key")); }
+            key := string_literal();
+            expect(':');
+            out.fields.push_back(std::make_pair(key, value()));
+            c := peek();
+            pos++;
+            if c == '}' { return; }
+            if c != ',' { pos--; throw(fail("expected ',' or '}'")); }
+        }
+    }
+
+    parse_array: (inout this, inout out: json) = {
+        out.kind = json_kind::array;
+        expect('[');
+        if peek() == ']' { pos++; return; }
+        while true {
+            out.items.push_back(value());
+            c := peek();
+            pos++;
+            if c == ']' { return; }
+            if c != ',' { pos--; throw(fail("expected ',' or ']'")); }
+        }
+    }
+
+    string_literal: (inout this) -> std::string = {
+        expect('"');
+        out: std::string = ();
+        while pos < src.size() {
+            c := src[pos];
+            pos++;
+            if c == '"' { return out; }
+            if c != '\\' { out.push_back(c); continue; }
+            if pos >= src.size() { break; }
+            e := src[pos];
+            pos++;
+            if e == 'n' { out.push_back('\n'); }
+            else if e == 't' { out.push_back('\t'); }
+            else if e == 'u' {
+                code: u32 = 0;
+                hex := src.substr(pos, 4);
+                r := std::from_chars(hex.data(), std::to_address(hex.end()), code, 16);
+                if r.ec != std::errc() { throw(fail("bad escape")); }
+                pos += 4;
+                if code < 0x80u { out.push_back(char(code)); }
+                else if code < 0x800u {
+                    out.push_back(char(0xC0u | (code >> 6)));
+                    out.push_back(char(0x80u | (code & 0x3Fu)));
+                }
+                else {
+                    out.push_back(char(0xE0u | (code >> 12)));
+                    out.push_back(char(0x80u | ((code >> 6) & 0x3Fu)));
+                    out.push_back(char(0x80u | (code & 0x3Fu)));
+                }
+            }
+            else { out.push_back(e); }
+        }
+        throw(fail("unterminated string"));
+    }
+
+    parse_number: (inout this, inout out: json) = {
+        start := pos;
+        while pos < src.size() && (std::isdigit(src[pos] as u8) != 0 || src[pos] == '-' ||
+                                   src[pos] == '.' || src[pos] == 'e' || src[pos] == '+') {
+            pos++;
+        }
+        if start == pos { throw(fail("unexpected character")); }
+        digits := src.substr(start, pos - start);
+        r := std::from_chars(digits.data(), std::to_address(digits.end()), out.n);
+        if r.ec != std::errc() || r.ptr != std::to_address(digits.end()) { throw(fail("bad number")); }
+        out.kind = json_kind::number;
+    }
+
+    finish: (inout this) = {
+        if peek() != '\0' { throw(fail("trailing text")); }
+    }
+}
+
+parse: (text: std::string_view) -> std::expected<std::shared_ptr<json>, parse_error> = {
+    p: parser = text;
+    try {
+        v := p.value();
+        p.finish();
+        _ = p;
+        return v;
+    }
+    catch (e: parse_error) {
+        return std::unexpected(e);
+    }
+}
+
+writer: type = {
+    flags: write_flags;
+    out: std::string = ();
+
+    operator=: (out this, f: write_flags) = { flags = f; }
+
+    indent: (inout this, level: int) = {
+        if flags.has(write_flags::pretty) {
+            out += '\n';
+            _ = out.append(level as size_t * 2, ' ');
+        }
+    }
+
+    quoted: (inout this, s: std::string) = {
+        out += '"';
+        for s do (c) {
+            if c == '"' || c == '\\' { out += '\\'; out += c; }
+            else if c == '\n' { out += "\\n"; }
+            else if flags.has(write_flags::ascii) && u8(c) >= 0x80u { out += "?"; }
+            else { out += c; }
+        }
+        out += '"';
+    }
+
+    write: (inout this, v: json, level: int) = {
+        if v.kind == json_kind::null_ { out += "null"; }
+        else if v.kind == json_kind::boolean { out += cpp2::to_string(v.b); }
+        else if v.kind == json_kind::number { out += cpp2::to_string(v.n); }
+        else if v.kind == json_kind::text { quoted(v.s); }
+        else if v.kind == json_kind::array {
+            out += '[';
+            (copy i: size_t = 0) while i < v.items.size() next i++ {
+                if i > 0u { out += ','; }
+                indent(level + 1);
+                write(v.items[i]*, level + 1);
+            }
+            if !v.items.empty() { indent(level); }
+            out += ']';
+        }
+        else {
+            order: std::vector<size_t> = ();
+            (copy i: size_t = 0) while i < v.fields.size() next i++ { order.push_back(i); }
+            if flags.has(write_flags::sort_keys) {
+                std::ranges::sort(order, :(a: size_t, b: size_t) -> bool =
+                    v&$*.fields[a].first < v&$*.fields[b].first;);
+            }
+            out += '{';
+            first := true;
+            for order do (i) {
+                if !first { out += ','; }
+                first = false;
+                indent(level + 1);
+                quoted(v.fields[i].first);
+                out += ':';
+                if flags.has(write_flags::pretty) { out += ' '; }
+                write(v.fields[i].second*, level + 1);
+            }
+            if !v.fields.empty() { indent(level); }
+            out += '}';
+        }
+    }
+
+    result: (move this) -> std::string = out;
+}
+
+to_text: (v: json, flags: write_flags) -> std::string = {
+    w: writer = flags;
+    w.write(v, 0);
+    return (move w).result();
+}
+
+// Path lookup, a.b.0.c
+path_key: @hashable @struct type = {
+    head: std::string = ();
+    tail: std::string = ();
+    operator==: (this, that) -> bool;
+}
+
+at_path: (root: json, path: std::string_view) -> *const json = {
+    cur: *const json = root&;
+    for path | std::views::split('.') do (part) {
+        key: std::string = (part.begin(), part.end());
+        if cur*.kind == json_kind::array {
+            index: size_t = 0;
+            r := std::from_chars(key.data(), std::to_address(key.end()), index);
+            if r.ec != std::errc() || index >= cur*.items.size() { return nullptr; }
+            cur = cur*.items[index].get();
+        }
+        else {
+            next := cur*.find(key);
+            if !next { return nullptr; }
+            cur = next;
+        }
+    }
+    return cur;
+}
+
+json_visitor: @interface type = {
+    enter: (inout this, kind: json_kind, depth: int);
+    leaf: (inout this, v: json);
+}
+
+walk: (v: json, inout vis: json_visitor, depth: int) = {
+    vis.enter(v.kind, depth);
+    if v.kind == json_kind::array {
+        for v.items do (i) { walk(i*, vis, depth + 1); }
+    }
+    else if v.kind == json_kind::object {
+        for v.fields do (f) { walk(f.second*, vis, depth + 1); }
+    }
+    else { vis.leaf(v); }
+}
+
+stats_visitor: type = {
+    this: json_visitor;
+    public counts: std::map<std::string, int> = ();
+    public max_depth: int = 0;
+    public number_sum: double = 0;
+
+    operator=: (out this) = { json_visitor = (); }
+    enter: (override inout this, kind: json_kind, depth: int) = {
+        counts[kind.to_string()]++;
+        max_depth = std::max(max_depth, depth);
+    }
+    leaf: (override inout this, v: json) = {
+        if v.kind == json_kind::number { number_sum += v.n; }
+    }
+}
+
+main: () -> int = {
+    doc := R"({
+  "name": "cppfronté",
+  "version": [0, 8, 1],
+  "tags": ["c++", "cpp2", "translator"],
+  "meta": {"stars": 1500.5, "active": true, "parent": null, "quote": "a \"b\"\n"},
+  "deps": [{"id": "fmt", "opt": false}, {"id": "catch2", "opt": true}]
+})";
+    parsed := parse(doc);
+    if !parsed {
+        std::cout << "error: (parsed.error().message)$\n";
+        return 1;
+    }
+    root := parsed.value();
+    std::cout << "kind (root*.kind.to_string())$ size (root*.size())$\n";
+    std::cout << to_text(root*, write_flags::none) << "\n";
+    std::cout << to_text(root*, write_flags::pretty | write_flags::sort_keys) << "\n";
+    std::cout << to_text(root*, write_flags::ascii) << "\n";
+
+    paths: std::array<std::string_view, 5> = ("version.1", "deps.1.id", "meta.stars", "tags.3", "meta.quote");
+    for paths do (p) {
+        found := at_path(root*, p);
+        if found { std::cout << "(p)$ = (to_text(found*, write_flags::none))$\n"; }
+        else { std::cout << "(p)$ missing\n"; }
+    }
+
+    sv: stats_visitor = ();
+    walk(root*, sv, 0);
+    for sv.counts do (kv) { std::cout << "(kv.first)$:(kv.second)$ "; }
+    std::cout << "depth (sv.max_depth)$ sum (sv.number_sum)$\n";
+
+    cache: std::unordered_map<path_key, int> = ();
+    cache[path_key("a", "b")] = 1;
+    cache[path_key("a", "b")] += 1;
+    cache[path_key("c", "")] = 5;
+    std::cout << "cache (cache.size())$ (cache[path_key(\"a\", \"b\")])$\n";
+
+    bad_inputs: std::array<std::string_view, 6> = ("[1, 2", "{\"a\" 1}", "[1,]x", "\"abc", "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]", "[1] 2");
+    for bad_inputs do (bad) {
+        r := parse(bad);
+        if r { std::cout << "unexpected success\n"; }
+        else { std::cout << "error at (r.error().offset)$: (r.error().message)$\n"; }
+    }
+    flags := write_flags::pretty | write_flags::ascii;
+    std::cout << "flags (flags.to_string())$ has sort: (flags.has(write_flags::sort_keys))$\n";
+    return 0;
+}

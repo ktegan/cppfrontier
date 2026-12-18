@@ -1,0 +1,14 @@
+// Source: hello-world.md "Order-independent by default": declarations may
+// name each other in any order, but Cpp1 needs a constant defined before its
+// value is used and a type complete before an object of it is held, so a
+// cycle of such needs has no order. It is rejected, naming the shortest
+// cycle: two constants each defined from the other, and two types each
+// holding the other.
+// Upstream: emits them in source order, which the Cpp1 compiler rejects.
+// expect-error: no declaration order: 'a' (line 10) needs 'b' (line 11) defined, which needs 'a' (line 10) defined
+// expect-error: no declaration order: 'T' (line 12) needs 'U' (line 13) complete, which needs 'T' (line 12) complete
+a: int == b + 1;
+b: int == a + 1;
+T: type = { public x: U = (); }
+U: type = { public y: T = (); }
+main: () = { std::cout << a << "\n"; }

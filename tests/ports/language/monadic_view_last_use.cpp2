@@ -1,0 +1,26 @@
+// Source: LANGUAGE.md "Moves and last use": `o.transform(f)`,
+// `o.and_then(f)` and `o.transform_error(f)` of a `std::optional` or
+// `std::expected`, and `std::visit(f, o)`, call `f` with a part of `o`, so
+// their result refers to `o` when `f(o)` would, as when `f` returns a view.
+// A later mention keeps `o` from being moved before it: each `take` copies.
+take: <T> (copy v: T) -> int = { w := v; return 1; }
+main: () = {
+    o: std::optional<std::string> = "a string long enough to live on the heap o";
+    vo := o.transform(:(s: std::string) -> std::string_view = s);
+    std::cout << take(o) << " [" << vo* << "]\n";
+
+    e: std::expected<int, std::string> = std::unexpected(std::string("a string long enough to live on the heap e"));
+    ve := e.transform_error(:(s: std::string) -> std::string_view = s);
+    std::cout << take(e) << " [" << ve.error() << "]\n";
+
+    a: std::optional<std::string> = "a string long enough to live on the heap a";
+    va := a.and_then(:(s: std::string) -> std::optional<std::string_view> = s);
+    std::cout << take(a) << " [" << va* << "]\n";
+
+    v: std::variant<std::string, int> = "a string long enough to live on the heap v";
+    vv := std::visit(:(x) -> std::string_view = {
+        if constexpr std::is_same_v<std::remove_cvref_t<decltype(x)>, std::string> { return x; }
+        else { return "int"; }
+    }, v);
+    std::cout << take(v) << " [" << vv << "]\n";
+}

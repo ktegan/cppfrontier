@@ -1,0 +1,170 @@
+// The task graph model shared by both translation units.
+#include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <format>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+// Cpp1 helper: a small spin counter for statistics.
+namespace tg_detail {
+struct stats {
+    std::atomic<int> started{0};
+    std::atomic<int> finished{0};
+    std::atomic<int> max_parallel{0};
+    std::atomic<int> running{0};
+    void enter() {
+        ++started;
+        int now = ++running;
+        int seen = max_parallel.load();
+        while (now > seen && !max_parallel.compare_exchange_weak(seen, now)) {}
+    }
+    void leave() { --running; ++finished; }
+};
+}
+
+tg: namespace = {
+
+task_state: @enum type = {
+    pending;
+    ready;
+    running;
+    done;
+    failed;
+    skipped;
+}
+
+// A job is anything that can run and report a value.
+job: @interface type = {
+    run: (inout this, inputs: std::vector<std::string>) -> std::optional<std::string>;
+    describe: (this) -> std::string;
+}
+
+// A job made from a function.
+fn_job: type = {
+    this: job = ();
+    f: std::function<std::optional<std::string>(std::vector<std::string>)>;
+    label: std::string;
+
+    operator=: (out this, l: std::string, fn: std::function<std::optional<std::string>(std::vector<std::string>)>) = {
+        f = fn;
+        label = l;
+    }
+    run: (override inout this, inputs: std::vector<std::string>) -> std::optional<std::string> = f(inputs);
+    describe: (override this) -> std::string = "fn:" + label;
+}
+
+node: type = {
+    public name: std::string = ();
+    public work: std::unique_ptr<job> = ();
+    public deps: std::vector<std::string> = ();
+    public state: task_state = task_state::pending;
+    public output: std::string = ();
+
+    operator=: (out this, n: std::string, move w: std::unique_ptr<job>, d: std::vector<std::string>) = {
+        name = n;
+        work = (move w);
+        deps = d;
+    }
+}
+
+// A blocking queue template, used by the executor.
+blocking_queue: <T> type = {
+    mtx: std::mutex = ();
+    cv: std::condition_variable = ();
+    items: std::deque<T> = ();
+    closed: bool = false;
+
+    operator=: (out this) = { }
+
+    push: (inout this, move v: T) = {
+        {
+            _: std::lock_guard<std::mutex> = (mtx);
+            items.push_back(move v);
+        }
+        cv.notify_one();
+    }
+    pop: (inout this) -> std::optional<T> = {
+        lock: std::unique_lock<std::mutex> = (mtx);
+        cv.wait(lock, :() -> bool = this&$*.closed || !this&$*.items.empty());
+        if items.empty() { return std::nullopt; }
+        v: std::optional<T> = (move items.front());
+        items.pop_front();
+        return v;
+    }
+    close: (inout this) = {
+        {
+            _: std::lock_guard<std::mutex> = (mtx);
+            closed = true;
+        }
+        cv.notify_all();
+    }
+}
+
+graph: type = {
+    public nodes: std::map<std::string, std::unique_ptr<node>> = ();
+
+    operator=: (out this) = { }
+
+    add: <F> (inout this, name: std::string, deps: std::vector<std::string>, f: F) -> forward graph = {
+        w: std::unique_ptr<job> = std::make_unique<fn_job>(name, f);
+        nodes[name] = std::make_unique<node>(name, move w, deps);
+        return this;
+    }
+
+    // Kahn's algorithm; returns names in a valid order, or nullopt on a cycle.
+    order: (this) -> std::optional<std::vector<std::string>> = {
+        indeg: std::map<std::string, int> = ();
+        users: std::map<std::string, std::vector<std::string>> = ();
+        for nodes do (kv) {
+            _ = indeg.try_emplace(kv.first, 0);
+            for kv.second*.deps do (d) {
+                indeg[kv.first]++;
+                users[d].push_back(kv.first);
+            }
+        }
+        q: std::deque<std::string> = ();
+        for indeg do (kv) { if kv.second == 0 { q.push_back(kv.first); } }
+        out: std::vector<std::string> = ();
+        while !q.empty() {
+            n := q.front();
+            q.pop_front();
+            out.push_back(n);
+            for users[n] do (u) {
+                indeg[u]--;
+                if indeg[u] == 0 { q.push_back(u); }
+            }
+        }
+        if out.size() != nodes.size() { return std::nullopt; }
+        return out;
+    }
+}
+
+total_runs: std::atomic<int> = 0;
+
+run_stats: @struct type = {
+    started: int = 0;
+    finished: int = 0;
+    max_parallel: int = 0;
+}
+
+
+// A variadic helper: the names of the nodes in a given state.
+names_in: <States...: type> (g: graph, states...: States) -> std::vector<std::string> = {
+    out: std::vector<std::string> = ();
+    for g.nodes do (kv) {
+        s := kv.second*.state;
+        if (... || (s == states)) { out.push_back(kv.first); }
+    }
+    return out;
+}
+
+}
+
+namespace tg { auto run_parallel(graph& g, int workers) -> run_stats; }

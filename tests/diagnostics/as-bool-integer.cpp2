@@ -1,0 +1,6 @@
+// expect-error: 4:12 [as-bool-integer]
+main: () = {
+    n: int = 3;
+    b := n as bool;
+    if b { std::cout << "yes"; }
+}

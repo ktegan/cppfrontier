@@ -1,0 +1,6 @@
+35 [a string assigned through data()[0]]
+42 [a string assigned through a data() pointer]
+47 [a string assigned through an iterator's element]
+44 [a string assigned through an offset iterator]
+50 [a string assigned through an offset iterator local]
+44 [a string assigned through std::ranges::begin]

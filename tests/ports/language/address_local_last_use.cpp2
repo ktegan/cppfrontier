@@ -1,0 +1,106 @@
+// Source: LANGUAGE.md "Moves and last use": a local or statement parameter
+// whose initializer takes an address, `x&` or `std::addressof(x)`, also in a
+// capture `x&$`, refers to
+// what it takes the address of, and one of a standard view type, declared or
+// constructed by its whole initializer, to its initializer's objects, as does
+// a copy of such a local (`qr := pr`, `copied := original`) or a call of a
+// member function of one (`rest.substr(2, 6)`), so a later
+// mention of it keeps them from being moved: `sink(a)` before `pa*` reads `a`
+// copies. Upstream moves `a`, `c`, `k`, `m`, `n`, `q`, `r`, `w`, `x`, `y` and `z`, and
+// the pointer or view reads the moved-from object; it rejects the braced
+// `std::string_view{braced_from}`. A pointer not mentioned after the last use
+// does not keep it (`b`). The operand of `std::addressof` is not moved at
+// its last use, as that of `&` is not (`v`).
+sink: (copy s: std::string) = std::cout << "sink " << s.ssize() << "\n";
+sink_numbers: (copy v: std::vector<int>) = std::cout << "sink " << v.ssize() << "\n";
+main: () = {
+    a: std::string = "a string longer than the small buffer";
+    pa := a&;
+    sink(a);
+    std::cout << "pa " << pa*.ssize() << "\n";
+
+    z: std::string = "a string longer than the small buffer";
+    pz := std::addressof(z);
+    sink(z);
+    std::cout << "pz " << pz*.ssize() << "\n";
+
+    b: std::string = "a string longer than the small buffer";
+    pb := b&;
+    std::cout << "pb " << pb*.ssize() << "\n";
+    sink(b);
+
+    c: std::string = "a string longer than the small buffer";
+    size := :() -> _ = c&$*.ssize();
+    sink(c);
+    std::cout << "size " << size() << "\n";
+
+    e: std::string = "a string longer than the small buffer";
+    first := e[0]&;
+    sink(e);
+    std::cout << "first " << first* << "\n";
+
+    k: std::string = "a string longer than the small buffer";
+    (copy pk := k&) {
+        sink(k);
+        std::cout << "pk " << pk*.ssize() << "\n";
+    }
+
+    h: std::string = "a string longer than the small buffer";
+    view: std::string_view = h;
+    sink(h);
+    std::cout << "view " << view << "\n";
+
+    g: std::vector<int> = (1, 2, 3);
+    span: std::span<int> = g;
+    sink_numbers(g);
+    std::cout << "span " << span[2] << "\n";
+
+    m: std::string = "a string longer than the small buffer";
+    deduced := std::string_view(m);
+    sink(m);
+    std::cout << "deduced " << deduced << "\n";
+
+    braced_from: std::string = "a string longer than the small buffer";
+    braced := std::string_view{braced_from};
+    sink(braced_from);
+    std::cout << "braced " << braced << "\n";
+
+    n: std::vector<int> = (1, 2, 3);
+    deduced_span := std::span(n);
+    sink_numbers(n);
+    std::cout << "deduced_span " << deduced_span[2] << "\n";
+
+    q: std::string = "a string longer than the small buffer";
+    (copy pq := std::string_view(q)) {
+        sink(q);
+        std::cout << "pq " << pq << "\n";
+    }
+
+    r: std::string = "a string longer than the small buffer";
+    pr := r&;
+    qr := pr;
+    sink(r);
+    std::cout << "qr " << qr*.ssize() << "\n";
+
+    w: std::string = "a string longer than the small buffer";
+    original: std::string_view = w;
+    copied := original;
+    sink(w);
+    std::cout << "copied " << copied << "\n";
+
+    y: std::string = "a string longer than the small buffer";
+    rest: std::string_view = y;
+    word := rest.substr(2, 6);
+    sink(y);
+    std::cout << "word " << word << "\n";
+
+    x: std::string = "a string longer than the small buffer";
+    px := x&;
+    (copy qx := px) {
+        sink(x);
+        std::cout << "qx " << qx*.ssize() << "\n";
+    }
+
+    v: std::string = "addressed";
+    std::cout << "pv " << (std::addressof(v) != nullptr) << "\n";
+}

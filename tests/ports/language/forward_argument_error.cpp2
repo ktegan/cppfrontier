@@ -1,0 +1,17 @@
+// Source: functions.md "Parameters": a `forward` parameter is forwarded at
+// its last use, and an explicit `forward x` argument forwards one earlier.
+// Any other name is not a forwarding reference: `forward` would move a local
+// and leave an `in` parameter const. Upstream rejects it alike.
+// expect-error: (12,18): error: 'p' is not a 'forward' parameter
+// expect-error: (16,18): error: 's' is not a 'forward' parameter
+take: (move s: std::string) = { _ = s; }
+keep: (forward s: std::string) = { take(forward s); }
+member: (forward p: std::pair<std::string, int>) = { take(forward p.first); }
+loop: (v: std::vector<std::string>) = { for v do (forward x) { keep(forward x); } }
+by_in: (p: std::string) = {
+    take(forward p);
+}
+main: () = {
+    s: std::string = "x";
+    take(forward s);
+}

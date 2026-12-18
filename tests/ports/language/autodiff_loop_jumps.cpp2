@@ -1,0 +1,114 @@
+// Source: written for cppfrontier. @autodiff in forward and Taylor mode:
+// `break` and `continue` in `while`, `do` and `for` loops, also over an
+// active range, and a named `break` or `continue` of an outer loop, whose
+// label the derivative's loop keeps. The derivatives are checked against
+// central finite differences, and the Taylor ones against the exact values.
+// Upstream cppfront drops each `break` and `continue` from the derivatives.
+#include <cmath>
+#include <iostream>
+#include <vector>
+
+loops: @autodiff type = {
+    skip: (x: double, n: int) -> (r: double) = {
+        r = 1.0;
+        (copy i := 0) while i < n next i++ {
+            if i == 3 { break; }
+            if i == 1 { continue; }
+            r = r * x;
+        }
+    }
+    nested: (x: double, n: int) -> (r: double) = {
+        r = 0.0;
+        (copy i := 0) outer: while i < n next i++ {
+            (copy j := 0) while j < n next j++ {
+                if j > i { continue outer; }
+                if i + j > 4 { break outer; }
+                r = r + x * x * x;
+            }
+        }
+    }
+    repeat: (x: double, n: int) -> (r: double) = {
+        r = 1.0;
+        i := 0;
+        do {
+            i = i + 1;
+            if i == 2 { continue; }
+            r = r * x;
+        } while i < n;
+    }
+    ranges: (x: double, v: std::vector<double>) -> (r: double) = {
+        r = 0.0;
+        rows: for v do (z) {
+            for (0, 1, 2) do (k) {
+                if k == 2 { continue rows; }
+                if z < 0.0 { continue rows; }
+                if z > 5.0 { break rows; }
+                r = r + z * x * x;
+            }
+        }
+    }
+}
+
+taylor: @autodiff<"order=2", "suffix=_t"> type = {
+    skip: (x: double, n: int) -> (r: double) = {
+        r = 1.0;
+        (copy i := 0) while i < n next i++ {
+            if i == 3 { break; }
+            if i == 1 { continue; }
+            r = r * x;
+        }
+    }
+    nested: (x: double, n: int) -> (r: double) = {
+        r = 0.0;
+        (copy i := 0) outer: while i < n next i++ {
+            (copy j := 0) while j < n next j++ {
+                if j > i { continue outer; }
+                if i + j > 4 { break outer; }
+                r = r + x * x * x;
+            }
+        }
+    }
+    repeat: (x: double, n: int) -> (r: double) = {
+        r = 1.0;
+        i := 0;
+        do {
+            i = i + 1;
+            if i == 2 { continue; }
+            r = r * x;
+        } while i < n;
+    }
+    ranges: (x: double, v: std::vector<double>) -> (r: double) = {
+        r = 0.0;
+        rows: for v do (z) {
+            for (0, 1, 2) do (k) {
+                if k == 2 { continue rows; }
+                if z < 0.0 { continue rows; }
+                if z > 5.0 { break rows; }
+                r = r + z * x * x;
+            }
+        }
+    }
+}
+
+main: () = {
+    e := 1e-6;
+    v: std::vector<double> = (1.0, -2.0, 3.0, 7.0, 4.0);
+    v_d: std::vector<double> = (0.0, 0.0, 0.0, 0.0, 0.0);
+    v_t: std::vector<cpp2::taylor<double, 2>> = ();
+    v_t.resize(5);
+    for (0.7, 1.3) do (x) {
+        fd_skip := (loops::skip(x + e, 6) - loops::skip(x - e, 6)) / (2.0 * e);
+        fd_nested := (loops::nested(x + e, 5) - loops::nested(x - e, 5)) / (2.0 * e);
+        fd_repeat := (loops::repeat(x + e, 5) - loops::repeat(x - e, 5)) / (2.0 * e);
+        fd_ranges := (loops::ranges(x + e, v) - loops::ranges(x - e, v)) / (2.0 * e);
+        std::cout << "x = " << x << ": "
+                  << (std::abs(loops::skip_d(x, 1.0, 6).r_d - fd_skip) < 1e-5)
+                  << (std::abs(loops::nested_d(x, 1.0, 5).r_d - fd_nested) < 1e-5)
+                  << (std::abs(loops::repeat_d(x, 1.0, 5).r_d - fd_repeat) < 1e-5)
+                  << (std::abs(loops::ranges_d(x, 1.0, v, v_d).r_d - fd_ranges) < 1e-5)
+                  << ", taylor " << taylor::skip_t(x, 1.0, 6).r_t[2] << " "
+                  << taylor::nested_t(x, 1.0, 5).r_t[2] / x << " "
+                  << taylor::repeat_t(x, 1.0, 5).r_t[2] / (x * x) << " "
+                  << taylor::ranges_t(x, 1.0, v, v_t).r_t[2] << "\n";
+    }
+}

@@ -1,0 +1,18 @@
+// Source: Cpp1 [lex.string]: adjacent string literals are one literal, which
+// may have an encoding prefix and user-defined literal suffixes on any of its
+// pieces. A run that interpolates is a std::string, so it has no prefix or
+// suffix (string_literal_runs_error); one that does not is passed through.
+#include <iostream>
+#include <string_view>
+using namespace std::literals;
+
+main: () = {
+    x := 7;
+    a := "ab"sv "c" "d"sv;
+    b := "e"s "f";
+    std::cout << a << " " << a.size() << " " << b << " " << b.size() << "\n";
+    std::cout << std::wstring(L"wi" L"de").size() << " " << std::u8string(u8"a" "b").size();
+    std::cout << " " << "g" R"(h\n)" "i" << "\n";
+    std::cout << "x=" "(x)$" " " R"(r)" $R"( (x + 1)$)" "!\n";
+    std::cout << "[(\"s\"sv \"v\"sv)$] [(\"(x)$\" \"y\")$]\n";
+}

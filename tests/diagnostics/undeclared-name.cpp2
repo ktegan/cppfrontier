@@ -1,0 +1,4 @@
+// expect-error: 3:18 [undeclared-name]
+main: () = {
+    std::cout << cnt;
+}

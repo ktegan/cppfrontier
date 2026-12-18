@@ -1,0 +1,42 @@
+// Experiment defer (docs/EXPERIMENTS.md): a defer may initialize an `out`
+// parameter, since the defers run before the function returns to its
+// caller, also on a path that returns early and before a postcondition is
+// checked. When the body throws, the object a defer constructed is destroyed
+// again and the caller's object stays uninitialized.
+// flags: -experiment=defer
+noisy: type = {
+    public n: std::string;
+    operator=: (out this, x: std::string) = { n = x; std::cout << "make " << n << "\n"; }
+    operator=: (move this) = { std::cout << "drop " << n << "\n"; }
+}
+fill: (out x: noisy, fail: bool) = {
+    defer x = ("deferred");
+    if fail { throw(std::runtime_error("fail")); }
+}
+early: (out x: int, b: bool) post(x > 0) = {
+    defer x = 7;
+    if b { return; }
+    std::cout << "body\n";
+}
+inner: (out x: int) = {
+    {
+        defer x = 3;
+    }
+    x = x + 1;
+}
+main: () = {
+    a: noisy;
+    fill(out a, false);
+    std::cout << "a " << a.n << "\n";
+    b: noisy;
+    try { fill(out b, true); }
+    catch (e: std::exception) { std::cout << "caught " << e.what() << "\n"; b = ("again"); }
+    std::cout << "b " << b.n << "\n";
+    i: int;
+    early(out i, true);
+    j: int;
+    early(out j, false);
+    k: int;
+    inner(out k);
+    std::cout << i << " " << j << " " << k << "\n";
+}

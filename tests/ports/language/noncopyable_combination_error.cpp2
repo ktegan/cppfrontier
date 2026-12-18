@@ -1,0 +1,26 @@
+// Source: metafunctions.md "noncopyable": a type that cannot be copied or
+// moved. A metafunction that leaves the copy to Cpp1, or one that generates
+// copy members, combined with it in either order would make the type
+// copyable, so the combination is reported at the type. Upstream accepts each
+// of these and copies the type, or emits Cpp1 that does not compile.
+// expect-error: (16,1): error: '@noncopyable' cannot follow '@struct', which leaves the type copyable
+// expect-error: (17,1): error: '@struct' cannot follow '@noncopyable', which generates a deleted copy constructor
+// expect-error: (18,1): error: '@noncopyable' cannot follow '@enum', which leaves the type copyable
+// expect-error: (19,1): error: '@flag_enum' cannot follow '@noncopyable', which generates a deleted copy constructor
+// expect-error: (20,1): error: '@value' cannot follow '@noncopyable', which generates a deleted copy constructor
+// expect-error: (21,1): error: '@copyable' cannot follow '@noncopyable', which generates a deleted copy constructor
+// expect-error: (22,1): error: '@copy_constructible' cannot follow '@noncopyable', which generates a deleted copy constructor
+// expect-error: (23,1): error: '@union' cannot follow '@noncopyable', which generates a deleted copy constructor
+// expect-error: (24,1): error: '@interface' cannot follow '@noncopyable', which generates a deleted copy constructor
+// expect-error: (25,1): error: '@cpp1_rule_of_zero' cannot follow '@noncopyable', which generates a deleted copy constructor
+a: @struct @noncopyable type = { x: int = 0; }
+b: @noncopyable @struct type = { x: int = 0; }
+c: @enum @noncopyable type = { x; y; }
+d: @noncopyable @flag_enum type = { x; y; }
+e: @noncopyable @value type = { x: int = 0; }
+f: @noncopyable @copyable type = { x: int = 0; }
+g: @noncopyable @copy_constructible type = { x: int = 0; }
+h: @noncopyable @union type = { x: int; y: std::string; }
+i: @noncopyable @interface type = { f: (this) -> int; }
+j: @noncopyable @cpp1_rule_of_zero type = { x: int = 0; }
+main: () = { }

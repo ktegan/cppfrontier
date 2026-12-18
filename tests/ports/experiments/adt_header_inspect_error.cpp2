@@ -1,0 +1,19 @@
+// Experiments adt, sealed and patterns (docs/EXPERIMENTS.md): the sum types of
+// an included `.h2` header are sum types, as those declared in the file: an
+// inspect that names every case needs no `is _`, and one that misses a case
+// is not exhaustive.
+// flags: -experiment=adt -experiment=sealed -experiment=patterns
+// errors-from: clang
+// expect-error: inspect of 'Opt' does not cover Opt::none - add alternatives or 'is _'
+// expect-error: inspect of 'Shape' does not cover Square - add alternatives or 'is _'
+#include "adt_header_inspect_error.h2"
+full: (o: Opt) -> int = inspect o -> int {
+    is Opt::some = 1;
+    is Opt::none = 2;
+};
+part: (o: Opt) -> int = inspect o -> int {
+    is Opt::some = 1;
+};
+both: (s: Shape) -> int = inspect s -> int { is Circle = 1; is Square = 2; };
+one: (s: Shape) -> int = inspect s -> int { is Circle = 1; };
+main: () = { }

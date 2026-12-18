@@ -1,0 +1,83 @@
+// Source: LANGUAGE.md "Moves and last use": a value assigned to a local,
+// `p = w.data();`, `sv = s;` or `f = :() = s&$*.size();`, or to a member
+// or element of one, `h.at = x.cbegin();`, `vh.v = r;` for a view member
+// `v`, or `ptrs[0] = y&;`, or inserted
+// into one, `all.push_back(z&);` or `fs.push_back(:() = z&$*.ssize())`,
+// refers to the names it mentions as the same value as its initializer would, so a later
+// mention of the local keeps them from being moved before it, also for a
+// deferred local and one assigned in one branch only. Upstream moves `v`,
+// `w`, `s`, `t`, `u`, `x`, `r`, `y` and `z`, and the reads use freed or
+// moved-from storage.
+sink: (copy v: std::vector<int>) = std::cout << "sink " << v.ssize() << "\n";
+sinks: (copy s: std::string) = std::cout << "sinks " << s.ssize() << "\n";
+holder: @struct type = { at: std::vector<int>::const_iterator = (); }
+viewer: @struct type = { v: std::string_view = (); }
+pick: (b: bool) = {
+    v: std::vector<int> = (1, 2, 3);
+    w: std::vector<int> = (4, 5, 6);
+    p: *int;
+    if b { p = v.data(); } else { p = w.data(); }
+    sink(v);
+    sink(w);
+    std::cout << p* << "\n";
+}
+main: () = {
+    pick(true);
+    pick(false);
+
+    v: std::vector<int> = (1, 2, 3);
+    w: std::vector<int> = (4, 5, 6);
+    it := v.begin();
+    it = w.begin();
+    copied := it;
+    sink(w);
+    std::cout << copied* << "\n";
+
+    s: std::string = "a string long enough to be on the heap";
+    sv: std::string_view;
+    sv = s;
+    part: std::string_view = "x";
+    part = sv.substr(2, 6);
+    sinks(s);
+    std::cout << sv.ssize() << " " << part << "\n";
+
+    t: std::string = "another string long enough for the heap";
+    f: std::function<int()> = :() -> int = 0;
+    f = :() -> int = t&$*.ssize();
+    sinks(t);
+    std::cout << f() << "\n";
+
+    for (1, 2) do (n) {
+        u: std::string = "a string in a loop, long enough for the heap";
+        view: std::string_view = "x";
+        if n == 2 { view = u; }
+        sinks(u);
+        std::cout << view.ssize() << "\n";
+    }
+
+    x: std::vector<int> = (7, 8, 9);
+    h: holder = ();
+    h.at = x.cbegin();
+    sink(x);
+    std::cout << h.at* << "\n";
+
+    r: std::string = "a string held by a view member, on the heap";
+    vh: viewer = ();
+    vh.v = r;
+    sinks(r);
+    std::cout << vh.v.ssize() << "\n";
+
+    y: std::string = "a string held by its address, on the heap";
+    ptrs: std::array<*std::string, 1> = ();
+    ptrs[0] = y&;
+    sinks(y);
+    std::cout << ptrs[0]*.ssize() << "\n";
+
+    z: std::string = "a string held by a container, on the heap";
+    all: std::vector<*std::string> = ();
+    all.push_back(z&);
+    fs: std::vector<std::function<int()>> = ();
+    fs.push_back(:() -> int = z&$*.ssize(););
+    sinks(z);
+    std::cout << all[0]*.ssize() << " " << fs[0]() << "\n";
+}

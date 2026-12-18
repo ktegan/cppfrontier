@@ -1,0 +1,22 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2: Cpp2 function bodies are
+// emitted after the Cpp1 lines, in copies of the conditional directives
+// that enclose them. A `#define` or `#undef` after an `#if` that tests the
+// macro, or after a body that names it, would change how the body compiles,
+// and is rejected.
+// Upstream: emits the bodies without the conditional directives, so `f` is
+// defined twice, and after the `#define`, so `k` returns 120.
+// expect-error: '#undef LEVEL' at line 17 follows the '#if' at line 12 that tests it, and the definition of 'f', which follows the Cpp1 lines, is compiled in a copy of that directive
+// expect-error: '#undef M' at line 20 follows 'k', which names 'M', and its body follows the Cpp1 lines
+#include <iostream>
+#define LEVEL 1
+#if LEVEL == 1
+f: () -> int = 1;
+#else
+f: () -> int = 2;
+#endif
+#undef LEVEL
+#define M(x) (x + 1)
+k: () -> int = M(10);
+#undef M
+#define M(x) (x * 12)
+main: () = { std::cout << f() << k() << "\n"; }

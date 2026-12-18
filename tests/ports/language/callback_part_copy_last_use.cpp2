@@ -1,0 +1,37 @@
+// Source: LANGUAGE.md "Moves and last use": a copy of a part of a local
+// that refers to objects, `pp*` for `pp := b&;` or a member `d.inner`,
+// refers to what the local refers to unless the part's type is known to own
+// its data. A type with a `std::function` member does not: a call may have
+// given it a function expression capturing a string's address,
+// `b.add(:() -> int = s&$*.ssize();)`, so a later call of the copy keeps
+// the string from being moved before it: each `take` copies. Upstream
+// moves `s` and `t`, and the callbacks read moved-from strings.
+bus: type = {
+    handlers: std::vector<std::function<int()>> = ();
+    operator=: (out this) = { }
+    operator=: (out this, that) = { }
+    add: (inout this, f: std::function<int()>) = { handlers.push_back(f); }
+    run: (this) -> int = { r := 0; for handlers do (f) { r += f(); } return r; }
+}
+desk: @struct type = { inner: bus = (); }
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+main: () = {
+    s: std::string = "a string long enough to live on the heap s";
+    b: bus = ();
+    b.add(:() -> int = s&$*.ssize(););
+    pp := b&;
+    c := pp*;
+    std::cout << take(s) << " " << c.run() << "\n";
+
+    t: std::string = "a string long enough to live on the heap t";
+    d: desk = ();
+    d.inner.add(:() -> int = t&$*.ssize(););
+    e := d.inner;
+    std::cout << take(t) << " " << e.run() << "\n";
+
+    // A part whose type owns its data refers to nothing: `u` moves.
+    u: std::string = "a string long enough to live on the heap u";
+    v: std::string_view = u;
+    n := v.size();
+    std::cout << take(u) << " " << n << "\n";
+}

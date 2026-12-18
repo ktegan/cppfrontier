@@ -1,0 +1,21 @@
+// Source: LANGUAGE.md "Moves and last use": `o.value()` names a part of
+// `o`, as `o.at(0)` does, so assigning a value to it, `o.value() = s;`, or
+// passing it `inout`, `assign(o.value(), t);`, makes `o` refer to what the
+// value refers to, and a later mention of `o` keeps `s` or `t` from being
+// moved: each `take` copies.
+// Upstream moves `s` and `t`, and the views read freed memory.
+take: (copy s: std::string) -> std::size_t = s.size();
+assign: (inout x: std::string_view, y: std::string) = { x = y; }
+main: () = {
+    s: std::string = "a string assigned to an optional's value";
+    o: std::optional<std::string_view> = std::string_view();
+    o.value() = s;
+    ns := take(s);
+    std::cout << ns << " [" << o* << "]\n";
+
+    t: std::string = "a string assigned through an inout value";
+    p: std::optional<std::string_view> = std::string_view();
+    assign(p.value(), t);
+    nt := take(t);
+    std::cout << nt << " [" << p* << "]\n";
+}

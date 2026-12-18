@@ -1,0 +1,6 @@
+// expect-error: 4:18 [as-narrowing]
+main: () = {
+    big: i64 = 5;
+    small := big as i32;
+    std::cout << small + 1;
+}

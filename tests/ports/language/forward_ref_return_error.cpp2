@@ -1,0 +1,9 @@
+// Source: functions.md "Single anonymous return values": `forward_ref` is
+// written only before a deduced return type, `-> forward_ref _`; a typed
+// `-> forward T` already returns by reference.
+// expect-error: 'forward_ref' is only valid for a deduced return type: -> forward_ref _
+f: (inout x: int) -> forward_ref int = x;
+main: () = {
+    i := 1;
+    _ = f(i);
+}

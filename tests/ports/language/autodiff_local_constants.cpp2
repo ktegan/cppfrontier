@@ -1,0 +1,23 @@
+// Source: written for cppfrontier. @autodiff of functions that declare local
+// `==` constants, `k: double == 2.5;`, also in a nested block: a constant is
+// passive, and each derivative declares it as written, in forward, Taylor
+// and reverse mode. The derivatives are checked against their exact values.
+// Upstream cppfront cannot find the constants.
+#include <cmath>
+#include <iostream>
+
+fw: @autodiff type = {
+    f: (x: double) -> (r: double) = { k: double == 2.5; n: int == 3; r = k * x * x + n * x; { m: double == 0.5; r = r * m; } }
+}
+tt: @autodiff<"order=2"> type = {
+    f: (x: double) -> (r: double) = { k: double == 2.5; n: int == 3; r = k * x * x + n * x; { m: double == 0.5; r = r * m; } }
+}
+rv: @autodiff<"reverse"> type = {
+    f: (x: double) -> (r: double) = { k: double == 2.5; n: int == 3; r = k * x * x + n * x; { m: double == 0.5; r = r * m; } }
+}
+main: () = {
+    x := 0.8;
+    x_b := 0.0; r_b := 1.0;
+    _ = rv::f_b(x, x_b, r_b); _ = r_b;
+    std::cout << fw::f_d(x, 1.0).r_d << " " << 2.5 * x + 1.5 << " " << tt::f_d(x, 1.0).r_d[2] << " 2.5 " << x_b << "\n";
+}

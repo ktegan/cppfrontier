@@ -1,0 +1,19 @@
+// Source: hello-world.md "Order-independent by default": a concept may name a
+// type that a concept constrains, `ns::wide` or `user`, which is declared
+// after the concepts that it does not name; such a concept is defined in
+// source order, after that type's declaration, and so is a concept that names
+// it. Overloads constrained by them are ordered by subsumption.
+ns: namespace = {
+    wide: <T> type requires big<T> = { k: int == 4; v: (this) -> int = 1; }
+    makes: <T> concept = requires { wide<T>::k; };
+    big: <T> concept = sizeof(T) >= 4u;
+}
+user: <T> type requires twice<T> = { w: (this) -> int = 2; }
+twice: <T> concept = ns::makes<T> && sizeof(T) >= 8u;
+pick: (x: _ is twice) -> int = 8;
+pick: (x: _ is ns::makes) -> int = 4;
+pick: (x: _) -> int = 0;
+main: () = {
+    u: user<long> = ();
+    std::cout << u.w() << pick(1L) << pick(1) << pick('c') << ns::makes<char> << "\n";
+}

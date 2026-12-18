@@ -1,0 +1,23 @@
+// Source: expressions.md "Captures": a capture's expression is one value,
+// checked as any other expression, in a function expression and in a
+// postcondition: an operand missing, a comma list, an assignment or text after
+// the expression is an error at its token. Upstream emits most of them as
+// written, which does not compile or runs the assignment where the capture is
+// taken.
+// expect-error: (15,19): error: '+' is not part of an expression - is an operand missing?
+// expect-error: (16,16): error: Cpp2 has no comma operator
+// expect-error: (17,19): error: an assignment is not a value
+// expect-error: (18,19): error: unexpected text '2' after an expression
+// expect-error: (12,32): error: '+' is not part of an expression - is an operand missing?
+g: (inout x: int) post(x == (x + )$ + 1) = { x++; }
+main: () = {
+    x := 1;
+    a := :() = (x + )$;
+    b := :() = (x, 2)$;
+    c := :() = (x = 2)$;
+    d := :() = (x 2)$;
+    _ = a;
+    _ = b;
+    _ = c;
+    _ = d;
+}

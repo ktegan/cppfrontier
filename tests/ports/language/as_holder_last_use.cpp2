@@ -1,0 +1,30 @@
+// A local made by `as` a holder type, `w := s as std::string_view`, refers
+// to `s` as `std::string_view(s)` does, so `s` is not moved at a mention
+// before the last use of `w`, also when `w` is assigned the cast later.
+// Short strings show it: a moved-from short string's characters change.
+#include <iostream>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+sink: (copy s: std::string) -> std::size_t = s.size();
+total: (copy v: std::vector<int>) -> std::size_t = v.size();
+
+main: () = {
+    s: std::string = "as-view";
+    w := s as std::string_view;
+    n := sink(s);
+    std::cout << n << " " << w << "\n";
+
+    t: std::string = "later";
+    u: std::string_view = "none";
+    u = t as std::string_view;
+    m := sink(t);
+    std::cout << m << " " << u << "\n";
+
+    v: std::vector<int> = (1, 2, 3);
+    sp := v as std::span<const int>;
+    k := total(v);
+    std::cout << k << " " << sp.size() << " " << sp[2] << "\n";
+}

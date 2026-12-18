@@ -1,0 +1,33 @@
+// Source: LANGUAGE.md "Moves and last use": a `std::unique_ptr` or
+// `std::shared_ptr` taken over, named whole in the initializer of a local,
+// `u2 := u;`, or inserted into a container, `w.push_back(v);`, is moved at
+// its last use, but what its object refers to, a string whose view a member
+// call added, `u*.add(o)`, is still referred to by what took it over. So a
+// later mention of `u2` or `w` keeps the string from being moved before it:
+// each `take` copies. Upstream moves `o`, `p` and `q`, and the reads use
+// freed storage.
+book: @struct type = {
+    names: std::vector<std::string_view> = ();
+    add: (inout this, s: std::string) = { names.push_back(s); }
+}
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+main: () = {
+    o: std::string = "a string long enough to live on the heap o";
+    u := std::make_unique<book>();
+    u*.add(o);
+    u2 := u;
+    std::cout << take(o) << " [" << u2*.names[0] << "]\n";
+
+    p: std::string = "a string long enough to live on the heap p";
+    s := std::make_shared<book>();
+    s*.add(p);
+    s2 := s;
+    std::cout << take(p) << " [" << s2*.names[0] << "]\n";
+
+    q: std::string = "a string long enough to live on the heap q";
+    v := std::make_unique<book>();
+    v*.add(q);
+    w: std::vector<std::unique_ptr<book>> = ();
+    w.push_back(v);
+    std::cout << take(q) << " [" << w[0]*.names[0] << "]\n";
+}

@@ -1,0 +1,53 @@
+// Source: decision "mutable only when a capture may change". A capture of a
+// name the enclosing function sees as const, an `in` parameter or statement
+// parameter, `this` or a member in a function with `in this`, or a `const` or
+// `==` object, is const in the body too: calling it, calling members or UFCS
+// functions on it and passing it to Cpp1 functions read it, so the function
+// expression can be called through an `in` parameter. Writing it, by
+// assignment, `++`, an `inout` argument, an `inout` range or statement
+// parameter or an assignment to a member call's result, changes the
+// capture's own copy, and the function expression is `mutable`.
+each: (f: _) = {
+    f(1);
+    f(2);
+}
+wrap: (g: _) = each(:(i) = g$(i););
+sizes: (w: std::vector<int>) = each(:(i) = std::cout << w$.size() + i << " " << std::ssize(w$) << "\n";);
+add_ten: (inout x: int) = x += 10;
+counter: (start: int) -> std::function<int()> = :() -> int = { start$++; return start$; };
+tens: (start: int) -> std::function<int()> = :() -> int = { add_ten(start$); return start$; };
+fronts: (v: std::vector<int>) -> std::function<int()> = :() -> int = {
+    v$.front() = v$.front() + 1;
+    v$[0] += 100;
+    return v$[0];
+};
+bumped: (v: std::vector<int>, n: int) -> std::function<int()> = :() -> int = {
+    for v$ do (inout e) e++;
+    (inout k := n$) k += 5;
+    return v$[0] + n$;
+};
+Bag: type = {
+    items: std::vector<int> = (1, 2, 3);
+    public operator=: (out this) = { }
+    show: (this) = each(:(i) = std::cout << items$.size() + i << " " << this.items$.size() << "\n";);
+}
+main: () = {
+    wrap(:(i: int) = std::cout << "wrapped " << i << "\n";);
+    sizes(std::vector<int>(3));
+    c := counter(5);
+    std::cout << c() << " " << c() << "\n";
+    t := tens(5);
+    std::cout << t() << " " << t() << "\n";
+    f := fronts(std::vector<int>(1));
+    std::cout << f() << " " << f() << "\n";
+    b := bumped(:std::vector<int> = (1, 2), 10);
+    std::cout << b() << " " << b() << "\n";
+    bag: Bag = ();
+    bag.show();
+    k: const std::string = "abc";
+    each(:(i) = std::cout << k$.size() + i << "\n";);
+    z: int == 7;
+    each(:(i) = std::cout << std::max(z$, i) << "\n";);
+    (s: std::string = "stmt") each(:(i) = std::cout << s$.substr(i) << "\n";);
+    for std::vector<std::string>(1, "ab") do (w) each(:(i) = std::cout << w$.size() + i << "\n";);
+}

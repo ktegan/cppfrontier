@@ -1,0 +1,5 @@
+// The assembler's interface: source text in, a program or an error out.
+#include "lexer.h2"
+#include <map>
+
+auto assemble(std::string_view const& source) -> std::expected<isa::program, assembler::error>;

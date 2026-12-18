@@ -1,0 +1,27 @@
+// Source: hello-world.md "Order-independent by default": a type that needs a
+// type complete through an alias of it, `AL::k` or a member of type `AL`,
+// follows that type, as one that names it does: `B` is not moved ahead of
+// `A_base` for its member signature, since it needs `A`, which derives from
+// `A_base`, and `A` moves ahead of `B` when `B` is defined. Upstream defines
+// the types and aliases in source order, so `AL` is not declared before `B`.
+#include <array>
+A_base: type = {
+    make: (this) -> B = ();
+    k: int == 4;
+}
+B: @struct type = { arr: std::array<int, AL::k> = (); }
+AL: type == A;
+A: type = { this: A_base = (); }
+C_base: type = {
+    make: (this) -> D = ();
+    public v: int = 6;
+}
+D: @struct type = { c: CL = (); }
+CL: type == CL0;
+CL0: type == C;
+C: type = { this: C_base = (); }
+main: () = {
+    a: A = ();
+    c: C = ();
+    std::cout << a.make().arr.size() << " " << c.make().c.v << "\n";
+}

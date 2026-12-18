@@ -1,0 +1,203 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a fixed-capacity object pool: pool<T, N> over storage
+// of std::max_align_t words with std::construct_at, std::launder and
+// unchecked_cast, generation-checked handles, a free list, a scoped RAII
+// handle, contracts, and a forward callable parameter. Upstream: an explicit
+// default constructor used by copy-list-initialization and a static_cast
+// from std::max_align_t* that upstream's unchecked_cast does not compile.
+#include <iostream>
+#include <array>
+#include <cstddef>
+#include <memory>
+#include <new>
+#include <string>
+#include <vector>
+#include <optional>
+#include <utility>
+#include <type_traits>
+
+// A fixed-capacity pool of T with a free list threaded through unused slots.
+pool: <T: type, N: std::size_t> type = {
+    value_type: type == T;
+
+    slot: @struct type = {
+        storage: std::array<std::max_align_t, (sizeof(T) + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t)> = ();
+        next_free: int = -1;
+        live: bool = false;
+        generation: u32 = 0;
+    }
+
+    slots: std::array<slot, N> = ();
+    free_head: int = 0;
+    public live_count: std::size_t = 0;
+    public peak: std::size_t = 0;
+
+    operator=: (out this) = {
+        for 0 ..< unchecked_narrow<int>(N) do (i) {
+            if i + 1 < unchecked_narrow<int>(N) {
+                slots[i].next_free = i + 1;
+            } else {
+                slots[i].next_free = -1;
+            }
+        }
+    }
+
+    operator=: (move this) = {
+        for slots do (inout s) {
+            if s.live { destroy_slot(s); }
+        }
+    }
+
+    handle: @value type = {
+        public index: int = -1;
+        public generation: u32 = 0;
+        operator=: (out this, i: int, g: u32) = {
+            index = i;
+            generation = g;
+        }
+        valid: (this) -> bool = index >= 0;
+    }
+
+    object_at: (inout s: slot) -> *T = {
+        return std::launder(unchecked_cast<*T>(s.storage.data()));
+    }
+
+    destroy_slot: (inout this, inout s: slot) = {
+        std::destroy_at(object_at(s));
+        s.live = false;
+        s.generation++;
+    }
+
+    create: <Args...: type> (inout this, forward args...: Args) -> handle = {
+        if free_head < 0 { return (); }
+        i := free_head;
+        s := slots[i]&;
+        free_head = s*.next_free;
+        _ = std::construct_at(unchecked_cast<*T>(s*.storage.data()), args...);
+        s*.live = true;
+        live_count++;
+        peak = std::max(peak, live_count);
+        return (i, s*.generation);
+    }
+
+    get: (inout this, h: handle) -> *T = {
+        if !h.valid() || h.index >= unchecked_narrow<int>(N) { return nullptr; }
+        s := slots[h.index]&;
+        if !s*.live || s*.generation != h.generation { return nullptr; }
+        return object_at(s*);
+    }
+
+    release: (inout this, h: handle) -> bool = {
+        if get(h) == nullptr { return false; }
+        s := slots[h.index]&;
+        destroy_slot(s*);
+        s*.next_free = free_head;
+        free_head = h.index;
+        live_count--;
+        return true;
+    }
+
+    for_each: (inout this, forward f) = {
+        for 0 ..< unchecked_narrow<int>(N) do (i) {
+            if slots[i].live { f(i, object_at(slots[i])*); }
+        }
+    }
+
+    capacity: (this) -> std::size_t = N;
+}
+
+tracked: type = {
+    public name: std::string;
+    public hp: int;
+    public static_count: std::shared_ptr<int>;
+
+    operator=: (out this, n: std::string, h: int, counter: std::shared_ptr<int>) = {
+        name = n;
+        hp = h;
+        static_count = counter;
+        static_count*++;
+    }
+
+    operator=: (move this) = {
+        static_count*--;
+    }
+}
+
+// RAII wrapper that releases its handle when it goes out of scope.
+scoped: <P: type> type = {
+    owner: *P;
+    public h: P::handle;
+
+    operator=: (out this, inout p: P, move hh: P::handle) = {
+        owner = p&;
+        h = hh;
+    }
+
+    operator=: (move this) = {
+        if h.valid() { _ = owner*.release(h); }
+    }
+
+    get: (this) -> *P::value_type = owner*.get(h);
+}
+
+summary: <P: type> (inout p: P) -> std::string = {
+    out: std::string = "";
+    p.for_each(:(i: int, t: tracked) = {
+        if !out&$*.empty() { out&$* += " "; }
+        out&$* += "(i)$:(t.name)$/(t.hp)$";
+    });
+    return "[(out)$] live=(p.live_count)$";
+}
+
+main: () -> int = {
+    counter := std::make_shared<int>(0);
+    p: pool<tracked, 4> = ();
+    std::cout << "capacity (p.capacity())$, slot size (sizeof(tracked))$\n";
+
+    a := p.create("orc", 30, counter);
+    b := p.create("elf", 12, counter);
+    c := p.create("imp", 5, counter);
+    std::cout << "after 3 creates: (summary(p))$, objects (counter*)$\n";
+
+    if (p.get(b)) != nullptr {
+        p.get(b)*.hp -= 7;
+    }
+    first := p.release(b);
+    std::cout << "release elf: (first)$, again: (p.release(b))$\n";
+    std::cout << "stale handle resolves to null: (p.get(b) == nullptr)$\n";
+
+    d := p.create("troll", 80, counter);
+    std::cout << "troll reuses slot (d.index)$ (same as elf (b.index)$), gen (d.generation)$ vs (b.generation)$\n";
+    e := p.create("bat", 2, counter);
+    f := p.create("rat", 1, counter);
+    std::cout << "pool full: (f.valid() == false)$, (summary(p))$\n";
+
+    {
+        s: scoped<pool<tracked, 4>> = (p, p.create("ghost", 9, counter));
+        std::cout << "scoped create failed while full: (s.h.valid() == false)$\n";
+    }
+    _ = p.release(e);
+    {
+        s: scoped<pool<tracked, 4>> = (p, p.create("ghost", 9, counter));
+        std::cout << "inside scope: (summary(p))$ ghost hp (s.get()*.hp)$\n";
+    }
+    std::cout << "after scope: (summary(p))$, objects (counter*)$\n";
+
+    handles: std::vector<pool<tracked, 4>::handle> = (a, c, d);
+    for handles do (h) {
+        t := p.get(h);
+        if t != nullptr {
+            t*.hp *= 2;
+        }
+    }
+    std::cout << "doubled: (summary(p))$\n";
+    std::cout << "peak (p.peak)$\n";
+
+    q: std::optional<pool<int, 2>> = ();
+    _ = q.emplace();
+    h1 := q*.create(41);
+    q*.get(h1)*++;
+    std::cout << "int pool: (q*.get(h1)*)$\n";
+    q.reset();
+    return 0;
+}

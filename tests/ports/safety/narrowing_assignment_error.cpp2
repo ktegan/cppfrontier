@@ -1,0 +1,63 @@
+// An assignment of an integer literal whose value the target's integer type
+// cannot hold is rejected, as a narrowing initialization is: Cpp1's
+// assignment would store a changed value. Values that fit, `-128` for an
+// `i8`, and `unchecked_narrow` are accepted. So is a floating-point literal
+// assigned to an integer, and a negative one to an unsigned type of any width.
+// A `char`, signed or unsigned by the platform, holds what an `i8` or a `u8`
+// holds.
+// An element of a standard container has the container's element type, and
+// the value `o*` of a `std::optional` or smart pointer its value type.
+// errors-from: clang
+// expect-error: '300' does not fit in x, of type u8 (0 to 255)
+// expect-error: '-1' does not fit in x, of type u8 (0 to 255)
+// expect-error: '128' does not fit in y, of type i8 (-128 to 127)
+// expect-error: '40000' does not fit in r, of type i16 (-32768 to 32767)
+// expect-error: '1000' does not fit in this.m, of type u8 (0 to 255)
+// expect-error: '2.5' is floating-point, so assigning it to x, of integer type u8, narrows
+// expect-error: '-1e2' is floating-point, so assigning it to y, of integer type i8, narrows
+// expect-error: '-1' is negative, so assigning it to n, of unsigned type std::size_t, narrows
+// expect-error: '300' does not fit in w[0], of type u8 (0 to 255)
+// expect-error: '128' does not fit in a.front(), of type i8 (-128 to 127)
+// expect-error: '256' does not fit in o*, of type u8 (0 to 255)
+// expect-error: '256' does not fit in c, of type char (-128 to 127 or 0 to 255)
+// expect-error: '-129' does not fit in c, of type char (-128 to 127 or 0 to 255)
+// expect-error: '0.5' is floating-point, so assigning it to c, of integer type char, narrows
+set: (inout r: i16) = { r = 40000; }
+
+S: type = {
+    m: u8 = 0;
+    set: (inout this) = { this.m = 1000; }
+}
+
+main: () = {
+    x: u8 = ();
+    x = 300;
+    x = -1;
+    x = unchecked_narrow<u8>(300);
+    y: i8 = 0;
+    y = -128;
+    y = 128;
+    x = (2.5);
+    y = -1e2;
+    y = unchecked_narrow<i8>(2.5);
+    n: std::size_t = 0u;
+    n = -1;
+    n = -0;
+    d: double = 0;
+    d = 2.5;
+    w: std::vector<u8> = (1u, 2u);
+    w[0] = 300;
+    w[1] = 255;
+    a: std::array<i8, 1> = ();
+    a.front() = 128;
+    o: std::optional<u8> = u8(1);
+    o* = 256;
+    o* = 255;
+    c: char = 'a';
+    c = 255;
+    c = -128;
+    c = 256;
+    c = -129;
+    c = 0.5;
+    std::cout << x as int << y as int << n << d << "\n";
+}

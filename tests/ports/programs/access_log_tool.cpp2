@@ -1,0 +1,247 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: an access-log tool: @regex members with named groups,
+// search from a position and a raw string with a delimiter, std::views
+// pipelines (split, filter, transform, take, reverse) iterated by for,
+// parse_int<T> over std::from_chars, interpolation with format
+// specifications, and T(x) conversions. Upstream: a raw string with a
+// delimiter as a @regex member, which upstream's @regex rejects.
+
+log_rx: @regex type = {
+    regex_line := R"x(^(?<ip>\d{1,3}(?:\.\d{1,3}){3}) \[(?<time>[^\]]+)\] "(?<method>[A-Z]+) (?<path>\S+)" (?<status>\d{3}) (?<bytes>\d+|-)$)x";
+    regex_word := R"([A-Za-z]+)";
+    regex_query := R"(([a-z_]+)=([^&]*))";
+    regex_ext := R"(\.([a-z0-9]+)$)";
+}
+
+request: @struct type = {
+    ip: std::string = ();
+    time: std::string = ();
+    method: std::string = ();
+    path: std::string = ();
+    status: int = 0;
+    bytes: std::optional<i64> = ();
+}
+
+trim: (s: std::string_view) -> std::string_view = {
+    b := s.find_first_not_of(" \t\r\n");
+    if b == std::string_view::npos { return ""; }
+    e := s.find_last_not_of(" \t\r\n");
+    return s.substr(b, e - b + 1);
+}
+
+split: (s: std::string_view, sep: char) -> std::vector<std::string_view> = {
+    parts: std::vector<std::string_view> = ();
+    for s | std::views::split(sep) do (part) {
+        parts.push_back(std::string_view(part.begin(), part.end()));
+    }
+    return parts;
+}
+
+to_lower: (copy s: std::string) -> std::string = {
+    std::ranges::transform(s, s.begin(), :(c: char) -> char = char(std::tolower(c as u8)););
+    return s;
+}
+
+parse_int: <T> (s: std::string_view) -> std::optional<T> = {
+    v: T = 0;
+    r := std::from_chars(s.data(), std::to_address(s.end()), v);
+    if r.ec != std::errc() || r.ptr != std::to_address(s.end()) { return std::nullopt; }
+    return v;
+}
+
+parse_line: (rx: log_rx, line: std::string_view) -> std::optional<request> = {
+    m := rx.regex_line.match(line);
+    if !m.matched { return std::nullopt; }
+    r: request = ();
+    r.ip = m.group("ip");
+    r.time = m.group("time");
+    r.method = m.group("method");
+    r.path = m.group("path");
+    r.status = parse_int<int>(m.group("status")).value_or(0);
+    b := m.group("bytes");
+    if b != "-" { r.bytes = parse_int<i64>(b); }
+    return r;
+}
+
+ip_value: (ip: std::string_view) -> std::optional<u32> = {
+    parts := split(ip, '.');
+    if parts.ssize() != 4 { return std::nullopt; }
+    v: u32 = 0;
+    for parts do (p) {
+        octet := parse_int<int>(p);
+        if !octet || octet* > 255 { return std::nullopt; }
+        v = (v << 8) | (octet* as u32);
+    }
+    return v;
+}
+
+human_bytes: (n: i64) -> std::string = {
+    units: std::array<std::string_view, 4> = ("B", "KiB", "MiB", "GiB");
+    value := double(n);
+    u: size_t = 0;
+    while value >= 1024.0 && u + 1 < units.size() {
+        value /= 1024.0;
+        u++;
+    }
+    if u == 0 { return "(n)$ B"; }
+    return "(value:.1f)$ (units[u])$";
+}
+
+query_params: (rx: log_rx, path: std::string_view) -> std::vector<std::pair<std::string, std::string>> = {
+    out: std::vector<std::pair<std::string, std::string>> = ();
+    q := path.find('?');
+    if q == std::string_view::npos { return out; }
+    rest := path.substr(q + 1);
+    for split(rest, '&') do (kv) {
+        m := rx.regex_query.match(kv);
+        if m.matched { out.push_back(std::make_pair(m.group(1), m.group(2))); }
+    }
+    return out;
+}
+
+extension: (rx: log_rx, path: std::string_view) -> std::string = {
+    p := path.substr(0, path.find('?'));
+    m := rx.regex_ext.search(p);
+    if m.matched { return m.group(1); }
+    return "(none)";
+}
+
+word_counts: (rx: log_rx, text: std::string_view) -> std::map<std::string, int> = {
+    counts: std::map<std::string, int> = ();
+    pos := 0;
+    while true {
+        m := rx.regex_word.search(text, pos);
+        if !m.matched { break; }
+        counts[to_lower(m.group(0))]++;
+        pos = m.group_end(0);
+    }
+    return counts;
+}
+
+caesar: (s: std::string_view, shift: int) -> std::string = {
+    out: std::string = ();
+    out.reserve(s.size());
+    for s do (c) {
+        if c >= 'a' && c <= 'z' {
+            out.push_back(char('a' + (c - 'a' + shift + 26) % 26));
+        } else if c >= 'A' && c <= 'Z' {
+            out.push_back(char('A' + (c - 'A' + shift + 26) % 26));
+        } else {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
+wrap: (text: std::string_view, width: int) -> std::vector<std::string> = {
+    lines: std::vector<std::string> = ();
+    current: std::string = ();
+    for split(text, ' ') do (w) {
+        if w.empty() { continue; }
+        if !current.empty() && current.ssize() + 1 + w.ssize() > width {
+            lines.push_back(current);
+            current.clear();
+        }
+        if !current.empty() { current += ' '; }
+        current += w;
+    }
+    if !current.empty() { lines.push_back(current); }
+    return lines;
+}
+
+main: () -> int = {
+    rx: log_rx = ();
+    log := R"(10.0.0.1 [04/Dec/2026:10:00:01] "GET /index.html" 200 5120
+10.0.0.2 [04/Dec/2026:10:00:02] "GET /img/logo.png?v=3" 200 204800
+10.0.0.1 [04/Dec/2026:10:00:05] "POST /api/login?user=ann&next=home" 302 -
+this line is garbage
+192.168.1.20 [04/Dec/2026:10:01:00] "GET /docs/guide.pdf" 200 3145728
+10.0.0.3 [04/Dec/2026:10:01:30] "GET /missing" 404 128
+300.1.1.1 [04/Dec/2026:10:02:00] "GET /index.html" 200 5120
+10.0.0.2 [04/Dec/2026:10:02:10] "DELETE /api/item?id=7" 500 64)";
+
+    requests: std::vector<request> = ();
+    bad := 0;
+    for split(log, '\n') do (raw) {
+        line := trim(raw);
+        if line.empty() { continue; }
+        r := parse_line(rx, line);
+        if r { requests.push_back(r*); }
+        else { bad++; }
+    }
+    std::cout << "parsed (requests.size())$ requests, (bad)$ unparsed\n";
+
+    // Totals by status class through a ranges pipeline.
+    ok := requests | std::views::filter(:(r: request) -> bool = r.status < 400;);
+    errors := requests | std::views::filter(:(r: request) -> bool = r.status >= 400;);
+    std::cout << "ok: (std::ranges::distance(ok))$, errors: (std::ranges::distance(errors))$\n";
+
+    total: i64 = 0;
+    for requests | std::views::transform(:(r: request) -> i64 = r.bytes.value_or(0);) do (b) {
+        total += b;
+    }
+    std::cout << "total bytes: (total)$ ((human_bytes(total))$)\n";
+
+    // Per-IP summary, with validated addresses.
+    by_ip: std::map<std::string, std::pair<int, i64>> = ();
+    for requests do (r) {
+        slot := by_ip[r.ip]&;
+        slot*.first++;
+        slot*.second += r.bytes.value_or(0);
+    }
+    for by_ip do (kv) {
+        v := ip_value(kv.first);
+        hex: std::string = "invalid";
+        if v { hex = "0x(v*:08x)$"; }
+        std::cout << "(kv.first:<14)$ (hex:>10)$ (kv.second.first)$ req (human_bytes(kv.second.second))$\n";
+    }
+
+    // Paths: extension, query parameters, upper-cased methods.
+    for requests do (r) {
+        params := query_params(rx, r.path);
+        std::cout << "(r.method:>6)$ (r.path)$ ext=(extension(rx, r.path))$";
+        for params do (p) { std::cout << " [(p.first)$=(p.second)$]"; }
+        std::cout << "\n";
+    }
+
+    // The three largest responses.
+    sizes: std::vector<std::pair<i64, std::string>> = ();
+    for requests do (r) {
+        if r.bytes { sizes.push_back(std::make_pair(r.bytes*, r.path)); }
+    }
+    std::ranges::sort(sizes, std::greater<>());
+    for sizes | std::views::take(3) do (s) {
+        std::cout << "big: (s.second)$ (s.first)$\n";
+    }
+
+    // Word frequencies, most frequent first, ties alphabetical.
+    text := "The quick brown fox. The lazy dog! the end, THE END?";
+    counts := word_counts(rx, text);
+    ranked: std::vector<std::pair<std::string, int>> = (counts.begin(), counts.end());
+    std::ranges::stable_sort(ranked, :(a, b) -> bool = a.second > b.second;);
+    for ranked | std::views::take(4) do (kv) {
+        std::cout << "(kv.first)$:(kv.second)$ ";
+    }
+    std::cout << "\n";
+
+    // String transformations.
+    secret := caesar("Hello, World!", 3);
+    std::cout << "(secret)$ -> (caesar(secret, -3))$\n";
+    for wrap("the quick brown fox jumps over the lazy dog and keeps on running", 16) do (l) {
+        std::cout << "|(l:<16)$|\n";
+    }
+
+    // Conversions with checks.
+    inputs: std::vector<std::string_view> = ("42", "-7", "x9", "4294967296", "255");
+    for inputs do (s) {
+        a := parse_int<int>(s);
+        b := parse_int<u8>(s);
+        std::cout << "'(s)$': int=(a.has_value())$ u8=(b.has_value())$";
+        if a { std::cout << " as u16: (std::in_range<u16>(a*))$"; }
+        std::cout << "\n";
+    }
+    reversed: std::string = ();
+    for std::string_view("stressed") | std::views::reverse do (c) { reversed.push_back(c); }
+    std::cout << "(reversed)$ (reversed.ssize())$ (std::ranges::count(reversed, 's'))$\n";
+    return 0;
+}

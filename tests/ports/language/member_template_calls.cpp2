@@ -1,0 +1,27 @@
+// Source: expressions.md (UFCS) and declarations.md (`requires` constraints).
+// Exercises: calls with template arguments that are member calls without
+// UFCS, in a type's `decltype` and a `requires` clause, on an object of a
+// template parameter's type. They are `w.template f<T>()`, since the object
+// is dependent.
+#include <iostream>
+#include <type_traits>
+
+widget: @value type = {
+    make: <T> (this) -> T = T(1);
+    size: (this) -> int = 2;
+}
+
+holder: <W> type = {
+    w: W = ();
+    count: decltype(w.make<long>()) = 5;
+    operator=: (out this) = { }
+    total: (this) -> decltype(w.size()) = w.size() + unchecked_narrow<int>(count);
+}
+
+makes_int: <W> (w: W) -> int requires std::is_same_v<decltype(W().make<int>()), int> =
+    w.size() + w.make<int>();
+
+main: () = {
+    h: holder<widget> = ();
+    std::cout << h.total() << " " << makes_int(widget()) << "\n";
+}

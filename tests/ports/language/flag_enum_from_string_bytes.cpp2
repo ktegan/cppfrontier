@@ -1,0 +1,11 @@
+// Source: runtime/README.md (`string_util::split_string_list`): a
+// `@flag_enum`'s `from_string` reads names separated by any characters that
+// are not letters, digits or `_`, also a byte outside ASCII, which is read as
+// an `unsigned char` (std::isalnum of a negative `char` is undefined), so
+// "r\xe9w" is `r` and `w`, and "\xe9\xe9x\xe9" is `x`.
+F: @flag_enum type = { r; w; x; }
+main: () = {
+    std::cout << F::from_string("r\xe9w").to_string() << "\n";
+    std::cout << F::from_string("(x, \xc3\xa9r)").to_string() << "\n";
+    std::cout << F::from_string("\xe9\xe9x\xe9").to_string() << "\n";
+}

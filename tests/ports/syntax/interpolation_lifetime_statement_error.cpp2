@@ -1,0 +1,27 @@
+// Source: LANGUAGE.md "String interpolation": a statement parameter or an
+// inspect result of a view or pointer type outlives the temporary std::string
+// of an interpolation it is initialized from, unless the parameter binds a
+// reference and so holds the values its initializer refers into, as `as V`,
+// `.c_str()` and `.data()` do.
+// expect-error: (15,28): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive - use std::string
+// expect-error: (16,33): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive
+// expect-error: (17,33): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive
+// expect-error: (18,16): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive
+// expect-error: (19,28): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive
+// expect-error: (20,66): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive
+// expect-error: (21,44): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive
+main: () = {
+    x := 1;
+    (s: std::string_view = "(x)$") std::cout << s;
+    (copy t: std::string_view = "(x)$") std::cout << t;
+    (move w: std::string_view = "(x)$") std::cout << w;
+    (copy q := "(x)$".c_str()) std::cout << q;
+    (v := std::string_view("(x)$")) std::cout << v;
+    y: std::string_view = inspect x -> std::string_view { is 1 = "(x)$"; is _ = "b"; };
+    p := inspect x -> *const char { is 1 = "(x)$".c_str(); is _ = "b"; };
+    (u := "(x)$".data()) std::cout << u;
+    (z := "(x)$" as std::string_view) std::cout << z;
+    (r: *const char = "(x)$".c_str()) std::cout << r;
+    k: std::string = inspect x -> std::string { is 1 = "(x)$"; is _ = "b"; };
+    std::cout << y << p << k;
+}

@@ -1,0 +1,13 @@
+// Source: LANGUAGE.md "Deduced defaults": a deduced parameter's default that
+// is a function expression is a value of its closure type, made without the
+// values its captures would hold, so it cannot capture.
+// expect-error: (8,6): error: the function expression that is the default of deduced parameter 'f' cannot capture
+// expect-error: (11,12): error: the function expression that is the default of deduced parameter 'g' cannot capture
+base: int = 5;
+scaled: (f: std::function<int(int)> = :(z: int) -> int = z * base$;) -> int = f(1);
+g2: (f := :(z: int) -> int = z + base$;) -> int = f(10);
+main: () = {
+    k := 2;
+    h := :(g := :() -> int = base$;) -> int = g();
+    std::cout << scaled() << g2() << h() << k << "\n";
+}

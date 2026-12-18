@@ -1,0 +1,50 @@
+// Source: types.md "operator<=>" and expressions.md "UFCS", from Cpp1's
+// rvalue-qualified and static operators. A `move this` overload of an
+// operator is called for a definite last use of its operand, the `this`
+// overload otherwise; `operator()` and `operator[]` without `this` are
+// static, called on an object or the type; an `operator<=>` and
+// `operator==` from another type also compare with the operands reversed
+// and in a chain; and a nested type of a template gets the postfix form of
+// its `operator++`.
+buf: type = {
+    public s: std::string = ();
+    operator=: (implicit out this, x: std::string) = { s = x; }
+    operator=: (out this, that) = { s = that.s; std::cout << "copy "; }
+    operator=: (out this, move that) = { s = that.s; }
+    operator+: (move this, o: std::string) -> buf = { s += o; return (move this); }
+    operator+: (this, o: std::string) -> buf = { r: buf = this; r.s += o; return r; }
+    operator*: (move this) -> std::string = (move s);
+}
+table: type = {
+    operator(): (x: int) -> int = x * 2;
+    operator[]: (x: int, y: int) -> int = x * 10 + y;
+}
+level: type = {
+    public v: int = 0;
+    operator=: (implicit out this, x: int) = { v = x; }
+    operator<=>: (this, x: int) -> std::strong_ordering = v <=> x;
+    operator==: (this, x: int) -> bool = v == x;
+}
+outer: <T> type = {
+    step: @value type = {
+        public v: T = ();
+        operator=: (implicit out this, x: T) = { v = x; }
+        operator++: (inout this) -> forward step = { v += 2; return this; }
+    }
+}
+main: () = {
+    a: buf = "ab";
+    b := a + "c";
+    c := a + "d";
+    std::cout << b.s << c.s << " ";
+    std::cout << (c*) << "\n";
+    t: table = ();
+    std::cout << t(4) << t[1, 2] << table::operator()(5) << "\n";
+    l: level = 3;
+    std::cout << (l < 4) << (4 < l) << (3 == l) << (1 < l <= 3) << (2 >= l) << "\n";
+    s: outer<int>::step = 1;
+    s++;
+    old := s;
+    s++;
+    std::cout << old.v << s.v << "\n";
+}

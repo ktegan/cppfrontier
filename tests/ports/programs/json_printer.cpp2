@@ -1,0 +1,141 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a JSON-like printer over a document tree declared in
+// the header doc_tree.h2: a recursive std::variant of a type in a
+// namespace, implicit converting constructors, is and as on the variant,
+// inspect expressions with a type alternative per kind, an inspect on a
+// bool, statement parameters that refer to a variant's alternative, and a
+// move this member function. Upstream: a grouped range `for (v as object)`,
+// which upstream reads as the iteration of a list.
+#include "doc_tree.h2"
+
+escape: (s: std::string) -> std::string = {
+    r: std::string = "\"";
+    for s do (c) {
+        if c == '"' { r += "\\\""; }
+        else if c == '\\' { r += "\\\\"; }
+        else if c == '\n' { r += "\\n"; }
+        else { r += c; }
+    }
+    return r + "\"";
+}
+
+printer: type = {
+    out: std::string = ();
+    indent: int = 2;
+
+    operator=: (out this, i: int) = { indent = i; }
+
+    pad: (inout this, level: int) = { out += std::string(level * indent as std::size_t, ' '); }
+
+    print: (inout this, n: doc::node, level: int) = {
+        if n.v is doc::null_t { out += "null"; }
+        else if n.v is bool { out += inspect n.v as bool -> std::string { is true = "true"; is _ = "false"; }; }
+        else if n.v is i64 { out += std::to_string(n.v as i64); }
+        else if n.v is double { out += "(n.v as double:.3f)$"; }
+        else if n.v is std::string { out += escape(n.v as std::string); }
+        else if n.v is doc::array {
+            // A reference: a copy `items := ...` would be `auto items {...}`,
+            // which a node's implicit constructor from an array hijacks.
+            (items := n.v as doc::array) {
+                if items.empty() { out += "[]"; return; }
+                out += "[\n";
+                for 0 ..< items.ssize() do (i) {
+                    pad(level + 1);
+                    print(items[i], level + 1);
+                    if i + 1 < items.ssize() { out += ","; }
+                    out += "\n";
+                }
+            }
+            pad(level);
+            out += "]";
+        }
+        else if n.v is doc::object {
+            (fields := n.v as doc::object) {
+                if fields.empty() { out += "{}"; return; }
+                out += "{\n";
+                first := true;
+                for fields do (kv) {
+                    if !first { out += ",\n"; }
+                    first = false;
+                    pad(level + 1);
+                    out += escape(kv.first) + ": ";
+                    print(kv.second, level + 1);
+                }
+            }
+            out += "\n";
+            pad(level);
+            out += "}";
+        }
+    }
+
+    result: (move this) -> std::string = out;
+}
+
+to_text: (n: doc::node, indent: int) -> std::string = {
+    p: printer = (indent);
+    p.print(n, 0);
+    return (move p).result();
+}
+
+compact: (n: doc::node) -> std::string = {
+    return inspect n.v -> std::string {
+        is doc::null_t = "null";
+        is bool = cpp2::to_string(n.v as bool);
+        is i64 = std::to_string(n.v as i64);
+        is double = "(n.v as double)$";
+        is std::string = escape(n.v as std::string);
+        is doc::array = join_array(n.v as doc::array);
+        is doc::object = join_object(n.v as doc::object);
+        is _ = "?";
+    };
+}
+
+join_array: (a: doc::array) -> std::string = {
+    s: std::string = "[";
+    for a do (x) {
+        if s.size() > 1u { s += ","; }
+        s += compact(x);
+    }
+    return s + "]";
+}
+
+join_object: (o: doc::object) -> std::string = {
+    s: std::string = "{";
+    for o do (kv) {
+        if s.size() > 1u { s += ","; }
+        s += escape(kv.first) + ":" + compact(kv.second);
+    }
+    return s + "}";
+}
+
+main: () = {
+    tags: doc::array = ("a", "b\"q", 3);
+    inner: doc::object = ();
+    _ = inner.emplace_back("x", 1.5);
+    _ = inner.emplace_back("ok", true);
+    _ = inner.emplace_back("none", doc::node());
+    root: doc::object = ();
+    _ = root.emplace_back("name", "widget");
+    _ = root.emplace_back("count", 42);
+    _ = root.emplace_back("tags", tags);
+    _ = root.emplace_back("inner", inner);
+    _ = root.emplace_back("empty", doc::array());
+    _ = root.emplace_back("lines", "one\ntwo");
+    r: doc::node = root;
+
+    std::cout << to_text(r, 2) << "\n";
+    std::cout << compact(r) << "\n";
+
+    s: doc::stats = ();
+    doc::walk(r, s, 0);
+    std::cout << "nulls (s.nulls)$ bools (s.bools)$ numbers (s.numbers)$ strings (s.strings)$ containers (s.containers)$ depth (s.depth)$\n";
+
+    (t := r.get("tags"))
+    if t {
+        (second := t*.at(1))
+        if second {
+            std::cout << "tags[1] = (compact(second*))$\n";
+        }
+    }
+    std::cout << "missing (r.get(\"nope\") == nullptr)$\n";
+}

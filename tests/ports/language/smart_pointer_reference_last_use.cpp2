@@ -1,0 +1,40 @@
+// Source: LANGUAGE.md "Moves and last use": a reference holder,
+// `std::ref(p)`, `std::cref(p)` or `std::tie(p, n)`, of a smart pointer
+// refers to the smart pointer, which it does not take over as a holder
+// type initialized with one does, so a later mention of it keeps the
+// smart pointer from being moved before it. Upstream moves the smart
+// pointer, and the reads use the moved-from one or freed storage.
+#include <functional>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <tuple>
+
+take: (copy p: std::shared_ptr<std::string>) = { std::cout << "took " << p*.size() << "\n"; }
+
+referenced: (move p: std::shared_ptr<std::string>) = {
+    r := std::ref(p);
+    take(p);
+    std::cout << r.get()*.size() << "\n";
+}
+
+const_referenced: () = {
+    p := std::make_shared<std::string>("a string long enough to live on the heap");
+    r := std::cref(p);
+    take(p);
+    std::cout << r.get()* << "\n";
+}
+
+tied: () = {
+    p := std::make_shared<std::string>("tied");
+    n := 1;
+    t := std::tie(p, n);
+    take(p);
+    std::cout << std::get<0>(t)* << " " << std::get<1>(t) << "\n";
+}
+
+main: () = {
+    referenced(std::make_shared<std::string>("referenced"));
+    const_referenced();
+    tied();
+}

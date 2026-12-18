@@ -1,0 +1,333 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a DPLL SAT solver in a namespace: an @enum<i8>
+// truth value, an @ordered @hashable literal type in unordered sets, unit
+// propagation with a two-valued named return, a cpp2::contract_group with
+// preconditions, CNF parsing from std::string_view, destructuring of named
+// returns, and pigeonhole formulas that must be unsatisfiable.
+// Upstream: an unnamed object at expression scope cannot have a deduced
+// type, for the destructuring declarations.
+// flags: -experiment=destructuring
+#include <iostream>
+#include <vector>
+#include <string>
+#include <map>
+#include <set>
+#include <optional>
+#include <algorithm>
+#include <sstream>
+#include <unordered_set>
+
+sat: namespace = {
+
+audit: cpp2::contract_group = ();
+
+value: @enum<i8> type = {
+    unassigned;
+    true_;
+    false_;
+}
+
+// A literal is a variable index and a sign.
+lit: @ordered @hashable type = {
+    public var: int = 0;
+    public neg: bool = false;
+
+    operator=: (out this) = { }
+    operator=: (out this, v: int, n: bool) = {
+        var = v;
+        neg = n;
+    }
+    operator=: (out this, that) = {
+        var = that.var;
+        neg = that.neg;
+    }
+    negated: (this) -> lit = lit(var, !neg);
+    to_string: (this) -> std::string = {
+        if neg { return "~x(var)$"; }
+        return "x(var)$";
+    }
+}
+
+parse_lit: (s: std::string_view) -> lit
+    pre(!s.empty(), "empty literal")
+= {
+    neg := s[0] == '-';
+    digits := s;
+    if neg { digits.remove_prefix(1); }
+    n: int = 0;
+    for digits do (c) {
+        assert(c >= '0' && c <= '9', "digit expected");
+        n = n * 10 + (c - '0');
+    }
+    return lit(n, neg);
+}
+
+clause: type = {
+    public lits: std::vector<lit> = ();
+
+    operator=: (out this) = { }
+    operator=: (out this, ls: std::vector<lit>) = { lits = ls; }
+    operator=: (out this, that) = { lits = that.lits; }
+
+    size: (this) -> std::size_t = lits.size();
+
+    to_string: (this) -> (res: std::string) = {
+        res = "(";
+        for 0 ..< lits.ssize() do (i) {
+            if i > 0 { res += " | "; }
+            res += lits[i].to_string();
+        }
+        res += ")";
+    }
+}
+
+status: @enum type = { satisfied; conflict; unit; open; }
+
+assignment: type = {
+    public vals: std::vector<value> = ();
+    public trail: std::vector<int> = ();
+
+    operator=: (out this, nvars: int) = {
+        vals = std::vector<value>(cpp2::unchecked_narrow<std::size_t>(nvars + 1), value::unassigned);
+    }
+    operator=: (out this, that) = {
+        vals = that.vals;
+        trail = that.trail;
+    }
+
+    eval: (this, l: lit) -> value = {
+        v := vals[l.var];
+        if v == value::unassigned { return value::unassigned; }
+        is_true := (v == value::true_) != l.neg;
+        if is_true { return value::true_; }
+        return value::false_;
+    }
+
+    set: (inout this, l: lit)
+        pre<audit>(vals[l.var] == value::unassigned)
+        post<audit>(eval(l) == value::true_)
+    = {
+        if l.neg { vals[l.var] = value::false_; }
+        else { vals[l.var] = value::true_; }
+        trail.push_back(l.var);
+    }
+
+    undo_to: (inout this, mark: std::size_t)
+        pre(mark <= trail.size())
+    = {
+        while trail.size() > mark {
+            vals[trail.back()] = value::unassigned;
+            trail.pop_back();
+        }
+    }
+}
+
+classify: (c: clause, a: assignment) -> (st: status, unit_lit: lit) = {
+    st = status::conflict;
+    unit_lit = lit();
+    open_count := 0;
+    for c.lits do (l) {
+        v := a.eval(l);
+        if v == value::true_ {
+            st = status::satisfied;
+            return;
+        }
+        if v == value::unassigned {
+            open_count++;
+            unit_lit = l;
+        }
+    }
+    st = inspect open_count -> status {
+        is 0 = status::conflict;
+        is 1 = status::unit;
+        is _ = status::open;
+    };
+}
+
+stats: @struct type = {
+    decisions: int = 0;
+    propagations: int = 0;
+    conflicts: int = 0;
+}
+
+solver: type = {
+    clauses: std::vector<clause> = ();
+    nvars: int = 0;
+    public st: stats = ();
+
+    operator=: (out this, n: int, cs: std::vector<clause>) = {
+        nvars = n;
+        clauses = cs;
+    }
+
+    // Unit propagation: returns false on conflict.
+    propagate: (inout this, inout a: assignment) -> bool = {
+        changed := true;
+        while changed {
+            changed = false;
+            for clauses do (c) {
+                (s, u) := classify(c, a);
+                if s == status::conflict {
+                    st.conflicts++;
+                    return false;
+                }
+                if s == status::unit {
+                    a.set(u);
+                    st.propagations++;
+                    changed = true;
+                }
+            }
+        }
+        return true;
+    }
+
+    pick: (this, a: assignment) -> std::optional<int> = {
+        // most frequent unassigned variable
+        counts: std::map<int, int> = ();
+        for clauses do (c) {
+            for c.lits do (l) {
+                if a.vals[l.var] == value::unassigned { counts[l.var]++; }
+            }
+        }
+        best: std::optional<int> = ();
+        best_count := 0;
+        for counts do (kv) {
+            if kv.second > best_count {
+                best = kv.first;
+                best_count = kv.second;
+            }
+        }
+        return best;
+    }
+
+    dpll: (inout this, inout a: assignment) -> bool = {
+        if !propagate(a) { return false; }
+        v := pick(a);
+        if !v { return true; }
+        for (false, true) do (neg) {
+            mark := a.trail.size();
+            st.decisions++;
+            a.set(lit(v*, neg));
+            if dpll(a) { return true; }
+            a.undo_to(mark);
+        }
+        return false;
+    }
+
+    solve: (inout this) -> std::optional<assignment> = {
+        a: assignment = (nvars);
+        if dpll(a) { return a; }
+        return std::nullopt;
+    }
+
+    check: (this, a: assignment) -> bool =
+        std::ranges::all_of(clauses, :(c) -> bool = {
+            a2 := a&$;
+            return std::ranges::any_of(c.lits, :(l) -> bool = a2$*.eval(l) == value::true_;);
+        });
+}
+
+parse_cnf: (text: std::string) -> (nvars: int, cs: std::vector<clause>) = {
+    nvars = 0;
+    cs = ();
+    in: std::istringstream = (text);
+    line: std::string = ();
+    while std::getline(in, line) {
+        if line.empty() || line[0] == 'c' { continue; }
+        if line[0] == 'p' {
+            ss: std::istringstream = (line);
+            p: std::string = ();
+            fmt: std::string = ();
+            ncl := 0;
+            ss >> p >> fmt >> nvars >> ncl;
+            assert(p == "p" && fmt == "cnf" && ncl >= 0);
+            continue;
+        }
+        ss: std::istringstream = (line);
+        tok: std::string = ();
+        cur: std::vector<lit> = ();
+        while ss >> tok {
+            if tok == "0" {
+                cs.push_back(clause(cur));
+                cur.clear();
+            } else {
+                cur.push_back(parse_lit(tok));
+            }
+        }
+    }
+}
+
+} // namespace sat
+
+pigeonhole: (holes: int) -> std::string = {
+    // pigeons = holes + 1; var(p, h) = p * holes + h + 1
+    pigeons := holes + 1;
+    var := :(p: int, h: int) -> int = p * holes$ + h + 1;
+    out: std::string = "p cnf (pigeons * holes)$ 0\n";
+    for 0 ..< pigeons do (p) {
+        for 0 ..< holes do (h) { out += "(var(p, h))$ "; }
+        out += "0\n";
+    }
+    for 0 ..< holes do (h) {
+        for 0 ..< pigeons do (p1) {
+            for (p1 + 1) ..< pigeons do (p2) {
+                out += "-(var(p1, h))$ -(var(p2, h))$ 0\n";
+            }
+        }
+    }
+    return out;
+}
+
+run: (name: std::string, text: std::string) = {
+    (n, cs) := sat::parse_cnf(text);
+    s: sat::solver = (n, cs);
+    std::cout << "(name:<10)$ vars=(n:3)$ clauses=(cs.ssize():3)$ ";
+    r := s.solve();
+    if r {
+        std::cout << "SAT  check=(s.check(r*))$";
+        model: std::string = "";
+        for 1 ..= n do (v) {
+            model += inspect r*.vals[v] -> std::string {
+                is (sat::value::true_) = "1";
+                is (sat::value::false_) = "0";
+                is _ = "-";
+            };
+        }
+        std::cout << " model=(model)$";
+    } else {
+        std::cout << "UNSAT";
+    }
+    std::cout << " decisions=(s.st.decisions)$ props=(s.st.propagations)$ conflicts=(s.st.conflicts)$\n";
+}
+
+main: () = {
+    sat::audit.set_handler(:(msg: *const char, copy where: std::source_location) = {
+        std::cout << "audit failed: " << msg << " at line " << where.line() << "\n";
+    });
+
+    c: sat::clause = (:std::vector<sat::lit> = (sat::lit(1, false), sat::lit(2, true), sat::lit(3, false)));
+    std::cout << "clause: (c.to_string())$ size=(c.size())$\n";
+
+    seen: std::set<sat::lit> = ();
+    _ = seen.insert(sat::lit(2, false));
+    _ = seen.insert(sat::lit(1, true));
+    _ = seen.insert(sat::lit(1, false));
+    _ = seen.insert(sat::lit(1, false));
+    for seen do (l) { std::cout << l.to_string() << " "; }
+    std::cout << "\n";
+
+    hashed: std::unordered_set<sat::lit> = ();
+    _ = hashed.insert(sat::lit(5, true));
+    _ = hashed.insert(sat::lit(5, true).negated().negated());
+    std::cout << "hashed size (hashed.size())$\n";
+
+    run("simple", "c a simple one\np cnf 3 2\n1 -2 0\n2 3 0\n");
+    run("forced", "p cnf 3 4\n1 0\n-1 2 0\n-2 3 0\n-3 -1 2 0\n");
+    run("contra", "p cnf 1 2\n1 0\n-1 0\n");
+    run("php3", pigeonhole(3));
+    run("php4", pigeonhole(4));
+    run("chain", "p cnf 6 6\n1 2 0\n-1 3 0\n-2 3 0\n-3 4 0\n-4 5 6 0\n-5 -6 0\n");
+
+    v := sat::value::true_;
+    std::cout << "value (v)$ as int (v.get_raw_value() as int)$\n";
+}

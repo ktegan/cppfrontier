@@ -1,0 +1,23 @@
+// A block's indentation is that of the line where the statement of its '{'
+// begins, so the '{' after a condition continued on a deeper indented line is
+// not named; the 'if' block whose body ends left of its statement is.
+// expect-error: (6,15): error: expected '}' to close the '{' on line 6 - the indentation of line 18 suggests that the '{' on line 16 is missing its '}'
+
+f: (a: int) = {
+    if a > 0
+            && a < 5 {
+        std::cout << "x\n";
+    }
+    g := :(x: int,
+           y: int) -> int = {
+        return x + y;
+    };
+    std::cout << g(a, a);
+    if a > 2 {
+        std::cout << "y\n";
+    std::cout << "z\n";
+}
+
+main: () = {
+    f(1);
+}

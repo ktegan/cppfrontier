@@ -1,0 +1,14 @@
+// Source: `out` parameters (functions.md "parameters"): an `out` parameter is
+// constructed by its function, which cannot bind a reference, so one whose
+// type is visibly a reference, `cpp1_ref<T>` or an alias of one, is rejected.
+// Upstream emits a `cpp2::impl::out<int&>` that does not compile.
+// expect-error: 'out' parameter 'r' has a reference type, which its function cannot bind
+// expect-error: 'out' parameter 'a' has a reference type, which its function cannot bind
+alias: type == cpp1_ref<int>;
+g: int = 1;
+bind: (out r: cpp1_ref<int>) = { r = g; }
+main: () = {
+    set := :(out a: alias) = { a = g; };
+    i: int = 0;
+    std::cout << i << "\n";
+}

@@ -1,0 +1,14 @@
+// Experiment comprehension (docs/experiments/comprehension.md): a
+// comprehension lowers to lambdas, so a templated function's signature or a
+// requires clause cannot hold one: each declaration of the template would
+// have its own lambda.
+// flags: -experiment=comprehension
+// expect-error: (12,34): error: a 'requires' clause cannot contain a for-comprehension - name a concept or a constexpr function instead
+// expect-error: (13,18): error: a template parameter's type, or a templated function's parameter or return type, cannot contain a for-comprehension, since each declaration of the template would have its own lambda - name a constexpr function instead
+#include <ranges>
+
+total: <R> (copy r: R) -> int == { s := 0; for r do (e) { s += e; } return s; }
+
+f: <T> () -> int requires (total(for (1, 2) do (e) yield e * sizeof(T)) > 0) = 1;
+g: <T> (x: T) -> decltype(total(for (x, x) do (e) yield e)) = total(for (x, x) do (e) yield e);
+main: () = { }

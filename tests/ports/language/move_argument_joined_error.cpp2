@@ -1,0 +1,24 @@
+// Source: LANGUAGE.md "Moves and last use": a local whose destructor joins
+// a thread or waits for a task, a `std::jthread` or the `std::future` of
+// `std::async`, uses what it refers to until the end of its scope, so a
+// name it refers to is not moved there, and passing that name to a `move`
+// parameter is `move-argument-held`, not the Cpp1 compiler's "cannot bind
+// rvalue reference". Upstream moves it while the thread may still read it.
+// expect-error: move_argument_joined_error.cpp2(16,27): error: 's' is passed 'move' while 't', which refers to it, is used until the end of its scope, so it is not moved - end the scope of 't' before this call, or pass a copy
+// expect-error: move_argument_joined_error.cpp2(22,28): error: 'w' is passed 'move' while 'f', which refers to it, is used until the end of its scope, so it is not moved - end the scope of 'f' before this call, or pass a copy
+take: (move x: std::string) -> std::size_t = { y := x; return y.size(); }
+takev: (move x: std::vector<int>) -> std::size_t = { y := x; return y.size(); }
+main: () = {
+    s: std::string = "a string long enough to be on the heap";
+    {
+        go: std::promise<void> = ();
+        t := std::jthread(:() = { go&$*.get_future().wait(); std::cout << s&$*.size() << "\n"; });
+        std::cout << take(s) << "\n";
+        go.set_value();
+    }
+    w: std::vector<int> = (1, 2, 3);
+    {
+        f := std::async(std::launch::deferred, :() = { std::cout << w&$*.size() << "\n"; });
+        std::cout << takev(w) << "\n";
+    }
+}

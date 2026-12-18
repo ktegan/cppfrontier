@@ -1,0 +1,11 @@
+// Source: expressions.md "is" and "as": `x is const T` of a `std::variant`,
+// `std::any` or `std::optional` `x` is true where `x as const T` returns the
+// `T` it holds, also in an inspect.
+main: () = {
+    v: std::variant<int, std::string> = 3;
+    a: std::any = 4;
+    o: std::optional<int> = 5;
+    std::cout << (v is const int) << (v is const std::string) << (v as const int)
+              << (a is const int) << (o is const int) << " "
+              << inspect v -> std::string { is const int = "int"; is _ = "other"; } << "\n";
+}

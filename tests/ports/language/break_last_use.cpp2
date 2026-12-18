@@ -1,0 +1,74 @@
+// Source: functions.md "definite last use": a `break` goes to the end of its
+// loop, so a mention before it is a last use when the name is not mentioned
+// after the loop on that path, as before a `return`; a `continue`, or a
+// `break` of a loop nested in another that may run again, is not.
+// Upstream copies at each mention in a loop.
+Noisy: type = {
+    operator=: (out this) = { }
+    operator=: (out this, that) = { std::cout << "copy "; }
+    operator=: (out this, move that) = { std::cout << "move "; }
+}
+take: (copy n: Noisy) = { }
+look: (n: Noisy) = { }
+alone: (copy n: Noisy) = {
+    i := 0;
+    while i < 3 next i++ {
+        if i == 1 { take(n); break; }
+        take(n);
+    }
+    std::cout << "| ";
+}
+used_after: (copy n: Noisy) = {
+    i := 0;
+    while i < 3 next i++ {
+        if i == 1 { take(n); break; }
+    }
+    look(n);
+    std::cout << "| ";
+}
+nested: (copy n: Noisy) = {
+    outer: for (1, 2) do (j) {
+        k := 0;
+        while true next k++ {
+            if k == j { take(n); break; }
+            if k == 5 { take(n); break outer; }
+        }
+    }
+    std::cout << "| ";
+}
+labeled: (copy n: Noisy) = {
+    outer: for (1, 2) do (j) {
+        for (1, 2) do (k) {
+            if k == j { take(n); break outer; }
+        }
+    }
+    std::cout << "| ";
+}
+in_do: (copy n: Noisy) = {
+    i := 0;
+    do {
+        if i == 2 { take(n); break; }
+        take(n);
+    } next i++ while true;
+    std::cout << "| ";
+}
+in_try: (copy n: Noisy) = {
+    i := 0;
+    while i < 2 next i++ {
+        try {
+            if i == 1 { take(n); break; }
+        }
+        catch (_) { }
+    }
+    std::cout << "| ";
+}
+main: () = {
+    n: Noisy = ();
+    alone(n);
+    used_after(n);
+    nested(n);
+    labeled(n);
+    in_do(n);
+    in_try(n);
+    std::cout << "\n";
+}

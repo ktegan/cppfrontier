@@ -1,0 +1,6 @@
+// expect-error: 4:12 [ufcs-no-viable]
+main: () = {
+    s: std::string = "abc";
+    n := s.frob();
+    std::cout << n + 1;
+}

@@ -1,0 +1,80 @@
+// The executor: runs a task graph on worker threads.
+#include "task_graph_split.h2"
+#include <thread>
+
+tg: namespace = {
+
+run_parallel: (inout g: graph, workers: int) -> run_stats = {
+    st: tg_detail::stats = ();
+    remaining: std::map<std::string, int> = ();
+    users: std::map<std::string, std::vector<std::string>> = ();
+    for g.nodes do (kv) {
+        remaining[kv.first] = unchecked_narrow<int>(kv.second*.deps.ssize());
+        for kv.second*.deps do (d) { users[d].push_back(kv.first); }
+    }
+    ready: blocking_queue<std::string> = ();
+    state_mtx: std::mutex = ();
+    outstanding := g.nodes.ssize();
+    for g.nodes do (kv) {
+        if kv.second*.deps.empty() {
+            kv.second*.state = task_state::ready;
+            ready.push(:std::string = kv.first);
+        }
+    }
+    if outstanding == 0 { ready.close(); }
+
+    {
+        pool: std::vector<std::jthread> = ();
+        for std::views::iota(0, workers) do (_) {
+            _ = pool.emplace_back(:() = {
+                while true {
+                    name := ready&$*.pop();
+                    if !name { break; }
+                    n: *node = g&$*.nodes[name*].get();
+                    inputs: std::vector<std::string> = ();
+                    skip := false;
+                    {
+                        _: std::lock_guard<std::mutex> = (state_mtx&$*);
+                        for n*.deps do (d) {
+                            dn := g&$*.nodes[d].get();
+                            if dn*.state != task_state::done { skip = true; }
+                            inputs.push_back(dn*.output);
+                        }
+                        n*.state = task_state::running;
+                        if skip { n*.state = task_state::skipped; }
+                    }
+                    if !skip {
+                        st&$*.enter();
+                        r := n*.work*.run(inputs);
+                        st&$*.leave();
+                        total_runs++;
+                        _: std::lock_guard<std::mutex> = (state_mtx&$*);
+                        if r {
+                            n*.output = r*;
+                            n*.state = task_state::done;
+                        } else {
+                            n*.state = task_state::failed;
+                        }
+                    }
+                    finished_all := false;
+                    {
+                        _: std::lock_guard<std::mutex> = (state_mtx&$*);
+                        for users&$*[n*.name] do (u) {
+                            remaining&$*[u]--;
+                            if remaining&$*[u] == 0 {
+                                g&$*.nodes[u]*.state = task_state::ready;
+                                ready&$*.push(:std::string = u);
+                            }
+                        }
+                        outstanding&$*--;
+                        finished_all = outstanding&$* == 0;
+                    }
+                    if finished_all { ready&$*.close(); }
+                }
+            });
+        }
+    }
+    return (st.started.load(), st.finished.load(), st.max_parallel.load());
+}
+
+}

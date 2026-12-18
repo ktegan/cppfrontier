@@ -1,0 +1,33 @@
+// A fold over an assignment operator is a statement that assigns to the
+// operand of a unary fold, `(xs += ...)` is `x1 += (x2 += x3)`, and to the
+// left operand of a binary fold, `(r += ... += xs)` is `(r += x1) += x2`. An
+// operand assigned to is not moved from at its last use; the pack after
+// `... +=` is.
+join: (copy xs...: std::string) -> std::string = {
+    (xs += ...);
+    r: std::string = "r";
+    (r += ... += xs);
+    return r;
+}
+left: (copy xs...: std::string) -> std::string = {
+    (... += xs);
+    r: std::string = "r";
+    (r += ... += xs);
+    return r;
+}
+last: (copy xs...: int) -> int = {
+    (xs = ...);
+    return (0 + ... + xs);
+}
+shift: (copy xs...: int) -> int = {
+    r := 1;
+    (r <<= ... <<= xs);
+    return r;
+}
+
+main: () = {
+    std::cout << join(std::string("a"), std::string("b"), std::string("c")) << "\n";
+    std::cout << left(std::string("a"), std::string("b")) << "\n";
+    std::cout << last(1, 2, 7) << "\n";
+    std::cout << shift(1, 2) << "\n";
+}

@@ -1,0 +1,27 @@
+// Source: types.md "operator=" and metafunctions.md "union": a @union with a
+// virtual function makes the destructor it generates virtual, as a type with
+// a virtual function and no written destructor gets one, so deleting a
+// derived object through a pointer to the union runs the derived destructor.
+#include <iostream>
+#include <memory>
+#include <type_traits>
+value: @union type = {
+    i: int;
+    s: std::string;
+    kind: (virtual this) -> std::string = "value";
+}
+tagged: type = {
+    this: value = ();
+    operator=: (out this) = { }
+    operator=: (move this) = { std::cout << "~tagged "; }
+    kind: (override this) -> std::string = "tagged";
+}
+main: () = {
+    std::cout << std::has_virtual_destructor_v<value> << "\n";
+    {
+        p: std::unique_ptr<value> = unique.new<tagged>();
+        p*.set_s("text");
+        std::cout << p*.kind() << " " << p*.s() << "\n";
+    }
+    std::cout << "\n";
+}

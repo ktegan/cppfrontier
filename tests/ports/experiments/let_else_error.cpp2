@@ -1,0 +1,13 @@
+// Experiment let-else: the else block must not complete normally.
+// flags: -experiment=let-else
+// expect-error: the 'else' block of a let-else declaration may complete normally; end it in 'return', 'throw', 'break', 'continue', a call of a function that does not return, such as 'std::abort', or a 'while true' loop that no 'break' leaves
+#include <iostream>
+#include <optional>
+
+f: (o: std::optional<int>) -> int = {
+    b := o as int else { std::cout << "none"; }
+    c := o as int else { if b > 0 { return 1; } }
+    return b + c;
+}
+
+main: () = { }

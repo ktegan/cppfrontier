@@ -1,0 +1,251 @@
+// Source: written for cppfrontier as a whole program. Trie-based
+// autocomplete: words are interned in an arena of strings, the trie nodes
+// are owned through unique_ptr children, and completions are string_views
+// into the arena.
+// Exercises: a std::deque string arena whose views stay valid, unique_ptr
+// children in a std::array, std::span results, and views kept past the
+// moves of the containers that hold them.
+
+#include <algorithm>
+#include <array>
+#include <deque>
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// Interned strings; a deque never moves its elements, so views stay valid.
+interner: type = {
+    store: std::deque<std::string> = ();
+    operator=: (out this) = { }
+    operator=: (out this, move that) = { }
+
+    intern: (inout this, s: std::string_view) -> std::string_view = {
+        for store do (existing) {
+            if existing == s { return existing; }
+        }
+        _ = store.emplace_back(s);
+        return store.back();
+    }
+
+    count: (this) -> int = cpp2::unchecked_narrow<int>(store.ssize());
+}
+
+node: type = {
+    public children: std::array<std::unique_ptr<node>, 26> = ();
+    public word: std::optional<std::string_view> = ();
+    public weight: int = 0;
+    public parent: * node;
+    public letter: char = ' ';
+    public depth: int = 0;
+
+    operator=: (out this) = { parent = this&; }
+    operator=: (out this, p: *node, l: char) = { parent = p; letter = l; depth = p*.depth + 1; }
+
+    child_count: (this) -> int = {
+        n := 0;
+        for children do (c) { if c { n++; } }
+        return n;
+    }
+}
+
+completion: @struct type = {
+    word: std::string_view = ();
+    weight: int = 0;
+}
+
+slot: (c: char) -> std::optional<int> = {
+    if c >= 'a' && c <= 'z' { return c - 'a'; }
+    if c >= 'A' && c <= 'Z' { return c - 'A'; }
+    return std::nullopt;
+}
+
+trie: type = {
+    root: std::unique_ptr<node> = unique.new<node>();
+    words: interner = ();
+    public size: int = 0;
+
+    operator=: (out this) = { }
+    operator=: (out this, move that) = { }
+
+    insert: (inout this, w: std::string_view, weight: int) -> bool
+        pre(!w.empty(), "empty word")
+    = {
+        cur := root.get();
+        for w do (c) {
+            s := slot(c);
+            if !s { return false; }
+            child := cur*.children[s*]&;
+            if !child* {
+                child* = unique.new<node>(cur, c);
+            }
+            cur = child*.get();
+        }
+        if !cur*.word {
+            cur*.word = words.intern(w);
+            size++;
+        }
+        cur*.weight += weight;
+        return true;
+    }
+
+    find_node: (this, prefix: std::string_view) -> * node = {
+        cur := root.get();
+        for prefix do (c) {
+            s := slot(c);
+            if !s { return nullptr; }
+            cur = cur*.children[s*].get();
+            if !cur { return nullptr; }
+        }
+        return cur;
+    }
+
+    collect: (n: * const node, inout out: std::vector<completion>) = {
+        if n*.word { out.push_back(:completion = (n*.word*, n*.weight)); }
+        for n*.children do (c) {
+            if c { collect(c.get(), out); }
+        }
+    }
+
+    complete: (this, prefix: std::string_view, limit: int) -> std::vector<completion> = {
+        found: std::vector<completion> = ();
+        n := find_node(prefix);
+        if n { collect(n, found); }
+        std::ranges::stable_sort(found, :(a, b) -> bool = a.weight > b.weight);
+        if found.ssize() > limit { found.resize(limit as std::size_t); }
+        return found;
+    }
+
+    // Rebuild the word for a node by walking parent pointers.
+    spell: (n: * const node) -> std::string = {
+        s: std::string = ();
+        p := n;
+        while p*.depth > 0 next p = p*.parent {
+            s.insert(s.begin(), p*.letter);
+        }
+        return s;
+    }
+
+    // Remove a word; prune nodes that no longer lead to a word.
+    erase: (inout this, w: std::string_view) -> bool = {
+        n := find_node(w);
+        if !n || !n*.word { return false; }
+        n*.word = std::nullopt;
+        n*.weight = 0;
+        size--;
+        while n*.depth > 0 && !n*.word && n*.child_count() == 0 {
+            parent := n*.parent;
+            idx := slot(n*.letter)*;
+            parent*.children[idx].reset();
+            n = parent;
+        }
+        return true;
+    }
+
+    longest_common_prefix: (this) -> std::string = {
+        cur := root.get();
+        out: std::string = ();
+        while cur*.child_count() == 1 && !cur*.word {
+            for cur*.children do (c) {
+                if c {
+                    out.push_back(c*.letter);
+                    cur = c.get();
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+    interned: (this) -> int = words.count();
+
+    // Transfer a whole subtree to a new trie.
+    split_off: (inout this, prefix: std::string_view) -> std::optional<trie> = {
+        n := find_node(prefix);
+        if !n || n*.depth == 0 { return std::nullopt; }
+        result: trie = ();
+        idx := slot(n*.letter)*;
+        owned := (move n*.parent*.children[idx]);
+        moved_words: std::vector<completion> = ();
+        collect(owned.get(), moved_words);
+        for moved_words do (c) {
+            _ = result.insert(c.word, c.weight);
+        }
+        size -= cpp2::unchecked_narrow<int>(moved_words.ssize());
+        return result;
+    }
+}
+
+tokenize: (text: std::string_view) -> std::vector<std::string_view> = {
+    out: std::vector<std::string_view> = ();
+    i: std::size_t = 0;
+    while i < text.size() {
+        while i < text.size() && !slot(text[i]) { i++; }
+        start := i;
+        while i < text.size() && slot(text[i]) { i++; }
+        if i > start { out.push_back(text.substr(start, i - start)); }
+    }
+    return out;
+}
+
+lower: (s: std::string_view) -> std::string = {
+    out: std::string = (s);
+    for out do (inout c) {
+        if c >= 'A' && c <= 'Z' { c = c - 'A' + 'a'; }
+    }
+    return out;
+}
+
+show: (label: std::string_view, items: std::span<const completion>) = {
+    std::cout << label << ":";
+    for items do (c) { std::cout << " " << c.word << "(" << c.weight << ")"; }
+    std::cout << "\n";
+}
+
+main: () -> int = {
+    text: std::string = "The quick brown fox jumps over the lazy dog. The dog barks; the fox runs. "
+                        "Quick thinking, quiet quarters, quaint quilts. Brown bread, broken bridges, "
+                        "bright brooms. Lazy days, ladders, lanterns, last laughs.";
+    t: trie = ();
+    for tokenize(text) do (w) {
+        lw := lower(w);
+        _ = t.insert(lw, 1);
+    }
+    std::cout << "words: " << t.size << ", interned " << t.interned() << "\n";
+    show("th", t.complete("th", 5));
+    show("qu", t.complete("qu", 3));
+    show("br", t.complete("br", 10));
+    show("la", t.complete("la", 4));
+    show("zz", t.complete("zz", 4));
+
+    // Views into the arena survive an erase.
+    keep := t.complete("b", 10);
+    _ = t.erase("brown");
+    _ = t.erase("bright");
+    _ = t.erase("nope");
+    show("b kept", keep);
+    show("b now", t.complete("b", 10));
+
+    n := t.find_node("lanter");
+    if n { std::cout << "spell(lanter) = " << trie::spell(n) << "\n"; }
+
+    // Split the 'q' words off into their own trie.
+    q := t.split_off("q");
+    if q {
+        show("split q", q*.complete("", 10));
+        std::cout << "left: " << t.size << ", q: " << q*.size << "\n";
+    }
+    show("q after split", t.complete("q", 10));
+
+    small: trie = ();
+    _ = small.insert("interstellar", 2);
+    _ = small.insert("internal", 1);
+    _ = small.insert("interval", 3);
+    std::cout << "lcp: " << small.longest_common_prefix() << "\n";
+    moved := (move small);
+    show("moved", moved.complete("inter", 5));
+    return 0;
+}

@@ -1,0 +1,17 @@
+// Source: namespaces.md and hello-world.md "Order-independent by default": a
+// using-declaration, using-directive or namespace alias before the namespace
+// it names, also one spelled `__identifier__name`, and an earlier function
+// body that uses the name a later using-declaration declares.
+main: () = {
+    std::cout << twice(1) << " " << N::twice(2) << " " << F::bar() << " " << G::bar() << " ";
+    std::cout << H::or(3) << " " << or(4) << "\n";
+}
+using M::twice;
+using and::or;
+N: namespace = { using M::twice; }
+F: namespace == __identifier__foo;
+G: namespace = { using __identifier__foo::_; }
+H: namespace = { using __identifier__and::_; }
+M: namespace = { twice: (x: int) -> int = x * 2; }
+__identifier__foo: namespace = { bar: () -> int = 7; }
+and: namespace = { or: (x: int) -> int = x + 100; }

@@ -1,0 +1,21 @@
+// Source: upstream pure2-is-with-variable-and-value.cpp2: a value query
+// `x is (v)` of a class with an `op_is` member that takes `v`, a function
+// or a member template, is `x.op_is(v)`; one that cannot take `v` leaves
+// the comparison `x == v`. Upstream never calls `op_is`.
+exact: type = {
+    operator=: (out this) = { }
+    op_is: (this, x: int) -> bool = x == 7;
+}
+any_int: type = {
+    operator=: (out this) = { }
+    op_is: (this, x) -> bool = {
+        if constexpr std::convertible_to<decltype(x), int> { return x < 0; }
+        return false;
+    }
+}
+
+main: () = {
+    e: exact = ();
+    a: any_int = ();
+    std::cout << (e is (7)) << (e is (8)) << (a is (-1)) << (a is (1)) << (a is ("text")) << "\n";
+}

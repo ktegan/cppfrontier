@@ -1,0 +1,14 @@
+// Source: two nested loops given the same name. functions.md: a named loop
+// uses its name; the jumps in the inner loop name the inner one, which hides
+// the outer one, so the outer name is unused.
+// expect-error: loop_label_shadow_error.cpp2(8,5): error: o: a named loop must have its name used
+main: () = {
+    v: std::vector<int> = (1, 2);
+    n := 0;
+    o: for v do (x) {
+        o: for v do (y) {
+            if x == y { continue o; }
+            n++;
+        }
+    }
+}

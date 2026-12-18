@@ -1,0 +1,19 @@
+// A qualified name's dereference `N::p*` is a statement and an operand.
+N: namespace = {
+    counter: int = 0;
+    ptr: *int = counter&;
+    M: namespace = {
+        pp: **int = ptr&;
+    }
+    bump: *(x: int) -> void = :(x: int) = { counter += x; };
+}
+
+main: () = {
+    N::ptr* += 1;
+    N::ptr*++;
+    N::M::pp** *= 10;
+    N::bump(5);
+    std::cout << N::counter << " " << N::ptr* + 1 << " " << ::N::M::pp** << "\n";
+    p: *int = N::ptr;
+    std::cout << (p == N::M::pp*) << "\n";
+}

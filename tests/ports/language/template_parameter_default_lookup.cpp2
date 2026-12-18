@@ -1,0 +1,23 @@
+// Source: Cpp1 [temp.param]/9: a template parameter's default is an
+// expression of the template's scope, so its names are looked up as in the
+// signature. `T is Small` tests the concept `Small` declared here, and `k`,
+// a constant of the dependent base `b<T>`, is named through that base, as in
+// a function parameter's default. Upstream emits `is<Small>(T)` and an
+// unqualified `k`, which do not compile.
+Small: <T> concept = sizeof(T) <= 2u;
+pick: <T, B: bool = T is Small> () -> bool = B;
+b: @struct <U> type = { k: int == 4; }
+t: @struct <T> type = {
+    this: b<T> = ();
+    f: <N: int = k * 2> (this) -> int = N;
+}
+holder: <T, B: bool = T is Small> type = {
+    value: () -> bool = B;
+}
+main: () = {
+    x: t<int> = ();
+    std::cout << pick<char>() << pick<long>() << " " << x.f() << x.f<1>() << " ";
+    std::cout << holder<char>::value() << holder<long>::value() << "\n";
+    g := :<T, B: bool = T is Small> () -> bool = B;
+    std::cout << g.operator()<char>() << g.operator()<long>() << "\n";
+}

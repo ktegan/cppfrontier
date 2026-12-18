@@ -1,0 +1,155 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a lazy-sequence library with iterators written as
+// nested Cpp2 types (type aliases for the iterator traits, `operator*`,
+// in-place `operator++` with its generated postfix form, `==` against a
+// sentinel) that satisfy std::input_iterator, a class template holding a
+// function and a pointer to it, an adaptor piped with a Cpp2
+// `operator|`, standard views over Cpp2 ranges, `copy` parameters that
+// let views be iterated, and a definite last use that moves a range into
+// a view.
+
+#include <algorithm>
+#include <concepts>
+#include <iostream>
+#include <iterator>
+#include <optional>
+#include <ranges>
+#include <string>
+#include <vector>
+
+// Integers from `first`, stepping by `step`, without end.
+iota_step: type = {
+    first: i64 = 0;
+    step: i64 = 1;
+
+    iterator: type = {
+        public value_type: type == i64;
+        public difference_type: type == std::ptrdiff_t;
+        public cur: i64 = 0;
+        public step: i64 = 1;
+
+        operator=: (out this) = { }
+        operator=: (out this, c: i64, s: i64) = { cur = c; step = s; }
+        operator=: (out this, that) = { cur = that.cur; step = that.step; }
+        operator=: (inout this, that) = { cur = that.cur; step = that.step; }
+
+        operator*: (this) -> i64 = cur;
+        operator++: (inout this) -> forward iterator = { cur += step; return this; }
+        operator==: (this, that) -> bool = cur == that.cur;
+    }
+
+    operator=: (out this, f: i64, s: i64) = { first = f; step = s; }
+    operator=: (out this, that) = { first = that.first; step = that.step; }
+
+    begin: (this) -> iterator = (first, step);
+    end: (this) -> std::unreachable_sentinel_t = ();
+}
+
+// Keeps a running state and yields f(state) until f gives nothing.
+generator: <S, F> type = {
+    seed: S;
+    f: F;
+
+    iterator: type = {
+        public value_type: type == S;
+        public difference_type: type == std::ptrdiff_t;
+        public cur: std::optional<S> = ();
+        public fn: * const F;
+
+        operator=: (out this, c: std::optional<S>, p: * const F) = { cur = c; fn = p; }
+        operator=: (out this, that) = { cur = that.cur; fn = that.fn; }
+        operator=: (inout this, that) = { cur = that.cur; fn = that.fn; }
+
+        operator*: (this) -> S = cur*;
+        operator++: (inout this) -> forward iterator = { cur = (fn*)(cur*); return this; }
+        operator==: (this, _: std::default_sentinel_t) -> bool = !cur.has_value();
+    }
+
+    operator=: (out this, s: S, g: F) = { seed = s; f = g; }
+    operator=: (out this, that) = { seed = that.seed; f = that.f; }
+
+    begin: (this) -> iterator = (std::optional<S>(seed), f&);
+    end: (this) -> std::default_sentinel_t = ();
+}
+
+static_assert(std::input_iterator<iota_step::iterator>);
+static_assert(std::ranges::range<iota_step>);
+static_assert(std::ranges::view<iota_step> || !std::ranges::view<iota_step>);
+
+// Adaptors that pipe with operator|.
+take_while_fn: <P> type = {
+    public pred: P;
+    operator=: (out this, p: P) = { pred = p; }
+    operator=: (out this, that) = { pred = that.pred; }
+}
+
+take_while: <P> (p: P) -> take_while_fn<P> = (p);
+
+operator|: <R, P> (copy r: R, a: take_while_fn<P>) -> std::vector<std::ranges::range_value_t<R>> = {
+    out: std::vector<std::ranges::range_value_t<R>> = ();
+    for r do (x) {
+        if !a.pred(x) { break; }
+        out.push_back(x);
+    }
+    return out;
+}
+
+sum_of: <R> (r: R) -> std::ranges::range_value_t<R> requires std::ranges::input_range<R> = {
+    total: std::ranges::range_value_t<R> = ();
+    for r do (x) { total += x; }
+    return total;
+}
+
+collatz_next: (n: i64) -> std::optional<i64> = {
+    if n == 1 { return std::nullopt; }
+    if n % 2 == 0 { return n / 2; }
+    return 3 * n + 1;
+}
+
+join: <R> (copy r: R, sep: std::string) -> std::string = {
+    s: std::string = ();
+    first := true;
+    for r do (x) {
+        if !first { s += sep; }
+        s += cpp2::to_string(x);
+        first = false;
+    }
+    return s;
+}
+
+main: () = {
+    evens: iota_step = (0, 2);
+    std::cout << "evens: (join(evens | std::views::take(6), \" \"))$\n";
+    std::cout << "below 20: (join(iota_step(1, 3) | take_while(:(x: i64) -> bool = x < 20;), \",\"))$\n";
+
+    squares := iota_step(1, 1) | std::views::transform(:(x: i64) -> i64 = x * x;)
+                               | std::views::filter(:(x: i64) -> bool = x % 3 == 1;)
+                               | std::views::take(5);
+    std::cout << "squares = 1 mod 3: (join(squares, \" \"))$\n";
+
+    c := generator(27 as i64, collatz_next&);
+    steps := std::ranges::distance(c.begin(), c.end());
+    peak := std::ranges::max(c);
+    std::cout << "collatz 27: (steps)$ values, peak (peak)$\n";
+    std::cout << "collatz 6: (join(generator(6 as i64, collatz_next&), \" -> \"))$\n";
+
+    fib := generator(std::pair<i64, i64>(0, 1), :(p: std::pair<i64, i64>) -> std::optional<std::pair<i64, i64>> = {
+        if p.second > 100 { return std::nullopt; }
+        return std::pair<i64, i64>(p.second, p.first + p.second);
+    });
+    first := :(p: std::pair<i64, i64>) -> i64 = p.first;
+    values := fib | std::views::transform(first) | std::ranges::to<std::vector>();
+    std::cout << "fibonacci: (join(values, \" \"))$, sum (sum_of(values))$, generator kept: (fib.begin()*.second)$\n";
+
+    limit := 50;
+    primes := iota_step(2, 1) | take_while(:(n: i64) -> bool = n < limit$;);
+    sieve: std::vector<i64> = ();
+    for primes do (n) {
+        if std::ranges::none_of(sieve, :(p: i64) -> bool = n$ % p == 0;) { sieve.push_back(n); }
+    }
+    std::cout << "primes < (limit)$: (join(sieve, \" \"))$\n";
+    it := evens.begin();
+    old := it;
+    it++;
+    std::cout << "increment: (old*)$ then (it*)$, equal (old == it)$, in place: ((it++)*)$\n";
+}

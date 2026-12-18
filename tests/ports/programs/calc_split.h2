@@ -1,0 +1,157 @@
+// A tokenizer and expression parser over std::string_view, shared by both
+// translation units.
+#include <cctype>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+// A Cpp1 helper type holding a view: the translator sees its member.
+struct span_info { std::string_view text; int line; };
+
+calc: namespace = {
+    kind: @enum type = { number; ident; op; lparen; rparen; end; }
+
+    token: @struct type = {
+        k: kind = kind::end;
+        text: std::string_view = ();
+        pos: int = 0;
+    }
+
+    lexer: type = {
+        src: std::string_view;
+        pos: size_t = 0;
+        public count: int = 0;
+
+        operator=: (out this, s: std::string_view) = { src = s; }
+
+        next: (inout this) -> token = {
+            while pos < src.size() && std::isspace(src[pos] as u8) != 0 { pos++; }
+            count++;
+            if pos >= src.size() { return token(kind::end, std::string_view(), unchecked_narrow<int>(pos)); }
+            start := pos;
+            c := src[pos];
+            if std::isdigit(c as u8) != 0 {
+                while pos < src.size() && (std::isdigit(src[pos] as u8) != 0 || src[pos] == '.') { pos++; }
+                return token(kind::number, src.substr(start, pos - start), unchecked_narrow<int>(start));
+            }
+            if std::isalpha(c as u8) != 0 {
+                while pos < src.size() && std::isalnum(src[pos] as u8) != 0 { pos++; }
+                return token(kind::ident, src.substr(start, pos - start), unchecked_narrow<int>(start));
+            }
+            pos++;
+            k := kind::op;
+            if c == '(' { k = kind::lparen; }
+            if c == ')' { k = kind::rparen; }
+            return token(k, src.substr(start, 1), unchecked_narrow<int>(start));
+        }
+
+        all: (inout this) -> std::vector<token> = {
+            out: std::vector<token> = ();
+            while true {
+                t := next();
+                out.push_back(t);
+                if t.k == kind::end { return out; }
+            }
+        }
+    }
+
+    // The tree keeps views of the identifiers in the source.
+    expr: type = {
+        public num: double = 0;
+        public name: std::string_view = ();
+        public op: char = ' ';
+        public lhs: std::unique_ptr<expr> = ();
+        public rhs: std::unique_ptr<expr> = ();
+        operator=: (out this) = {}
+    }
+
+    parse_result: @struct type = {
+        tree: std::unique_ptr<expr> = ();
+        error: std::optional<span_info> = ();
+    }
+
+    parser: type = {
+        toks: std::vector<token> = ();
+        i: size_t = 0;
+        public err: std::optional<span_info> = ();
+
+        operator=: (out this, t: std::vector<token>) = { toks = t; }
+
+        peek: (this) -> token = toks[i];
+        take: (inout this) -> token = { t := toks[i]; if i + 1 < toks.size() { i++; } return t; }
+
+        fail: (inout this, t: token, msg: std::string_view) -> std::unique_ptr<expr> = {
+            if !err { err = span_info(msg, t.pos); }
+            return std::make_unique<expr>();
+        }
+
+        primary: (inout this) -> std::unique_ptr<expr> = {
+            t := take();
+            if t.k == kind::number {
+                e := std::make_unique<expr>();
+                _ = std::from_chars(t.text.data(), std::to_address(t.text.end()), e*.num);
+                return e;
+            }
+            if t.k == kind::ident {
+                e := std::make_unique<expr>();
+                e*.name = t.text;
+                return e;
+            }
+            if t.k == kind::lparen {
+                e := sum();
+                if peek().k != kind::rparen { return fail(peek(), "expected )"); }
+                _ = take();
+                return e;
+            }
+            return fail(t, "unexpected token");
+        }
+
+        product: (inout this) -> std::unique_ptr<expr> = {
+            l := primary();
+            while peek().k == kind::op && (peek().text == "*" || peek().text == "/") {
+                o := take().text[0];
+                r := primary();
+                e := std::make_unique<expr>();
+                e*.op = o;
+                e*.lhs = (move l);
+                e*.rhs = r;
+                l = e;
+            }
+            return l;
+        }
+
+        sum: (inout this) -> std::unique_ptr<expr> = {
+            l := product();
+            while peek().k == kind::op && (peek().text == "+" || peek().text == "-") {
+                o := take().text[0];
+                r := product();
+                e := std::make_unique<expr>();
+                e*.op = o;
+                e*.lhs = (move l);
+                e*.rhs = r;
+                l = e;
+            }
+            return l;
+        }
+    }
+
+    parse: (src: std::string_view) -> parse_result = {
+        lx: lexer = (src);
+        p: parser = (lx.all());
+        t := p.sum();
+        if p.peek().k != kind::end && !p.err { _ = p.fail(p.peek(), "trailing input"); }
+        return (t, p.err);
+    }
+
+    env: type == std::map<std::string_view, double>;
+}
+
+// Defined in the evaluation unit.
+namespace calc {
+    auto eval(expr const& e, env const& vars) -> double;
+    auto names(expr const& e, std::vector<std::string_view>& out) -> void;
+}

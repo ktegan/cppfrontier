@@ -1,0 +1,26 @@
+// Source: cppfront options.md "-output" (a `.h2` header is translated to a
+// `.h`) and mixed.md: a header with its own include guard mixes Cpp1 and
+// Cpp2. Its directives' block comments span lines, a Cpp1 type and template
+// call Cpp2 functions declared after them (upstream declares them after the
+// Cpp1 code, which does not compile), and its namespace-scope objects,
+// an unnamed one included, are each one object that two translation units
+// share, whose namespace this unit reopens.
+// link: header_cpp1_mix.tu.cpp2
+#include "header_cpp1_mix.h2"
+#include "header_cpp1_mix.h2"
+
+mix: namespace = {
+    from_main: () -> int = {
+        log("main");
+        return cpp1_counter().bump();
+    }
+}
+namespace mix { auto from_other() -> int; }
+
+main: () = {
+    std::cout << ids << "\n";
+    std::cout << mix::from_main() << "\n";
+    std::cout << mix::from_other() << "\n";
+    for mix::names do (n) { std::cout << n << " "; }
+    std::cout << tally.ssize() << " " << fmt(ids) << "\n";
+}

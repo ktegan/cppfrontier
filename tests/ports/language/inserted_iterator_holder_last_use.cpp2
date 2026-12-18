@@ -1,0 +1,37 @@
+// Source: LANGUAGE.md "Moves and last use": the iterator an inserting member
+// returns, `it := v.insert(v.end(), "");`, or the `first` of the pair one
+// returns, `it := m.emplace(1, "").first;` or `r := m.try_emplace(1, "");`,
+// iterates the container, so a value assigned through it, `it* = s;`,
+// `it*.second = s;` or `r.first*.second = s;`, is assigned to a part of the
+// container, and a later mention of it keeps `s` from being moved: each
+// `take` copies.
+// Upstream moves each string, and the views read freed memory.
+take: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    a: std::string = "a string assigned through an emplaced iterator";
+    ma: std::map<int, std::string_view> = ();
+    ia := ma.emplace(1, "").first;
+    ia*.second = a;
+    na := take(a);
+    std::cout << na << " [" << ma[1] << "]\n";
+
+    b: std::string = "a string assigned through try_emplace's pair";
+    mb: std::map<int, std::string_view> = ();
+    rb := mb.try_emplace(1, "");
+    rb.first*.second = b;
+    nb := take(b);
+    std::cout << nb << " [" << mb[1] << "]\n";
+
+    c: std::string = "a string assigned through an inserted iterator";
+    vc: std::vector<std::string_view> = ();
+    ic := vc.insert(vc.end(), "");
+    ic* = c;
+    nc := take(c);
+    std::cout << nc << " [" << vc[0] << "]\n";
+
+    d: std::string = "a string assigned through an emplaced element";
+    vd: std::vector<std::string_view> = ();
+    vd.emplace(vd.end())* = d;
+    nd := take(d);
+    std::cout << nd << " [" << vd[0] << "]\n";
+}

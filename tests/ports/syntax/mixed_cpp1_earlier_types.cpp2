@@ -1,0 +1,23 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2, and LANGUAGE.md "Namespace-scope
+// objects": a constexpr function, or one whose result type is deduced, that
+// names a type or namespace declared only by earlier Cpp1 lines, `legacy::Q`,
+// is defined where it appears, so a later `static_assert` or Cpp1 call can use
+// it. One naming `P`, which a later Cpp1 line completes, is defined after it.
+#include <iostream>
+struct P;
+from_p: () -> int == P().v;
+struct P { int v = 3; };
+namespace legacy { struct Q { int w = 4; }; }
+outer: namespace = {
+    from_q: () -> int == legacy::Q().w;
+    deduced: () = legacy::Q().w + 1;
+}
+static_assert(outer::from_q() == 4);
+inline int use_deduced() { return outer::deduced(); }
+T: type = {
+    public m: legacy::Q = ();
+    twice: (this) -> int == m.w * 2;
+    k: int == legacy::Q().w;
+}
+static_assert(T::k == 4);
+main: () = std::cout << from_p() << outer::from_q() << use_deduced() << T().twice() << "\n";

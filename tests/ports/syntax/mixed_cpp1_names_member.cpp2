@@ -1,0 +1,42 @@
+// Source: Cpp1 `static_assert(A::s() == 101);` after a class whose
+// constexpr member reads a later Cpp1 function, ported. A Cpp1 line that
+// names a type and a member function of it that is constexpr or deduces its
+// result type, or a constant of it, as `A::s()`, `A().d()` or `A::c`, follows
+// that member's definition, which follows the Cpp1 lines the member names, as
+// for a function at namespace scope; also for a nested type's member and a
+// member of a type moved after a later Cpp1 constant it names. Upstream
+// defines the members after every Cpp1 line, so they cannot be evaluated or
+// deduced there.
+#include <iostream>
+#include <array>
+A: type = {
+    k: (this) -> int == helper(2);
+    d: (this) -> _ = helper(3);
+    s: () -> int == ns::nh(1);
+    c: int == helper(4);
+}
+inline constexpr int helper(int x) { return x * 10; }
+namespace ns { constexpr int nh(int x) { return x + 100; } }
+auto use_d = A().d();
+static_assert(A::s() == 101);
+static_assert(A().k() == 20);
+int sized[A::c];
+Outer: type = {
+    Inner: type = {
+        v: () -> int == lim * 2;
+        w: (this) -> _ = lim + 1;
+    }
+}
+constexpr int lim = 5;
+static_assert(Outer::Inner::v() == 10);
+inline int ww() { return Outer::Inner().w(); }
+Grid: type = {
+    public rows: std::array<int, height> = ();
+    count: (this) -> int == height * 2;
+}
+constexpr int height = 4;
+int table[Grid().count()] = {};
+main: () = {
+    std::cout << A().k() << " " << use_d << " " << A::s() << " " << ww() << " "
+              << sizeof(table) / sizeof(int) << " " << sizeof(sized) / sizeof(int) << "\n";
+}

@@ -1,0 +1,37 @@
+// Source: LANGUAGE.md "Moves and last use": a `std::span` of elements that
+// may be written views the elements of what it is made from, so a write
+// into one of its elements, `sp[0] = s;` or `sp.front() = s;` for
+// `sp := std::span(views);`, or a call that takes `views` or `sp` as such a
+// span, `fill(sp, s);`, writes into `views`, and a later mention of `views`
+// keeps `s` from being moved before it: each `take` copies.
+// Upstream moves `s`, and the views read freed memory.
+take: (copy s: std::string) -> std::size_t = s.size();
+fill: (sp: std::span<std::string_view>, s: std::string) = { sp[0] = s; }
+main: () = {
+    s: std::string = "a string written through a span element";
+    views: std::vector<std::string_view> = (1);
+    sp := std::span(views);
+    sp[0] = s;
+    ns := take(s);
+    std::cout << ns << " [" << views[0] << "]\n";
+
+    t: std::string = "a string written through a span's front";
+    words: std::array<std::string_view, 2> = ();
+    front: std::span<std::string_view> = std::span(words).first(1);
+    front.front() = t;
+    nt := take(t);
+    std::cout << nt << " [" << words[0] << "]\n";
+
+    u: std::string = "a string a function writes through a span";
+    more: std::vector<std::string_view> = (1);
+    fill(more, u);
+    nu := take(u);
+    std::cout << nu << " [" << more[0] << "]\n";
+
+    w: std::string = "a string written through a span local given";
+    last: std::vector<std::string_view> = (1);
+    lsp := std::span(last);
+    fill(lsp, w);
+    nw := take(w);
+    std::cout << nw << " [" << last[0] << "]\n";
+}

@@ -1,0 +1,16 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2, and LANGUAGE.md
+// "Namespace-scope objects": a namespace constant whose value names a word
+// of a later Cpp1 line, `g` or `G`, is defined with the function
+// definitions, after that line. A constexpr function that names a name not
+// declared in Cpp2, `helper_val`, before an `#include` is defined after it.
+// Upstream emits the constants before the Cpp1 lines.
+#include <iostream>
+k: int == g() + 1;
+j: int == G + 1;
+twice_val: (x: int) -> int == x + helper_val;
+constexpr int g() { return 4; }
+constexpr int G = 6;
+#include "mixed_constant_names_later_cpp1.h2"
+main: () = {
+    std::cout << k << " " << j << " " << twice_val(4) << "\n";
+}

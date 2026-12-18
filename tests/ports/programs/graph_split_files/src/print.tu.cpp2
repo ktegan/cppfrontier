@@ -1,0 +1,16 @@
+// Prints paths.
+#include "graph/demo.h2"
+
+print_path: (title: std::string, p: std::optional<graph::path<std::string, units::km>>) = {
+    std::cout << title << ": ";
+    if !p {
+        std::cout << "unreachable\n";
+        return;
+    }
+    sep := "";
+    for p*.nodes do (n) {
+        std::cout << sep << n;
+        sep = " -> ";
+    }
+    std::cout << " ((units::to_string(p*.cost))$)\n";
+}

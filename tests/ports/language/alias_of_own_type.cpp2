@@ -1,0 +1,31 @@
+// Source: hello-world.md "Order-independent by default": a type alias of a
+// type, or of a specialization of a type template, defined after that type
+// and named in its member functions' signatures, moves ahead of the type's
+// definition, since it needs only the type's declaration; also in a
+// namespace. Upstream: defines each alias after its type, so the Cpp1
+// compiler reports the alias undeclared.
+A_t: @value type = {
+    public v: int = 1;
+    f: (this) -> A = this;
+    h: (this, a: A) -> int = a.v + v;
+}
+A: type == A_t;
+B_mm: @value <U: type> type = {
+    public v: U = 2;
+    f: (this) -> B = this;
+    h: (this, b: B) -> U = b.v + v;
+}
+B: type == B_mm<int>;
+N: namespace = {
+    C_t: type = {
+        public w: int = 5;
+        twice: (this, c: N::C) -> int = c.w + w;
+    }
+    C: type == C_t;
+}
+main: () = {
+    a: A = ();
+    b: B = ();
+    c: N::C = ();
+    std::cout << a.f().v << " " << a.h(a) << " " << b.f().v << " " << b.h(b) << " " << c.twice(c) << "\n";
+}

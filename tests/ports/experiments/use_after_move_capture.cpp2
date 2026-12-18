@@ -1,0 +1,20 @@
+// Experiment use-after-move (docs/experiments/use-after-move.md): a capture
+// `s$` moved in its function expression's body may be used after it is
+// assigned again. use_after_move_capture_error.cpp2 is the rejected case.
+// flags: -experiment=use-after-move
+#include <iostream>
+#include <string>
+
+take: (move s: std::string) = { std::cout << "took " << s << "\n"; }
+
+main: () = {
+    s: std::string = "hello";
+    f := :() = {
+        take(move s$);
+        s$ = "again";
+        take(move s$);
+        s$ = "last";
+        std::cout << s$ << "\n";
+    };
+    f();
+}

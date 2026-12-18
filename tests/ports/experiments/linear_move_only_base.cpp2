@@ -1,0 +1,25 @@
+// Experiment linear (docs/EXPERIMENTS.md): the move assignment that @linear
+// generates moves a base that has a move assignment and no copy assignment.
+// flags: -experiment=linear
+#include <iostream>
+#include <memory>
+owner: type = {
+    public p: std::unique_ptr<int> = ();
+    operator=: (out this) = { }
+    operator=: (out this, v: int) = { p = unique.new<int>(v); }
+    operator=: (out this, move that) = { std::cout << "owner(move) "; }
+    operator=: (inout this, move that) = { std::cout << "owner=move "; }
+}
+token: @linear type = {
+    this: owner = (4);
+    public q: int = 0;
+    done: (move this) = { std::cout << p* << q << "\n"; }
+}
+main: () = {
+    a: token = ();
+    b: token = (move a);
+    c: token = ();
+    (move c).done();
+    c = (move b);
+    c.done();
+}

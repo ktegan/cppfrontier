@@ -1,0 +1,21 @@
+// Source: LANGUAGE.md "Moves and last use": what `find` of a standard map
+// returns, and its element's `second`, are of unknown type, so a local's
+// type decides when the Cpp1 is compiled: a copy of a map's value,
+// `v := it*.second`, owns its data and refers to nothing, and `key` and `v`
+// are moved at their last uses, as upstream does. An iterator still refers
+// to its container: `names` is not moved while `first` is used.
+sink: (move s: std::string) -> std::size_t = s.size();
+take: (copy v: std::vector<std::string>) -> std::size_t = v.size();
+main: () = {
+    m: std::map<std::string, std::string> = ();
+    m["apple"] = "red";
+    key: std::string = "apple";
+    it := m.find(key);
+    v := it*.second;
+    std::cout << sink(key) << "\n";
+    std::cout << sink(v) << "\n";
+    names: std::vector<std::string> = ("x", "yy");
+    first := names.begin();
+    std::cout << take(names) << "\n";
+    std::cout << first* << "\n";
+}

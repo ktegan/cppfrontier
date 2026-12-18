@@ -1,0 +1,38 @@
+// Source: expressions.md "..< and ..=": `contains` tests the half-open
+// interval `first <= x && x < last`, so a range of a forward iterator with
+// `<` but no `--` works, and a floating-point range contains each value
+// before its last. Integers compare by value, also of mixed signedness, so
+// `(-5 ..< 5).contains(u)` is true for a `u64 u` of 3, and the safety.md idiom
+// `(0 ..< v.size()).contains(i)` is false for an `int i` of -1. Upstream's
+// compares with `back()`, which steps the last back with `--`, and converts a
+// negative bound or value to unsigned, so the first is false.
+cursor: type = {
+    p: int = 0;
+    operator=: (out this, x: int) = { p = x; }
+    operator=: (out this, that) = { p = that.p; }
+    operator*: (this) -> int = p;
+    operator++: (inout this) -> forward cursor = { p++; return this; }
+    operator<=>: (this, that) -> std::strong_ordering = p <=> that.p;
+}
+main: () = {
+    r := cursor(1) ..< cursor(5);
+    std::cout << r.contains(cursor(1)) << r.contains(cursor(4)) << r.contains(cursor(5)) << "\n";
+    a := 1 ..< 5;
+    std::cout << a.contains(0) << a.contains(1) << a.contains(4) << a.contains(5) << "\n";
+    b := 1 ..= 5;
+    std::cout << b.contains(5) << b.contains(6) << "\n";
+    c := 5 ..< 2;
+    std::cout << c.contains(3) << c.contains(5) << "\n";
+    d := 0.5 ..< 2.5;
+    std::cout << d.contains(0.5) << d.contains(2.25) << d.contains(2.5) << "\n";
+    e := 0.5 ..= 2.0;
+    std::cout << e.contains(2.0) << e.contains(2.0001) << "\n";
+    u: u64 = 3;
+    big: u64 = 0xffffffffffffffff;
+    std::cout << (-5 ..< 5).contains(u) << (-5 ..< 5).contains(big) << "\n";
+    i: i64 = -1;
+    std::cout << (0u ..< 10u).contains(i) << (0u ..< 10u).contains(9) << "\n";
+    v: std::vector<int> = (1, 2, 3);
+    std::cout << (0 ..< v.size()).contains(i) << (0 ..< v.size()).contains(2) << "\n";
+    std::cout << ('a' ..= 'z').contains('q') << ('a' ..= 'z').contains('A') << "\n";
+}

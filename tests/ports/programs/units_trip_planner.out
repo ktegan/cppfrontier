@@ -1,0 +1,25 @@
+units 2.7
+     home -> station      1.20 km by walk  <home->station>
+  station -> harbour     54.00 km by train  <station->harbour>
+  harbour -> lighthouse    7.50 km by bike  <harbour->lighthouse>
+lighthouse -> cafe         0.80 km by walk  <lighthouse->cafe>
+total 63500.0 m over 4 legs
+home        08:15
+station     08:29 - 08:39
+harbour     09:15 - 09:25
+lighthouse  09:50 - 10:00
+cafe        10:10
+trip 115min (01:55)
+a = -1500 m, |a| = 1500 m, a.abs() = 1500 m
+area 600000 m^2s^0
+sprint 11.11 m/s = 40.0 km/h
+faster than a bike: 1
+clamped 30
+longest: station->harbour
+lighthouse->cafe 576s
+home->station 864s
+harbour->lighthouse 1500s
+station->harbour 2160s
+walk: 1440s
+bike: 1500s
+train: 2160s

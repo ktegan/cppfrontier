@@ -1,0 +1,21 @@
+// Source: hello-world.md "Order-independent by default" and
+// function-expressions.md: a namespace-scope constant bound to a function
+// expression whose body calls a later function with a deduced return type,
+// or uses the token of a later deduced operator, is defined after that
+// function, as a function or object definition is. Upstream defines the
+// constant first, before it declares the function, which does not compile.
+twice :== :(x: int) -> _ = later(x) * 2;
+N: namespace = {
+    add :== :(a: V, b: V) = (a + b) + inc(1);
+    inc: (x: int) -> _ = x + 1;
+}
+f: std::function<int()> = :() -> int = later(3) * 3;
+later: (x: int) -> _ = x + 10;
+V: type = {
+    public x: int = 0;
+    operator=: (out this, v: int) = { x = v; }
+    operator+: (this, o: V) -> _ = x + o.x;
+}
+main: () = {
+    std::cout << twice(1) << " " << N::add(V(2), V(5)) << " " << f() << "\n";
+}

@@ -1,0 +1,8 @@
+bump defer 2
+7
+suffix defer hi
+same defer hi!
+hi!?
+local defer local
+local deferred defer no
+no moved

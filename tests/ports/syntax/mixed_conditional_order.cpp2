@@ -1,0 +1,20 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2, and LANGUAGE.md "Mixed files":
+// a constant that an earlier declaration names moves ahead past Cpp1 lines and
+// a whole `#ifdef` ... `#endif` between them, as `width` moves before `Frame`,
+// but not into or out of a branch of a conditional directive, which would
+// change whether it is compiled: `depth`, named by `Probe` in a branch that is
+// not taken, stays after the `#endif` for `main`.
+#include <iostream>
+#define WITH_PROBE 0
+Frame: type = { public w: int = width; }
+#ifdef FRAME_LOG
+#define FRAME_TRACE 1
+#endif
+width: int == 3;
+#if WITH_PROBE
+Probe: type = { public d: int = depth; }
+#endif
+depth: int == 4;
+main: () = {
+    std::cout << Frame().w << " " << depth << "\n";
+}

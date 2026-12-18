@@ -1,0 +1,25 @@
+// Source: Cpp1 [class.derived]: a base may be named through a type alias, and
+// its members are found as through its own name. `d`'s base `B` is `b<int>`
+// and `e`'s base `C` is `c`, so their member `p` hides the namespace's
+// pointer `p` and `p + 1` adds to an int. In the template `g`, the base `G<T>`,
+// an alias of `b<T>`, is dependent, so its `p` is `this->p`. Upstream reports
+// `p + 1` as pointer arithmetic.
+pv: int = 0;
+p: *int = pv&;
+b: @struct <T> type = { p: T = 5; }
+c: @struct type = { p: int = 6; }
+B: type == b<int>;
+C: type == c;
+d: @struct type = { this: B = (); get: (this) -> int = p + 1; }
+e: @struct type = { this: C = (); get: (this) -> int = p + 1; }
+G: <T> type == b<T>;
+g: @struct <T> type = {
+    this: G<T> = ();
+    get: (this) -> T = p + 2;
+}
+main: () = {
+    x: d = ();
+    y: e = ();
+    z: g<int> = ();
+    std::cout << x.get() << y.get() << z.get() << "\n";
+}

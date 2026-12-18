@@ -1,0 +1,18 @@
+// A std::optional holds a value of its own type or none, never a
+// std::nullopt_t, so testing for one is constant false; `is void` tests
+// for no value. Upstream emits the false test.
+// errors-from: clang
+// expect-error: (10,58): error: 'is std::nullopt_t' is never true for a std::optional; write 'is void' to test for no value
+// expect-error: (15,17): error: 'is std::nullopt_t' is never true for a std::optional; write 'is void' to test for no value
+// expect-error: (16,19): error: 'is ::std::nullopt_t' is never true for a std::optional; write 'is void' to test for no value
+#include <optional>
+O: type == std::optional<std::string>;
+f: (o: O) -> std::string = inspect o -> std::string { is std::nullopt_t = "none"; is _ = "some"; };
+main: () = {
+    opt: std::optional<int> = ();
+    if opt is void { std::cout << "none\n"; }
+    n: std::nullopt_t = std::nullopt;
+    a := opt is std::nullopt_t;
+    b := (opt) is ::std::nullopt_t;
+    std::cout << a << b << (n is std::nullopt_t) << "\n";
+}

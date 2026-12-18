@@ -1,0 +1,29 @@
+// Source: written for cppfrontier. A receiver is not moved at its last use
+// when a candidate of the call takes it as `inout this`, which an rvalue
+// would not call: `s.f(5)` calls the `inout this` overload though another
+// takes `this`. Upstream moves `s` and calls the `in this` one, or fails to
+// compile. A receiver that a `move this` candidate takes is moved, as
+// upstream: `m.g()` and `p.g()` call the `move this` overload of `g`.
+S: type = {
+    public n: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { std::cout << "copy "; n = that.n; }
+    operator=: (out this, move that) = { std::cout << "move "; n = that.n; }
+    f: (inout this, x: int) = { n += x; std::cout << "inout " << n << "\n"; }
+    f: (this, x: std::string) = std::cout << "in " << x << "\n";
+}
+T: type = {
+    operator=: (out this) = { }
+    operator=: (out this, that) = { }
+    g: (this) = { std::cout << "in\n"; }
+    g: (inout this) = { std::cout << "inout\n"; }
+    g: (move this) = { std::cout << "move\n"; }
+}
+take: (move p: T) = { p.g(); }
+main: () = {
+    s: S = ();
+    s.f(5);
+    m: T = ();
+    m.g();
+    take(T());
+}

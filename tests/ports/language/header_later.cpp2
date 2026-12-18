@@ -1,0 +1,32 @@
+// Declarations that name a header's declarations before its `#include`
+// line follow that line: a function whose signature names them, a type that
+// holds them or whose member function's signature names them, a type template
+// whose `requires` clause names a header's concept, an object of a
+// header type, a namespace's function template, and the UFCS function object
+// that an object's initializer calls for a header's function.
+// An `#include` of the header in a skipped `#if` group before them does not
+// declare it.
+#include <iostream>
+#ifdef HEADER_LATER_UNDEFINED
+#include "header_later_files/shapes.h2"
+#endif
+area: (p: shapes::point) -> int = p.x * p.x;
+holder: type = {
+    public p: shapes::point = (5);
+    public k: shapes::kind = shapes::kind::large;
+}
+printer: type = {
+    show: (this, p: shapes::point) -> int = p.x + 1;
+}
+twice_five: int = (5).doubled();
+wrapper: <T: type> type requires shapes::has_x<T> = { public t: T = (); }
+origin: shapes::point = (2);
+geo: namespace = {
+    twice: <T> (v: T) -> shapes::point = shapes::scale(v, 2);
+}
+#include "header_later_files/shapes.h2"
+main: () = {
+    h: holder = ();
+    std::cout << area(h.p) << " " << (h.k == shapes::kind::large) << " "
+              << geo::twice(origin).x << " " << printer().show(origin) << " " << twice_five << " " << wrapper<shapes::point>().t.x << "\n";
+}

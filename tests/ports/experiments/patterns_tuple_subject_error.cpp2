@@ -1,0 +1,36 @@
+// Experiment patterns (docs/experiments/patterns.md): outside a template, a
+// tuple pattern whose subject is not a tuple-like type, an array or an
+// aggregate with one element per name is `invalid-inspect`, with or without
+// `is _`, as is a destructuring `is T(a, b)` of such a `T` in an
+// instantiation.
+// flags: -experiment=patterns
+// errors-from: clang
+// expect-error: patterns_tuple_subject_error.cpp2(17,8): error: the tuple pattern '(x, y)' cannot take apart the subject, of type 'std::variant<int, double>', which is not a tuple-like type, an array or an aggregate of 2 elements
+// expect-error: patterns_tuple_subject_error.cpp2(21,8): error: the tuple pattern '(x, _)' cannot take apart the subject, of type 'int', which is not a tuple-like type, an array or an aggregate of 2 elements
+// expect-error: patterns_tuple_subject_error.cpp2(24,8): error: the tuple pattern '(x, y, z)' cannot take apart the subject, of type 'std::pair<int, int>', which is not a tuple-like type, an array or an aggregate of 3 elements
+// expect-error: patterns_tuple_subject_error.cpp2(28,33): error: the destructuring '(a, b)' cannot take apart its value, of type 'std::variant<int, double>', which is not a tuple-like type, an array or an aggregate of 2 elements
+
+#include <utility>
+#include <variant>
+
+variant: (v: std::variant<int, double>) -> int = inspect v -> int {
+    is (x, y) = 1;
+    is _ = 0;
+};
+number: (v: int) -> int = inspect v -> int {
+    is (x, _) = x;
+};
+pair: (p: std::pair<int, int>) -> int = inspect p -> int {
+    is (x, y, z) = 1;
+    is _ = 0;
+};
+template_value: <T> (v: T) -> int = inspect v -> int {
+    is std::variant<int, double>(a, b) = 1;
+    is _ = 0;
+};
+main: () = {
+    _ = variant(1);
+    _ = number(2);
+    _ = pair(std::pair(1, 2));
+    _ = template_value(std::variant<int, double>(1));
+}

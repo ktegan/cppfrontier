@@ -1,0 +1,41 @@
+// Source: docs/UPSTREAM_AUDIT.md (integer division checks). A division check
+// begins on the line of its `/` or `%`, also when the denominator begins on
+// a later line, so a violation reports the operator's line, as upstream's.
+#include <filesystem>
+#include <functional>
+#include <iostream>
+#include <source_location>
+#include <stdexcept>
+
+report: (msg: * const char, copy where: std::source_location) = {
+    throw(std::runtime_error(std::filesystem::path(where.file_name()).filename().string() +
+        "(" + std::to_string(where.line()) + "): " + msg));
+}
+
+attempt: (f: std::function<() -> int>) = {
+    try { std::cout << f() << "\n"; }
+    catch (e: std::exception) { std::cout << e.what() << "\n"; }
+}
+
+main: () = {
+    cpp2::type_safety.set_handler(report&);
+    zero: int = 0;
+    attempt(:() -> int = {
+        a: int = 10;
+        return a
+            /
+            (zero$ +
+             0);
+    });
+    attempt(:() -> int = {
+        a: int = 10;
+        return a * 2 %
+            (zero$
+             * 3);
+    });
+    attempt(:() -> int = {
+        a: int = 10;
+        return a / (zero$ +
+                    1) / zero$;
+    });
+}

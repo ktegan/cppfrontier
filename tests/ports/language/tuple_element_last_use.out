@@ -1,0 +1,14 @@
+35 a string assigned to a tuple's view
+36 a string assigned by the view's type
+44 a string assigned through an inout parameter
+42 a string assigned through an out parameter
+34 a string assigned to a pair's view
+37 a string assigned to a variant's view
+41 a string assigned through an alias of std
+32 a string assigned through get_if
+40 a string assigned through get_if by type
+38 a string assigned through get_if inout
+42 a string assigned through a get_if pointer
+50 a string assigned through a get_if pointer by type
+49 a string assigned through a copied get_if pointer
+25 a string the tuple copies

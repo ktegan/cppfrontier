@@ -1,0 +1,134 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <cppfrontier/ir.hpp>
+#include <cppfrontier/options.hpp>
+
+namespace cppfrontier {
+
+struct document_symbol final {
+    std::string name;
+    symbol_id id = invalid_symbol;
+    declaration_kind kind = declaration_kind::object;
+    source_span span;
+};
+
+struct document_symbols final {
+    std::uint64_t version = 0;
+    std::vector<document_symbol> symbols;
+};
+
+struct definition_response final {
+    bool found = false;
+    source_span span;
+    // A definition in an included header: the header's canonical path, and
+    // its URI, that of the open document at that path or else a `file:` URI.
+    std::string path;
+    std::string uri;
+};
+
+struct hover_response final {
+    bool found = false;
+    // The name or call the text is about.
+    source_span span;
+    // Cpp2 text: what the name declares or refers to, with its type, or the
+    // function a call calls; then the type in each instantiation that differs.
+    std::string text;
+};
+
+// A place in an open document or in a file.
+struct location_response final {
+    std::string uri;
+    // The file's canonical path, for one that is not open.
+    std::string path;
+    source_span span;
+};
+
+struct document_request final {
+    std::string uri;
+    std::uint64_t version = 0;
+    std::string source;
+};
+
+// The path of a `file:` URI, percent-decoded, or empty for another URI.
+[[nodiscard]] auto uri_path(std::string_view uri) -> std::string;
+
+class language_server final {
+public:
+    language_server();
+    // Documents are translated with `options`, such as its experiments and
+    // include directories. A document whose URI is a `file:` URI is at its
+    // path, and a header it includes that is open is read from its text.
+    explicit language_server(translation_options options);
+    language_server(language_server&&) noexcept;
+    auto operator=(language_server&&) noexcept -> language_server&;
+    ~language_server();
+
+    // Translates a document and checks it with Clang.
+    auto open_document(const document_request& request) -> document_symbols;
+    // Translates a document. Until `check_document`, its diagnostics are the
+    // translator's, with Clang's from its last check outside the
+    // declarations that changed since.
+    auto translate_document(const document_request& request) -> document_symbols;
+    // Checks a translated document with Clang, which binds the facts that
+    // hover, definitions and references read. After a check, only the
+    // function bodies of the declarations that changed are parsed; the rest
+    // keeps what the last check found, until `recheck_document`. Returns the
+    // URIs whose diagnostics may have changed: the document's, and those of
+    // the headers where Clang reported diagnostics.
+    auto check_document(const std::string& uri) -> std::vector<std::string>;
+    // Whether the latest translation of `uri` is not checked yet.
+    [[nodiscard]] auto check_pending(const std::string& uri) const -> bool;
+    // Checks every function body of a document whose last check parsed only
+    // some, as `check_document` does. Once `stop` is true, which it asks
+    // between top-level declarations, the check ends and changes nothing.
+    auto recheck_document(const std::string& uri, const std::function<bool()>& stop = {})
+        -> std::vector<std::string>;
+    [[nodiscard]] auto recheck_pending(const std::string& uri) const -> bool;
+    // Builds the precompiled preamble of a checked document's declarations,
+    // which a check after an edit reuses but does not build.
+    auto prepare_document(const std::string& uri) -> void;
+    [[nodiscard]] auto prepare_pending(const std::string& uri) const -> bool;
+    // The open documents, other than `uri`, whose translation read the
+    // document or file `uri` as an included header, or looked for one at its
+    // path, which a change to it changes.
+    [[nodiscard]] auto dependents(const std::string& uri) const -> std::vector<std::string>;
+    // The version and text of an open document.
+    [[nodiscard]] auto document_text(const std::string& uri) const
+        -> std::optional<std::pair<std::uint64_t, std::string>>;
+    // Returns the URIs of the headers whose diagnostics the document gave.
+    auto close_document(const std::string& uri) -> std::vector<std::string>;
+    [[nodiscard]] auto symbols(const std::string& uri) const -> const document_symbols&;
+    // The translator's diagnostics and Clang's, with those Clang reported in
+    // the document as a header of another open document. For a URI that is
+    // not open, the version is not compared.
+    [[nodiscard]] auto diagnostics(const std::string& uri, std::uint64_t version) const
+        -> std::vector<diagnostic>;
+    [[nodiscard]] auto goto_definition(const std::string& uri, std::uint64_t version,
+                                       source_position position) const -> definition_response;
+    [[nodiscard]] auto hover(const std::string& uri, std::uint64_t version,
+                             source_position position) const -> hover_response;
+    // The names in the open documents that refer to what the name at
+    // `position` declares or refers to, and with `declaration` its declaration.
+    [[nodiscard]] auto references(const std::string& uri, std::uint64_t version,
+                                  source_position position, bool declaration) const
+        -> std::vector<location_response>;
+    // The bytes of Clang state a document holds: its preamble, and the
+    // facts and diagnostics of its last check.
+    [[nodiscard]] auto memory(const std::string& uri) const -> std::size_t;
+
+private:
+    struct state;
+    std::unique_ptr<state> state_;
+};
+}

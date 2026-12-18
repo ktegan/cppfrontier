@@ -1,0 +1,21 @@
+// Source: Cpp1 [temp.local] (a member of a base that is not dependent hides a
+// class template's parameter of its name). In `holder`, `T` reads as the
+// template parameter in Cpp2 and as the base's data member `T` in Cpp1, so
+// `get: (this) -> int = T;` returns the member's 3 and `x is T` does not
+// compile; the base `named` hides `U` by its member type. A dependent base,
+// `box<T>`, hides nothing, and neither does a base whose members are named
+// otherwise. Upstream emits them as written.
+// expect-error: base_member_hides_template_parameter_error.cpp2(14,10): error: a member 'T' of a base hides the template parameter 'T' in Cpp1 - rename one
+// expect-error: base_member_hides_template_parameter_error.cpp2(19,10): error: a member 'U' of a base hides the template parameter 'U'
+base: type = { public T: int = 3; }
+named: type = { U: type == double; }
+box: <V> type = { public T: int = 4; }
+other: type = { public n: int = 5; }
+holder: <T> type = {
+    this: base = ();
+    get: (this) -> int = T;
+    test: (this, x: int) -> bool = x is T;
+}
+nested: <U> type = { this: named = (); value: U = (); }
+fine: <T> type = { this: box<T> = (); this: other = (); value: T = (); }
+main: () = { }

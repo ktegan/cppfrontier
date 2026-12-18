@@ -1,0 +1,18 @@
+// Source: expressions.md "is": `x is (pred)` of a `std::optional` or
+// `std::expected` applies `pred` to the value `x` holds, and is false when it
+// holds none, as for the alternative of a `std::variant`; a predicate whose
+// parameter is the optional or expected type takes `x` itself. Upstream
+// passes `x` to every predicate, so `o is (:(v: int) -> bool = v == 3;)` is
+// false.
+main: () = {
+    o: std::optional<int> = 3;
+    n: std::optional<int> = ();
+    std::cout << (o is (:(x: int) -> bool = x == 3;)) << (o is (:(x) -> bool = x == 3;))
+              << (n is (:(x: int) -> bool = x == 3;))
+              << (o is (:(p: std::optional<int>) -> bool = p.has_value();))
+              << (n is (:(p: std::optional<int>) -> bool = !p.has_value();)) << "\n";
+    e: std::expected<int, std::string> = 4;
+    u: std::expected<int, std::string> = std::unexpected(std::string("bad"));
+    std::cout << (e is (:(x: int) -> bool = x == 4;)) << (u is (:(x: int) -> bool = x == 4;))
+              << (u is (:(x: std::expected<int, std::string>) -> bool = !x.has_value();)) << "\n";
+}

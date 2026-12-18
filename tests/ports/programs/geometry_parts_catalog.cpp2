@@ -1,0 +1,270 @@
+// Source: written for cppfrontier as a larger program that wraps a Cpp1
+// header-only library. Exercises: a mixed file whose Cpp1 geometry library
+// has class templates, variadic templates, macros and overloaded operators,
+// used from Cpp2 for a parts catalog with std::expected error handling,
+// std::variant shapes, std::span, std::format with custom formatters, and an
+// unordered_map keyed by a @hashable Cpp2 type.
+
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <expected>
+#include <format>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <numeric>
+#include <ranges>
+#include <span>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <variant>
+#include <vector>
+
+// ---- the Cpp1 library ------------------------------------------------------
+namespace geo {
+
+#define GEO_REQUIRE(cond, msg) \
+    do { if (!(cond)) throw std::logic_error(std::string("geo: ") + (msg)); } while (0)
+
+#define GEO_SQUARE(x) ((x) * (x))
+
+template <typename T, int N>
+struct vec {
+    T v[N] {};
+    constexpr T& operator[](int i) { return v[i]; }
+    constexpr T const& operator[](int i) const { return v[i]; }
+    friend constexpr vec operator+(vec a, vec const& b) { for (int i = 0; i < N; ++i) a.v[i] += b.v[i]; return a; }
+    friend constexpr vec operator-(vec a, vec const& b) { for (int i = 0; i < N; ++i) a.v[i] -= b.v[i]; return a; }
+    friend constexpr vec operator*(vec a, T s) { for (auto& x : a.v) x *= s; return a; }
+    friend constexpr vec operator*(T s, vec a) { return a * s; }
+    friend constexpr bool operator==(vec const&, vec const&) = default;
+    vec& operator+=(vec const& b) { *this = *this + b; return *this; }
+};
+
+template <typename T, int N>
+constexpr T dot(vec<T, N> const& a, vec<T, N> const& b) {
+    T s {};
+    for (int i = 0; i < N; ++i) s += a[i] * b[i];
+    return s;
+}
+
+template <typename T, int N>
+T length(vec<T, N> const& a) { return std::sqrt(dot(a, a)); }
+
+using vec2 = vec<double, 2>;
+
+template <typename... Ts>
+std::string join(std::string_view sep, Ts const&... xs) {
+    std::string out;
+    bool first = true;
+    ((out += (first ? "" : std::string(sep)), out += std::format("{}", xs), first = false), ...);
+    return out;
+}
+
+inline double shoelace(std::span<vec2 const> pts) {
+    GEO_REQUIRE(pts.size() >= 3, "polygon needs 3 points");
+    double a = 0;
+    for (std::size_t i = 0; i < pts.size(); ++i) {
+        auto const& p = pts[i];
+        auto const& q = pts[(i + 1) % pts.size()];
+        a += p[0] * q[1] - q[0] * p[1];
+    }
+    return std::abs(a) / 2;
+}
+
+} // namespace geo
+
+template <typename T, int N>
+struct std::formatter<geo::vec<T, N>> : std::formatter<T> {
+    auto format(geo::vec<T, N> const& v, std::format_context& ctx) const {
+        auto out = ctx.out();
+        *out++ = '(';
+        for (int i = 0; i < N; ++i) {
+            if (i) { *out++ = ','; *out++ = ' '; }
+            ctx.advance_to(out);
+            out = std::formatter<T>::format(v[i], ctx);
+        }
+        *out++ = ')';
+        return out;
+    }
+};
+
+// ---- Cpp2 ------------------------------------------------------------------
+
+part_id: @value @hashable type = {
+    public family: std::string = ();
+    public serial: int = 0;
+    operator=: (out this, f: std::string, s: int) = { family = f; serial = s; }
+    to_string: (this) -> std::string = std::format("{}-{:04}", family, serial);
+}
+
+circle: @struct type = { center: geo::vec2 = (); radius: double = 0; }
+rect: @struct type = { corner: geo::vec2 = (); size: geo::vec2 = (); }
+polygon: @struct type = { points: std::vector<geo::vec2> = (); }
+
+shape: type == std::variant<circle, rect, polygon>;
+
+area: (s: shape) -> double = {
+    return inspect s -> double {
+        is circle = std::numbers::pi * GEO_SQUARE((s as circle).radius);
+        is rect = (s as rect).size[0] * (s as rect).size[1];
+        is polygon = geo::shoelace((s as polygon).points);
+        is _ = 0.0;
+    };
+}
+
+describe: (s: shape) -> std::string = {
+    if s is circle {
+        c := s as circle;
+        return std::format("circle at {:.1f} r={}", c.center, c.radius);
+    }
+    if s is rect {
+        r := s as rect;
+        return std::format("rect {:.1f} + {:.1f}", r.corner, r.size);
+    }
+    return std::format("polygon of {} points", (s as polygon).points.size());
+}
+
+parse_error: @enum type = { empty; unknown_kind; bad_number; arity; }
+
+error_text: (e: parse_error) -> std::string_view = {
+    if e == parse_error::empty        { return "empty spec"; }
+    if e == parse_error::unknown_kind { return "unknown kind"; }
+    if e == parse_error::bad_number   { return "bad number"; }
+    return "wrong number of values";
+}
+
+numbers: (text: std::string_view) -> std::expected<std::vector<double>, parse_error> = {
+    out: std::vector<double> = ();
+    for text | std::views::split(' ') do (tok) {
+        word := std::string_view(tok.begin(), tok.end());
+        if word.empty() { continue; }
+        value: double = 0;
+        res := std::from_chars(word.data(), std::to_address(word.end()), value);
+        if res.ec != std::errc() || res.ptr != std::to_address(word.end()) {
+            return std::unexpected(parse_error::bad_number);
+        }
+        out.push_back(value);
+    }
+    return out;
+}
+
+make_shape: (kind: std::string_view, vals: std::vector<double>) -> std::expected<shape, parse_error> = {
+    if kind == "circle" {
+        if vals.ssize() != 3 { return std::unexpected(parse_error::arity); }
+        return shape(circle((:geo::vec2 = (vals[0], vals[1])), vals[2]));
+    }
+    if kind == "rect" {
+        if vals.ssize() != 4 { return std::unexpected(parse_error::arity); }
+        return shape(rect((:geo::vec2 = (vals[0], vals[1])), (:geo::vec2 = (vals[2], vals[3]))));
+    }
+    if kind == "poly" {
+        if vals.ssize() < 6 || vals.ssize() % 2 != 0 { return std::unexpected(parse_error::arity); }
+        p: polygon = ();
+        for std::views::iota(0, vals.ssize() / 2) do (i) {
+            p.points.push_back((:geo::vec2 = (vals[2 * i], vals[2 * i + 1])));
+        }
+        return shape(p);
+    }
+    return std::unexpected(parse_error::unknown_kind);
+}
+
+parse_shape: (spec: std::string_view) -> std::expected<shape, parse_error> = {
+    if spec.empty() { return std::unexpected(parse_error::empty); }
+    colon := spec.find(':');
+    if colon == std::string_view::npos { return std::unexpected(parse_error::unknown_kind); }
+    kind := spec.substr(0, colon);
+    return numbers(spec.substr(colon + 1))
+        .and_then(:(v: std::vector<double>) = make_shape(kind$, v));
+}
+
+catalog_entry: @struct type = {
+    name: std::string = ();
+    form: shape = ();
+    qty: int = 0;
+}
+
+main: () -> int = {
+    specs: std::vector<std::pair<part_id, std::string>> = (
+        (part_id("PL", 1), "rect: 0 0 4 2.5"),
+        (part_id("PL", 2), "circle: 1 1 0.5"),
+        (part_id("GS", 7), "poly: 0 0 4 0 4 3"),
+        (part_id("GS", 8), "poly: 0 0 1"),
+        (part_id("XX", 1), "blob: 1 2"),
+        (part_id("PL", 3), "rect: 1 1 x 2"),
+        (part_id("HX", 1), "poly: 1 0 0.5 0.866 -0.5 0.866 -1 0 -0.5 -0.866 0.5 -0.866"),
+        (part_id("PL", 4), "")
+    );
+
+    catalog: std::unordered_map<part_id, catalog_entry> = ();
+    errors: std::map<std::string, std::string> = ();
+    qty := 1;
+    for specs do (s) {
+        r := parse_shape(s.second);
+        if r {
+            catalog[s.first] = catalog_entry(s.first.to_string(), r.value(), qty);
+        } else {
+            errors[s.first.to_string()] = error_text(r.error());
+        }
+        qty += 2;
+    }
+
+    keys: std::vector<part_id> = ();
+    for catalog do (kv) { keys.push_back(kv.first); }
+    std::ranges::sort(keys, :(a: part_id, b: part_id) -> bool = a.to_string() < b.to_string());
+
+    std::cout << "-- catalog --\n";
+    total_area := 0.0;
+    for keys do (k) {
+        e := catalog.at(k)&;
+        a := area(e*.form);
+        total_area += a * e*.qty;
+        std::cout << std::format("{:8} x{:<2} {:8.3f}  {}\n", e*.name, e*.qty, a, describe(e*.form));
+    }
+    std::cout << std::format("stock area {:.3f}\n", total_area);
+
+    std::cout << "-- rejected --\n";
+    for errors do (kv) { std::cout << kv.first << ": " << kv.second << "\n"; }
+
+    // Library templates and operators from Cpp2.
+    a: geo::vec2 = (3.0, 4.0);
+    b: geo::vec2 = (1.0, -2.0);
+    c := a + b * 2.0;
+    d := 0.5 * (a - b);
+    std::cout << std::format("a={} b={} c={} d={}\n", a, b, c, d);
+    std::cout << std::format("|a|={} a.b={} a==a:{} a==b:{}\n", geo::length(a), geo::dot(a, b), a == a, a == b);
+    acc: geo::vec2 = ();
+    for (a, b, c, d) do (p) { acc += p; }
+    std::cout << std::format("sum={:.2f}\n", acc);
+    std::cout << geo::join(", ", 1, "two", 3.5, a, part_id("Z", 9).to_string()) << "\n";
+
+    i3: geo::vec<int, 3> = ();
+    i3[0] = 1;
+    i3[2] = GEO_SQUARE(3);
+    std::cout << std::format("i3={} dot={}\n", i3, geo::dot(i3, i3));
+
+    // The library's macro throws a Cpp1 exception through Cpp2.
+    try {
+        tri: std::vector<geo::vec2> = (a, b);
+        _ = geo::shoelace(tri);
+    }
+    catch (e: std::logic_error) {
+        std::cout << "caught: " << e.what() << "\n";
+    }
+
+    // Hash lookups with a Cpp2 key.
+    probe := part_id("GS", 7);
+    std::cout << "has GS-0007: " << catalog.contains(probe) << ", has GS-0008: " << catalog.contains(part_id("GS", 8)) << "\n";
+    std::cout << "hash stable: " << (std::hash<part_id>()(probe) == std::hash<part_id>()(part_id("GS", 7))) << "\n";
+
+    // Monadic chains over expected.
+    for ("circle: 0 0 2", "rect: 1", "poly:") do (spec) {
+        msg := parse_shape(spec)
+            .transform(:(s: shape) = std::format("{:.2f}", area(s)))
+            .or_else(:(e: parse_error) -> std::expected<std::string, parse_error> = std::string("error: ") + std::string(error_text(e)));
+        std::cout << spec << " => " << msg.value() << "\n";
+    }
+    return 0;
+}

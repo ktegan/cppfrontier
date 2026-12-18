@@ -1,0 +1,13 @@
+// A list range '(a, b)' is a std::initializer_list, whose elements are const,
+// so a loop parameter over it is not 'inout' or 'move'; 'in', 'copy' and
+// 'forward' bind a const element.
+// expect-error: (7,20): error: the elements of a list range are const, so a loop parameter over them cannot be 'inout' or 'move' - write 'in' or 'copy'
+// expect-error: (8,21): error: the elements of a list range are const, so a loop parameter over them cannot be 'inout' or 'move' - write 'in' or 'copy'
+f: (xs...: int) = {
+    for (1, 2) do (inout x) { x++; }
+    for (xs...) do (move x: int) { _ = x; }
+    for (1, 2) do (copy x) { x++; }
+    for (1, 2) do (forward x) { _ = x; }
+    for (1, 2) do (x) { _ = x; }
+}
+main: () = { f(1); }

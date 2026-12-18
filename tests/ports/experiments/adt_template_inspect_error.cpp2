@@ -1,0 +1,38 @@
+// Experiments adt and patterns (docs/EXPERIMENTS.md): a case named with other
+// template arguments than the subject's, Opt<int>::none for an Opt<double>,
+// is another type's case, which covers none of the subject's, also for the
+// subject `this` in the template. An inspect in a template is checked in each
+// instantiation, so `any<int>` covers its subject and `any<double>` does not.
+// flags: -experiment=adt -experiment=patterns
+// errors-from: clang
+// expect-error: inspect of 'Opt<double>' does not cover Opt<double>::none - add alternatives or 'is _'
+// expect-error: inspect of 'Opt<double>' does not cover Opt<double>::some, Opt<double>::none - add alternatives or 'is _' (in `Opt<double>::or_else`)
+// expect-error: inspect of 'Opt<double>' does not cover Opt<double>::some - add alternatives or 'is _' (in `any<double>`)
+// expect-error: inspect of 'W<int>::E' does not cover W<int>::E::b - add alternatives or 'is _' (in `nested<int>`)
+W: <T> type = { E: @enum type = { a; b; } }
+Opt: @adt <T> type = {
+    some: (v: T);
+    none: ();
+    or_else: (this, d: T) -> T = inspect this -> T {
+        is Opt<int>::some = d;
+        is Opt<int>::none = d;
+    };
+}
+
+get: (o: Opt<double>) -> int = inspect o -> int {
+    is Opt<double>::some = 1;
+    is Opt<int>::none = 2;
+};
+
+any: <T> (o: Opt<T>) -> int = inspect o -> int {
+    is Opt<int>::some = 1;
+    is Opt<T>::none = 2;
+};
+
+nested: <T> (e: W<T>::E) -> int = inspect e -> int { is (W<T>::E::a) = 1; };
+
+main: () = {
+    o: Opt<double> = Opt<double>::none();
+    std::cout << get(o) << any<int>(Opt<int>::none()) << any<double>(o) << o.or_else(1.0)
+              << nested<int>(W<int>::E::a) << "\n";
+}

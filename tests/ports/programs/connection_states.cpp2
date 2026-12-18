@@ -1,0 +1,103 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a connection state machine over a std::variant of
+// @struct state types and one of event types, an inspect expression with
+// type alternatives, is and as on variants, std::visit with generic lambdas
+// that capture (`c$`) and branch with `if constexpr` on a local type
+// alias, and string interpolation.
+
+#include <iostream>
+#include <string>
+#include <variant>
+#include <vector>
+
+closed: @struct type = { reason: std::string = "initial"; }
+listening: @struct type = { port: int = 0; }
+syn_received: @struct type = { port: int = 0; peer: std::string = (); }
+established: @struct type = { peer: std::string = (); bytes: int = 0; }
+closing: @struct type = { peer: std::string = (); pending: int = 0; }
+
+state: type == std::variant<closed, listening, syn_received, established, closing>;
+
+ev_listen: @struct type = { port: int = 0; }
+ev_syn: @struct type = { peer: std::string = (); }
+ev_ack: @struct type = { }
+ev_data: @struct type = { size: int = 0; }
+ev_close: @struct type = { }
+ev_timeout: @struct type = { }
+
+event: type == std::variant<ev_listen, ev_syn, ev_ack, ev_data, ev_close, ev_timeout>;
+
+name_of: (s: state) -> std::string = inspect s -> std::string {
+    is closed = "CLOSED";
+    is listening = "LISTEN";
+    is syn_received = "SYN_RCVD";
+    is established = "ESTABLISHED";
+    is closing = "CLOSING";
+    is _ = "?";
+};
+
+// One overloaded visitor per state: the result is the next state.
+step: (s: state, e: event) -> state = {
+    if s is closed {
+        if e is ev_listen { return listening((e as ev_listen).port); }
+        return s;
+    }
+    if s is listening {
+        l := s as listening;
+        if e is ev_syn { return syn_received(l.port, (e as ev_syn).peer); }
+        if e is ev_close { return closed("stopped listening"); }
+        return s;
+    }
+    if s is syn_received {
+        r := s as syn_received;
+        if e is ev_ack { return established(r.peer, 0); }
+        if e is ev_timeout { return listening(r.port); }
+        return s;
+    }
+    if s is established {
+        c := s as established;
+        return std::visit(:(ev) -> state = {
+            T: type == std::remove_cvref_t<decltype(ev)>;
+            if constexpr std::is_same_v<T, ev_data> { return established(c$.peer, c$.bytes + ev.size); }
+            else if constexpr std::is_same_v<T, ev_close> { return closing(c$.peer, c$.bytes % 7); }
+            else if constexpr std::is_same_v<T, ev_timeout> { return closed("idle (c$.peer)$"); }
+            else { return c$; }
+        }, e);
+    }
+    if s is closing {
+        c := s as closing;
+        if e is ev_ack {
+            if c.pending > 1 { return closing(c.peer, c.pending - 1); }
+            return closed("closed by (c.peer)$");
+        }
+        return s;
+    }
+    return s;
+}
+
+describe: (s: state) -> std::string = std::visit(:(x) -> std::string = {
+    T: type == std::remove_cvref_t<decltype(x)>;
+    if constexpr std::is_same_v<T, closed> { return "closed: (x.reason)$"; }
+    else if constexpr std::is_same_v<T, established> { return "(x.peer)$ sent (x.bytes)$"; }
+    else if constexpr std::is_same_v<T, closing> { return "(x.pending)$ pending"; }
+    else { return "port (x.port)$"; }
+}, s);
+
+main: () = {
+    script: std::vector<event> = (
+        ev_listen(8080), ev_data(5), ev_syn("10.0.0.2"), ev_timeout(), ev_syn("10.0.0.3"),
+        ev_ack(), ev_data(100), ev_data(250), ev_close(), ev_ack(), ev_ack(), ev_ack(), ev_ack(),
+        ev_listen(9090), ev_syn("10.0.0.4"), ev_ack(), ev_timeout()
+    );
+    s: state = closed();
+    transitions := 0;
+    for script do (e) {
+        next := step(s, e);
+        if next.index() != s.index() {
+            transitions++;
+            std::cout << "(name_of(s))$ -> (name_of(next))$  [(describe(next))$]\n";
+        }
+        s = next;
+    }
+    std::cout << "(transitions)$ transitions, final (name_of(s))$\n";
+}

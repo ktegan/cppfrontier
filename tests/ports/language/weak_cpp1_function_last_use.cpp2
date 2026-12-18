@@ -1,0 +1,13 @@
+// Source: LANGUAGE.md "Moves and last use": a local made by a call of a
+// function that Cpp1 lines declare returning a `std::weak_ptr`,
+// `h := observe(o);`, observes `o` rather than owning it, so a later
+// `h.lock()` keeps `o` from being moved before it: `take` copies.
+// Upstream moves `o`, and the lock finds it expired.
+inline std::weak_ptr<std::string> observe(const std::shared_ptr<std::string>& p) { return p; }
+take: (copy x: std::shared_ptr<std::string>) -> std::size_t = x*.size();
+main: () = {
+    o: std::shared_ptr<std::string> = std::make_shared<std::string>("a string a Cpp1 function's weak_ptr observes");
+    h := observe(o);
+    n := take(o);
+    std::cout << n << " " << (h.lock() != nullptr) << "\n";
+}

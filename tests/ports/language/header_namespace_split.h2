@@ -1,0 +1,17 @@
+// The header that header_namespace_split.cpp2 includes: a namespace that
+// nominates a nested one, an anonymous namespace, and constants and a
+// constexpr function that the including file evaluates.
+a: namespace = {
+    b: namespace = {
+        bf: () -> int = 1;
+        bt: type = { public v: int = 5; }
+    }
+    using b::_;
+    af: () -> int = bf() + 1;
+    hsq: (x: int) -> int == x * x;
+    hk: int == hsq(3);
+}
+_: namespace = {
+    hidden: () -> int = 100;
+}
+hcall: () -> int = hidden();

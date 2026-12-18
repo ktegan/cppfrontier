@@ -1,0 +1,21 @@
+// Source: runtime/README.md (`cpp2taylor.h`): a Taylor series constructed or
+// assigned from a list takes its derivatives in order, `(1.0, 2.0, 6.0)` is
+// the first, second and third derivative, and a missing one is zero; its
+// text lists them. Upstream's sets the first derivative from each value in
+// turn, so the series is `( 6 0 0 )`. A derivative of `x * x * x` at 2 seeded
+// with `(1.0, 0.0, 0.0)` is 3x^2, 6x and 6.
+#include <iostream>
+
+cube: @autodiff<"order=3"> type = {
+    f: (x: double) -> (r: double) = { r = x * x * x; }
+}
+
+main: () = {
+    t: cpp2::taylor<double, 3> = (1.0, 2.0, 6.0);
+    std::cout << "(t)$ (t[1])$ (t[2])$ (t[3])$\n";
+    t = (4.0, 5.0);
+    std::cout << "(t)$\n";
+    seed: cpp2::taylor<double, 3> = (1.0, 0.0, 0.0);
+    d := cube::f_d(2.0, seed);
+    std::cout << "(d.r)$ (d.r_d)$\n";
+}

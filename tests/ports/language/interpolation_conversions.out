@@ -1,0 +1,16 @@
+flag named green true c sv nullptr
+true false [1] [ false] 3.5
+true false true true false
+[ true] [true  ] [ true  ] [ false]
+42 [   42] [2a] 0.5 [0.50]
+true text 2.50   text true text 2.5
+point(1) [  point(1)] [**named**] [green  ]
+[  4] [ (empty)]
+(1, "a") [  (1, "a")] (2, 'b', "c") [(2, 'b', "c")  ]
+a é € 😀 [  €]
+a €
+formatter [ formatter] 98 [  98] 62 42 0x2a [ dark]
+bag of 2 [ bag of 2] streamed [ streamed] [4, 5]
+(customize me - no cpp2::to_string overload exists for this type)
+(customize me - no cpp2::to_string overload exists for this type)
+point(1)

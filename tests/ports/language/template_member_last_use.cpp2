@@ -1,0 +1,13 @@
+// Source: LANGUAGE.md "Moves and last use": a member typed by a type
+// parameter of a program class template has the type the object's
+// specialization gives, so `o.text` of `o: rec<std::string>` is a
+// `std::string`, whose `substr` returns a new string that does not refer
+// into `o`, and the last mention `take(o)` moves `o`, as upstream does.
+rec: @struct <T> type = { text: T; n: int; }
+take: (move r: rec<std::string>) -> std::size_t = r.text.size();
+main: () = {
+    o: rec<std::string> = ("an owner long enough to be on the heap", 1);
+    h := o.text.substr(3);
+    n := take(o);
+    std::cout << n << " [" << h << "]\n";
+}

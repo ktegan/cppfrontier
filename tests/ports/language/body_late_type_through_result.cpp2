@@ -1,0 +1,21 @@
+// Source: LANGUAGE.md "Deduced return types and `==` functions": a body that
+// uses a type defined late only through what a function it calls returns
+// or an object it names holds, as a deduced loop variable of `item`, follows
+// that type's definition. `item` is defined late since its member's default
+// is a constant of `color` defined after it.
+#include <iostream>
+main: () = {
+    h: holder = ();
+    for h.items() do (m) { std::cout << m.kind.to_string() << " "; }
+    for all() do (m) { std::cout << m.kind.to_string() << " "; }
+    l: list = ();
+    l.items.resize(1);
+    for l.items do (m) { std::cout << m.kind.to_string(); }
+    std::cout << "\n";
+}
+item: @struct type = { kind: color = color::green; }
+color: @enum type = { red; green; }
+#include <vector>
+holder: type = { items: (this) -> std::vector<item> = (1, item()); }
+all: () -> std::vector<item> = (1, item());
+list: type = { public items: std::vector<item> = (); }

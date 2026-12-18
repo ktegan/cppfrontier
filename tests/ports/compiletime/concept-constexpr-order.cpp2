@@ -1,0 +1,27 @@
+// Source: written for cppfrontier. A type whose constraint names a concept is
+// instantiated by a later type, which checks the concept, so the constexpr
+// functions the concept evaluates, directly or through another concept, are
+// defined before the type, as those a `requires` clause names directly are.
+// Also with a constrained template parameter, a nested type and namespaces.
+box: <T> type requires ok<T> = { public v: T = 1; }
+cbox: <T: ok> type = { public v: T = 2; }
+outer: type = {
+    nbox: <T> type requires geo::flat<T> = { public v: T = 3; }
+    holder: type = { public b: nbox<int> = (); }
+}
+holder: type = {
+    public b: box<int> = ();
+    public c: cbox<long> = ();
+    public h: outer::holder = ();
+}
+ok: <T> concept = fits<T>() && geo::flat<T>;
+fits: <T> () -> bool == sizeof(T) <= limit();
+limit: () -> std::size_t == 8u;
+geo: namespace = {
+    flat: <T> concept = requires (x: T) { x + 1; } && plain();
+    plain: () -> bool == true;
+}
+main: () = {
+    h: holder = ();
+    std::cout << h.b.v << h.c.v << h.h.b.v << "\n";
+}

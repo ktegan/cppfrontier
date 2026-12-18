@@ -1,0 +1,55 @@
+// Source: LANGUAGE.md "Expressions": a function expression is `mutable`
+// only when its body changes a capture. A dereference of a capture of a
+// pointer, `x&$*` or `p$*` for a `*T` capture or one deduced from an
+// address `p := x&`, also parenthesized, `(p$)*`, and of a
+// `std::shared_ptr` or `std::unique_ptr` written or deduced from
+// `shared.new<T>()`, and of a pointer reached from a capture, `h$.p*`,
+// reads the capture: the pointee changes, not the pointer the function
+// expression holds, so `:(v) = total&$* += v;`, as in the docs, can be
+// called through an `in` parameter. A dereference of a value of unknown
+// type, `raw$*` for `raw := owner.get()`, `ptrs$[0]*` or `(held$*)*` for a
+// `std::optional<*int>`, compiles on a const capture, so it is not
+// `mutable` either; a capture of another type changed through `*`, as a
+// `std::optional`, does not, so the decision round makes it `mutable`.
+// With `-translate-only` a dereference of a value of unknown type makes the
+// function expression `mutable`, which an `in` parameter cannot call.
+// decided-by: clang
+each: (f: _, v: std::vector<int>) = { for v do (x) f(x); }
+Holder: @struct type = { p: *int; }
+Pool: type = {
+    items: std::vector<int> = (1, 2, 3);
+    operator=: (out this) = { }
+    each: (this, f: _) = { for items do (x) f(x); }
+}
+main: () = {
+    total := 0;
+    each(:(v) = total&$* += v;, :std::vector<int> = (1, 2, 3));
+    acc: std::atomic<int> = 0;
+    pool: Pool = ();
+    pool.each(:(r: int) = acc&$*.fetch_add(r););
+    out: std::vector<std::string> = ();
+    p: *std::vector<std::string> = out&;
+    pool.each(:(r: int) = p$*.push_back(std::to_string(r)););
+    q := out&;
+    pool.each(:(r: int) = q$*.push_back(std::to_string(r * 2)););
+    pool.each(:(r: int) = (q$)*.push_back(std::to_string(r * 3)););
+    sp := shared.new<int>(0);
+    pool.each(:(r: int) = sp$* += r;);
+    owner: std::unique_ptr<int> = new<int>(0);
+    raw := owner.get();
+    pool.each(:(r: int) = raw$* += r * 10;);
+    std::cout << total << " " << acc.load() << " " << out.size() << out.back() << " ";
+    std::cout << sp* << owner* << " ";
+    n := 0;
+    h: Holder = (n&);
+    ptrs: std::vector<*int> = (n&);
+    pool.each(:(r: int) = h$.p* += r;);
+    pool.each(:(r: int) = ptrs$[0]* += r;);
+    pool.each(:(r: int) = ptrs$.front()* += r;);
+    held: std::optional<*int> = n&;
+    pool.each(:(r: int) = (held$*)* += r;);
+    std::cout << n << "\n";
+    o: std::optional<int> = 1;
+    bump := :() -> int = { o$* += 1; return o$*; };
+    std::cout << bump() << bump() << " " << o* << "\n";
+}

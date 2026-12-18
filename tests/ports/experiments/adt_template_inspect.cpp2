@@ -1,0 +1,39 @@
+// Experiments adt and patterns (docs/EXPERIMENTS.md): an inspect of a class
+// template @adt covers it when it names each case with the subject's template
+// arguments, in a template and in a specialization; inside the template its
+// own parameters, Opt<T>, or its name alone name the subject `this`'s type,
+// and an alias names the specialization it aliases.
+// flags: -experiment=adt -experiment=patterns
+#include <iostream>
+
+Opt: @adt <T> type = {
+    some: (v: T);
+    none: ();
+    or_else: (this, d: T) -> T = inspect this -> T {
+        is Opt<T>::some(v) = v;
+        is Opt::none = d;
+    };
+}
+IntOpt: type == Opt<int>;
+
+doubled: (o: Opt<int>) -> int = inspect o -> int {
+    is IntOpt::some(v) = 2 * v;
+    is IntOpt::none = 0;
+};
+
+get: <T> (o: Opt<T>, d: T) -> T = inspect o -> T {
+    is Opt<T>::some(v) = v;
+    is Opt<T>::none = d;
+};
+
+half: (o: Opt<double>) -> double = inspect o -> double {
+    is Opt<double>::some(v) = v / 2.0;
+    is Opt<double>::none = 0.0;
+};
+
+main: () = {
+    std::cout << get<int>(Opt<int>::some(3), 9) << " " << get<int>(Opt<int>::none(), 9) << "\n";
+    std::cout << half(Opt<double>::some(5.0)) << " " << half(Opt<double>::none()) << "\n";
+    o: Opt<int> = Opt<int>::none();
+    std::cout << o.or_else(4) << " " << doubled(Opt<int>::some(6)) << "\n";
+}

@@ -1,0 +1,112 @@
+// Source: written for cppfrontier as a multi-file program. A register
+// allocator split over two `.h2` headers in a subdirectory, found through an
+// include directory (`-I`), one including the other, and two translation
+// units. Exercises: an IR namespace with an @enum of opcodes, a @flag_enum
+// of register classes, @ordered @hashable virtual registers in unordered
+// maps, a @union operand holding a register, an immediate or a label, a
+// @copyable instruction, live intervals by backward data flow over loops,
+// linear-scan allocation with spilling in the other unit, keeping a vector
+// alive while a std::ranges::max_element iterator into it is used, and an
+// interpreter that checks the rewritten programs compute the same results.
+// Upstream: moves the vector into std::ranges::max_element, whose result
+// is then std::ranges::dangling, and its @hashable types do not work as
+// std::unordered_map keys.
+// flags: -I register_allocator_files
+// link: register_allocator_files/alloc.tu.cpp2
+#include "liveness.h2"
+
+interpret: (p: ir::program) -> std::vector<i64> = {
+    regs: std::unordered_map<ir::vreg, i64> = ();
+    labels := p.labels();
+    out: std::vector<i64> = ();
+    val := :(o: ir::operand) -> i64 = {
+        if o.is_imm() { return o.imm(); }
+        return regs&$*[o.reg()];
+    };
+    pc: std::size_t = 0;
+    steps := 0;
+    while pc < p.code.size() next steps++ {
+        assert(steps < 10000);
+        ins := p.code[pc];
+        pc++;
+        if ins.op == ir::opcode::li || ins.op == ir::opcode::mov { regs[ins.dst] = val(ins.args[0]); }
+        else if ins.op == ir::opcode::add { regs[ins.dst] = val(ins.args[0]) + val(ins.args[1]); }
+        else if ins.op == ir::opcode::sub { regs[ins.dst] = val(ins.args[0]) - val(ins.args[1]); }
+        else if ins.op == ir::opcode::mul { regs[ins.dst] = val(ins.args[0]) * val(ins.args[1]); }
+        else if ins.op == ir::opcode::blt {
+            if val(ins.args[0]) < val(ins.args[1]) { pc = labels.at(ins.args[2].target()); }
+        }
+        else if ins.op == ir::opcode::jmp { pc = labels.at(ins.args[0].target()); }
+        else if ins.op == ir::opcode::print { out.push_back(val(ins.args[0])); }
+        else if ins.op == ir::opcode::ret {
+            out.push_back(val(ins.args[0]));
+            break;
+        }
+    }
+    return out;
+}
+
+// sum of i*i for i in 0..<n, and a factorial, sharing registers
+build: (n: i64) -> ir::program = {
+    p: ir::program = ();
+    i := p.li(0);
+    sum := p.li(0);
+    limit := p.li(n);
+    one := p.li(1);
+    p.label("loop");
+    sq := p.bin(ir::opcode::mul, i, i);
+    s2 := p.bin(ir::opcode::add, sum, sq);
+    p.mov(sum, s2);
+    i2 := p.bin(ir::opcode::add, i, one);
+    p.mov(i, i2);
+    p.blt(i, limit, "loop");
+    p.print(sum);
+    f := p.li(1);
+    k := p.li(1);
+    six := p.li(6);
+    p.label("fact");
+    f2 := p.bin(ir::opcode::mul, f, k);
+    p.mov(f, f2);
+    k2 := p.bin(ir::opcode::add, k, one);
+    p.mov(k, k2);
+    p.blt(k, six, "fact");
+    p.print(f);
+    t := p.bin(ir::opcode::sub, f, sum);
+    p.ret(t);
+    ir::built_programs++;
+    return p;
+}
+
+main: () = {
+    p := build(5);
+    p.dump(std::cout);
+    results := interpret(p);
+    std::cout << "results:";
+    for results do (r) { std::cout << " " << r; }
+    std::cout << "\n";
+
+    ivs := ra::intervals(p);
+    for ivs do (iv) {
+        std::cout << "(iv.reg.to_string():>4)$ [(iv.start:2)$, (iv.end:2)$] len (iv.length())$\n";
+    }
+    overlaps := 0;
+    for 0 ..< ivs.ssize() do (a) {
+        for (a + 1) ..< ivs.ssize() do (b) {
+            if ivs[a].overlaps(ivs[b]) { overlaps++; }
+        }
+    }
+    std::cout << "overlapping pairs (overlaps)$\n";
+
+    for (2, 3, 6) do (k) {
+        alloc := ra::linear_scan(ivs, k);
+        std::cout << "-- (k)$ registers: (alloc.spills)$ spills\n";
+        if k == 3 {
+            for ra::rewrite(p, alloc) do (line) { std::cout << "   " << line << "\n"; }
+        }
+    }
+    count := 0;
+    ir::for_each_reg(p, :(r: ir::vreg) = { count&$*++; _ = r; });
+    std::cout << "registers (count)$ of (p.reg_count())$, programs built (ir::built_programs)$\n";
+    flags := ir::reg_class::caller_saved | ir::reg_class::argument;
+    std::cout << "(flags)$ (ir::opcode::blt)$\n";
+}

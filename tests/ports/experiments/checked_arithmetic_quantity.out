@@ -1,0 +1,21 @@
+120
+violation: integer addition overflow
+-56
+violation: integer subtraction overflow
+28
+-100
+violation: integer multiplication overflow
+-128
+violation: integer multiplication overflow
+-56
+violation: integer multiplication overflow
+-56
+violation: integer division overflow
+-128
+violation: integer division overflow
+-128
+violation: integer addition overflow
+-56
+violation: integer addition overflow
+-11
+1 -1.5

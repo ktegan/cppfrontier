@@ -1,0 +1,6 @@
+// expect-error: 2:31 [undeclared-name]
+int twice(int x) { return x * factor; }
+
+main: () = {
+    std::cout << twice(2);
+}

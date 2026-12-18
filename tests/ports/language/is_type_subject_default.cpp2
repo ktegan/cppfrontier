@@ -1,0 +1,17 @@
+// Source: LANGUAGE.md "Types on the left of `is`": a default argument of a
+// function, member function or function expression sees the template
+// parameters and concepts in scope, as a requires clause does, so `T is int`
+// and `inspect T` there query the type, and `x is Num` is `Num<T>`. Upstream
+// emits `cpp2::impl::is<int>(T)`, which does not compile.
+Num: <T> concept = std::integral<T>;
+f: <T> (x: T, b: bool = T is int) -> bool = b;
+g: <T> (x: T, s: std::string = inspect T -> std::string { is int = "int"; is _ = "other"; }) -> std::string = s;
+h: <T> (x: T, n: bool = x is Num) -> bool = n;
+S: type = {
+    m: <T> (this, x: T, b: bool = T is int) -> bool = b;
+}
+main: () = {
+    l := :<T> (x: T, b: bool = T is int) -> bool = b;
+    s: S = ();
+    std::cout << f(1) << f(1.0) << g(1) << g(1.5) << h(1) << h(1.5) << s.m(1) << s.m(1.5) << l(1) << l(1.5) << "\n";
+}

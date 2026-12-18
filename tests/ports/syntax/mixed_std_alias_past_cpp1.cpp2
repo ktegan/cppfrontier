@@ -1,0 +1,10 @@
+// Source: LANGUAGE.md "Using and namespace aliases": a namespace alias of a
+// `std` name moves past a Cpp1 line that does not name it to follow the
+// `#include` written before its first use.
+#include <iostream>
+fs: namespace == std::filesystem;
+show: () = std::cout << "start\n";
+inline void early() { std::cout << "early\n"; }
+#include <filesystem>
+inline std::string name_of() { return fs::path("q/r").filename().string(); }
+main: () = { show(); early(); std::cout << fs::path("a/b").filename().string() << " " << name_of() << "\n"; }

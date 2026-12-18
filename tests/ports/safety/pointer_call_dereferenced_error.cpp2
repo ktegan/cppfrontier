@@ -1,0 +1,19 @@
+// Source: TYPE_INFORMATION.md "Pointers": a call through a dereferenced
+// function pointer, `fp*()` or `(fp*)(v)`, gives the function's result type,
+// as `fp(v)` does.
+// errors-from: clang
+// expect-error: + - pointer arithmetic is illegal - use std::span or gsl::span instead
+// expect-error: [ - pointer arithmetic is illegal - use std::span or gsl::span instead
+// expect-error: + - pointer arithmetic is illegal - use std::span or gsl::span instead
+none: () -> *const int = nullptr;
+first: (v: std::vector<int>) -> *const int = v.data();
+
+main: () = {
+    v: std::vector<int> = (1, 2);
+    fp: *() -> *const int = none&;
+    deduced := first&;
+    _ = fp*() + 1;
+    _ = (deduced*)(v)[1];
+    p := fp*();
+    _ = p + 1;
+}

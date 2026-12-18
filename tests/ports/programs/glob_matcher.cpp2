@@ -1,0 +1,158 @@
+// Source: written for cppfrontier. A glob matcher without regex: '*', '?',
+// character classes '[a-z]', '[!abc]', escapes '\*', and '**' across '/'.
+// Upstream: @struct's generated constructor takes deduced
+// parameters, which a '()' argument cannot initialize.
+
+glob: namespace = {
+
+    token_kind: @enum type = {
+        literal;
+        any_char;
+        any_run;
+        any_path;
+        char_class;
+    }
+
+    token: @struct type = {
+        kind: token_kind = token_kind::literal;
+        ch: char = '\0';
+        ranges: std::vector<std::pair<char, char>> = ();
+        negated: bool = false;
+    }
+
+    class_matches: (t: token, c: char) -> bool = {
+        found := std::ranges::any_of(t.ranges, :(r) = r.first <= c$ && c$ <= r.second);
+        return found != t.negated;
+    }
+
+    compile: (pattern: std::string_view) -> std::vector<token> = {
+        out: std::vector<token> = ();
+        i: size_t = 0;
+        while i < pattern.size() next i++ {
+            c := pattern[i];
+            if c == '\\' && i + 1 < pattern.size() {
+                i++;
+                out.push_back(token(token_kind::literal, pattern[i], (), false));
+            }
+            else if c == '*' {
+                if i + 1 < pattern.size() && pattern[i + 1] == '*' {
+                    i++;
+                    out.push_back(token(token_kind::any_path, '\0', (), false));
+                }
+                else {
+                    out.push_back(token(token_kind::any_run, '\0', (), false));
+                }
+            }
+            else if c == '?' {
+                out.push_back(token(token_kind::any_char, '\0', (), false));
+            }
+            else if c == '[' {
+                t: token = ();
+                t.kind = token_kind::char_class;
+                j := i + 1;
+                if j < pattern.size() && pattern[j] == '!' {
+                    t.negated = true;
+                    j++;
+                }
+                closed := false;
+                while j < pattern.size() next j++ {
+                    if pattern[j] == ']' && !t.ranges.empty() {
+                        closed = true;
+                        break;
+                    }
+                    lo := pattern[j];
+                    hi := lo;
+                    if j + 2 < pattern.size() && pattern[j + 1] == '-' && pattern[j + 2] != ']' {
+                        hi = pattern[j + 2];
+                        j += 2;
+                    }
+                    _ = t.ranges.emplace_back(lo, hi);
+                }
+                if !closed {
+                    out.push_back(token(token_kind::literal, '[', (), false));
+                }
+                else {
+                    out.push_back(t);
+                    i = j;
+                }
+            }
+            else {
+                out.push_back(token(token_kind::literal, c, (), false));
+            }
+        }
+        return out;
+    }
+
+    // Classic backtracking matcher over the compiled tokens.
+    match_at: (tokens: std::vector<token>, ti: size_t, text: std::string_view, si: size_t) -> bool = {
+        if ti == tokens.size() {
+            return si == text.size();
+        }
+        t := tokens[ti];
+        if t.kind == token_kind::any_run || t.kind == token_kind::any_path {
+            k := si;
+            while true {
+                if match_at(tokens, ti + 1, text, k) { return true; }
+                if k == text.size() { return false; }
+                if t.kind == token_kind::any_run && text[k] == '/' { return false; }
+                k++;
+            }
+        }
+        if si == text.size() { return false; }
+        c := text[si];
+        ok: bool = false;
+        if t.kind == token_kind::literal { ok = c == t.ch; }
+        else if t.kind == token_kind::any_char { ok = c != '/'; }
+        else if t.kind == token_kind::char_class { ok = class_matches(t, c); }
+        return ok && match_at(tokens, ti + 1, text, si + 1);
+    }
+
+    matcher: type = {
+        source: std::string;
+        tokens: std::vector<token>;
+
+        operator=: (out this, pattern: std::string_view) = {
+            source = pattern;
+            tokens = compile(pattern);
+        }
+
+        matches: (this, text: std::string_view) -> bool = match_at(tokens, 0, text, 0);
+        pattern: (this) -> std::string_view = source;
+        size: (this) -> size_t = tokens.size();
+    }
+
+    describe: (t: token) -> std::string = {
+        return inspect t.kind -> std::string {
+            is (token_kind::literal) = "'(t.ch)$'";
+            is (token_kind::any_char) = "?";
+            is (token_kind::any_run) = "*";
+            is (token_kind::any_path) = "**";
+            is _ = "[(t.ranges.size())$ ranges(std::string(t.negated as int, '!'))$]";
+        };
+    }
+}
+
+main: () = {
+    files: std::vector<std::string> = (
+        "src/main.cpp", "src/util/strings.cpp", "src/util/strings.h",
+        "include/app.h", "README.md", "docs/a.md", "docs/guide/b.md",
+        "test_1.txt", "test_22.txt", "*star*", "data[1].csv"
+    );
+    patterns: std::vector<std::string> = (
+        "*.md", "**.md", "src/*.cpp", "src/**", "**/*.h", "test_?.txt",
+        "test_[0-9]*.txt", "[!st]*", "\\*star\\*", "data[[]1].csv", "[abc"
+    );
+    for patterns do (p) {
+        m: glob::matcher = p;
+        hits: std::vector<std::string> = ();
+        for files do (f) {
+            if m.matches(f) { hits.push_back(f); }
+        }
+        std::cout << m.pattern() << " (" << m.size() << " tokens):";
+        for hits do (h) { std::cout << " " << h; }
+        std::cout << "\n";
+    }
+    t := glob::compile("a?[!x-z]**");
+    for t do (tok) { std::cout << glob::describe(tok) << " "; }
+    std::cout << "\n";
+}

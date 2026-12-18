@@ -1,0 +1,19 @@
+// Source: LANGUAGE.md "Moves and last use": a local of unknown type made
+// by a call with an argument that observes a smart pointer,
+// `h2 := relay(h);` for a `std::weak_ptr` `h` and `relay: <T> (x: T) -> T`,
+// observes it too, so a later `h2.lock()` keeps `o` from being moved
+// before it: the optional copies `o`, and `lock()` still finds the string.
+// Upstream moves `o` into the optional, and `lock()` returns an empty pointer
+// once it is reset.
+relay: <T> (x: T) -> T = x;
+size_of: (p: std::shared_ptr<std::string>) -> std::size_t = { if p { return p*.size(); } return 0; }
+main: () = {
+    o: std::shared_ptr<std::string> = std::make_shared<std::string>("a shared string long enough for the heap");
+    h := std::weak_ptr(o);
+    h2 := relay(h);
+    h3 := relay(relay(h2));
+    bag: std::optional<std::shared_ptr<std::string>> = o;
+    std::cout << size_of(bag*) << "\n";
+    bag.reset();
+    std::cout << size_of(h2.lock()) << " " << size_of(h3.lock()) << "\n";
+}

@@ -1,0 +1,56 @@
+// Experiment destructuring (docs/EXPERIMENTS.md): `(a, b) := value;` binds
+// the elements of a pair, tuple or array to deduced locals; `_` discards one.
+// A name's last use, including `return`, is forwarded: it moves an element
+// held by value and leaves one bound by reference, as through std::tie.
+// A name bound from iterators into `v`, or from a pair holding a view of
+// `s`, keeps `v` or `s` from being moved before it.
+// A destructuring after a function expression's `;` begins a new statement.
+// flags: -experiment=destructuring
+#include <algorithm>
+#include <array>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <tuple>
+#include <vector>
+
+divide: (n: int, d: int) -> std::pair<int, int> = (n / d, n % d);
+
+consume: (copy s: std::string) = { std::cout << "consumed " << s << "\n"; }
+
+count: (copy v: std::vector<int>) = { std::cout << "count " << v.size() << "\n"; }
+
+bounds: () = {
+    v: std::vector<int> = (3, 1, 2);
+    (lo, hi) := std::minmax_element(v.begin(), v.end());
+    count(v);
+    std::cout << lo* << hi* << "\n";
+    s: std::string = "a string long enough to live on the heap";
+    (word, n) := std::pair(std::string_view(s), 1);
+    consume(s);
+    std::cout << word.size() << " " << n << "\n";
+}
+
+first: () -> std::unique_ptr<int> = {
+    (p, _) := std::pair(std::make_unique<int>(42), 0);
+    return p;
+}
+
+main: () = {
+    (q, r) := divide(17, 5);
+    std::cout << q << " " << r << "\n";
+    (name, _, age) := std::tuple(std::string("Ada"), 'x', 36);
+    std::cout << name << " " << age << "\n";
+    (x, y, z) := std::array{1, 2, 3};
+    std::cout << x + y + z << "\n";
+    s: std::string = "a string long enough to live on the heap";
+    t: std::string = "t";
+    (a, b) := std::tie(s, t);
+    consume(a);
+    std::cout << "s is [" << s << "] " << b << t << "\n";
+    std::cout << first()* << "\n";
+    square := :(n: int) = n * n;
+    (u, v) := std::pair(3, 4);
+    std::cout << square(u) + square(v) << "\n";
+    bounds();
+}

@@ -1,0 +1,182 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a tokenizer built on @regex members searched at the
+// start of a std::string_view, group positions and texts, an @enum token
+// kind described with inspect, an @struct token built from typed lists, a
+// token stream returning std::optional, a function expression with inout
+// parameters, and a while loop with a next clause. Upstream: a raw string
+// with a delimiter as a @regex member, and the escape '\n' in a character
+// class, which upstream's @regex rejects.
+
+lexer_rx: @regex type = {
+    regex_ws := R"(^\s+)";
+    regex_comment := R"(^//[^\n]*)";
+    regex_number := R"(^(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?)";
+    regex_ident := R"(^[A-Za-z_]\w*)";
+    regex_string := R"q(^"((?:[^"\\]|\\.)*)")q";
+    regex_op := R"(^(==|!=|<=|>=|->|&&|\|\||[-+*/%=<>!(){},;.]))";
+    regex_keyword := R"(^(if|else|while|fn|let|return)$)";
+}
+
+kind: @enum type = {
+    number;
+    identifier;
+    keyword;
+    string_lit;
+    op;
+    comment;
+    error;
+}
+
+token: @struct type = {
+    k: kind = kind::error;
+    text: std::string = "";
+    line: int = 1;
+    col: int = 1;
+}
+
+token_stream: type = {
+    tokens: std::vector<token> = ();
+    pos: std::size_t = 0;
+
+    operator=: (out this, t: std::vector<token>) = { tokens = t; }
+
+    peek: (this) -> std::optional<token> = {
+        if pos < tokens.size() { return tokens[pos]; }
+        return std::nullopt;
+    }
+    next: (inout this) -> std::optional<token> = {
+        t := peek();
+        if t { pos++; }
+        return t;
+    }
+    count_of: (this, k: kind) -> int = {
+        n := 0;
+        for tokens do (t) { if t.k == k { n++; } }
+        return n;
+    }
+}
+
+tokenize: (src: std::string, keep_comments: bool) -> std::vector<token> = {
+    rx: lexer_rx = ();
+    out: std::vector<token> = ();
+    rest: std::string_view = src;
+    line := 1;
+    col := 1;
+
+    advance := :(inout l: int, inout c: int, text: std::string_view) = {
+        for text do (ch) {
+            if ch == '\n' { l++; c = 1; }
+            else { c++; }
+        }
+    };
+
+    steps := 0;
+    while !rest.empty() next steps++ {
+        (ws := rx.regex_ws.search(rest))
+        if ws.matched {
+            n := ws.group_end(0);
+            advance(line, col, rest.substr(0, n));
+            rest.remove_prefix(n);
+            continue;
+        }
+        m := rx.regex_comment.search(rest);
+        if m.matched {
+            text := std::string(m.group(0));
+            if keep_comments { out.push_back(:token = (kind::comment, text, line, col)); }
+            advance(line, col, text);
+            rest.remove_prefix(text.size());
+            continue;
+        }
+        k := kind::error;
+        len: int = 1;
+        text: std::string = ();
+        n := rx.regex_number.search(rest);
+        s := rx.regex_string.search(rest);
+        i := rx.regex_ident.search(rest);
+        o := rx.regex_op.search(rest);
+        if n.matched {
+            k = kind::number;
+            len = n.group_end(0);
+            text = n.group(0);
+        }
+        else if s.matched {
+            k = kind::string_lit;
+            len = s.group_end(0);
+            text = s.group(1);
+        }
+        else if i.matched {
+            len = i.group_end(0);
+            text = i.group(0);
+            k = kind::identifier;
+            if rx.regex_keyword.match(text).matched { k = kind::keyword; }
+        }
+        else if o.matched {
+            k = kind::op;
+            len = o.group_end(0);
+            text = o.group(1);
+        }
+        else {
+            text = std::string(rest.substr(0, 1));
+        }
+        out.push_back(:token = (k, text, line, col));
+        advance(line, col, rest.substr(0, len as std::size_t));
+        rest.remove_prefix(len as std::size_t);
+    }
+    assert(steps as std::size_t >= out.size());
+    return out;
+}
+
+describe: (t: token) -> std::string = {
+    tag := inspect t.k -> std::string {
+        is (kind::number) = "NUM";
+        is (kind::identifier) = "ID";
+        is (kind::keyword) = "KW";
+        is (kind::string_lit) = "STR";
+        is (kind::op) = "OP";
+        is (kind::comment) = "REM";
+        is _ = "ERR";
+    };
+    return "(t.line)$:(t.col)$ (tag)$ '(t.text)$'";
+}
+
+number_value: (text: std::string) -> double = {
+    rx: lexer_rx = ();
+    m := rx.regex_number.match(text);
+    if !m.matched { return 0.0; }
+    whole := std::stod(std::string(m.group(1)));
+    frac_text := std::string(m.group(2));
+    if !frac_text.empty() {
+        whole += std::stod("0." + frac_text);
+    }
+    exp_text := std::string(m.group(3));
+    if !exp_text.empty() {
+        whole *= std::pow(10.0, std::stod(exp_text));
+    }
+    return whole;
+}
+
+main: () = {
+    src: std::string = R"(fn area(r) {
+    // circle area
+    let pi = 3.14159;
+    return pi * r * r;
+}
+let s = "say \"hi\"";
+if area(2) >= 12.5e0 && s != "" { print(s); } @
+)";
+    toks := tokenize(src, true);
+    for toks do (t) { std::cout << describe(t) << "\n"; }
+
+    stream: token_stream = (tokenize(src, false));
+    std::cout << "keywords (stream.count_of(kind::keyword))$, ops (stream.count_of(kind::op))$, errors (stream.count_of(kind::error))$\n";
+    sum := 0.0;
+    while true {
+        t := stream.next();
+        if !t { break; }
+        if t*.k == kind::number {
+            sum += number_value(t*.text);
+        }
+    }
+    std::cout << "sum of numbers (sum)$\n";
+    std::cout << "1.5e2 = (number_value(\"1.5e2\"))$, 42 = (number_value(\"42\"))$\n";
+}

@@ -1,0 +1,21 @@
+// flags: -experiment=exclusivity -experiment=checked-arithmetic
+// errors-from: clang
+// Source: docs/experiments/checked-arithmetic.md. An operator that
+// checked-arithmetic lowers to a cpp2::checked_* helper is still checked as
+// the operator function that the helper calls on a class: `a += a` and
+// `a -= a.n` pass `a` to an `inout` parameter while the other operand reads it.
+// expect-error: exclusivity_checked_arithmetic_error.cpp2(17,10): error: 'a' is passed inout and also used by another argument of the same call
+// expect-error: exclusivity_checked_arithmetic_error.cpp2(18,10): error: 'a' is passed inout and also used by another argument of the same call
+Acc: @value type = {
+    public n: int = 1;
+    operator+=: (inout this, o: Acc) -> forward Acc = { n += o.n; return this; }
+}
+operator-=: (inout a: Acc, x: int) -> forward Acc = { a.n -= x; return a; }
+main: () = {
+    a: Acc = ();
+    i := 1;
+    a += a;
+    a -= a.n;
+    i += i;
+    std::cout << a.n << i;
+}

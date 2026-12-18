@@ -1,0 +1,8 @@
+// The header of trait_header.cpp2 and trait_header_error.cpp2.
+geo: namespace = {
+    Shape: @trait type = {
+        area: (this) -> double;
+        name: (this) -> std::string;
+    }
+    Plain: type = { }
+}

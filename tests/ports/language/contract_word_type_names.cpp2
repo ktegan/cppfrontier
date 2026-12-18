@@ -1,0 +1,22 @@
+// Source: declarations.md "Names" and functions.md "Contracts": `pre` and
+// `post` are contract words only before a contract's `(` or `<`, so they may
+// name types, used as a parameter, return, member, element or local type, also
+// beside a contract.
+pre: type = {
+    public v: int = 1;
+    operator=: (out this, x: int) = { v = x; }
+}
+post: @struct type = { v: int = 2; }
+g: (p: pre) -> int = p.v;
+h: (q: post) -> pre pre(q.v > 0) post(true) = pre(q.v * 10);
+k: (q: post) -> post = q;
+holder: type = {
+    public a: pre = 5;
+    public b: std::vector<post> = ();
+}
+main: () = {
+    x: pre = 3;
+    y: post = (4);
+    std::cout << g(pre(1)) << " " << g(x) << " " << h(y).v << " " << k(y).v << " ";
+    std::cout << holder().a.v << " " << holder().b.ssize() << "\n";
+}

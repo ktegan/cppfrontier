@@ -1,0 +1,36 @@
+// Source: LANGUAGE.md "Lifetimes" (dangling-view): a value inserted into a standard container
+// of views or pointers is stored there, so a temporary of a standard owning
+// type cannot be: `v.push_back(x)`, `v.emplace_back(x)` or `v.insert(at, x)`
+// stores an element, `m[k]` a key, and `m.emplace(k, x)` a key and a mapped
+// value. A stored local, a literal and a container of strings are fine.
+// Upstream emits each, and the stored views dangle.
+// errors-from: clang
+// expect-error: (23,21): error: this expression makes a temporary std::string, which this view or pointer would outlive - store it in a local first
+// expect-error: (24,24): error: this expression makes a temporary std::string
+// expect-error: (25,33): error: this expression makes a temporary std::string
+// expect-error: (26,7): error: this expression makes a temporary std::string
+// expect-error: (27,20): error: this expression makes a temporary std::string
+// expect-error: (28,18): error: this expression makes a temporary std::string
+// expect-error: (29,20): error: this expression makes a temporary std::string
+mk: () -> std::string = "a string long enough to live on the heap";
+main: () = {
+    line: std::string = "key = value";
+    views: std::vector<std::string_view> = ();
+    m: std::map<std::string_view, std::string_view> = ();
+    owned: std::map<std::string_view, std::string> = ();
+    names: std::set<std::string_view> = ();
+    ptrs: std::vector<*const char> = ();
+    views.push_back(mk());
+    views.emplace_back(line.substr(0, 3));
+    views.insert(views.begin(), mk());
+    m[mk()] = "v";
+    m.emplace("k", line + "!");
+    names.insert(mk());
+    ptrs.push_back(mk().c_str());
+    views.push_back(line);
+    views.push_back("literal");
+    owned.emplace("k", mk());
+    strings: std::vector<std::string> = ();
+    strings.push_back(mk());
+    std::cout << views.size() << m.size() << owned.size() << names.size() << ptrs.size() << strings.size() << "\n";
+}

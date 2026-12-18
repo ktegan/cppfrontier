@@ -1,0 +1,60 @@
+// Source: LANGUAGE.md "Moves and last use": a call that passes a local
+// `out`, `head(s, out sv)`, or a view or pointer `inout`, `repoint(s, sv)`
+// or `sv.retarget(s)`, sets it from its other arguments, so when the
+// local is a view, a pointer or another holder by its type, it refers to
+// what they name, also when set inside a statement block, and a later
+// mention of it keeps them from being moved before it. Upstream moves `s`
+// and `v`, and the reads use freed memory.
+sinks: (copy s: std::string) -> int = s.ssize();
+head: (s: std::string, out v: std::string_view) = { v = std::string_view(s).substr(0, 5); }
+second: (v: std::vector<int>, out p: *const int) = { p = v[1]&; }
+repoint: (s: std::string, inout v: std::string_view) = { v = std::string_view(s).substr(1, 4); }
+retarget: (inout v: std::string_view, s: std::string) = { v = std::string_view(s).substr(2, 3); }
+count: (s: std::string, out n: std::size_t) = { n = s.size(); }
+
+viewed: () = {
+    s: std::string = "a string long enough to live on the heap";
+    sv: std::string_view;
+    head(s, out sv);
+    n := sinks(s);
+    std::cout << sv << " " << n << "\n";
+}
+pointed: () = {
+    v: std::vector<int> = (1, 2, 3);
+    p: *const int;
+    second(v, out p);
+    w := v;
+    std::cout << p* << " " << w.ssize() << "\n";
+}
+nested: () = {
+    s: std::string = "another string long enough for the heap";
+    sv: std::string_view;
+    (copy k := 1) { head(s, out sv); _ = k; }
+    n := sinks(s);
+    std::cout << sv << " " << n << "\n";
+}
+repointed: () = {
+    s: std::string = "a string long enough to be repointed to";
+    sv: std::string_view = "init";
+    repoint(s, sv);
+    n := sinks(s);
+    t: std::string = "a string long enough to be retargeted to";
+    tv: std::string_view = "init";
+    tv.retarget(t);
+    m := sinks(t);
+    std::cout << sv << " " << n << " " << tv << " " << m << "\n";
+}
+counted: () = {
+    s: std::string = "a string whose length is counted";
+    n: std::size_t;
+    count(s, out n);
+    m := sinks(s);
+    std::cout << n << " " << m << "\n";
+}
+main: () = {
+    viewed();
+    pointed();
+    nested();
+    repointed();
+    counted();
+}

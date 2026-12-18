@@ -1,0 +1,11 @@
+copy s
+copy s
+move r
+floating 2.500000
+integral 3
+in
+move
+move w
+assigned v s
+floating 2.500000
+int 2

@@ -1,0 +1,21 @@
+// Experiment comprehension (docs/EXPERIMENTS.md): a comprehension's range may
+// be a list, also in grouping parentheses or a pack expansion, which the view
+// holds as an array, so it outlives the statement. An empty list `()` has no
+// element type (comprehension_list_range_error).
+// flags: -experiment=comprehension
+#include <iostream>
+#include <ranges>
+
+squares: <Ts...: type> (xs...: Ts) = {
+    for (for (xs...) do (x) yield x * x) do (v) std::cout << v << " ";
+    std::cout << "\n";
+}
+
+main: () = {
+    doubled := for (1, 2, 3) do (e) yield e * 2;
+    for doubled do (v) std::cout << v << " ";
+    std::cout << "\n";
+    for (for ((4, 5,)) do (e) for (e, 10) do (f) if f != 5 yield f) do (v) std::cout << v << " ";
+    std::cout << "\n";
+    squares(2, 3);
+}

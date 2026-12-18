@@ -1,0 +1,42 @@
+// Source: LANGUAGE.md "Expressions": a function expression is `mutable`
+// only when its body changes a capture, judged by Clang's overload
+// resolution on a const capture. A call of a standard member that reads
+// its object, `size`, `empty`, `contains`, `count`, a string's `substr` or
+// `find`, and `front`, `back`, `at` or `[]` whose result is only read,
+// compiles on the const capture, so the function expression is not
+// `mutable`: it can be called through an `in` parameter, and a view holding
+// it iterated through one. Writing an element, a map's `[]`, passing an
+// element on, or `begin`, whose result may write, does not compile on a
+// const capture, so the decision round makes it `mutable`.
+// With `-translate-only` each call of a member on a capture makes the
+// function expression `mutable`, which an `in` parameter cannot call.
+// decided-by: clang
+bump: (inout x: int) = { x++; }
+call: (f: _) -> _ = f();
+show: (r: _) = { for r do (x) std::cout << x << " "; std::cout << "\n"; }
+main: () = {
+    v: std::vector<int> = (3, 1, 2);
+    s: std::string = "hello";
+    m: std::map<std::string, int> = ();
+    m["a"] = 1;
+    words: std::vector<std::string> = ("a", "bb", "ccc");
+    std::cout << call(:() -> std::size_t = v$.size()) << " ";
+    std::cout << call(:() -> int = v$.front() + v$.back() + v$[1] + v$.at(0)) << " ";
+    std::cout << call(:() -> int = { x := v$.front(); return x; }) << " ";
+    std::cout << call(:() -> std::string = s$.substr(1)) << " ";
+    std::cout << call(:() -> bool = s$.starts_with("he") && s$.find("l") == 2) << " ";
+    std::cout << call(:() -> bool = m$.contains("a") && m$.at("a") == 1 && m$.count("b") == 0) << "\n";
+    lens := std::views::iota(0u, 3u) | std::views::transform(:(i: unsigned) -> std::size_t = i + words$.size(););
+    show(lens);
+    sizes := std::views::iota(0u, 3u) | std::views::transform(:(i: unsigned) -> std::size_t = words$[i].size() + words$.at(i).length() + m$.at("a"););
+    show(sizes);
+    std::cout << call(:() -> bool = s$[0] == 'h' && s$.back() == 'o') << " ";
+    f0 := :() -> std::string = { _ = words$[0].append("!"); return words$.front(); };
+    std::cout << f0() << words[0] << "\n";
+    f1 := :() -> int = { v$.front() = 7; return v$.front(); };
+    f2 := :() -> int = { v$[0] = 8; return v$[0]; };
+    f3 := :() -> int = m$["a"];
+    f4 := :() -> int = { bump(v$.front()); return v$.front(); };
+    f5 := :() -> int = { it := v$.begin(); it* = 5; return v$.front(); };
+    std::cout << f1() << f2() << f3() << f4() << f5() << " " << v.front() << "\n";
+}

@@ -1,0 +1,21 @@
+// Experiment lazy (docs/EXPERIMENTS.md): a lazy object may be const, of a
+// class type, an arithmetic type and an initializer_list type alike; its
+// initializer, which returns the object's type without `const`, still runs
+// on its first use.
+// flags: -experiment=lazy
+#include <any>
+#include <string>
+#include <vector>
+#include <iostream>
+anys: type == std::vector<std::any>;
+count: lazy const i64 = std::ssize(items);
+items: lazy const anys = base;
+base: anys = (1, 2, 3);
+name: lazy const std::string = "items";
+holder: type = {
+    first: lazy const int = std::any_cast<int>(items[0]);
+    get: () -> int = first;
+}
+main: () = {
+    std::cout << name << " " << count << " " << items.size() << " " << holder::get() << "\n";
+}

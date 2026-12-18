@@ -1,0 +1,33 @@
+// Source: LANGUAGE.md "Moves and last use": a container adaptor's `push`
+// and `push_range` insert as `push_back` does, and an inserting member with
+// template arguments, `a.emplace<std::string_view>(s)` or
+// `v.emplace<1>(s)`, inserts its arguments too. A later mention of the
+// holder keeps the string from being moved before it: each `take` copies.
+take: (copy s: std::string) -> std::size_t = { t := s; return t.size(); }
+count: (copy v: std::vector<std::string>) -> std::size_t = { w := v; return w.size(); }
+main: () = {
+    a: std::string = "a string long enough to live on the heap a";
+    q: std::queue<std::string_view> = ();
+    q.push(a);
+    std::cout << take(a) << " [" << q.front() << "]\n";
+
+    b: std::string = "a string long enough to live on the heap b";
+    st: std::stack<std::string_view> = ();
+    st.push(b);
+    std::cout << take(b) << " [" << st.top() << "]\n";
+
+    c: std::string = "a string long enough to live on the heap c";
+    any: std::any = ();
+    _ = any.emplace<std::string_view>(c);
+    std::cout << take(c) << " [" << std::any_cast<std::string_view>(any) << "]\n";
+
+    d: std::string = "a string long enough to live on the heap d";
+    v: std::variant<int, std::string_view> = ();
+    _ = v.emplace<1>(d);
+    std::cout << take(d) << " [" << std::get<1>(v) << "]\n";
+
+    e: std::vector<std::string> = ("a string long enough to live on the heap e");
+    pq: std::priority_queue<std::string_view> = ();
+    pq.push_range(e);
+    std::cout << count(e) << " [" << pq.top() << "]\n";
+}

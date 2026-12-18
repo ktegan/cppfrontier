@@ -1,0 +1,33 @@
+// Source: LANGUAGE.md "Moves and last use": a call of a function whose named
+// return values include a holder, `-> (word: std::string_view, n: std::size_t)`,
+// may return a view into an argument, as one returning a holder does, so a
+// local it initializes refers to the names the call mentions and a later
+// mention keeps them from being moved: `take(s)` copies, as does `take(u)`
+// for a local initialized with one of them, `split(u).word`. Named return
+// values that own their data refer to nothing, and `take(t)` moves.
+// Upstream moves `s` and `u`, and the views read freed memory.
+take: (copy s: std::string) -> std::size_t = s.size();
+split: (s: std::string) -> (word: std::string_view, n: std::size_t) = {
+    word = std::string_view(s).substr(0, s.find(' '));
+    n = word.size();
+}
+measure: (s: std::string) -> (n: std::size_t, spaces: std::ptrdiff_t) = {
+    n = s.size();
+    spaces = std::ranges::count(s, ' ');
+}
+main: () = {
+    s: std::string = "astonishingly long first word, then the rest";
+    r := split(s);
+    ns := take(s);
+    std::cout << ns << " [" << r.word << "] " << r.n << "\n";
+
+    u: std::string = "astonishingly long first word, then the rest";
+    wu := split(u).word;
+    nu := take(u);
+    std::cout << nu << " [" << wu << "]\n";
+
+    t: std::string = "a sentence long enough to be on the heap";
+    m := measure(t);
+    nt := take(t);
+    std::cout << nt << " " << m.n << " " << m.spaces << "\n";
+}

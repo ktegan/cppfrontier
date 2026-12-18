@@ -1,0 +1,35 @@
+// Source: types.md "(A)ssignment, A1": a generalized constructor
+// `(out this, that)` generates the assignments only when none of the more
+// specific copy/move functions is written, and reflect.h2's
+// `@copy_constructible` writes both constructors to get construction alone.
+// Exercises: a type that writes its copy and move constructors is copy and
+// move constructible but not assignable, as Cpp2 has no `= delete`; one that
+// writes only `(out this, that)` is assignable.
+#include <iostream>
+#include <string>
+#include <type_traits>
+
+Tracked: type = {
+    public s: std::string = ();
+    public how: std::string = ();
+    operator=: (out this, x: std::string) = { s = x; }
+    operator=: (out this, that) = { s = that.s; how = "copy"; }
+    operator=: (out this, move that) = { s = that.s; how = "move"; }
+}
+
+General: type = {
+    public n: int = 0;
+    operator=: (out this, v: int) = { n = v; }
+    operator=: (out this, that) = { n = that.n; }
+}
+
+main: () = {
+    a: Tracked = "a";
+    b := a;
+    c := (move a);
+    std::cout << b.how << " " << c.how << " " << std::is_copy_assignable_v<Tracked>
+              << std::is_move_assignable_v<Tracked> << "\n";
+    g: General = 1;
+    g = General(2);
+    std::cout << g.n << " " << std::is_copy_assignable_v<General> << "\n";
+}

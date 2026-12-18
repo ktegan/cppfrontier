@@ -1,0 +1,16 @@
+// A string literal in an interpolation is checked as one outside it: its
+// prefix, its suffix, and the numbers and escapes in its own interpolations,
+// at their source columns.
+// expect-error: (11,29): error: hexadecimal literal '0x' has no digits - '0x' must be followed by a hexadecimal digit
+// expect-error: (12,21): error: a string interpolation '(...)$' is not allowed in a 'u8' string literal - an interpolation is a std::string; use an unprefixed literal
+// expect-error: (13,21): error: a string literal with an interpolation '(...)$' cannot have the suffix 'sv' - an interpolation is a std::string, not a literal
+// expect-error: (14,27): error: '\q' in a string interpolation's expression is not an escape - outside its literals, a backslash escapes only '"' and '\'
+// expect-error: (15,36): error: hexadecimal literal '0x' has no digits - '0x' must be followed by a hexadecimal digit
+main: () = {
+    x := 2;
+    std::cout << "[(\"in (x*0x)$\")$]\n";
+    std::cout << "[(u8\"(x)$\")$]\n";
+    std::cout << "[(\"(x)$\"sv)$]\n";
+    std::cout << "[(\"in (\\q)$\")$]\n";
+    std::cout << "[(\"in (\\\"(x + 0x)$\\\")$\")$]\n";
+}

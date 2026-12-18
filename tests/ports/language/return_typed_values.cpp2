@@ -1,0 +1,20 @@
+// Source: declarations.md "Unnamed declaration expressions": `return :T = v;`
+// returns an unnamed object of any type a declaration may have, a pointer
+// type and a dependent `type T::x` included.
+#include <iostream>
+#include <vector>
+
+first: <T> (x: T) -> type T::value_type = {
+    return :type T::value_type = x[0];
+}
+same: (p: *int) -> *int = {
+    return :*int = p;
+}
+constant: () -> int = {
+    return :const int = 7;
+}
+main: () = {
+    v: std::vector<int> = (5, 6);
+    i := 3;
+    std::cout << first(v) << " " << same(i&)* << " " << constant() << "\n";
+}

@@ -1,0 +1,25 @@
+// Source: expressions.md "inspect" and LANGUAGE.md "Dependent names": an
+// inspect's result type is a type-id, so a dependent one is marked with
+// `type` as anywhere else, `-> type C::value_type`, also inside another type
+// or after `*const`, and a `decltype` result names the subject's type.
+#include <iostream>
+#include <vector>
+
+first: <C> (c: C) -> type C::value_type =
+    inspect c.empty() -> type C::value_type { is (true) = (); is _ = c[0]; };
+
+firsts: <C> (c: C) -> std::vector<type C::value_type> =
+    inspect c.empty() -> std::vector<type C::value_type> { is (true) = (); is _ = (c[0], c[0]); };
+
+address: <C> (c: C) -> *const type C::value_type =
+    inspect c.empty() -> *const type C::value_type { is (true) = nullptr; is _ = c[0]&; };
+
+next: <T> (x: T) -> decltype(x + 1) = inspect x -> decltype(x + 1) { is (0) = 10; is _ = x + 1; };
+
+main: () = {
+    v: std::vector<int> = (4, 5);
+    e: std::vector<int> = ();
+    std::cout << first(v) << " " << first(e) << " " << firsts(v).size() << "\n";
+    std::cout << address(v)* << " " << (address(e) == nullptr) << "\n";
+    std::cout << next(0) << " " << next(5) << "\n";
+}

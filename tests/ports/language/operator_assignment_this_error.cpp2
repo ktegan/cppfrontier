@@ -1,0 +1,38 @@
+// Source: types.md "operator=": `operator=` sets the value of `this`, so
+// `this` can be passed as anything but `in`, which would imply `const`; a
+// destructor, `operator=: (move this)`, takes no other parameters, template
+// parameters included; the Cpp1 `= default` is the body `= { }`, which is
+// memberwise; and a second parameter of the type's own type is `that`, in
+// a template also when written with the template's own parameters.
+// expect-error: (18,17): error: an 'operator=' function's 'this' parameter must be inout, out, or move
+// expect-error: (19,20): error: an 'operator=' function's 'this' parameter must be inout, out, or move
+// expect-error: (20,5): error: a destructor may not have template parameters
+// expect-error: (24,5): error: Cpp2 has no '= default' - an 'operator=' with the body '= { }' is memberwise by default
+// expect-error: (25,5): error: Cpp2 has no '= default' - an 'operator=' with the body '= { }' is memberwise by default
+// expect-error: (28,27): error: an 'operator=' parameter of its own type 'Gizmo' after 'this' must be named 'that'
+// expect-error: (29,34): error: an 'operator=' parameter of its own type 'Gizmo' after 'this' must be named 'that'
+// expect-error: (34,27): error: an 'operator=' parameter of its own type 'Box' after 'this' must be named 'that'
+// expect-error: (35,29): error: an 'operator=' parameter of its own type 'Box' after 'this' must be named 'that'
+Widget: type = {
+    public n: int = 0;
+    operator=: (this, that) = { }
+    operator=: (in this, x: int) = { _ = x; }
+    operator=: <T> (move this) = { t: T = (); _ = t; }
+}
+Gadget: type = {
+    public n: int = 0;
+    operator=: (out this) = default;
+    operator=: (out this, that) = default;
+}
+Gizmo: type = {
+    operator=: (out this, other: Gizmo) = { }
+    operator=: (inout this, move m: Gizmo) = { }
+    operator=: (out this, x: int) = { _ = x; }
+}
+Box: <T, N: int, Ts...: type> type = {
+    operator=: (out this) = { }
+    operator=: (out this, b: Box<T, N, Ts...>) = { }
+    operator=: (inout this, b: Box) = { }
+    operator=: (out this, b: Box<int, N, Ts...>) = { }
+}
+main: () = { }

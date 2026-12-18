@@ -1,0 +1,12 @@
+// A deduced member function whose string literals and comments hold the
+// name of a later deduced function, `twice`, does not wait for it: a word
+// in a literal names nothing, and `twice` calls the member, which Cpp1
+// cannot do before its definition.
+counter: @struct type = {
+    n: int = 0;
+    label: (this) = "twice /*twice*/ " + std::to_string(n) + 'w';
+}
+twice: (c: counter) = c.label() + c.label();
+main: () = {
+    std::cout << twice(counter(1)) << "\n";
+}

@@ -1,0 +1,226 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a B-tree map class template with a concept and a
+// requires clause on its template parameters, nodes owned by
+// std::unique_ptr, node splitting on insert, an in-order visit through a
+// function expression capturing by address, a cpp2::contract_group checking
+// node invariants, and a word count keyed by std::string.
+// Upstream: an unnamed object at expression scope cannot have a deduced
+// type, for the destructuring declarations.
+// flags: -experiment=move-only-to-known-callees -experiment=destructuring
+#include <iostream>
+#include <vector>
+#include <string>
+#include <memory>
+#include <optional>
+#include <concepts>
+#include <algorithm>
+#include <functional>
+#include <map>
+
+checks: cpp2::contract_group = ();
+
+key_like: <T> concept = std::totally_ordered<T> && std::copyable<T>;
+
+btree: <K: type, V: type, Order: int> type
+    requires key_like<K> && (Order >= 3)
+= {
+    node: type = {
+        public keys: std::vector<K> = ();
+        public vals: std::vector<V> = ();
+        public kids: std::vector<std::unique_ptr<node>> = ();
+
+        operator=: (out this) = { }
+
+        leaf: (this) -> bool = kids.empty();
+        full: (this) -> bool = keys.ssize() == Order - 1;
+
+        // index of the first key not less than k
+        lower: (this, k: K) -> std::size_t =
+            (std::lower_bound(keys.begin(), keys.end(), k) - keys.begin()) as std::size_t;
+    }
+
+    root: std::unique_ptr<node> = std::make_unique<node>();
+    count: std::size_t = 0;
+
+    operator=: (out this) = { }
+    operator=: (out this, move that) = { }
+
+    size: (this) -> std::size_t = count;
+
+    find: (this, k: K) -> std::optional<V> = {
+        n: * const node = root.get();
+        while n != nullptr {
+            i := n*.lower(k);
+            if i < n*.keys.size() && n*.keys[i] == k {
+                return n*.vals[i];
+            }
+            if n*.leaf() { return std::nullopt; }
+            n = n*.kids[i].get();
+        }
+        return std::nullopt;
+    }
+
+    split_child: (inout parent: node, i: std::size_t)
+        pre<checks>(parent.kids[i]*.full(), "only a full child is split")
+        pre<checks>(!parent.full())
+    = {
+        child := parent.kids[i].get();
+        mid := (Order - 1) / 2;
+        right := std::make_unique<node>();
+        right*.keys.assign(child*.keys.begin() + mid + 1, child*.keys.end());
+        right*.vals.assign(child*.vals.begin() + mid + 1, child*.vals.end());
+        if !child*.leaf() {
+            for (mid + 1) ..< child*.kids.ssize() do (j) {
+                right*.kids.push_back((move child*.kids[j]));
+            }
+            child*.kids.resize((mid + 1) as std::size_t);
+        }
+        up_key := child*.keys[mid];
+        up_val := child*.vals[mid];
+        child*.keys.resize(mid as std::size_t);
+        child*.vals.resize(mid as std::size_t);
+        _ = parent.keys.insert(parent.keys.begin() + i as std::ptrdiff_t, up_key);
+        _ = parent.vals.insert(parent.vals.begin() + i as std::ptrdiff_t, up_val);
+        _ = parent.kids.insert(parent.kids.begin() + (i + 1) as std::ptrdiff_t, move right);
+    }
+
+    insert_nonfull: (inout n: node, k: K, v: V) -> bool = {
+        i := n.lower(k);
+        if i < n.keys.size() && n.keys[i] == k {
+            n.vals[i] = v;
+            return false;
+        }
+        if n.leaf() {
+            _ = n.keys.insert(n.keys.begin() + i as std::ptrdiff_t, k);
+            _ = n.vals.insert(n.vals.begin() + i as std::ptrdiff_t, v);
+            return true;
+        }
+        if n.kids[i]*.full() {
+            split_child(n, i);
+            if n.keys[i] == k {
+                n.vals[i] = v;
+                return false;
+            }
+            if n.keys[i] < k { i++; }
+        }
+        return insert_nonfull(n.kids[i]*, k, v);
+    }
+
+    insert: (inout this, k: K, v: V) -> bool
+        post<checks>(find(k).has_value())
+    = {
+        if root*.full() {
+            new_root := std::make_unique<node>();
+            new_root*.kids.push_back(move root);
+            root = (move new_root);
+            split_child(root*, 0);
+        }
+        added := insert_nonfull(root*, k, v);
+        if added { count++; }
+        return added;
+    }
+
+    height: (this) -> int = {
+        h := 1;
+        n: * const node = root.get();
+        while !n*.leaf() {
+            n = n*.kids[0].get();
+            h++;
+        }
+        return h;
+    }
+
+    visit: <F> (this, forward f: F) = visit_node(root*, f);
+
+    visit_node: <F> (this, n: node, inout f: F) = {
+        for 0 ..< n.keys.ssize() do (i) {
+            if !n.leaf() { visit_node(n.kids[i]*, f); }
+            f(n.keys[i], n.vals[i]);
+        }
+        if !n.leaf() { visit_node(n.kids.back()*, f); }
+    }
+
+    // Checks the B-tree invariants; returns the number of keys seen.
+    validate: (this) -> (ok: bool, keys_seen: std::size_t) = {
+        ok = true;
+        keys_seen = 0;
+        prev: std::optional<K> = ();
+        visit(:(k: K, _: V) = {
+            p := prev&$;
+            if p*.has_value() && !(p*.value() < k) { ok&$* = false; }
+            p* = k;
+            keys_seen&$*++;
+        });
+    }
+
+    shape: (this) -> std::string = shape_of(root*);
+
+    shape_of: (this, n: node) -> std::string = {
+        s: std::string = "[";
+        for 0 ..< n.keys.ssize() do (i) {
+            if i > 0 { s += " "; }
+            s += cpp2::to_string(n.keys[i]);
+        }
+        s += "]";
+        if !n.leaf() {
+            s += "{";
+            for n.kids do (k) { s += shape_of(k*); }
+            s += "}";
+        }
+        return s;
+    }
+}
+
+word_count: (text: std::string) -> btree<std::string, int, 4> = {
+    t: btree<std::string, int, 4> = ();
+    word: std::string = "";
+    flush := :(inout tree: btree<std::string, int, 4>, inout w: std::string) = {
+        if w.empty() { return; }
+        old := tree.find(w);
+        _ = tree.insert(w, old.value_or(0) + 1);
+        w.clear();
+    };
+    for text do (c) {
+        if std::isalpha(c as u8) {
+            word.push_back(cpp2::unchecked_narrow<char>(std::tolower(c as u8)));
+        } else {
+            flush(t, word);
+        }
+    }
+    flush(t, word);
+    return t;
+}
+
+main: () = {
+    checks.set_handler(:(msg: *const char, copy _: std::source_location) = {
+        std::cout << "contract violation: " << msg << "\n";
+    });
+
+    t: btree<int, std::string, 4> = ();
+    for (5, 1, 9, 3, 7, 2, 8, 6, 4, 10, 0) do (k) {
+        _ = t.insert(k, "v(k)$");
+    }
+    std::cout << "size (t.size())$ height (t.height())$\n";
+    std::cout << t.shape() << "\n";
+    replaced := t.insert(4, "four");
+    std::cout << "replaced? (!replaced)$ find 4: (t.find(4).value_or(\"?\"))$ find 42: (t.find(42).value_or(\"?\"))$\n";
+    (ok, n) := t.validate();
+    std::cout << "valid (ok)$ keys (n)$\n";
+
+    t5: btree<int, int, 5> = ();
+    for 0 ..< 200 do (i) {
+        k := (i * 37) % 211;
+        _ = t5.insert(k, i);
+    }
+    (ok5, n5) := t5.validate();
+    std::cout << "t5 size (t5.size())$ height (t5.height())$ valid (ok5)$ (n5)$\n";
+    sum := 0;
+    t5.visit(:(k: int, v: int) = { sum&$* += k - v; });
+    std::cout << "sum (sum)$\n";
+
+    wc := word_count("The quick brown fox jumps over the lazy dog; the dog sleeps. A fox, a DOG!");
+    std::cout << "distinct words (wc.size())$\n";
+    wc.visit(:(w: std::string, c: int) = {
+        if c > 1 { std::cout << "  (w:>6)$ x(c)$\n"; }
+    });
+}

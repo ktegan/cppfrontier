@@ -1,0 +1,20 @@
+skip: "garbage line here"
+skip: "10.0.0.3 - [11:59] "DELETE /x" 200 1"
+host       hits  bytes    errors paths
+10.0.0.1      3  4.0M          1 3
+10.0.0.2      2  7.0K          0 2
+10.0.0.3      1  512B          1 1
+  ok: 3
+  redirect: 1
+  client_error: 1
+  server_error: 1
+  hour 09: ***
+  hour 10: **
+  hour 11: *
+bad lines: 2
+word 'the' x3
+numbers: 3 summing to 150
+setting width = [80]
+setting height = [24]
+setting title = [My App]
+setting empty = []

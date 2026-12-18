@@ -1,0 +1,68 @@
+// Source: docs/UPSTREAM_AUDIT.md (`@autodiff`): derivatives of functions with
+// `out` and `inout` parameters and an `inout this` member function. The
+// forward derivative initializes an `out` parameter before its derivative,
+// as they are declared, and the reverse derivative leaves an `inout` or `out`
+// parameter and a member with the values the function gives them, which its
+// backprop pass restores while it runs. Upstream cppfront generates `-> ()`
+// for these functions and rejects it.
+#include <cmath>
+#include <iostream>
+
+fw: @autodiff type = {
+    square: (out x: double, y: double) = { x = y * y; }
+    cube: (out x: double, y: double) = {
+        if y > 0.0 { x = y * y; } else { x = y; }
+        x = x * y;
+    }
+    scale: (inout x: double, y: double) = { x = x * y; }
+}
+
+rv: @autodiff<"reverse"> type = {
+    cube: (out x: double, y: double) = {
+        x = y * y;
+        x = x * y;
+    }
+    scale: (inout x: double, y: double) = { x = x * y; }
+}
+
+counter: @autodiff<"reverse"> type = {
+    public a: double = 1.0;
+    scale: (inout this, s: double) -> (r: double) = {
+        a = a * s;
+        r = a * a;
+    }
+}
+
+main: () = {
+    x: double;
+    x_d: double;
+    fw::square_d(out x, out x_d, 3.0, 1.0);
+    std::cout << "square " << x << " " << x_d << "\n";
+    c: double;
+    c_d: double;
+    fw::cube_d(out c, out c_d, 3.0, 1.0);
+    std::cout << "cube " << c << " " << c_d << "\n";
+    s := 2.0;
+    s_d := 1.0;
+    fw::scale_d(s, s_d, 3.0, 0.0);
+    std::cout << "scale " << s << " " << s_d << "\n";
+
+    v: double;
+    v_b := 1.0;
+    y_b := 0.0;
+    rv::cube_b(out v, v_b, 3.0, y_b);
+    std::cout << "cube_b " << v << " " << v_b << " " << y_b << "\n";
+    w := 2.0;
+    w_b := 1.0;
+    y_b = 0.0;
+    rv::scale_b(w, w_b, 3.0, y_b);
+    std::cout << "scale_b " << w << " " << w_b << " " << y_b << "\n";
+
+    p: counter = ();
+    p.a = 2.0;
+    p_b: counter_b = ();
+    s_b := 0.0;
+    r_b := 1.0;
+    r := p.scale_b(p_b, 3.0, s_b, r_b);
+    std::cout << "counter " << r << " " << p.a << " " << p_b.a_b << " " << s_b << " " << r_b << "\n";
+}

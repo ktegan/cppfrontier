@@ -1,0 +1,7 @@
+// expect-error: 4:16 [ufcs-no-viable]
+frob: (x: int) -> int = x + 1;
+size: std::string_view == "abc";
+n: int == size.frob();
+main: () = {
+    std::cout << n;
+}

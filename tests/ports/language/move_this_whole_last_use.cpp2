@@ -1,0 +1,36 @@
+// Source: functions.md "Move/forward from definite last use".
+// Exercises: in a `move this` member function, a statement that uses the
+// object itself, `this`, `this$` or a call of a member function, beside a
+// member, moves neither, since the order of evaluation is unspecified and
+// the object holds the member. Members alone, `s$ + t$`, still move the last
+// one. Upstream moves the member, so `combine(this, s)` may copy the object
+// after its member was moved.
+#include <functional>
+#include <iostream>
+#include <string>
+
+holder: @copyable type = {
+    public s: std::string = "ab";
+    public t: std::string = "cd";
+    operator=: (out this) = { }
+    combine: (copy h: holder, copy x: std::string) -> std::string = h.s + x;
+    get: (this) -> std::string = s;
+    whole: (move this) -> std::string = combine(this, s);
+    called: (move this) -> std::string = combine(holder(), get()) + s;
+    captured: (move this) -> std::function<std::string()> = :() -> std::string = this$.s + s$;
+    member: (move this) -> std::function<std::string()> = :() -> std::string = s$ + (this.s)$;
+    members: (move this) -> std::function<std::string()> = :() -> std::string = s$ + t$;
+}
+
+main: () = {
+    a: holder = ();
+    std::cout << a.whole() << "\n";
+    b: holder = ();
+    std::cout << b.called() << "\n";
+    c: holder = ();
+    std::cout << c.captured()() << "\n";
+    d: holder = ();
+    std::cout << d.member()() << "\n";
+    e: holder = ();
+    std::cout << e.members()() << "\n";
+}

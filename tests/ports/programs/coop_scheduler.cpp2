@@ -1,0 +1,311 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a cooperative scheduler: a @polymorphic_base task with
+// virtual and override functions and a contract-checked slice, derived
+// tasks owned by std::unique_ptr, a variadic spawn<T>, a priority_queue
+// ordered by decltype(later&), observers and task bodies written as function
+// expressions capturing pointers, shared_ptrs and maps, and exceptions
+// caught per slice. Upstream: std::priority_queue without <queue>.
+
+clock_t: type == i64;
+
+task_state: @enum type = {
+    ready;
+    waiting;
+    done;
+    failed;
+}
+
+// The interface every task implements.
+task: @polymorphic_base type = {
+    name_: std::string = ();
+    state_: task_state = task_state::ready;
+    steps_: int = 0;
+
+    operator=: (out this, n: std::string_view) = { name_ = n; }
+
+    name: (this) -> std::string = name_;
+    state: (this) -> task_state = state_;
+    steps: (this) -> int = steps_;
+
+    // Runs one slice; returns the time the task next wants to run.
+    step: (virtual inout this, now: clock_t) -> clock_t;
+    describe: (virtual this) -> std::string = "task (name_)$";
+
+    run_slice: (inout this, now: clock_t) -> clock_t
+        pre(state_ != task_state::done)
+        post(steps_ == steps_$ + 1)
+    = {
+        steps_++;
+        return step(now);
+    }
+
+    finish: (inout this) = { state_ = task_state::done; }
+    fail: (inout this) = { state_ = task_state::failed; }
+    wait: (inout this) = { state_ = task_state::waiting; }
+    wake: (inout this) = { if state_ == task_state::waiting { state_ = task_state::ready; } }
+}
+
+// Counts down, then finishes.
+countdown: type = {
+    this: task;
+    remaining: int;
+    log: *std::vector<std::string>;
+
+    operator=: (out this, n: std::string_view, count: int, sink: *std::vector<std::string>) = {
+        task = n;
+        remaining = count;
+        log = sink;
+    }
+
+    step: (override inout this, now: clock_t) -> clock_t = {
+        log*.push_back("(name())$@(now)$: (remaining)$");
+        remaining--;
+        if remaining <= 0 { finish(); }
+        return now + 10;
+    }
+
+    describe: (override this) -> std::string = "countdown (name())$ ((remaining)$ left)";
+}
+
+// Calls a function until it returns false; the function decides the delay.
+repeating: type = {
+    this: task;
+    body: std::function<(now: clock_t) -> std::optional<clock_t>>;
+
+    operator=: (out this, n: std::string_view, b: std::function<(now: clock_t) -> std::optional<clock_t>>) = {
+        task = n;
+        body = b;
+    }
+
+    step: (override inout this, now: clock_t) -> clock_t = {
+        delay := body(now);
+        if !delay {
+            finish();
+            return now;
+        }
+        return now + delay*;
+    }
+}
+
+// Waits for a signal from another task.
+waiter: type = {
+    this: task;
+    signal: std::shared_ptr<bool>;
+    on_signal: std::function<(t: clock_t) -> void>;
+
+    operator=: (out this, n: std::string_view, s: std::shared_ptr<bool>, f: std::function<(t: clock_t) -> void>) = {
+        task = n;
+        signal = s;
+        on_signal = f;
+    }
+
+    step: (override inout this, now: clock_t) -> clock_t = {
+        if !signal* {
+            wait();
+            return now + 5;
+        }
+        on_signal(now);
+        finish();
+        return now;
+    }
+
+    describe: (override this) -> std::string = {
+        s: std::string = "waiter (name())$";
+        if signal* { s += " (signalled)"; }
+        return s;
+    }
+}
+
+// Fails on its third step.
+flaky: type = {
+    this: task;
+    operator=: (out this, n: std::string_view) = { task = n; }
+
+    step: (override inout this, now: clock_t) -> clock_t = {
+        if steps() == 3 {
+            fail();
+            throw(std::runtime_error("(name())$ broke at (now)$"));
+        }
+        return now + 7;
+    }
+}
+
+entry: @struct type = {
+    when: clock_t = 0;
+    seq: int = 0;
+    index: size_t = 0;
+}
+
+later: (a: entry, b: entry) -> bool = {
+    if a.when != b.when { return a.when > b.when; }
+    return a.seq > b.seq;
+}
+
+scheduler: type = {
+    tasks: std::vector<std::unique_ptr<task>> = ();
+    queue: std::priority_queue<entry, std::vector<entry>, decltype(later&)>;
+    now: clock_t = 0;
+    seq: int = 0;
+    errors: std::vector<std::string> = ();
+    observers: std::vector<std::function<(s: task_state, n: std::string_view) -> void>> = ();
+
+    operator=: (out this) = {
+        queue = (later&);
+    }
+
+    add: (inout this, forward t: std::unique_ptr<task>, at: clock_t) -> size_t = {
+        tasks.push_back(move t);
+        i := tasks.size() - 1;
+        queue.push(entry(at, seq++, i));
+        return i;
+    }
+
+    spawn: <T, Args...> (inout this, at: clock_t, forward args...: Args) -> *T = {
+        p := std::make_unique<T>(args...);
+        raw := p.get();
+        _ = add(move p, at);
+        return raw;
+    }
+
+    observe: (inout this, f: std::function<(s: task_state, n: std::string_view) -> void>) = {
+        observers.push_back(f);
+    }
+
+    notify: (this, t: task) = {
+        for observers do (f) { f(t.state(), t.name()); }
+    }
+
+    run: (inout this, limit: clock_t) -> int = {
+        slices := 0;
+        while !queue.empty() {
+            e := queue.top();
+            if e.when > limit { break; }
+            queue.pop();
+            now = e.when;
+            t := tasks[e.index].get();
+            if t*.state() == task_state::done || t*.state() == task_state::failed {
+                continue;
+            }
+            t*.wake();
+            next: clock_t = now;
+            try {
+                next = t*.run_slice(now);
+            }
+            catch (ex: std::exception) {
+                errors.push_back(ex.what());
+            }
+            slices++;
+            if t*.state() == task_state::ready || t*.state() == task_state::waiting {
+                queue.push(entry(next, seq++, e.index));
+            }
+            else {
+                notify(t*);
+            }
+        }
+        return slices;
+    }
+
+    pending: (this) -> std::vector<std::string> = {
+        out: std::vector<std::string> = ();
+        for tasks do (t) {
+            if t*.state() != task_state::done {
+                out.push_back("(t*.describe())$ [(t*.state().to_string())$]");
+            }
+        }
+        return out;
+    }
+
+    errors_seen: (this) -> std::vector<std::string> = errors;
+    current_time: (this) -> clock_t = now;
+}
+
+// A counter that function expressions share through a pointer.
+stats: @struct type = {
+    finished: int = 0;
+    failed: int = 0;
+    total_delay: clock_t = 0;
+}
+
+make_backoff: (start: clock_t, factor: int, tries: int) -> std::function<(t: clock_t) -> std::optional<clock_t>> = {
+    delay := std::make_shared<clock_t>(start);
+    left := std::make_shared<int>(tries);
+    return :(now: clock_t) -> std::optional<clock_t> = {
+        _ = now;
+        if left$* <= 0 { return std::nullopt; }
+        left$*--;
+        d := delay$*;
+        delay$* *= factor$;
+        return d;
+    };
+}
+
+main: () -> int = {
+    log: std::vector<std::string> = ();
+    s: scheduler = ();
+    st: stats = ();
+
+    s.observe(:(state: task_state, name: std::string_view) = {
+        p := st&$;
+        if state == task_state::done { p*.finished++; }
+        else { p*.failed++; }
+        std::cout << "  observer: (name)$ -> (state.to_string())$\n";
+    });
+
+    c1 := s.spawn<countdown>(0, "alpha", 3, log&);
+    _ = s.spawn<countdown>(5, "beta", 2, log&);
+
+    times: std::vector<clock_t> = ();
+    _ = s.add(std::make_unique<repeating>("backoff", make_backoff(1, 2, 4)), 3);
+    _ = s.add(std::make_unique<repeating>("sampler", :(now: clock_t) -> std::optional<clock_t> = {
+        v := times&$;
+        v*.push_back(now);
+        if v*.size() >= 3u { return std::nullopt; }
+        return 12;
+    }), 1);
+
+    flag := std::make_shared<bool>(false);
+    w := s.spawn<waiter>(2, "listener", flag, :(now: clock_t) = {
+        std::cout << "  listener woke at (now)$\n";
+    });
+    _ = s.add(std::make_unique<repeating>("signaller", :(now: clock_t) -> std::optional<clock_t> = {
+        if now >= 20 {
+            flag$* = true;
+            return std::nullopt;
+        }
+        return 9;
+    }), 4);
+
+    _ = s.spawn<flaky>(6, "flaky");
+
+    slices := s.run(100);
+
+    std::cout << "slices: (slices)$, time: (s.current_time())$\n";
+    for log do (line) { std::cout << "log: (line)$\n"; }
+    std::cout << "sampler saw:";
+    for times do (t) { std::cout << " (t)$"; }
+    std::cout << "\n";
+    for s.errors_seen() do (e) { std::cout << "error: (e)$\n"; }
+    std::cout << "finished: (st.finished)$, failed: (st.failed)$\n";
+    std::cout << "alpha steps: (c1*.steps())$, listener: (w*.describe())$\n";
+
+    // A second run with a time limit leaves tasks pending.
+    s2: scheduler = ();
+    _ = s2.spawn<countdown>(0, "long", 100, log&);
+    _ = s2.spawn<waiter>(0, "never", std::make_shared<bool>(false), :(t: clock_t) = { _ = t; });
+    std::cout << "limited slices: (s2.run(30))$\n";
+    for s2.pending() do (p) { std::cout << "pending: (p)$\n"; }
+
+    // Sort tasks by a key computed through a captured table.
+    weights: std::map<std::string, int> = (("alpha", 3), ("beta", 1), ("gamma", 2));
+    names: std::vector<std::string> = ("gamma", "alpha", "beta", "delta");
+    std::ranges::sort(names, :(a: std::string, b: std::string) -> bool = {
+        wa := 99;
+        wb := 99;
+        if weights$.contains(a) { wa = weights$.at(a); }
+        if weights$.contains(b) { wb = weights$.at(b); }
+        return wa < wb;
+    });
+    for names do (n) { std::cout << n << " "; }
+    std::cout << "\n";
+    return 0;
+}

@@ -1,0 +1,68 @@
+// Source: LANGUAGE.md "Moves and last use": a local that holds an iterator
+// or pointer `c.begin()`, `std::begin(c)`, `c.data()` and the like keeps `c`
+// from being moved while it is used, also for a `c` of a type the
+// translator cannot see: a template parameter, a type depending on one, one
+// deduced from a parameter `_` or from Cpp1 code, or a Cpp1 type. Any
+// member's result, `h.get()` too, may refer into an object of a template
+// parameter's type, so a move-only `h` passes to a `move` parameter after
+// the last use of `id`. Upstream moves `c` into `d`, and the iterator reads
+// the moved-from short string, which is empty.
+#include <string>
+std::string make() { return "ab"; }
+struct handle { int id = 9; handle() = default; handle(handle&&) = default; auto get() const { return id; } };
+struct text { std::string s = "cd"; auto begin() const { return s.begin(); } };
+
+first: <C> (copy c: C) -> char = {
+    it := c.begin();
+    d := c;
+    return it* + (d.size() - d.size());
+}
+first_std: <C> (copy c: C) -> char = {
+    it := std::begin(c);
+    d := c;
+    return it* + (d.size() - d.size());
+}
+first_data: <C> (copy c: C) -> char = {
+    p := c.data();
+    d := c;
+    return p* + (d.size() - d.size());
+}
+first_value: <C> (copy c: C::container_type) -> char = {
+    it := c.begin();
+    d := c;
+    return it* + (d.size() - d.size());
+}
+consume: <T> (move h: T) = { _ = h; }
+take_id: <T> (move h: T) = {
+    id := h.get();
+    std::cout << id << "\n";
+    consume(h);
+}
+first_deduced: (copy c) -> char = {
+    it := c.begin();
+    d := c;
+    return it* + (d.size() - d.size());
+}
+main: () = {
+    s: std::string = "ef";
+    std::cout << first(s) << first_std(s) << first_data(s) << "\n";
+    std::cout << first_value<std::stack<char, std::string>>(s) << first_deduced(s) << "\n";
+
+    m := make();
+    it := m.begin();
+    d := m;
+    std::cout << it* << d.size() << "\n";
+
+    t: text = ();
+    at := t.begin();
+    u := t;
+    std::cout << at* << u.s.size() << "\n";
+
+    take_id(handle());
+
+    // A size is no iterator: `n := w.size()` lets `w` move.
+    w: std::vector<int> = (1, 2);
+    n := w.size();
+    v := w;
+    std::cout << n << v.size() << "\n";
+}

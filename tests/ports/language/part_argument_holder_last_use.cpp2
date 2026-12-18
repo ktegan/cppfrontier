@@ -1,0 +1,39 @@
+// Source: LANGUAGE.md "Moves and last use": a part of a local, of a pointer
+// or holder type, passed to a candidate that may take it `inout`, as an
+// argument, `set(b.v, s)` or `set(vs[0], t)`, as a receiver is, or passed
+// `out`, `get(w, out c.v)`, is assigned from the call's other arguments, so
+// a later mention of the local keeps `s`, `t` or `w` from being moved: each
+// `take` copies. A part of an
+// owning type, `append(o.text, u)`, refers to nothing, and `u` moves.
+// Upstream moves `s`, `t` and `w`, and the views read freed memory.
+box: @struct type = { v: std::string_view = (); n: int = 0; }
+owner: @struct type = { text: std::string = (); }
+set: (inout r: std::string_view, s: std::string) = { r = s; }
+get: (s: std::string, out r: std::string_view) = { r = s; }
+append: (inout r: std::string, s: std::string) = { r += s; }
+take: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    s: std::string = "astonishingly long first word, then the rest";
+    b: box = ();
+    set(b.v, s);
+    ns := take(s);
+    std::cout << ns << " [" << b.v << "]\n";
+
+    t: std::string = "a sentence long enough to be on the heap";
+    vs: std::vector<std::string_view> = (1);
+    set(vs[0], t);
+    nt := take(t);
+    std::cout << nt << " [" << vs[0] << "]\n";
+
+    w: std::string = "astonishingly long first word, then the rest";
+    c: box = ();
+    get(w, out c.v);
+    nw := take(w);
+    std::cout << nw << " [" << c.v << "]\n";
+
+    u: std::string = "a sentence long enough to be on the heap";
+    o: owner = ();
+    append(o.text, u);
+    nu := take(u);
+    std::cout << nu << " [" << o.text << "]\n";
+}

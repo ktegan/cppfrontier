@@ -1,0 +1,17 @@
+// Source: docs/LANGUAGE.md "Division by zero": a `requires` clause or a type in
+// a template's signature is a constant or unevaluated, so a division there is
+// not checked and an `as` passes no source location, a default argument that
+// Clang cannot mangle in the signature.
+#include <array>
+#include <iostream>
+
+f: <N: int> (a: std::array<int, 12 / N>) -> int = a.ssize();
+k: <T> (x: T) -> decltype(x as int) = x as int;
+m: <T> (x: T) -> int requires (sizeof(T) as std::size_t) > 1u = { _ = x; return 2; }
+n: <N: i64> (a: std::array<int, N as std::size_t>) -> i64 = N * a.ssize();
+
+main: () = {
+    a: std::array<int, 6> = ();
+    b: std::array<int, 3> = ();
+    std::cout << f<2>(a) << " " << k(3) << " " << m(2.0) << " " << n<3>(b) << "\n";
+}

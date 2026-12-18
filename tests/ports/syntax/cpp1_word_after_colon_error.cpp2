@@ -1,0 +1,27 @@
+// Source: declarations.md "Unified declarations": the type follows the ':',
+// so a Cpp1 class-key or specifier there is reported with the Cpp2 spelling,
+// in every scope, also before a return type.
+// expect-error: (14,4): error: to define a type X, write 'X: type = { /* body */ }'
+// expect-error: (15,4): error: to define a type S, write 'S: type = { /* body */ }'
+// expect-error: (16,4): error: to define an enumeration E, write 'E: @enum type = { /* enumerators */ }'
+// expect-error: (17,4): error: to define an enumeration F, write 'F: @enum type = { /* enumerators */ }'
+// expect-error: (18,4): error: to define a union U, write 'U: @union type = { /* alternatives */ }'
+// expect-error: (19,4): error: 'constexpr' is not Cpp2 - '==' declares a compile-time constant or function, as 'x: int == 1;'
+// expect-error: (20,10): error: 'inline' is a Cpp1 specifier, which a Cpp2 declaration does not take
+// expect-error: (22,8): error: 'mutable' is a Cpp1 specifier, which a Cpp2 declaration does not take
+// expect-error: (25,8): error: 'static' is written before the name of a function-local object, as 'static x: int = 0;'
+// expect-error: (26,17): error: 'constexpr' is not Cpp2 - '==' declares a compile-time constant or function, as 'x: int == 1;'
+X: class = { }
+S: struct = { x: int = 0; }
+E: enum = { a, b }
+F: enum class : int = { a, b }
+U: union = { a: int; }
+k: constexpr int = 1;
+f: () -> inline int = 1;
+T: type = {
+    m: mutable int = 0;
+}
+main: () = {
+    n: static int = 0;
+    g := :() -> constexpr int = 2;
+}

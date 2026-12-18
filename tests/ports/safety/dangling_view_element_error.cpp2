@@ -1,0 +1,39 @@
+// Source: LANGUAGE.md "Lifetimes" (dangling-view): a list `(a, b)` or a
+// construction `T(a, b)` or `:T = (a, b)` of a std::pair, a std::tuple or a
+// `@struct` type stores each value in its element, so a temporary of a
+// standard owning type cannot initialize a view element, also in a return,
+// an assignment or `v.emplace_back(a, b)`. A stored local, an owning element
+// and a pair converted to one of strings are fine. Upstream emits each, and
+// the views dangle.
+// errors-from: clang
+// expect-error: (23,59): error: this expression makes a temporary std::string, which this view or pointer would outlive - store it in a local first
+// expect-error: (26,44): error: this expression makes a temporary std::string
+// expect-error: (27,48): error: this expression makes a temporary std::string
+// expect-error: (28,43): error: this expression makes a temporary std::string
+// expect-error: (29,17): error: this expression makes a temporary std::string
+// expect-error: (30,20): error: this expression makes a temporary std::string
+// expect-error: (31,61): error: this expression makes a temporary std::string
+// expect-error: (32,10): error: this expression makes a temporary std::string
+// expect-error: (34,20): error: this expression makes a temporary std::string
+mk: () -> std::string = "a string long enough to live on the heap";
+Entry: @struct type = {
+    name: std::string_view;
+    count: int;
+}
+first: () -> std::pair<std::string_view, int> = { return (mk(), 1); }
+main: () = {
+    line: std::string = "key = value";
+    p: std::pair<std::string_view, int> = (mk(), 1);
+    t: std::tuple<int, std::string_view> = (1, line + "!");
+    q := std::pair<std::string_view, int>(mk(), 2);
+    e: Entry = (mk(), 3);
+    r := :Entry = (line.substr(0, 3), 4);
+    n: std::pair<std::pair<std::string_view, int>, int> = ((mk(), 1), 2);
+    p = (mk(), 5);
+    v: std::vector<std::pair<std::string_view, int>> = ();
+    v.emplace_back(mk(), 6);
+    a: std::pair<std::string_view, int> = (line, 1);
+    b: std::pair<std::string, int> = (mk(), 1);
+    c: std::pair<std::string, int> = std::pair<std::string_view, int>(mk(), 1);
+    std::cout << p.second << q.second << e.count << r.count << n.second << v.size() << a.second << b.second << c.second << "\n";
+}

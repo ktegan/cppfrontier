@@ -1,0 +1,16 @@
+// Source: functions.md (UFCS, definite last use). Argument-dependent lookup
+// finds `N::grow` for an argument of type `N::T`, also where ordinary lookup
+// finds no `grow`, so `x.grow()` and `grow(y)` pass a last use to its
+// `inout` parameter and are `inout-last-use`.
+// expect-error: adl_inout_last_use_error.cpp2(13,5): error: 'x' is passed 'inout' at its last use
+// expect-error: adl_inout_last_use_error.cpp2(15,10): error: 'y' is passed 'inout' at its last use
+N: namespace = {
+    T: type = { public v: int = 0; }
+    grow: (inout t: T) = { t.v++; }
+}
+main: () = {
+    x: N::T = ();
+    x.grow();
+    y: N::T = ();
+    grow(y);
+}

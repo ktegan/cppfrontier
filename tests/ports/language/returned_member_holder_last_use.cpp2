@@ -1,0 +1,18 @@
+// Source: LANGUAGE.md "Moves and last use": a local initialized by a call
+// of a member function of this program that returns a standard view,
+// `n := p.name()`, refers to the names the call mentions, its receiver
+// included, so a later mention keeps them from being moved before it.
+// Upstream moves `p`, and the read finds freed memory.
+person: type = {
+    name_: std::string;
+    operator=: (out this, n: std::string) = { name_ = n; }
+    operator=: (out this, that) = { name_ = that.name_; }
+    name: (this) -> std::string_view = name_;
+}
+take: (copy p: person) = std::cout << "take " << p.name().ssize() << "\n";
+main: () = {
+    p: person = std::string("a person with a long name on the heap");
+    n := p.name();
+    take(p);
+    std::cout << n.substr(0, 8) << "\n";
+}

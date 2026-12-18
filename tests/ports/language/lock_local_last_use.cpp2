@@ -1,0 +1,50 @@
+// Exercises: a local or statement parameter of a standard lock type is never
+// moved at its last use, written as `std::unique_lock<M>` or constructed as
+// `std::scoped_lock(m)`, so `cv.wait(lock, pred)` and a call that takes the
+// lock by reference compile. Upstream moves the lock, which the Cpp1
+// compiler rejects.
+#include <condition_variable>
+#include <mutex>
+#include <shared_mutex>
+
+held: (inout lock: std::unique_lock<std::mutex>) -> bool = lock.owns_lock();
+scoped_held: (inout lock: std::scoped_lock<std::mutex>) -> bool = (lock&) != nullptr;
+shared_held: (inout lock: std::shared_lock<std::shared_mutex>) -> bool = lock.owns_lock();
+
+queue: type = {
+    mtx: std::mutex = ();
+    shared: std::shared_mutex = ();
+    ready: std::condition_variable = ();
+    count: int = 0;
+    public scoped: bool = false;
+
+    push: (inout this) = {
+        lock := std::scoped_lock(mtx);
+        count++;
+        scoped = scoped_held(lock);
+        ready.notify_one();
+    }
+    pop: (inout this) -> int = {
+        lock: std::unique_lock<std::mutex> = (mtx);
+        n := count&;
+        ready.wait(lock, :() -> bool = n$* > 0;);
+        count--;
+        return count;
+    }
+    owns: (inout this) -> bool = {
+        lock: std::unique_lock<std::mutex> = (mtx);
+        return held(lock);
+    }
+    reads: (inout this) -> bool = {
+        (copy lock: std::shared_lock<std::shared_mutex> = (shared)) {
+            return shared_held(lock);
+        }
+    }
+}
+
+main: () = {
+    q: queue = ();
+    q.push();
+    q.push();
+    std::cout << q.pop() << " " << q.owns() << " " << q.reads() << " " << q.scoped << "\n";
+}

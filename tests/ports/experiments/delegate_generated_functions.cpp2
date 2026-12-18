@@ -1,0 +1,32 @@
+// Experiment delegate (docs/EXPERIMENTS.md) with metafunctions: the member's
+// type is reflected first, so the functions its metafunctions generate, such
+// as @union's and @adt's accessors or another @delegate's forwarding
+// functions, are forwarded wherever the type is declared, also later in the
+// file or nested in a type declared later.
+// flags: -experiment=delegate -experiment=adt
+#include <iostream>
+#include <string>
+
+Tagged: @delegate<u> type = { public u: Value = (); }
+Box: @delegate<inner> type = { public inner: Outer::Inner = (); }
+Shape: @delegate<e> type = {
+    e: Event;
+    operator=: (out this, x: Event) = { e = x; }
+}
+
+Value: @union type = { i: int; s: std::string; }
+Outer: type = {
+    Inner: @delegate<v> type = { public v: Value = (); }
+}
+Event: @adt type = { Key: (code: int); Quit: (); }
+
+main: () = {
+    t: Tagged = ();
+    t.set_i(3);
+    std::cout << t.is_i() << t.i() << " ";
+    b: Box = ();
+    b.set_s("x");
+    std::cout << b.is_s() << b.s() << " ";
+    s: Shape = (Event::Key(5));
+    std::cout << s.is_Key() << s.as_Key().code << s.is_Quit() << "\n";
+}

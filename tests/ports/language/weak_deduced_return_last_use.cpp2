@@ -1,0 +1,20 @@
+// Source: LANGUAGE.md "Moves and last use": a local made by a call of a
+// function whose deduced return type observes, `h := observe(o);` for
+// `observe: (p) -> _ = std::weak_ptr(p);`, or of a local function
+// expression that returns one, observes `o` rather than owning it, so a
+// later `h.lock()` keeps `o` from being moved before it: each `take` copies.
+// Upstream moves `o`, and the lock finds it expired.
+take: (copy x: std::shared_ptr<std::string>) -> std::size_t = x*.size();
+observe: (p: std::shared_ptr<std::string>) -> _ = std::weak_ptr(p);
+main: () = {
+    o: std::shared_ptr<std::string> = std::make_shared<std::string>("a string a weak_ptr observes");
+    h := observe(o);
+    n := take(o);
+    std::cout << n << " " << (h.lock() != nullptr) << "\n";
+
+    q: std::shared_ptr<std::string> = std::make_shared<std::string>("a string a closure's weak_ptr observes");
+    f := :(p: std::shared_ptr<std::string>) -> _ = std::weak_ptr(p);
+    g := f(q);
+    m := take(q);
+    std::cout << m << " " << (g.lock() != nullptr) << "\n";
+}

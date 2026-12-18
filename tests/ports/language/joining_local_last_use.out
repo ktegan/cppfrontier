@@ -1,0 +1,7 @@
+took 42
+thread saw 42
+took 42 with 1 worker
+worker saw 42
+took 42
+task saw 42
+took 42

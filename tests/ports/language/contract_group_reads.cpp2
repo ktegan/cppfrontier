@@ -1,0 +1,27 @@
+// A contract's group is read as its condition is: a move function's
+// postcondition or assert that names `that.name` in its group keeps the
+// generated member assignment from moving `that.name`, so the group sees it.
+seen: cpp2::contract_group = (:(msg: * const char, copy where: std::source_location) = {
+    std::cout << "violation: " << msg << "\n";
+});
+pick: (s: std::string) -> *cpp2::contract_group = {
+    std::cout << "group for '" << s << "'\n";
+    return seen&;
+}
+
+box: type = {
+    public name: std::string = "";
+    operator=: (out this, n: std::string) = { name = n; }
+    operator=: (out this, move that) post<pick(that.name)*>(name.empty(), "move constructor") = { }
+    operator=: (inout this, move that) = {
+        assert<pick(that.name)*>(name.empty(), "move assignment");
+    }
+}
+
+main: () = {
+    a: box = "abc";
+    b: box = (move a);
+    c: box = "def";
+    c = (move b);
+    std::cout << c.name << "\n";
+}

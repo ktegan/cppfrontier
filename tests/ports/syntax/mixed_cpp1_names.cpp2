@@ -1,0 +1,46 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2: a Cpp2 function after Cpp1
+// lines may name what they declare or include in any form, here a type
+// declared by a macro, types with attributes and `alignas`, a constexpr
+// variable, a macro that names a type, a template alias and a standard type
+// from a later #include, and a type that a macro without parameters declares,
+// whose definition's words its invocation holds, also through another macro,
+// or that one pasting tokens declares; each such function is declared in
+// source order. A
+// function naming only Cpp2 names and fundamental types is declared ahead, so
+// the Cpp1 function before it may call it, which upstream rejects.
+#include <iostream>
+first: () -> int = 1;
+int call_later() { return later(2); }
+#define DECLARE_TYPE(name) struct name { int value; }
+DECLARE_TYPE(Made);
+from_macro: (m: Made) -> int = m.value;
+struct [[nodiscard]] Marked { int value; };
+marked: (m: Marked) -> int = m.value;
+class alignas(16) [[maybe_unused]] Aligned final { public: int value = 4; };
+aligned: (a: Aligned) -> int = a.value;
+constexpr int width = 3;
+sized: (a: std::array<int, width>) -> i64 = a.ssize();
+#define NUMBER long
+#define DECLARE_HIDDEN struct Hidden { int value = 11; };
+#define DECLARE_BOTH DECLARE_HIDDEN \
+    constexpr int depth = 2;
+DECLARE_BOTH
+hidden: (h: Hidden, a: std::array<int, depth>) -> int = h.value + a.ssize();
+widened: (n: NUMBER) -> NUMBER = n * 2;
+#define DECLARE_SUFFIXED(name) struct name##_t { int value = 12; };
+DECLARE_SUFFIXED(pasted)
+suffixed: (p: pasted_t) -> int = p.value;
+template<class T> using Pair = std::pair<T, T>;
+pair_sum: (p: Pair<int>) -> int = p.first + p.second;
+#include <complex>
+real_part: (c: std::complex<double>) -> double = c.real();
+later: (x: int) -> int = x * 10;
+main: () = {
+    made: Made = (5);
+    std::cout << first() << " " << call_later() << " " << from_macro(made) << " "
+              << marked(:Marked = (6)) << " " << aligned(Aligned()) << " "
+              << sized(:std::array<int, width> = ()) << " " << widened(7) << " "
+              << pair_sum(:Pair<int> = (4, 5)) << " " << hidden(Hidden(), ()) << " "
+              << real_part(:std::complex<double> = (8.0, 1.0)) << " "
+              << suffixed(:pasted_t = ()) << "\n";
+}

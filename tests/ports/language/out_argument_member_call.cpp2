@@ -1,0 +1,44 @@
+// Source: written for cppfrontier (metamorphic: a function moved into a type
+// and called through an instance). An `out` argument that a member call or a
+// UFCS call initializes is undone when the full expression throws after the
+// call returns, as for a direct call to a free function: the UFCS call
+// forwards the argument, and the forwarded copy shares its construction.
+noisy: type = {
+    public n: std::string;
+    operator=: (out this, x: std::string) = {
+        n = x;
+        if x == "boom" { throw(std::runtime_error("boom")); }
+        std::cout << "make " << n << "\n";
+    }
+    operator=: (move this) = { std::cout << "drop " << n << "\n"; }
+}
+
+filler: type = {
+    fill: (this, out b: noisy, s: std::string) -> std::string = { b = ("b"); return s; }
+    fill_throw: (this, out b: noisy) = { b = ("t"); throw(std::runtime_error("late")); }
+}
+
+fill_free: (s: std::string, out b: noisy) -> std::string = { b = ("f"); return s; }
+
+main: () = {
+    x: filler = ();
+    b: noisy;
+    a: noisy;
+    try { a = (x.fill(out b, "boom")); }
+    catch (_: std::runtime_error) { b = ("b2"); a = ("a2"); }
+    std::cout << a.n << " " << b.n << "\n";
+
+    c: noisy;
+    d: noisy;
+    try { d = (std::string("boom").fill_free(out c)); }
+    catch (_: std::runtime_error) { c = ("c2"); d = ("d2"); }
+    std::cout << c.n << " " << d.n << "\n";
+
+    e: noisy;
+    try { x.fill_throw(out e); }
+    catch (_: std::runtime_error) { e = ("e2"); }
+    std::cout << e.n << "\n";
+
+    g: noisy;
+    std::cout << x.fill(out g, "ok") << " " << g.n << "\n";
+}

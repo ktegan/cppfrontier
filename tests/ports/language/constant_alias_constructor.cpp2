@@ -1,0 +1,20 @@
+// Source: hello-world.md "Order-independent by default": a constant that
+// constructs a type through an alias of it, or of a specialization of a type
+// template, whose constructor is defined after the types (here because it
+// names a later type), follows that definition, as one that names the type
+// does. Upstream defines the constants first, before the aliases.
+one: V == 1;
+two :== V(2).n + W(3).n;
+V_t: type = {
+    public n: int = 0;
+    operator=: (out this, x: int) == { n = x + Helper().extra; }
+}
+V: type == V_t;
+W_t: <T: type> type = {
+    public n: T = 0;
+    operator=: (out this, x: T) == { n = x + Helper().extra; }
+}
+W: type == W_t<int>;
+three: W == 4;
+Helper: type = { public extra: int = 100; }
+main: () = { std::cout << one.n << " " << two << " " << three.n << "\n"; }

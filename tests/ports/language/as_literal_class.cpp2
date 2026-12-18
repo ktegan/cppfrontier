@@ -1,0 +1,39 @@
+// Source: written for cppfrontier.
+// Exercises: an integer or character literal `as` a class type converts as an
+// object of the literal's type does, also in an inspect alternative and with
+// a template argument: `5 as S` constructs `S` as `x as S` does for an `int x`.
+// An arithmetic target still checks the literal's value at compile time.
+// Upstream's runtime has only the arithmetic and std::string literal casts, so
+// `5 as S` and `0 as std::optional<int>` do not compile there.
+#include <any>
+#include <iostream>
+#include <optional>
+#include <string>
+#include <variant>
+
+S: type = {
+    public v: int;
+    operator=: (out this, x: int) = { v = x; }
+}
+
+Box: <T> type = {
+    public v: T;
+    operator=: (out this, x: T) = { v = x; }
+}
+
+make: <T> () -> T = 7 as T;
+
+pick: (x) -> S = inspect x -> S {
+    is int = 1 as S;
+    is _ = -2 as S;
+};
+
+main: () = {
+    x := 5;
+    std::cout << (5 as S).v << " " << (x as S).v << " " << (-3 as S).v << "\n";
+    std::cout << (0 as std::optional<int>).value() << " " << (4 as Box<long>).v << "\n";
+    a := 'q' as std::any;
+    std::cout << (a as char) << " " << ((9 as std::variant<std::string, int>) as int) << "\n";
+    std::cout << make<S>().v << " " << make<u8>() + 0 << " " << make<std::string>() << "\n";
+    std::cout << pick(1).v << " " << pick(1.5).v << "\n";
+}

@@ -1,0 +1,50 @@
+// Source: functions.md "Parameters": `out` is written at a call only where
+// the argument is initialized by it. An initialized object passed without
+// `out` to a parameter that every function the call may call takes `out`
+// is passed as `out`, which assigns it: by name, UFCS, a member function, a
+// deduced `out x: _` and an `out` parameter of the caller. Upstream emits a
+// conversion to `out<T>` that does not compile. An argument that one
+// overload takes otherwise is a value (`mixed(out d)` needs the `out`).
+#include <iostream>
+#include <string>
+
+init: (out x: int) = { x = 42; }
+put: (v: int, out x: int) = { x = v; }
+both: (out x: int) = { x = 1; }
+both: (out x: std::string) = { x = "s"; }
+mixed: (out x: int) = { x = 3; }
+mixed: (inout x: std::string) = { x += "!"; }
+gen: (out x: _) = { x = 7; }
+widget: type = {
+    fill: (this, out x: int) = { x = 9; }
+}
+outer: (out o: int) = {
+    o = 0;
+    init(o);
+}
+main: () = {
+    a: int = 1;
+    init(a);
+    b := 2;
+    v := 5;
+    v.put(b);
+    c: int;
+    c = 3;
+    both(c);
+    s: std::string = "x";
+    both(s);
+    mixed(s);
+    d := 0;
+    mixed(out d);
+    e := 0;
+    gen(e);
+    w: widget = ();
+    f := 0;
+    w.fill(f);
+    g := 0;
+    outer(g);
+    l := :() = { k := 0; init(k); std::cout << k << "\n"; };
+    l();
+    std::cout << a << " " << b << " " << c << " " << s << " " << d << " " << e << " "
+              << f << " " << g << "\n";
+}

@@ -1,0 +1,25 @@
+// Source: LANGUAGE.md "Lifetimes" (dangling-view): a std::variant with a
+// view alternative and no alternative of an owning standard type holds a
+// view of a temporary std::string it is initialized from, also through a
+// namespace alias, as an element of a container and as a construction. A
+// std::string alternative, also through a type alias, takes the string
+// itself. Upstream emits each, and the views dangle.
+// errors-from: clang
+// expect-error: (16,46): error: this expression makes a temporary std::string, which this view or pointer would outlive - store it in a local first
+// expect-error: (17,53): error: this expression makes a temporary std::string
+// expect-error: (19,17): error: this expression makes a temporary std::string
+// expect-error: (20,46): error: this expression makes a temporary std::string
+n: namespace == std;
+mk: () -> std::string = "a string long enough to live on the heap";
+text: type == std::string;
+main: () = {
+    a: std::variant<std::string_view, int> = mk();
+    c: std::variant<n::string_view, n::monostate> = mk();
+    v: std::vector<std::variant<std::string_view, int>> = ();
+    v.push_back(mk());
+    f := std::variant<std::string_view, int>(mk());
+    b: std::variant<std::string, std::string_view> = mk();
+    d: std::variant<n::string, n::string_view> = mk();
+    e: std::variant<text, std::string_view> = mk();
+    std::cout << std::get<0>(a) << std::get<0>(c) << std::get<0>(v.front()) << std::get<0>(f) << std::get<0>(b) << std::get<0>(d) << std::get<0>(e) << "\n";
+}

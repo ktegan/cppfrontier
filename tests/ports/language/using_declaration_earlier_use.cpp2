@@ -1,0 +1,37 @@
+// Source: hello-world.md "Order-independent by default" and namespaces.md
+// "using": a using-declaration of a type, type alias or constant declares its
+// name in its namespace for every member, so an earlier object's type, data
+// member, signature or array bound, also in an earlier block of the
+// namespace, finds it, as a function body does; `S::t` and `f`'s local are
+// both `M::T`, not the global `T`. A concept that names a using-declaration's
+// name is defined in source order, after it, and a type whose `requires`
+// clause names one is declared with its definition. Upstream emits the
+// using-declaration before `M` is declared, so it does not compile.
+T: type = { public v: int = 1; }
+N: namespace = {
+    arr: std::array<int, j> = ();
+    S: type = { public a: std::array<int, j> = (); public t: T = (); }
+    g: (x: A) -> A = x + j;
+    f: () -> int = { t: T = (); return t.v; }
+    D: <X> concept = C<X> && (sizeof(X) > 1u);
+    h: <X: type> (x: X) -> X requires D<X> = x + 1;
+    box: <X: type> type requires C<X> = { public v: X = 9; }
+}
+N: namespace = {
+    using M::j;
+    using M::T;
+    using M::A;
+    using M::C;
+}
+M: namespace = {
+    j: int == L::q + 1;
+    T: @value type = { public v: int = j * 10; }
+    A: type == long;
+    C: <X> concept = std::integral<X>;
+}
+L: namespace = { q: int == 2; }
+main: () = {
+    s: N::S = ();
+    std::cout << N::arr.size() << " " << s.a.size() << " " << s.t.v << " " << N::g(4) << " "
+        << N::f() << " " << N::h(5) << " " << N::box<int>().v << "\n";
+}

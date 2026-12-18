@@ -1,0 +1,44 @@
+// Experiment linear (docs/EXPERIMENTS.md): inside a loop, `move h` consumes
+// a @linear value declared outside it on a path that leaves the loop, and a
+// value declared in the loop's body is moved at its definite last use there.
+// flags: -experiment=linear
+#include <iostream>
+
+Handle: @linear type = {
+    public id: int;
+    operator=: (out this, id_: int) = { id = id_; }
+    release: (move this) = { }
+}
+
+close: (move h: Handle) = {
+    std::cout << "close " << h.id << "\n";
+    h.release();
+}
+
+local: () = {
+    h := Handle(1);
+    while true {
+        close(move h);
+        break;
+    }
+}
+
+parameter: (move p: Handle) = {
+    for (1, 2) do (i) {
+        if i == 1 { close(move p); return; }
+    }
+    close(move p);
+}
+
+body: () = {
+    for (3, 4) do (i) {
+        h := Handle(i);
+        close(h);
+    }
+}
+
+main: () = {
+    local();
+    parameter(Handle(2));
+    body();
+}

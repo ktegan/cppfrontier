@@ -1,0 +1,30 @@
+// Source: LANGUAGE.md "Moves and last use": a call of a local of a standard
+// function wrapper type, `std::function<(s: std::string) -> std::string_view>`,
+// is of unknown result type, and a call of a pointer to a function of that
+// function type's result type, so a local it initializes refers to the
+// names the call mentions when its type is a holder, and a later mention
+// keeps them from being moved: each `take` copies. A wrapper returning a
+// number refers to nothing: `take(u)` moves.
+// Upstream moves `s` and `t`, and the views read freed memory.
+first_word: (s: std::string) -> std::string_view = std::string_view(s).substr(0, s.find(' '));
+length: (s: std::string) -> std::size_t = s.size();
+take: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    f: std::function<(s: std::string) -> std::string_view> = first_word;
+    s: std::string = "astonishingly long first word, then the rest";
+    w := f(s);
+    ns := take(s);
+    std::cout << ns << " [" << w << "]\n";
+
+    p: *(s: std::string) -> std::string_view = first_word&;
+    t: std::string = "astonishingly long first word, then the rest";
+    wt := p(t);
+    nt := take(t);
+    std::cout << nt << " [" << wt << "]\n";
+
+    g: std::function<(s: std::string) -> std::size_t> = length;
+    u: std::string = "a sentence long enough to be on the heap";
+    n := g(u);
+    nu := take(u);
+    std::cout << nu << " " << n << "\n";
+}

@@ -1,0 +1,46 @@
+// Source: LANGUAGE.md "Moves and last use": a local whose declared type is
+// a standard class template with a standard view among its arguments, at
+// any depth, as `std::pair<std::string_view, int>`, `std::optional<std::span<int>>`
+// or `std::vector<std::tuple<std::string_view>>`, or whose initializer
+// constructs one, `std::pair<std::string_view, int>(f, 3)`, refers to the
+// names its initializer mentions, so a later mention keeps them from being
+// moved: each `take` copies its argument. Upstream moves them, and the
+// view reads freed memory, or for `g` an emptied string.
+take: (copy s: std::string) -> std::size_t = s.size();
+total: (copy v: std::vector<int>) -> int = std::accumulate(v.begin(), v.end(), 0);
+main: () = {
+    a: std::string = "a string longer than the small buffer";
+    pa: std::pair<std::string_view, int> = (a, 1);
+    na := take(a);
+    std::cout << na << " " << pa.first << " " << pa.second << "\n";
+
+    b: std::string = "another string longer than the buffer";
+    ob: std::optional<std::string_view> = b;
+    nb := take(b);
+    std::cout << nb << " " << ob* << "\n";
+
+    c: std::vector<int> = (1, 2, 3, 4);
+    sc: std::optional<std::span<int>> = c;
+    nc := total(c);
+    std::cout << nc << " " << sc*.size() << " " << sc*[3] << "\n";
+
+    d: std::string = "a third string longer than the buffer";
+    vd: std::vector<std::tuple<std::string_view>> = ((d));
+    nd := take(d);
+    std::cout << nd << " " << std::get<0>(vd[0]) << "\n";
+
+    f: std::string = "a fourth string longer than the buffer";
+    pf := std::pair<std::string_view, int>(f, 3);
+    nf := take(f);
+    std::cout << nf << " " << pf.first << " " << pf.second << "\n";
+
+    g: std::string = "golf";
+    og: std::optional<std::reference_wrapper<std::string>> = g;
+    ng := take(g);
+    std::cout << ng << " " << og*.get() << "\n";
+
+    e: std::string = "owned";
+    pe: std::pair<std::string, int> = (e, 2);
+    ne := take(e);
+    std::cout << ne << " " << pe.first << "\n";
+}

@@ -1,0 +1,31 @@
+// Source: hello-world.md "Order-independent by default": a default argument
+// that calls a function needs the types of its signature complete, as Cpp1
+// rejects a call whose result type is incomplete, so a function or member
+// function with one follows those types: a result `T`, one in a namespace
+// (`n::Q`), a nested type (`O::I` through `O`), through UFCS (`tw`), in a
+// function template's default argument and as a template's default type;
+// so does a type whose data member's initializer calls one (`D`).
+use: (x: int = mk().k) -> int = x;
+pick: <U: type = T> (u: U = mk(), x: int = n::mk().k) -> int = u.k + x;
+nested: (x: int = mk_o().i.k) -> int = x;
+ufcs: (x: int = (1 as i64).tw().k) -> int = x;
+S: type = {
+    f: (this, x: int = mk().k) -> int = x + 1;
+    g: <V> (this, v: V, x: int = n::mk().k) -> int = x + v;
+}
+D: type = { public v: int = mk().k; public w: int = (3 as i64).tw().k; }
+T: @struct type = { public k: int = 3; }
+mk: () -> T = T(5);
+n: namespace = {
+    mk: () -> Q = Q(6);
+    Q: @struct type = { public k: int = 7; }
+}
+tw: (x: i64) -> T = T(unchecked_narrow<int>(x) * 2);
+mk_o: () -> O = O();
+O: @struct type = { public i: I = (); I: @struct type = { public k: int = 9; } }
+main: () = {
+    s: S = ();
+    d: D = ();
+    std::cout << use() << " " << pick() << " " << nested() << " " << ufcs() << " "
+              << s.f() << " " << s.g(1) << " " << d.v << " " << d.w << "\n";
+}

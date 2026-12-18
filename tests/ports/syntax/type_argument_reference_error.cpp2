@@ -1,0 +1,11 @@
+// A '&' that begins a type argument is a Cpp1 reference, which Cpp2 types do not have.
+// expect-error: (6,29): error: '&' before a type is a Cpp1 reference; Cpp2 types have no references - use a passing style such as 'inout' instead
+// expect-error: (8,20): error: '&' before a type is a Cpp1 reference; Cpp2 types have no references - use a passing style such as 'inout' instead
+// expect-error: (9,22): error: '&' before a type is a Cpp1 reference; Cpp2 types have no references - use a passing style such as 'inout' instead
+
+shape: type == std::variant<&int, double>;
+main: () = {
+    x: std::vector<&int> = ();
+    m: std::map<int, &int> = ();
+    a: std::array<int, 2 & 3> = ();
+}

@@ -1,0 +1,16 @@
+== INVOICE 42 ==
+Customer: Ada
+     bolts x10 @ 3 = 30
+      nuts x12 @ 2 = 24
+      gear x1 @ 40 = 40
+DUE
+== INVOICE 43 ==
+Customer: Ada
+  (no lines)
+PAID
+#19 3
+log: template 'broken1': unclosed section 'a'
+log: template 'broken2': unexpected close of 'b'
+log: template 'broken3': unclosed tag at offset 5
+log: partial depth exceeded
+log: no template 'nope'

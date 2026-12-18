@@ -1,0 +1,68 @@
+// Source: Cpp1 [class.virtual] covariant returns and final overriders, and
+// types.md "this: Base" and virtual functions. A nested type may derive from
+// its enclosing type, which is complete only after it, a function
+// expression in an override of a template reads the members of a dependent
+// base, and `as` and `is` up- and downcast through pointers, references and
+// smart pointers, with `dynamic_cast` for a downcast. An interface chain
+// destroys the most derived type through a pointer to its root.
+A: @polymorphic_base type = {
+    clone: (virtual this) -> std::unique_ptr<A> = unique.new<A>();
+    who: (virtual this) -> std::string = "A";
+    self: (virtual inout this) -> *A = this&;
+    Leaf: type = { this: A = (); who: (override this) -> std::string = "A::Leaf"; }
+    make: () -> std::unique_ptr<A> = unique.new<Leaf>();
+}
+B: type = {
+    this: A = ();
+    clone: (override this) -> std::unique_ptr<A> = unique.new<B>();
+    who: (override this) -> std::string = "B";
+    self: (override inout this) -> *B = this&;
+}
+C: final type = {
+    this: B = ();
+    who: (final this) -> std::string = "C";
+}
+TB: @polymorphic_base <T> type = {
+    public base: T = 3;
+    twice: (this) -> T = base * 2;
+    f: (virtual this) -> T = 0;
+}
+TD: <T> type = {
+    this: TB<T> = ();
+    f: (override this) -> T = {
+        l := :() -> T = base + twice();
+        v: std::vector<T> = (1, 2);
+        s: T = 0;
+        std::ranges::for_each(v, :(x) = s& $*+= x * base;);
+        return l() + s;
+    }
+}
+I1: @interface type = { f: (this) -> int; }
+I2: @interface type = { this: I1; g: (this) -> int; }
+Impl: type = {
+    this: I2 = ();
+    f: (override this) -> int = 1;
+    g: (override this) -> int = 2;
+    operator=: (move this) = { std::cout << "~Impl\n"; }
+}
+main: () = {
+    c: C = ();
+    a: *A = c&;
+    std::cout << a*.who() << " " << a*.clone()*.who() << " " << a*.self()*.who() << "\n";
+    b: *B = c.self();
+    std::cout << b*.who() << " " << A::make()*.who() << "\n";
+    u: std::unique_ptr<A> = unique.new<C>();
+    std::cout << (u* is C) << (u* is B) << (u* is A::Leaf) << " ";
+    std::cout << (u.get() as *B)*.who() << " " << (u* as B).who() << " ";
+    std::cout << (u.get() as *A::Leaf == nullptr) << "\n";
+    s: std::shared_ptr<B> = shared.new<C>();
+    sa := s as std::shared_ptr<A>;
+    std::cout << sa*.who() << " " << s.use_count() << "\n";
+    d: TD<int> = ();
+    tb: *TB<int> = d&;
+    std::cout << tb*.f() << "\n";
+    {
+        i: std::unique_ptr<I1> = unique.new<Impl>();
+        std::cout << i*.f() << ((i.get() as *I2)*.g()) << "\n";
+    }
+}

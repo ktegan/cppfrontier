@@ -1,0 +1,12 @@
+// Source: functions.md: a block body deduces the result type, which a call
+// needs defined. `w + w` of two `W`s can call only `operator+: (a: W, b: W)`,
+// and `v + v` only the one of `V`s, so the two operators that each add the
+// other's operands form a cycle no order meets.
+// Upstream: emits them in source order, which the Cpp1 compiler rejects.
+// expect-error: no declaration order: 'operator+' (line 10) needs 'operator+' (line 11) defined, which needs 'operator+' (line 10) defined
+#include <iostream>
+V: @value type = { public x: int = 0; }
+W: @value type = { public y: int = 0; }
+operator+: (a: V, b: V) -> _ = { w: W = (); r: V = (); r.x = a.x + b.x + (w + w).y; return r; }
+operator+: (a: W, b: W) -> _ = { v: V = (); r: W = (); r.y = a.y + b.y + (v + v).x; return r; }
+main: () = { w: W = (); std::cout << (w + w).y << "\n"; }

@@ -1,0 +1,250 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a persistent rope of shared immutable nodes:
+// split and join with pre and postconditions, a nested iterator type that
+// walks leaves with an explicit stack, operator+, operator== and operator<=>
+// so std::ranges::sort works, a fold over a pack, a constrained predicate
+// template, and a range-for with a next clause.
+// Upstream: an unnamed object at expression scope cannot have a deduced
+// type, for the destructuring declarations.
+// flags: -experiment=destructuring
+#include <iostream>
+#include <string>
+#include <memory>
+#include <vector>
+#include <iterator>
+#include <compare>
+#include <algorithm>
+#include <sstream>
+
+
+rope: @copyable type = {
+    node: type = {
+        public text: std::string = ();
+        public left: std::shared_ptr<const node> = ();
+        public right: std::shared_ptr<const node> = ();
+        public weight: std::size_t = 0;   // length of the left subtree (or text)
+        public total: std::size_t = 0;
+        public depth: int = 0;
+
+        operator=: (out this) = { }
+    }
+
+    root: std::shared_ptr<const node> = ();
+
+    leaf_max: std::size_t == 8;
+
+    operator=: (out this) = { }
+    operator=: (out this, s: std::string_view) = { root = build(s); }
+    operator=: (out this, r: std::shared_ptr<const node>) = { root = r; }
+
+    build: (s: std::string_view) -> std::shared_ptr<const node> = {
+        if s.empty() { return nullptr; }
+        n := std::make_shared<node>();
+        if s.size() <= leaf_max {
+            n*.text = s;
+            n*.weight = s.size();
+            n*.total = s.size();
+            return n;
+        }
+        mid := s.size() / 2;
+        n*.left = build(s.substr(0, mid));
+        n*.right = build(s.substr(mid));
+        n*.weight = mid;
+        n*.total = s.size();
+        n*.depth = 1 + std::max(n*.left*.depth, n*.right*.depth);
+        return n;
+    }
+
+    join: (a: std::shared_ptr<const node>, b: std::shared_ptr<const node>) -> std::shared_ptr<const node> = {
+        if !a { return b; }
+        if !b { return a; }
+        n := std::make_shared<node>();
+        n*.left = a;
+        n*.right = b;
+        n*.weight = a*.total;
+        n*.total = a*.total + b*.total;
+        n*.depth = 1 + std::max(a*.depth, b*.depth);
+        return n;
+    }
+
+    size: (this) -> std::size_t = {
+        if !root { return 0; }
+        return root*.total;
+    }
+    depth: (this) -> int = {
+        if root { return root*.depth; }
+        return 0;
+    }
+
+    operator[]: (this, i: std::size_t) -> char
+        pre<cpp2::bounds_safety>(i < size(), "rope index out of range")
+    = {
+        n := root.get();
+        idx := i;
+        while n*.left || n*.right {
+            if idx < n*.weight {
+                n = n*.left.get();
+            } else {
+                idx -= n*.weight;
+                n = n*.right.get();
+            }
+        }
+        return n*.text[idx];
+    }
+
+    // split into [0, i) and [i, size)
+    split: (this, i: std::size_t) -> (l: rope, r: rope)
+        pre(i <= size())
+        post(l.size() + r.size() == size())
+    = {
+        (a, b) := split_node(root, i);
+        l = rope(a);
+        r = rope(b);
+    }
+
+    split_node: (n: std::shared_ptr<const node>, i: std::size_t) -> (a: std::shared_ptr<const node>, b: std::shared_ptr<const node>) = {
+        if !n {
+            a = nullptr;
+            b = nullptr;
+            return;
+        }
+        if !n*.left && !n*.right {
+            a = build(std::string_view(n*.text).substr(0, i));
+            b = build(std::string_view(n*.text).substr(i));
+            return;
+        }
+        if i < n*.weight {
+            (la, lb) := split_node(n*.left, i);
+            a = la;
+            b = join(lb, n*.right);
+        } else {
+            (ra, rb) := split_node(n*.right, i - n*.weight);
+            a = join(n*.left, ra);
+            b = rb;
+        }
+    }
+
+    insert: (this, i: std::size_t, s: std::string_view) -> rope = {
+        (l, r) := split(i);
+        return l + rope(s) + r;
+    }
+
+    erase: (this, i: std::size_t, n: std::size_t) -> rope = {
+        (l, rest) := split(i);
+        (_, r) := rest.split(std::min(n, rest.size()));
+        return l + r;
+    }
+
+    operator+: (this, that) -> rope = rope(join(root, that.root));
+
+    operator==: (this, that) -> bool = str() == that.str();
+    operator<=>: (this, that) -> std::strong_ordering = str() <=> that.str();
+
+    str: (this) -> std::string = {
+        s: std::string = ();
+        s.reserve(size());
+        for this do (c) { s.push_back(c); }
+        return s;
+    }
+
+    iterator: type = {
+        stack: std::vector<* const node> = ();
+        pos: std::size_t = 0;
+
+        operator=: (out this) = { }
+        operator=: (out this, n: * const node) = {
+            descend(n);
+        }
+        operator=: (out this, that) = {
+            stack = that.stack;
+            pos = that.pos;
+        }
+
+        descend: (inout this, n: * const node) = {
+            cur := n;
+            while cur != nullptr {
+                stack.push_back(cur);
+                if !cur*.left && !cur*.right { return; }
+                if cur*.left { cur = cur*.left.get(); }
+                else { cur = cur*.right.get(); }
+            }
+        }
+
+        operator*: (this) -> char = stack.back()*.text[pos];
+
+        operator++: (inout this) -> forward iterator = {
+            pos++;
+            if pos < stack.back()*.text.size() { return this; }
+            pos = 0;
+            // climb until we come up from a left child that has a right sibling
+            while !stack.empty() {
+                child := stack.back();
+                stack.pop_back();
+                if stack.empty() { break; }
+                parent := stack.back();
+                if parent*.left.get() == child && parent*.right {
+                    descend(parent*.right.get());
+                    return this;
+                }
+            }
+            return this;
+        }
+
+        operator==: (this, that) -> bool = stack == that.stack && pos == that.pos;
+    }
+
+    begin: (this) -> iterator = iterator(root.get());
+    end: (this) -> iterator = iterator();
+}
+
+operator<<: (inout os: std::ostream, r: rope) -> forward std::ostream = {
+    for r do (c) { os << c; }
+    return os;
+}
+
+concat_all: <Ts...: type> (parts...: Ts) -> rope = (rope() + ... + rope(parts));
+
+count_if_chars: <Pred> (r: rope, p: Pred) -> int
+    requires std::predicate<Pred, char>
+= {
+    n := 0;
+    for r do (c) { if p(c) { n++; } }
+    return n;
+}
+
+main: () = {
+    r: rope = ("The quick brown fox jumps over the lazy dog");
+    std::cout << "size (r.size())$ depth (r.depth())$\n";
+    std::cout << r << "\n";
+    r2 := r.insert(10, "and nimble ");
+    std::cout << r2 << "\n";
+    r3 := r2.erase(4, 6);
+    std::cout << r3 << "\n";
+    std::cout << "original still: " << r << "\n";
+    (a, b) := r.split(19);
+    std::cout << "[(a.str())$] + [(b.str())$]\n";
+    std::cout << "r[4]=(r[4])$ r[42]=(r[42])$\n";
+
+    c := concat_all("alpha ", std::string("beta "), std::string_view("gamma"));
+    std::cout << c << " (c.size())$\n";
+    std::cout << "vowels (count_if_chars(r, :(ch: char) -> bool = std::string_view(\"aeiou\").find(ch) != std::string_view::npos;))$\n";
+
+    words: std::vector<rope> = (rope("pear"), rope("apple"), rope("fig"), rope("apple"));
+    std::ranges::sort(words);
+    for words do (w) { std::cout << w << " "; }
+    std::cout << "\n";
+    std::cout << "eq (words[0] == words[1])$ lt (words[1] < words[2])$\n";
+
+    big: rope = ();
+    for 0 ..< 50 do (i) { big = big + rope("(i % 10)$"); }
+    std::cout << "big (big.size())$ depth (big.depth())$ (big.str().substr(0, 20))$\n";
+    e: rope = ();
+    std::cout << "empty [(e.str())$] (e.size())$ (e.begin() == e.end())$\n";
+
+    total := 0;
+    for r next total++ do (ch) { _ = ch; }
+    std::cout << "iterated (total)$\n";
+    rev: std::string = r.str();
+    std::ranges::reverse(rev);
+    std::cout << rev << "\n";
+}

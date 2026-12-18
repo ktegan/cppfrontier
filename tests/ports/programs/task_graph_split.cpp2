@@ -1,0 +1,57 @@
+// Source: written for cppfrontier as a larger program split into a header and
+// two translation units. Exercises: a task graph model in a `.h2` header with
+// a Cpp1 declaration of the executor at its end, the executor in a second
+// unit running tasks on std::jthread workers under a mutex and
+// condition_variable with atomic counters, failure propagation that skips
+// dependents, topological order and cycle detection.
+// link: task_graph_split.tu.cpp2
+#include "task_graph_split.h2"
+#include <iostream>
+
+stage: (factor: int) -> _ = {
+    return :(ins: std::vector<std::string>) -> std::optional<std::string> = {
+        total := 0;
+        for ins do (s) { total += std::stoi(s); }
+        if ins.empty() { total = factor$; }
+        else { total *= factor$; }
+        return std::format("{}", total);
+    };
+}
+
+print_states: (g: tg::graph) = {
+    for g.nodes do (kv) {
+        std::cout << std::format("  {:<8} {:<8} {:<10} out='{}'\n", kv.first, kv.second*.work*.describe(), kv.second*.state.to_string(), kv.second*.output);
+    }
+}
+
+main: () -> int = {
+    g: tg::graph = ();
+    _ = g.add("a", :std::vector<std::string> = (), stage(2))
+         .add("b", :std::vector<std::string> = (), stage(3))
+         .add("c", :std::vector<std::string> = ("a", "b"), stage(10))
+         .add("d", :std::vector<std::string> = ("c"), stage(1))
+         .add("e", :std::vector<std::string> = ("a"), :(_: std::vector<std::string>) -> std::optional<std::string> = std::nullopt)
+         .add("f", :std::vector<std::string> = ("e", "d"), stage(5))
+         .add("g", :std::vector<std::string> = ("d"), stage(7));
+
+    order := g.order();
+    if order {
+        std::cout << "order:";
+        for order* do (n) { std::cout << " " << n; }
+        std::cout << "\n";
+    }
+
+    st := tg::run_parallel(g, 3);
+    std::cout << std::format("started {}, finished {}, max parallel <= 3: {}\n", st.started, st.finished, st.max_parallel <= 3);
+    print_states(g);
+    std::cout << "done: ";
+    for tg::names_in(g, tg::task_state::done) do (n) { std::cout << n << " "; }
+    std::cout << "\nnot done: ";
+    for tg::names_in(g, tg::task_state::failed, tg::task_state::skipped) do (n) { std::cout << n << " "; }
+    std::cout << "\ntotal runs: " << tg::total_runs.load() << "\n";
+
+    cyc: tg::graph = ();
+    _ = cyc.add("x", :std::vector<std::string> = ("y"), stage(1)).add("y", :std::vector<std::string> = ("x"), stage(1));
+    std::cout << "cycle detected: " << !cyc.order().has_value() << "\n";
+    return 0;
+}

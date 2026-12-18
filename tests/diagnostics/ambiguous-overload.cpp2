@@ -1,0 +1,6 @@
+// expect-error: 5:5 [ambiguous-call]
+f: (a: long) = { std::cout << a; }
+f: (a: short) = { std::cout << a; }
+main: () = {
+    f(1);
+}

@@ -1,0 +1,47 @@
+// Source: LANGUAGE.md "Moves and last use": a member call on an object of a
+// template parameter type may return a part of its argument, so its result's
+// type decides whether it keeps the argument unmoved while it is used. A
+// local of a move-only type passed there to a callee that may copy it,
+// `v.push_back(j)`, is `move-only-held` when that type does not own its
+// data, as `collect(viewer(), v)`'s `std::reference_wrapper`, not the Cpp1
+// compiler's error that the copy constructor is deleted; `move j` moves it.
+// One that an `in` parameter takes is not copied, and `collect2`, whose
+// receiver type is known, moves `j`.
+// errors-from: clang
+// expect-error: move_only_held_error.cpp2(22,17): error: 'j' is not moved at its last use, since 'n', which may refer to it, is used later, on line 23, and its type cannot be copied - use 'n' before this call, or write 'move j'
+job: type = {
+    public id: int = 0;
+    operator=: (out this, i: int) = { id = i; }
+    operator=: (out this, move that) = { id = that.id; }
+}
+scale: type = { weight: (this, j: job) -> int = j.id * 2; }
+show: (j: job) -> int = j.id;
+collect: <C> (c: C, inout v: std::vector<job>) -> int = {
+    j: job = 4;
+    n := c.weight(j);
+    v.push_back(j);
+    return n;
+}
+collect_moved: <C> (c: C, inout v: std::vector<job>) -> int = {
+    j: job = 4;
+    n := c.weight(j);
+    v.push_back(move j);
+    return n;
+}
+shown: <C> (c: C) -> int = {
+    j: job = 4;
+    n := c.weight(j);
+    return show(j) + n;
+}
+collect2: (c: scale, inout v: std::vector<job>) -> int = {
+    j: job = 4;
+    n := c.weight(j);
+    v.push_back(j);
+    return n;
+}
+viewer: type = { weight: (this, j: job) -> std::reference_wrapper<const int> = std::cref(j.id); }
+use: () = {
+    v: std::vector<job> = ();
+    _ = collect(viewer(), v);
+    _ = v;
+}

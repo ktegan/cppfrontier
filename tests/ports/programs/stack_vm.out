@@ -1,0 +1,18 @@
+== factorial
+  3628800
+  ok=true last=3628800 steps=129
+== strings
+  log: "hello world"
+  11
+  ok=true last=2.24 steps=12
+== errors
+  vm error at 2: division by zero
+== types
+  vm error at 2: bad operands "a" and 1
+== forever
+  vm error at 0: step limit
+== compare
+  true
+  false
+  nil
+  ok=true last=nil steps=12

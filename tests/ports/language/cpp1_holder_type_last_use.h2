@@ -1,0 +1,8 @@
+// The Cpp1 lines of a header that `cpp1_holder_type_last_use.cpp2` includes.
+#include <string>
+#include <string_view>
+struct named { std::string_view name; };
+struct box { struct inner { std::string_view name; }; };
+template <> struct cpp2::owns_data<named> : std::false_type {};
+template <> struct cpp2::owns_data<box::inner> : std::false_type {};
+inline auto tail_of(const std::string& s) -> std::string_view { return std::string_view(s).substr(s.size() - 6); }

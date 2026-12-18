@@ -1,0 +1,20 @@
+// Source: UPSTREAM_AUDIT.md `@autodiff`: a type that a derivative uses is
+// differentiated for each `@autodiff` that uses it, without the functions
+// another `@autodiff` generated in it, so a Taylor `@autodiff` before a
+// forward one, both using the later `holder`, works as in the other order.
+// Upstream cannot find `holder`.
+taylor: @autodiff<"order=2", "suffix=_t"> type = {
+    h: (x: double) -> (r: double) = { p: holder<int, 2> = (); p.w = x; r = p.get(x); }
+}
+fw: @autodiff type = {
+    e: (x: double) -> (r: double) = { p: holder<int, 3> = (); p.w = x; r = p.get(x); }
+}
+holder: <T: type, N: int> type = {
+    public w: double = 0.0;
+    get: (this, s: double) -> (r: double) = { r = (w + N) * s; }
+}
+main: () = {
+    t := taylor::h_t(1.5, 1.0);
+    std::cout << t.r << " " << t.r_t[1] << " " << t.r_t[2] << "\n";
+    std::cout << fw::e_d(1.5, 1.0).r_d << "\n";
+}

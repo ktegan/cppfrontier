@@ -1,0 +1,10 @@
+clause: (x1 | ~x2 | x3) size=3
+x1 ~x1 x2 
+hashed size 1
+simple     vars=  3 clauses=  2 SAT  check=true model=111 decisions=2 props=1 conflicts=0
+forced     vars=  3 clauses=  4 SAT  check=true model=111 decisions=0 props=3 conflicts=0
+contra     vars=  1 clauses=  2 UNSAT decisions=0 props=1 conflicts=1
+php3       vars= 12 clauses= 22 UNSAT decisions=16 props=59 conflicts=9
+php4       vars= 20 clauses= 45 UNSAT decisions=102 props=394 conflicts=52
+chain      vars=  6 clauses=  6 SAT  check=true model=111110 decisions=4 props=2 conflicts=0
+value true_ as int 1

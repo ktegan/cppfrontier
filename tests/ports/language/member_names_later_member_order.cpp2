@@ -1,0 +1,47 @@
+// Source: hello-world.md "Order-independent by default": a member function's
+// signature, a type alias or a constant that names a data member declared
+// after it, `-> decltype(m)`, `type == decltype(m)` or `sizeof(m)`, follows
+// that member, which keeps its place among the data members; a signature
+// that names a later member function, `-> decltype(h(1))`, follows each of
+// its overloads, as does a data member's type, `decltype(sf())`, and a
+// nested type whose members name them, `decltype(X::sf())`. Also in a
+// template.
+X: type = {
+    inner: @struct type = {
+        w: decltype(X::m1) = 8;
+        g: (this) -> decltype(X::sf()) = X::sf() + w;
+    }
+    f: (this) -> decltype(m2) = m2;
+    vt: type == decltype(v);
+    et: type == vt::value_type;
+    k: size_t == sizeof(m1);
+    public m1: int = 1;
+    a: type == decltype(m1);
+    public m2: a = 2;
+    public v: std::vector<it> = (4, 5);
+    it: type == long;
+    g: (this) -> decltype(h(1)) = h(1);
+    h: (this, x: int) -> int = x + 10;
+    h: (this, x: double) -> double = x;
+    first: (this) -> et = v[0];
+    public s: decltype(sf()) = sf() + 1;
+    sf: () -> long = 20;
+    public in: inner = ();
+}
+
+Y: <T> type = {
+    get: (this) -> decltype(t) = t;
+    tt: type == decltype(t);
+    public t: T = ();
+    size: (this) -> decltype(n()) = n();
+    n: (this) -> int = 7;
+}
+
+main: () = {
+    x: X = ();
+    std::cout << x.f() << " " << x.m1 << " " << x.g() << " " << x.first() << " " << X::k << " " << x.s << " " << x.in.g() << "\n";
+    y: Y<std::string> = ();
+    y.t = "abc";
+    z: Y<std::string>::tt = y.get();
+    std::cout << z << " " << y.size() << "\n";
+}

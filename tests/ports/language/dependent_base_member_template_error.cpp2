@@ -1,0 +1,14 @@
+// A member template of a dependent base lowers to an alias template, which
+// takes only types, so one with a value template parameter is rejected.
+// expect-error: (9,5): error: 'B<T>::Inner' is a member template of a dependent base with a value template parameter, which a using-declaration cannot name - declare an alias template of it instead
+B: <T> type = {
+    Inner: <U, N: int> type = { public v: U = N; }
+}
+D: <T> type = {
+    this: B<T> = ();
+    using B<T>::Inner;
+}
+main: () = {
+    d: D<long> = ();
+    _ = d;
+}

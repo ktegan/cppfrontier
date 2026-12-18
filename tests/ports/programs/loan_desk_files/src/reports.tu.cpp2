@@ -1,0 +1,37 @@
+// The reports over a desk's event log.
+#include "lib/loans.h2"
+#include <iostream>
+
+date_text: (d: lib::day) -> std::string = std::format("{:%Y-%m-%d}", d);
+
+print_log: (d: lib::desk) = {
+    for d.events() do (e) {
+        std::cout << inspect e -> std::string {
+            is lib::checkout_event = std::format("{} {} takes {} ({})",
+                date_text((e as lib::checkout_event).when), (e as lib::checkout_event).who,
+                (e as lib::checkout_event).what, d.title_of((e as lib::checkout_event).what));
+            is lib::return_event = std::format("{} {} returns {}{}",
+                date_text((e as lib::return_event).when), (e as lib::return_event).who,
+                (e as lib::return_event).what, fine_text((e as lib::return_event).fine));
+            is lib::refused_event = std::format("           {} refused {}: {}",
+                (e as lib::refused_event).who, (e as lib::refused_event).what, (e as lib::refused_event).why);
+            is _ = "?";
+        } << "\n";
+    }
+}
+
+fine_text: (cents: int) -> std::string = {
+    if cents == 0 { return ""; }
+    return std::format(", fine {}.{:02}", cents / 100, cents % 100);
+}
+
+fines_by_member: (d: lib::desk) -> std::map<lib::member_id, int> = {
+    totals: std::map<lib::member_id, int> = ();
+    for d.events() do (e) {
+        if e is lib::return_event {
+            r := e as lib::return_event;
+            if r.fine > 0 { totals[r.who] += r.fine; }
+        }
+    }
+    return totals;
+}

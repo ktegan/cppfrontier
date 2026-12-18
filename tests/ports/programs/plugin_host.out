@@ -1,0 +1,17 @@
+install upper true
+install reverse true
+refuse fetch: missing (network)
+install fetch false
+install upper again false
+DLROW OLLEH
+2PPC
+  upper stateful runs=2 needs=(read)
+  reverse stateful runs=2 needs=(read, write)
+  setting greeting = text:'hello'
+  setting limit = number:42
+  setting verbose = flag:true
+found reverse
+  it is a reverse, runs 2
+fetch found false
+all (read, write, network, admin) has admin true
+hash equal true

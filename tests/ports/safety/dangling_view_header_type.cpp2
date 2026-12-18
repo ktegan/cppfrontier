@@ -1,0 +1,24 @@
+// Source: LANGUAGE.md "Lifetimes" (dangling-view): a `std::unexpected` of a
+// Cpp2 type from an included header that owns a string, returned as a
+// `std::expected` whose value type views (a vector of tokens with a
+// `std::string_view`), moves the error into the `std::expected`; its
+// error type is not one that views, so no view refers into the temporary.
+#include "dangling_view_header_type.h2"
+read: (source: std::string_view) -> std::expected<std::vector<lexing::token>, lexing::error> = {
+    tokens: std::vector<lexing::token> = ();
+    at := 0;
+    while true {
+        t := lexing::next(source, at);
+        if !t { return std::unexpected(t.error()); }
+        tokens.push_back(t*);
+        at++;
+        if at == 3 { break; }
+    }
+    return tokens;
+}
+main: () = {
+    ok := read("abc");
+    std::cout << ok.value().ssize() << "\n";
+    bad := read("a");
+    std::cout << bad.error().message << "\n";
+}

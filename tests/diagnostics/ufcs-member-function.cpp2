@@ -1,0 +1,10 @@
+// expect-error: 8:7 [ufcs-no-viable]
+counter: type = {
+    public n: int = 0;
+    add: (inout this, by: int) = { n += by; }
+}
+main: () = {
+    c: counter = ();
+    c.add(1, 2);
+    std::cout << c.n;
+}

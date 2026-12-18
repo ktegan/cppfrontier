@@ -1,0 +1,31 @@
+// Source: LANGUAGE.md "Moves and last use": a type parameter `T` inside
+// the type of a member of a program class template, `std::vector<T>` or
+// `rec<T>`, is the argument the object's specialization gives, so
+// `o.items.front().substr(3)` of `o: rec<std::string>` is a new string
+// that does not refer into `o`, and the last mention `take(o)` moves `o`.
+// A `rec<std::string_view>` holds views, so a part of one keeps the
+// string it views from being moved while it is used; upstream moves `s`,
+// and `w` reads freed memory.
+rec: @struct <T> type = { items: std::vector<T> = (); }
+box: @struct <T> type = { inner: rec<T> = (); }
+take: (move r: rec<std::string>) -> std::size_t = r.items.size();
+take_box: (move b: box<std::string>) -> std::size_t = b.inner.items.size();
+look: (copy s: std::string) -> std::size_t = s.size();
+main: () = {
+    o: rec<std::string> = ();
+    o.items.push_back("an owner long enough to be on the heap");
+    h := o.items.front().substr(3);
+    n := take(o);
+    std::cout << n << " [" << h << "]\n";
+    b: box<std::string> = ();
+    b.inner.items.push_back("another owner long enough to be on the heap");
+    g := b.inner.items.front().substr(2);
+    m := take_box(b);
+    std::cout << m << " [" << g << "]\n";
+    s: std::string = "a viewed string long enough to be on the heap";
+    v: rec<std::string_view> = ();
+    v.items.push_back(s);
+    w := v.items.front();
+    k := look(s);
+    std::cout << k << " [" << w << "]\n";
+}

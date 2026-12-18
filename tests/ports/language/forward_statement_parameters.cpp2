@@ -1,0 +1,28 @@
+// Source: functions.md "Parameters" (`forward` passes the argument on as it
+// was given) and "Loops": statement and loop parameters are passed as
+// function parameters are, so a typed `forward` one binds an lvalue or an
+// rvalue convertible to its type and forwards it, in a function template too.
+// Upstream rejects `forward` statement parameters and drops a loop
+// parameter's type.
+#include <iostream>
+#include <string>
+#include <vector>
+
+show: (s: std::string) = std::cout << "<" << s << ">";
+show: (move s: std::string) = std::cout << "{" << s << "}";
+
+each: <T> (v: std::vector<T>) = {
+    for v do (forward x: T) show(x);
+    for v next std::cout << ";" do (forward x: T) show(x);
+}
+
+main: () = {
+    v: std::vector<std::string> = ("a", "b");
+    for v do (forward x: std::string) show(x);
+    (forward y: std::string = v[1]) show(y);
+    (forward z: std::string = std::string("t")) show(z);
+    for :std::vector<*const char> = ("p", "q") do (forward c: std::string) show(c);
+    std::cout << "\n";
+    each(v);
+    std::cout << "\n";
+}

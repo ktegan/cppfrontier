@@ -1,0 +1,12 @@
+// Source: types.md "virtual, override, and final" and functions.md: a
+// `decltype` or an expression in a function's declaration, as a member
+// function's in its type, needs the types it constructs or measures
+// complete, so the declaration follows their definitions.
+Base: @polymorphic_base type = {
+    g: (virtual this, v: decltype(V())) -> int = 4;
+    h: (this, a: std::array<int, sizeof(W)>) -> int = a.ssize();
+}
+f: (v: decltype(V().x)) -> int = v;
+V: @struct type = { x: int = 1; }
+W: @struct type = { a: int = 0; b: int = 0; }
+main: () = { b: Base = (); std::cout << b.g(V()) << b.h(:std::array<int, 8> = ()) << f(3) << "\n"; }

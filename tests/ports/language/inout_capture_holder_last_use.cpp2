@@ -1,0 +1,47 @@
+// Source: LANGUAGE.md "Moves and last use": a local passed `inout`, also
+// as the receiver of an `inout this` member, is assigned from the call's
+// other arguments whatever its type, as an insertion is: a function
+// expression capturing a local's address, `s&$`, or a view, `w$`, given to
+// `b.add(...)` for a type whose `std::function` member keeps it, makes a
+// later mention of `b` keep `s` from being moved before it. Upstream moves
+// each string, and the callbacks read moved-from or freed storage.
+#include <functional>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+bus: type = {
+    handlers: std::vector<std::function<void()>> = ();
+    operator=: (out this) = {}
+    add: (inout this, f: std::function<void()>) = { handlers.push_back(f); }
+    run: (this) = { for handlers do (h) { h(); } }
+}
+
+subscribe: (inout b: bus, f: std::function<void()>) = { b.add(f); }
+
+take: (copy s: std::string) = { std::cout << "took " << s.size() << "\n"; }
+
+main: () = {
+    b: bus = ();
+    a: std::string = "a string long enough to live on the heap a";
+    b.add(:() = std::cout << a&$* << "\n";);
+    take(a);
+
+    c: std::string = "a string long enough to live on the heap c";
+    w: std::string_view = c;
+    subscribe(b, :() = std::cout << w$ << "\n";);
+    take(c);
+
+    d: std::string = "a string long enough to live on the heap d";
+    f := :() = { std::cout << d&$* << "\n"; };
+    b.add(f);
+    take(d);
+
+    // A value that holds no address or view is moved.
+    e: std::string = "a string long enough to live on the heap e";
+    n := e.ssize();
+    b.add(:() = std::cout << n$ << "\n";);
+    take(e);
+    b.run();
+}

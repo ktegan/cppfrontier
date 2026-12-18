@@ -1,0 +1,6 @@
+// Source: LANGUAGE.md "Declaration ends": a Cpp1 class after a Cpp2
+// declaration on the same line is reported as Cpp1 that begins a line of its
+// own, though `struct` may name a Cpp2 declaration.
+// expect-error: cpp1_type_after_cpp2_line_error.cpp2(5,27): error: expected ':' after declaration name - a Cpp1 declaration begins a line of its own
+Point: type = { x: int; } struct Legacy { int v; };
+main: () = { }

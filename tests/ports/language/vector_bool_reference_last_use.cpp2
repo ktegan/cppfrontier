@@ -1,0 +1,24 @@
+// Source: LANGUAGE.md "Moves and last use": an element of a
+// `std::vector<bool>`, `v[i]`, `v.at(i)`, `v.front()` or `v.back()`, is a
+// proxy that refers into the vector's storage, so a local initialized with
+// one keeps the vector from being moved while the local is used: each
+// `take(v)` below copies. Moving the vector would leave the proxy writing
+// to freed storage.
+take: (copy v: std::vector<bool>) -> int = v.ssize();
+main: () = {
+    v: std::vector<bool> = ();
+    v.resize(100);
+    r := v[3];
+    n := take(v);
+    r = true;
+    std::cout << n << " " << r << " " << v[3] << "\n";
+
+    w: std::vector<bool> = ();
+    w.resize(70);
+    f := w.front();
+    b := w.back();
+    k := take(w);
+    f = true;
+    b.flip();
+    std::cout << k << " " << f << b << "\n";
+}

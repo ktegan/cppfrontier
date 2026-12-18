@@ -1,0 +1,51 @@
+// Source: LANGUAGE.md "Moves and last use": a part of a local that holds a
+// view, a member `r.name`, an element `views[0]` or `views.front()`, a
+// dereference `o*` or a member of an element `m.begin()*.second`, refers to
+// what the local refers to, unless its type is known not to refer, as the
+// `char` `w[0]` (`d` moves). An `equal_range` of a container is an iterator
+// into it. Each `take` but the last copies its argument; upstream moves
+// `s`, `a`, `b`, `c` and `m`, so the views read freed strings.
+#include <iostream>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+rec: @struct type = { name: std::string_view = (); n: int = 0; }
+take: (copy s: std::string) -> std::size_t = s.size();
+take_map: (copy m: std::map<std::string, int>) -> std::size_t = m.size();
+main: () = {
+    s: std::string = "a string long enough to live on the heap, s";
+    views: std::vector<std::string_view> = ();
+    views.push_back(s);
+    first := views[0];
+    front := views.front();
+    ns := take(s);
+    std::cout << ns << " [" << first << "] [" << front << "]\n";
+    a: std::string = "a string long enough to live on the heap, a";
+    r: rec = (a, 1);
+    name := r.name;
+    na := take(a);
+    std::cout << na << " [" << name << "]\n";
+    b: std::string = "a string long enough to live on the heap, b";
+    o: std::optional<std::string_view> = b;
+    w := o*;
+    nb := take(b);
+    std::cout << nb << " [" << w << "]\n";
+    c: std::string = "a string long enough to live on the heap, c";
+    byid: std::map<int, std::string_view> = ();
+    byid[1] = c;
+    v := byid.begin()*.second;
+    nc := take(c);
+    std::cout << nc << " [" << v << "]\n";
+    m: std::map<std::string, int> = ();
+    m["a key long enough to live on the heap"] = 1;
+    range := m.equal_range("a key long enough to live on the heap");
+    nm := take_map(m);
+    std::cout << nm << " [" << range.first*.first << "]\n";
+    d: std::string = "a string long enough to live on the heap, d";
+    dv: std::string_view = d;
+    ch := dv[0];
+    nd := take(d);
+    std::cout << nd << " [" << ch << "]\n";
+}

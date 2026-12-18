@@ -1,0 +1,15 @@
+// Source: cppfront declarations.md (`_` names an unnamed object). A
+// namespace-scope object named `_` is named after its file and position, so
+// the unnamed objects of this file, of the header it includes and of the
+// other translation unit, on the same lines and columns, are distinct
+// objects. Upstream numbers them in each file, so the program has two
+// definitions of each name.
+// link: header_anonymous_objects.tu.cpp2
+#include "header_anonymous_objects.h2"
+_: int = note("main");
+outer: namespace = {
+    _: int = note("main-outer");
+}
+main: () = {
+    for notes do (s) std::cout << s << "\n";
+}

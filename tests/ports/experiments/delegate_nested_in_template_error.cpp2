@@ -1,0 +1,19 @@
+// Experiment delegate (docs/EXPERIMENTS.md): a member's type nested in a
+// template that does not enclose the delegating type is rejected, since its
+// functions may name the template's parameters.
+// flags: -experiment=delegate
+// expect-error: cannot delegate to 'i' because its type 'Inner' is nested in the template 'Box'
+
+Box: <T> type = {
+    Inner: type = {
+        operator=: (out this) = { }
+        get: (this) -> T = T();
+    }
+}
+
+Holder: @delegate<i> type = {
+    i: Box<int>::Inner = ();
+    operator=: (out this) = { }
+}
+
+main: () -> int = 0;

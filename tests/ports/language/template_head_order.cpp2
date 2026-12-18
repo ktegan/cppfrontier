@@ -1,0 +1,24 @@
+// Source: hello-world.md "Order-independent by default": a type template
+// whose template parameter types or `requires` clause name a Cpp2 type, which
+// may need it complete, is declared with its definition, after that type's
+// definition, also when an earlier type's member names the template. One that
+// names a later type template is declared after it. A nested type template
+// follows the nested type its head names. Upstream declares each type
+// template before every type definition, which does not compile.
+Painted: <P: Pt> type = { x: (this) -> int = P.x * 10; }
+Sized: <T> type requires (sizeof(T) == sizeof(Other)) = { public t: T = 1; }
+Same: <T> type requires std::is_same_v<T, Later<int>> = { public s: int = 2; }
+User: type = { f: (this, p: Painted<Pt(3)>) -> int = p.x(); }
+Pt: @struct type = { x: int = 0; }
+Other: @struct type = { o: int = 0; }
+Later: <T> type = { public w: T = 4; }
+Outer: type = {
+    use: (this, i: Inner<Key(5)>) -> int = i.v;
+    Inner: <K: Key> type = { public v: int = K.k; }
+    Key: @struct type = { k: int = 0; }
+}
+main: () = {
+    std::cout << Painted<Pt(2)>().x() << " " << Sized<int>().t << Same<Later<int>>().s << " "
+              << User().f(Painted<Pt(3)>()) << " " << Outer().use(Outer::Inner<Outer::Key(5)>())
+              << "\n";
+}

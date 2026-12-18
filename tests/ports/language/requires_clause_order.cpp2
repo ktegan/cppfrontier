@@ -1,0 +1,20 @@
+// Source: templates in functions.md and types.md: a `requires` clause's
+// non-dependent operands are evaluated where the template is declared, so
+// `requires (sizeof(T) > sizeof(later_t))` needs `later_t` complete, and the
+// declaration of a function, member function, type, variable or alias
+// template follows its definition.
+take: <T> (x: T) -> int requires (sizeof(T) > sizeof(later_t)) = 1 + (x - x);
+take: <T> (x: T) -> int requires (sizeof(T) <= sizeof(later_t)) = 2 + (x - x);
+X: <T> type requires (sizeof(T) >= sizeof(later_t)) = {
+    public v: T = ();
+    f: (this) -> int requires (sizeof(T) > sizeof(other_t)) = 3;
+}
+var: <T> const bool requires (sizeof(T) >= sizeof(later_t)) = true;
+al: <T> type requires (sizeof(T) >= sizeof(later_t)) == std::vector<T>;
+g: <T> (x: T) -> int requires (later_t().a == 0) = x;
+later_t: @struct type = { a: int = 0; b: int = 0; }
+other_t: @struct type = { a: char = 0; }
+main: () = {
+    x: X<i64> = ();
+    std::cout << take(i8(1)) << take(1.0L) << x.f() << var<double> << al<i64>().size() << g(5) << "\n";
+}

@@ -1,0 +1,32 @@
+// Source: declarations.md "Names" (`__identifier__`) and namespaces.md: a name
+// that Cpp1 spells as `cpp2_<name>`, such as `and`, `or` or `class`, keeps that
+// spelling in using-declarations, using-directives and namespace aliases, in
+// every scope. Upstream emits `using and::or;`, which does not compile.
+and: namespace = {
+    or: (x: int) -> int = x + 100;
+    class: type = { public new: int = 1; }
+    inner: namespace = { xor: (x: int) -> int = x * 2; }
+}
+__identifier__foo: namespace = { bar: () -> int = 7; }
+using and::or;
+X: namespace == and::inner;
+F: namespace == __identifier__foo;
+N: namespace = { using and::_; }
+B: type = { new: (this) -> int = 3; }
+D: type = {
+    this: B = ();
+    using B::new;
+    new: (this, x: int) -> int = x;
+}
+main: () = {
+    std::cout << or(1) << " " << X::xor(2) << " " << N::or(3) << " " << F::bar() << "\n";
+    using and::class;
+    c: class = ();
+    std::cout << c.new << " ";
+    using and::inner::_;
+    std::cout << xor(5) << " ";
+    Y: namespace == and;
+    std::cout << Y::or(4) << " ";
+    d: D = ();
+    std::cout << d.new() << " " << d.new(9) << "\n";
+}

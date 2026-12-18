@@ -1,0 +1,212 @@
+// Source: written for cppfrontier as a larger program centred on non-owning
+// references. Exercises: a router mapping path segments to std::function
+// handlers that capture locals by address `&$`, an event bus whose
+// subscribers capture views, and a command-line parser that keeps views of
+// its arguments.
+
+request: @struct type = {
+    method: std::string_view = ();
+    path: std::string_view = ();
+    params: std::map<std::string_view, std::string_view> = ();
+}
+
+response: @struct type = {
+    status: int = 200;
+    body: std::string = ();
+}
+
+handler: type == std::function<response(request)>;
+
+split_path: (path: std::string_view) -> std::vector<std::string_view> = {
+    out: std::vector<std::string_view> = ();
+    rest := path;
+    while !rest.empty() {
+        if rest[0] == '/' { rest.remove_prefix(1); continue; }
+        slash := rest.find('/');
+        if slash == std::string_view::npos {
+            out.push_back(rest);
+            break;
+        }
+        out.push_back(rest.substr(0, slash));
+        rest.remove_prefix(slash);
+    }
+    return out;
+}
+
+router: type = {
+    route: @struct type = {
+        method: std::string = ();
+        pattern: std::vector<std::string> = ();
+        fn: handler = ();
+    }
+    routes: std::vector<route> = ();
+    public log: std::vector<std::string> = ();
+
+    operator=: (out this) = {}
+
+    add: (inout this, method: std::string, pattern: std::string_view, fn: handler) = {
+        segs: std::vector<std::string> = ();
+        for split_path(pattern) do (s) { segs.push_back(std::string(s)); }
+        routes.push_back(route(method, segs, fn));
+    }
+
+    // Match `path`; the request's params view `path` and the route's names.
+    dispatch: (inout this, method: std::string_view, path: std::string_view) -> response = {
+        segs := split_path(path);
+        for routes do (r) {
+            if r.method != method || r.pattern.size() != segs.size() { continue; }
+            req: request = (method, path, ());
+            ok := true;
+            for 0 ..< segs.ssize() do (i) {
+                p: std::string_view = r.pattern[i];
+                if p.starts_with(':') {
+                    req.params[p.substr(1)] = segs[i];
+                } else if p != segs[i] {
+                    ok = false;
+                    break;
+                }
+            }
+            if ok {
+                log.push_back(std::string(method) + " " + std::string(path));
+                return r.fn(req);
+            }
+        }
+        log.push_back("404 " + std::string(path));
+        return response(404, "not found");
+    }
+}
+
+event_bus: type = {
+    subscribers: std::map<std::string, std::vector<std::function<void(std::string_view)>>> = ();
+    public published: int = 0;
+
+    operator=: (out this) = {}
+
+    on: (inout this, topic: std::string, f: std::function<void(std::string_view)>) = {
+        subscribers[topic].push_back(f);
+    }
+
+    emit: (inout this, topic: std::string_view, payload: std::string_view) = {
+        published++;
+        found := subscribers.find(std::string(topic));
+        if found == subscribers.end() { return; }
+        for found*.second do (f) { f(payload); }
+    }
+}
+
+// Options parsed from arguments; every view points into the arguments.
+options: @struct type = {
+    flags: std::vector<std::string_view> = ();
+    named: std::map<std::string_view, std::string_view> = ();
+    positional: std::vector<std::string_view> = ();
+    errors: std::vector<std::string> = ();
+}
+
+parse_args: (args: std::vector<std::string>) -> options = {
+    o: options = ();
+    i: size_t = 1;
+    while i < args.size() {
+        a: std::string_view = args[i];
+        if a == "--" {
+            i++;
+            while i < args.size() { o.positional.push_back(args[i]); i++; }
+            break;
+        }
+        if a.starts_with("--") {
+            body := a.substr(2);
+            eq := body.find('=');
+            if eq != std::string_view::npos {
+                o.named[body.substr(0, eq)] = body.substr(eq + 1);
+            } else if i + 1 < args.size() && !std::string_view(args[i + 1]).starts_with("-") {
+                o.named[body] = args[i + 1];
+                i++;
+            } else {
+                o.flags.push_back(body);
+            }
+        } else if a.starts_with("-") && a.ssize() > 1 {
+            for a.substr(1) do (c) {
+                if c == 'x' { o.errors.push_back("unknown flag -x"); }
+                else { o.flags.push_back(a.substr(a.find(c), 1)); }
+            }
+        } else {
+            o.positional.push_back(a);
+        }
+        i++;
+    }
+    return o;
+}
+
+router_demo: () = {
+    r: router = ();
+    users: std::map<std::string, std::string> = (("1", "ada"), ("2", "bob"));
+    hits := 0;
+    r.add("GET", "/users/:id", :(req: request) -> response = {
+        hits&$*++;
+        id := req.params.at("id");
+        found := users&$*.find(std::string(id));
+        if found == users&$*.end() { return response(404, "no user " + std::string(id)); }
+        return response(200, "user " + found*.second);
+    });
+    r.add("GET", "/users/:id/posts/:post", :(req: request) -> response = {
+        hits&$*++;
+        return response(200, "post " + std::string(req.params.at("post")) + " of " + std::string(req.params.at("id")));
+    });
+    r.add("POST", "/users/:id", :(req: request) -> response = {
+        users&$*[std::string(req.params.at("id"))] = "new";
+        return response(201, "created");
+    });
+    paths: std::vector<std::string> = ("/users/1", "/users/2/posts/77", "/users/9", "/nothing/here", "/users/3");
+    for paths do (p) {
+        res := r.dispatch("GET", p);
+        std::cout << res.status << " " << res.body << "\n";
+    }
+    created := r.dispatch("POST", "/users/3");
+    std::cout << created.status << " " << created.body << "\n";
+    again := r.dispatch("GET", "/users/3");
+    std::cout << again.status << " " << again.body << " (hits " << hits << ")\n";
+    for r.log do (l) { std::cout << "log: " << l << "\n"; }
+}
+
+bus_demo: () = {
+    bus: event_bus = ();
+    received: std::vector<std::string> = ();
+    count := 0;
+    prefix: std::string = "evt:";
+    bus.on("user", :(p: std::string_view) = {
+        received&$*.push_back(prefix&$* + std::string(p));
+    });
+    bus.on("user", :(p: std::string_view) = { count&$* += unchecked_narrow<int>(p.ssize()); });
+    bus.on("tick", :(_: std::string_view) = { count&$*++; });
+    names: std::vector<std::string> = ("ada", "grace", "linus");
+    for names do (n) { bus.emit("user", n); }
+    bus.emit("tick", "");
+    bus.emit("none", "ignored");
+    // The prefix is copied away; the subscribers still read it.
+    archive: std::vector<std::string> = ();
+    archive.push_back(prefix);
+    bus.emit("user", "barbara");
+    for received do (r) { std::cout << r << "\n"; }
+    std::cout << "count " << count << " published " << bus.published << " archive " << archive.size() << "\n";
+}
+
+cli_demo: () = {
+    args: std::vector<std::string> = ("prog", "-vq", "--out=result.txt", "--level", "3", "input.txt", "--dry-run", "-x", "--", "-literal", "tail");
+    opts := parse_args(args);
+    std::cout << "flags:";
+    for opts.flags do (f) { std::cout << " " << f; }
+    std::cout << "\nnamed:";
+    for opts.named do (kv) { std::cout << " " << kv.first << "=" << kv.second; }
+    std::cout << "\npositional:";
+    for opts.positional do (p) { std::cout << " " << p; }
+    std::cout << "\nerrors: " << opts.errors.size() << "\n";
+    // Keep the arguments in a history while the options still view them.
+    history: std::vector<std::vector<std::string>> = ();
+    history.push_back(args);
+    std::cout << "out=" << opts.named["out"] << " history " << history.size() << "\n";
+}
+
+main: () = {
+    router_demo();
+    bus_demo();
+    cli_demo();
+}

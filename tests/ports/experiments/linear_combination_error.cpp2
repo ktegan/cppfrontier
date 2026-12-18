@@ -1,0 +1,19 @@
+// Experiment linear (docs/EXPERIMENTS.md): a @linear type is move-only, so it
+// cannot follow a metafunction that generates its copy functions or leaves
+// them to Cpp1; the combination is reported at the type, naming both, rather
+// than calling the generated copy written. linear_error.cpp2 has the written
+// ones.
+// flags: -experiment=linear
+// expect-error: (13,1): error: '@linear' cannot follow '@value', which generates a copy constructor
+// expect-error: (14,1): error: '@linear' cannot follow '@union', which generates a copy constructor
+// expect-error: (15,1): error: '@linear' cannot follow '@struct', which leaves the type copyable
+// expect-error: (16,1): error: '@linear' cannot follow '@enum', which leaves the type copyable
+// expect-error: (17,1): error: '@linear' cannot follow '@cpp1_rule_of_zero', which leaves the type copyable
+// expect-error: (18,1): error: '@struct' cannot follow '@linear', which generates a move constructor
+a: @value @linear type = { x: int = 0; }
+b: @union @linear type = { i: int; s: std::string; }
+c: @struct @linear type = { x: int = 0; }
+d: @enum @linear type = { x; y; }
+e: @cpp1_rule_of_zero @linear type = { x: int = 0; }
+f: @linear @struct type = { x: int = 0; }
+main: () = { }

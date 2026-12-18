@@ -1,0 +1,31 @@
+// Source: functions.md "Return values": a function with named return values
+// returns a generated result type, `f_ret`, which is not a Cpp2 name, so a
+// declaration of that name in the same scope (a function, a type, an object
+// or an alias, in a reopened namespace or a type) keeps it: the result type
+// is then the first of `f_ret_2`, `f_ret_3`, ... that the scope does not
+// declare. Upstream declares `f_ret` beside the user's, which does not compile.
+f: () -> (a: int, b: int) = { a = 1; b = 2; }
+f_ret: () -> int = 5;
+f: (x: int) -> (c: int) = { c = x; }
+f_ret_2: type = { public k: int = 7; }
+N: namespace = {
+    g: () -> (a: int) = { a = 3; }
+    g_ret: int = 4;
+}
+N: namespace = {
+    g: (x: int) -> (b: int) = { b = x; }
+}
+S: type = {
+    h: <T> (this, t: T) -> (v: T) = { v = t; }
+    h_ret: type == int;
+    operator(): (this) -> (a: int) = { a = 9; }
+    operator_call_ret: () -> int = 8;
+}
+main: () = {
+    r := f();
+    w: f_ret_2 = ();
+    s: S = ();
+    std::cout << r.a << " " << r.b << " " << f_ret() << " " << f(6) << " " << w.k << "\n";
+    std::cout << N::g() << " " << N::g_ret << " " << N::g(5) << "\n";
+    std::cout << s.h(1.5) << " " << s() << " " << S::operator_call_ret() << "\n";
+}

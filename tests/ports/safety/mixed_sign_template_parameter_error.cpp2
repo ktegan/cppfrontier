@@ -1,0 +1,13 @@
+// A value template parameter has its declared type, so a comparison with an
+// operand of the other signedness is mixed-sign: 'N == u' would hold for
+// 'N' of -1 and the largest 'u'.
+// errors-from: clang
+// expect-error: 'N == u' is a mixed signed/unsigned comparison
+// expect-error: 'M < N' is a mixed signed/unsigned comparison
+// expect-error: 'i != M' is a mixed signed/unsigned comparison
+all_ones: <N: int> (u: u32) -> bool = N == u;
+below: <M: u32, N: i64> () -> bool = M < N;
+differ: <M: u32> (i: int) -> bool = i != M;
+same: <N: int, M: u32, K: _> (i: int, u: u32) -> bool = N < i && M == u && K == u;
+
+main: () = { }

@@ -1,0 +1,29 @@
+// Source: expressions.md "as": `e as T` of a `std::expected` returns the
+// value it holds, keeping the value category of `e`, so an `inout` argument
+// changes it and a last use moves it; `e as B` is the base `B` of the value,
+// `e is T` is whether `e as T` returns the value, and a type it cannot hold,
+// as `bool`, is no `is` match (`as` it is a static assertion). Upstream's
+// `e as T` is the const value, and its `e as bool` is `has_value()`.
+Base: type = { public b: int = 1; }
+Der: type = { this: Base = (); }
+bump: (inout x: int) = { x++; }
+kind: <T> (e: T) -> std::string = inspect e -> std::string {
+    is bool = "bool";
+    is int = "int (e as int)$";
+    is std::unexpected<std::string> = "error";
+    is _ = "?";
+};
+main: () = {
+    e: std::expected<int, std::string> = 4;
+    bump(e as int);
+    std::cout << (e as int) << (e is const int) << (e is bool) << kind(e) << "\n";
+    b: std::expected<bool, std::string> = false;
+    std::cout << (b as bool) << (b is bool) << "\n";
+    d: std::expected<Der, int> = ();
+    std::cout << (d is Base) << (d as Base).b << "\n";
+    p: std::expected<std::unique_ptr<int>, int> = std::make_unique<int>(8);
+    q := p as std::unique_ptr<int>;
+    std::cout << q* << "\n";
+    u: std::expected<int, std::string> = std::unexpected<std::string>("x");
+    std::cout << (u is int) << (u is void) << kind(u) << "\n";
+}

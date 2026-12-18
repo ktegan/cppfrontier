@@ -1,0 +1,58 @@
+// Source: LANGUAGE.md "Moves and last use": a call given the address of a
+// local, `add(reg&, s)`, or a local whose whole initializer is one,
+// `add(p, s)` for `p := reg&;` or `h.add(s)` for `h: handle = (reg&);`,
+// may write into that local through it whatever the passing, so the local
+// is assigned from the call's other arguments and receiver: a later
+// mention of `reg` keeps `s` from being moved before it. Upstream moves
+// each string, and the reads use freed storage.
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+registry: type = {
+    names: std::vector<std::string_view> = ();
+    operator=: (out this) = {}
+    add: (inout this, n: std::string_view) = { names.push_back(n); }
+    print: (this) = { for names do (n) { std::cout << n << "\n"; } }
+}
+
+handle: type = {
+    public reg: *registry;
+    operator=: (out this, r: *registry) = { reg = r; }
+    add: (this, n: std::string_view) = { reg*.add(n); }
+}
+
+add_to: (r: *registry, n: std::string_view) = { r*.add(n); }
+
+take: (copy s: std::string) = { std::cout << "took " << s.size() << "\n"; }
+
+main: () = {
+    reg: registry = ();
+    a: std::string = "a string long enough to live on the heap a";
+    add_to(reg&, a);
+    take(a);
+
+    b: std::string = "a string long enough to live on the heap b";
+    p := reg&;
+    add_to(p, b);
+    take(b);
+
+    c: std::string = "a string long enough to live on the heap c";
+    h: handle = (reg&);
+    h.add(c);
+    take(c);
+
+    d: std::string = "a string long enough to live on the heap d";
+    h.reg*.add(d);
+    take(d);
+    reg.print();
+
+    // A local that holds no views is not kept.
+    counts: std::vector<i64> = ();
+    e: std::string = "a string long enough to live on the heap e";
+    q := counts&;
+    q*.push_back(e.ssize());
+    take(e);
+    std::cout << counts[0] << "\n";
+}

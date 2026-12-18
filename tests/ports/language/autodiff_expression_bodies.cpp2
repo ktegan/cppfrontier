@@ -1,0 +1,45 @@
+// Source: docs/UPSTREAM_AUDIT.md (`@autodiff`) and functions.md (a body
+// `= expression;`): functions whose body is an expression, which is the body
+// `{ return expression; }`, or `{ expression; }` without a return value, are
+// differentiated in forward, Taylor and reverse mode, as is a call of one.
+// The derivatives are checked against central finite differences. Upstream
+// cppfront requires a `{}`-enclosed body.
+#include <cmath>
+#include <iostream>
+
+fw: @autodiff type = {
+    sq: (x: double) -> double = x * x;
+    f: (x: double) -> double = sq(x) * sin(x);
+    scale: (inout x: double, y: double) = x = x * y;
+}
+
+tf: @autodiff<"order=2"> type = {
+    f: (x: double) -> double = x * x * sin(x);
+}
+
+rv: @autodiff<"reverse"> type = {
+    sq: (x: double) -> double = x * x;
+    f: (x: double) -> double = sq(x) * sin(x);
+}
+
+main: () = {
+    h := 1e-6;
+    for (0.8, -1.5) do (x) {
+        fd := (fw::f(x + h) - fw::f(x - h)) / (2.0 * h);
+        fd2 := (fw::f(x + 1e-4) - 2.0 * fw::f(x) + fw::f(x - 1e-4)) / 1e-8;
+        std::cout << "fw " << x << ": " << (std::abs(fw::f_d(x, 1.0).r_d - fd) < 1e-5) << "\n";
+        x_t: cpp2::taylor<double, 2> = (1.0);
+        t := tf::f_d(x, x_t);
+        std::cout << "tf " << x << ": " << (std::abs(t.r_d[1] - fd) < 1e-5) << " "
+                  << (std::abs(t.r_d[2] - fd2) < 1e-3) << "\n";
+        x_b := 0.0;
+        r_b := 1.0;
+        _ = rv::f_b(x, x_b, r_b);
+        _ = r_b;
+        std::cout << "rv " << x << ": " << (std::abs(x_b - fd) < 1e-5) << "\n";
+    }
+    a := 2.0;
+    a_d := 1.0;
+    fw::scale_d(a, a_d, 3.0, 0.5);
+    std::cout << "scale " << a << " " << a_d << "\n";
+}

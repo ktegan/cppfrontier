@@ -1,0 +1,31 @@
+// Experiments defer and comprehension (docs/EXPERIMENTS.md): in a function
+// expression, `defer` at the start of a statement and a comprehension's
+// `yield` are not called, so the parenthesized capture after them is its own,
+// as `defer (out&)$*.push_back(...)` and `yield (k)$ + x`.
+// flags: -experiment=defer -experiment=comprehension
+log: (inout out: std::vector<std::string>) = {
+    k := 7;
+    g := :() = {
+        defer (out&)$*.push_back("deferred " + std::to_string((k)$));
+        (out&)$*.push_back("body");
+    };
+    g();
+}
+main: () = {
+    o: std::vector<std::string> = ();
+    log(o);
+    for o do (s) std::cout << s << ";";
+    std::cout << "\n";
+    k := 10;
+    v: std::vector<int> = (1, 2, 3);
+    f := :() -> std::vector<int> = {
+        r := for (v)$ do (x) yield (k)$ + x;
+        g := for (v)$ do (x) if x > 1 yield (k)$ * x;
+        out: std::vector<int> = ();
+        for r do (e) out.push_back(e);
+        for g do (e) out.push_back(e);
+        return out;
+    };
+    for f() do (e) std::cout << e << " ";
+    std::cout << "\n";
+}

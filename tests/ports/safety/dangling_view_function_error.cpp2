@@ -1,0 +1,34 @@
+// Source: LANGUAGE.md "Lifetimes" (dangling-view): a call of a
+// std::function, a std::move_only_function or a pointer to a function
+// whose function type returns a std::string by value makes a temporary
+// string, also as a member. A `-> forward` result refers to an existing
+// string, and a stored local is fine. Upstream emits each, and the views
+// dangle.
+// errors-from: clang
+// expect-error: (25,27): error: this expression makes a temporary std::string, which this view or pointer would outlive - store it in a local first
+// expect-error: (26,27): error: this expression makes a temporary std::string
+// expect-error: (27,27): error: this expression makes a temporary std::string
+// expect-error: (28,27): error: this expression makes a temporary std::string
+// expect-error: (29,10): error: this expression makes a temporary std::string
+mk: () -> std::string = "a string long enough to live on the heap";
+first: (inout s: std::string) -> forward std::string = s;
+holder: type = {
+    public get: std::function<() -> std::string> = mk;
+}
+main: () = {
+    f: std::function<() -> std::string> = mk;
+    g: std::move_only_function<() -> std::string> = mk;
+    p: *() -> std::string = mk&;
+    h: holder = ();
+    line: std::string = "a stored line long enough to live on the heap";
+    r: std::function<(inout s: std::string) -> forward std::string> = first;
+    a: std::string_view = f();
+    b: std::string_view = g();
+    c: std::string_view = p();
+    d: std::string_view = h.get();
+    e := f() as std::string_view;
+    k: std::string_view = r(line);
+    made := f();
+    m: std::string_view = made;
+    std::cout << a << b << c << d << e << k << m << "\n";
+}

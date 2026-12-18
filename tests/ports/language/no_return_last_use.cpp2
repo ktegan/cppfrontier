@@ -1,0 +1,21 @@
+// Source: LANGUAGE.md "Leaving the scope": a call of a function known not to
+// return leaves the name's scope as `throw` does, so the mention before it is
+// a last use. Upstream copies there.
+Noisy: type = {
+    public v: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { v = that.v; std::cout << "copy "; }
+    operator=: (out this, move that) = { v = that.v; std::cout << "move "; }
+}
+take: (copy n: Noisy) = { }
+f: (k: int) = {
+    n: Noisy = ();
+    if k == 0 {
+        take(n);
+        std::cout << "|\n";
+        std::exit(0);
+    }
+    take(n);
+    std::cout << "| ";
+}
+main: () = { f(1); f(0); }

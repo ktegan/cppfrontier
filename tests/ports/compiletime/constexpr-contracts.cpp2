@@ -1,0 +1,38 @@
+// Source: contracts.md, and cppreference "constexpr specifier": a constexpr
+// function's checks in a constant expression.
+// Exercises the preconditions, postconditions (with a `$` capture) and asserts
+// of `==` functions, in a group too, in constant evaluations and at run time.
+// A violation in a constant evaluation makes it not a constant expression, as
+// the concept below shows. Upstream emits checks that cannot be evaluated at
+// compile time, since they read the group's handler.
+#include <iostream>
+#include <type_traits>
+
+checks: cpp2::contract_group = ();
+
+square: (x: int) -> int pre(x >= 0) == x * x;
+
+increment: (inout x: int) pre<checks>(x < 100, "small") post(x == x$ + 1) == {
+    x = x + 1;
+    assert(x != 0);
+}
+
+twice: (x: int) -> int == {
+    a := x;
+    increment(a);
+    increment(a);
+    return a;
+}
+
+squares: <N: int> concept = requires { typename std::integral_constant<int, square(N)>; };
+
+nine: int == square(3);
+six: int == twice(4);
+
+main: () = {
+    static_assert(squares<3>);
+    static_assert(!squares<-3>);
+    a := 5;
+    increment(a);
+    std::cout << nine << " " << six << " " << square(4) << " " << a << "\n";
+}

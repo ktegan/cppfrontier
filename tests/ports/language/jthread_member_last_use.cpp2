@@ -1,0 +1,45 @@
+// Source: LANGUAGE.md "Moves and last use": a local `std::jthread` joins at
+// the end of its scope, so what its function refers to is used until then,
+// also a member of a `move this` receiver that the function captures by
+// address, `o&$*`: the member's last mention in that scope does not move
+// `this`, and the copy `bag` leaves `o` for the thread to read. Upstream
+// moves `*this` there while the thread may still read `o`.
+
+#include <future>
+#include <thread>
+
+worker: type = {
+    public o: std::optional<std::string> = "a string long enough to live on the heap o";
+    public p: std::string = "a string long enough to live on the heap p";
+    operator=: (out this) = { }
+    run: (move this) = {
+        n: std::size_t = 0;
+        go: std::promise<void> = ();
+        ready := go.get_future();
+        {
+            t := std::jthread(:() = { ready&$*.wait(); n&$* = o*&$*.size(); });
+            bag: std::optional<std::string> = o*;
+            std::cout << bag*.size() << "\n";
+            go.set_value();
+        }
+        std::cout << n << "\n";
+    }
+    run_whole: (move this) = {
+        n: std::size_t = 0;
+        go: std::promise<void> = ();
+        ready := go.get_future();
+        {
+            t := std::jthread(:() = { ready&$*.wait(); n&$* = p&$*.size(); });
+            bag := p;
+            std::cout << bag.size() << "\n";
+            go.set_value();
+        }
+        std::cout << n << "\n";
+    }
+}
+main: () = {
+    w: worker = ();
+    w.run();
+    v: worker = ();
+    v.run_whole();
+}

@@ -1,0 +1,25 @@
+// Experiment delegate (docs/EXPERIMENTS.md): a member whose type is an alias
+// of a Cpp2 type, `L`, or `svc::Store` of `detail::store` read from the
+// alias's namespace, forwards that type's functions.
+// flags: -experiment=delegate
+Logger: type = {
+    log: (this, s: std::string) = { std::cout << "log: " << s << "\n"; }
+    level: (this) -> int = 2;
+}
+L: type == Logger;
+svc: namespace = {
+    detail: namespace = {
+        store: type = { put: (this, k: int) -> int = k * 10; }
+    }
+    Store: type == detail::store;
+}
+Service: @delegate<logger> @delegate<data, put> type = {
+    logger: L = ();
+    data: svc::Store = ();
+    operator=: (out this) = { }
+}
+main: () = {
+    s: Service = ();
+    s.log("x");
+    std::cout << s.level() << " " << s.put(4) << "\n";
+}

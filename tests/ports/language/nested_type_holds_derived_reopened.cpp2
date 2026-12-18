@@ -1,0 +1,42 @@
+// Source: types.md "Inheritance": a nested type that holds whole a type
+// deriving from its enclosing type is defined after that type also when
+// the derived type is in another block of the namespace (`N`, `M::P`), or
+// at file scope (`G`), and a type in a third block that holds the nested
+// type (`N::W`) follows that definition.
+#include <iostream>
+N: namespace = {
+    Outer: type = {
+        public n: int = 5;
+        Inner: type = { public d: Derived = (); get: (this) -> int = d.n * d.m; }
+    }
+}
+N: namespace = {
+    W: type = { public i: Outer::Inner = (); }
+}
+M: namespace = {
+    P: namespace = {
+        Box: <T: type> type = {
+            public n: T = 2;
+            Inner: type = { public d: Base = (); }
+        }
+    }
+}
+N: namespace = {
+    Derived: type = { this: Outer = (); public m: int = 6; }
+}
+M: namespace = {
+    P: namespace = {
+        Base: type = { this: Box<int> = (); public m: int = 3; }
+    }
+}
+N: namespace = {
+    G: type = { public h: ::Holder = (); }
+}
+Holder: type = { public d: N::Outer::Inner = (); }
+main: () = {
+    i: N::Outer::Inner = ();
+    w: N::W = ();
+    b: M::P::Box<int>::Inner = ();
+    g: N::G = ();
+    std::cout << i.get() << " " << w.i.get() << " " << b.d.n + b.d.m << " " << g.h.d.get() << "\n";
+}

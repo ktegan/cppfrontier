@@ -1,0 +1,10 @@
+// Source: upstream's parse.h ("a parameter cannot be a function").
+// functions.md: `name: (parameters) -> R` declares a function and a function
+// type names a pointer's type, so a parameter, which cannot be a function,
+// takes a pointer `*(x: int) -> int`.
+// expect-error: a parameter cannot be a function; a pointer to one is '*(x: int) -> int'
+// expect-error: a parameter cannot be a function; a pointer to one is '*(y: i32) -> void'
+call: (f: (x: int) -> int) -> int = f(1);
+take: <F: (y: i32) -> void> () = { }
+
+main: () = { }

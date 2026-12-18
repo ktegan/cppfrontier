@@ -1,0 +1,41 @@
+// Source: function expressions in functions.md and `this` in types.md.
+// Exercises: captures of `this` and of members through `this` in a function
+// expression nested in another in a member function, `this$`, `this.val$`,
+// `(this.val)$` and `(this&)$`, as `val$` is. The outer function expression
+// captures `this`, so each capture is evaluated where `this` is in scope.
+#include <iostream>
+
+box: @copyable type = {
+    public val: int = 3;
+    operator=: (out this) = { }
+    members: (this) -> int = {
+        g := :() -> int = {
+            h := :() -> int = this.val$ + (this.val)$ + val$;
+            return h();
+        };
+        return g();
+    }
+    whole: (inout this) -> int = {
+        g := :() -> int = {
+            h := :() -> int = this$.val;
+            val = 10;
+            return h();
+        };
+        return g();
+    }
+    pointer: (inout this) -> int = {
+        g := :() -> int = {
+            h := :() -> int = (this&)$*.val;
+            val = 20;
+            return h();
+        };
+        return g();
+    }
+}
+
+main: () = {
+    b: box = ();
+    std::cout << b.members() << " ";
+    std::cout << b.whole() << " ";
+    std::cout << b.pointer() << " " << b.val << "\n";
+}

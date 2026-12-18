@@ -1,0 +1,140 @@
+// Source: types.md "operator=": `operator=: (out this, that)` is the copy
+// constructor and `(out this, move that)` the move constructor, and a type
+// that writes only the first gets the move constructor and the assignments
+// from it, with its body. Constructing an object of the type from `that`
+// whole there calls that same constructor again: a copy constructor copies
+// `that` (and `this`), a move constructor moves `that` at its last use or with
+// `move that`, also as an argument. A parameter `copy x: U` of a template
+// parameter `U` is deduced as the type, as `copy x: _` is. A UFCS call
+// `that.f()` that no member `f` takes passes `that` to a non-member `f`. Each
+// recurses until the stack overflows; upstream emits it.
+// expect-error: (34,14): error: copying 'that' here calls this copy constructor, which recurses - use its members instead, as 'that.member'
+// expect-error: (35,22): error: copying 'that' here calls this copy constructor
+// expect-error: (36,20): error: copying 'that' here calls this copy constructor
+// expect-error: (37,25): error: copying 'that' here calls this copy constructor
+// expect-error: (38,27): error: copying 'that' here calls this copy constructor
+// expect-error: (39,22): error: copying 'that' here calls this copy constructor
+// expect-error: (40,22): error: copying 'that' here calls this copy constructor
+// expect-error: (41,14): error: copying 'this' here calls this copy constructor, which recurses - use its members instead, as 'this.member'
+// expect-error: (54,14): error: moving 'that' here calls this move constructor, which recurses - use its members instead, as 'that.member'
+// expect-error: (64,27): error: capturing 'that' moves it with this move constructor, which recurses; capture its members instead, as 'that.member$'
+// expect-error: (74,18): error: moving 'that' here calls this move constructor
+// expect-error: (85,20): error: moving 'that' here calls this move constructor
+// expect-error: (94,25): error: copying 'that' here calls this copy constructor
+// expect-error: (94,49): error: copying 'that' here calls this copy constructor
+// expect-error: (106,29): error: moving 'that' here calls this move constructor
+// expect-error: (116,13): error: copying 'that' here calls this copy constructor
+// expect-error: (116,33): error: copying 'that' here calls this copy constructor
+// expect-error: (127,13): error: moving 'that' here calls this move constructor
+
+copied: type = {
+    public v: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = {
+        x := that;
+        y: copied = (that);
+        v = copied(that).v;
+        w := (:copied = that).v;
+        (copy z: copied = that) { v += z.v; }
+        v += by_copy(that) + x.v + y.v + w;
+        v += deduced(that);
+        t := this;
+        v += t.v;
+    }
+}
+
+by_copy: (copy x: copied) -> int = x.v;
+deduced: (copy x: _) -> int = x.v;
+
+moved: type = {
+    public v: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { v = that.v; }
+    operator=: (out this, move that) = {
+        x := that;
+        v = x.v;
+    }
+}
+
+captured: type = {
+    public v: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { v = that.v; }
+    operator=: (out this, move that) = {
+        f := :() -> int = that$.v;
+        v = f();
+    }
+}
+
+passed: type = {
+    public v: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { v = that.v; }
+    operator=: (out this, move that) = {
+        v = take(that);
+    }
+}
+
+take: (copy x: passed) -> int = x.v;
+
+marked: type = {
+    public v: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { v = that.v; }
+    operator=: (out this, move that) = {
+        x := (move that);
+        v = x.v;
+    }
+}
+
+deduced_copied: type = {
+    public v: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = {
+        v = by_template(that) + copy_moved(move that);
+    }
+}
+
+by_template: <U> (copy x: U) -> int = x.v;
+copy_moved: (copy x: deduced_copied) -> int = x.v;
+
+move_passed: type = {
+    public v: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { v = that.v; }
+    operator=: (out this, move that) = {
+        v = take_moved(move that);
+    }
+}
+
+take_moved: (copy x: move_passed) -> int = x.v;
+
+ufcs_copied: type = {
+    public v: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = {
+        v = that.ufcs_value() + that.by_template();
+    }
+}
+
+ufcs_value: (copy x: _) -> int = x.v;
+
+ufcs_moved: type = {
+    public v: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { v = that.v; }
+    operator=: (out this, move that) = {
+        v = that.ufcs_value();
+    }
+}
+
+ufcs_member: type = {
+    public v: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = {
+        v = that.ufcs_value();
+    }
+    ufcs_value: (this) -> int = v;
+}
+
+main: () = { }

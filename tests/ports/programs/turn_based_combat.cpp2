@@ -1,0 +1,329 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a seeded turn-based battle: a
+// @polymorphic_base combatant with derived knight, mage, slime and troll
+// types owned by std::unique_ptr, a std::variant of @struct actions
+// inspected by type, an @enum element and a @flag_enum of status effects,
+// a @value stats type, named returns checked by postconditions with $
+// captures, and an xorshift generator.
+// Upstream: a postcondition that reads a named return value is reported
+// as using it before it is initialized.
+#include <iostream>
+#include <vector>
+#include <string>
+#include <variant>
+#include <optional>
+#include <memory>
+#include <map>
+#include <any>
+#include <algorithm>
+#include <cstdint>
+
+rng: type = {
+    state: u64 = 0x9E3779B97F4A7C15;
+    operator=: (out this, seed: u64) = { state = seed; }
+    next: (inout this) -> u64 = {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        return state;
+    }
+    roll: (inout this, sides: int) -> (r: int)
+        pre(sides > 0)
+        post(1 <= r && r <= sides)
+    = {
+        r = cpp2::unchecked_narrow<int>(next() % sides as u64) + 1;
+    }
+}
+
+element: @enum type = {
+    physical;
+    fire;
+    ice := 10;
+    poison;
+}
+
+status_effect: @flag_enum type = {
+    burning;
+    frozen;
+    poisoned;
+    shielded;
+}
+
+stats: @value type = {
+    public hp: int = 0;
+    public atk: int = 0;
+    public def: int = 0;
+    public spd: int = 0;
+
+    operator=: (out this) = { }
+    operator=: (out this, h: int, a: int, d: int, s: int) = {
+        hp = h; atk = a; def = d; spd = s;
+    }
+}
+
+attack: @struct type = { power: int = 0; elem: element = element::physical; }
+heal: @struct type = { amount: int = 0; }
+guard: @struct type = { turns: int = 1; }
+flee: @struct type = { }
+
+action: type == std::variant<attack, heal, guard, flee>;
+
+combatant: @polymorphic_base type = {
+    public name: std::string = ();
+    public base: stats = ();
+    public hp: int = 0;
+    public effects: status_effect = ();
+    public guard_turns: int = 0;
+
+    operator=: (out this, n: std::string, s: stats) = {
+        name = n;
+        base = s;
+        hp = s.hp;
+    }
+
+    alive: (this) -> bool = hp > 0;
+
+    choose: (virtual inout this, inout r: rng, foes: std::vector<* combatant>) -> action;
+    weakness: (virtual this) -> element = element::physical;
+
+    take_damage: (inout this, amount: int) -> int
+        pre(amount >= 0)
+        post(hp <= hp$)
+        post(hp >= 0)
+    = {
+        dealt := amount;
+        if effects.has(status_effect::shielded) { dealt = dealt / 2; }
+        dealt = std::min(dealt, hp);
+        hp -= dealt;
+        return dealt;
+    }
+
+    restore: (inout this, amount: int) -> (healed: int)
+        post(hp == hp$ + healed)
+        post(hp <= base.hp)
+    = {
+        healed = std::min(amount, base.hp - hp);
+        hp += healed;
+    }
+}
+
+knight: type = {
+    this: combatant;
+    operator=: (out this, n: std::string) = {
+        combatant = (n, stats(40, 9, 6, 3));
+    }
+    choose: (override inout this, inout r: rng, foes: std::vector<* combatant>) -> action = {
+        _ = foes;
+        if hp < base.hp / 3 && guard_turns == 0 { return guard(2); }
+        return attack(base.atk + r.roll(4), element::physical);
+    }
+}
+
+mage: type = {
+    this: combatant;
+    mana: int = 12;
+    operator=: (out this, n: std::string) = {
+        combatant = (n, stats(24, 12, 2, 5));
+    }
+    choose: (override inout this, inout r: rng, foes: std::vector<* combatant>) -> action = {
+        if hp < 10 && mana >= 4 {
+            mana -= 4;
+            return heal(8 + r.roll(6));
+        }
+        if mana >= 3 {
+            mana -= 3;
+            weakest := std::ranges::min_element(foes, :(a: * combatant, b: * combatant) -> bool = a*.hp < b*.hp;);
+            e := weakest**.weakness();
+            if e == element::physical { e = element::fire; }
+            return attack(base.atk + r.roll(8), e);
+        }
+        mana += 2;
+        return attack(3, element::physical);
+    }
+}
+
+slime: type = {
+    this: combatant;
+    operator=: (out this, n: std::string) = {
+        combatant = (n, stats(18, 5, 1, 2));
+    }
+    choose: (override inout this, inout r: rng, foes: std::vector<* combatant>) -> action = {
+        _ = foes;
+        if r.roll(6) == 1 { return flee(); }
+        return attack(base.atk + r.roll(3), element::poison);
+    }
+    weakness: (override this) -> element = element::fire;
+}
+
+troll: type = {
+    this: combatant;
+    operator=: (out this, n: std::string) = {
+        combatant = (n, stats(50, 11, 4, 1));
+    }
+    choose: (override inout this, inout r: rng, foes: std::vector<* combatant>) -> action = {
+        _ = foes;
+        roll := r.roll(10);
+        return inspect roll -> action {
+            is (1) = guard(1);
+            is (2) = heal(5);
+            is _ = attack(base.atk + roll / 2, element::physical);
+        };
+    }
+    weakness: (override this) -> element = element::ice;
+}
+
+multiplier: (e: element, weak: element) -> double = {
+    if e == weak && e != element::physical { return 2.0; }
+    return inspect e -> double {
+        is (element::ice) = 1.25;
+        is (element::poison) = 0.75;
+        is _ = 1.0;
+    };
+}
+
+describe: (a: action) -> std::string = {
+    return inspect a -> std::string {
+        is attack = "attacks for (std::get<attack>(a).power)$ ((std::get<attack>(a).elem)$)";
+        is heal = "heals (std::get<heal>(a).amount)$";
+        is guard = "guards (std::get<guard>(a).turns)$ turns";
+        is flee = "flees";
+        is _ = "?";
+    };
+}
+
+battle: type = {
+    heroes: std::vector<std::unique_ptr<combatant>> = ();
+    monsters: std::vector<std::unique_ptr<combatant>> = ();
+    r: rng = (12345u);
+    public log: std::vector<std::string> = ();
+    public rounds: int = 0;
+
+    operator=: (out this) = { }
+
+    add_hero: <T> (inout this, n: std::string) requires std::derived_from<T, combatant> = {
+        heroes.push_back(std::make_unique<T>(n));
+    }
+    add_monster: <T> (inout this, n: std::string) requires std::derived_from<T, combatant> = {
+        monsters.push_back(std::make_unique<T>(n));
+    }
+
+    living: (side: std::vector<std::unique_ptr<combatant>>) -> (res: std::vector<* combatant>) = {
+        res = ();
+        for side do (c) {
+            if c*.alive() { res.push_back(c.get()); }
+        }
+    }
+
+    act: (inout this, inout who: combatant, foes: std::vector<* combatant>, allies: std::vector<* combatant>) -> bool = {
+        if foes.empty() { return false; }
+        a := who.choose(r, foes);
+        line: std::string = "(who.name:<8)$ (describe(a))$";
+        if who.effects.has(status_effect::frozen) {
+            who.effects.clear(status_effect::frozen);
+            log.push_back(line + " but is frozen");
+            return true;
+        }
+        if a is attack {
+            atk := a as attack;
+            target := foes[(r.roll(cpp2::unchecked_narrow<int>(foes.ssize())) - 1) as std::size_t];
+            raw := atk.power * multiplier(atk.elem, target*.weakness()) - target*.base.def;
+            dmg := std::max(1, cpp2::unchecked_narrow<int>(raw));
+            dealt := target*.take_damage(dmg);
+            line += " -> (target*.name)$ -(dealt)$ [(target*.hp)$]";
+            if atk.elem == element::fire { target*.effects.set(status_effect::burning); }
+            if atk.elem == element::ice { target*.effects.set(status_effect::frozen); }
+            if atk.elem == element::poison { target*.effects |= status_effect::poisoned; }
+        } else if a is heal {
+            weakest := std::ranges::min_element(allies, :(x: * combatant, y: * combatant) -> bool = x*.hp < y*.hp;);
+            got := weakest**.restore((a as heal).amount);
+            line += " -> (weakest**.name)$ +(got)$";
+        } else if a is guard {
+            who.guard_turns = (a as guard).turns;
+            who.effects.set(status_effect::shielded);
+        } else {
+            who.hp = 0;
+            line += " and is gone";
+        }
+        log.push_back(line);
+        return true;
+    }
+
+    tick_effects: (inout this) = {
+        for (heroes&, monsters&) do (side)
+        for side* do (c) {
+            if !c*.alive() { continue; }
+            if c*.effects.has(status_effect::burning) {
+                d := c*.take_damage(2);
+                log.push_back("  (c*.name)$ burns for (d)$");
+                if r.roll(3) == 1 { c*.effects.clear(status_effect::burning); }
+            }
+            if c*.effects.has(status_effect::poisoned) {
+                d := c*.take_damage(1);
+                log.push_back("  (c*.name)$ suffers poison (d)$");
+            }
+            if c*.guard_turns > 0 {
+                c*.guard_turns--;
+                if c*.guard_turns == 0 { c*.effects.clear(status_effect::shielded); }
+            }
+        }
+    }
+
+    run: (inout this, max_rounds: int) -> std::string = {
+        outer: for 1 ..= max_rounds do (round) {
+            rounds = round;
+            log.push_back("-- round (round)$ --");
+            order: std::vector<std::pair<int, * combatant>> = ();
+            for heroes do (h) { if h*.alive() { _ = order.emplace_back(h*.base.spd, h.get()); } }
+            for monsters do (m) { if m*.alive() { _ = order.emplace_back(m*.base.spd, m.get()); } }
+            std::ranges::stable_sort(order, :(a, b) -> bool = a.first > b.first;);
+            for order do (entry) {
+                who := entry.second;
+                if !who*.alive() { continue; }
+                is_hero := std::ranges::any_of(heroes, :(h) -> bool = h.get() == who$;);
+                foes := living(monsters);
+                allies := living(heroes);
+                if !is_hero {
+                    foes = living(heroes);
+                    allies = living(monsters);
+                }
+                if !act(who*, foes, allies) { break outer; }
+            }
+            tick_effects();
+            if living(heroes).empty() || living(monsters).empty() { break outer; }
+        }
+        if living(monsters).empty() { return "heroes win"; }
+        if living(heroes).empty() { return "monsters win"; }
+        return "draw";
+    }
+
+    summary: (this) -> std::string = {
+        s: std::string = "";
+        for (heroes&, monsters&) do (side) {
+            for side* do (c) {
+                s += "(c*.name)$=(c*.hp)$/(c*.base.hp)$ ";
+            }
+        }
+        return s;
+    }
+}
+
+main: () = {
+    b: battle = ();
+    b.add_hero<knight>("Arthur");
+    b.add_hero<mage>("Merlin");
+    b.add_monster<slime>("Slime");
+    b.add_monster<troll>("Troll");
+    b.add_monster<slime>("Goo");
+    result := b.run(30);
+    for b.log do (l) { std::cout << l << "\n"; }
+    std::cout << "result: (result)$ after (b.rounds)$ rounds\n";
+    std::cout << b.summary() << "\n";
+
+    s1 := stats(1, 2, 3, 4);
+    s2 := stats(1, 2, 3, 5);
+    counts: std::map<stats, std::string> = ();
+    counts[s2] = "fast";
+    counts[s1] = "slow";
+    for counts do (kv) { std::cout << kv.second << " "; }
+    std::cout << "(s1 < s2)$ (s1 == s1)$ (element::ice as int)$ (element::poison)$\n";
+}

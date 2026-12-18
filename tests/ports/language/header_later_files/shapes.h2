@@ -1,0 +1,11 @@
+// Declares what `header_later.cpp2` names before its `#include`.
+shapes: namespace = {
+    point: @value type = {
+        public x: int = 0;
+        operator=: (out this, v: int) = { x = v; }
+    }
+    has_x: <T> concept = requires(t: T) { t.x; };
+    kind: @enum type = { small; large; }
+    scale: <T> (v: T, by: int) -> point = point(v.x * by);
+}
+doubled: (x: int) -> int = 2 * x;

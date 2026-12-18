@@ -1,0 +1,12 @@
+// Experiment sealed (docs/experiments/sealed.md): an inspect of the dereference
+// of a std::unique_ptr of a @sealed type that misses a derived type names it.
+// flags: -experiment=sealed
+// errors-from: clang
+Shape: @sealed @polymorphic_base type = {
+    area: (virtual this) -> int;
+}
+Square: type = { this: Shape = (); area: (override this) -> int = 4; }
+Circle: type = { this: Shape = (); area: (override this) -> int = 3; }
+
+name: (p: std::unique_ptr<Shape>) -> int = inspect p* -> int { is Square = 1; };
+// expect-error: inspect of 'Shape' does not cover Circle

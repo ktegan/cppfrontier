@@ -1,0 +1,58 @@
+// Cpp1 declarations in Cpp1 namespace braces hide a Cpp2 name of an outer
+// namespace, as Cpp1 lookup stops at the first namespace that declares the
+// name: `k.twice()` is a UFCS call of the Cpp1 function, `k<int>(2)` names
+// the Cpp1 template, `x is V` the Cpp1 type, and a local of the Cpp1 alias
+// `V`, a reference, is not moved at its last use. A member `size2` hides the
+// Cpp1 function from the fallback of `v.size2()`, which calls it through a
+// using-declaration. So do the names of a namespace that a Cpp1
+// using-directive in the braces nominates.
+#include <iostream>
+#include <string>
+#include <vector>
+twice: int = 1;
+k: int = 2;
+V: @value type = { public s: std::string = "v"; }
+size2: int = 0;
+namespace N {
+    inline int twice(int x) { return 2 * x; }
+    template<typename T> int k(T x) { return 40 + x; }
+    using V = std::string&;
+    struct W {};
+    inline int size2(std::vector<int> const& v) { return int(v.size()) * 10; }
+}
+inline int size3(std::vector<int> const& v) { return int(v.size()) * 100; }
+W: int = 3;
+namespace M { namespace lib { inline int thrice(int x) { return 3 * x; } struct S {}; } using namespace lib; }
+thrice: int = 1;
+S: int = 0;
+M: namespace = {
+    f: () -> int = { n := 4; return n.thrice(); }
+    g: (x: int) -> bool = x is S;
+}
+N: namespace = {
+    sink: (copy x: std::string) = { std::cout << "sink " << x << "\n"; }
+    f: () -> int = { n := 4; return n.twice(); }
+    g: () -> int = k<int>(2);
+    h: (x: int) -> bool = x is W;
+    r: () = {
+        s: std::string = "hello";
+        a: V = s;
+        sink(a);
+        std::cout << "after " << s << "\n";
+    }
+    t: type = {
+        size2: (this) -> int = 1;
+        m: (this) -> int = { v: std::vector<int> = (1, 2); return v.size2(); }
+    }
+}
+u: type = {
+    size3: (this) -> int = 1;
+    m: (this) -> int = { v: std::vector<int> = (1, 2, 3); return v.size3(); }
+}
+main: () = {
+    std::cout << N::f() << " " << N::g() << " " << N::h(1) << "\n";
+    N::r();
+    o: N::t = ();
+    std::cout << o.m() << " " << u().m() << "\n";
+    std::cout << M::f() << " " << M::g(1) << "\n";
+}

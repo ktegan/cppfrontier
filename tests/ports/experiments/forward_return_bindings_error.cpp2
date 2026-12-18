@@ -1,0 +1,27 @@
+// Experiments condition-bindings and let-else (docs/EXPERIMENTS.md), with
+// LANGUAGE.md "Forwarding returns": a condition binding or let-else name of
+// a local refers into the local, so a `-> forward` return or the address of
+// one is rejected.
+// flags: -experiment=condition-bindings -experiment=let-else
+// expect-error: forward_return_bindings_error.cpp2(14,32): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: forward_return_bindings_error.cpp2(20,5): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: forward_return_bindings_error.cpp2(24,24): error: a return cannot return the address of a local variable
+#include <string>
+#include <variant>
+V: type == std::variant<int, std::string>;
+text: () -> forward std::string = {
+    v: V = std::string("a");
+    if v is std::string as s { return s; }
+    throw(std::runtime_error("not a string"));
+}
+text_else: (copy v: V) -> forward std::string = {
+    t := v;
+    s := t as std::string else { throw(std::runtime_error("not a string")); }
+    return s;
+}
+number: () -> *int = {
+    v: V = 1;
+    if v is int as i { return i&; }
+    return nullptr;
+}
+main: () = {}
