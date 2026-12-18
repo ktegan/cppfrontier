@@ -922,10 +922,26 @@ auto language_server::recheck_document(const std::string& uri, const std::functi
     return state_->check(uri, state_->documents.at(uri), true, stop);
 }
 
-auto language_server::prepare_document(const std::string& uri) -> void {
+auto language_server::prepare_document(const std::string& uri, std::function<void()> before) -> void {
     if (!prepare_pending(uri)) return;
     auto& value = state_->documents.at(uri);
-    value.checker->prepare(state::lowered_unit_of(value), state::main_path(value), value.files);
+    value.checker->prepare(state::lowered_unit_of(value), state::main_path(value), value.files, std::move(before));
+}
+
+auto language_server::preparing(const std::string& uri) const -> bool {
+    const auto found = state_->documents.find(uri);
+    return found != state_->documents.end() && found->second.checker && found->second.checker->preparing();
+}
+
+auto language_server::last_preamble(const std::string& uri) const -> check_preamble {
+    const auto found = state_->documents.find(uri);
+    return found != state_->documents.end() && found->second.checker ? found->second.checker->last_preamble()
+                                                                      : check_preamble::none;
+}
+
+auto language_server::finish_preparing(const std::string& uri) -> void {
+    const auto found = state_->documents.find(uri);
+    if (found != state_->documents.end() && found->second.checker) found->second.checker->finish_preparing();
 }
 
 auto language_server::prepare_pending(const std::string& uri) const -> bool {

@@ -60,6 +60,11 @@ struct document_request final {
     std::string source;
 };
 
+// What a check of a document parsed after: nothing precompiled, the
+// precompiled leading directives, or the declarations, as precompiled or
+// precompiled with lines that an edit since moved.
+enum class check_preamble : std::uint8_t { none, directives, declarations, moved_declarations };
+
 // The path of a `file:` URI, percent-decoded, or empty for another URI.
 [[nodiscard]] auto uri_path(std::string_view uri) -> std::string;
 
@@ -95,10 +100,18 @@ public:
     auto recheck_document(const std::string& uri, const std::function<bool()>& stop = {})
         -> std::vector<std::string>;
     [[nodiscard]] auto recheck_pending(const std::string& uri) const -> bool;
-    // Builds the precompiled preamble of a checked document's declarations,
-    // which a check after an edit reuses but does not build.
-    auto prepare_document(const std::string& uri) -> void;
+    // Starts building the precompiled preamble of a checked document's
+    // declarations on a thread of its own, which a check after an edit
+    // reuses but does not build or wait for. `before`, if given, runs first
+    // on that thread, as a test holds the build with it.
+    auto prepare_document(const std::string& uri, std::function<void()> before = {}) -> void;
     [[nodiscard]] auto prepare_pending(const std::string& uri) const -> bool;
+    // Whether a document's preamble is being built, or is built and not yet
+    // kept, which its next check does, or `finish_preparing` once the build
+    // ends.
+    [[nodiscard]] auto preparing(const std::string& uri) const -> bool;
+    auto finish_preparing(const std::string& uri) -> void;
+    [[nodiscard]] auto last_preamble(const std::string& uri) const -> check_preamble;
     // The open documents, other than `uri`, whose translation read the
     // document or file `uri` as an included header, or looked for one at its
     // path, which a change to it changes.

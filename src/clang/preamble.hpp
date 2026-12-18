@@ -4,6 +4,7 @@
 #include "compile.hpp"
 #include "session.hpp"
 
+#include <cppfrontier/language_server.hpp>
 #include <cppfrontier/lowered.hpp>
 
 #include <cstddef>
@@ -21,7 +22,12 @@
 // not change; a check may parse only some function bodies. The prefix is the
 // text before the first function definition (after the last include, if one
 // follows it) that the last parse found, or else the leading directives (the
-// runtime and the includes). This header does not include Clang's headers.
+// runtime and the includes). The declarations' preamble is built on a thread
+// of its own, while checks go on with the preamble they have, and serves a
+// text that differs from its prefix only in blank lines and `#line`
+// directives, as an edit that moves the lines of the declarations makes it:
+// the check parses the preamble's prefix and places its lines where the text
+// has them. This header does not include Clang's headers.
 
 namespace cppfrontier {
 
@@ -53,17 +59,24 @@ public:
                              const std::vector<clang_file>& files = {},
                              const document_check_options& options = {}) -> std::optional<compiled_translation>;
 
-    // Builds the declarations' preamble of the text checked last, which a
-    // check of every body builds and a check of some bodies only reuses,
-    // when one is pending.
-    auto prepare(const lowered_unit& lowered, const std::string& path, const std::vector<clang_file>& files = {})
-        -> void;
+    // Starts building the declarations' preamble of the text checked last,
+    // which checks reuse but do not build, when one is pending and none is
+    // being built. `before`, if given, runs first on the building thread, as
+    // a test holds the build with it.
+    auto prepare(const lowered_unit& lowered, const std::string& path, const std::vector<clang_file>& files = {},
+                 std::function<void()> before = {}) -> void;
     [[nodiscard]] auto prepare_pending() const -> bool;
+    // Whether a preamble is being built, or was built and is not yet kept,
+    // which the next check or `finish_preparing` does.
+    [[nodiscard]] auto preparing() const -> bool;
+    auto finish_preparing() -> void;
 
     // The bytes the preambles hold in memory, or 0 without one.
     [[nodiscard]] auto preamble_size() const -> std::size_t;
     // How many times a preamble was built.
     [[nodiscard]] auto preamble_builds() const -> std::size_t;
+    // Which preamble the last check parsed after.
+    [[nodiscard]] auto last_preamble() const -> check_preamble;
 
 private:
     struct state;

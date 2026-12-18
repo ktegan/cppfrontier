@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <filesystem>
+#include <future>
 #include <string>
 #include <vector>
 
@@ -1095,4 +1097,144 @@ TEST_CASE("language server checks an edited body as a whole check does", "[langu
             }
         }
     }
+}
+
+namespace {
+
+// What a check of `text` placed: its diagnostics with their notes, and the
+// hover and definition at the start of each word.
+auto checked_places(const cppfrontier::language_server& server, const std::string& uri, std::uint64_t version,
+                    const std::string& text) -> std::vector<std::string> {
+    const auto at = [](cppfrontier::source_span span) {
+        return std::to_string(span.begin.line) + ":" + std::to_string(span.begin.column) + "-" +
+               std::to_string(span.end.line) + ":" + std::to_string(span.end.column);
+    };
+    auto result = std::vector<std::string>{};
+    for (const auto& value : server.diagnostics(uri, version)) {
+        auto line = at(value.span) + " " + value.code + " " + value.message;
+        for (const auto& note : value.notes) line += " | " + at(note.span) + " " + note.message;
+        result.push_back(std::move(line));
+    }
+    auto position = cppfrontier::source_position{1, 1};
+    for (auto index = std::size_t{0}; index < text.size(); ++index) {
+        const auto word = [](char value) { return std::isalnum(static_cast<unsigned char>(value)) != 0 || value == '_'; };
+        if (word(text[index]) && (index == 0 || !word(text[index - 1]))) {
+            const auto hover = server.hover(uri, version, position);
+            const auto definition = server.goto_definition(uri, version, position);
+            result.push_back(std::to_string(position.line) + ":" + std::to_string(position.column) + " " +
+                             (hover.found ? at(hover.span) + " " + hover.text : "-") + " " +
+                             (definition.found ? at(definition.span) : "-"));
+        }
+        if (text[index] == '\n') position = {position.line + 1, 1};
+        else ++position.column;
+    }
+    return result;
+}
+
+auto whole_check_places(const std::string& uri, const std::string& text) -> std::vector<std::string> {
+    cppfrontier::language_server whole;
+    whole.translate_document({uri, 1, text});
+    whole.check_document(uri);
+    return checked_places(whole, uri, 1, text);
+}
+
+auto counter_program(std::size_t above, bool enter, const std::string& body) -> std::string {
+    return std::string(above, '\n') +
+           "counter: type = {\n"
+           "    public count: int = 0;\n"
+           "    add: (inout this, n: int) = {\n"
+           "        count += n;\n" +
+           (enter ? "\n" : "") +
+           "    }\n"
+           "    names: std::vector<std::string> = ();\n"
+           "}\n"
+           "twice: (x: int) -> int = x * 2;\n"
+           "run: () -> int = {\n"
+           "    c: counter = ();\n" +
+           body +
+           "    return c.count;\n"
+           "}\n"
+           "main: () -> int = run() + twice(1);\n";
+}
+
+}
+
+// An edit that moves the lines of the declarations, as a line inserted above
+// them or in a member function's body does, leaves the declarations'
+// preamble in use: a check parses its text and places its lines where the
+// edited text has them.
+TEST_CASE("language server reuses the declarations' preamble after an edit moves their lines",
+          "[language-server][preamble]") {
+    using cppfrontier::check_preamble;
+    const auto uri = std::string{"file:///moved.cpp2"};
+    cppfrontier::language_server server;
+    server.translate_document({uri, 1, counter_program(0, false, "    c.add(1);\n")});
+    server.check_document(uri);
+    server.prepare_document(uri);
+    server.finish_preparing(uri);
+    auto version = std::uint64_t{1};
+    struct edit final {
+        std::size_t above;
+        bool enter;
+        const char* body;
+        check_preamble preamble;
+    };
+    // Each edit changes one place, as typing does.
+    const auto* const errors = "    c.names.push_back(3); _ = twice(\"x\");\n";
+    for (const auto& [above, enter, body, preamble] : {
+             edit{1, false, "    c.add(1);\n", check_preamble::moved_declarations},
+             edit{1, false, "    c.add(\"two\");\n", check_preamble::moved_declarations},
+             edit{1, true, "    c.add(\"two\");\n", check_preamble::moved_declarations},
+             edit{1, true, errors, check_preamble::moved_declarations},
+             edit{3, true, errors, check_preamble::moved_declarations},
+             edit{0, true, errors, check_preamble::moved_declarations},
+             edit{0, false, errors, check_preamble::declarations},
+             edit{0, false, "    c.add(3);\n", check_preamble::declarations}}) {
+        const auto text = counter_program(above, enter, body);
+        INFO(text);
+        server.translate_document({uri, ++version, text});
+        server.check_document(uri);
+        CHECK(server.last_preamble(uri) == preamble);
+        const auto whole = whole_check_places(uri, text);
+        CHECK(checked_places(server, uri, version, text) == whole);
+        server.recheck_document(uri);
+        CHECK(server.last_preamble(uri) == preamble);
+        CHECK(checked_places(server, uri, version, text) == whole);
+        // The preamble serves the moved text: there is none to build.
+        CHECK_FALSE(server.prepare_pending(uri));
+    }
+}
+
+// An edit while the declarations' preamble is built is checked with the
+// preamble there is, without waiting for the build.
+TEST_CASE("language server answers an edit while the declarations' preamble is built",
+          "[language-server][preamble]") {
+    using cppfrontier::check_preamble;
+    const auto uri = std::string{"file:///building.cpp2"};
+    cppfrontier::language_server server;
+    // After the server, so that a failure releases the build before the
+    // server waits for it.
+    auto release = std::promise<void>{};
+    const auto held = release.get_future().share();
+    server.translate_document({uri, 1, counter_program(0, false, "    c.add(1);\n")});
+    server.check_document(uri);
+    REQUIRE(server.prepare_pending(uri));
+    server.prepare_document(uri, [held] { held.wait(); });
+    CHECK(server.preparing(uri));
+    CHECK_FALSE(server.prepare_pending(uri));
+    auto text = counter_program(0, false, "    c.add(\"two\");\n");
+    server.translate_document({uri, 2, text});
+    server.check_document(uri);
+    CHECK(server.preparing(uri));
+    CHECK(server.last_preamble(uri) == check_preamble::directives);
+    CHECK(checked_places(server, uri, 2, text) == whole_check_places(uri, text));
+    CHECK(server.hover(uri, 2, {10, 5}).text == "c: counter");
+    release.set_value();
+    server.finish_preparing(uri);
+    CHECK_FALSE(server.preparing(uri));
+    text = counter_program(1, false, "    c.add(\"two\");\n");
+    server.translate_document({uri, 3, text});
+    server.check_document(uri);
+    CHECK(server.last_preamble(uri) == check_preamble::moved_declarations);
+    CHECK(checked_places(server, uri, 3, text) == whole_check_places(uri, text));
 }
