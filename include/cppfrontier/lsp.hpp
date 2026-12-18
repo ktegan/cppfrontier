@@ -48,12 +48,15 @@ public:
     // changed: its own and those of the headers it includes.
     auto check() -> std::vector<std::string>;
     // Whether a document that `check` parsed only some bodies of is not yet
-    // checked whole, or one's preamble for the next check is not built.
+    // checked whole, or one's preamble for the next check is neither built
+    // nor being built.
     [[nodiscard]] auto has_idle_work() const -> bool;
-    // Checks one such document whole, and publishes the diagnostics that
-    // changed, or else builds one such preamble. A whole check ends, and
-    // stays to do, once `stop` is true.
+    // Starts building each such preamble on a thread of its own, then checks
+    // one such document whole and publishes the diagnostics that changed. A
+    // whole check ends, and stays to do, once `stop` is true.
     auto idle(const std::function<bool()>& stop = {}) -> std::vector<std::string>;
+    // Waits for the preambles being built, and keeps them.
+    auto finish_preparing() -> void;
     [[nodiscard]] auto server() const noexcept -> const language_server& { return server_; }
     [[nodiscard]] auto exited() const noexcept -> bool { return exit_code_.has_value(); }
     // 0 after `shutdown` then `exit`, else 1.

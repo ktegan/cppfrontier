@@ -306,17 +306,18 @@ auto session::has_idle_work() const -> bool {
 
 auto session::idle(const std::function<bool()>& stop) -> std::vector<std::string> {
     auto notifications = check();
+    // The preambles build on threads of their own, while a document is checked whole.
+    for (const auto& [uri, file] : documents_) server_.prepare_document(uri);
     for (const auto& [uri, file] : documents_) {
         if (!server_.recheck_pending(uri)) continue;
         for (const auto& changed : server_.recheck_document(uri, stop)) publish(changed, notifications, false);
-        return notifications;
-    }
-    for (const auto& [uri, file] : documents_) {
-        if (!server_.prepare_pending(uri)) continue;
-        server_.prepare_document(uri);
         break;
     }
     return notifications;
+}
+
+auto session::finish_preparing() -> void {
+    for (const auto& [uri, file] : documents_) server_.finish_preparing(uri);
 }
 
 auto session::position_in(const std::string& uri, const json::value& params) const

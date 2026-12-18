@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <ctime>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -15,15 +16,42 @@
 // Measures the language server in process on a large program: how long
 // opening it takes to publish the translator's and then Clang's diagnostics,
 // and how long a one-line edit inside a function body takes until Clang's
-// diagnostics and facts are current. Fails when an edit takes 300 ms or more,
-// unless the machine was saturated (a load average of at least the number of
-// hardware threads), where a wall-clock limit says nothing: it skips then.
+// diagnostics and facts are current, also after a line inserted above the
+// declarations moves their lines. Fails when an edit is not checked after
+// the declarations' preamble, or takes more than half as long as a whole
+// recheck of the same text, both of which hold at any load; and, unless the
+// machine was saturated (a load average of at least the number of hardware
+// threads), when an edit takes 300 ms or more.
 namespace {
 
 using clock_type = std::chrono::steady_clock;
 
 auto milliseconds(clock_type::duration value) -> double {
     return std::chrono::duration<double, std::milli>(value).count();
+}
+
+// The CPU time of the calling thread, in ms.
+auto thread_milliseconds() -> double {
+    auto value = timespec{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &value);
+    return static_cast<double>(value.tv_sec) * 1e3 + static_cast<double>(value.tv_nsec) / 1e6;
+}
+
+// The clock of the core this thread runs on, in GHz: a chain of dependent
+// additions takes a cycle each, at any load of the other cores, over the
+// thread's CPU time, which waiting for a core does not add to.
+auto core_clock() -> double {
+#if defined(__x86_64__)
+    constexpr auto steps = 200'000;
+    auto value = std::uint64_t{0};
+    const auto start = thread_milliseconds();
+    for (auto step = 0; step < steps; ++step) {
+        asm volatile(".rept 100\n add $1, %0\n .endr" : "+r"(value));
+    }
+    return steps * 100 / (thread_milliseconds() - start) / 1e6;
+#else
+    return 0;
+#endif
 }
 
 auto resident_bytes() -> std::size_t {
@@ -53,6 +81,16 @@ auto errors(const std::vector<std::string>& replies) -> std::size_t {
     return count;
 }
 
+auto preamble_name(cppfrontier::check_preamble value) -> const char* {
+    switch (value) {
+    case cppfrontier::check_preamble::none: return "none";
+    case cppfrontier::check_preamble::directives: return "directives";
+    case cppfrontier::check_preamble::declarations: return "declarations";
+    case cppfrontier::check_preamble::moved_declarations: return "moved declarations";
+    }
+    return "";
+}
+
 }
 
 auto main(int argc, char** argv) -> int {
@@ -72,6 +110,15 @@ auto main(int argc, char** argv) -> int {
     auto session = cppfrontier::lsp::session{};
     session.handle(message("initialize", object{{"capabilities", object{}}}, 1));
     session.handle(message("initialized", object{}));
+    // A pause in typing: the whole rechecks, then the preambles' builds.
+    const auto pause = [&session] {
+        auto replies = std::vector<std::string>{};
+        while (session.has_idle_work()) {
+            for (auto& reply : session.idle()) replies.push_back(std::move(reply));
+            session.finish_preparing();
+        }
+        return replies;
+    };
 
     auto load = load_average();
     const auto before = resident_bytes();
@@ -81,8 +128,12 @@ auto main(int argc, char** argv) -> int {
     const auto translated = clock_type::now() - start;
     auto checked = session.check();
     const auto opened = clock_type::now() - start;
+    start = clock_type::now();
+    pause();
+    const auto prepared = clock_type::now() - start;
     std::cout << "open: translator diagnostics " << milliseconds(translated) << " ms, Clang's "
-              << milliseconds(opened) << " ms (" << errors(replies) + errors(checked) << " with errors)\n";
+              << milliseconds(opened) << " ms (" << errors(replies) + errors(checked)
+              << " with errors), then the declarations' preamble " << milliseconds(prepared) << " ms\n";
     std::cout << "memory: " << session.server().memory(uri) << " bytes held for the document, "
               << (resident_bytes() - before) / 1024 << " KiB resident growth\n";
 
@@ -97,39 +148,80 @@ auto main(int argc, char** argv) -> int {
             edits.push_back(index);
         }
     }
-    // Each line is edited three times, as typing would, with a whole
-    // recheck after each edit, as a pause in typing gives; an edit's time is
-    // the least of the three, which the load of the machine adds least to.
     auto version = 1;
+    const auto change = [&] {
+        auto source = std::string{};
+        for (const auto& line : lines) source += line + "\n";
+        return session.handle(message("textDocument/didChange",
+            object{{"textDocument", object{{"uri", uri}, {"version", ++version}}},
+                   {"contentChanges", cppfrontier::json::array{object{{"text", source}}}}}));
+    };
+    // Each line is edited three times, as typing would, with a pause after
+    // each edit; an edit's time is the least of the three, which the load
+    // of the machine adds least to, and so is a whole recheck's.
     auto worst = 0.0;
-    for (const auto index : edits) {
+    auto worst_ratio = 0.0;
+    auto clocks = std::vector<double>{};
+    auto unprepared = std::vector<std::string>{};
+    const auto measure = [&](std::size_t index, const std::string& what) {
         const auto original = lines[index];
-        auto least = std::array<double, 3>{1e9, 1e9, 1e9};
+        auto least = std::array<double, 4>{1e9, 1e9, 1e9, 1e9};
         auto failures = std::size_t{0};
+        auto preamble = cppfrontier::check_preamble::declarations;
         for (auto repeat = 0; repeat < 3; ++repeat) {
             lines[index] = original + " _ = " + std::to_string(repeat) + ";";
-            auto source = std::string{};
-            for (const auto& line : lines) source += line + "\n";
+            clocks.push_back(core_clock());
             start = clock_type::now();
-            replies = session.handle(message("textDocument/didChange",
-                object{{"textDocument", object{{"uri", uri}, {"version", ++version}}},
-                       {"contentChanges", cppfrontier::json::array{object{{"text", source}}}}}));
+            const auto cpu = thread_milliseconds();
+            replies = change();
             const auto first = clock_type::now() - start;
             checked = session.check();
             const auto edit = clock_type::now() - start;
+            const auto edit_cpu = thread_milliseconds() - cpu;
+            if (const auto used = session.server().last_preamble(uri);
+                used != cppfrontier::check_preamble::declarations) {
+                preamble = used;
+            }
             start = clock_type::now();
             auto rechecked = std::vector<std::string>{};
             while (session.has_idle_work()) {
                 for (auto& reply : session.idle()) rechecked.push_back(std::move(reply));
             }
             const auto whole = clock_type::now() - start;
+            pause();
             least = {std::min(least[0], milliseconds(first)), std::min(least[1], milliseconds(edit)),
-                     std::min(least[2], milliseconds(whole))};
+                     std::min(least[2], edit_cpu), std::min(least[3], milliseconds(whole))};
             failures += errors(replies) + errors(checked) + errors(rechecked);
         }
+        lines[index] = original;
+        const auto ratio = least[1] / least[3];
         worst = std::max(worst, least[1]);
-        std::cout << "edit of line " << index + 1 << ": translator diagnostics " << least[0] << " ms, Clang's "
-                  << least[1] << " ms, whole recheck " << least[2] << " ms (" << failures << " with errors)\n";
+        worst_ratio = std::max(worst_ratio, ratio);
+        if (preamble != cppfrontier::check_preamble::declarations &&
+            preamble != cppfrontier::check_preamble::moved_declarations) {
+            unprepared.push_back(what + " (" + preamble_name(preamble) + ")");
+        }
+        std::cout << what << ": translator diagnostics " << least[0] << " ms, Clang's " << least[1] << " ms ("
+                  << least[2] << " ms CPU), whole recheck " << least[3] << " ms, ratio " << ratio << ", after "
+                  << preamble_name(preamble) << " (" << failures << " with errors)\n";
+    };
+    for (const auto index : edits) measure(index, "edit of line " + std::to_string(index + 1));
+    // A line inserted above the declarations moves all of their lines.
+    if (!edits.empty()) {
+        lines.insert(lines.begin(), "");
+        change();
+        session.check();
+        pause();
+        measure(edits.front() + 1, "edit of line " + std::to_string(edits.front() + 2) + " after a line inserted at 1");
+        lines.erase(lines.begin());
+        change();
+        session.check();
+        pause();
+    }
+    std::ranges::sort(clocks);
+    if (!clocks.empty()) {
+        std::cout << "core clock before an edit: " << clocks.front() << "-" << clocks.back() << " GHz, median "
+                  << clocks[clocks.size() / 2] << "\n";
     }
     // What another open document adds, past what the documents share.
     const auto shared = resident_bytes();
@@ -140,13 +232,24 @@ auto main(int argc, char** argv) -> int {
     std::cout << "another document: " << session.server().memory(other) << " bytes held, "
               << (resident_bytes() - shared) / 1024 << " KiB resident growth\n";
     load = std::max(load, load_average());
-    if (!edits.empty() && worst >= 300 && load >= std::thread::hardware_concurrency()) {
-        std::cout << "SKIP: an edit took " << worst << " ms at load " << load << "\n";
-        return 77;
+    auto failed = edits.empty();
+    if (!unprepared.empty()) {
+        failed = true;
+        for (const auto& value : unprepared) std::cout << "FAIL: " << value << " was not checked after the declarations\n";
     }
-    if (edits.empty() || worst >= 300) {
-        std::cout << "FAIL: an edit took " << worst << " ms\n";
-        return 1;
+    if (worst_ratio > 0.5) {
+        failed = true;
+        std::cout << "FAIL: an edit took " << worst_ratio << " of a whole recheck's time\n";
     }
-    return 0;
+    if (worst >= 300) {
+        if (load >= std::thread::hardware_concurrency()) {
+            std::cout << "an edit took " << worst << " ms at load " << load
+                      << ", where the 300 ms limit is not applied\n";
+        }
+        else {
+            failed = true;
+            std::cout << "FAIL: an edit took " << worst << " ms\n";
+        }
+    }
+    return failed ? 1 : 0;
 }

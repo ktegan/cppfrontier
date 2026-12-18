@@ -405,7 +405,7 @@ set_tests_properties(scaling-cases PROPERTIES RUN_SERIAL TRUE
 
 add_test(NAME lsp-latency COMMAND cppfrontier-lsp-latency
   ${CMAKE_CURRENT_SOURCE_DIR}/tests/ports/programs/mini_interpreter.cpp2)
-set_tests_properties(lsp-latency PROPERTIES LABELS perf RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+set_tests_properties(lsp-latency PROPERTIES LABELS perf RUN_SERIAL TRUE)
 add_test(NAME binder-coverage COMMAND cppfrontier-binder-coverage ${CMAKE_CURRENT_SOURCE_DIR}/tests/ports
   programs/life programs/fixed_point programs/event_bus programs/access_control programs/text_diff
   programs/elevator programs/turn_based_combat programs/expression_templates programs/static_vector

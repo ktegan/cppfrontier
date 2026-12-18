@@ -746,9 +746,10 @@ The project, its namespace, include paths and targets are named
   and its headers' (a header that is not open under its `file:` URI,
   without a version); `run` checks once no input waits, and before any
   request but an open or change, and once no input arrives for 400 ms
-  (`idle`) checks a document whole, or else builds a checked document's
-  declarations preamble (`prepare_document`), which a check after an edit
-  reuses but does not build. A whole check that `idle` makes ends, and
+  (`idle`) starts building each checked document's declarations preamble on
+  a thread of its own (`prepare_document`), which a check after an edit
+  reuses but neither builds nor waits for, and checks a document whole. A
+  whole check that `idle` makes ends, and
   stays to do, once input waits (`document_check_options::stop`, asked
   between top-level declarations). Closing a document republishes its headers.
   It converts between byte columns and UTF-16 code units, in which a leading byte order mark, which the translator skips, is a
@@ -853,11 +854,23 @@ translator and Clang, and none of them includes Clang's:
   parses no declaration, class or default member initializer again, nor
   instantiates what they instantiate. A preamble whose build reports a
   diagnostic is not kept, and its text then gets the directives' preamble.
-  Only a check of every body, or `prepare`, builds the declarations'
-  preamble: an edit that moves a declaration's lines changes its text, and
-  the edit after it would wait for the build. A preamble's part of the main file is a `FileID` of its own
-  (`getPreambleFileID`), which the binder and the diagnostics count as the
-  main file. `document_check_options::bodies` names the
+  Only `prepare` builds the declarations' preamble, on a thread of its own
+  with its own invocation, file system and Clang instances; checks go on
+  with the preamble they have until the build ends, and the next check
+  keeps what it built. An edit that moves the declarations' lines, as a
+  line inserted above them or in a member function's body does, changes
+  only their `#line` directives and the blank lines that lowering places
+  lines with. A text that differs from the preamble's prefix only in those
+  (`move_prefix`), and whose prefix holds no raw string literal, line splice
+  or source location, is checked with the preamble: the parse reads the
+  preamble's prefix followed by the rest of the text, the lowered map's
+  offsets in the prefix are moved to the preamble's text, and before the
+  parse the line table of the preamble's part of the main file is replaced
+  with entries that place each of its lines where the text has it
+  (`place_lines`), so that diagnostics, facts and presumed locations are
+  those of a parse of the text itself. A preamble's part of the main file
+  is a `FileID` of its own (`getPreambleFileID`), which the binder and the
+  diagnostics count as the main file. `document_check_options::bodies` names the
   source lines whose function bodies a check parses, by the presumed
   (`#line`) line of each function definition in the main file
   (`shouldSkipFunctionBody`), and the bodies of the lowered `.h2` headers,
@@ -1756,12 +1769,17 @@ documentation.
   bindings.
 - The `lsp-latency` test (`tests/tools/lsp_latency.cpp`, label `perf`,
   `RUN_SERIAL`) opens `tests/ports/programs/mini_interpreter.cpp2` in an
-  LSP session in process and edits five lines of function bodies, each
-  three times with a whole recheck after each edit; it fails when the least
-  time of an edit, from the change to its Clang check's end, is 300 ms or
-  more, and prints the first open's times and the memory held for a
-  document. When the 1-minute load average was at least the number of
-  hardware threads, a slow edit skips the test instead of failing it.
+  LSP session in process and edits five lines of function bodies, then one
+  after a line inserted above the declarations, each three times with a
+  pause (a whole recheck and the preambles' builds) after each edit, and
+  takes the least time of each. It fails when an edit was not checked
+  after the declarations' preamble, or took more than half as long as the
+  whole recheck after it, measured in the same run and so at the same
+  load; and, unless the 1-minute load average was at least the number of
+  hardware threads, when an edit, from the change to its Clang check's
+  end, took 300 ms or more. It prints each edit's wall and CPU time, the
+  core clock (a chain of dependent additions over the thread's CPU time),
+  the first open's times and the memory held for a document.
 - The `diagnostics-clang` test (`tests/tools/diagnostics_check.cpp`)
   compiles each `tests/diagnostics/*.cpp2` syntax only and checks that its
   errors are exactly the `// expect-error: line:column [code]` lines, with
