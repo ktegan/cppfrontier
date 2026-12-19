@@ -30,9 +30,9 @@ namespace {
 // The borrow attributes that Clang does not define (`borrow_marks`), and
 // whether each takes a string argument. Each is kept as an annotation
 // spelled as written, which `[[clang::annotate("...")]]` also makes.
-constexpr auto borrow_attributes = std::array<std::pair<const char*, bool>, 5>{{
+constexpr auto borrow_attributes = std::array<std::pair<const char*, bool>, 6>{{
     {"gsl::lifetime_const", false}, {"cpp2::lifetime_const", true}, {"cpp2::invalidates", false},
-    {"cpp2::result", true}, {"cpp2::value", false}}};
+    {"cpp2::result", true}, {"cpp2::value", false}, {"cpp2::aliasing_index", false}}};
 
 template<std::size_t Index>
 struct borrow_attribute final : ParsedAttrInfo {
@@ -68,6 +68,7 @@ const ParsedAttrInfoRegistry::Add<borrow_attribute<1>> cpp2_lifetime_const{"cpp2
 const ParsedAttrInfoRegistry::Add<borrow_attribute<2>> cpp2_invalidates{"cpp2::invalidates", ""};
 const ParsedAttrInfoRegistry::Add<borrow_attribute<3>> cpp2_result{"cpp2::result", ""};
 const ParsedAttrInfoRegistry::Add<borrow_attribute<4>> cpp2_value{"cpp2::value", ""};
+const ParsedAttrInfoRegistry::Add<borrow_attribute<5>> cpp2_aliasing_index{"cpp2::aliasing_index", ""};
 
 // The lowered files one after another, the main file first, each range at
 // its file's offset in the whole. An empty `headers` is `main` alone.
@@ -1209,6 +1210,7 @@ private:
                 if (marks.kind != borrow_kind::unset) result.kind = marks.kind;
                 if (marks.effect != borrow_effect::unset) result.effect = marks.effect;
                 if (marks.result != borrow_result::unset) result.result = marks.result;
+                result.aliasing_index = result.aliasing_index || marks.aliasing_index;
                 result.this_bound = result.this_bound || marks.this_bound;
                 result.bound.insert(result.bound.end(), marks.bound.begin(), marks.bound.end());
             }
@@ -1505,6 +1507,7 @@ private:
             : marks.result == borrow_result::addresses          ? result_borrow::addresses
             : marks.result == borrow_result::nothing            ? result_borrow::nothing
                                                                 : result_borrow::derived;
+        value.aliasing_index = marks.aliasing_index;
         value.constructor = isa<CXXConstructorDecl>(function);
         if (implicit_object && !value.constructor) {
             value.object = method->isConst() ? passing::in

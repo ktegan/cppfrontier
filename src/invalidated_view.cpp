@@ -1166,7 +1166,7 @@ private:
             const auto object_type = implicit ? std::nullopt : type_of(text, *object);
             const auto categorized = object_type && category(*object_type) != gsl_category::none;
             if (callee.object_lifetimebound || described || categorized || callee.result != result_borrow::derived) {
-                borrowed(object, object_value, false, effect.returns_object, literal_subscript(text, node));
+                borrowed(object, object_value, false, effect.returns_object, element_index(text, node, &callee));
             }
         }
         for (std::size_t index = 0; index < arguments.size(); ++index) {
@@ -1384,7 +1384,7 @@ private:
             result = read_call(text, node, *callee, reader, &values);
             if (!values.arguments.empty()) keep(values.object.in, values.arguments.back());
         }
-        else if (callee) {
+        else if (assigns) {
             // Assigning a followed local: its own invalidation, then its loans.
             const auto right = read(text, value, reader);
             const auto type = type_of(text, target);
@@ -1399,8 +1399,7 @@ private:
         else {
             const auto right = read(text, value, reader);
             const auto left = read(text, target, reader, true);
-            if (assigns) assign(entry, text, target, initialized{right, &text, &value}, reader);
-            else keep(left.in, right);
+            keep(left.in, right);
             if (entry != nullptr) result.in = {loan{entry, "", 0}};
         }
         return result;

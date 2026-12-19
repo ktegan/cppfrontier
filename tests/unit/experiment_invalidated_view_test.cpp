@@ -442,6 +442,86 @@ TEST_CASE("a change to the same element, any element or the whole owner ends a s
     CHECK(views(result).size() == 7);
 }
 
+namespace {
+
+// A ring of two vectors whose `operator[]` is marked `marking`.
+auto ring_source(const std::string& marking) -> std::string {
+    return R"(#include "cpp2borrow.h"
+struct ring {
+    std::vector<std::vector<int>> slots = std::vector<std::vector<int>>(2);
+    )" + marking + R"( std::vector<int>& operator[](int i) { return slots[i % 2]; }
+};
+two: (inout a: std::vector<int>, inout b: std::vector<int>) = { }
+main: () = {
+    r: ring = ();
+    r[0].push_back(1);
+    p := r[0][0]&;
+    r[2].push_back(2);
+    std::cout << p*;
+    two(r[0], r[2]);
+}
+)";
+}
+
+auto conflicts(const cppfrontier::translation_result& result, std::uint32_t line) -> bool {
+    return has(result, "exclusivity-violation", line);
+}
+
+}
+
+TEST_CASE("an aliasing_index operator's literal indexes may name one element", "[experiments][invalidated-view]") {
+    for (const auto* marking : {"[[cpp2::aliasing_index]]", "CPP2_ALIASING_INDEX"}) {
+        INFO(marking);
+        const auto result = translate(ring_source(marking), {"exclusivity"});
+        INFO(Catch::rangeToString(views(result)));
+        CHECK(has(result, "invalidated-view", 12));
+        CHECK(conflicts(result, 13));
+    }
+    const auto plain = translate(ring_source(""), {"exclusivity"});
+    INFO(Catch::rangeToString(views(plain)));
+    CHECK(views(plain).empty());
+    CHECK_FALSE(conflicts(plain, 13));
+}
+
+TEST_CASE("a borrow rule marks an operator aliasing_index", "[experiments][invalidated-view]") {
+    const auto path = std::filesystem::temp_directory_path() / "cppfrontier-aliasing-index-test.rules";
+    {
+        auto file = std::ofstream{path};
+        file << "ring::operator[]  cpp2::aliasing_index\n";
+    }
+    const auto result = translate(ring_source(""), {"exclusivity"}, {path.string()});
+    std::filesystem::remove(path);
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 12));
+    CHECK(conflicts(result, 13));
+    auto rules = cppfrontier::borrow_rules{};
+    CHECK_FALSE(cppfrontier::parse_borrow_rules("ns::ring::operator[]  cpp2::aliasing_index\n", "r.rules", rules));
+    const auto* rule = rules.find("ns::ring::operator[]");
+    REQUIRE(rule != nullptr);
+    CHECK(rule->marks.aliasing_index);
+}
+
+TEST_CASE("assigning an owner an empty list ends its borrows", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(main: () = {
+    i := 1;
+    a: std::array<std::vector<int>, 2> = ();
+    a[0].push_back(1);
+    p := a[i][0]&;
+    a = ();
+    std::cout << p*;
+    v: std::vector<std::vector<int>> = (2);
+    v[0].push_back(1);
+    q := v[0][0]&;
+    v = ();
+    std::cout << q*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 7));
+    CHECK(has(result, "invalidated-view", 12));
+    CHECK(views(result).size() == 2);
+}
+
 TEST_CASE("a borrow stored into a part of a local is followed through it", "[experiments][invalidated-view]") {
     const auto result = translate(R"(holder: type = {
     public target: *std::vector<int>;

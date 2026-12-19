@@ -524,13 +524,13 @@ TEST_CASE("a name that refers to an object is that object", "[experiments][exclu
     CHECK(at(result, 17, 44));
     CHECK(at(result, 19, 27));
     CHECK(at(result, 20, 33));
-    CHECK(at(result, 23, 34));
+    CHECK_FALSE(at(result, 23, 34));
     CHECK(at(result, 25, 12));
     CHECK(at(result, 26, 46));
     // Distinct parts of one element are disjoint; two elements may be one.
     CHECK(at(result, 27, 50));
     CHECK(at(result, 29, 50));
-    CHECK(found.size() == 11);
+    CHECK(found.size() == 10);
     REQUIRE_FALSE(found.empty());
     CHECK(found.front().message ==
           "'x' is passed inout and also used by another argument of the same call");
@@ -754,10 +754,30 @@ TEST_CASE("an integer-literal subscript is a part of its object", "[experiments]
     const auto first = static_cast<std::uint32_t>(
         std::ranges::count(callees, '\n') + 3);
     CHECK_FALSE(line(first));
-    CHECK(line(first + 1));
+    CHECK_FALSE(line(first + 1));
     CHECK(line(first + 2));
     CHECK_FALSE(line(first + 3));
     CHECK(line(first + 4));
+}
+
+TEST_CASE("a literal subscript through an aliasing_index operator may be any element",
+          "[experiments][exclusivity][hunt]") {
+    const auto result = translate(std::string{callees} +
+        "struct ring {\n"
+        "    int data[2] = {};\n"
+        "    [[cpp2::aliasing_index]] int& operator[](int i) { return data[i % 2]; }\n"
+        "};\n"
+        "f: (inout v: std::vector<int>, inout r: ring) = {\n"
+        "    two(v[0], v[1]);\n"
+        "    two(r[0], r[2]);\n"
+        "}\n");
+    const auto line = [&](std::uint32_t row) {
+        return std::ranges::any_of(violations(result),
+            [&](const auto& issue) { return issue.span.begin.line == row; });
+    };
+    const auto first = static_cast<std::uint32_t>(std::ranges::count(callees, '\n') + 6);
+    CHECK_FALSE(line(first));
+    CHECK(line(first + 1));
 }
 
 TEST_CASE("a comprehension over an optional holds a value of its own",

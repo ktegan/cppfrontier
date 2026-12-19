@@ -33,6 +33,8 @@ struct borrow_marks final {
     borrow_kind kind = borrow_kind::unset;
     borrow_effect effect = borrow_effect::unset;
     borrow_result result = borrow_result::unset;
+    // `cpp2::aliasing_index` on a subscript operator.
+    bool aliasing_index = false;
     // `clang::lifetimebound` on the function, for its object.
     bool this_bound = false;
     // The parameters, counted from 0, marked `clang::lifetimebound`.

@@ -147,6 +147,9 @@ struct callee_info final {
     // The function's markings, by its borrow rule or its attributes.
     invalidation invalidates = invalidation::derived;
     result_borrow result = result_borrow::derived;
+    // A subscript operator marked `cpp2::aliasing_index`: different indexes
+    // may name one element.
+    bool aliasing_index = false;
     // The callee's declaration, when it is declared in the translated file,
     // in Cpp2 or on a Cpp1 line; the generated node of one a metafunction
     // generates.
@@ -155,6 +158,24 @@ struct callee_info final {
     // else the pattern's.
     context_id context = pattern_context;
 };
+
+// The element `[1]` that a subscript `x[1]` through `callee` (none for a
+// built-in subscript) names: its index when that is a decimal integer
+// literal, so that equal text is an equal index, and `callee` is not marked
+// `cpp2::aliasing_index`; else empty, any element. Different elements are
+// apart.
+inline auto element_index(const expression_text& text, const expression& node, const callee_info* callee)
+    -> std::string {
+    if (node.kind != expression_kind::subscript || node.children.size() != 2) return {};
+    if (callee != nullptr && callee->aliasing_index) return {};
+    const auto& index = node.children[1];
+    if (index.kind != expression_kind::literal || index.last != index.first + 1) return {};
+    const auto& digits = text.tokens[index.first].text;
+    const auto decimal = text.tokens[index.first].kind == expression_token_kind::number && !digits.empty() &&
+        std::ranges::all_of(digits, [](char value) { return value >= '0' && value <= '9'; }) &&
+        (digits.size() == 1 || digits.front() != '0');
+    return decimal ? "[" + digits + "]" : std::string{};
+}
 
 // What a Cpp1 function's body does to its operands: its object and its
 // reference and pointer parameters. An operand's objects are at a depth,

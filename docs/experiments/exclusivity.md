@@ -128,10 +128,13 @@ vector it is iterating over.
 - Distinct parts of an object are disjoint: `add(p.a, p.b)`,
   `add(p.a.x, p.a.y)`, `addb(p.b, p.a < 3)` and, inside a member function,
   `add(m, n)` are accepted. A part is the member path `p.a.x` of the
-  expression tree, where an integer-literal subscript is a part too: the
-  same one names the same element, so `add(v[0].x, v[0].y)` is accepted and
-  `add(v[0].x, v[0].x)` conflicts, and two others, `v[0]` and `v[1]`, may
-  name one element, as `operator[]` decides, and conflict. A dereference
+  expression tree, where a decimal integer-literal subscript is a part too:
+  the same one names the same element, so `add(v[0].x, v[0].y)` is
+  accepted and `add(v[0].x, v[0].x)` conflicts, and two others name two
+  elements, so `add(v[0], v[1])` is accepted, as `invalidated-view` takes
+  them. Through an `operator[]` marked `cpp2::aliasing_index` (see
+  `invalidated-view`'s markings), different indexes may name one element,
+  so a literal subscript there is any element, as `v[i]` is. A dereference
   `p*` is a part too, the pointee: `add(pp*.v, pp*.v)` conflicts and
   `add(pp*.v, pp*.w)` does not. The pointee of a raw pointer `*T` does not
   overlap the pointer, which does not own it, so `repoint(pp, pp*.x)` is

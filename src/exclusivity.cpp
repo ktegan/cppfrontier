@@ -53,17 +53,16 @@ struct access_path final {
 
     // Whether one access is the other or contains it. Distinct members of one
     // element are disjoint, and an element overlaps any part of its container.
-    // A constant subscript `[0]` is a part: the same one is the same element,
-    // and two others may be too. A dereference `p*` is a part of `p`, which
-    // may own it, except the pointee of a raw pointer, which does not
-    // overlap the pointer itself.
+    // A literal subscript `[0]` is a part (`element_index`): the same one is
+    // the same element, another is another. A dereference `p*` is a part of
+    // `p`, which may own it, except the pointee of a raw pointer, which does
+    // not overlap the pointer itself.
     [[nodiscard]] auto overlaps(const access_path& other) const -> bool {
         if (object == nullptr || other.object == nullptr) return false;
         if (object == other.object) {
             const auto common = std::min(parts.size(), other.parts.size());
             for (auto index = std::size_t{0}; index < common; ++index) {
-                if (parts[index] == other.parts[index]) continue;
-                return parts[index].starts_with('[') && other.parts[index].starts_with('[');
+                if (parts[index] != other.parts[index]) return false;
             }
             const auto& longer = parts.size() > common ? parts : other.parts;
             return longer.size() == common || longer[common] != raw_pointee;
@@ -79,7 +78,7 @@ using argument_mention = std::pair<access_path, std::size_t>;
 
 // The parts of each path `x.a.b`, `x[0].a` or `p*.a` of a text at `point`,
 // by the token of `x`, without a member function it calls: members,
-// decimal integer-literal subscripts `[0]` and dereferences `*`.
+// literal subscripts `[0]` (`element_index`) and dereferences `*`.
 using member_paths = std::unordered_map<std::size_t, std::vector<std::string>>;
 
 // Whether a parameter so passed lets the callee change the argument, or move from it.
@@ -237,7 +236,7 @@ private:
 
     // The parts of each path `x.a.b`, `x[0].a` or `p*.a` of a text, by the
     // token of `x`, without a member function it calls: members,
-    // decimal integer-literal subscripts `[0]` and dereferences `*`, of which that of
+    // literal subscripts `[0]` (`element_index`) and dereferences `*`, of which that of
     // a raw pointer is `raw_pointee`, as is that of an unknown type in
     // instantiated code.
     [[nodiscard]] auto paths_of(const expression_text& text) const -> member_paths {
@@ -254,7 +253,10 @@ private:
                 const auto raw = type != nullptr ? type->pointer : instantiated_;
                 return std::string{raw ? raw_pointee : "*"};
             }
-            if (auto index = literal_subscript(text, node); !index.empty()) return index;
+            if (node.kind == expression_kind::subscript) {
+                const auto callee = callee_at(text, node);
+                if (auto index = element_index(text, node, callee ? &*callee : nullptr); !index.empty()) return index;
+            }
             return std::nullopt;
         };
         const auto visit = [&](const auto& self, const expression& node, bool callee) -> void {

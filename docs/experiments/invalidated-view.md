@@ -213,6 +213,7 @@ borrow rules file (below) to a declaration whose header cannot change.
 | `cpp2::result("positions")` | the result borrows a position, as an iterator does | function | `CPP2_RESULT_POSITIONS` |
 | `cpp2::result("addresses")` | the result borrows an element's address, as a reference does | function | `CPP2_RESULT_ADDRESSES` |
 | `cpp2::result("none")` | the result borrows nothing | function | `CPP2_RESULT_NONE` |
+| `cpp2::aliasing_index` | different indexes may name the same element, as in a ring buffer that indexes modulo its size | `operator[]` | `CPP2_ALIASING_INDEX` |
 
 `gsl::Owner`, `gsl::Pointer`, `clang::lifetimebound` and
 `clang::lifetime_capture_by` are Clang's own;
@@ -363,14 +364,31 @@ main: () = {
 }
 ```
 
+## Assumptions
+
+The check trusts that:
+
+- nothing writes through a `const_cast`, and no `reinterpret_cast` or
+  other cast rereads memory as another type;
+- pointer arithmetic stays within its element, never reaching a
+  neighbouring element or field;
+- markings and borrow rules files are true;
+- a function with no visible body changes everything it is given by
+  non-const reference or pointer;
+- a const member function with no visible body changes nothing;
+- different decimal integer literal indexes, `v[0]` and `v[1]`, name
+  different elements, unless the `operator[]` is marked
+  `cpp2::aliasing_index`; `exclusivity` takes the same rule.
+
 ## Limits
 
 - A borrow follows member paths at each level, `p*.a` apart from `p*.b`,
   and elements subscripted by a decimal integer literal: a borrow of
   `grid[1][0]` stays valid across `grid[0].push_back(x)`. Any other
-  subscript, `grid[i]`, and an element reached otherwise, as by `front()`
-  or iteration, may be any element, so `grid[i].push_back(x)` invalidates
-  it, as does a change to `grid` itself.
+  subscript, `grid[i]`, one through an `operator[]` marked
+  `cpp2::aliasing_index`, and an element reached otherwise, as by
+  `front()` or iteration, may be any element, so `grid[i].push_back(x)`
+  invalidates it, as does a change to `grid` itself.
 - A borrow stored into an object that is not a local (a namespace-scope
   object, an object reached through a pointer the function was not
   given) is not followed. A holder's borrows are one set for all its
