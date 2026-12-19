@@ -1,0 +1,33 @@
+// Experiment invalidated-view (docs/experiments/invalidated-view.md): with
+// -no-default-borrow-rules, the standard library's guarantees are not
+// known, so insertion into a list, a map or an unordered map may invalidate
+// what refers into it, as a vector's does.
+// flags: -experiment=invalidated-view -no-default-borrow-rules
+// errors-from: clang
+// expect-error: it refers into l, which 'l.push_back(4)' on line 18 may invalidate
+// expect-error: r refers into m, which 'm[2]' on line 24 may invalidate
+// expect-error: a refers into u, which 'u[2]' on line 30 may invalidate
+#include <iostream>
+#include <list>
+#include <map>
+#include <unordered_map>
+
+main: () = {
+    l: std::list<int> = (1, 2, 3);
+    it := l.begin();
+    l.push_back(4);
+    l.push_front(0);
+    std::cout << it* << "\n";
+    m: std::map<int, int> = ();
+    m[1] = 10;
+    r := m[1]&;
+    m[2] = 20;
+    _ = m.insert(std::pair(3, 30));
+    std::cout << r* << "\n";
+    u: std::unordered_map<int, int> = ();
+    u[1] = 100;
+    a := u[1]&;
+    u[2] = 200;
+    u.rehash(64);
+    std::cout << a* << "\n";
+}

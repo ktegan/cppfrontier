@@ -1,8 +1,8 @@
 # The borrow rules that ship with cppfrontier: the guarantees the standard
 # library documents beyond what its declarations show, as the attributes the
-# declarations would carry. Experiment invalidation-guarantees
-# loads this file; docs/experiments/invalidated-view.md describes the
-# markings. Subclauses are C++23's (N4950).
+# declarations would carry. Experiment invalidated-view loads this file
+# unless -no-default-borrow-rules; docs/experiments/invalidated-view.md
+# describes the markings. Subclauses are C++23's (N4950).
 
 # [container.reqmts]: no swap() of a container other than array and
 # basic_string invalidates references, pointers or iterators to its elements.

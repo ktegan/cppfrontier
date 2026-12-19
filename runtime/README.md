@@ -8,7 +8,7 @@ the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 `cpp2borrow.h` spells the `invalidated-view` experiment's borrow attributes as
 macros for Cpp1 headers, and `borrow-rules.txt` is the standard library's
-borrow rules that its `invalidation-guarantees` experiment loads
+borrow rules that the experiment loads unless `-no-default-borrow-rules`
 (docs/experiments/invalidated-view.md).
 
 Differences from upstream in `cpp2util.h`. The first fifty are collected in

@@ -29,13 +29,14 @@ const auto this_object = scope_entry{};
 // is of all that its path owns. `position`: a position in what it owns, as an
 // iterator, rather than an element's address. In a summarized function, a
 // loan of a parameter's `referent` is of what the argument's value refers
-// into rather than of the argument.
+// into rather than of the argument, and at `referent` 2 of what the values
+// there refer into, and so on.
 struct loan final {
     const scope_entry* root = nullptr;
     std::string path;
     std::uint8_t level = 0;
     bool position = false;
-    bool referent = false;
+    std::uint8_t referent = 0;
 
     auto operator<=>(const loan&) const = default;
 };
@@ -271,7 +272,7 @@ public:
         // capture's into what its expression's did.
         const auto parameter = entry.declared_parameter != nullptr && entry.kind == scope_model::entry_kind::parameter;
         if (parameter || entry.declared_capture != nullptr) {
-            const auto referent = loan{&entry, "", 0, false, true};
+            const auto referent = loan{&entry, "", 0, false, 1};
             if (local.borrow || local.holder) local.held = {referent};
             if (bound_refers) local.to = {referent};
             return;
@@ -706,14 +707,58 @@ private:
         return false;
     }
 
-    // Whether a Cpp1 callee's body leaves the structure of its object
-    // (`parameter` none) or of what its parameter binds unchanged; not
-    // known for a virtual call, which may run an override.
-    [[nodiscard]] auto unchanged(const callee_info& callee, std::optional<std::size_t> parameter) const -> bool {
-        if (callee.dispatched) return false;
+    // The shallowest depth, in pointers followed, at which a Cpp1 callee's
+    // body may change the structure of what its object (`parameter` none)
+    // or its parameter binds or points to: 0 for a virtual call, which may
+    // run an override, and a body not known.
+    [[nodiscard]] auto changed_depth(const callee_info& callee, std::optional<std::size_t> parameter) const
+        -> std::optional<std::uint8_t> {
+        if (callee.dispatched) return 0;
         const auto effect = in_.known.effect(callee.function);
-        if (!effect.known) return false;
-        return parameter ? *parameter < effect.parameters.size() && !effect.parameters[*parameter] : !effect.object;
+        if (!effect.known) return 0;
+        if (!parameter) return effect.object;
+        return *parameter < effect.parameters.size() ? effect.parameters[*parameter] : std::nullopt;
+    }
+
+    // What the values of the objects `values` refer into, `times` over: a
+    // followed borrow's or holder's loans, or for an input of a summarized
+    // function, its referents one further. P1179's pset of a pset.
+    [[nodiscard]] auto values_of(const facts& facts, loans values, std::uint8_t times = 1) const -> loans {
+        for (; times > 0 && !values.empty(); --times) {
+            auto result = loans{};
+            for (const auto& value : values) {
+                if (value.referent > 0) {
+                    const auto further = static_cast<std::uint8_t>(std::min(value.referent + 1, int{deepest}));
+                    add(result, {loan{value.root, "", 0, false, further}});
+                    continue;
+                }
+                const auto* local = facts.locals.find(value.root);
+                if (local != nullptr && (local->borrow || local->holder)) add(result, local->held);
+            }
+            values = std::move(result);
+        }
+        return values;
+    }
+
+    // The objects `depth` pointers past an operand of `type` whose value is
+    // `value`: at 0 the object; deeper, for an owner what it owns, else what
+    // its value refers into and then what the values there do.
+    [[nodiscard]] auto objects_at(const facts& facts, type_ref type, const referents& value, std::uint8_t depth) const
+        -> loans {
+        if (depth == 0) return value.in;
+        if (!owner(type)) return values_of(facts, value.to, static_cast<std::uint8_t>(depth - 1));
+        auto result = value.in;
+        for (auto count = 0; count < depth; ++count) result = owned(result, false);
+        return result;
+    }
+
+    // Ends the borrows of what the objects `hops` pointers past `objects`
+    // own, each pointer followed either to what an object owns or to what a
+    // followed borrow refers into.
+    auto end_through(facts& facts, const loans& objects, std::uint8_t hops, bool conditional,
+                     const std::shared_ptr<const ending>& why) -> void {
+        end(facts, objects, static_cast<std::uint8_t>(hops + 1), false, conditional, why);
+        if (hops > 0) end_through(facts, values_of(facts, objects), static_cast<std::uint8_t>(hops - 1), conditional, why);
     }
 
     // What a value of `node` stored in an object of type `target` refers
@@ -842,7 +887,7 @@ private:
     // of the object `object` or argument `arguments[index]`. What a
     // closure's capture refers into is what its expression's value did
     // where this function made the closure, else what the closure does.
-    auto mapped(const loans& values, const summary& callee, const referents* object,
+    auto mapped(const facts& facts, const loans& values, const summary& callee, const referents* object,
                 const std::vector<referents>& arguments) const -> loans {
         auto result = loans{};
         const auto made = callee.expression != nullptr ? closures_.find(callee.expression->name) : closures_.end();
@@ -851,8 +896,10 @@ private:
             const auto capture = std::ranges::find(callee.captures, value.root);
             if (capture != callee.captures.end()) {
                 const auto index = static_cast<std::size_t>(capture - callee.captures.begin());
-                if (value.referent && made != closures_.end() && index < made->second.size()) {
-                    for (const auto& base : made->second[index]) add(result, {within_loan(base, value)});
+                if (value.referent > 0 && made != closures_.end() && index < made->second.size()) {
+                    for (const auto& base : values_of(facts, made->second[index], value.referent - 1)) {
+                        add(result, {within_loan(base, value)});
+                    }
                     continue;
                 }
                 if (object != nullptr) from.push_back(object);
@@ -867,9 +914,8 @@ private:
                 for (auto at = index; at < last; ++at) from.push_back(&arguments[at]);
             }
             for (const auto* source : from) {
-                for (const auto& base : value.referent ? source->to : source->in) {
-                    add(result, {within_loan(base, value)});
-                }
+                const auto bases = value.referent > 0 ? values_of(facts, source->to, value.referent - 1) : source->in;
+                for (const auto& base : bases) add(result, {within_loan(base, value)});
             }
         }
         return result;
@@ -945,7 +991,7 @@ private:
                 const auto how = value.root == &this_object ? callee.object
                     : index < callee.parameters.size()      ? std::optional{callee.parameters[index]} : std::nullopt;
                 if ((how == passing::copy || how == passing::move) && !value.referent) continue;
-                const auto ended = mapped({value}, *summarized, object_values, values);
+                const auto ended = mapped(reader.state.facts, {value}, *summarized, object_values, values);
                 const auto* operand = value.root == &this_object ? (implicit ? nullptr : object)
                     : index < arguments.size()                  ? arguments[index] : nullptr;
                 auto why = operand != nullptr ? ending_of(*operand) : site;
@@ -958,14 +1004,21 @@ private:
                 end(reader.state.facts, ended, 1, false, reader.conditional, why);
             }
         }
+        // The depth at which an owner's structure changes: 0 for a marked
+        // callee, else by its body, looked at only when a borrow may end.
+        const auto owner_depth = [&](const loans& objects, std::optional<std::size_t> parameter) {
+            if (callee.invalidates != invalidation::derived) return std::optional<std::uint8_t>{0};
+            return ends_any(reader.state.facts, objects) ? changed_depth(callee, parameter) : std::nullopt;
+        };
+        const auto positions = callee.invalidates == invalidation::positions;
         // `parameter`: the operand's parameter, or none for the object.
-        const auto kills = [&](const expression* operand, const loans& objects, std::optional<passing> how,
+        const auto kills = [&](const expression* operand, const referents& value, std::optional<passing> how,
                                std::optional<std::size_t> parameter) {
-            if (operand == nullptr) return;
+            if (operand == nullptr || known || callee.invalidates == invalidation::none) return;
             const auto& written = ungrouped(text.tokens, *operand);
-            if (known || (written.kind == expression_kind::argument && text.tokens[written.op].text == "move")) return;
+            if (written.kind == expression_kind::argument && text.tokens[written.op].text == "move") return;
             const auto operand_type = type_of(text, *operand);
-            if (!operand_type || !owner(*operand_type)) return;
+            if (!operand_type) return;
             // A reference parameter to a type that is not an owner binds a
             // converted temporary, which is what the callee may change.
             const auto parameter_type = parameter && *parameter < callee.parameter_types.size()
@@ -974,32 +1027,58 @@ private:
             if (bound && info(*parameter_type).reference && !in_.known.same(*bound, *operand_type) && !owner(*bound)) {
                 return;
             }
-            const auto forced = callee.invalidates == invalidation::all;
-            if (!forced && (!how || !changes(*how) || callee.invalidates == invalidation::none ||
-                            (callee.invalidates == invalidation::derived &&
-                             (!ends_any(reader.state.facts, objects) || unchanged(callee, parameter))))) {
+            if (!owner(*operand_type)) {
+                // A borrow or holder: a change its callee's body makes through
+                // the pointers it holds is of what its value refers into.
+                const auto pointer = parameter_type && info(*parameter_type).pointer;
+                if (callee.invalidates != invalidation::derived || value.to.empty() ||
+                    !(pointer || (how && changes(*how)))) {
+                    return;
+                }
+                const auto depth = changed_depth(callee, parameter);
+                if (!depth || *depth == 0) return;
+                auto why = *ending_of(*operand);
+                why.referred = true;
+                end_through(reader.state.facts, value.to, static_cast<std::uint8_t>(*depth - 1), reader.conditional,
+                            std::make_shared<const ending>(std::move(why)));
                 return;
             }
-            end(reader.state.facts, objects, 1, callee.invalidates == invalidation::positions, reader.conditional,
+            if (callee.invalidates != invalidation::all && (!how || !changes(*how))) return;
+            const auto depth = owner_depth(value.in, parameter);
+            if (!depth) return;
+            end(reader.state.facts, value.in, static_cast<std::uint8_t>(*depth + 1), positions, reader.conditional,
                 ending_of(*operand), pointed_by(text, written, reader));
         };
-        if (!implicit) kills(object, object_value.in, callee.object, std::nullopt);
-        else if (!known && callee.object && changes(*callee.object) && callee.invalidates != invalidation::none &&
-                 !(callee.invalidates == invalidation::derived &&
-                   (!ends_any(reader.state.facts, object_value.in) || unchanged(callee, std::nullopt)))) {
-            end(reader.state.facts, object_value.in, 1, callee.invalidates == invalidation::positions,
-                reader.conditional, site);
+        if (!implicit) kills(object, object_value, callee.object, std::nullopt);
+        else if (!known && callee.object && changes(*callee.object) && callee.invalidates != invalidation::none) {
+            if (const auto depth = owner_depth(object_value.in, std::nullopt)) {
+                end(reader.state.facts, object_value.in, static_cast<std::uint8_t>(*depth + 1), positions,
+                    reader.conditional, site);
+            }
         }
         for (std::size_t index = 0; index < arguments.size(); ++index) {
             const auto how = index < callee.parameters.size() ? std::optional{callee.parameters[index]} : std::nullopt;
-            kills(arguments[index], values[index].in, how, index);
+            kills(arguments[index], values[index], how, index);
         }
         // The borrows it stores.
         for (const auto* summarized : summaries) {
             for (const auto& [part, stored_values] : summarized->stored) {
-                store(mapped({part}, *summarized, object_values, values),
-                      mapped(stored_values, *summarized, object_values, values), reader);
+                store(mapped(reader.state.facts, {part}, *summarized, object_values, values),
+                      mapped(reader.state.facts, stored_values, *summarized, object_values, values), reader);
             }
+        }
+        if (!known && !callee.dispatched) {
+            // The borrows a Cpp1 callee's body stores into one operand of another's objects.
+            const auto at = [&](body_effect::place place) -> loans {
+                const auto index = static_cast<std::size_t>(place.operand);
+                const auto* operand = place.operand == body_effect::object_operand ? object
+                    : index < arguments.size()                                     ? arguments[index] : nullptr;
+                const auto* value = place.operand == body_effect::object_operand ? object_values
+                    : index < values.size()                                        ? &values[index] : nullptr;
+                const auto type = operand != nullptr ? type_of(text, *operand) : std::nullopt;
+                return value != nullptr && type ? objects_at(reader.state.facts, *type, *value, place.depth) : loans{};
+            };
+            for (const auto& [into, from] : in_.known.effect(callee.function).stores) store(at(into), at(from), reader);
         }
         if (!known) {
             for (std::size_t index = 0; index < arguments.size() && index < callee.captured_by.size(); ++index) {
@@ -1019,8 +1098,8 @@ private:
         if (callee.result == result_borrow::nothing || !viewing) return result;
         if (known) {
             for (const auto* summarized : summaries) {
-                if (glvalue) add(result.in, mapped(summarized->result.in, *summarized, &object_value, values));
-                add(result.to, mapped(summarized->result.to, *summarized, &object_value, values));
+                if (glvalue) add(result.in, mapped(reader.state.facts, summarized->result.in, *summarized, &object_value, values));
+                add(result.to, mapped(reader.state.facts, summarized->result.to, *summarized, &object_value, values));
             }
             return result;
         }
@@ -1028,9 +1107,16 @@ private:
             (callee.result == result_borrow::derived && (glvalue || (type && info(*type).pointer)));
         const auto name = name_of(callee.function);
         const auto described = library(name);
+        // What a Cpp1 callee's body says its reference or pointer result is in.
+        const auto effect = callee.result == result_borrow::derived && !callee.dispatched
+            ? in_.known.effect(callee.function) : body_effect{};
         // A borrowed operand: what its contents are, an owner's or what a
         // borrow refers into; an element of a holder refers into what it holds.
-        const auto borrowed = [&](const expression* operand, const referents& value, bool same) {
+        // A result that the callee's body reaches `depth` pointers past the
+        // operand's object (past its pointer argument's) is in what that owns
+        // as many owners deep.
+        const auto borrowed = [&](const expression* operand, const referents& value, bool same,
+                                  std::optional<std::uint8_t> depth) {
             const auto operand_type = operand != nullptr ? type_of(text, *operand) : std::nullopt;
             if (same) {
                 if (glvalue) add(result.in, value.in);
@@ -1038,11 +1124,15 @@ private:
                 return;
             }
             const auto pointee = operand_type ? info(*operand_type).pointee : std::nullopt;
-            const auto from = operand_type && info(*operand_type).pointer && pointee && owner(*pointee)
-                ? owned(value.to, !address)
-                : operand_type && borrow(*operand_type) ? value.to
-                : operand_type && !owner(*operand_type) && info(*operand_type).refers ? value.to
-                                                                                     : owned(value.in, !address);
+            const auto pointer = operand_type && info(*operand_type).pointer;
+            const auto through = pointer && pointee && owner(*pointee);
+            const auto refers = !through && operand_type &&
+                (borrow(*operand_type) || (!owner(*operand_type) && info(*operand_type).refers));
+            auto from = through || refers ? value.to : value.in;
+            if (!refers) {
+                const auto levels = depth ? std::max(1, *depth - (through ? 1 : 0)) : 1;
+                for (auto count = 0; count < levels; ++count) from = owned(from, !address);
+            }
             if (glvalue) {
                 add(result.in, from);
                 if (operand_type && !borrow(*operand_type) && type && info(*type).refers) add(result.to, value.to);
@@ -1053,7 +1143,7 @@ private:
             const auto object_type = implicit ? std::nullopt : type_of(text, *object);
             const auto categorized = object_type && category(*object_type) != gsl_category::none;
             if (callee.object_lifetimebound || described || categorized || callee.result != result_borrow::derived) {
-                borrowed(object, object_value, false);
+                borrowed(object, object_value, false, effect.returns_object);
             }
         }
         for (std::size_t index = 0; index < arguments.size(); ++index) {
@@ -1061,18 +1151,25 @@ private:
             const auto by_reference = index < callee.parameters.size() &&
                 (callee.parameters[index] != passing::copy ||
                  (index < callee.parameter_types.size() && info(callee.parameter_types[index]).refers));
-            if (!bound && !(described && !callee.object && by_reference && !name.starts_with("std::ranges::"))) continue;
+            // P1179's default, with `-strict-borrows`: a free function whose body,
+            // rules and attributes say nothing returns a borrow of its arguments.
+            const auto strict = in_.input.options.strict_borrows && !callee.object && !described && !effect.known;
+            if (!bound && !((described || strict) && !callee.object && by_reference &&
+                            !name.starts_with("std::ranges::"))) {
+                continue;
+            }
             const auto operand_type = type_of(text, *arguments[index]);
             // A free function returning one of its arguments, as `std::max`.
             const auto same = !callee.object && type && operand_type && in_.known.same(*type, *operand_type);
-            borrowed(arguments[index], values[index], same || (bound && glvalue));
+            const auto depth = index < effect.returns_parameters.size() ? effect.returns_parameters[index] : std::nullopt;
+            borrowed(arguments[index], values[index], same || (bound && glvalue), depth);
         }
         return result;
     }
 
     // What `this` refers into: the object, and what its borrows refer into.
     static auto this_value() -> referents {
-        return {{loan{&this_object, "", 0}}, {loan{&this_object, "", 0, false, true}}};
+        return {{loan{&this_object, "", 0}}, {loan{&this_object, "", 0, false, 1}}};
     }
 
     // Stores borrows that refer into `values` into the objects that `parts`
@@ -1211,7 +1308,11 @@ private:
             const auto& op = text.tokens[node.op].text;
             const auto operand = read(text, node.children.front(), reader, writes && op == "*");
             if (op == "&") result.to = operand.in;
-            else if (op == "*") result.in = operand.to;
+            else if (op == "*") {
+                result.in = operand.to;
+                const auto type = type_of(text, node);
+                if (type && (info(*type).refers || borrow(*type))) result.to = values_of(reader.state.facts, result.in);
+            }
             return result;
         }
         case expression_kind::subscript: {

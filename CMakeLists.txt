@@ -119,7 +119,7 @@ target_link_libraries(cppfrontier PRIVATE
   foonathan::lexy
 )
 target_compile_definitions(cppfrontier PUBLIC CPPFRONTIER_VERSION="${PROJECT_VERSION}")
-# The borrow rules that ship with the compiler (experiment invalidation-guarantees).
+# The borrow rules that ship with the compiler (experiment invalidated-view).
 target_compile_definitions(cppfrontier PRIVATE
   CPPFRONTIER_BORROW_RULES="${CMAKE_CURRENT_SOURCE_DIR}/runtime/borrow-rules.txt")
 

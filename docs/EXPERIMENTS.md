@@ -682,15 +682,14 @@ entry here is the reference for its exact rules and implementation.
   binder reads the attributes `gsl::lifetime_const`,
   `cpp2::lifetime_const("addresses")`, `cpp2::invalidates`,
   `cpp2::result(...)` and `cpp2::value`, which it registers with Clang, and
-  `-borrow-rules=file` attaches them by name (`invalid-borrow-rules`).
-  Touches `src/invalidated_view.cpp`, `src/borrow_rules.cpp`,
+  `-borrow-rules=file` attaches them by name (`invalid-borrow-rules`),
+  after `runtime/borrow-rules.txt`, the standard library's invalidation
+  guarantees, which load unless `-no-default-borrow-rules`;
+  `-strict-borrows` takes a Cpp1 function that nothing describes to return
+  a borrow of its arguments, as P1179 does. Touches `src/invalidated_view.cpp`, `src/borrow_rules.cpp`,
   `src/clang/body_summary.cpp`, `src/clang/binder.cpp` (`marks_of`,
   `inferred_of`), `src/translator.cpp`
   and `runtime/cpp2borrow.h`.
-- [`invalidation-guarantees`](experiments/invalidated-view.md#borrow-rules-files)
-  (none; builds on `invalidated-view`): loads `runtime/borrow-rules.txt`, the
-  standard library's invalidation guarantees as borrow rules, before the
-  user's `-borrow-rules=` files, which replace its rule for a declaration.
 
 ## Part of the default language
 

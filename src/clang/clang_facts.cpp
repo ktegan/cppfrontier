@@ -123,7 +123,7 @@ auto clang_facts::effect(decl_ref function) const -> body_effect {
     const auto found = functions_.find(function);
     if (found == functions_.end()) return {};
     if (!effects_) effects_ = std::make_shared<body_summaries>();
-    return effects_->of(found->second).effect;
+    return effects_->of(found->second);
 }
 
 auto clang_facts::declaration(const cpp2_ref& name, context_id context) const -> std::optional<decl_ref> {

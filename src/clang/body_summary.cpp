@@ -5,6 +5,7 @@
 #include <clang/AST/ExprCXX.h>
 #include <clang/AST/RecursiveASTVisitor.h>
 
+#include <algorithm>
 #include <optional>
 
 namespace cppfrontier {
@@ -13,8 +14,20 @@ using namespace clang;
 
 namespace {
 
-// An operand of the function read: its object, or a parameter's index.
-constexpr int object_operand = -1;
+using place = body_effect::place;
+
+constexpr auto object_operand = body_effect::object_operand;
+// The deepest depth told apart, as invalidated-view's deepest owner level.
+constexpr auto deepest = 3;
+
+auto deeper(std::optional<place> value, int by) -> std::optional<place> {
+    if (value) value->depth = static_cast<std::uint8_t>(std::clamp(int{value->depth} + by, 0, deepest));
+    return value;
+}
+
+auto lower(std::optional<std::uint8_t>& level, std::uint8_t found) -> void {
+    if (!level || found < *level) level = found;
+}
 
 // `node` below parentheses and the casts that keep the object it designates.
 auto designated(const Expr* node) -> const Expr* {
@@ -43,9 +56,15 @@ auto alias_of(const Expr* node) -> const Expr* {
     return local && local->hasLocalStorage() && !isa<ParmVarDecl>(local) ? local->getInit() : nullptr;
 }
 
+// Whether a parameter of `type` lets its callee change what its argument is
+// or points to.
+auto writable(QualType type) -> bool {
+    return (type->isReferenceType() || type->isPointerType()) && !type->getPointeeType().isConstQualified();
+}
+
 class body_reader final : public RecursiveASTVisitor<body_reader> {
 public:
-    body_reader(body_summaries& summaries, const FunctionDecl& function, body_summaries::summary& result)
+    body_reader(body_summaries& summaries, const FunctionDecl& function, body_effect& result)
         : summaries_{summaries}, function_{function}, result_{result} {}
 
     // The bodies of defaulted functions, as a defaulted `operator=`.
@@ -59,7 +78,12 @@ public:
     }
 
     auto VisitBinaryOperator(BinaryOperator* node) -> bool {
-        if (node->isAssignmentOp()) change(operand_of(node->getLHS()));
+        if (!node->isAssignmentOp()) return true;
+        const auto target = operand_of(node->getLHS());
+        change(target);
+        if (node->getOpcode() == BO_Assign && node->getLHS()->getType()->isPointerType()) {
+            store(target, pointee_operand(node->getRHS()));
+        }
         return true;
     }
 
@@ -68,101 +92,170 @@ public:
         return true;
     }
 
+    auto VisitCXXDeleteExpr(CXXDeleteExpr* node) -> bool {
+        end(pointee_operand(node->getArgument()));
+        return true;
+    }
+
     auto VisitCallExpr(CallExpr* call) -> bool {
         const auto* callee = call->getDirectCallee();
         const auto* method = dyn_cast_or_null<CXXMethodDecl>(callee);
-        auto arguments = std::vector<const Expr*>(call->arg_begin(), call->arg_end());
-        auto object = std::optional<int>{};
-        auto qualified = false;
-        if (const auto* member = dyn_cast<CXXMemberCallExpr>(call)) {
-            object = object_of(*member);
-            const auto* access = dyn_cast<MemberExpr>(member->getCallee()->IgnoreParens());
-            qualified = access && access->hasQualifier();
-        }
-        else if (isa<CXXOperatorCallExpr>(call) && method && !arguments.empty()) {
-            object = operand_of(arguments.front());
-            arguments.erase(arguments.begin());
-        }
-        if (object && method && method->isImplicitObjectMemberFunction() && !method->isConst()) {
-            const auto dispatched = method->isVirtual() && !qualified && !method->hasAttr<FinalAttr>() &&
+        const auto operands = operands_of(*call);
+        if (operands.object && isa_and_nonnull<CXXDestructorDecl>(method)) end(operands.object);
+        else if (operands.object && method && method->isImplicitObjectMemberFunction() && !method->isConst()) {
+            const auto dispatched = method->isVirtual() && !operands.qualified && !method->hasAttr<FinalAttr>() &&
                 !method->getParent()->hasAttr<FinalAttr>();
-            const auto& summary = summaries_.of(method);
-            if (dispatched || !summary.effect.known || summary.effect.object) change(object);
+            const auto& effect = summaries_.of(method);
+            if (dispatched || !effect.known) change(operands.object);
+            else if (effect.object) change(deeper(operands.object, *effect.object));
         }
-        pass(callee, arguments);
+        pass(callee, operands);
         return true;
     }
 
     auto VisitCXXConstructExpr(CXXConstructExpr* node) -> bool {
-        pass(node->getConstructor(), {node->arg_begin(), node->arg_end()});
+        pass(node->getConstructor(), {std::nullopt, {node->arg_begin(), node->arg_end()}, false});
         return true;
     }
 
     auto VisitReturnStmt(ReturnStmt* node) -> bool {
-        if (lambdas_ > 0 || !node->getRetValue() || !function_.getReturnType()->isReferenceType()) return true;
-        const auto operand = operand_of(node->getRetValue());
-        if (!operand) return true;
-        if (*operand == object_operand) result_.returns_object = true;
-        else result_.returns_parameters[static_cast<std::size_t>(*operand)] = true;
+        if (lambdas_ > 0 || !node->getRetValue()) return true;
+        const auto type = function_.getReturnType();
+        const auto found = type->isReferenceType() ? operand_of(node->getRetValue())
+            : type->isPointerType()                 ? pointee_operand(node->getRetValue())
+                                                    : std::nullopt;
+        if (!found) return true;
+        lower(found->operand == object_operand ? result_.returns_object
+                                               : result_.returns_parameters[static_cast<std::size_t>(found->operand)],
+              found->depth);
         return true;
     }
 
 private:
-    auto change(std::optional<int> operand) -> void {
-        if (!operand) return;
-        if (*operand == object_operand) result_.effect.object = true;
-        else result_.effect.parameters[static_cast<std::size_t>(*operand)] = true;
+    // A call's object, its operand when it is one, and its arguments.
+    struct call_operands final {
+        std::optional<place> object;
+        std::vector<const Expr*> arguments;
+        // A member call qualified with its class, which runs no override.
+        bool qualified = false;
+    };
+
+    auto operands_of(const CallExpr& call) -> call_operands {
+        auto result = call_operands{std::nullopt, {call.arg_begin(), call.arg_end()}, false};
+        if (const auto* member = dyn_cast<CXXMemberCallExpr>(&call)) {
+            result.object = object_of(*member);
+            const auto* access = dyn_cast<MemberExpr>(member->getCallee()->IgnoreParens());
+            result.qualified = access && access->hasQualifier();
+        }
+        else if (isa<CXXOperatorCallExpr>(call) && isa_and_nonnull<CXXMethodDecl>(call.getDirectCallee()) &&
+                 !result.arguments.empty()) {
+            result.object = operand_of(result.arguments.front());
+            result.arguments.erase(result.arguments.begin());
+        }
+        return result;
     }
 
-    // Each argument that is an operand, passed to a parameter that may change it.
-    auto pass(const FunctionDecl* callee, const std::vector<const Expr*>& arguments) -> void {
-        for (std::size_t index = 0; index < arguments.size(); ++index) {
-            if (callee == nullptr) {
-                change(operand_of(arguments[index]));
-                continue;
-            }
-            if (index >= callee->getNumParams()) break;
-            const auto type = callee->getParamDecl(static_cast<unsigned>(index))->getType();
-            if (type->isPointerType() && !type->getPointeeType().isConstQualified()) {
-                change(pointee_operand(arguments[index]));
-            }
-            if (!type->isReferenceType() || type->getPointeeType().isConstQualified()) continue;
-            const auto operand = operand_of(arguments[index]);
-            const auto& summary = summaries_.of(callee);
-            if (operand && (!summary.effect.known || summary.effect.parameters[index])) change(operand);
+    // The place in this body of a callee's operand's object at a depth.
+    auto mapped(place value, const FunctionDecl& callee, const call_operands& operands) -> std::optional<place> {
+        if (value.operand == object_operand) return deeper(operands.object, value.depth);
+        const auto index = static_cast<std::size_t>(value.operand);
+        if (index >= operands.arguments.size() || index >= callee.getNumParams()) return std::nullopt;
+        const auto type = callee.getParamDecl(static_cast<unsigned>(index))->getType();
+        if (type->isReferenceType()) return deeper(operand_of(operands.arguments[index]), value.depth);
+        // A pointer parameter's object is at depth 1; at 0, only a change by
+        // ending its object's lifetime is recorded.
+        if (type->isPointerType()) return deeper(pointee_operand(operands.arguments[index]), value.depth - 1);
+        return std::nullopt;
+    }
+
+    // The structure of the object at `found` may change.
+    auto change(std::optional<place> found) -> void {
+        if (!found) return;
+        if (found->operand == object_operand) lower(result_.object, found->depth);
+        else lower(result_.parameters[static_cast<std::size_t>(found->operand)], found->depth);
+    }
+
+    // The lifetime of the object at `found` ends, which changes what holds
+    // it; an operand's own ending counts as a change to it.
+    auto end(std::optional<place> found) -> void { change(deeper(found, -1)); }
+
+    auto store(std::optional<place> into, std::optional<place> from) -> void {
+        if (!into || !from || into->operand == from->operand) return;
+        const auto same = [&](const body_effect::store& value) {
+            return value.into.operand == into->operand && value.into.depth == into->depth &&
+                value.from.operand == from->operand && value.from.depth == from->depth;
+        };
+        if (std::ranges::none_of(result_.stores, same)) result_.stores.push_back({*into, *from});
+    }
+
+    // Each argument passed to a parameter that may change it, and the borrows the callee stores.
+    auto pass(const FunctionDecl* callee, const call_operands& operands) -> void {
+        if (callee == nullptr) {
+            for (const auto* argument : operands.arguments) change(operand_of(argument));
+            return;
+        }
+        const auto& effect = summaries_.of(callee);
+        for (std::size_t index = 0; index < operands.arguments.size() && index < callee->getNumParams(); ++index) {
+            if (!writable(callee->getParamDecl(static_cast<unsigned>(index))->getType())) continue;
+            // Unknown: what a reference binds changes, or what a pointer points to ends.
+            const auto depth = effect.known ? effect.parameters[index] : std::optional<std::uint8_t>{0};
+            if (depth) change(mapped({static_cast<std::int32_t>(index), *depth}, *callee, operands));
+        }
+        for (const auto& [into, from] : effect.stores) {
+            store(mapped(into, *callee, operands), mapped(from, *callee, operands));
         }
     }
 
-    // The operand whose member call `call` is.
-    auto object_of(const CXXMemberCallExpr& call) -> std::optional<int> {
+    // The place of the object whose member call `call` is.
+    auto object_of(const CXXMemberCallExpr& call) -> std::optional<place> {
         const auto* object = call.getImplicitObjectArgument();
         if (!object) return std::nullopt;
         const auto* access = dyn_cast<MemberExpr>(call.getCallee()->IgnoreParens());
         return access && access->isArrow() ? pointee_operand(object) : operand_of(object);
     }
 
-    // The operand that `node` is, or is a member of through `.`.
-    auto operand_of(const Expr* node, int depth = 0) -> std::optional<int> {
+    // The place of the object that the reference or pointer result of `call` refers to.
+    auto returned(const CallExpr& call) -> std::optional<place> {
+        const auto* callee = call.getDirectCallee();
+        if (!callee) return std::nullopt;
+        const auto& summary = summaries_.of(callee);
+        const auto operands = operands_of(call);
+        if (summary.returns_object) {
+            if (const auto found = deeper(operands.object, *summary.returns_object)) return found;
+        }
+        for (std::size_t index = 0; index < summary.returns_parameters.size(); ++index) {
+            const auto depth = summary.returns_parameters[index];
+            if (!depth) continue;
+            if (const auto found = mapped({static_cast<std::int32_t>(index), *depth}, *callee, operands)) return found;
+        }
+        return std::nullopt;
+    }
+
+    // The place of the object that `node` designates.
+    auto operand_of(const Expr* node, int steps = 0) -> std::optional<place> {
         node = designated(node);
-        if (depth > 8) return std::nullopt;
+        if (steps > 8) return std::nullopt;
         if (const auto* member = dyn_cast<MemberExpr>(node)) {
             if (!isa<FieldDecl>(member->getMemberDecl())) return std::nullopt;
-            return member->isArrow() ? pointee_operand(member->getBase(), depth + 1)
-                                     : operand_of(member->getBase(), depth + 1);
+            return member->isArrow() ? pointee_operand(member->getBase(), steps + 1)
+                                     : operand_of(member->getBase(), steps + 1);
         }
         if (const auto* unary = dyn_cast<UnaryOperator>(node)) {
-            return unary->getOpcode() == UO_Deref ? pointee_operand(unary->getSubExpr(), depth + 1) : std::nullopt;
+            return unary->getOpcode() == UO_Deref ? pointee_operand(unary->getSubExpr(), steps + 1) : std::nullopt;
+        }
+        if (const auto* subscript = dyn_cast<ArraySubscriptExpr>(node)) {
+            return pointee_operand(subscript->getBase(), steps + 1);
         }
         if (const auto* name = dyn_cast<DeclRefExpr>(node)) {
             if (const auto* parameter = dyn_cast<ParmVarDecl>(name->getDecl())) {
                 if (parameter->getDeclContext() != &function_ || !parameter->getType()->isReferenceType()) {
                     return std::nullopt;
                 }
-                return static_cast<int>(parameter->getFunctionScopeIndex());
+                return place{static_cast<std::int32_t>(parameter->getFunctionScopeIndex()), 0};
             }
             const auto* init = alias_of(node);
             if (!init) return std::nullopt;
-            if (name->getDecl()->getType()->isReferenceType()) return operand_of(init, depth + 1);
+            if (name->getDecl()->getType()->isReferenceType()) return operand_of(init, steps + 1);
             // A local constructed with an operand by non-const reference may keep it.
             const auto* construct = dyn_cast<CXXConstructExpr>(init->IgnoreImplicit());
             if (!construct) return std::nullopt;
@@ -170,64 +263,69 @@ private:
             for (auto index = 0u; index < construct->getNumArgs() && index < constructor->getNumParams(); ++index) {
                 const auto type = constructor->getParamDecl(index)->getType();
                 if (!type->isReferenceType() || type->getPointeeType().isConstQualified()) continue;
-                if (const auto found = operand_of(construct->getArg(index), depth + 1)) return found;
+                if (const auto found = operand_of(construct->getArg(index), steps + 1)) return found;
             }
             return std::nullopt;
         }
         const auto* call = dyn_cast<CallExpr>(node);
         const auto* callee = call ? call->getDirectCallee() : nullptr;
-        if (!callee || !callee->getReturnType()->isReferenceType()) return std::nullopt;
-        const auto& summary = summaries_.of(callee);
-        auto first = 0u;
-        if (const auto* member = dyn_cast<CXXMemberCallExpr>(call)) {
-            if (summary.returns_object) return object_of(*member);
-        }
-        else if (isa<CXXOperatorCallExpr>(call) && isa<CXXMethodDecl>(callee) && call->getNumArgs() > 0) {
-            if (summary.returns_object) return operand_of(call->getArg(0), depth + 1);
-            first = 1;
-        }
-        for (auto index = 0u; index < summary.returns_parameters.size() && first + index < call->getNumArgs(); ++index) {
-            if (!summary.returns_parameters[index]) continue;
-            if (const auto found = operand_of(call->getArg(first + index), depth + 1)) return found;
-        }
-        return std::nullopt;
+        return callee && callee->getReturnType()->isReferenceType() ? returned(*call) : std::nullopt;
     }
 
-    // The operand that the pointer `node` points to: `this`, `&x` of an
-    // operand, or a local pointer to one.
-    auto pointee_operand(const Expr* node, int depth = 0) -> std::optional<int> {
+    // The place of the object that the pointer `node` points to: `this`,
+    // `&x`, a pointer parameter's object, a local pointer, or one deeper, a
+    // pointer one reaches or an element of an array one reaches.
+    auto pointee_operand(const Expr* node, int steps = 0) -> std::optional<place> {
         node = designated(node);
-        if (const auto* cast = dyn_cast<ImplicitCastExpr>(node); cast && cast->getCastKind() == CK_LValueToRValue) {
-            node = cast->getSubExpr();
+        if (steps > 8) return std::nullopt;
+        if (const auto* cast = dyn_cast<ImplicitCastExpr>(node)) {
+            if (cast->getCastKind() == CK_ArrayToPointerDecay) return deeper(operand_of(cast->getSubExpr(), steps + 1), 1);
+            if (cast->getCastKind() == CK_LValueToRValue) node = designated(cast->getSubExpr());
         }
-        if (isa<CXXThisExpr>(node)) return object_operand;
+        if (isa<CXXThisExpr>(node)) return place{object_operand, 0};
         if (const auto* unary = dyn_cast<UnaryOperator>(node); unary && unary->getOpcode() == UO_AddrOf) {
-            return operand_of(unary->getSubExpr(), depth + 1);
+            return operand_of(unary->getSubExpr(), steps + 1);
         }
-        if (const auto* call = dyn_cast<CallExpr>(node); call && call->getNumArgs() > 0 && call->getDirectCallee() &&
-            call->getDirectCallee()->getBuiltinID() != 0 && call->getArg(0)->isGLValue()) {
-            return operand_of(call->getArg(0), depth + 1);
+        if (const auto* binary = dyn_cast<BinaryOperator>(node); binary && binary->isAdditiveOp()) {
+            const auto* pointer = binary->getLHS()->getType()->isPointerType() ? binary->getLHS() : binary->getRHS();
+            return pointer->getType()->isPointerType() ? pointee_operand(pointer, steps + 1) : std::nullopt;
         }
-        const auto* init = alias_of(node);
-        return init && depth < 8 && node->getType()->isPointerType() ? pointee_operand(init, depth + 1) : std::nullopt;
+        if (const auto* call = dyn_cast<CallExpr>(node);
+            call && call->getDirectCallee() && call->getDirectCallee()->getReturnType()->isPointerType()) {
+            return returned(*call);
+        }
+        if (const auto* name = dyn_cast<DeclRefExpr>(node)) {
+            if (const auto* parameter = dyn_cast<ParmVarDecl>(name->getDecl());
+                parameter && parameter->getDeclContext() == &function_ && parameter->getType()->isPointerType()) {
+                return place{static_cast<std::int32_t>(parameter->getFunctionScopeIndex()), 1};
+            }
+            if (const auto* init = alias_of(node); init && node->getType()->isPointerType()) {
+                return pointee_operand(init, steps + 1);
+            }
+        }
+        return node->isGLValue() && node->getType()->isPointerType() ? deeper(operand_of(node, steps + 1), 1)
+                                                                     : std::nullopt;
     }
 
     body_summaries& summaries_;
     const FunctionDecl& function_;
-    body_summaries::summary& result_;
+    body_effect& result_;
     int lambdas_ = 0;
 };
 
 }
 
-auto body_summaries::of(const FunctionDecl* function) -> const summary& {
+auto body_summaries::of(const FunctionDecl* function) -> const body_effect& {
     if (function != nullptr && function->getBuiltinID() != 0) {
         auto& result = made_[function];
-        result.effect.known = true;
-        result.effect.parameters.resize(function->getNumParams());
+        result.known = true;
+        result.parameters.resize(function->getNumParams());
         result.returns_parameters.resize(function->getNumParams());
-        if (function->getNumParams() > 0 && function->getReturnType()->isReferenceType()) {
-            result.returns_parameters.front() = true;
+        const auto returns = function->getReturnType();
+        if (function->getNumParams() > 0 && (returns->isReferenceType() || returns->isPointerType())) {
+            const auto first = function->getParamDecl(0)->getType();
+            if (first->isReferenceType()) result.returns_parameters.front() = 0;
+            else if (first->isPointerType() && returns->isPointerType()) result.returns_parameters.front() = 1;
         }
         return result;
     }
@@ -239,9 +337,9 @@ auto body_summaries::of(const FunctionDecl* function) -> const summary& {
     if (const auto found = made_.find(definition); found != made_.end()) return found->second;
     if (active_.contains(definition) || active_.size() >= depth_limit) return unknown_;
     active_.insert(definition);
-    auto result = summary{};
-    result.effect.known = true;
-    result.effect.parameters.resize(definition->getNumParams());
+    auto result = body_effect{};
+    result.known = true;
+    result.parameters.resize(definition->getNumParams());
     result.returns_parameters.resize(definition->getNumParams());
     body_reader{*this, *definition, result}.TraverseDecl(const_cast<FunctionDecl*>(definition));
     active_.erase(definition);

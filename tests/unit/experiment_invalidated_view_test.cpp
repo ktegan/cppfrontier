@@ -15,8 +15,9 @@ namespace {
 // The translation of `source` with the typed checks run, under
 // `invalidated-view` and `also`.
 auto translate(const std::string& source, std::initializer_list<std::string_view> also = {},
-               std::vector<std::string> rules = {}) -> cppfrontier::translation_result {
+               std::vector<std::string> rules = {}, bool defaults = true) -> cppfrontier::translation_result {
     auto options = cppfrontier::translation_options{};
+    options.default_borrow_rules = defaults;
     REQUIRE(options.experiments.enable("invalidated-view"));
     for (const auto other : also) REQUIRE(options.experiments.enable(other));
     options.borrow_rules = std::move(rules);
@@ -201,7 +202,7 @@ main: () = {
     CHECK(has(result, "invalidated-view", 9));
 }
 
-TEST_CASE("invalidation-guarantees keeps what node containers guarantee", "[experiments][invalidated-view]") {
+TEST_CASE("the default borrow rules keep what node containers guarantee", "[experiments][invalidated-view]") {
     const auto source = std::string{R"(main: () = {
     l: std::list<int> = (1, 2, 3);
     it := l.begin();
@@ -221,12 +222,12 @@ TEST_CASE("invalidation-guarantees keeps what node containers guarantee", "[expe
     std::cout << b*.second;
 }
 )"};
-    const auto without = translate(source);
+    const auto without = translate(source, {}, {}, false);
     INFO(Catch::rangeToString(views(without)));
     CHECK(has(without, "invalidated-view", 5));
     CHECK(has(without, "invalidated-view", 10));
     CHECK(has(without, "invalidated-view", 16));
-    const auto with = translate(source, {"invalidation-guarantees"});
+    const auto with = translate(source);
     INFO(Catch::rangeToString(views(with)));
     CHECK(views(with).size() == 1);
     CHECK(has(with, "invalidated-view", 17));
@@ -697,4 +698,133 @@ TEST_CASE("an argument converted for a reference parameter is not changed by the
 )");
     INFO(Catch::rangeToString(views(result)));
     CHECK(views(result).empty());
+}
+
+TEST_CASE("a Cpp1 body's change through a pointer it holds is one owner deeper", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(#include <iostream>
+#include <memory>
+#include <vector>
+struct boxed {
+    std::unique_ptr<std::vector<int>> p = std::make_unique<std::vector<int>>(2, 0);
+    std::vector<int>* raw() { return p.get(); }
+    int& first() { return (*p)[0]; }
+    void add(int x) { p->push_back(x); }
+    void write(int x) { (*p)[0] = x; }
+};
+struct [[gsl::Owner(int)]] raw_box {
+    std::vector<int>* p = new std::vector<int>(2, 0);
+    ~raw_box() { delete p; }
+    std::vector<int>* get() { return p; }
+    void drop() { delete p; }
+    void renew() { p->~vector(); new (p) std::vector<int>(); }
+};
+main: () = {
+    b: boxed = ();
+    e := b.first()&;
+    r := b.raw();
+    b.write(1);
+    std::cout << e*;
+    b.add(1);
+    std::cout << r*.size();
+    std::cout << e*;
+    c: raw_box = ();
+    s := c.get();
+    c.drop();
+    std::cout << s*.size();
+    d: raw_box = ();
+    t := d.get();
+    d.renew();
+    std::cout << t*.size();
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 26));
+    CHECK(has(result, "invalidated-view", 30));
+    CHECK(has(result, "invalidated-view", 34));
+    CHECK(views(result).size() == 3);
+}
+
+TEST_CASE("a Cpp1 body's change through a pointer argument is of what it points to", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(#include <iostream>
+#include <vector>
+void grow(std::vector<int>* v) { v->push_back(1); }
+void write(std::vector<int>* v) { (*v)[0] = 2; }
+void grow2(std::vector<int>** v) { (*v)->push_back(1); }
+struct cursor {
+    std::vector<int>* target = nullptr;
+    void bind(std::vector<int>& v) { target = &v; }
+    void add(int x) { target->push_back(x); }
+};
+main: () = {
+    v: std::vector<int> = (1, 2);
+    e := v[0]&;
+    write(v&);
+    std::cout << e*;
+    grow(v&);
+    std::cout << e*;
+    f := v[0]&;
+    pv := v&;
+    grow2(pv&);
+    std::cout << f*;
+    g := v[0]&;
+    c: cursor = ();
+    c.bind(v);
+    std::cout << g*;
+    c.add(2);
+    std::cout << g*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 17));
+    CHECK(has(result, "invalidated-view", 21));
+    CHECK(has(result, "invalidated-view", 27));
+    CHECK(views(result).size() == 3);
+}
+
+TEST_CASE("a pointer to a pointer refers into what the pointer does", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(grow: (pp: **std::vector<int>) = { pp**.push_back(1); }
+main: () = {
+    v: std::vector<int> = (1, 2);
+    e := v[0]&;
+    p := v&;
+    pp := p&;
+    pp**.push_back(3);
+    std::cout << e*;
+    f := v[0]&;
+    grow(pp);
+    std::cout << f*;
+    g := v[0]&;
+    pp**[0] = 1;
+    std::cout << g*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 8));
+    CHECK(has(result, "invalidated-view", 11));
+    CHECK(views(result).size() == 2);
+}
+
+TEST_CASE("-strict-borrows takes a function nothing describes to return a borrow of its arguments",
+          "[experiments][invalidated-view]") {
+    const auto source = std::string{R"(const int& pick(const std::vector<int>& v);
+const int* find_in(const std::vector<int>* v);
+main: () = {
+    v: std::vector<int> = (1, 2);
+    r := pick(v)&;
+    v.push_back(3);
+    std::cout << r*;
+    q := find_in(v&);
+    v.push_back(4);
+    std::cout << q*;
+}
+)"};
+    CHECK(views(translate(source)).empty());
+    auto options = cppfrontier::translation_options{};
+    REQUIRE(options.experiments.enable("invalidated-view"));
+    options.strict_borrows = true;
+    const auto result = cppfrontier::test::translate_typed(source, options);
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 7));
+    CHECK(has(result, "invalidated-view", 10));
+    CHECK(views(result).size() == 2);
 }

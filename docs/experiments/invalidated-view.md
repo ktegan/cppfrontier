@@ -1,7 +1,7 @@
 # `invalidated-view`
 
-Enable with `-experiment=invalidated-view`, and the standard library's
-guarantees with `-experiment=invalidation-guarantees` too.
+Enable with `-experiment=invalidated-view`. It loads the standard
+library's guarantees unless `-no-default-borrow-rules`.
 Explores: a new feature.
 
 ## What it enables
@@ -58,7 +58,9 @@ pointer is a borrow of `v` itself, and a change through it, as
 of `v` does. The same holds through a pointer parameter, a pointer member
 of `this`, a capture of a function expression and a pointer stored in
 another object: what the callee changes through them is what its caller's
-arguments point to.
+arguments point to. A pointer to a pointer refers into what that pointer
+does, so `pp := p&` with `p := v&` makes `pp**.push_back(1)` a change of
+`v`, after P1179's psets of psets.
 
 ### Borrows held by other objects
 
@@ -99,33 +101,53 @@ takes every non-const call on an owner to invalidate, so `v[i] = x` would
 end every borrow into `v`. The check instead reads the body Clang has of
 the function the call resolves to: an inline function, or a template's
 member as instantiated, the standard library's included. One rule,
-applied recursively through the callees' bodies, decides whether a body
-changes its object, or what a non-const reference parameter binds, in
-structure:
+applied recursively through the callees' bodies, says how deep a body
+changes the structure of each operand: its object, what a non-const
+reference parameter binds, and what a non-const pointer parameter points
+to. A place in the body is at a *depth* of the operand: the number of
+pointers followed from it. Its members through `.` (a reference member's
+object included), a local reference or pointer to one, a local
+constructed with one by non-const reference (which may keep it) and a
+reference or pointer a callee returns to one are at the same depth;
+`*`, `->` or `[]` on a pointer it holds, or `[]` on an array, is one
+deeper, and what a pointer parameter points to is at depth 1. A body
+changes the structure at a depth when:
 
-- it assigns to it or to a member of it, through `.` members as
-  `_M_impl._M_finish`, a local reference or pointer to it, a local
-  constructed with it by non-const reference (which may keep it), or a
-  reference that a callee returns to it;
-- it calls a non-const member function on it whose body changes its
-  object, or passes it to a non-const reference parameter whose body
-  changes it, or to a non-const pointer parameter;
+- it assigns to a place there, as `_M_impl._M_finish`, or increments it;
+- it calls a non-const member function on a place, or passes one to a
+  non-const reference or pointer parameter, whose own body changes what
+  it is given, at its depth plus that callee's;
+- it ends the lifetime of what a place points to, by `delete` or an
+  explicit destructor call: a change one shallower, at the pointer;
 - a callee without a body, a recursive call, a virtual call that may run
-  an override, and a call deeper than 24 bodies change all they are given;
-  a summary that needed one keeps that answer. A builtin, which has no
-  body, changes nothing it takes by reference and returns its first
-  argument, as `std::move`, `std::forward` and `std::addressof` do. A
-  defaulted function's body is the one Clang defines for it, as a
-  defaulted `operator=`.
+  an override, and a call deeper than 24 bodies change all they are given
+  at the place itself; a summary that needed one keeps that answer. A
+  builtin, which has no body, changes nothing it takes by reference and
+  returns its first argument, as `std::move`, `std::forward` and
+  `std::addressof` do. A defaulted function's body is the one Clang
+  defines for it, as a defaulted `operator=`.
 
-Writing through a pointer the object holds, as `*(_M_start + n) = x`, and
-returning a reference, pointer or iterator into what it owns change
-nothing: that is an element write, which keeps borrows valid. So
-`operator[]`, `at`, `front`, `begin`, `data`, `std::get` and
-`std::array::fill` keep borrows; `push_back`, `clear`, `reserve`, a map's
-`operator[]` and `optional::reset` invalidate them. A copy-on-write
-container's non-const `begin()`, which may copy shared storage first,
-assigns its storage member, so it invalidates.
+A change at depth *d* of an owner invalidates the borrows of what it owns
+*d* + 1 owners deep, and keeps the shallower ones: writing through the
+pointer the object holds, as `*(_M_start + n) = x`, is a change at depth
+1, which keeps the borrows of the elements; `p->push_back(x)` through a
+`std::unique_ptr<std::vector<T>>` member is a change at depth 1 of the
+vector it owns, which invalidates the borrows of the vector's elements
+but not of the vector. A change at depth *d* ≥ 1 through a pointer or a
+borrow argument is a change at depth *d* − 1 of what it refers into,
+following a pointer it points to as P1179's pset of a pset does; a
+change at depth 0 changes only the pointer. So `operator[]`, `at`, `front`, `begin`, `data`,
+`std::get` and `std::array::fill` keep borrows; `push_back`, `clear`,
+`reserve`, a map's `operator[]` and `optional::reset` invalidate them. A
+copy-on-write container's non-const `begin()`, which may copy shared
+storage first, assigns its storage member, so it invalidates. A result
+the body returns at depth *d* of an operand is in what that owns *d*
+owners deep, at least one.
+
+A body that stores a pointer to what one operand reaches into a place of
+another, as `target = &v` in a member function, keeps it: the caller's
+object then holds a borrow of the argument, and a later change through
+it, `c.add(x)` with `target->push_back(x)`, changes the argument.
 
 A call is decided by its rule in a borrow rules file, then the markings
 on its declaration (`gsl::lifetime_const`, `cpp2::invalidates`), then its
@@ -136,13 +158,15 @@ that a live borrow refers into. A Cpp2 function of this program is
 summarized by the check itself, from its Cpp2 body, with the members it
 changes.
 
-Limits of the rule: a change made through a pointer member to an owner
-of its own, as `p->push_back(x)` for a `std::unique_ptr<std::vector<T>>`
-member `p`, is an element write; a body that destroys or deletes what a
-member points to without assigning the member changes nothing; and a
-reference to an operand kept in an object other than a local is not
-followed. Mark such a function `cpp2::invalidates`, in the source or a
-rules file.
+Limits of the rule: depth counts pointers followed, while an owner's
+levels count owners, so a value held inline, as in an `std::optional` or
+a `std::array` member, is one level shallower than its depth says, and a
+change to it invalidates a level more than it must. A borrow that a body
+stores into a container or a global, rather than into a place of another
+operand, is not followed. Const member functions and const parameters
+are taken to change nothing, so a `mutable` member's change, as a
+reference count, keeps borrows. Mark such a function `cpp2::invalidates`
+or `gsl::lifetime_const`, in the source or a rules file.
 
 The generated Cpp1 is unchanged; the experiment only adds diagnostics, and
 with `-translate-only`, which does not ask Clang, it adds none.
@@ -212,7 +236,10 @@ public:
 
 Without a marking, a function's result borrows what its type says: a
 reference or a pointer borrows an address of what its object or its
-`lifetimebound` arguments own, a class that is a borrow a position. A
+`lifetimebound` arguments own, a class that is a borrow a position. With
+`-strict-borrows`, a Cpp1 free function with no body, borrow rule or
+attribute also returns a borrow of every argument it takes by reference
+or pointer, P1179's default; otherwise its result borrows none of them. A
 pointer argument to an owner is borrowed as a reference to it is: what
 `std::get_if<0>(v&)` returns borrows the alternative inside `v`, which
 `v = x` invalidates.
@@ -246,8 +273,9 @@ too, a `clang::lifetimebound` parameter is one that a result borrows, and
 a function marked `cpp2::result("none")` returns no borrow of a
 temporary.
 
-`-experiment=invalidation-guarantees` first loads
-[`runtime/borrow-rules.txt`](../../runtime/borrow-rules.txt), the standard
+The experiment first loads
+[`runtime/borrow-rules.txt`](../../runtime/borrow-rules.txt), unless
+`-no-default-borrow-rules`, the standard
 library's guarantees that its declarations do not show, each group citing
 its subclause: insertion into a `list`, `forward_list` or associative
 container and `swap` keep everything; insertion into an unordered
@@ -255,7 +283,7 @@ container, `rehash` and `reserve`, and insertion at either end of a
 `deque` keep addresses; `std::min`, `std::max` and `std::clamp` return a
 borrow of their arguments; `unique_ptr::release` keeps everything and
 returns no borrow. A user's rule for the same declaration replaces the
-default one.
+default one; a user's files load with or without the defaults.
 
 ## Inference
 
@@ -314,7 +342,7 @@ bad.cpp2:18:18: error: q refers into v, which 'v.clear()' on line 17 may invalid
 ```
 
 Accepted: element assignment, an erase loop that takes `erase`'s result,
-and with `invalidation-guarantees`, a map's insertion:
+and, under the default rules, a map's insertion:
 
 ```cpp
 main: () = {

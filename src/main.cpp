@@ -169,7 +169,11 @@ auto print_help(std::vector<flag> flags) -> void {
               << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "experiment=name"
               << "Enable experiment 'name' - 'list' lists them, 'all' enables all\n"
               << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "borrow-rules=path"
-              << "Read borrow rules, markings of declarations, from 'path' too (repeatable)\n";
+              << "Read borrow rules, markings of declarations, from 'path' too (repeatable)\n"
+              << "  -no-default-borrow-rules\n  " << std::setw(static_cast<int>(width + 4)) << ""
+              << "Do not read the standard library's borrow rules (runtime/borrow-rules.txt)\n"
+              << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "strict-borrows"
+              << "Take a Cpp1 function that nothing describes to return a borrow of its arguments\n";
     std::cout << "\nCompilation by Clang in process (not in cppfront): Clang checks each translation,\n"
                  "the typed checks read the types and callees it finds, and the Cpp1 is written\n"
                  "only without errors\n";
@@ -744,6 +748,14 @@ int main(int argc, char** argv) {
         }
         if (argument.starts_with("-borrow-rules=")) {
             values.translation.borrow_rules.emplace_back(argument.substr(argument.find('=') + 1));
+            continue;
+        }
+        if (argument == "-no-default-borrow-rules") {
+            values.translation.default_borrow_rules = false;
+            continue;
+        }
+        if (argument == "-strict-borrows") {
+            values.translation.strict_borrows = true;
             continue;
         }
         // The compilation flags, as a Cpp1 compiler's, are matched in full.

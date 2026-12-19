@@ -25,7 +25,19 @@ translate() {  # translate BIN DIR FILE FLAGS...
     key=$(echo "${f#"$repo"/}" | sed 's|/|__|g')
     [[ $f == *.h2 ]] && ext=h
     [[ ${CLANG-} == 1 ]] || ! "$bin" -help | grep -q -- -translate-only || flags="-translate-only $flags"
-    (cd "$dir" && timeout 60 "$bin" $flags "$@" -clean-cpp1 "$f" -o "$key.$ext" \
+    # A relative `-I dir` or `-borrow-rules=file` is relative to the file's directory, as run-port.sh takes it.
+    local args=() next=0 flag home
+    home=$(dirname "$f")
+    for flag in $flags; do
+        if (( next )); then [[ $flag == /* ]] || flag=$home/$flag; next=0
+        elif [[ $flag == -I ]]; then next=1
+        elif [[ $flag == -I?* && ${flag#-I} != /* ]]; then flag=-I$home/${flag#-I}
+        elif [[ $flag == -borrow-rules=* && ${flag#-borrow-rules=} != /* ]]; then
+            flag=-borrow-rules=$home/${flag#-borrow-rules=}
+        fi
+        args+=("$flag")
+    done
+    (cd "$dir" && timeout 60 "$bin" "${args[@]}" "$@" -clean-cpp1 "$f" -o "$key.$ext" \
         > "$key.log" 2>&1 < /dev/null || echo "exit $?" >> "$key.log")
 }
 export -f translate; export repo

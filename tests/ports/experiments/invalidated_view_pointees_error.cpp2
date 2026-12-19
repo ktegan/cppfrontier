@@ -1,0 +1,61 @@
+// Experiment invalidated-view (docs/experiments/invalidated-view.md): what
+// a pointer reaches is one level deeper. A Cpp1 body's change through a
+// smart pointer member, a pointer argument or a pointer it stored, and a
+// `delete` of what a member points to, invalidate the borrows of what that
+// object owns; a pointer to a pointer refers into what the pointer does.
+// flags: -experiment=invalidated-view
+// errors-from: clang
+// expect-error: e refers into b, which 'b.add(3)' on line 41 may invalidate
+// expect-error: f refers into v, which 'grow(v&)' on line 45 may invalidate
+// expect-error: g refers into v, which 'c.add(4)' on line 50 may invalidate
+// expect-error: h refers into pp**, which 'pp**.push_back(5)' on line 55 may invalidate
+// expect-error: s refers into r, which 'r.drop()' on line 59 may invalidate
+#include <iostream>
+#include <memory>
+#include <vector>
+
+struct boxed {
+    std::unique_ptr<std::vector<int>> p = std::make_unique<std::vector<int>>(2, 0);
+    int& first() { return (*p)[0]; }
+    void add(int x) { p->push_back(x); }
+};
+
+void grow(std::vector<int>* v) { v->push_back(1); }
+
+struct cursor {
+    std::vector<int>* target = nullptr;
+    void bind(std::vector<int>& v) { target = &v; }
+    void add(int x) { target->push_back(x); }
+};
+
+struct [[gsl::Owner(int)]] raw_box {
+    std::vector<int>* p = new std::vector<int>(2, 0);
+    ~raw_box() { delete p; }
+    std::vector<int>* get() { return p; }
+    void drop() { delete p; p = nullptr; }
+};
+
+main: () = {
+    b: boxed = ();
+    e := b.first()&;
+    b.add(3);
+    std::cout << e* << "\n";
+    v: std::vector<int> = (1, 2);
+    f := v[0]&;
+    grow(v&);
+    std::cout << f* << "\n";
+    g := v[0]&;
+    c: cursor = ();
+    c.bind(v);
+    c.add(4);
+    std::cout << g* << "\n";
+    h := v[0]&;
+    p := v&;
+    pp := p&;
+    pp**.push_back(5);
+    std::cout << h* << "\n";
+    r: raw_box = ();
+    s := r.get();
+    r.drop();
+    std::cout << s*.size() << "\n";
+}

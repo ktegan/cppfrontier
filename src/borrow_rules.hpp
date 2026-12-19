@@ -12,7 +12,7 @@
 // what a class is, what a function does to the borrows of what its object
 // owns, and what its result borrows from. Written in Cpp1 source, or
 // attached to declarations by borrow rules files: the defaults that ship
-// with the compiler (experiment `invalidation-guarantees`) and the files of
+// with the compiler, unless `-no-default-borrow-rules`, and the files of
 // `-borrow-rules=path`.
 
 namespace cppfrontier {

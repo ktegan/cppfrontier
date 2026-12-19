@@ -156,13 +156,32 @@ struct callee_info final {
     context_id context = pattern_context;
 };
 
-// What a Cpp1 function's body changes in structure, beyond writing
-// elements through pointers: its object and what its non-const reference
-// parameters bind. Unknown without a body Clang has.
+// What a Cpp1 function's body does to its operands: its object and its
+// reference and pointer parameters. An operand's objects are at a depth,
+// the pointers followed from it: 0 is the object a reference binds, 1 what
+// a pointer it holds, or a pointer parameter, points to. For each operand,
+// the shallowest depth at which the body may change an object's structure,
+// which invalidates the borrows of what that object owns (ending an
+// object's lifetime changes what holds it, one shallower). And the borrows
+// it stores: into an operand's object at a depth, of an operand's object at
+// a depth. And the depth of each operand's object that its reference result
+// binds or its pointer result points to. Unknown without a body Clang has.
 struct body_effect final {
+    static constexpr std::int32_t object_operand = -1;
+    struct place final {
+        std::int32_t operand = object_operand;
+        std::uint8_t depth = 0;
+    };
+    struct store final {
+        place into;
+        place from;
+    };
     bool known = false;
-    bool object = false;
-    std::vector<bool> parameters;
+    std::optional<std::uint8_t> object;
+    std::vector<std::optional<std::uint8_t>> parameters;
+    std::vector<store> stores;
+    std::optional<std::uint8_t> returns_object;
+    std::vector<std::optional<std::uint8_t>> returns_parameters;
 };
 
 struct decl_info final {
