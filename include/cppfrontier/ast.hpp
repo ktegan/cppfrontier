@@ -470,6 +470,7 @@ auto for_each_nested_list(Statement& value, Visitor&& visit) -> void {
     }, value.form);
 }
 
+// A block body; its span is from `{` through `}`.
 struct function_body final : ast_node {
     statement_list statements;
 };

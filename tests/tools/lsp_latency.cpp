@@ -21,7 +21,9 @@
 // the declarations' preamble, or takes more than half as long as a whole
 // recheck of the same text, both of which hold at any load; and, unless the
 // machine was saturated (a load average of at least the number of hardware
-// threads), when an edit takes 300 ms or more.
+// threads), when an edit takes 300 ms or more. It also measures edits of
+// declarations' first lines, which check the declarations that refer to them
+// again, or the whole text, and are not limited.
 namespace {
 
 using clock_type = std::chrono::steady_clock;
@@ -163,13 +165,24 @@ auto main(int argc, char** argv) -> int {
     auto worst_ratio = 0.0;
     auto clocks = std::vector<double>{};
     auto unprepared = std::vector<std::string>{};
-    const auto measure = [&](std::size_t index, const std::string& what) {
+    // A body edit appends a statement; a declaration edit adds a parameter
+    // with a default to a function, and a comment to another declaration.
+    const auto declaration_edit = [](const std::string& line, int repeat) {
+        auto close = line.find(") ->");
+        if (close == std::string::npos) close = line.find(") = {");
+        const auto added = "unused" + std::to_string(repeat) + ": int = 0";
+        if (close == std::string::npos) return line + " // " + std::to_string(repeat);
+        return line.substr(0, close) + (line[close - 1] == '(' ? "" : ", ") + added + line.substr(close);
+    };
+    const auto measure = [&](std::size_t index, const std::string& what, bool body) {
         const auto original = lines[index];
         auto least = std::array<double, 4>{1e9, 1e9, 1e9, 1e9};
         auto failures = std::size_t{0};
         auto preamble = cppfrontier::check_preamble::declarations;
+        auto partial = true;
         for (auto repeat = 0; repeat < 3; ++repeat) {
-            lines[index] = original + " _ = " + std::to_string(repeat) + ";";
+            lines[index] =
+                body ? original + " _ = " + std::to_string(repeat) + ";" : declaration_edit(original, repeat);
             clocks.push_back(core_clock());
             start = clock_type::now();
             const auto cpu = thread_milliseconds();
@@ -182,6 +195,7 @@ auto main(int argc, char** argv) -> int {
                 used != cppfrontier::check_preamble::declarations) {
                 preamble = used;
             }
+            partial = partial && session.server().recheck_pending(uri);
             start = clock_type::now();
             auto rechecked = std::vector<std::string>{};
             while (session.has_idle_work()) {
@@ -195,24 +209,49 @@ auto main(int argc, char** argv) -> int {
         }
         lines[index] = original;
         const auto ratio = least[1] / least[3];
-        worst = std::max(worst, least[1]);
-        worst_ratio = std::max(worst_ratio, ratio);
-        if (preamble != cppfrontier::check_preamble::declarations &&
-            preamble != cppfrontier::check_preamble::moved_declarations) {
-            unprepared.push_back(what + " (" + preamble_name(preamble) + ")");
+        if (body) {
+            worst = std::max(worst, least[1]);
+            worst_ratio = std::max(worst_ratio, ratio);
+            if (preamble != cppfrontier::check_preamble::declarations &&
+                preamble != cppfrontier::check_preamble::moved_declarations) {
+                unprepared.push_back(what + " (" + preamble_name(preamble) + ")");
+            }
         }
         std::cout << what << ": translator diagnostics " << least[0] << " ms, Clang's " << least[1] << " ms ("
-                  << least[2] << " ms CPU), whole recheck " << least[3] << " ms, ratio " << ratio << ", after "
-                  << preamble_name(preamble) << " (" << failures << " with errors)\n";
+                  << least[2] << " ms CPU), ";
+        if (partial) std::cout << "whole recheck " << least[3] << " ms, ratio " << ratio;
+        else std::cout << "checked whole";
+        std::cout << ", after " << preamble_name(preamble) << " (" << failures << " with errors)\n";
     };
-    for (const auto index : edits) measure(index, "edit of line " + std::to_string(index + 1));
+    for (const auto index : edits) measure(index, "edit of line " + std::to_string(index + 1), true);
+    // The first line of a function with a block body at each third of the
+    // program, and of the first type alias.
+    auto declarations = std::vector<std::size_t>{};
+    for (auto third = std::size_t{0}; third < 3; ++third) {
+        for (auto index = lines.size() * third / 3; index < lines.size(); ++index) {
+            if (lines[index].find(": (") != std::string::npos && lines[index].ends_with("= {")) {
+                declarations.push_back(index);
+                break;
+            }
+        }
+    }
+    if (const auto alias = std::ranges::find_if(lines, [](const std::string& line) {
+            return line.find(": type == ") != std::string::npos;
+        });
+        alias != lines.end()) {
+        declarations.push_back(static_cast<std::size_t>(alias - lines.begin()));
+    }
+    for (const auto index : declarations) {
+        measure(index, "declaration edit of line " + std::to_string(index + 1), false);
+    }
     // A line inserted above the declarations moves all of their lines.
     if (!edits.empty()) {
         lines.insert(lines.begin(), "");
         change();
         session.check();
         pause();
-        measure(edits.front() + 1, "edit of line " + std::to_string(edits.front() + 2) + " after a line inserted at 1");
+        measure(edits.front() + 1, "edit of line " + std::to_string(edits.front() + 2) + " after a line inserted at 1",
+                true);
         lines.erase(lines.begin());
         change();
         session.check();

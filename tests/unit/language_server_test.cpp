@@ -876,10 +876,13 @@ TEST_CASE("language server describes what Clang binds a name to", "[language-ser
 }
 
 TEST_CASE("language server reports Clang's diagnostics after a check", "[language-server][facts]") {
+    // Blank lines keep the declarations an edit checks under a quarter of
+    // the lines, which a check of only some bodies is made for.
+    const auto blank = std::string(12, '\n');
     const auto source = std::string{
         "f: () -> int = { x: int = 1; return x; }\n"
         "g: () -> int = { s: std::string = \"a\"; return s; }\n"
-        "main: () -> int = f() + g();\n"};
+        "main: () -> int = f() + g();\n"} + blank;
     cppfrontier::language_server server;
     server.translate_document({"file:///checked.cpp2", 1, source});
     CHECK(server.check_pending("file:///checked.cpp2"));
@@ -892,11 +895,12 @@ TEST_CASE("language server reports Clang's diagnostics after a check", "[languag
     CHECK(diagnostics[0].severity == cppfrontier::diagnostic_severity::error);
 
     // An edit of f's body: g's error moves down with the lines, and stands
-    // until a check parses only f's body, which has an error of its own.
+    // until a check parses f's body, which has an error of its own, and those
+    // of the declarations that depend on its line.
     server.translate_document({"file:///checked.cpp2", 2, "\n" + std::string{
         "f: () -> int = { x: int = 1; return x.size(); }\n"
         "g: () -> int = { s: std::string = \"a\"; return s; }\n"
-        "main: () -> int = f() + g();\n"}});
+        "main: () -> int = f() + g();\n"} + blank});
     diagnostics = server.diagnostics("file:///checked.cpp2", 2);
     REQUIRE(diagnostics.size() == 1);
     CHECK(diagnostics[0].span.begin.line == 3);
@@ -922,11 +926,14 @@ TEST_CASE("language server reports Clang's diagnostics after a check", "[languag
 TEST_CASE("language server parses an edited generic function's body on a partial check",
           "[language-server][facts]") {
     cppfrontier::language_server server;
-    server.translate_document({"file:///generic.cpp2", 1, "g: (x) -> int = x;\nmain: () -> int = g(1);\n"});
+    // Blank lines keep the declarations the edit checks under a quarter of the lines.
+    const auto blank = std::string(8, '\n');
+    server.translate_document({"file:///generic.cpp2", 1, "g: (x) -> int = x;\nmain: () -> int = g(1);\n" + blank});
     server.check_document("file:///generic.cpp2");
     CHECK(server.diagnostics("file:///generic.cpp2", 1).empty());
     server.translate_document({"file:///generic.cpp2", 2,
-                               "g: (x) -> int = { s: std::string = \"a\"; return s; }\nmain: () -> int = g(1);\n"});
+                               "g: (x) -> int = { s: std::string = \"a\"; return s; }\nmain: () -> int = g(1);\n" +
+                                   blank});
     server.check_document("file:///generic.cpp2");
     CHECK(server.recheck_pending("file:///generic.cpp2"));
     const auto diagnostics = server.diagnostics("file:///generic.cpp2", 2);
@@ -1245,6 +1252,85 @@ TEST_CASE("language server checks an edit that moves lines and changes a body",
     server.translate_document({uri, ++version, text});
     server.check_document(uri);
     CHECK(checked_places(server, uri, version, text) == whole_check_places(uri, text));
+}
+
+// An edit of a declaration's own lines, which may change what the
+// declarations that refer to it find, checks those again too: the edit of a
+// member, of a function's closing brace or signature, of a type alias, or of
+// the body of a function whose callers depend on its body. An edit whose
+// dependents cover more than a quarter of the lines is checked whole.
+TEST_CASE("language server checks again the declarations that refer to a changed declaration",
+          "[language-server]") {
+    const auto uri = std::string{"file:///dependents.cpp2"};
+    auto text = std::string{
+        "counter: type = {\n"
+        "    public count: int = 0;\n"
+        "    add: (inout this, n: int) = {\n"
+        "        count += n;\n"
+        "    }\n"
+        "}\n"
+        "number: type == int;\n"
+        "twice: (x: int) -> int = x * 2;\n"
+        "scale: (\n"
+        "    x: int\n"
+        ") -> int = {\n"
+        "    return x * 3;\n"
+        "}\n"
+        "half: (x: int) -> _ = {\n"
+        "    return x / 2;\n"
+        "}\n"
+        "pick: <T> (x: T) -> T = {\n"
+        "    return x;\n"
+        "}\n"
+        "run: () -> int = {\n"
+        "    c: counter = ();\n"
+        "    c.add(1);\n"
+        "    n: number = scale(2) + half(4) + pick(5);\n"
+        "    return c.count + twice(n);\n"
+        "}\n"
+        "words: () -> int = {\n"
+        "    c: counter = ();\n"
+        "    c.add(\"x\");\n"
+        "    return c.count;\n"
+        "}\n"
+        "main: () -> int = run();\n"};
+    for (auto index = 0; index < 24; ++index) {
+        text += "filler" + std::to_string(index) + ": (x: number) -> number = {\n    return x + 1;\n}\n";
+    }
+    cppfrontier::language_server server;
+    server.translate_document({uri, 1, text});
+    server.check_document(uri);
+    auto version = std::uint64_t{1};
+    struct edit final {
+        const char* from;
+        const char* to;
+        bool partial = true;
+    };
+    for (const auto& [from, to, partial] : {
+             edit{"count: int = 0;", "count: long = 0;"},
+             edit{"count += n;\n    }\n", "count += n;\n    } // add\n"},
+             edit{"(inout this, n: int)", "(inout this, n: int, m: int)"},
+             edit{"(inout this, n: int, m: int)", "(inout this, n: int)"},
+             edit{"twice: (x: int) -> int = x * 2;", "twice: (y: int) -> int = y * 2;"},
+             edit{"twice: (y: int) -> int", "twice: (y: int) -> long"},
+             edit{"number: type == int;", "number: type == double;", false},
+             edit{"    x: int\n", "    x: double\n"},
+             edit{"return x * 3;", "return x * 4;"},
+             edit{"return x / 2;", "return x / 2.0;"},
+             edit{"    return x;\n", "    return x.size();\n"},
+             edit{"    return x.size();\n", "    return x;\n"},
+             edit{"    } // add\n}\n", "    } // add\n    add: (inout this, s: std::string) = { }\n}\n"},
+             edit{"    add: (inout this, s: std::string) = { }\n", ""},
+             edit{"counter: type = {\n", "counter: type = {\n    public total: int = 0;\n"}}) {
+        const auto at = text.find(from);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, std::string_view{from}.size(), to);
+        INFO(text);
+        server.translate_document({uri, ++version, text});
+        server.check_document(uri);
+        CHECK(server.recheck_pending(uri) == partial);
+        CHECK(checked_places(server, uri, version, text) == whole_check_places(uri, text));
+    }
 }
 
 // An edit while the declarations' preamble is built is checked with the

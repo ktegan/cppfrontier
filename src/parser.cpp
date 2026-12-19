@@ -1306,6 +1306,7 @@ private:
             return false;
         }
         output.block_body = std::make_unique<function_body>();
+        output.block_body->span = {token_at(open).span.begin, token_at(*close).span.end};
         output.span.end = token_at(*close).span.end;
         index_ = open + 1;
         const auto reported = context_.diagnostic_count();

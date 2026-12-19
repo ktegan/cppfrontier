@@ -693,9 +693,19 @@ The project, its namespace, include paths and targets are named
   with errors is not checked. The first check, and one after the headers change, parses every
   body; after an edit a check parses only the bodies of the smallest
   declaration around each changed line (the source-line extents of
-  `lowered_file::lines`), and the headers' function bodies, which the typed
-  checks follow calls into, and keeps the last check's diagnostics and facts
-  elsewhere, moved with the lines. The changed lines are a line diff of the
+  `lowered_file::lines`), those of the declarations that depend on it
+  (`dependent_declarations`), and the headers' function bodies, which the
+  typed checks follow calls into, and keeps the last check's diagnostics and
+  facts elsewhere, moved with the lines. A declaration depends on an edit
+  when one of its facts refers to a declaration that begins or ends on a
+  changed line, or one of its diagnostics has a note on one. An edit that
+  changes more than the inside of the block body of a function that is not a
+  template or a member of one, not declared with `==` and does not deduce
+  its return type (`function_body::span`), may change what others find:
+  then the declarations that name a declaration beginning in what it
+  touched, those whose facts refer into it, and those with diagnostics
+  depend on it too, and when the declarations to check then cover more than
+  a quarter of the lines the edit is checked whole. The changed lines are a line diff of the
   last checked text (Myers', between the common prefix and suffix), so an
   edit may change several places, and one that changes more than 256 lines
   is checked whole. Until the check, the document has the last check's
@@ -1787,7 +1797,11 @@ documentation.
   hardware threads, when an edit, from the change to its Clang check's
   end, took 300 ms or more. It prints each edit's wall and CPU time, the
   core clock (a chain of dependent additions over the thread's CPU time),
-  the first open's times and the memory held for a document.
+  the first open's times and the memory held for a document. It also
+  edits the first line of a function at each third of the program, adding
+  a parameter with a default, and the first type alias, adding a comment,
+  and prints their times and whether they were checked whole, without
+  limits.
 - The `diagnostics-clang` test (`tests/tools/diagnostics_check.cpp`)
   compiles each `tests/diagnostics/*.cpp2` syntax only and checks that its
   errors are exactly the `// expect-error: line:column [code]` lines, with

@@ -512,6 +512,7 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
         if (input.body) output.body = input.body->text;
         if (input.block_body) {
             auto body = std::make_unique<function_body>();
+            body->span = input.block_body->span;
             body->statements = build_statements(input.block_body->statements, result.program, output.symbol);
             mark_statement_types(body->statements, template_names, function_names,
                                  template_types);
