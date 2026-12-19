@@ -25,7 +25,8 @@ const auto this_object = scope_entry{};
 // What a borrow depends on: the object `root` names, itself at `level` 0,
 // or what it owns `level` owners deep, as an element of a container. `path`
 // is the member path at each level, a `/` for each owner: `a.b/c` is the
-// member `c` of what the member `a.b` owns. At the deepest level, the loan
+// member `c` of what the member `a.b` owns, `a.b/[1]c` that of its element
+// `[1]`, which a level without an index may be. At the deepest level, the loan
 // is of all that its path owns. `position`: a position in what it owns, as an
 // iterator, rather than an element's address. In a summarized function, a
 // loan of a parameter's `referent` is of what the argument's value refers
@@ -57,13 +58,18 @@ struct referents final {
     loans to;
 };
 
-// `values` one owner deeper: what the objects they are own.
-auto owned(const loans& values, bool position) -> loans {
+// Whether a member path continues `path` without a `.`.
+auto continues(std::string_view path) -> bool { return path.empty() || path.back() == '/' || path.back() == ']'; }
+
+// `values` one owner deeper: what the objects they are own, or their
+// element `index`.
+auto owned(const loans& values, bool position, std::string_view index = {}) -> loans {
     auto result = loans{};
     for (auto value : values) {
         if (value.level < deepest) {
             ++value.level;
             value.path += '/';
+            value.path += index;
         }
         value.position = position;
         add(result, {value});
@@ -75,7 +81,7 @@ auto owned(const loans& values, bool position) -> loans {
 auto member_of(const loans& values, const std::string& member) -> loans {
     auto result = loans{};
     for (auto value : values) {
-        if (value.level < deepest) value.path += (value.path.empty() || value.path.back() == '/' ? "" : ".") + member;
+        if (value.level < deepest) value.path += (continues(value.path) ? "" : ".") + member;
         add(result, {value});
     }
     return result;
@@ -84,7 +90,7 @@ auto member_of(const loans& values, const std::string& member) -> loans {
 // `value` within `base`: its levels below `base`'s, its member path at
 // level 0 continuing `base`'s.
 auto within_loan(loan base, const loan& value) -> loan {
-    if (!value.path.empty() && value.path.front() != '/' && !base.path.empty() && base.path.back() != '/') {
+    if (!value.path.empty() && value.path.front() != '/' && !continues(base.path)) {
         base.path += '.';
     }
     if (base.level < deepest) base.path += value.path;
@@ -100,13 +106,30 @@ auto within_loan(loan base, const loan& value) -> loan {
     return base;
 }
 
-// Whether one path is the other's or within it.
+// Whether one path is the other's or within it. Elements of different
+// indexes are apart; a level without an index may be any element.
 auto overlaps(std::string_view left, std::string_view right) -> bool {
-    const auto within = [](std::string_view inner, std::string_view outer) {
-        return outer.empty() || inner == outer ||
-            (inner.starts_with(outer) && (outer.back() == '/' || inner[outer.size()] == '.' || inner[outer.size()] == '/'));
+    const auto index = [](std::string_view path, std::size_t at) {
+        return at < path.size() && path[at] == '[' ? path.substr(at, path.find(']', at) + 1 - at) : std::string_view{};
     };
-    return within(left, right) || within(right, left);
+    auto l = std::size_t{0};
+    auto r = std::size_t{0};
+    while (l < left.size() && r < right.size()) {
+        const auto left_index = index(left, l);
+        const auto right_index = index(right, r);
+        if (!left_index.empty() && !right_index.empty() && left_index != right_index) return false;
+        if (!left_index.empty() || !right_index.empty()) {
+            l += left_index.size();
+            r += right_index.size();
+        }
+        else if (left[l++] != right[r++]) return false;
+    }
+    // One ended: the other is it or within it unless that continues a name.
+    const auto boundary = [](std::string_view path, std::size_t at) {
+        return at == path.size() || path[at] == '.' || path[at] == '/' || path[at] == '[';
+    };
+    return continues(left.substr(0, l)) || continues(right.substr(0, r)) ||
+        (boundary(left, l) && boundary(right, r));
 }
 
 // What ended a borrow: the statement text `site` at `at` that changed or
@@ -1114,9 +1137,9 @@ private:
         // borrow refers into; an element of a holder refers into what it holds.
         // A result that the callee's body reaches `depth` pointers past the
         // operand's object (past its pointer argument's) is in what that owns
-        // as many owners deep.
+        // as many owners deep, the first of them element `index`.
         const auto borrowed = [&](const expression* operand, const referents& value, bool same,
-                                  std::optional<std::uint8_t> depth) {
+                                  std::optional<std::uint8_t> depth, std::string_view index = {}) {
             const auto operand_type = operand != nullptr ? type_of(text, *operand) : std::nullopt;
             if (same) {
                 if (glvalue) add(result.in, value.in);
@@ -1131,7 +1154,7 @@ private:
             auto from = through || refers ? value.to : value.in;
             if (!refers) {
                 const auto levels = depth ? std::max(1, *depth - (through ? 1 : 0)) : 1;
-                for (auto count = 0; count < levels; ++count) from = owned(from, !address);
+                for (auto count = 0; count < levels; ++count) from = owned(from, !address, count == 0 ? index : "");
             }
             if (glvalue) {
                 add(result.in, from);
@@ -1143,7 +1166,7 @@ private:
             const auto object_type = implicit ? std::nullopt : type_of(text, *object);
             const auto categorized = object_type && category(*object_type) != gsl_category::none;
             if (callee.object_lifetimebound || described || categorized || callee.result != result_borrow::derived) {
-                borrowed(object, object_value, false, effect.returns_object);
+                borrowed(object, object_value, false, effect.returns_object, literal_subscript(text, node));
             }
         }
         for (std::size_t index = 0; index < arguments.size(); ++index) {

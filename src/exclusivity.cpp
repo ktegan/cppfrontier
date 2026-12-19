@@ -79,7 +79,7 @@ using argument_mention = std::pair<access_path, std::size_t>;
 
 // The parts of each path `x.a.b`, `x[0].a` or `p*.a` of a text at `point`,
 // by the token of `x`, without a member function it calls: members,
-// integer-literal subscripts `[0]` and dereferences `*`.
+// decimal integer-literal subscripts `[0]` and dereferences `*`.
 using member_paths = std::unordered_map<std::size_t, std::vector<std::string>>;
 
 // Whether a parameter so passed lets the callee change the argument, or move from it.
@@ -237,7 +237,7 @@ private:
 
     // The parts of each path `x.a.b`, `x[0].a` or `p*.a` of a text, by the
     // token of `x`, without a member function it calls: members,
-    // integer-literal subscripts `[0]` and dereferences `*`, of which that of
+    // decimal integer-literal subscripts `[0]` and dereferences `*`, of which that of
     // a raw pointer is `raw_pointee`, as is that of an unknown type in
     // instantiated code.
     [[nodiscard]] auto paths_of(const expression_text& text) const -> member_paths {
@@ -254,13 +254,7 @@ private:
                 const auto raw = type != nullptr ? type->pointer : instantiated_;
                 return std::string{raw ? raw_pointee : "*"};
             }
-            if (node.kind == expression_kind::subscript && node.children.size() == 2) {
-                const auto& index = node.children[1];
-                if (index.kind == expression_kind::literal && index.last == index.first + 1 &&
-                    tokens[index.first].kind == expression_token_kind::number) {
-                    return "[" + tokens[index.first].text + "]";
-                }
-            }
+            if (auto index = literal_subscript(text, node); !index.empty()) return index;
             return std::nullopt;
         };
         const auto visit = [&](const auto& self, const expression& node, bool callee) -> void {

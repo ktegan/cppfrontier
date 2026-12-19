@@ -21,6 +21,19 @@ inline auto is_single_name(const expression& node) -> bool {
     return node.kind == expression_kind::name && node.last == node.first + 1;
 }
 
+// The part `[1]` that a subscript `x[1]` selects when its index is a decimal
+// integer literal, which names one element; else empty.
+inline auto literal_subscript(const expression_text& text, const expression& node) -> std::string {
+    if (node.kind != expression_kind::subscript || node.children.size() != 2) return {};
+    const auto& index = node.children[1];
+    if (index.kind != expression_kind::literal || index.last != index.first + 1) return {};
+    const auto& digits = text.tokens[index.first].text;
+    const auto decimal = text.tokens[index.first].kind == expression_token_kind::number && !digits.empty() &&
+        std::ranges::all_of(digits, [](char value) { return value >= '0' && value <= '9'; }) &&
+        (digits.size() == 1 || digits.front() != '0');
+    return decimal ? "[" + digits + "]" : std::string{};
+}
+
 // The spelling of a name up to its first template argument list, as `N::f`
 // for `N::f<T>` and `operator<` for `operator< <T>`; empty for another expression.
 inline auto name_spelling(const expression_text& text, const expression& node) -> std::string {

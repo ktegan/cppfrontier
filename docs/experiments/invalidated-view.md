@@ -366,8 +366,11 @@ main: () = {
 ## Limits
 
 - A borrow follows member paths at each level, `p*.a` apart from `p*.b`,
-  but not which element: a borrow of `grid[1][0]` is invalidated by
-  `grid[0].push_back(x)`.
+  and elements subscripted by a decimal integer literal: a borrow of
+  `grid[1][0]` stays valid across `grid[0].push_back(x)`. Any other
+  subscript, `grid[i]`, and an element reached otherwise, as by `front()`
+  or iteration, may be any element, so `grid[i].push_back(x)` invalidates
+  it, as does a change to `grid` itself.
 - A borrow stored into an object that is not a local (a namespace-scope
   object, an object reached through a pointer the function was not
   given) is not followed. A holder's borrows are one set for all its

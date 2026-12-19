@@ -374,6 +374,74 @@ main: () = {
     CHECK(views(result).size() == 2);
 }
 
+TEST_CASE("a literal subscript borrows its own element, apart from the others", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(pair_of: @struct type = {
+    public a: std::vector<int> = (1);
+    public b: std::vector<int> = (2);
+}
+main: () = {
+    a: std::array<std::vector<int>, 2> = ();
+    a[0].push_back(1);
+    p := a[0][0]&;
+    a[1].push_back(1);
+    std::cout << p*;
+    v: std::vector<std::vector<int>> = (2);
+    v[0].push_back(1);
+    q := v[0][0]&;
+    v[1].push_back(2);
+    v[1] = v[0];
+    std::cout << q*;
+    w: std::vector<pair_of> = (2);
+    r := w[0].a[0]&;
+    w[1].a.push_back(3);
+    w[0].b.push_back(3);
+    std::cout << r*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(views(result).empty());
+}
+
+TEST_CASE("a change to the same element, any element or the whole owner ends a subscript's borrow",
+          "[experiments][invalidated-view]") {
+    const auto result = translate(R"(main: () = {
+    i := 1;
+    a: std::array<std::vector<int>, 2> = ();
+    a[0].push_back(1);
+    a[1].push_back(1);
+    p := a[0][0]&;
+    a[0].push_back(2);
+    std::cout << p*;
+    p = a[0][0]&;
+    a[i].push_back(2);
+    std::cout << p*;
+    p = a[i][0]&;
+    a[1].push_back(2);
+    std::cout << p*;
+    p = a[0][0]&;
+    a = std::array<std::vector<int>, 2>();
+    std::cout << p*;
+    v: std::vector<std::vector<int>> = (2);
+    v[0].push_back(1);
+    q := v[0][0]&;
+    v.push_back(std::vector<int>());
+    std::cout << q*;
+    q = v[0][0]&;
+    v.clear();
+    std::cout << q*;
+    q = v[0][0]&;
+    v[0] = v[1];
+    std::cout << q*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    for (const auto line : {8, 11, 14, 17, 22, 25, 28}) {
+        INFO(line);
+        CHECK(has(result, "invalidated-view", static_cast<std::uint32_t>(line)));
+    }
+    CHECK(views(result).size() == 7);
+}
+
 TEST_CASE("a borrow stored into a part of a local is followed through it", "[experiments][invalidated-view]") {
     const auto result = translate(R"(holder: type = {
     public target: *std::vector<int>;
