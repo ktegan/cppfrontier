@@ -227,6 +227,7 @@ interpolation-comment a comment in a string interpolation
 interpolation-lifetime a string interpolation in a `==` constant
 invalid-alias a malformed alias declaration
 invalid-base a malformed base declaration
+invalid-borrow-rules a borrow rules file that cannot be read or parsed
 invalid-capture a `$` capture where no capture is allowed
 invalid-catch-parameter a malformed catch parameter
 invalid-condition-binding a binding pattern test that is malformed or binds a name twice
@@ -257,6 +258,7 @@ invalid-this-passing-style a `this` parameter that is not `in`, `inout`, `out` o
 invalid-this-specifier a `this` parameter with more than one of `virtual`, `override` and `final`
 invalid-throw a `throw` with no value or more than one
 invalid-using-declaration a using-declaration that cannot name its target
+invalidated-view a use of a pointer, reference, view or iterator after its object's data may have changed
 is-value-incomparable (Clang) `is` of a value that cannot be compared with the subject
 juxtaposed-operands two operands with no operator between them
 keyword-type a keyword where a type is expected
@@ -277,6 +279,7 @@ local-namespace a namespace declared in a function body
 local-template a template declared in a function body
 local-type a type declared in a function body
 macro-changed-after-use a directive that changes a macro after a conditional directive tests it, which a reordered declaration is compiled in a copy of
+maybe-invalidated-view a use of a pointer, reference, view or iterator after its object's data may have changed on some path
 member-copied-not-moved (warning) a member of a local's last use that is copied, not moved
 member-named-type a member with the name of its type
 member-not-initialized an `operator=` that leaves a member without a default initializer uninitialized
@@ -379,6 +382,7 @@ pure-cpp2 a preprocessor line or Cpp1 code under `-pure-cpp2`
 qualified-declaration-name a declaration with a qualified name
 quantity-scope a @quantity type whose generated operator cannot name it
 range-dots a spaced `..`, or `..` where a range is meant
+range-invalidated a change to the range of an enclosing for loop
 recursive-assignment an assignment generated from a constructor that would call itself
 recursive-construction a copy or move constructor that constructs its own type from `that` with itself
 reference-without-initializer (Clang) a reference object declared without an initializer

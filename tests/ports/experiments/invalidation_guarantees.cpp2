@@ -1,0 +1,29 @@
+// Experiment invalidation-guarantees (docs/experiments/invalidated-view.md):
+// the standard library's own guarantees keep borrows valid. Insertion into
+// a list or map keeps every iterator and reference; insertion into an
+// unordered map keeps references to its elements.
+// flags: -experiment=invalidated-view -experiment=invalidation-guarantees
+#include <iostream>
+#include <list>
+#include <map>
+#include <unordered_map>
+
+main: () = {
+    l: std::list<int> = (1, 2, 3);
+    it := l.begin();
+    l.push_back(4);
+    l.push_front(0);
+    std::cout << it* << "\n";
+    m: std::map<int, int> = ();
+    m[1] = 10;
+    r := m[1]&;
+    m[2] = 20;
+    _ = m.insert(std::pair(3, 30));
+    std::cout << r* << "\n";
+    u: std::unordered_map<int, int> = ();
+    u[1] = 100;
+    a := u[1]&;
+    u[2] = 200;
+    u.rehash(64);
+    std::cout << a* << "\n";
+}

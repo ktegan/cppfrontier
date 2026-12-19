@@ -167,7 +167,9 @@ auto print_help(std::vector<flag> flags) -> void {
     }
     std::cout << "\nLanguage experiments, off by default (not in cppfront)\n"
               << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "experiment=name"
-              << "Enable experiment 'name' - 'list' lists them, 'all' enables all\n";
+              << "Enable experiment 'name' - 'list' lists them, 'all' enables all\n"
+              << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "borrow-rules=path"
+              << "Read invalidated-view's borrow rules from 'path' too (repeatable)\n";
     std::cout << "\nCompilation by Clang in process (not in cppfront): Clang checks each translation,\n"
                  "the typed checks read the types and callees it finds, and the Cpp1 is written\n"
                  "only without errors\n";
@@ -566,7 +568,8 @@ auto compile_translation(const settings& values, const clang_session& session, c
             translation = translator{}.translate_source(input.source, std::move(options));
         }
         auto unit = lowered_input{.lowered = {.main = translation.lowered.main,
-                                              .runtime_headers = translation.lowered.runtime_headers}};
+                                              .runtime_headers = translation.lowered.runtime_headers,
+                                              .rules = translation.lowered.rules}};
         for (std::size_t index = 0; index < headers.size(); ++index) {
             const auto file_index = static_cast<std::uint32_t>(index + 1);
             redone[index].reset();
@@ -737,6 +740,10 @@ int main(int argc, char** argv) {
                 return error("unknown experiment '" + std::string{name} +
                              "' (try -experiment=list)");
             }
+            continue;
+        }
+        if (argument.starts_with("-borrow-rules=")) {
+            values.translation.borrow_rules.emplace_back(argument.substr(argument.find('=') + 1));
             continue;
         }
         // The compilation flags, as a Cpp1 compiler's, are matched in full.

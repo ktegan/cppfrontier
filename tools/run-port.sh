@@ -10,7 +10,8 @@
 # flags first, to the same path under the scratch directory as under the program's
 # directory, which is searched for the other files it includes; a header outside
 # that directory is an error. Each include directory flag, `-I dir`, is relative to
-# the program's directory, and its mirror is searched too. Each `// link: x.tu.cpp2`
+# the program's directory, and its mirror is searched too; so is the file of each
+# `-borrow-rules=file`. Each `// link: x.tu.cpp2`
 # line names another translation unit by its path from the program's directory,
 # translated with the same flags, with its headers, and linked into it. A narrowing
 # conversion in braces, which the standard rejects and g++ only warns about, is an error.
@@ -58,6 +59,10 @@ for flag in "${flags[@]}"; do
   if (( dir_next )); then dir=$flag dir_next=0
   elif [[ $flag == -I ]]; then dir_next=1; continue
   elif [[ $flag == -I?* ]]; then dir=${flag#-I}
+  elif [[ $flag == -borrow-rules=* ]]; then
+    rules=${flag#-borrow-rules=}
+    [[ $rules == /* ]] || rules=$(dirname "$source")/$rules
+    args+=("-borrow-rules=$rules"); continue
   else args+=("$flag"); continue
   fi
   [[ $dir == /* ]] || dir=$(dirname "$source")/$dir

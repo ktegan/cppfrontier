@@ -186,6 +186,14 @@ The project, its namespace, include paths and targets are named
   body (a client of `flow::forward_analysis`) in each instantiation, with
   the types (scalar, `@linear`, owning or viewing) and the parameter
   passings of the callees Clang chose from the facts.
+- `src/invalidated_view.cpp`: `check_invalidated_view`, the
+  `invalidated-view` experiment's flow analysis of each function body (a
+  client of `flow::forward_analysis`) in each instantiation, which follows
+  what each borrow refers into and the invalidations of the callees Clang
+  chose, summarizing this program's Cpp2 functions from their bodies.
+- `src/borrow_rules.*`: borrow rules files, which attach the borrow
+  attributes to declarations by name; the binder applies them in
+  `marks_of`.
 - `src/try_operator.cpp`: `check_try_operator`, where the `try-operator`
   experiment's `?` may appear, and the typed `check_try_return_type`, that
   the function's return type in Clang's facts is a `std::expected` or

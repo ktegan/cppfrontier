@@ -1,0 +1,152 @@
+# The borrow rules that ship with cppfrontier: the guarantees the standard
+# library documents beyond what its declarations show, as the attributes the
+# declarations would carry. Experiment invalidation-guarantees
+# loads this file; docs/experiments/invalidated-view.md describes the
+# markings. Subclauses are C++23's (N4950).
+
+# [container.reqmts]: no swap() of a container other than array and
+# basic_string invalidates references, pointers or iterators to its elements.
+std::vector::swap                     gsl::lifetime_const
+std::deque::swap                      gsl::lifetime_const
+std::list::swap                       gsl::lifetime_const
+std::forward_list::swap               gsl::lifetime_const
+std::set::swap                        gsl::lifetime_const
+std::multiset::swap                   gsl::lifetime_const
+std::map::swap                        gsl::lifetime_const
+std::multimap::swap                   gsl::lifetime_const
+std::unordered_set::swap              gsl::lifetime_const
+std::unordered_multiset::swap         gsl::lifetime_const
+std::unordered_map::swap              gsl::lifetime_const
+std::unordered_multimap::swap         gsl::lifetime_const
+
+# [list.modifiers], [list.ops]: insertion, splice, merge, sort and reverse do
+# not affect the validity of iterators and references.
+std::list::insert                     gsl::lifetime_const
+std::list::emplace                    gsl::lifetime_const
+std::list::push_back                  gsl::lifetime_const
+std::list::push_front                 gsl::lifetime_const
+std::list::emplace_back               gsl::lifetime_const
+std::list::emplace_front              gsl::lifetime_const
+std::list::append_range               gsl::lifetime_const
+std::list::prepend_range              gsl::lifetime_const
+std::list::insert_range               gsl::lifetime_const
+std::list::splice                     gsl::lifetime_const
+std::list::merge                      gsl::lifetime_const
+std::list::sort                       gsl::lifetime_const
+std::list::reverse                    gsl::lifetime_const
+
+# [forward.list.modifiers], [forward.list.ops]: the same for forward_list.
+std::forward_list::insert_after       gsl::lifetime_const
+std::forward_list::emplace_after      gsl::lifetime_const
+std::forward_list::push_front         gsl::lifetime_const
+std::forward_list::emplace_front      gsl::lifetime_const
+std::forward_list::prepend_range      gsl::lifetime_const
+std::forward_list::insert_range_after gsl::lifetime_const
+std::forward_list::splice_after       gsl::lifetime_const
+std::forward_list::merge              gsl::lifetime_const
+std::forward_list::sort               gsl::lifetime_const
+std::forward_list::reverse            gsl::lifetime_const
+
+# [associative.reqmts.general] p9: insert, insert_range and emplace do not
+# affect the validity of iterators and references; operator[], try_emplace
+# and insert_or_assign insert ([map.access], [map.modifiers]); merge keeps
+# the elements it transfers valid.
+std::set::insert                      gsl::lifetime_const
+std::set::emplace                     gsl::lifetime_const
+std::set::emplace_hint                gsl::lifetime_const
+std::set::insert_range                gsl::lifetime_const
+std::set::merge                       gsl::lifetime_const
+std::multiset::insert                 gsl::lifetime_const
+std::multiset::emplace                gsl::lifetime_const
+std::multiset::emplace_hint           gsl::lifetime_const
+std::multiset::insert_range           gsl::lifetime_const
+std::multiset::merge                  gsl::lifetime_const
+std::map::insert                      gsl::lifetime_const
+std::map::emplace                     gsl::lifetime_const
+std::map::emplace_hint                gsl::lifetime_const
+std::map::insert_range                gsl::lifetime_const
+std::map::try_emplace                 gsl::lifetime_const
+std::map::insert_or_assign            gsl::lifetime_const
+std::map::operator[]                  gsl::lifetime_const
+std::map::merge                       gsl::lifetime_const
+std::multimap::insert                 gsl::lifetime_const
+std::multimap::emplace                gsl::lifetime_const
+std::multimap::emplace_hint           gsl::lifetime_const
+std::multimap::insert_range           gsl::lifetime_const
+std::multimap::merge                  gsl::lifetime_const
+
+# [unord.req.general] p9-p10: insertion, rehash and reserve keep references
+# to elements valid but may invalidate every iterator.
+std::unordered_set::insert            cpp2::lifetime_const("addresses")
+std::unordered_set::emplace           cpp2::lifetime_const("addresses")
+std::unordered_set::emplace_hint      cpp2::lifetime_const("addresses")
+std::unordered_set::insert_range      cpp2::lifetime_const("addresses")
+std::unordered_set::merge             cpp2::lifetime_const("addresses")
+std::unordered_set::rehash            cpp2::lifetime_const("addresses")
+std::unordered_set::reserve           cpp2::lifetime_const("addresses")
+std::unordered_multiset::insert       cpp2::lifetime_const("addresses")
+std::unordered_multiset::emplace      cpp2::lifetime_const("addresses")
+std::unordered_multiset::emplace_hint cpp2::lifetime_const("addresses")
+std::unordered_multiset::insert_range cpp2::lifetime_const("addresses")
+std::unordered_multiset::merge        cpp2::lifetime_const("addresses")
+std::unordered_multiset::rehash       cpp2::lifetime_const("addresses")
+std::unordered_multiset::reserve      cpp2::lifetime_const("addresses")
+std::unordered_map::insert            cpp2::lifetime_const("addresses")
+std::unordered_map::emplace           cpp2::lifetime_const("addresses")
+std::unordered_map::emplace_hint      cpp2::lifetime_const("addresses")
+std::unordered_map::insert_range      cpp2::lifetime_const("addresses")
+std::unordered_map::try_emplace       cpp2::lifetime_const("addresses")
+std::unordered_map::insert_or_assign  cpp2::lifetime_const("addresses")
+std::unordered_map::merge             cpp2::lifetime_const("addresses")
+std::unordered_map::rehash            cpp2::lifetime_const("addresses")
+std::unordered_map::reserve           cpp2::lifetime_const("addresses")
+std::unordered_multimap::insert       cpp2::lifetime_const("addresses")
+std::unordered_multimap::emplace      cpp2::lifetime_const("addresses")
+std::unordered_multimap::emplace_hint cpp2::lifetime_const("addresses")
+std::unordered_multimap::insert_range cpp2::lifetime_const("addresses")
+std::unordered_multimap::merge        cpp2::lifetime_const("addresses")
+std::unordered_multimap::rehash       cpp2::lifetime_const("addresses")
+std::unordered_multimap::reserve      cpp2::lifetime_const("addresses")
+
+# [deque.modifiers] p1: an insertion at either end invalidates every iterator
+# but no reference to an element. A result that is a reference or a pointer
+# borrows an address, and one of a class type, as an iterator, a position.
+std::deque::push_back                 cpp2::lifetime_const("addresses")
+std::deque::push_front                cpp2::lifetime_const("addresses")
+std::deque::emplace_back              cpp2::lifetime_const("addresses")
+std::deque::emplace_front             cpp2::lifetime_const("addresses")
+std::deque::append_range              cpp2::lifetime_const("addresses")
+std::deque::prepend_range             cpp2::lifetime_const("addresses")
+
+# [unord.req.general] p9, [deque.modifiers] p1: what a result borrows
+# decides which of the insertions above keep it. An iterator borrows a
+# position, which they may invalidate; a reference to an element borrows an
+# address, which they keep. These are what a result's type gives, written
+# out for the members whose results the guarantees are about.
+std::unordered_map::begin             cpp2::result("positions")
+std::unordered_map::end               cpp2::result("positions")
+std::unordered_map::find              cpp2::result("positions")
+std::unordered_map::equal_range       cpp2::result("positions")
+std::unordered_map::operator[]        cpp2::lifetime_const("addresses") cpp2::result("addresses")
+std::unordered_map::at                cpp2::result("addresses")
+std::unordered_set::begin             cpp2::result("positions")
+std::unordered_set::end               cpp2::result("positions")
+std::unordered_set::find              cpp2::result("positions")
+std::unordered_set::equal_range       cpp2::result("positions")
+std::deque::begin                     cpp2::result("positions")
+std::deque::end                       cpp2::result("positions")
+std::deque::operator[]                cpp2::result("addresses")
+std::deque::at                        cpp2::result("addresses")
+std::deque::front                     cpp2::result("addresses")
+std::deque::back                      cpp2::result("addresses")
+
+# [unique.ptr.single.modifiers]: release gives up ownership without deleting.
+std::unique_ptr::release              gsl::lifetime_const cpp2::result("none")
+
+# [alg.min.max], [alg.clamp]: the result is one of the arguments.
+std::min([[clang::lifetimebound]] _, [[clang::lifetimebound]] _)
+std::min([[clang::lifetimebound]] _, [[clang::lifetimebound]] _, _)
+std::max([[clang::lifetimebound]] _, [[clang::lifetimebound]] _)
+std::max([[clang::lifetimebound]] _, [[clang::lifetimebound]] _, _)
+std::clamp([[clang::lifetimebound]] _, [[clang::lifetimebound]] _, [[clang::lifetimebound]] _)
+std::clamp([[clang::lifetimebound]] _, [[clang::lifetimebound]] _, [[clang::lifetimebound]] _, _)

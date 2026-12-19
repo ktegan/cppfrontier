@@ -7,6 +7,7 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -16,6 +17,8 @@
 // reports about the output can be read back in Cpp2 terms.
 
 namespace cppfrontier {
+
+class borrow_rules;
 
 enum class node_kind : std::uint8_t {
     declaration, parameter, local, statement, expression, call, name, member, operator_,
@@ -126,6 +129,9 @@ struct lowered_unit final {
     std::vector<lowered_file> headers;
     // The runtime headers `main` includes, such as "cpp2util.h".
     std::vector<std::string> runtime_headers;
+    // The borrow rules of experiment `invalidated-view`, which mark
+    // declarations as their attributes would, or null.
+    std::shared_ptr<const borrow_rules> rules;
 };
 
 }

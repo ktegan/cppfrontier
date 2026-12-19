@@ -1,0 +1,4 @@
+# A user's borrow rules for the Cpp1 class of invalidated_view_rules.cpp2.
+arena                gsl::Owner
+arena::add           gsl::lifetime_const   # addresses are stable: chunks never move
+arena::reset         cpp2::invalidates

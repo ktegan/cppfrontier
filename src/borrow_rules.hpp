@@ -1,0 +1,95 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// The borrow markings of experiment `invalidated-view`: attributes that say
+// what a class is, what a function does to the borrows of what its object
+// owns, and what its result borrows from. Written in Cpp1 source, or
+// attached to declarations by borrow rules files: the defaults that ship
+// with the compiler (experiment `invalidation-guarantees`) and the files of
+// `-borrow-rules=path`.
+
+namespace cppfrontier {
+
+// A class's `gsl::Owner`, `gsl::Pointer` or `cpp2::value`.
+enum class borrow_kind : std::uint8_t { unset, owner, pointer, value };
+
+// A function's `gsl::lifetime_const`, `cpp2::lifetime_const("addresses")`
+// or `cpp2::invalidates`.
+enum class borrow_effect : std::uint8_t { unset, lifetime_const, keeps_addresses, invalidates };
+
+// A function's `cpp2::result("positions")`, `cpp2::result("addresses")` or
+// `cpp2::result("none")`.
+enum class borrow_result : std::uint8_t { unset, positions, addresses, nothing };
+
+// The markings of one declaration.
+struct borrow_marks final {
+    borrow_kind kind = borrow_kind::unset;
+    borrow_effect effect = borrow_effect::unset;
+    borrow_result result = borrow_result::unset;
+    // `clang::lifetimebound` on the function, for its object.
+    bool this_bound = false;
+    // The parameters, counted from 0, marked `clang::lifetimebound`.
+    std::vector<std::size_t> bound;
+};
+
+// Adds the attribute `attribute`, as `cpp2::result("none")`, to `marks`,
+// or returns what is wrong with it. An argument may be written without its
+// quotes.
+[[nodiscard]] auto add_borrow_marking(std::string_view attribute, borrow_marks& marks)
+    -> std::optional<std::string>;
+
+// A borrow rule: attributes attached to a declaration.
+struct borrow_rule final {
+    // The declaration, qualified, without template arguments.
+    std::string name;
+    // The parameter types as written, `_` for any; none matches any list.
+    std::optional<std::vector<std::string>> parameters;
+    borrow_marks marks;
+};
+
+class borrow_rules final {
+public:
+    // Adds `rule`, replacing a rule of the same declaration.
+    auto add(borrow_rule rule) -> void;
+
+    // The rule of the class or function `name` (as `borrow_rule::name`)
+    // whose parameter types are spelled `parameters`: one whose parameter
+    // list matches before one without.
+    [[nodiscard]] auto find(std::string_view name, const std::vector<std::string>& parameters = {}) const
+        -> const borrow_rule*;
+
+private:
+    std::vector<borrow_rule> rules_;
+};
+
+// Reads the rules of `text`, the file `file`, into `rules`; an error names
+// the file and line.
+[[nodiscard]] auto parse_borrow_rules(std::string_view text, std::string_view file, borrow_rules& rules)
+    -> std::optional<std::string>;
+
+// The rules of the defaults, with `defaults`, then of `files` in order, or
+// the error of a file that does not read or parse. Each set is read once
+// until a file changes.
+struct loaded_borrow_rules final {
+    std::shared_ptr<const borrow_rules> rules;
+    std::string error;
+};
+[[nodiscard]] auto load_borrow_rules(bool defaults, const std::vector<std::string>& files)
+    -> loaded_borrow_rules;
+
+// A qualified name as a rule names it: without template arguments and the
+// standard library's inline namespaces, `std::__cxx11::list<int>::insert`
+// as `std::list::insert`.
+[[nodiscard]] auto rule_name(std::string_view qualified) -> std::string;
+
+// A type as a rule's parameter list spells it: without spaces.
+[[nodiscard]] auto rule_type(std::string_view spelled) -> std::string;
+
+}
