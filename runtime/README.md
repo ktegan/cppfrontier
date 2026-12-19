@@ -6,6 +6,10 @@ upstream cppfront `include/` (checkout 66eb614) so that language experiments can
 change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
+`cpp2borrow.h` spells the `invalidated-view` experiment's borrow attributes as
+macros for Cpp1 headers, and `borrow-rules.txt` is the standard library's
+borrow rules that its `invalidation-guarantees` experiment loads
+(docs/experiments/invalidated-view.md).
 
 Differences from upstream in `cpp2util.h`. The first fifty are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;

@@ -126,6 +126,17 @@ inline constexpr auto all_experiments = std::array{
                "lets a loop's next clause be a list 'next (a += 1, b++)', whose items run in "
                "order at the end of each iteration",
                "LANGUAGE.md Statements"},
+    experiment{"invalidated-view",
+               "diagnoses a use of a pointer, reference, view or iterator after a non-const use "
+               "of the object whose data it refers into (invalidated-view, maybe-invalidated-view), "
+               "and a change to the range of an enclosing for loop (range-invalidated)",
+               "none"},
+    experiment{"invalidation-guarantees",
+               "under invalidated-view, loads the standard library's borrow rules "
+               "(runtime/borrow-rules.txt), which keep the borrows that the standard guarantees "
+               "a member leaves valid, as node-container insertion",
+               "none",
+               {"invalidated-view"}},
 };
 
 [[nodiscard]] constexpr auto find_experiment(std::string_view name) -> std::optional<std::size_t> {

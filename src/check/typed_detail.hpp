@@ -190,4 +190,99 @@ auto visit_nodes(const expression_text& text, const expression& node, const Visi
     for (const auto& child : node.children) visit_nodes(text, child, visit);
 }
 
+// The node whose facts describe `node`: a call's, an operator's at its
+// token, or the expression's.
+[[nodiscard]] inline auto primary(const expression_text& text, const expression& node) -> std::optional<cpp2_ref> {
+    if ((node.kind == expression_kind::binary || node.kind == expression_kind::assignment) &&
+        node.children.size() == 2) {
+        const auto at = node.children[0].last;
+        return expression_node(text, at, at + 1, node_kind::operator_);
+    }
+    if ((node.kind == expression_kind::postfix || node.kind == expression_kind::prefix) &&
+        node.children.size() == 1) {
+        return expression_node(text, node.op, node.op + 1, node_kind::operator_);
+    }
+    return expression_node(text, node);
+}
+
+// The nodes that may hold `written`'s facts, the primary first, then
+// those of the parentheses around it, inside out.
+[[nodiscard]] inline auto candidates(const expression_text& text, const expression& written)
+    -> std::vector<cpp2_ref> {
+    auto levels = std::vector<const expression*>{&written};
+    while (levels.back()->kind == expression_kind::group && levels.back()->children.size() == 1 &&
+           !is_list_group(text.tokens, *levels.back())) {
+        levels.push_back(&levels.back()->children.front());
+    }
+    auto result = std::vector<cpp2_ref>{};
+    for (auto level = levels.rbegin(); level != levels.rend(); ++level) {
+        const auto& node = **level;
+        if (const auto found = primary(text, node)) result.push_back(*found);
+        for (const auto kind : {node_kind_of(node), node_kind::expression, node_kind::call}) {
+            if (const auto found = expression_node(text, node.first, node.last, kind)) result.push_back(*found);
+        }
+    }
+    return result;
+}
+
+// Whether the qualified name `qualified` names `name`, possibly with
+// template arguments, as `ns::first<int>` names `first`.
+[[nodiscard]] inline auto names(std::string_view qualified, std::string_view name) -> bool {
+    const auto ends = [&](std::string_view value) {
+        return value.ends_with(name) &&
+            (value.size() == name.size() || value.substr(0, value.size() - name.size()).ends_with("::"));
+    };
+    if (ends(qualified)) return true;
+    auto depth = 0;
+    for (auto at = qualified.size(); qualified.ends_with('>') && at-- > 0;) {
+        if (qualified[at] == '>') ++depth;
+        else if (qualified[at] == '<' && --depth == 0) return ends(qualified.substr(0, at));
+    }
+    return false;
+}
+
+// Whether `name` is declared in the standard library or in the Cpp2 runtime.
+[[nodiscard]] inline auto library(std::string_view name) -> bool {
+    return name.starts_with("std::") || name.starts_with("__gnu_cxx::") || name.starts_with("cpp2::");
+}
+
+// A call's object, if its callee takes one, and the arguments of its
+// parameters in order: `x` of `x.f(a)` is the object of a member
+// function or the first argument of a free one, and so is the left
+// operand of an operator.
+[[nodiscard]] inline auto operands(const expression_text& text, const expression& node, const callee_info& callee)
+    -> std::pair<const expression*, std::vector<const expression*>> {
+    auto arguments = std::vector<const expression*>{};
+    const expression* object = nullptr;
+    const auto add = [&](const expression& value) {
+        if (callee.object && object == nullptr && arguments.empty()) object = &value;
+        else arguments.push_back(&value);
+    };
+    switch (node.kind) {
+    case expression_kind::call: {
+        if (text.tokens[node.op].text != "(" || node.children.empty()) break;
+        const auto& called = node.children.front();
+        if (called.kind == expression_kind::member && called.children.size() == 2 &&
+            text.tokens[called.op].text == "." && !callee.constructor) {
+            add(called.children.front());
+        }
+        else if (callee.object) object = &called;  // `f()` of a function object or an implicit `this`
+        for (std::size_t index = 1; index < node.children.size(); ++index) arguments.push_back(&node.children[index]);
+        break;
+    }
+    case expression_kind::subscript:
+    case expression_kind::binary:
+    case expression_kind::assignment:
+        for (const auto& child : node.children) add(child);
+        break;
+    case expression_kind::postfix:
+    case expression_kind::prefix:
+    case expression_kind::is_as:
+        if (!node.children.empty()) add(node.children.front());
+        break;
+    default: break;
+    }
+    return {object, std::move(arguments)};
+}
+
 }  // namespace cppfrontier::typed_detail

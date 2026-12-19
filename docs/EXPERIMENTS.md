@@ -661,6 +661,31 @@ entry here is the reference for its exact rules and implementation.
   (`whole_list`), `src/cpp1_expression_renderer.cpp`
   (`render_cpp1_expression_items`) and `src/lowering.cpp`
   (`render_next_items`).
+- [`invalidated-view`](experiments/invalidated-view.md) (none): a typed check
+  (`check_invalidated_view`), a flow analysis of each function body in each
+  instantiation that follows borrows, values whose points-to set names
+  another object (level 0) or what it owns (levels 1 and deeper). A use of
+  one after the end of that object's scope, a non-const use of an owner it
+  refers into (a non-const member call, an assignment, an `inout`, `out` or
+  `move` argument) or an explicit `move` of it is `invalidated-view` on
+  every path and `maybe-invalidated-view` on some; a change to the range of
+  an enclosing `for` loop is `range-invalidated`. An accessor (a non-const
+  member with a `const` overload of the same parameters), a `forward`
+  argument, and a Cpp2 function whose body, summarized, changes no owner a
+  borrow refers into do not invalidate. Types are owners or borrows by a
+  borrow rule, else an attribute (Clang's implicit standard-library
+  `gsl::Owner`/`gsl::Pointer` included), else their shape (P1179); the
+  binder reads the attributes `gsl::lifetime_const`,
+  `cpp2::lifetime_const("addresses")`, `cpp2::invalidates`,
+  `cpp2::result(...)` and `cpp2::value`, which it registers with Clang, and
+  `-borrow-rules=file` attaches them by name (`invalid-borrow-rules`).
+  Touches `src/invalidated_view.cpp`, `src/borrow_rules.cpp`,
+  `src/clang/binder.cpp` (`marks_of`, `inferred_of`), `src/translator.cpp`
+  and `runtime/cpp2borrow.h`.
+- [`invalidation-guarantees`](experiments/invalidated-view.md#borrow-rules-files)
+  (none; builds on `invalidated-view`): loads `runtime/borrow-rules.txt`, the
+  standard library's invalidation guarantees as borrow rules, before the
+  user's `-borrow-rules=` files, which replace its rule for a declaration.
 
 ## Part of the default language
 

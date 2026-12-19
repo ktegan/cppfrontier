@@ -874,7 +874,8 @@ struct language_server::state final {
 
     static auto lowered_unit_of(const document& value) -> lowered_unit {
         const auto& lowered = value.translation.lowered;
-        return {.main = lowered.main, .headers = value.lowered_headers, .runtime_headers = lowered.runtime_headers};
+        return {.main = lowered.main, .headers = value.lowered_headers, .runtime_headers = lowered.runtime_headers,
+                .rules = lowered.rules};
     }
 
     // The translation of `dir/x.cpp2` is `dir/x.cpp`, which includes the headers beside it.

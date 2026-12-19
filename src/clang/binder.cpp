@@ -1,6 +1,7 @@
 #include "binder.hpp"
 
 #include "idioms.hpp"
+#include "../borrow_rules.hpp"
 #include "type_printer.hpp"
 
 #include <clang/AST/ASTContext.h>
@@ -11,7 +12,10 @@
 #include <clang/AST/RecursiveASTVisitor.h>
 #include <clang/Frontend/ASTUnit.h>
 #include <clang/Lex/Lexer.h>
+#include <clang/Sema/ParsedAttr.h>
+#include <clang/Sema/Sema.h>
 
+#include <array>
 #include <cctype>
 #include <chrono>
 #include <set>
@@ -22,6 +26,48 @@ namespace cppfrontier {
 using namespace clang;
 
 namespace {
+
+// The borrow attributes that Clang does not define (`borrow_marks`), and
+// whether each takes a string argument. Each is kept as an annotation
+// spelled as written, which `[[clang::annotate("...")]]` also makes.
+constexpr auto borrow_attributes = std::array<std::pair<const char*, bool>, 5>{{
+    {"gsl::lifetime_const", false}, {"cpp2::lifetime_const", true}, {"cpp2::invalidates", false},
+    {"cpp2::result", true}, {"cpp2::value", false}}};
+
+template<std::size_t Index>
+struct borrow_attribute final : ParsedAttrInfo {
+    static constexpr Spelling spellings[] = {{AttributeCommonInfo::AS_CXX11, borrow_attributes[Index].first}};
+
+    borrow_attribute() {
+        NumArgs = borrow_attributes[Index].second ? 1 : 0;
+        Spellings = spellings;
+    }
+
+    auto handleDeclAttribute(Sema& sema, Decl* declaration, const ParsedAttr& attribute) const
+        -> AttrHandling override {
+        auto text = std::string{borrow_attributes[Index].first};
+        if (attribute.getNumArgs() > 0) {
+            const auto* literal = attribute.isArgExpr(0)
+                ? dyn_cast<StringLiteral>(attribute.getArgAsExpr(0)->IgnoreParenImpCasts()) : nullptr;
+            text += "(\"" + (literal ? literal->getString().str() : std::string{}) + "\")";
+        }
+        auto marks = borrow_marks{};
+        if (const auto failed = add_borrow_marking(text, marks)) {
+            auto& diagnostics = sema.getDiagnostics();
+            diagnostics.Report(attribute.getLoc(), diagnostics.getCustomDiagID(DiagnosticsEngine::Error, "%0"))
+                << *failed;
+            return AttributeNotApplied;
+        }
+        declaration->addAttr(AnnotateAttr::Create(sema.Context, text, nullptr, 0, attribute.getRange()));
+        return AttributeApplied;
+    }
+};
+
+const ParsedAttrInfoRegistry::Add<borrow_attribute<0>> gsl_lifetime_const{"gsl::lifetime_const", ""};
+const ParsedAttrInfoRegistry::Add<borrow_attribute<1>> cpp2_lifetime_const{"cpp2::lifetime_const", ""};
+const ParsedAttrInfoRegistry::Add<borrow_attribute<2>> cpp2_invalidates{"cpp2::invalidates", ""};
+const ParsedAttrInfoRegistry::Add<borrow_attribute<3>> cpp2_result{"cpp2::result", ""};
+const ParsedAttrInfoRegistry::Add<borrow_attribute<4>> cpp2_value{"cpp2::value", ""};
 
 // The lowered files one after another, the main file first, each range at
 // its file's offset in the whole. An empty `headers` is `main` alone.
@@ -190,6 +236,61 @@ auto object_lifetimebound(const FunctionDecl* function) -> bool {
             value = attributed.getModifiedLoc();
         }
         else break;
+    }
+    return false;
+}
+
+// The declaration whose signature `function` has: a template's pattern for
+// a specialization of a function template.
+auto signature_of(const FunctionDecl* function) -> const FunctionDecl* {
+    if (const auto* primary = function->getPrimaryTemplate()) return primary->getTemplatedDecl();
+    return function;
+}
+
+// `callee_info::accessor`: a non-const member function with a const
+// overload of the same parameters and reference qualifier, or a free
+// function with an overload that takes const one or more of the objects it
+// takes by non-const lvalue reference, the others the same.
+auto accessor(const FunctionDecl* function) -> bool {
+    const auto* base = signature_of(function);
+    const auto* method = dyn_cast<CXXMethodDecl>(base);
+    const auto member = method && method->isImplicitObjectMemberFunction();
+    if (member && method->isConst()) return false;
+    auto& context = base->getASTContext();
+    const auto same = [&](QualType left, QualType right) { return context.hasSameType(left, right); };
+    const auto constant = [&](QualType mutable_type, QualType const_type) {
+        const auto* left = mutable_type->getAs<LValueReferenceType>();
+        const auto* right = const_type->getAs<LValueReferenceType>();
+        return left && right && !left->getPointeeType().isConstQualified() &&
+            right->getPointeeType().isConstQualified() &&
+            same(left->getPointeeType(), right->getPointeeType().getUnqualifiedType());
+    };
+    const auto templated = base->getDescribedFunctionTemplate() != nullptr;
+    for (const auto* found : base->getDeclContext()->lookup(base->getDeclName())) {
+        if (const auto* shadow = dyn_cast<UsingShadowDecl>(found)) found = shadow->getTargetDecl();
+        const auto* other = dyn_cast<FunctionDecl>(found);
+        if (const auto* pattern = dyn_cast<FunctionTemplateDecl>(found)) other = pattern->getTemplatedDecl();
+        if (!other || other == base || other->getNumParams() != base->getNumParams() ||
+            (other->getDescribedFunctionTemplate() != nullptr) != templated) {
+            continue;
+        }
+        if (member) {
+            const auto* candidate = dyn_cast<CXXMethodDecl>(other);
+            if (!candidate || !candidate->isImplicitObjectMemberFunction() || !candidate->isConst() ||
+                candidate->getRefQualifier() != method->getRefQualifier()) {
+                continue;
+            }
+        }
+        auto differs = member;
+        auto all = true;
+        for (unsigned index = 0; index < base->getNumParams() && all; ++index) {
+            const auto left = base->getParamDecl(index)->getType();
+            const auto right = other->getParamDecl(index)->getType();
+            if (same(left, right)) continue;
+            all = !member && constant(left, right);
+            differs = true;
+        }
+        if (all && differs) return true;
     }
     return false;
 }
@@ -548,7 +649,8 @@ public:
     auto VisitCallExpr(CallExpr* call) -> bool {
         if (idioms::subscript_step(call->getDirectCallee())) {
             if (const auto* target = idioms::checked_subscript(call)) {
-                add_operator(call, target, sources_.getExpansionLoc(call->getBeginLoc()));
+                const auto whole = invocation(call->getBeginLoc());
+                add_operator(call, target, whole.getBegin(), whole);
             }
             return true;
         }
@@ -901,9 +1003,28 @@ private:
         add(std::move(entry), type_name_location(written), value->getSourceRange());
     }
 
+    // The macro invocation, in the file, whose expansion `loc` is in: the
+    // innermost one written in the file or in another macro's argument, as
+    // the inner subscript of a nested checked subscript is.
+    [[nodiscard]] auto invocation(SourceLocation loc) const -> SourceRange {
+        while (loc.isMacroID()) {
+            if (sources_.isMacroArgExpansion(loc)) {
+                loc = sources_.getImmediateSpellingLoc(loc);
+                continue;
+            }
+            const auto range = sources_.getImmediateExpansionRange(loc).getAsRange();
+            if (range.getBegin().isFileID() || sources_.isMacroArgExpansion(range.getBegin())) {
+                return {sources_.getFileLoc(range.getBegin()), sources_.getFileLoc(range.getEnd())};
+            }
+            loc = range.getBegin();
+        }
+        return {loc, loc};
+    }
+
     // An overloaded operator's call at its operator token, or a checked
     // subscript's at the start of its macro.
-    auto add_operator(const CallExpr* call, const FunctionDecl* function, SourceLocation at) -> void {
+    auto add_operator(const CallExpr* call, const FunctionDecl* function, SourceLocation at, SourceRange whole = {})
+        -> void {
         auto entry = record{};
         entry.fact.source = binding_source::operator_call;
         entry.fact.type = type_ref_of(call->getType());
@@ -912,7 +1033,7 @@ private:
         entry.fact.entity = simple_name(function);
         entry.fact.signature = function_text(function) + "|" + call->getType().getCanonicalType().getAsString();
         entry.fact.text = "operator " + function_text(function) + " => " + call->getType().getAsString();
-        add(std::move(entry), at, {});
+        add(std::move(entry), at, whole);
     }
 
     auto add_ufcs(const CallExpr* call, const idioms::ufcs_parts& parts) -> void {
@@ -989,8 +1110,9 @@ private:
         if (const auto* array = context_.getAsArrayType(value)) return ownership_of(array->getElementType(), depth + 1);
         const auto* record = value->getAsCXXRecordDecl();
         if (!record || !record->hasDefinition() || record->isLambda()) return ownership::unknown;
-        if (record->hasAttr<OwnerAttr>()) return ownership::owner;
-        if (record->hasAttr<PointerAttr>()) return ownership::pointer;
+        const auto attribute = attribute_of(record);
+        if (attribute == gsl_category::owner) return ownership::owner;
+        if (attribute == gsl_category::pointer) return ownership::pointer;
         auto result = ownership::value;
         const auto join = [&](ownership part) {
             if (part == ownership::pointer || part == ownership::unknown) result = ownership::unknown;
@@ -1050,7 +1172,14 @@ private:
         entry.unqualified = canonical.getUnqualifiedType().getAsString(policy);
         entry.info.refers = refers_of(canonical);
         entry.info.holds = holds_of(object);
-        if (const auto* record = object->getAsCXXRecordDecl()) entry.info.owner = record->hasAttr<OwnerAttr>();
+        if (const auto* record = object->getAsCXXRecordDecl()) {
+            entry.info.attribute = attribute_of(record);
+            entry.info.owner = entry.info.attribute == gsl_category::owner;
+            entry.info.inferred = inferred_of(record);
+            entry.info.handle = (entry.info.owner || entry.info.inferred == gsl_category::owner) &&
+                has_method(record, context_.DeclarationNames.getCXXOperatorName(OO_Star), 0) &&
+                !has_method(record, DeclarationName{&context_.Idents.get("begin")}, 0);
+        }
         result_.types_.push_back(std::move(entry));
         const auto reference = static_cast<type_ref>(result_.types_.size() - 1);
         types_.emplace(key, reference);
@@ -1066,6 +1195,147 @@ private:
         result_.types_[reference].info.arguments = std::move(arguments);
         result_.types_[reference].info.elements = std::move(elements);
         return reference;
+    }
+
+    // `type_info::attribute`.
+    auto attribute_of(const CXXRecordDecl* record) -> gsl_category {
+        if (const auto* definition = record->getDefinition()) record = definition;
+        switch (marks_of(record).kind) {
+        case borrow_kind::owner: return gsl_category::owner;
+        case borrow_kind::pointer: return gsl_category::pointer;
+        case borrow_kind::value: return gsl_category::value;
+        case borrow_kind::unset: return gsl_category::none;
+        }
+        return gsl_category::none;
+    }
+
+    // The borrow markings of `declaration`: its borrow rule's, then its
+    // attributes', `gsl::Owner` and `gsl::Pointer` from Clang's own too.
+    auto marks_of(const NamedDecl* declaration) -> borrow_marks {
+        if (const auto found = marks_.find(declaration); found != marks_.end()) return found->second;
+        auto result = borrow_marks{};
+        const auto* function = dyn_cast<FunctionDecl>(declaration);
+        // A specialization's attributes and rule are its pattern's.
+        const auto* pattern = declaration;
+        if (function) {
+            const auto* written = function->getTemplateInstantiationPattern();
+            pattern = written ? written : function;
+        }
+        if (const auto* record = dyn_cast<CXXRecordDecl>(declaration)) {
+            if (const auto* definition = record->getDefinition()) record = definition;
+            result.kind = record->hasAttr<OwnerAttr>() ? borrow_kind::owner
+                : record->hasAttr<PointerAttr>()       ? borrow_kind::pointer : borrow_kind::unset;
+            pattern = record;
+        }
+        for (const auto* annotation : pattern->specific_attrs<AnnotateAttr>()) {
+            static_cast<void>(add_borrow_marking(annotation->getAnnotation(), result));
+        }
+        if (function) {
+            result.this_bound = result.this_bound || object_lifetimebound(function);
+            for (unsigned index = 0; index < function->getNumParams(); ++index) {
+                if (function->getParamDecl(index)->hasAttr<LifetimeBoundAttr>()) result.bound.push_back(index);
+            }
+        }
+        if (unit_.rules) {
+            auto parameters = std::vector<std::string>{};
+            if (const auto* written = dyn_cast<FunctionDecl>(pattern)) {
+                auto policy = PrintingPolicy{context_.getLangOpts()};
+                policy.SuppressTagKeyword = true;
+                for (const auto* parameter : written->parameters()) parameters.push_back(parameter->getType().getAsString(policy));
+            }
+            if (const auto* rule = unit_.rules->find(rule_name(declaration->getQualifiedNameAsString()), parameters)) {
+                const auto& marks = rule->marks;
+                if (marks.kind != borrow_kind::unset) result.kind = marks.kind;
+                if (marks.effect != borrow_effect::unset) result.effect = marks.effect;
+                if (marks.result != borrow_result::unset) result.result = marks.result;
+                result.this_bound = result.this_bound || marks.this_bound;
+                result.bound.insert(result.bound.end(), marks.bound.begin(), marks.bound.end());
+            }
+        }
+        marks_.emplace(declaration, result);
+        return result;
+    }
+
+    // The category of a member or base of type `value`: its class's
+    // attribute or inferred category; a pointer to an object or a reference
+    // is a pointer.
+    auto part_category(QualType value, int depth) -> gsl_category {
+        if (value.isNull() || value->isDependentType()) return gsl_category::none;
+        value = value.getCanonicalType();
+        if (value->isReferenceType()) return gsl_category::pointer;
+        if (value->isFunctionPointerType() || value->isMemberPointerType()) return gsl_category::none;
+        if (value->isPointerType()) return gsl_category::pointer;
+        if (const auto* array = context_.getAsArrayType(value)) return part_category(array->getElementType(), depth);
+        const auto* record = value->getAsCXXRecordDecl();
+        if (!record) return gsl_category::none;
+        const auto attribute = attribute_of(record);
+        return attribute != gsl_category::none ? attribute : inferred_of(record, depth + 1);
+    }
+
+    // Whether `record` or a public base has a member function `name` taking
+    // `arity` arguments, or any number when `arity` is negative.
+    static auto has_method(const CXXRecordDecl* record, DeclarationName name, int arity, int depth = 0) -> bool {
+        if (!record || !record->hasDefinition() || depth > 8) return false;
+        record = record->getDefinition();
+        for (const auto* found : record->lookup(name)) {
+            if (const auto* shadow = dyn_cast<UsingShadowDecl>(found)) found = shadow->getTargetDecl();
+            const auto* function = dyn_cast<FunctionDecl>(found);
+            if (const auto* pattern = dyn_cast<FunctionTemplateDecl>(found)) function = pattern->getTemplatedDecl();
+            if (function && (arity < 0 || function->getNumParams() == static_cast<unsigned>(arity))) return true;
+        }
+        return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) {
+            return base.getAccessSpecifier() == AS_public && !base.getType()->isDependentType() &&
+                has_method(base.getType()->getAsCXXRecordDecl(), name, arity, depth + 1);
+        });
+    }
+
+    // `type_info::inferred`.
+    auto inferred_of(const CXXRecordDecl* record, int depth = 0) -> gsl_category {
+        if (!record || !record->hasDefinition() || depth > 8) return gsl_category::none;
+        record = record->getDefinition();
+        if (attribute_of(record) != gsl_category::none) return gsl_category::none;
+        if (const auto found = inferred_.find(record); found != inferred_.end()) return found->second;
+        // A class that contains itself through others is none while it is inferred.
+        inferred_.emplace(record, gsl_category::none);
+        auto& names = context_.DeclarationNames;
+        const auto method = [&](std::string_view name, int arity) {
+            return has_method(record, DeclarationName{&context_.Idents.get(name)}, arity);
+        };
+        const auto operator_method = [&](OverloadedOperatorKind kind) {
+            return has_method(record, names.getCXXOperatorName(kind), kind == OO_Star ? 0 : -1);
+        };
+        const auto* destructor = record->getDestructor();
+        const auto user_destructor = destructor && destructor->isUserProvided();
+        const auto range = method("begin", 0) && method("end", 0);
+        const auto dereferences = operator_method(OO_Star);
+        const auto parts = [&](gsl_category wanted) {
+            return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) {
+                       return (wanted == gsl_category::pointer || base.getAccessSpecifier() == AS_public) &&
+                           part_category(base.getType(), depth) == wanted;
+                   }) ||
+                std::ranges::any_of(record->fields(), [&](const FieldDecl* field) {
+                    return part_category(field->getType(), depth) == wanted;
+                });
+        };
+        auto result = gsl_category::none;
+        const auto iterator = !record->lookup(DeclarationName{&context_.Idents.get("iterator_category")}).empty() ||
+            (dereferences && operator_method(OO_PlusPlus));
+        if (((range || dereferences) && !iterator && record->hasNonTrivialDestructor()) ||
+            parts(gsl_category::owner)) {
+            result = gsl_category::owner;
+        }
+        else {
+            const auto trivially_dereferenced = record->isTriviallyCopyable() && (dereferences || operator_method(OO_Arrow));
+            // A class with a non-trivial destructor, other than a closure, manages what its
+            // pointer members point to, as `std::weak_ptr`.
+            const auto managed = record->hasNonTrivialDestructor() && !record->isLambda();
+            if (iterator || (range && !user_destructor) || trivially_dereferenced ||
+                (!managed && parts(gsl_category::pointer))) {
+                result = gsl_category::pointer;
+            }
+        }
+        inferred_[record] = result;
+        return result;
     }
 
     // Whether `record` is declared in the standard library's namespaces.
@@ -1142,7 +1412,9 @@ private:
         const auto* record = value->getAsCXXRecordDecl();
         if (!record || !record->hasDefinition()) return false;
         record = record->getDefinition();
-        if (record->hasAttr<PointerAttr>()) return true;
+        const auto attribute = attribute_of(record);
+        if (attribute == gsl_category::pointer) return true;
+        if (attribute == gsl_category::value) return false;
         const auto fields = [&] {
             const auto refers = [&](QualType part) { return refers_of(part, depth + 1); };
             return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return refers(base.getType()); }) ||
@@ -1158,7 +1430,7 @@ private:
             if (range_view(record)) return fields();
             return std::ranges::any_of(type_arguments(value), [&](QualType argument) { return refers_of(argument, depth + 1); });
         }
-        if (record->hasAttr<OwnerAttr>()) {
+        if (attribute == gsl_category::owner) {
             return std::ranges::any_of(type_arguments(value), [&](QualType argument) { return refers_of(argument, depth + 1); });
         }
         return fields();
@@ -1175,8 +1447,9 @@ private:
         const auto* record = value->getAsCXXRecordDecl();
         if (!record || !record->hasDefinition() || record->isLambda()) return false;
         record = record->getDefinition();
-        if (record->hasAttr<OwnerAttr>()) return true;
-        if (record->hasAttr<PointerAttr>()) return false;
+        const auto attribute = attribute_of(record);
+        if (attribute == gsl_category::owner || attribute == gsl_category::value) return true;
+        if (attribute == gsl_category::pointer) return false;
         if (in_library(record) && !range_view(record)) return !library_view(record);
         return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return holds_of(base.getType(), depth + 1); }) ||
             std::ranges::any_of(record->fields(), [&](const FieldDecl* field) {
@@ -1242,15 +1515,29 @@ private:
             }
             value.parameters.push_back(passing_of(written));
             value.parameter_types.push_back(*type_ref_of(parameter->getType()));
-            value.lifetimebound.push_back(parameter->hasAttr<LifetimeBoundAttr>());
         }
-        value.object_lifetimebound = object_lifetimebound(function);
+        const auto marks = marks_of(function);
+        value.lifetimebound.resize(value.parameters.size());
+        for (const auto index : marks.bound) {
+            if (index < value.lifetimebound.size()) value.lifetimebound[index] = true;
+        }
+        value.object_lifetimebound = marks.this_bound;
+        value.invalidates = marks.effect == borrow_effect::lifetime_const ? invalidation::none
+            : marks.effect == borrow_effect::keeps_addresses              ? invalidation::positions
+            : marks.effect == borrow_effect::invalidates                  ? invalidation::all
+                                                                          : invalidation::derived;
+        value.result = marks.result == borrow_result::positions ? result_borrow::positions
+            : marks.result == borrow_result::addresses          ? result_borrow::addresses
+            : marks.result == borrow_result::nothing            ? result_borrow::nothing
+                                                                : result_borrow::derived;
         value.constructor = isa<CXXConstructorDecl>(function);
         if (const auto* method = dyn_cast<CXXMethodDecl>(function);
             method && method->isImplicitObjectMemberFunction() && !isa<CXXConstructorDecl>(method)) {
             value.object = method->isConst() ? passing::in
                 : method->getRefQualifier() == RQ_RValue ? passing::move : passing::inout;
+            value.dispatched = method->isVirtual();
         }
+        value.accessor = !value.constructor && accessor(function);
         // Filled in when the callee's Cpp2 declaration is placed.
         callee_functions_.push_back({result_.callees_.size(), value.function, function->getCanonicalDecl()});
         result_.callees_.push_back(std::move(value));
@@ -1364,11 +1651,22 @@ private:
                 break;
             }
             case binding_source::operator_call: {
-                // The operator token, or the subscript that a checked subscript's macro begins.
+                // The operator token, or the subscript that a checked subscript's macro is,
+                // of those that begin there the one that ends where the macro does.
                 const auto& range = tree_.at(inner);
-                if (range.begin == value.at && is_kind(inner_kind, {node_kind::operator_, node_kind::expression})) {
-                    put(range.node, value.fact);
+                if (range.begin != value.at || !is_kind(inner_kind, {node_kind::operator_, node_kind::expression})) break;
+                auto target = inner;
+                if (value.begin == value.at && value.end > range.end) {
+                    for (auto index = tree_.parent(inner); index >= 0 && tree_.at(index).begin == value.at;
+                         index = tree_.parent(index)) {
+                        if (tree_.at(index).end == value.end &&
+                            is_kind(tree_.at(index).node.kind, {node_kind::operator_, node_kind::expression})) {
+                            target = index;
+                            break;
+                        }
+                    }
                 }
+                put(tree_.at(target).node, value.fact);
                 break;
             }
             case binding_source::dereference: {
@@ -1476,6 +1774,9 @@ private:
     std::unordered_map<const CallExpr*, SourceLocation> hidden_;
     std::vector<record> records_;
     std::unordered_map<const void*, type_ref> types_;
+    std::unordered_map<const NamedDecl*, borrow_marks> marks_;
+    // `type_info::inferred` of each class inferred.
+    std::unordered_map<const CXXRecordDecl*, gsl_category> inferred_;
     std::unordered_map<const Decl*, decl_ref> decls_;
     std::vector<std::pair<std::size_t, std::uint32_t>> declarations_;
     struct callee_function final {

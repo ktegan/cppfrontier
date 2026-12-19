@@ -15,6 +15,7 @@
 #include <thread>
 
 #include "autodiff_metafunction.hpp"
+#include "borrow_rules.hpp"
 #include "check/runner.hpp"
 #include "cpp1_expression_renderer.hpp"
 #include "declaration_bindings.hpp"
@@ -668,6 +669,16 @@ auto translate(const std::string& source_data, translation_options options,
         result.source_map = result.lowered.main.line_map();
         result.diagnostics.insert(result.diagnostics.end(), emitted.diagnostics.begin(),
                                   emitted.diagnostics.end());
+        const auto& experiments = result.options.experiments;
+        if (experiments.enabled("invalidated-view")) {
+            auto loaded = load_borrow_rules(experiments.enabled("invalidation-guarantees"),
+                                            result.options.borrow_rules);
+            if (!loaded.error.empty()) {
+                result.diagnostics.push_back({"invalid-borrow-rules", diagnostic_severity::error, {},
+                                              loaded.error});
+            }
+            result.lowered.rules = std::move(loaded.rules);
+        }
     }
     return result;
 }

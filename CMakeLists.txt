@@ -102,6 +102,8 @@ add_library(cppfrontier
   src/constraint_checker.cpp
   src/exclusivity.cpp
   src/use_after_move.cpp
+  src/invalidated_view.cpp
+  src/borrow_rules.cpp
   src/inspect_patterns.cpp
   src/expression_parser.cpp
   src/check/runner.cpp
@@ -117,6 +119,9 @@ target_link_libraries(cppfrontier PRIVATE
   foonathan::lexy
 )
 target_compile_definitions(cppfrontier PUBLIC CPPFRONTIER_VERSION="${PROJECT_VERSION}")
+# The borrow rules that ship with the compiler (experiment invalidation-guarantees).
+target_compile_definitions(cppfrontier PRIVATE
+  CPPFRONTIER_BORROW_RULES="${CMAKE_CURRENT_SOURCE_DIR}/runtime/borrow-rules.txt")
 
 add_executable(cppfrontier-bin src/main.cpp)
 set_target_properties(cppfrontier-bin PROPERTIES OUTPUT_NAME cppfrontier)
@@ -290,6 +295,7 @@ add_executable(cppfrontier-tests
   tests/unit/experiment_delegate_test.cpp
   tests/unit/experiment_linear_test.cpp
   tests/unit/experiment_use_after_move_test.cpp
+  tests/unit/experiment_invalidated_view_test.cpp
   tests/unit/experiment_interface_defaults_test.cpp
   tests/unit/experiment_sealed_test.cpp
   tests/unit/experiment_lazy_test.cpp

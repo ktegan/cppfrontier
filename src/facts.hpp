@@ -33,6 +33,23 @@ enum class value_category : std::uint8_t { lvalue, xvalue, prvalue };
 // Whether a type owns what it refers to, from gsl attributes, its fields, or a known view.
 enum class ownership : std::uint8_t { owner, pointer, value, unknown };
 
+// P1179's categories of a class (§2.1): an owner of data that borrows refer
+// into, a pointer, a borrow of another object's data, or a value marked
+// `cpp2::value`, which is neither.
+enum class gsl_category : std::uint8_t { none, owner, pointer, value };
+
+// What a non-const use through a function does to the borrows of what its
+// object owns, by its marking: nothing (`gsl::lifetime_const`), only those
+// of positions in it (`cpp2::lifetime_const("addresses")`), or all of them,
+// even for a const member or an accessor (`cpp2::invalidates`).
+enum class invalidation : std::uint8_t { derived, none, positions, all };
+
+// What a result that borrows its object's contents borrows, by its
+// function's `cpp2::result` marking: positions in them, their elements'
+// addresses, or nothing; or as its type says, a reference's or pointer's an
+// address and another's a position.
+enum class result_borrow : std::uint8_t { derived, positions, addresses, nothing };
+
 struct type_info final {
     // The type's spelling in Cpp2 and in Cpp1.
     std::string cpp2;
@@ -64,8 +81,24 @@ struct type_info final {
     // than a view or iterator, or another class with such a member or base.
     bool holds = false;
     // A `gsl::Owner` class, as a standard string or container, which holds
-    // its data itself rather than in its template arguments' types.
+    // its data itself rather than in its template arguments' types; a class
+    // its borrow rule marks so is one.
     bool owner = false;
+    // The class's `gsl::Owner`, `gsl::Pointer` or `cpp2::value` marking,
+    // by its borrow rule or else its attribute, Clang's own on standard
+    // types included.
+    gsl_category attribute = gsl_category::none;
+    // For a class without an attribute, the category P1179 infers from its
+    // shape: an owner is a container or has a unary `*`, is not an iterator
+    // and has a non-trivial destructor, or has an owner member or public
+    // base; a pointer is an iterator, a range without a user-provided
+    // destructor, a trivially copyable class with a unary `*` or `->`, or a
+    // closure or a class with a trivial destructor that has a pointer or
+    // reference member or a pointer base, as a closure capturing by reference.
+    gsl_category inferred = gsl_category::none;
+    // An owner of one object through a unary `*` and no `begin`, as a smart
+    // pointer: moving it transfers that object rather than moving it.
+    bool handle = false;
     // A class template specialization's type arguments, a pack's expanded.
     std::vector<type_ref> arguments;
     // What a list `(a, b)` initializes in order: an aggregate's bases and
@@ -88,6 +121,16 @@ struct callee_info final {
     bool object_lifetimebound = false;
     std::vector<bool> lifetimebound;
     bool constructor = false;
+    // An accessor: a non-const member function with a const overload of the
+    // same parameters, as `operator[]`, `begin` or `value`, or a free
+    // function with an overload taking const what it takes by non-const
+    // lvalue reference, as `std::get`.
+    bool accessor = false;
+    // A virtual member function, whose call may run an override.
+    bool dispatched = false;
+    // The function's markings, by its borrow rule or its attributes.
+    invalidation invalidates = invalidation::derived;
+    result_borrow result = result_borrow::derived;
     // The callee's declaration, when it is declared in the translated file,
     // in Cpp2 or on a Cpp1 line; the generated node of one a metafunction
     // generates.
