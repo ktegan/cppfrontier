@@ -18,6 +18,7 @@
 
 namespace clang {
 class ASTContext;
+class FunctionDecl;
 class Sema;
 }
 
@@ -82,6 +83,8 @@ struct binding_report final {
 
 [[nodiscard]] auto binding_state_name(binding_state state) -> const char*;
 
+class body_summaries;
+
 class clang_facts final : public facts {
 public:
     [[nodiscard]] auto contexts(const cpp2_ref& entity) const -> std::vector<context_id> override;
@@ -102,6 +105,8 @@ public:
     // Known for the concepts the program itself checks a type against.
     [[nodiscard]] auto satisfies(type_ref value, std::string_view concept_name) const
         -> std::optional<bool> override;
+    // Read from the body while Clang's AST lives, once per function.
+    [[nodiscard]] auto effect(decl_ref function) const -> body_effect override;
 
     // Every binding of `node`, in all contexts.
     [[nodiscard]] auto bindings(const cpp2_ref& node) const -> const std::vector<binding>&;
@@ -148,6 +153,9 @@ private:
     std::map<cpp2_ref, std::vector<std::pair<std::uint32_t, std::uint32_t>>> entity_ranges_;
     std::map<std::pair<std::string, std::string>, bool> satisfied_;
     std::pair<std::size_t, std::size_t> ufcs_{};
+    // The Clang declaration of each function a call resolves to.
+    std::map<decl_ref, const clang::FunctionDecl*> functions_;
+    mutable std::shared_ptr<body_summaries> effects_;
 };
 
 // The facts of `lowered`, whose main file `context` parsed as its main

@@ -192,7 +192,8 @@ private:
         return made && named_type && info(*made).declaration && info(*named_type).declaration == info(*made).declaration;
     }
 
-    // The operands that a call's result refers into: those its callee marks
+    // The operands that a call's result refers into: none for a callee
+    // marked `cpp2::result("none")`; those its callee marks
     // `[[clang::lifetimebound]]`, and, for a function of the standard library
     // or the Cpp2 runtime whose result is a reference or refers, its object,
     // or for a free function the arguments it binds by reference or that
@@ -201,6 +202,7 @@ private:
     // not one.
     [[nodiscard]] auto borrowed(const expression_text& text, const expression& node, const callee_info& callee,
                                 bool reference) const -> std::vector<const expression*> {
+        if (callee.result == result_borrow::nothing) return {};
         const auto [object, arguments] = operands(text, node, callee);
         const auto name = name_of(callee.function);
         const auto result = type_of(text, node);

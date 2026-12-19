@@ -1,4 +1,5 @@
 #include "binder.hpp"
+#include "body_summary.hpp"
 
 #include <algorithm>
 #include <set>
@@ -116,6 +117,13 @@ auto clang_facts::callee(const cpp2_ref& call, context_id context) const -> std:
     const auto* value = single(call, context);
     if (!value || !value->callee || !value->resolved) return std::nullopt;
     return callees_[*value->callee];
+}
+
+auto clang_facts::effect(decl_ref function) const -> body_effect {
+    const auto found = functions_.find(function);
+    if (found == functions_.end()) return {};
+    if (!effects_) effects_ = std::make_shared<body_summaries>();
+    return effects_->of(found->second).effect;
 }
 
 auto clang_facts::declaration(const cpp2_ref& name, context_id context) const -> std::optional<decl_ref> {

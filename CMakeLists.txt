@@ -187,7 +187,7 @@ foreach(standard c++20 c++23 c++2c)
 endforeach()
 add_custom_target(cppfrontier-clang-pch ALL DEPENDS ${CPPFRONTIER_CLANG_PCH_FILES})
 
-add_library(cppfrontier_clang STATIC src/clang/backend.cpp src/clang/binder.cpp src/clang/clang_facts.cpp
+add_library(cppfrontier_clang STATIC src/clang/backend.cpp src/clang/binder.cpp src/clang/body_summary.cpp src/clang/clang_facts.cpp
   src/clang/decide.cpp src/clang/oracle.cpp
   src/clang/diag.cpp src/clang/idioms.cpp src/clang/phrasing.cpp src/clang/preamble.cpp src/clang/session.cpp
   src/clang/type_printer.cpp)

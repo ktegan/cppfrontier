@@ -669,10 +669,14 @@ entry here is the reference for its exact rules and implementation.
   refers into (a non-const member call, an assignment, an `inout`, `out` or
   `move` argument) or an explicit `move` of it is `invalidated-view` on
   every path and `maybe-invalidated-view` on some; a change to the range of
-  an enclosing `for` loop is `range-invalidated`. An accessor (a non-const
-  member with a `const` overload of the same parameters), a `forward`
-  argument, and a Cpp2 function whose body, summarized, changes no owner a
-  borrow refers into do not invalidate. Types are owners or borrows by a
+  an enclosing `for` loop is `range-invalidated`. A `forward` argument,
+  and a call whose body, summarized (a Cpp1 function's from Clang's AST,
+  standard library included), changes no owner a borrow refers into in
+  structure, as `v[i]`, do not invalidate; a summary names the members it changes, unions a virtual
+  function's overriders when the program defines them all, and records
+  the borrows the function stores. Holders, objects with borrows among
+  their parts (a member of a local, a container of views, a closure), are
+  followed, as are changes through a pointer to an owner. Types are owners or borrows by a
   borrow rule, else an attribute (Clang's implicit standard-library
   `gsl::Owner`/`gsl::Pointer` included), else their shape (P1179); the
   binder reads the attributes `gsl::lifetime_const`,
@@ -680,7 +684,8 @@ entry here is the reference for its exact rules and implementation.
   `cpp2::result(...)` and `cpp2::value`, which it registers with Clang, and
   `-borrow-rules=file` attaches them by name (`invalid-borrow-rules`).
   Touches `src/invalidated_view.cpp`, `src/borrow_rules.cpp`,
-  `src/clang/binder.cpp` (`marks_of`, `inferred_of`), `src/translator.cpp`
+  `src/clang/body_summary.cpp`, `src/clang/binder.cpp` (`marks_of`,
+  `inferred_of`), `src/translator.cpp`
   and `runtime/cpp2borrow.h`.
 - [`invalidation-guarantees`](experiments/invalidated-view.md#borrow-rules-files)
   (none; builds on `invalidated-view`): loads `runtime/borrow-rules.txt`, the

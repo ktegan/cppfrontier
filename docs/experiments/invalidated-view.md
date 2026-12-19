@@ -31,23 +31,118 @@ What invalidates a borrow:
 
 What does not:
 
-- a non-const member function that has a `const` overload of the same
-  parameters, an *accessor* such as `operator[]`, `at`, `front`, `begin` or
-  `data`: assigning `v[i] = x` changes an element, not the vector;
+- a Cpp1 function whose body changes no structure (below), such as
+  `operator[]`, `at`, `front`, `begin` or `data`: assigning `v[i] = x`
+  changes an element, not the vector;
 - a `forward` argument, which the callee may change but which this check
   takes as read;
+- an owner passed to a reference parameter of a type that is not an
+  owner, as a `std::string` to `push_back(std::string_view&&)`: the
+  parameter binds a converted temporary, which is what the callee changes;
 - a Cpp2 function of this program whose body changes nothing that a borrow
   of its caller refers into: it is summarized from its body, as are its
-  result's origins. A virtual function, a function without a body here,
-  and a recursive one are taken to invalidate all their non-const
-  arguments;
+  result's origins and the borrows it stores. A summary names the members
+  it changes, so a method that changes only `a` keeps the borrows of
+  member `b` valid. A virtual function is summarized as the union of its
+  own body and its overriders' when the program defines all of them: the
+  function or its class is `final`, or its class is declared in the
+  translated file rather than in a header that other code may include.
+  Otherwise, and for a function without a body here or a recursive one, a
+  call is taken to invalidate all its non-const arguments;
 - what an attribute or a borrow rule (below) says a member keeps valid.
 
 A call's own invalidations come before its result is recorded, so `it =
 v.erase(it)` leaves `it` valid. Taking `v&` invalidates nothing: the
 pointer is a borrow of `v` itself, and a change through it, as
 `pv*.push_back(1)`, invalidates the borrows of `v`'s elements as a change
-of `v` does.
+of `v` does. The same holds through a pointer parameter, a pointer member
+of `this`, a capture of a function expression and a pointer stored in
+another object: what the callee changes through them is what its caller's
+arguments point to.
+
+### Borrows held by other objects
+
+A *holder* is an object with borrows among its parts: a Cpp2 type or
+aggregate with a pointer or view member, a closure, a container of views.
+The check follows what each local holder's borrows refer into:
+
+- storing into a part of it, `h.target = v&` or `views[0] = s`;
+- a call that keeps an argument, as `views.push_back(s)` or `m[s] = 1` on
+  a container of views: a parameter marked
+  `[[clang::lifetime_capture_by(this)]]` or another parameter, which Clang
+  infers for the insertions of the standard containers;
+- a Cpp2 function that stores a borrow of its parameter into its object or
+  another parameter, as `set: (inout this, p: *T) = { target = p; }`, from
+  its summary;
+- a function expression, whose closure refers into what its captures'
+  values do: `x&$`, or a view captured as `sv$`. A call of the closure in
+  the function that made it maps each capture to what its own expression
+  referred into, so a closure that pushes through `out&$*` while iterating
+  `items&$*` changes `out`, not `items`.
+
+A use of a holder after what its borrows refer into is invalidated is
+reported as a use of a borrow is, except where it uses none of them: a
+member that is not a borrow, `h.count`, or a member function call whose
+result borrows nothing, `views.size()` or `views.clear()`. Reading an
+element, `views[0]`, iterating it, copying it, passing it and calling a
+closure are uses. An element read from it, `sv := views[0]`, refers into
+what the holder's borrows do. A holder's part is stored into without
+forgetting what its other parts hold, so `h.target = v&; h.target = w&;`
+still holds `v`.
+
+### Cpp1 calls: body summaries
+
+A Cpp1 function's declaration does not say whether a non-const call
+changes the structure of what its object owns, as `push_back` does, or
+only returns a writable part of it, as `operator[]` does. P1179's default
+takes every non-const call on an owner to invalidate, so `v[i] = x` would
+end every borrow into `v`. The check instead reads the body Clang has of
+the function the call resolves to: an inline function, or a template's
+member as instantiated, the standard library's included. One rule,
+applied recursively through the callees' bodies, decides whether a body
+changes its object, or what a non-const reference parameter binds, in
+structure:
+
+- it assigns to it or to a member of it, through `.` members as
+  `_M_impl._M_finish`, a local reference or pointer to it, a local
+  constructed with it by non-const reference (which may keep it), or a
+  reference that a callee returns to it;
+- it calls a non-const member function on it whose body changes its
+  object, or passes it to a non-const reference parameter whose body
+  changes it, or to a non-const pointer parameter;
+- a callee without a body, a recursive call, a virtual call that may run
+  an override, and a call deeper than 24 bodies change all they are given;
+  a summary that needed one keeps that answer. A builtin, which has no
+  body, changes nothing it takes by reference and returns its first
+  argument, as `std::move`, `std::forward` and `std::addressof` do. A
+  defaulted function's body is the one Clang defines for it, as a
+  defaulted `operator=`.
+
+Writing through a pointer the object holds, as `*(_M_start + n) = x`, and
+returning a reference, pointer or iterator into what it owns change
+nothing: that is an element write, which keeps borrows valid. So
+`operator[]`, `at`, `front`, `begin`, `data`, `std::get` and
+`std::array::fill` keep borrows; `push_back`, `clear`, `reserve`, a map's
+`operator[]` and `optional::reset` invalidate them. A copy-on-write
+container's non-const `begin()`, which may copy shared storage first,
+assigns its storage member, so it invalidates.
+
+A call is decided by its rule in a borrow rules file, then the markings
+on its declaration (`gsl::lifetime_const`, `cpp2::invalidates`), then its
+body. Bodies cannot show what a library guarantees beyond the code, as a
+map's insertion keeping existing nodes in place; the rules file says it.
+A summary is made once per function, and only for a call on an owner
+that a live borrow refers into. A Cpp2 function of this program is
+summarized by the check itself, from its Cpp2 body, with the members it
+changes.
+
+Limits of the rule: a change made through a pointer member to an owner
+of its own, as `p->push_back(x)` for a `std::unique_ptr<std::vector<T>>`
+member `p`, is an element write; a body that destroys or deletes what a
+member points to without assigning the member changes nothing; and a
+reference to an operand kept in an object other than a local is not
+followed. Mark such a function `cpp2::invalidates`, in the source or a
+rules file.
 
 The generated Cpp1 is unchanged; the experiment only adds diagnostics, and
 with `-translate-only`, which does not ask Clang, it adds none.
@@ -64,9 +159,9 @@ long-lived owner changed while a borrow of it is live.
 ## Prior art
 
 - **Rust's borrow checker** forbids any mutation of an object while a
-  shared borrow of it is live. This check is narrower: an accessor and a
-  member marked `gsl::lifetime_const` do not count as mutation, so element
-  assignment through `v[i]` is accepted.
+  shared borrow of it is live. This check is narrower: a call whose body
+  only writes elements and a member marked `gsl::lifetime_const` do not
+  count as mutation, so element assignment through `v[i]` is accepted.
 - **The C++ Core Guidelines lifetime profile (P1179)** classifies types as
   Owner and Pointer from their shape and reports a Pointer used after a
   non-const use of its Owner. Its `[[gsl::Owner]]` and `[[gsl::Pointer]]`
@@ -90,12 +185,13 @@ borrow rules file (below) to a declaration whose header cannot change.
 | `clang::lifetimebound` | the result borrows from this parameter (or, on the function, from `this`) | parameter, member function | `CPP2_LIFETIMEBOUND` |
 | `gsl::lifetime_const` | the member invalidates no borrow although it is non-const | member function | `CPP2_LIFETIME_CONST` |
 | `cpp2::lifetime_const("addresses")` | the member keeps the addresses of what the object owns but may invalidate positions (iterators) | member function | `CPP2_KEEPS_ADDRESSES` |
-| `cpp2::invalidates` | the member invalidates every borrow although it is const or an accessor | member function | `CPP2_INVALIDATES` |
+| `cpp2::invalidates` | the member invalidates every borrow although it is const or its body changes no structure | member function | `CPP2_INVALIDATES` |
 | `cpp2::result("positions")` | the result borrows a position, as an iterator does | function | `CPP2_RESULT_POSITIONS` |
 | `cpp2::result("addresses")` | the result borrows an element's address, as a reference does | function | `CPP2_RESULT_ADDRESSES` |
 | `cpp2::result("none")` | the result borrows nothing | function | `CPP2_RESULT_NONE` |
 
-`gsl::Owner`, `gsl::Pointer` and `clang::lifetimebound` are Clang's own;
+`gsl::Owner`, `gsl::Pointer`, `clang::lifetimebound` and
+`clang::lifetime_capture_by` are Clang's own;
 cppfrontier registers the others with its Clang, which accepts them as
 written. Another compiler does not know them, so a header that is also
 compiled elsewhere uses the macros of `cpp2borrow.h`. Each tests
@@ -116,7 +212,10 @@ public:
 
 Without a marking, a function's result borrows what its type says: a
 reference or a pointer borrows an address of what its object or its
-`lifetimebound` arguments own, a class that is a borrow a position.
+`lifetimebound` arguments own, a class that is a borrow a position. A
+pointer argument to an owner is borrowed as a reference to it is: what
+`std::get_if<0>(v&)` returns borrows the alternative inside `v`, which
+`v = x` invalidates.
 
 ## Borrow rules files
 
@@ -139,6 +238,13 @@ parameter list is preferred over one without; a later rule for the same
 declaration replaces an earlier one, and a rule's attributes replace the
 ones in the source of the same kind. A file that cannot be read or parsed
 is `invalid-borrow-rules`, naming the file and line.
+
+The markings, in the source or from a rules file, are facts of the
+declarations for every check that reads Clang's, with or without this
+experiment: a class marked `gsl::Pointer` is a view to `dangling-view`
+too, a `clang::lifetimebound` parameter is one that a result borrows, and
+a function marked `cpp2::result("none")` returns no borrow of a
+temporary.
 
 `-experiment=invalidation-guarantees` first loads
 [`runtime/borrow-rules.txt`](../../runtime/borrow-rules.txt), the standard
@@ -234,10 +340,15 @@ main: () = {
 - A borrow follows member paths at each level, `p*.a` apart from `p*.b`,
   but not which element: a borrow of `grid[1][0]` is invalidated by
   `grid[0].push_back(x)`.
-- A borrow stored into a longer-lived object (a member, a capture, a
-  container of views) is not followed beyond the function that stores it.
-  So taking `v&` is a gap where the pointer escapes: after `h.target =
-  v&`, a call `h.grow()` that changes `v` through it invalidates nothing.
+- A borrow stored into an object that is not a local (a namespace-scope
+  object, an object reached through a pointer the function was not
+  given) is not followed. A holder's borrows are one set for all its
+  parts, and so are those of `this`'s pointer members in its methods and
+  of a closure called away from where it was made: a change through `a*`
+  invalidates a borrow of `b*`'s elements too.
+- A container of iterators, a parameter that keeps a borrow without
+  `lifetime_capture_by`, and `emplace_back`, which Clang does not mark,
+  are not followed.
 - A borrow returned from a function borrows what the function's summary
   says on any path, not per path.
 

@@ -372,3 +372,329 @@ main: () = {
     CHECK(has(result, "invalidated-view", 17));
     CHECK(views(result).size() == 2);
 }
+
+TEST_CASE("a borrow stored into a part of a local is followed through it", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(holder: type = {
+    public target: *std::vector<int>;
+    operator=: (out this, p: *std::vector<int>) = { target = p; }
+    grow: (inout this) = { target*.push_back(1); }
+    set: (inout this, p: *std::vector<int>) = { target = p; }
+}
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    e := v[0]&;
+    h: holder = (v&);
+    h.grow();
+    std::cout << e*;
+    w: std::vector<int> = (1);
+    f := w[0]&;
+    k: holder = (v&);
+    k.set(w&);
+    k.target*.push_back(2);
+    std::cout << f*;
+    x: std::vector<int> = (1);
+    g := x[0]&;
+    k.grow();
+    std::cout << g*;
+    u: std::vector<int> = (1);
+    m: holder = (u&);
+    m.target = v&;
+    e2 := v[0]&;
+    m.grow();
+    std::cout << e2* << h.target*.ssize() << k.target*.ssize() << m.target*.ssize();
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 12));
+    CHECK(has(result, "invalidated-view", 18));
+    CHECK(has(result, "invalidated-view", 28));
+    CHECK(views(result).size() == 3);
+}
+
+TEST_CASE("a container of views holds what its insertions refer into", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(fill: (inout views: std::vector<std::string_view>, s: std::string) = { views.push_back(s); }
+main: () = {
+    s: std::string = "a string long enough to live on the heap";
+    views: std::vector<std::string_view> = ();
+    views.push_back(s);
+    s = "other";
+    std::cout << views.size();
+    std::cout << views[0];
+    t: std::string = "another string long enough to live on the heap";
+    more: std::vector<std::string_view> = ();
+    fill(more, t);
+    t.clear();
+    for more do (view) { std::cout << view; }
+    u: std::string = "a third string long enough to live on the heap";
+    m: std::map<std::string_view, int> = ();
+    m[u] = 1;
+    first := m.begin()*.first;
+    u = "x";
+    std::cout << first;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK_FALSE(has(result, "invalidated-view", 7));
+    CHECK(has(result, "invalidated-view", 8));
+    CHECK(has(result, "invalidated-view", 13));
+    CHECK(views(result).size() == 2);
+}
+
+TEST_CASE("a closure refers into what its captures do", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(main: () = {
+    s: std::string = "a string long enough to live on the heap";
+    sv: std::string_view = s;
+    show := :() = std::cout << sv$;
+    s = "other";
+    show();
+    w: std::vector<int> = (1);
+    q := w[0]&;
+    grow := :() = w&$*.push_back(1);
+    std::cout << q*;
+    grow();
+    std::cout << q*;
+    n: std::vector<int> = (1);
+    look := :() = std::cout << n&$*.size();
+    r := n[0]&;
+    look();
+    std::cout << r*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 6));
+    CHECK_FALSE(has(result, "invalidated-view", 10));
+    CHECK(has(result, "invalidated-view", 12));
+    CHECK(views(result).size() == 2);
+}
+
+TEST_CASE("a change through a pointer parameter invalidates what it points to", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(grow: (p: *std::vector<int>) = { p*.push_back(1); }
+local: (p: *std::vector<int>) = {
+    e := p*[0]&;
+    p*.push_back(1);
+    std::cout << e*;
+}
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    e := v[0]&;
+    grow(v&);
+    std::cout << e*;
+    pv := v&;
+    f := v[0]&;
+    std::cout << f*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 5));
+    CHECK(has(result, "invalidated-view", 11));
+    CHECK(views(result).size() == 2);
+}
+
+TEST_CASE("a method that changes one member keeps borrows of another", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(two: type = {
+    public a: std::vector<int> = (1);
+    public b: std::vector<int> = (2);
+    grow_a: (inout this) = { a.push_back(1); }
+    grow_both: (inout this) = { grow_a(); this.b.push_back(2); }
+}
+main: () = {
+    t: two = ();
+    p := t.b[0]&;
+    t.grow_a();
+    std::cout << p*;
+    t.grow_both();
+    std::cout << p*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 13));
+    CHECK(views(result).size() == 1);
+}
+
+TEST_CASE("a virtual call runs the overriders the program defines", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(shape: @interface type = {
+    grow: (inout this, inout v: std::vector<int>);
+}
+keeper: type = {
+    this: shape = ();
+    grow: (override inout this, inout v: std::vector<int>) = { v[0] = 1; }
+}
+pusher: type = {
+    this: shape = ();
+    grow: (override inout this, inout v: std::vector<int>) = { _ = v.ssize(); }
+}
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    k: keeper = ();
+    s: *shape = k&;
+    e := v[0]&;
+    s*.grow(v);
+    std::cout << e*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(views(result).empty());
+}
+
+TEST_CASE("a virtual call invalidates what one of its overriders does", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(shape: @interface type = {
+    grow: (inout this, inout v: std::vector<int>);
+}
+keeper: type = {
+    this: shape = ();
+    grow: (override inout this, inout v: std::vector<int>) = { v[0] = 1; }
+}
+pusher: type = {
+    this: shape = ();
+    grow: (override inout this, inout v: std::vector<int>) = { v.push_back(1); }
+}
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    k: keeper = ();
+    s: *shape = k&;
+    e := v[0]&;
+    s*.grow(v);
+    std::cout << e*;
+    f := v[0]&;
+    k.grow(v);
+    std::cout << f*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 18));
+    CHECK(views(result).size() == 1);
+}
+
+TEST_CASE("std::get_if borrows the alternative of what its pointer points to", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(main: () = {
+    v: std::variant<int, std::string> = 1;
+    p := std::get_if<0>(v&);
+    v = std::string("a string long enough to live on the heap");
+    std::cout << (p != nullptr);
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 5));
+}
+
+TEST_CASE("a Cpp1 member call changes what its body changes", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(#include <iostream>
+#include <vector>
+struct box {
+    std::vector<int> items{1, 2};
+    int& first() { return items[0]; }
+    const int& first() const { return items[0]; }
+    int count() { items.push_back(0); return 1; }
+    int count() const { return 2; }
+    int* raw() { return items.data(); }
+    const int* raw() const { return items.data(); }
+    std::vector<int>::iterator start() { return items.begin(); }
+    std::vector<int>::const_iterator start() const { return items.begin(); }
+    int& other() & { return items[0]; }
+    const int& other() const& { return items[0]; }
+    int& wide(long) { return items[0]; }
+    const int& wide(int) const { return items[0]; }
+};
+int& pick(box& b) { return b.items[0]; }
+const int& pick(const box& b) { return b.items[0]; }
+void pick2(box& b) { b.items.clear(); }
+void pick2(const box&) { }
+main: () = {
+    b: box = ();
+    p := b.items[0]&;
+    _ = b.first();
+    std::cout << p*;
+    _ = b.count();
+    std::cout << p*;
+    q := b.items[0]&;
+    _ = b.raw();
+    _ = b.start();
+    _ = b.other();
+    _ = pick(b);
+    std::cout << q*;
+    r := b.items[0]&;
+    x: long = 1;
+    _ = b.wide(x);
+    std::cout << r*;
+    t := b.items[0]&;
+    pick2(b);
+    std::cout << t*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 28));
+    CHECK(has(result, "invalidated-view", 41));
+    CHECK(views(result).size() == 2);
+}
+
+TEST_CASE("a copy-on-write container's non-const begin changes it", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(#include <iostream>
+#include <memory>
+#include <vector>
+template<typename T> class cow_list {
+    std::shared_ptr<std::vector<T>> data_ = std::make_shared<std::vector<T>>();
+    void detach() { if (data_.use_count() > 1) data_ = std::make_shared<std::vector<T>>(*data_); }
+public:
+    using iterator = typename std::vector<T>::iterator;
+    using const_iterator = typename std::vector<T>::const_iterator;
+    iterator begin() { detach(); return data_->begin(); }
+    iterator end() { detach(); return data_->end(); }
+    const_iterator begin() const { return data_->cbegin(); }
+    const_iterator end() const { return data_->cend(); }
+    T& operator[](std::size_t i) { detach(); return (*data_)[i]; }
+    const T& operator[](std::size_t i) const { return (*data_)[i]; }
+    T& at(std::size_t i) { return (*data_)[i]; }
+    const T& at(std::size_t i) const { return (*data_)[i]; }
+    void push_back(const T& x) { detach(); data_->push_back(x); }
+    std::size_t size() const { return data_->size(); }
+};
+main: () = {
+    l: cow_list<int> = ();
+    l.push_back(1);
+    p := l.at(0)&;
+    _ = l.begin();
+    std::cout << p*;
+    q := l.at(0)&;
+    _ = l[0];
+    std::cout << q*;
+    r := l.at(0)&;
+    _ = l.at(0);
+    std::cout << r* << l.size();
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 26));
+    CHECK(has(result, "invalidated-view", 29));
+    CHECK(views(result).size() == 2);
+}
+
+TEST_CASE("each capture of a closure refers into what its own expression did", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(main: () = {
+    items: std::vector<int> = (1, 2);
+    out: std::vector<int> = ();
+    e := items[0]&;
+    copy := :() = { for items&$* do (x) { out&$*.push_back(x); } };
+    copy();
+    std::cout << e* << out.ssize();
+    grow := :() = items&$*.push_back(3);
+    grow();
+    std::cout << e*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 10));
+    CHECK(views(result).size() == 1);
+}
+
+TEST_CASE("an argument converted for a reference parameter is not changed by the call", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(main: () = {
+    s: std::string = "a string long enough to live on the heap";
+    views: std::vector<std::string_view> = ();
+    p := s[0]&;
+    views.push_back(s);
+    std::cout << p* << views[0];
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(views(result).empty());
+}

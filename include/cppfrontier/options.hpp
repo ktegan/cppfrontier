@@ -48,8 +48,8 @@ struct translation_options final {
     std::string header_guard;
     // The opt-in language experiments; a stage asks `experiments.enabled("name")`.
     experiment_set experiments;
-    // The borrow rules files of experiment `invalidated-view`, read after
-    // its defaults (`-borrow-rules=path`).
+    // The borrow rules files (`-borrow-rules=path`), read after the defaults
+    // of experiment `invalidation-guarantees`.
     std::vector<std::string> borrow_rules;
     // The decision round's choices, when Clang compiles the translation: a
     // definite last use is moved unless these keep it unmoved. Without them

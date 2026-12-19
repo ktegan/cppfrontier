@@ -669,10 +669,10 @@ auto translate(const std::string& source_data, translation_options options,
         result.source_map = result.lowered.main.line_map();
         result.diagnostics.insert(result.diagnostics.end(), emitted.diagnostics.begin(),
                                   emitted.diagnostics.end());
-        const auto& experiments = result.options.experiments;
-        if (experiments.enabled("invalidated-view")) {
-            auto loaded = load_borrow_rules(experiments.enabled("invalidation-guarantees"),
-                                            result.options.borrow_rules);
+        // The borrow rules mark declarations for every check that reads Clang's facts.
+        const auto defaults = result.options.experiments.enabled("invalidation-guarantees");
+        if (defaults || !result.options.borrow_rules.empty()) {
+            auto loaded = load_borrow_rules(defaults, result.options.borrow_rules);
             if (!loaded.error.empty()) {
                 result.diagnostics.push_back({"invalid-borrow-rules", diagnostic_severity::error, {},
                                               loaded.error});

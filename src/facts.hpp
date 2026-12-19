@@ -41,7 +41,8 @@ enum class gsl_category : std::uint8_t { none, owner, pointer, value };
 // What a non-const use through a function does to the borrows of what its
 // object owns, by its marking: nothing (`gsl::lifetime_const`), only those
 // of positions in it (`cpp2::lifetime_const("addresses")`), or all of them,
-// even for a const member or an accessor (`cpp2::invalidates`).
+// even for a const member or one whose body changes no structure
+// (`cpp2::invalidates`).
 enum class invalidation : std::uint8_t { derived, none, positions, all };
 
 // What a result that borrows its object's contents borrows, by its
@@ -99,11 +100,20 @@ struct type_info final {
     // An owner of one object through a unary `*` and no `begin`, as a smart
     // pointer: moving it transfers that object rather than moving it.
     bool handle = false;
+    // The type a reference refers to, or a pointer to an object points to.
+    std::optional<type_ref> pointee;
     // A class template specialization's type arguments, a pack's expanded.
     std::vector<type_ref> arguments;
     // What a list `(a, b)` initializes in order: an aggregate's bases and
     // members, a `std::pair`'s or `std::tuple`'s elements.
     std::vector<type_ref> elements;
+};
+
+// A function body that a call may run: the function's declaration when it is
+// declared in the translated file, and the context its body is bound in.
+struct callee_body final {
+    std::optional<cpp2_ref> cpp2_declaration;
+    context_id context = pattern_context;
 };
 
 // The function a call resolves to.
@@ -120,14 +130,20 @@ struct callee_info final {
     // `[[clang::lifetimebound]]` on the object and on each parameter.
     bool object_lifetimebound = false;
     std::vector<bool> lifetimebound;
+    // For each parameter, the operands that keep a borrow of its argument
+    // (`[[clang::lifetime_capture_by]]`, which Clang infers for a standard
+    // container's insertion of a borrow): `captured_by_object` for the
+    // object, else a parameter's index.
+    std::vector<std::vector<std::int32_t>> captured_by;
+    static constexpr std::int32_t captured_by_object = -1;
     bool constructor = false;
-    // An accessor: a non-const member function with a const overload of the
-    // same parameters, as `operator[]`, `begin` or `value`, or a free
-    // function with an overload taking const what it takes by non-const
-    // lvalue reference, as `std::get`.
-    bool accessor = false;
     // A virtual member function, whose call may run an override.
     bool dispatched = false;
+    // A virtual function's overriders that the translation defines, and
+    // whether they are all that can exist: the function or its class is
+    // final, or its class is declared in the translated file.
+    std::vector<callee_body> overriders;
+    bool overriders_known = false;
     // The function's markings, by its borrow rule or its attributes.
     invalidation invalidates = invalidation::derived;
     result_borrow result = result_borrow::derived;
@@ -138,6 +154,15 @@ struct callee_info final {
     // The context the callee's body is bound in: its instantiation's, or
     // else the pattern's.
     context_id context = pattern_context;
+};
+
+// What a Cpp1 function's body changes in structure, beyond writing
+// elements through pointers: its object and what its non-const reference
+// parameters bind. Unknown without a body Clang has.
+struct body_effect final {
+    bool known = false;
+    bool object = false;
+    std::vector<bool> parameters;
 };
 
 struct decl_info final {
@@ -181,6 +206,8 @@ public:
     [[nodiscard]] virtual auto same(type_ref left, type_ref right) const -> bool = 0;
     [[nodiscard]] virtual auto satisfies(type_ref value, std::string_view concept_name) const
         -> std::optional<bool> = 0;
+    // The effect of the body of `function`, a Cpp1 function a call resolves to.
+    [[nodiscard]] virtual auto effect(decl_ref function) const -> body_effect { (void)function; return {}; }
 };
 
 // The facts of one file of a translation, its main file (0) or a header
@@ -207,6 +234,7 @@ public:
     [[nodiscard]] auto same(type_ref left, type_ref right) const -> bool override;
     [[nodiscard]] auto satisfies(type_ref value, std::string_view concept_name) const
         -> std::optional<bool> override;
+    [[nodiscard]] auto effect(decl_ref function) const -> body_effect override { return all_.effect(function); }
 
 private:
     [[nodiscard]] auto in(cpp2_ref node) const -> cpp2_ref;

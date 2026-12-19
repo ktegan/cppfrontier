@@ -189,11 +189,13 @@ The project, its namespace, include paths and targets are named
 - `src/invalidated_view.cpp`: `check_invalidated_view`, the
   `invalidated-view` experiment's flow analysis of each function body (a
   client of `flow::forward_analysis`) in each instantiation, which follows
-  what each borrow refers into and the invalidations of the callees Clang
-  chose, summarizing this program's Cpp2 functions from their bodies.
+  what each borrow and holder refers into and the invalidations of the
+  callees Clang chose, summarizing this program's Cpp2 functions from their
+  bodies (a virtual one with the overriders the binder records when they
+  are all known).
 - `src/borrow_rules.*`: borrow rules files, which attach the borrow
   attributes to declarations by name; the binder applies them in
-  `marks_of`.
+  `marks_of`, so they are facts for every typed check.
 - `src/try_operator.cpp`: `check_try_operator`, where the `try-operator`
   experiment's `?` may appear, and the typed `check_try_return_type`, that
   the function's return type in Clang's facts is a `std::expected` or
@@ -863,6 +865,11 @@ translator and Clang, and none of them includes Clang's:
   program itself checks a type against. The command line binds every
   translation that Clang checks, and the language server each check of a
   document.
+- `src/clang/body_summary.*`: `body_summaries`, what the body of a Cpp1
+  function a call resolves to changes in structure (its object, what its
+  reference parameters bind), read from Clang's AST when first asked and
+  kept per function; `clang_facts::effect` answers from it while the AST
+  lives, for `invalidated-view`.
 - `src/clang/preamble.hpp`: `document_checker`, which checks one document's
   translation again after each edit. A prefix of its lowered text is a
   Clang `PrecompiledPreamble`, chained on the precompiled runtime and built

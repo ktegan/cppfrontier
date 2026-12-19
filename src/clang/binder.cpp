@@ -240,61 +240,6 @@ auto object_lifetimebound(const FunctionDecl* function) -> bool {
     return false;
 }
 
-// The declaration whose signature `function` has: a template's pattern for
-// a specialization of a function template.
-auto signature_of(const FunctionDecl* function) -> const FunctionDecl* {
-    if (const auto* primary = function->getPrimaryTemplate()) return primary->getTemplatedDecl();
-    return function;
-}
-
-// `callee_info::accessor`: a non-const member function with a const
-// overload of the same parameters and reference qualifier, or a free
-// function with an overload that takes const one or more of the objects it
-// takes by non-const lvalue reference, the others the same.
-auto accessor(const FunctionDecl* function) -> bool {
-    const auto* base = signature_of(function);
-    const auto* method = dyn_cast<CXXMethodDecl>(base);
-    const auto member = method && method->isImplicitObjectMemberFunction();
-    if (member && method->isConst()) return false;
-    auto& context = base->getASTContext();
-    const auto same = [&](QualType left, QualType right) { return context.hasSameType(left, right); };
-    const auto constant = [&](QualType mutable_type, QualType const_type) {
-        const auto* left = mutable_type->getAs<LValueReferenceType>();
-        const auto* right = const_type->getAs<LValueReferenceType>();
-        return left && right && !left->getPointeeType().isConstQualified() &&
-            right->getPointeeType().isConstQualified() &&
-            same(left->getPointeeType(), right->getPointeeType().getUnqualifiedType());
-    };
-    const auto templated = base->getDescribedFunctionTemplate() != nullptr;
-    for (const auto* found : base->getDeclContext()->lookup(base->getDeclName())) {
-        if (const auto* shadow = dyn_cast<UsingShadowDecl>(found)) found = shadow->getTargetDecl();
-        const auto* other = dyn_cast<FunctionDecl>(found);
-        if (const auto* pattern = dyn_cast<FunctionTemplateDecl>(found)) other = pattern->getTemplatedDecl();
-        if (!other || other == base || other->getNumParams() != base->getNumParams() ||
-            (other->getDescribedFunctionTemplate() != nullptr) != templated) {
-            continue;
-        }
-        if (member) {
-            const auto* candidate = dyn_cast<CXXMethodDecl>(other);
-            if (!candidate || !candidate->isImplicitObjectMemberFunction() || !candidate->isConst() ||
-                candidate->getRefQualifier() != method->getRefQualifier()) {
-                continue;
-            }
-        }
-        auto differs = member;
-        auto all = true;
-        for (unsigned index = 0; index < base->getNumParams() && all; ++index) {
-            const auto left = base->getParamDecl(index)->getType();
-            const auto right = other->getParamDecl(index)->getType();
-            if (same(left, right)) continue;
-            all = !member && constant(left, right);
-            differs = true;
-        }
-        if (all && differs) return true;
-    }
-    return false;
-}
-
 // A Clang node's facts before they are placed on the Cpp2 node its text was made for.
 struct record final {
     binding fact;
@@ -380,6 +325,7 @@ public:
         auto* function = dyn_cast<FunctionDecl>(declaration);
         if (!function) return RecursiveASTVisitor::TraverseDecl(declaration);
         if (!visited_.insert(declaration).second) return true;
+        if (const auto* method = dyn_cast<CXXMethodDecl>(function)) note_overrider(method, method);
         const auto instantiated = !function->isDependentContext() &&
             (function->isTemplateInstantiation() || is_variant(function));
         push(function->isDependentContext(), instantiated ? declaration : nullptr);
@@ -1192,8 +1138,12 @@ private:
         for (const auto element : elements_of(object)) {
             if (const auto found = type_ref_of(element)) elements.push_back(*found);
         }
+        auto pointee = std::optional<type_ref>{};
+        if (canonical->isReferenceType()) pointee = type_ref_of(canonical.getNonReferenceType());
+        else if (object->isPointerType() && !object->isFunctionPointerType()) pointee = type_ref_of(object->getPointeeType());
         result_.types_[reference].info.arguments = std::move(arguments);
         result_.types_[reference].info.elements = std::move(elements);
+        result_.types_[reference].info.pointee = pointee;
         return reference;
     }
 
@@ -1207,6 +1157,17 @@ private:
         case borrow_kind::unset: return gsl_category::none;
         }
         return gsl_category::none;
+    }
+
+    // Records `overrider` as an overrider of what `method` overrides, and of what that overrides.
+    auto note_overrider(const CXXMethodDecl* method, const CXXMethodDecl* overrider) -> void {
+        for (const auto* overridden : method->overridden_methods()) {
+            auto& found = overriders_[overridden->getCanonicalDecl()];
+            const auto* canonical = overrider->getCanonicalDecl();
+            if (std::ranges::find(found, canonical, &std::pair<const FunctionDecl*, decl_ref>::first) != found.end()) continue;
+            found.emplace_back(canonical, *decl_ref_of(overrider));
+            note_overrider(overridden, overrider);
+        }
     }
 
     // The borrow markings of `declaration`: its borrow rule's, then its
@@ -1522,6 +1483,20 @@ private:
             if (index < value.lifetimebound.size()) value.lifetimebound[index] = true;
         }
         value.object_lifetimebound = marks.this_bound;
+        const auto* method = dyn_cast<CXXMethodDecl>(function);
+        const auto implicit_object = method && method->isImplicitObjectMemberFunction();
+        value.captured_by.resize(value.parameters.size());
+        for (unsigned index = 0; index < value.parameters.size(); ++index) {
+            const auto* capture = function->getParamDecl(index)->getAttr<LifetimeCaptureByAttr>();
+            if (!capture) continue;
+            // In a member function, 0 is the object and n the parameter n - 1.
+            for (const auto by : capture->params()) {
+                if (implicit_object && by == LifetimeCaptureByAttr::This) {
+                    value.captured_by[index].push_back(callee_info::captured_by_object);
+                }
+                else if (by >= (implicit_object ? 1 : 0)) value.captured_by[index].push_back(by - (implicit_object ? 1 : 0));
+            }
+        }
         value.invalidates = marks.effect == borrow_effect::lifetime_const ? invalidation::none
             : marks.effect == borrow_effect::keeps_addresses              ? invalidation::positions
             : marks.effect == borrow_effect::invalidates                  ? invalidation::all
@@ -1531,15 +1506,20 @@ private:
             : marks.result == borrow_result::nothing            ? result_borrow::nothing
                                                                 : result_borrow::derived;
         value.constructor = isa<CXXConstructorDecl>(function);
-        if (const auto* method = dyn_cast<CXXMethodDecl>(function);
-            method && method->isImplicitObjectMemberFunction() && !isa<CXXConstructorDecl>(method)) {
+        if (implicit_object && !value.constructor) {
             value.object = method->isConst() ? passing::in
                 : method->getRefQualifier() == RQ_RValue ? passing::move : passing::inout;
             value.dispatched = method->isVirtual();
+            if (value.dispatched) {
+                const auto* parent = method->getParent();
+                value.overriders_known = method->hasAttr<FinalAttr>() || parent->hasAttr<FinalAttr>() ||
+                    base_of(sources_.getFileID(sources_.getExpansionLoc(parent->getLocation()))) == 0u;
+                dispatched_.emplace_back(result_.callees_.size(), method->getCanonicalDecl());
+            }
         }
-        value.accessor = !value.constructor && accessor(function);
         // Filled in when the callee's Cpp2 declaration is placed.
         callee_functions_.push_back({result_.callees_.size(), value.function, function->getCanonicalDecl()});
+        result_.functions_.emplace(value.function, function);
         result_.callees_.push_back(std::move(value));
         return static_cast<std::uint32_t>(result_.callees_.size() - 1);
     }
@@ -1722,10 +1702,19 @@ private:
             return range.node;
         };
         for (const auto& [index, at] : declarations_) result_.decls_[index].cpp2 = owner(at);
+        const auto context_of = [&](const FunctionDecl* declaration) {
+            const auto found = function_contexts_.find(declaration);
+            return found != function_contexts_.end() ? found->second : pattern_context;
+        };
         for (const auto& [index, function, declaration] : callee_functions_) {
             result_.callees_[index].cpp2_declaration = result_.decls_[function].cpp2;
-            if (const auto found = function_contexts_.find(declaration); found != function_contexts_.end()) {
-                result_.callees_[index].context = found->second;
+            result_.callees_[index].context = context_of(declaration);
+        }
+        for (const auto& [index, method] : dispatched_) {
+            const auto found = overriders_.find(method);
+            if (found == overriders_.end()) continue;
+            for (const auto& [overrider, reference] : found->second) {
+                result_.callees_[index].overriders.push_back({result_.decls_[reference].cpp2, context_of(overrider)});
             }
         }
         for (const auto& [index, at] : pending_entities_) {
@@ -1785,6 +1774,11 @@ private:
         const FunctionDecl* declaration = nullptr;
     };
     std::vector<callee_function> callee_functions_;
+    // The callees that are virtual functions, by their canonical declarations.
+    std::vector<std::pair<std::size_t, const CXXMethodDecl*>> dispatched_;
+    // The overriders of each virtual function that the translation defines,
+    // with their declarations, by canonical declaration.
+    std::unordered_map<const CXXMethodDecl*, std::vector<std::pair<const FunctionDecl*, decl_ref>>> overriders_;
     // The context of each function that is one of its own, by canonical declaration.
     std::unordered_map<const FunctionDecl*, context_id> function_contexts_;
     std::vector<std::pair<std::size_t, std::uint32_t>> pending_entities_;

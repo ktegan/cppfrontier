@@ -169,7 +169,7 @@ auto print_help(std::vector<flag> flags) -> void {
               << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "experiment=name"
               << "Enable experiment 'name' - 'list' lists them, 'all' enables all\n"
               << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "borrow-rules=path"
-              << "Read invalidated-view's borrow rules from 'path' too (repeatable)\n";
+              << "Read borrow rules, markings of declarations, from 'path' too (repeatable)\n";
     std::cout << "\nCompilation by Clang in process (not in cppfront): Clang checks each translation,\n"
                  "the typed checks read the types and callees it finds, and the Cpp1 is written\n"
                  "only without errors\n";

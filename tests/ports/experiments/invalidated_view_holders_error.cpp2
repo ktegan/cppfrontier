@@ -1,0 +1,41 @@
+// Experiment invalidated-view (docs/experiments/invalidated-view.md): a
+// borrow stored into a holder, a member of a local, a container of views or
+// a closure's capture, is followed, and so is a change through it.
+// flags: -experiment=invalidated-view
+// errors-from: clang
+// expect-error: e refers into v, which 'h.grow()' on line 25 may invalidate
+// expect-error: views refers into s, which 's="other"' on line 30 may invalidate
+// expect-error: show refers into s, which 's="again"' on line 34 may invalidate
+// expect-error: f refers into w, which 'push()' on line 39 may invalidate
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+holder: type = {
+    public target: *std::vector<int>;
+    operator=: (out this, p: *std::vector<int>) = { target = p; }
+    grow: (inout this) = { target*.push_back(1); }
+}
+
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    e := v[0]&;
+    h: holder = (v&);
+    h.grow();
+    std::cout << e* << "\n";
+    s: std::string = "a string long enough to live on the heap";
+    views: std::vector<std::string_view> = ();
+    views.push_back(s);
+    s = "other";
+    std::cout << views.size() << " " << views[0] << "\n";
+    sv: std::string_view = s;
+    show := :() = std::cout << sv$ << "\n";
+    s = "again";
+    show();
+    w: std::vector<int> = (1);
+    f := w[0]&;
+    push := :() = w&$*.push_back(1);
+    push();
+    std::cout << f* << h.target*.ssize() << "\n";
+}

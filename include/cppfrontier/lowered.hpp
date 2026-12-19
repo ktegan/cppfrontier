@@ -129,8 +129,8 @@ struct lowered_unit final {
     std::vector<lowered_file> headers;
     // The runtime headers `main` includes, such as "cpp2util.h".
     std::vector<std::string> runtime_headers;
-    // The borrow rules of experiment `invalidated-view`, which mark
-    // declarations as their attributes would, or null.
+    // The borrow rules, which mark declarations as their attributes would
+    // for every check that reads Clang's facts, or null.
     std::shared_ptr<const borrow_rules> rules;
 };
 
