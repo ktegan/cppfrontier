@@ -804,7 +804,7 @@ main: () = {
     CHECK(views(result).size() == 2);
 }
 
-TEST_CASE("-strict-borrows takes a function nothing describes to return a borrow of its arguments",
+TEST_CASE("strict borrows take a function nothing describes to return a borrow of its arguments",
           "[experiments][invalidated-view]") {
     const auto source = std::string{R"(const int& pick(const std::vector<int>& v);
 const int* find_in(const std::vector<int>* v);
