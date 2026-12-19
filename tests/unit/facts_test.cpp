@@ -102,7 +102,8 @@ TEST_CASE("the registry runs its checks in order, the typed ones after Clang", "
         const auto typed = entry.name == "pointer-safety" || entry.name == "operand-types" ||
             entry.name == "dangling-views" || entry.name == "returned-views" ||
             entry.name == "inspect-exhaustiveness" || entry.name == "try-return-type" ||
-            entry.name == "exclusivity" || entry.name == "use-after-move" || entry.name == "linear";
+            entry.name == "exclusivity" || entry.name == "use-after-move" || entry.name == "linear" ||
+            entry.name == "invalidated-view";
         CHECK(entry.phase == (typed ? check_phase::typed : check_phase::pre_clang));
         CHECK(entry.run != nullptr);
         names.push_back(entry.name);
@@ -111,7 +112,8 @@ TEST_CASE("the registry runs its checks in order, the typed ones after Clang", "
                                                  "operand-types", "dangling-views", "returned-views",
                                                  "inspect-patterns", "try-operator",
                                                  "inspect-exhaustiveness", "try-return-type",
-                                                 "exclusivity", "use-after-move", "linear"});
+                                                 "exclusivity", "use-after-move", "linear",
+                                                 "invalidated-view"});
     auto options = translation_options{};
     CHECK(has_checks(check_phase::typed, options));
     CHECK(has_checks(check_phase::pre_clang, options));

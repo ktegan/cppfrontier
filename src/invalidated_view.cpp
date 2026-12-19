@@ -1073,7 +1073,7 @@ private:
             else if (!writes && local->carried && reader.context.loop_diagnostics != nullptr) {
                 report_use(entry, *local, token_at(text, node.first, reader.statement), reader.context);
             }
-            if (local->reference) result.in = local->held.empty() ? loans{loan{entry, "", 0}} : local->held;
+            if (local->reference && !local->held.empty()) result.in = local->held;
             else result.in = {loan{entry, "", 0}};
             if (local->borrow) result.to = local->held;
             return result;
