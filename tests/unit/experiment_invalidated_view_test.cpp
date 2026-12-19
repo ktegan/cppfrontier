@@ -976,3 +976,90 @@ main: () = {
     CHECK(has(result, "invalidated-view", 10));
     CHECK(views(result).size() == 2);
 }
+
+TEST_CASE("a reference member is a pointer member that is never null", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(#include <iostream>
+#include <vector>
+struct adder {
+    std::vector<int>& v;
+    int count = 0;
+    explicit adder(std::vector<int>& x) : v(x) {}
+    void add(int n) { v.push_back(n); ++count; }
+    void bump() { ++count; }
+    int first() { return v[0]; }
+};
+struct padder {
+    std::vector<int>* v;
+    explicit padder(std::vector<int>* x) : v(x) {}
+    void add(int n) { v->push_back(n); }
+};
+struct viewer {
+    const std::vector<int>& v;
+    int count = 0;
+    explicit viewer(const std::vector<int>& x) : v(x) {}
+    int total() { ++count; return v[0] + v[1]; }
+};
+void fill(std::vector<int>& v) { adder a(v); a.add(1); }
+void touch(std::vector<int>& v) { adder a(v); a.bump(); }
+main: () = {
+    w: std::vector<int> = (1, 2);
+    e := w[0]&;
+    a: adder = (w);
+    a.add(3);
+    std::cout << e*;
+    f := w[0]&;
+    b: padder = (w&);
+    b.add(3);
+    std::cout << f*;
+    g := w[0]&;
+    c := adder(w);
+    c.add(4);
+    std::cout << g*;
+    h := w[0]&;
+    k: adder = (w);
+    k.bump();
+    std::cout << k.first() << h*;
+    d: viewer = (w);
+    std::cout << d.total() << h*;
+    fill(w);
+    std::cout << h*;
+    i := w[0]&;
+    touch(w);
+    std::cout << i*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 29));
+    CHECK(has(result, "invalidated-view", 33));
+    CHECK(has(result, "invalidated-view", 37));
+    CHECK(has(result, "invalidated-view", 45));
+    CHECK(views(result).size() == 4);
+}
+
+TEST_CASE("node containers' insertions keep their behaviour through a holder of the container",
+          "[experiments][invalidated-view]") {
+    const auto source = std::string{R"(main: () = {
+    m: std::map<int, int> = ();
+    m[1] = 2;
+    r := m[1]&;
+    m.insert(std::pair(2, 3));
+    std::cout << r*;
+    s: std::set<int> = (1, 2);
+    i := s.begin();
+    s.insert(3);
+    std::cout << i*;
+    n := m.begin();
+    m.emplace(4, 5);
+    std::cout << n*.second;
+}
+)"};
+    const auto without = translate(source, {}, {}, false);
+    INFO(Catch::rangeToString(views(without)));
+    CHECK(has(without, "invalidated-view", 6));
+    CHECK(has(without, "invalidated-view", 10));
+    CHECK(has(without, "invalidated-view", 13));
+    CHECK(views(without).size() == 3);
+    const auto with = translate(source);
+    INFO(Catch::rangeToString(views(with)));
+    CHECK(views(with).empty());
+}

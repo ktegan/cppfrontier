@@ -181,8 +181,8 @@ inline auto element_index(const expression_text& text, const expression& node, c
 // reference and pointer parameters. An operand's objects are at a depth,
 // the pointers followed from it: 0 is the object a reference binds, 1 what
 // a pointer it holds, or a pointer parameter, points to. For each operand,
-// the shallowest depth at which the body may change an object's structure,
-// which invalidates the borrows of what that object owns (ending an
+// the depths at which the body may change an object's structure, bit d for
+// depth d, which invalidates the borrows of what that object owns (ending an
 // object's lifetime changes what holds it, one shallower). And the borrows
 // it stores: into an operand's object at a depth, of an operand's object at
 // a depth. And the depth of each operand's object that its reference result
@@ -198,11 +198,19 @@ struct body_effect final {
         place from;
     };
     bool known = false;
-    std::optional<std::uint8_t> object;
-    std::vector<std::optional<std::uint8_t>> parameters;
+    std::uint8_t object = 0;
+    std::vector<std::uint8_t> parameters;
     std::vector<store> stores;
     std::optional<std::uint8_t> returns_object;
     std::vector<std::optional<std::uint8_t>> returns_parameters;
+
+    // The shallowest depth from `from` in `depths`.
+    [[nodiscard]] static auto shallowest(std::uint8_t depths, std::uint8_t from = 0) -> std::optional<std::uint8_t> {
+        for (auto depth = from; depth < 8; ++depth) {
+            if ((depths >> depth) & 1u) return depth;
+        }
+        return std::nullopt;
+    }
 };
 
 struct decl_info final {

@@ -14,13 +14,15 @@ namespace cppfrontier {
 // What the body of a Cpp1 function does to its operands, its object and
 // its reference and pointer parameters, read from Clang's AST and kept per
 // function. A body reaches an operand's objects at a depth, the pointers
-// followed from it: through `.` members (a reference member's object
-// counts as a part), a local reference or pointer to one, a local
-// constructed with one by non-const reference (which may keep it) and a
-// reference or pointer a callee returns to one, at the same depth; through
-// `*`, `->` or `[]` on a pointer it holds or `[]` on an array, one deeper,
-// as an owner's elements are. A pointer parameter's object is at depth 1.
-// One rule, applied recursively:
+// followed from it: through `.` members, a local reference or pointer to
+// one and a reference or pointer a callee returns to one, at the same
+// depth; through `*`, `->` or `[]` on a pointer it holds, `[]` on an array
+// and a reference member, a pointer that is never null, one deeper, as an
+// owner's elements are. A pointer parameter's object is at depth 1. A local
+// constructed with one by non-const reference or pointer may keep it, so
+// it holds it: the local's objects one deeper are the operand's. Each depth
+// changed is recorded, so a change to a holder's own member keeps one
+// through its pointers. One rule, applied recursively:
 // assigning an object or a part of it, `++` or `--`, a non-const member
 // call whose body changes its object, and passing it to a non-const
 // reference or pointer parameter whose body changes it, change its

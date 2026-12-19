@@ -69,6 +69,9 @@ aggregate with a pointer or view member, a closure, a container of views.
 The check follows what each local holder's borrows refer into:
 
 - storing into a part of it, `h.target = v&` or `views[0] = s`;
+- constructing it with an argument passed by non-const reference or a
+  pointer, which it may keep: `a: adder = (w)`, with a Cpp1 constructor
+  `adder(std::vector<int>& x)`, holds `w`, as `b: padder = (w&)` does;
 - a call that keeps an argument, as `views.push_back(s)` or `m[s] = 1` on
   a container of views: a parameter marked
   `[[clang::lifetime_capture_by(this)]]` or another parameter, which Clang
@@ -105,13 +108,15 @@ applied recursively through the callees' bodies, says how deep a body
 changes the structure of each operand: its object, what a non-const
 reference parameter binds, and what a non-const pointer parameter points
 to. A place in the body is at a *depth* of the operand: the number of
-pointers followed from it. Its members through `.` (a reference member's
-object included), a local reference or pointer to one, a local
-constructed with one by non-const reference (which may keep it) and a
-reference or pointer a callee returns to one are at the same depth;
-`*`, `->` or `[]` on a pointer it holds, or `[]` on an array, is one
-deeper, and what a pointer parameter points to is at depth 1. A body
-changes the structure at a depth when:
+pointers followed from it. Its members through `.`, a local reference or
+pointer to one and a reference or pointer a callee returns to one are at
+the same depth; `*`, `->` or `[]` on a pointer it holds, `[]` on an
+array, and a reference member's object are one deeper, since a reference
+member is a pointer that is never null; what a pointer parameter points
+to is at depth 1. A local constructed with an operand by non-const
+reference or pointer may keep it, so it holds it: what is one deeper
+from the local is the operand's, and a change to the local's own members
+is not. A body changes the structure at a depth when:
 
 - it assigns to a place there, as `_M_impl._M_finish`, or increments it;
 - it calls a non-const member function on a place, or passes one to a
@@ -142,7 +147,9 @@ change at depth 0 changes only the pointer. So `operator[]`, `at`, `front`, `beg
 copy-on-write container's non-const `begin()`, which may copy shared
 storage first, assigns its storage member, so it invalidates. A result
 the body returns at depth *d* of an operand is in what that owns *d*
-owners deep, at least one.
+owners deep, at least one. A summary keeps every depth at which it
+changes an operand, so `v.push_back(n); ++count;` through a reference
+member `v` changes what the object holds as well as the object.
 
 A body that stores a pointer to what one operand reaches into a place of
 another, as `target = &v` in a member function, keeps it: the caller's
@@ -376,6 +383,9 @@ The check trusts that:
 - a function with no visible body changes everything it is given by
   non-const reference or pointer;
 - a const member function with no visible body changes nothing;
+- an object constructed with an argument by non-const reference or by
+  pointer may keep it, and one it takes by value or const reference is
+  not changed through the object;
 - different decimal integer literal indexes, `v[0]` and `v[1]`, name
   different elements, unless the `operator[]` is marked
   `cpp2::aliasing_index`; `exclusivity` takes the same rule.
@@ -395,6 +405,9 @@ The check trusts that:
   parts, and so are those of `this`'s pointer members in its methods and
   of a closure called away from where it was made: a change through `a*`
   invalidates a borrow of `b*`'s elements too.
+- A borrow or holder constructed from an owner, `a: adder = (w)`, is
+  also taken to view the owner's elements, as `std::span` does, so a
+  change to `w`'s elements ends `a` although it holds only `w`.
 - A container of iterators, a parameter that keeps a borrow without
   `lifetime_capture_by`, and `emplace_back`, which Clang does not mark,
   are not followed.

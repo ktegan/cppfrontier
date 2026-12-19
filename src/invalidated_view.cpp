@@ -302,6 +302,7 @@ public:
         }
         if (!initialized || (!local.borrow && !local.reference && !local.holder)) return;
         local.held = local.reference ? initialized->value.in : stored(*type, *initialized);
+        if (!local.reference) add(local.held, kept(in_.known.callee(declared_node(entry), context_), initialized->items));
         if (bound_refers) local.to = initialized->value.to;
     }
 
@@ -320,12 +321,13 @@ public:
             for (const auto& child : tree.root.children) read(tree, child, reader);
             return;
         }
-        auto value = read(tree, *whole, reader);
+        auto items = std::vector<referents>{};
+        auto value = read_list(tree, *whole, reader, items);
         const auto* loop = std::get_if<statement::loop_form>(&statement.form);
         if (statement.kind == statement_kind::for_statement && loop != nullptr && &text == &loop->condition) {
             ranges_[&statement] = {contents(tree, *whole, value), spelled(tree, *whole), elements_refer(tree, *whole, value)};
         }
-        if (kind == flow::text_kind::initializer) initializer_ = initialized{std::move(value), &tree, whole};
+        if (kind == flow::text_kind::initializer) initializer_ = initialized{std::move(value), &tree, whole, std::move(items)};
         if (summary_ != nullptr && statement.kind == statement_kind::return_statement) returned(tree, *whole, value);
         check_range(statement, text, state, context);
     }
@@ -454,6 +456,8 @@ private:
         referents value;
         const expression_text* text = nullptr;
         const expression* node = nullptr;
+        // The values of a list `(a, b)`'s items, or the single value's.
+        std::vector<referents> items;
     };
     std::optional<initialized> initializer_;
 
@@ -558,9 +562,14 @@ private:
             end.column += static_cast<std::uint32_t>(text.source().size() + 1);
             return type_at({0, {*begin, end}, node_kind::capture});
         }
+        return type_at(declared_node(entry));
+    }
+
+    // The name that declares `entry`, which also names the constructor it calls.
+    [[nodiscard]] static auto declared_node(const scope_entry& entry) -> cpp2_ref {
         auto end = entry.span.begin;
         end.column += static_cast<std::uint32_t>(entry.name.size());
-        return type_at({0, {entry.span.begin, end}, node_kind::name});
+        return {0, {entry.span.begin, end}, node_kind::name};
     }
 
     [[nodiscard]] auto name_at(const expression_text& text, std::size_t index, scope_point point) const
@@ -730,17 +739,17 @@ private:
         return false;
     }
 
-    // The shallowest depth, in pointers followed, at which a Cpp1 callee's
-    // body may change the structure of what its object (`parameter` none)
-    // or its parameter binds or points to: 0 for a virtual call, which may
-    // run an override, and a body not known.
-    [[nodiscard]] auto changed_depth(const callee_info& callee, std::optional<std::size_t> parameter) const
-        -> std::optional<std::uint8_t> {
-        if (callee.dispatched) return 0;
-        const auto effect = in_.known.effect(callee.function);
-        if (!effect.known) return 0;
-        if (!parameter) return effect.object;
-        return *parameter < effect.parameters.size() ? effect.parameters[*parameter] : std::nullopt;
+    // The shallowest depth from `from`, in pointers followed, at which a
+    // Cpp1 callee's body may change the structure of what its object
+    // (`parameter` none) or its parameter binds or points to: 0 for a
+    // virtual call, which may run an override, and a body not known.
+    [[nodiscard]] auto changed_depth(const callee_info& callee, std::optional<std::size_t> parameter,
+                                     std::uint8_t from = 0) const -> std::optional<std::uint8_t> {
+        const auto effect = callee.dispatched ? body_effect{} : in_.known.effect(callee.function);
+        const auto depths = !effect.known ? std::uint8_t{1}
+            : !parameter                  ? effect.object
+            : *parameter < effect.parameters.size() ? effect.parameters[*parameter] : std::uint8_t{0};
+        return body_effect::shallowest(depths, from);
     }
 
     // What the values of the objects `values` refer into, `times` over: a
@@ -782,6 +791,22 @@ private:
                      const std::shared_ptr<const ending>& why) -> void {
         end(facts, objects, static_cast<std::uint8_t>(hops + 1), false, conditional, why);
         if (hops > 0) end_through(facts, values_of(facts, objects), static_cast<std::uint8_t>(hops - 1), conditional, why);
+    }
+
+    // The objects a constructor `callee` may keep, as it may keep a pointer
+    // argument: each argument it takes by non-const reference, of `items`.
+    [[nodiscard]] auto kept(const std::optional<callee_info>& callee, const std::vector<referents>& items) const
+        -> loans {
+        auto result = loans{};
+        if (!callee || !callee->constructor) return result;
+        for (std::size_t index = 0; index < items.size() && index < callee->parameter_types.size(); ++index) {
+            const auto& type = info(callee->parameter_types[index]);
+            const auto how = index < callee->parameters.size() ? callee->parameters[index] : passing::in;
+            if (type.reference && type.pointee && !info(*type.pointee).is_const && how != passing::move) {
+                add(result, items[index].in);
+            }
+        }
+        return result;
     }
 
     // What a value of `node` stored in an object of type `target` refers
@@ -1058,8 +1083,8 @@ private:
                     !(pointer || (how && changes(*how)))) {
                     return;
                 }
-                const auto depth = changed_depth(callee, parameter);
-                if (!depth || *depth == 0) return;
+                const auto depth = changed_depth(callee, parameter, 1);
+                if (!depth) return;
                 auto why = *ending_of(*operand);
                 why.referred = true;
                 end_through(reader.state.facts, value.to, static_cast<std::uint8_t>(*depth - 1), reader.conditional,
@@ -1223,6 +1248,23 @@ private:
             std::ranges::find(summary_->captures, value.root) != summary_->captures.end();
     }
 
+    // The value of a list `(a, b)`, which initializes a borrow that refers
+    // into what its items do, or of a single value; and each item's.
+    auto read_list(const expression_text& text, const expression& written, reading& reader,
+                   std::vector<referents>& items) -> referents {
+        const auto& node = ungrouped(text.tokens, written);
+        if (node.kind != expression_kind::group) {
+            items.push_back(read(text, node, reader));
+            return items.back();
+        }
+        auto result = referents{};
+        for (const auto& child : node.children) {
+            items.push_back(read(text, child, reader));
+            add(result.to, items.back().to);
+        }
+        return result;
+    }
+
     // What `node` refers into, reporting the uses of borrows that are not
     // valid and recording the invalidations it makes, in evaluation order.
     auto read(const expression_text& text, const expression& written, reading& reader, bool writes = false)
@@ -1248,10 +1290,10 @@ private:
                 }
             }
             return result;
-        case expression_kind::group:
-            // A list `(a, b)` initializes a borrow that refers into what its values do.
-            for (const auto& child : node.children) add(result.to, read(text, child, reader).to);
-            return result;
+        case expression_kind::group: {
+            auto items = std::vector<referents>{};
+            return read_list(text, node, reader, items);
+        }
         case expression_kind::argument: {
             if (node.children.empty()) return result;
             const auto& keyword = text.tokens[node.op].text;
@@ -1268,9 +1310,11 @@ private:
         }
         case expression_kind::typed_value: {
             if (node.children.size() < 2) return result;
-            const auto value = read(text, node.children.back(), reader);
+            auto items = std::vector<referents>{};
+            const auto value = read_list(text, node.children.back(), reader, items);
             const auto made = type_of(text, node);
             if (made) result.to = stored(*made, initialized{value, &text, &node.children.back()});
+            if (made && info(*made).refers) add(result.to, kept(callee_of(text, node), items));
             return result;
         }
         case expression_kind::binary: {
@@ -1308,6 +1352,7 @@ private:
             else if (made && borrow(*made)) {
                 for (const auto& value : values) add(result.to, value.to);
             }
+            if (made && info(*made).refers) add(result.to, kept(callee, values));
             return result;
         }
         if (node.kind == expression_kind::assignment && node.children.size() == 2) {

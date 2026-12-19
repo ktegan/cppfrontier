@@ -20,13 +20,31 @@ constexpr auto object_operand = body_effect::object_operand;
 // The deepest depth told apart, as invalidated-view's deepest owner level.
 constexpr auto deepest = 3;
 
-auto deeper(std::optional<place> value, int by) -> std::optional<place> {
-    if (value) value->depth = static_cast<std::uint8_t>(std::clamp(int{value->depth} + by, 0, deepest));
+// An operand's object at a depth; below 0, a local that holds a pointer
+// or reference to it, which is not the operand's.
+struct reach final {
+    std::int32_t operand = object_operand;
+    int depth = 0;
+};
+
+auto place_of(reach value) -> place { return {value.operand, static_cast<std::uint8_t>(value.depth)}; }
+
+// `by` pointers further; an operand's object ending stays a change to it, at 0.
+auto deeper(std::optional<reach> value, int by) -> std::optional<reach> {
+    if (value) value->depth = std::clamp(value->depth + by, std::min(value->depth, 0), deepest);
     return value;
 }
 
 auto lower(std::optional<std::uint8_t>& level, std::uint8_t found) -> void {
     if (!level || found < *level) level = found;
+}
+
+// Calls `visit` with each depth in `depths`, bit d for depth d.
+template<class Visit>
+auto each_depth(std::uint8_t depths, const Visit& visit) -> void {
+    for (auto depth = 0; depth <= deepest; ++depth) {
+        if ((depths >> depth) & 1u) visit(depth);
+    }
 }
 
 // `node` below parentheses and the casts that keep the object it designates.
@@ -107,7 +125,7 @@ public:
                 !method->getParent()->hasAttr<FinalAttr>();
             const auto& effect = summaries_.of(method);
             if (dispatched || !effect.known) change(operands.object);
-            else if (effect.object) change(deeper(operands.object, *effect.object));
+            else each_depth(effect.object, [&](int depth) { change(deeper(operands.object, depth)); });
         }
         pass(callee, operands);
         return true;
@@ -124,17 +142,17 @@ public:
         const auto found = type->isReferenceType() ? operand_of(node->getRetValue())
             : type->isPointerType()                 ? pointee_operand(node->getRetValue())
                                                     : std::nullopt;
-        if (!found) return true;
+        if (!found || found->depth < 0) return true;
         lower(found->operand == object_operand ? result_.returns_object
                                                : result_.returns_parameters[static_cast<std::size_t>(found->operand)],
-              found->depth);
+              static_cast<std::uint8_t>(found->depth));
         return true;
     }
 
 private:
     // A call's object, its operand when it is one, and its arguments.
     struct call_operands final {
-        std::optional<place> object;
+        std::optional<reach> object;
         std::vector<const Expr*> arguments;
         // A member call qualified with its class, which runs no override.
         bool qualified = false;
@@ -156,7 +174,7 @@ private:
     }
 
     // The place in this body of a callee's operand's object at a depth.
-    auto mapped(place value, const FunctionDecl& callee, const call_operands& operands) -> std::optional<place> {
+    auto mapped(place value, const FunctionDecl& callee, const call_operands& operands) -> std::optional<reach> {
         if (value.operand == object_operand) return deeper(operands.object, value.depth);
         const auto index = static_cast<std::size_t>(value.operand);
         if (index >= operands.arguments.size() || index >= callee.getNumParams()) return std::nullopt;
@@ -169,23 +187,24 @@ private:
     }
 
     // The structure of the object at `found` may change.
-    auto change(std::optional<place> found) -> void {
-        if (!found) return;
-        if (found->operand == object_operand) lower(result_.object, found->depth);
-        else lower(result_.parameters[static_cast<std::size_t>(found->operand)], found->depth);
+    auto change(std::optional<reach> found) -> void {
+        if (!found || found->depth < 0) return;
+        const auto bit = static_cast<std::uint8_t>(1u << found->depth);
+        if (found->operand == object_operand) result_.object |= bit;
+        else result_.parameters[static_cast<std::size_t>(found->operand)] |= bit;
     }
 
     // The lifetime of the object at `found` ends, which changes what holds
     // it; an operand's own ending counts as a change to it.
-    auto end(std::optional<place> found) -> void { change(deeper(found, -1)); }
+    auto end(std::optional<reach> found) -> void { change(deeper(found, -1)); }
 
-    auto store(std::optional<place> into, std::optional<place> from) -> void {
-        if (!into || !from || into->operand == from->operand) return;
+    auto store(std::optional<reach> into, std::optional<reach> from) -> void {
+        if (!into || !from || into->depth < 0 || from->depth < 0 || into->operand == from->operand) return;
         const auto same = [&](const body_effect::store& value) {
             return value.into.operand == into->operand && value.into.depth == into->depth &&
                 value.from.operand == from->operand && value.from.depth == from->depth;
         };
-        if (std::ranges::none_of(result_.stores, same)) result_.stores.push_back({*into, *from});
+        if (std::ranges::none_of(result_.stores, same)) result_.stores.push_back({place_of(*into), place_of(*from)});
     }
 
     // Each argument passed to a parameter that may change it, and the borrows the callee stores.
@@ -198,8 +217,10 @@ private:
         for (std::size_t index = 0; index < operands.arguments.size() && index < callee->getNumParams(); ++index) {
             if (!writable(callee->getParamDecl(static_cast<unsigned>(index))->getType())) continue;
             // Unknown: what a reference binds changes, or what a pointer points to ends.
-            const auto depth = effect.known ? effect.parameters[index] : std::optional<std::uint8_t>{0};
-            if (depth) change(mapped({static_cast<std::int32_t>(index), *depth}, *callee, operands));
+            const auto depths = effect.known ? effect.parameters[index] : std::uint8_t{1};
+            each_depth(depths, [&](int depth) {
+                change(mapped({static_cast<std::int32_t>(index), static_cast<std::uint8_t>(depth)}, *callee, operands));
+            });
         }
         for (const auto& [into, from] : effect.stores) {
             store(mapped(into, *callee, operands), mapped(from, *callee, operands));
@@ -207,7 +228,7 @@ private:
     }
 
     // The place of the object whose member call `call` is.
-    auto object_of(const CXXMemberCallExpr& call) -> std::optional<place> {
+    auto object_of(const CXXMemberCallExpr& call) -> std::optional<reach> {
         const auto* object = call.getImplicitObjectArgument();
         if (!object) return std::nullopt;
         const auto* access = dyn_cast<MemberExpr>(call.getCallee()->IgnoreParens());
@@ -215,7 +236,7 @@ private:
     }
 
     // The place of the object that the reference or pointer result of `call` refers to.
-    auto returned(const CallExpr& call) -> std::optional<place> {
+    auto returned(const CallExpr& call) -> std::optional<reach> {
         const auto* callee = call.getDirectCallee();
         if (!callee) return std::nullopt;
         const auto& summary = summaries_.of(callee);
@@ -232,13 +253,15 @@ private:
     }
 
     // The place of the object that `node` designates.
-    auto operand_of(const Expr* node, int steps = 0) -> std::optional<place> {
+    auto operand_of(const Expr* node, int steps = 0) -> std::optional<reach> {
         node = designated(node);
         if (steps > 8) return std::nullopt;
         if (const auto* member = dyn_cast<MemberExpr>(node)) {
             if (!isa<FieldDecl>(member->getMemberDecl())) return std::nullopt;
-            return member->isArrow() ? pointee_operand(member->getBase(), steps + 1)
-                                     : operand_of(member->getBase(), steps + 1);
+            const auto object = member->isArrow() ? pointee_operand(member->getBase(), steps + 1)
+                                                  : operand_of(member->getBase(), steps + 1);
+            // A reference member is a pointer that is never null.
+            return member->getMemberDecl()->getType()->isReferenceType() ? deeper(object, 1) : object;
         }
         if (const auto* unary = dyn_cast<UnaryOperator>(node)) {
             return unary->getOpcode() == UO_Deref ? pointee_operand(unary->getSubExpr(), steps + 1) : std::nullopt;
@@ -251,19 +274,24 @@ private:
                 if (parameter->getDeclContext() != &function_ || !parameter->getType()->isReferenceType()) {
                     return std::nullopt;
                 }
-                return place{static_cast<std::int32_t>(parameter->getFunctionScopeIndex()), 0};
+                return reach{static_cast<std::int32_t>(parameter->getFunctionScopeIndex()), 0};
             }
             const auto* init = alias_of(node);
             if (!init) return std::nullopt;
             if (name->getDecl()->getType()->isReferenceType()) return operand_of(init, steps + 1);
-            // A local constructed with an operand by non-const reference may keep it.
+            // A local constructed with an operand by non-const reference or
+            // pointer may keep it, so it holds the operand's object, one shallower.
             const auto* construct = dyn_cast<CXXConstructExpr>(init->IgnoreImplicit());
             if (!construct) return std::nullopt;
             const auto* constructor = construct->getConstructor();
             for (auto index = 0u; index < construct->getNumArgs() && index < constructor->getNumParams(); ++index) {
                 const auto type = constructor->getParamDecl(index)->getType();
-                if (!type->isReferenceType() || type->getPointeeType().isConstQualified()) continue;
-                if (const auto found = operand_of(construct->getArg(index), steps + 1)) return found;
+                if (!writable(type)) continue;
+                auto found = type->isReferenceType() ? operand_of(construct->getArg(index), steps + 1)
+                                                     : pointee_operand(construct->getArg(index), steps + 1);
+                if (!found) continue;
+                --found->depth;
+                return found;
             }
             return std::nullopt;
         }
@@ -275,14 +303,14 @@ private:
     // The place of the object that the pointer `node` points to: `this`,
     // `&x`, a pointer parameter's object, a local pointer, or one deeper, a
     // pointer one reaches or an element of an array one reaches.
-    auto pointee_operand(const Expr* node, int steps = 0) -> std::optional<place> {
+    auto pointee_operand(const Expr* node, int steps = 0) -> std::optional<reach> {
         node = designated(node);
         if (steps > 8) return std::nullopt;
         if (const auto* cast = dyn_cast<ImplicitCastExpr>(node)) {
             if (cast->getCastKind() == CK_ArrayToPointerDecay) return deeper(operand_of(cast->getSubExpr(), steps + 1), 1);
             if (cast->getCastKind() == CK_LValueToRValue) node = designated(cast->getSubExpr());
         }
-        if (isa<CXXThisExpr>(node)) return place{object_operand, 0};
+        if (isa<CXXThisExpr>(node)) return reach{object_operand, 0};
         if (const auto* unary = dyn_cast<UnaryOperator>(node); unary && unary->getOpcode() == UO_AddrOf) {
             return operand_of(unary->getSubExpr(), steps + 1);
         }
@@ -297,7 +325,7 @@ private:
         if (const auto* name = dyn_cast<DeclRefExpr>(node)) {
             if (const auto* parameter = dyn_cast<ParmVarDecl>(name->getDecl());
                 parameter && parameter->getDeclContext() == &function_ && parameter->getType()->isPointerType()) {
-                return place{static_cast<std::int32_t>(parameter->getFunctionScopeIndex()), 1};
+                return reach{static_cast<std::int32_t>(parameter->getFunctionScopeIndex()), 1};
             }
             if (const auto* init = alias_of(node); init && node->getType()->isPointerType()) {
                 return pointee_operand(init, steps + 1);
