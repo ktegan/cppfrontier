@@ -1179,7 +1179,7 @@ TEST_CASE("language server reuses the declarations' preamble after an edit moves
         const char* body;
         check_preamble preamble;
     };
-    // Each edit changes one place, as typing does.
+    // Each edit changes one place, as typing does, or several at once.
     const auto* const errors = "    c.names.push_back(3); _ = twice(\"x\");\n";
     for (const auto& [above, enter, body, preamble] : {
              edit{1, false, "    c.add(1);\n", check_preamble::moved_declarations},
@@ -1189,7 +1189,10 @@ TEST_CASE("language server reuses the declarations' preamble after an edit moves
              edit{3, true, errors, check_preamble::moved_declarations},
              edit{0, true, errors, check_preamble::moved_declarations},
              edit{0, false, errors, check_preamble::declarations},
-             edit{0, false, "    c.add(3);\n", check_preamble::declarations}}) {
+             edit{0, false, "    c.add(3);\n", check_preamble::declarations},
+             edit{2, false, "    c.add(\"two\");\n", check_preamble::moved_declarations},
+             edit{1, true, errors, check_preamble::moved_declarations},
+             edit{0, false, "    c.add(4);\n", check_preamble::declarations}}) {
         const auto text = counter_program(above, enter, body);
         INFO(text);
         server.translate_document({uri, ++version, text});
@@ -1203,6 +1206,45 @@ TEST_CASE("language server reuses the declarations' preamble after an edit moves
         // The preamble serves the moved text: there is none to build.
         CHECK_FALSE(server.prepare_pending(uri));
     }
+}
+
+// One edit that moves the declarations' lines and changes a body keeps the
+// facts of the lines between the changes, which it moves, and checks again
+// the smallest declaration around each changed line. An edit of more than
+// 256 lines is checked whole.
+TEST_CASE("language server checks an edit that moves lines and changes a body",
+          "[language-server]") {
+    using cppfrontier::check_preamble;
+    const auto uri = std::string{"file:///changes.cpp2"};
+    cppfrontier::language_server server;
+    server.translate_document({uri, 1, counter_program(0, false, "    c.add(1);\n")});
+    server.check_document(uri);
+    auto version = std::uint64_t{1};
+    struct edit final {
+        std::size_t above;
+        bool enter;
+        const char* body;
+    };
+    for (const auto& [above, enter, body] : {edit{1, false, "    c.add(\"two\");\n"},
+                                             edit{0, true, "    c.add(2);\n"},
+                                             edit{2, false, "    c.names.push_back(3);\n"},
+                                             edit{1, true, "    c.add(3);\n"},
+                                             edit{300, false, "    c.add(5);\n"}}) {
+        const auto text = counter_program(above, enter, body);
+        INFO(text);
+        server.translate_document({uri, ++version, text});
+        server.check_document(uri);
+        CHECK(server.last_preamble(uri) == check_preamble::directives);
+        CHECK(checked_places(server, uri, version, text) == whole_check_places(uri, text));
+    }
+    // One range of changed lines that ends one member and holds another.
+    auto text = counter_program(0, true, "    c.add(4);\n");
+    const auto from = std::string{"    }\n    names: std::vector<std::string> = ();\n"};
+    text.replace(text.find(from), from.size(), "    } // add\n    names: std::vector<int> = ();\n");
+    INFO(text);
+    server.translate_document({uri, ++version, text});
+    server.check_document(uri);
+    CHECK(checked_places(server, uri, version, text) == whole_check_places(uri, text));
 }
 
 // An edit while the declarations' preamble is built is checked with the

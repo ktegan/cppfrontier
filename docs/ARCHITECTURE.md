@@ -691,12 +691,15 @@ The project, its namespace, include paths and targets are named
   facts and runs the typed checks, on the headers' programs too when it
   parses every body, whose diagnostics are the headers'. A translation
   with errors is not checked. The first check, and one after the headers change, parses every
-  body; after an edit a check parses only the bodies of the declarations
-  around the changed lines (the source-line extents of `lowered_file::lines`,
-  innermost first) and the headers' function bodies, which the typed checks
-  follow calls into, and keeps the last check's diagnostics and facts
-  elsewhere, moved with the lines; until the check, the document has the
-  last check's results outside the changed lines. `recheck_document` then
+  body; after an edit a check parses only the bodies of the smallest
+  declaration around each changed line (the source-line extents of
+  `lowered_file::lines`), and the headers' function bodies, which the typed
+  checks follow calls into, and keeps the last check's diagnostics and facts
+  elsewhere, moved with the lines. The changed lines are a line diff of the
+  last checked text (Myers', between the common prefix and suffix), so an
+  edit may change several places, and one that changes more than 256 lines
+  is checked whole. Until the check, the document has the last check's
+  results outside the changed lines. `recheck_document` then
   checks it whole. Clang's diagnostics in a header are the header's
   (`diagnostics` of its URI), and those a check of some bodies does not
   report again stay until a whole check. Facts give, for each Cpp2 name,

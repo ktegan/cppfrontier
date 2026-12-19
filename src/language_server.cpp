@@ -9,6 +9,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -173,22 +174,37 @@ auto split_lines(std::string_view text) -> std::vector<std::string> {
     return lines;
 }
 
-// The lines an edit changed: [first, old_last] of the old text became
-// [first, new_last] of the new one; the lines before are the same, and those
-// after moved by the difference.
+// The lines an edit changed, as hunks in order: [old_first, old_last] of the
+// old text became [new_first, new_last] of the new one, where an empty range
+// is the place before its first line. The lines between hunks are the same,
+// moved by the hunks before them.
 struct line_change final {
-    std::uint32_t first = 1;
-    std::uint32_t old_last = 0;
-    std::uint32_t new_last = 0;
+    struct hunk final {
+        std::uint32_t old_first = 1;
+        std::uint32_t old_last = 0;
+        std::uint32_t new_first = 1;
+        std::uint32_t new_last = 0;
+    };
+    std::vector<hunk> hunks;
+    // Whether the edit changed too many lines to diff, so that one hunk holds
+    // them all.
+    bool large = false;
 
     // Where an old line is now, or nothing for a changed line.
     [[nodiscard]] auto map(std::uint32_t line) const -> std::optional<std::uint32_t> {
-        if (line < first) return line;
-        if (line > old_last) return line + new_last - old_last;
-        return std::nullopt;
+        auto now = line;
+        for (const auto& value : hunks) {
+            if (line < value.old_first) break;
+            if (line <= value.old_last) return std::nullopt;
+            now = line + value.new_last - value.old_last;
+        }
+        return now;
     }
 };
 
+// The changes that make `after` from `before`: the fewest lines inserted and
+// deleted between their common prefix and suffix (Myers' diff), or a
+// `large` change of those lines when that takes more than 256.
 auto changed_lines(const std::vector<std::string>& before, const std::vector<std::string>& after)
     -> line_change {
     const auto shorter = std::min(before.size(), after.size());
@@ -199,31 +215,88 @@ auto changed_lines(const std::vector<std::string>& before, const std::vector<std
            before[before.size() - 1 - suffix] == after[after.size() - 1 - suffix]) {
         ++suffix;
     }
-    return {static_cast<std::uint32_t>(prefix + 1), static_cast<std::uint32_t>(before.size() - suffix),
-            static_cast<std::uint32_t>(after.size() - suffix)};
+    using line_index = std::ptrdiff_t;
+    const auto old_size = static_cast<line_index>(before.size() - prefix - suffix);
+    const auto new_size = static_cast<line_index>(after.size() - prefix - suffix);
+    // The source line of the middle's line at `at`.
+    const auto line = [&](line_index at) {
+        return static_cast<std::uint32_t>(static_cast<line_index>(prefix) + at + 1);
+    };
+    auto result = line_change{};
+    if (old_size == 0 && new_size == 0) return result;
+    const auto limit = std::min<line_index>(old_size + new_size, 256);
+    // The furthest old line each diagonal k = x - y reaches, at k + limit + 1,
+    // after each number of edits.
+    auto furthest = std::vector<line_index>(static_cast<std::size_t>(2 * limit + 3), 0);
+    auto trace = std::vector<std::vector<line_index>>{};
+    const auto at = [&](auto& reached, line_index k) -> auto& {
+        return reached[static_cast<std::size_t>(k + limit + 1)];
+    };
+    // Whether the path to diagonal k after `edits` comes from k + 1, by an insertion.
+    const auto inserts = [&](const std::vector<line_index>& reached, line_index edits, line_index k) {
+        return k == -edits || (k != edits && at(reached, k - 1) < at(reached, k + 1));
+    };
+    for (line_index edits = 0; edits <= limit; ++edits) {
+        trace.push_back(furthest);
+        for (line_index k = -edits; k <= edits; k += 2) {
+            auto x = inserts(furthest, edits, k) ? at(furthest, k + 1) : at(furthest, k - 1) + 1;
+            auto y = x - k;
+            while (x < old_size && y < new_size && before[prefix + static_cast<std::size_t>(x)] ==
+                                                       after[prefix + static_cast<std::size_t>(y)]) {
+                ++x;
+                ++y;
+            }
+            at(furthest, k) = x;
+            if (x < old_size || y < new_size) continue;
+            // The lines that stay, from the end back.
+            auto kept = std::vector<std::pair<line_index, line_index>>{{old_size, new_size}};
+            for (auto step = edits; step >= 0; --step) {
+                const auto& reached = trace[static_cast<std::size_t>(step)];
+                const auto from = inserts(reached, step, x - y) ? x - y + 1 : x - y - 1;
+                const auto from_x = at(reached, from);
+                const auto from_y = from_x - from;
+                while (x > from_x && y > from_y) kept.emplace_back(--x, --y);
+                x = from_x;
+                y = from_y;
+            }
+            auto last_x = line_index{-1};
+            auto last_y = line_index{-1};
+            for (const auto& [kept_x, kept_y] : std::views::reverse(kept)) {
+                if (kept_x > last_x + 1 || kept_y > last_y + 1) {
+                    result.hunks.push_back({line(last_x + 1), line(kept_x - 1), line(last_y + 1), line(kept_y - 1)});
+                }
+                last_x = kept_x;
+                last_y = kept_y;
+            }
+            return result;
+        }
+    }
+    result.hunks.push_back({line(0), line(old_size - 1), line(0), line(new_size - 1)});
+    result.large = true;
+    return result;
 }
 
 // The source lines of the declarations that `change` touches, in the
-// translation's lowered text: each the smallest declaration around a changed
+// translation's lowered text: the smallest declaration around each changed
 // line, as lowering marks where each declaration's pieces begin and end.
 auto touched_declarations(const lowered_file& lowered, const line_change& change)
     -> std::vector<std::pair<std::uint32_t, std::uint32_t>> {
-    // A deletion touches the lines around it.
-    const auto first = change.new_last < change.first ? std::max<std::uint32_t>(change.first, 2) - 1 : change.first;
-    const auto last = std::max(change.first, change.new_last);
-    auto extents = std::vector<std::pair<std::uint32_t, std::uint32_t>>{};
-    for (const auto& mark : lowered.lines) {
-        if (mark.line == 0 || mark.last < mark.line || mark.last < first || mark.line > last) continue;
-        if (std::ranges::find(extents, std::pair{mark.line, mark.last}) == extents.end()) {
-            extents.emplace_back(mark.line, mark.last);
-        }
-    }
     auto result = std::vector<std::pair<std::uint32_t, std::uint32_t>>{};
-    for (const auto& extent : extents) {
-        const auto contains_another = std::ranges::any_of(extents, [&](const auto& other) {
-            return other != extent && extent.first <= other.first && other.second <= extent.second;
-        });
-        if (!contains_another) result.push_back(extent);
+    for (const auto& hunk : change.hunks) {
+        // A deletion touches the lines around it.
+        const auto first =
+            hunk.new_last < hunk.new_first ? std::max<std::uint32_t>(hunk.new_first, 2) - 1 : hunk.new_first;
+        const auto last = std::max(hunk.new_first, hunk.new_last);
+        for (auto line = first; line <= last; ++line) {
+            auto smallest = std::optional<std::pair<std::uint32_t, std::uint32_t>>{};
+            for (const auto& mark : lowered.lines) {
+                if (mark.line == 0 || mark.line > line || mark.last < line) continue;
+                if (!smallest || mark.last - mark.line < smallest->second - smallest->first) {
+                    smallest = {mark.line, mark.last};
+                }
+            }
+            if (smallest && std::ranges::find(result, *smallest) == result.end()) result.push_back(*smallest);
+        }
     }
     return result;
 }
@@ -884,10 +957,11 @@ auto language_server::translate_document(const document_request& request) -> doc
     const auto& checked = document.checked;
     const auto same_files = checked && std::ranges::equal(checked->files, document.files,
         [](const clang_file& a, const clang_file& b) { return a.path == b.path && a.text == b.text; });
-    document.whole = !same_files;
+    document.change = checked ? changed_lines(checked->lines, document.lines) : line_change{};
+    // A large edit is checked whole, as other declarations refer into it.
+    document.whole = !same_files || document.change.large;
     document.touched.clear();
     if (checked) {
-        document.change = changed_lines(checked->lines, document.lines);
         if (!document.whole) {
             document.touched = touched_declarations(document.translation.lowered.main, document.change);
         }
@@ -896,8 +970,7 @@ auto language_server::translate_document(const document_request& request) -> doc
         document.facts = std::move(carried.facts);
     }
     // The same text with the same headers needs no check.
-    if (!document.whole && document.change.first > document.change.old_last &&
-        document.change.first > document.change.new_last) {
+    if (!document.whole && document.change.hunks.empty()) {
         document.unchecked = false;
         document.clang_diagnostics = checked->diagnostics;
         document.facts = checked->facts;
