@@ -199,7 +199,8 @@ auto this_member(const expression_text& text, std::size_t token) -> const expres
 // initialized, in a precondition, a leading `member = value;` or
 // `Base = value;` statement or a default initializer is
 // `use-before-initialization`, and so, in such a statement or initializer,
-// are `this` whole and a call of a member function.
+// are `this` whole, `this&` anywhere but as a member's whole value, and a
+// call of a member function.
 auto check_member_reads(const ir_program& program, const scope_model& scopes,
                         std::vector<diagnostic>& diagnostics) -> void {
     auto analyzed = std::set<const function_body*>{};
@@ -271,13 +272,22 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                                                   : nullptr;
                 const auto* member_name = member != nullptr
                     ? &inner[member->children.back().first].text : nullptr;
-                if (in_initializer && through_this && member == nullptr &&
-                    !address_taken(*value.text, value.token, value.token + 1)) {
+                // `this` whole, or its address anywhere but as all of a
+                // member's value, `p = this&`, which stores it.
+                const auto address = through_this && member == nullptr &&
+                    address_taken(*value.text, value.token, value.token + 1);
+                const auto stored = address && value.text == &text.tree() &&
+                    std::all_of(tokens.begin() + static_cast<std::ptrdiff_t>(from), tokens.end(),
+                        [](const auto& token) {
+                            return token.text == "this" || token.text == "&" || token.text == "(" ||
+                                token.text == ")" || token.text == ";";
+                        });
+                if (in_initializer && through_this && member == nullptr && !stored) {
                     diagnostics.push_back({"use-before-initialization",
                         diagnostic_severity::error, mention_span(text, value, span),
-                        "'this' is used before every member was initialized, so a member it "
-                        "reads may not be (members are initialized in the order they are "
-                        "declared)"});
+                        std::string{address ? "'this&' escapes" : "'this' is used"} +
+                        " before every member was initialized, so a member it reads may not be "
+                        "(members are initialized in the order they are declared)"});
                     return;
                 }
                 if (in_initializer && (value.function_name || value.callee_of != nullptr)) {

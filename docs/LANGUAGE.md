@@ -3409,8 +3409,10 @@ leaves open.
   `g(this)`, and a call of a member function with `this`,
   `f()` or `this.f()`, are `use-before-initialization` too, since either may
   read that member, and so is a call of a member function with `this` of a
-  base declared here before that base is initialized; `this&` and a static
-  function are not. A precondition
+  base declared here before that base is initialized. So is `this&`
+  anywhere but as a member's whole value, as in `a = peek(this&);`, where
+  it escapes to code that may read a member; `p = this&;` and `p =
+  (this)&;`, which store it, and a static function are not. A precondition
   may call them. Parentheses around `this` change none of these:
   `(this).y` reads `y`, and `(this).b&` takes an address. A function
   expression there, which captures `this` to name a member, reads what its

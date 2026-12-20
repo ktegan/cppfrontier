@@ -1,8 +1,8 @@
 // Source: types.md "operator=": a constructor initializes its members in
 // declaration order, so before every member is initialized, `this` whole and a
 // call of a member function, which may read one that is not, are errors, as a
-// read of the member is; a static function, `this&` and a member's address
-// are not reads. Parentheses around `this` change none of these.
+// read of the member is; a static function, `this&` stored as a member's value
+// and a member's address are not. Parentheses around `this` change none of these.
 // expect-error: (19,13): error: member function get is called before every member was initialized
 // expect-error: (25,18): error: 'this' is used before every member was initialized
 // expect-error: (30,14): error: member b is used before it was initialized

@@ -2159,3 +2159,37 @@ TEST_CASE("a literal that fits, or that a deduced parameter takes, is accepted",
         "}\n");
     CHECK(result.diagnostics.empty());
 }
+
+TEST_CASE("'this&' escaping before every member is initialized is use-before-initialization",
+          "[safety][initializers]") {
+    const auto codes = [](const std::string& body) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            "peek: (s: *S) -> int = s*.b.ssize() as int;\n"
+            "S: type = {\n"
+            "    public a: int;\n"
+            "    public p: *S;\n"
+            "    public b: std::string;\n"
+            "    operator=: (out this) = {\n" + body + "    }\n"
+            "}\n"
+            "main: () = { }\n");
+        auto found = std::vector<std::string>{};
+        for (const auto& diagnostic : result.diagnostics) {
+            found.push_back(std::to_string(diagnostic.span.begin.line) + " " + diagnostic.code);
+        }
+        return found;
+    };
+    // Passed to a function that may read a member not yet initialized.
+    for (const auto* body : {"        a = peek(this&);\n        p = this&;\n        b = \"x\";\n",
+                             "        a = peek((this)&);\n        p = this&;\n        b = \"x\";\n",
+                             "        a = :() -> int = peek(this&);();\n        p = this&;\n        b = \"x\";\n"}) {
+        CAPTURE(body);
+        CHECK(codes(body) == std::vector<std::string>{"7 use-before-initialization"});
+    }
+    // Stored as a member's whole value, or used after the last member.
+    for (const auto* body : {"        a = 1;\n        p = this&;\n        b = \"x\";\n        a = peek(this&);\n",
+                             "        a = 1;\n        p = (this)&;\n        b = \"x\";\n",
+                             "        a = 1;\n        p = (this&);\n        b = \"x\";\n"}) {
+        CAPTURE(body);
+        CHECK(codes(body) == std::vector<std::string>{});
+    }
+}
