@@ -269,7 +269,7 @@ Clang gives the Cpp2 code.
 | `invalid-this-specifier` | a `this` parameter with more than one of `virtual`, `override` and `final` |  |
 | `invalid-throw` | a `throw` with no value or more than one | [LANGUAGE.md, Statements](LANGUAGE.md#statements): `throw;` |
 | `invalid-using-declaration` | a using-declaration that cannot name its target | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Using and namespace aliases |
-| `invalidated-view` | a use of a pointer, reference, view or iterator after its object's data may have changed | [experiments/invalidated-view.md, Diagnostics](experiments/invalidated-view.md#diagnostics) |
+| `invalidated-view` | a use of a pointer, reference, view or iterator after its object's data may have changed | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Invalidated borrows |
 | `is-value-incomparable` | (Clang) `is` of a value that cannot be compared with the subject |  |
 | `juxtaposed-operands` | two operands with no operator between them | [LANGUAGE.md, Types](LANGUAGE.md#types): Dependent names |
 | `keyword-type` | a keyword where a type is expected | [LANGUAGE.md, Types](LANGUAGE.md#types): A statement keyword names no type |

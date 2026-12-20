@@ -103,10 +103,17 @@ def doc_sections():
                 yield doc, heading, slug, item, line
 
 
+def adopted(doc):
+    """Whether the experiment page `doc` says it is the default language."""
+    with open(os.path.join(repo, 'docs', doc), encoding='utf-8') as page:
+        return 'This is the default language' in page.read(2000)
+
+
 def rule_sections(codes):
     """For each code, the section and list item that name it most often (the
     first of equals) in the first doc that names it, where the page of the
-    experiment whose name begins the code comes first."""
+    experiment whose name begins the code comes first, unless the experiment
+    is the default language, whose rules LANGUAGE.md states."""
     wanted = set(codes)
     counts = {}
     for doc, heading, slug, item, line in doc_sections():
@@ -118,7 +125,8 @@ def rule_sections(codes):
     result = {}
     for code, docs in counts.items():
         own = [doc for doc in docs if doc.startswith('experiments/') and
-               (code + '-').startswith(doc[len('experiments/'):-len('.md')] + '-')]
+               (code + '-').startswith(doc[len('experiments/'):-len('.md')] + '-') and
+               not adopted(doc)]
         places = docs[own[0] if own else next(iter(docs))]
         result[code] = max(places, key=places.get)
     return result
