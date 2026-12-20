@@ -8,7 +8,7 @@ Explores: a new feature.
 Integer `+`, `-`, `*`, `/`, `%`, unary `-`, `+=`, `-=`, `*=`, `/=`, `%=`, `++`
 and `--` are checked for overflow at run time, the shifts `<<`, `>>`, `<<=`
 and `>>=` for a count out of range, and a conversion `T(x)` of a
-floating-point value to an integer type for a value out of range. Every such
+floating-point or integer value to an integer type for a value out of range. Every such
 operator lowers to a
 helper, and the helper's overload on the operands' Cpp1 types decides: two
 integers are checked, and any other operands, a `double`, a `std::string`, a
@@ -166,7 +166,10 @@ p2.cpp2(8) unsigned int fnv1a(cpp2::impl::in<std::basic_string_view<char> >): Ar
   `static_cast<T>(cpp2::checked_conversion<T>(x))`. When `T` is an integer
   type other than `bool` and `x` is floating-point, the helper converts and
   reports a value whose truncation `T` cannot hold, a NaN or an infinity;
-  otherwise it returns `x` unchanged. A literal argument, `int(2.5)`, is a
+  when `x` is an integer other than a `bool`, it reports a value `T` cannot
+  hold, as `std::in_range<T>(x)` decides, so `int(n)` of an `i64 n` is
+  checked, and then converts as `static_cast` does; otherwise it returns `x`
+  unchanged. A literal argument, `int(2.5)`, is a
   constant, which the conversion check reports at compile time, and keeps
   the plain `static_cast`. An implicit floating-to-integer conversion, in
   an assignment `i = d`, an argument or a return, is not checked:

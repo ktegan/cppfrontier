@@ -468,6 +468,38 @@ TEST_CASE("a shift count out of range and an out-of-range conversion to an integ
           "bool 1\n");
 }
 
+TEST_CASE("an integer converted by T(x) to an integer type that cannot hold it is a violation",
+          "[experiments][checked-arithmetic]") {
+    const auto ran = compile_and_run(
+        "#include <iostream>\n"
+        "main: () -> int = {\n"
+        "    cpp2::arithmetic_safety.set_handler(:(msg: * const char, copy _: std::source_location) = {\n"
+        "        std::cout << \"violation: \" << msg << \"\\n\";\n"
+        "    });\n"
+        "    for (i64(5), i64(2147483647), 2147483648, -2147483649) do (n) {\n"
+        "        r := int(n);\n"
+        "        std::cout << \"int \" << r << \"\\n\";\n"
+        "    }\n"
+        "    m: i32 = -1;\n"
+        "    u := u32(m);\n"
+        "    std::cout << \"u32 \" << u << \"\\n\";\n"
+        "    big: u64 = 18446744073709551615u;\n"
+        "    s := big.i64();\n"
+        "    std::cout << \"i64 \" << s << \" u64 \" << u64(big) << \" u16 \" << u16(m + 1) << \"\\n\";\n"
+        "    return 0;\n"
+        "}\n", "checked-integer-conversion");
+    CHECK(ran.exit_status == 0);
+    CHECK(ran.output ==
+          "int 5\nint 2147483647\n"
+          "violation: integer conversion out of range\nint -2147483648\n"
+          "violation: integer conversion out of range\nint 2147483647\n"
+          "violation: integer conversion out of range\nu32 4294967295\n"
+          "violation: integer conversion out of range\ni64 -1 u64 18446744073709551615 u16 0\n");
+    // Not enabled, `int(n)` converts as `static_cast` does.
+    const auto off = translate("f: (n: i64) -> int = int(n);\n", {});
+    CHECK(off.cpp1.find("checked_conversion") == std::string::npos);
+}
+
 TEST_CASE("checked arithmetic changes nothing unless enabled",
           "[experiments][checked-arithmetic]") {
     const auto source = std::string{

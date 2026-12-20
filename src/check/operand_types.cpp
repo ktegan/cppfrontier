@@ -296,11 +296,11 @@ private:
         if (to.dependent || (!from.floating && !integer_narrowing_)) return;
         const auto& type = to.cpp2;
         const auto at = source_span{token_at(text, node.first, span).begin, token_at(text, node.last - 1, span).end};
-        // checked-arithmetic checks `T(x)` of a floating-point `x`.
+        // checked-arithmetic checks `T(x)` to an integer type.
         const auto suggestion = [&](const std::string& verb, const std::string& value) {
             return verb + " '" + type + "(" + value + ")'" +
-                (from.floating ? ", which -experiment=checked-arithmetic checks," : "") + " or 'unchecked_narrow<" +
-                type + ">(" + value + ")'";
+                (to.integral && !to.boolean ? ", which -experiment=checked-arithmetic checks," : "") +
+                " or 'unchecked_narrow<" + type + ">(" + value + ")'";
         };
         if (node.kind == expression_kind::assignment && node.children.size() == 2) {
             const auto op = binary_operator(text.tokens, node, 1);

@@ -49,18 +49,19 @@ TEST_CASE("integer-narrowing rejects an implicit integer conversion that can los
         "    return i + give(7u) + v.ssize();\n"
         "}\n"};
     const auto expected = std::vector<std::string>{
-        "3:34 'u' is of type u32, so converting it to integer type int implicitly narrows - write 'int(u)' or "
-        "'unchecked_narrow<int>(u)'",
-        "7:9 'n' is of type i64, so converting it to integer type int implicitly narrows - write 'int(n)' or "
-        "'unchecked_narrow<int>(n)'",
+        "3:34 'u' is of type u32, so converting it to integer type int implicitly narrows - write 'int(u)', "
+        "which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(u)'",
+        "7:9 'n' is of type i64, so converting it to integer type int implicitly narrows - write 'int(n)', "
+        "which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(n)'",
         "8:5 'i += n' converts its result of type i64 to integer type int implicitly, which narrows - assign "
-        "'int(i + n)' or 'unchecked_narrow<int>(i + n)'",
-        "9:19 'i' is of type int, so converting it to integer type u64 implicitly narrows - write 'u64(i)' or "
-        "'unchecked_narrow<u64>(i)'",
+        "'int(i + n)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(i + n)'",
+        "9:19 'i' is of type int, so converting it to integer type u64 implicitly narrows - write 'u64(i)', "
+        "which -experiment=checked-arithmetic checks, or 'unchecked_narrow<u64>(i)'",
         "11:15 'i' is of type int, so converting it to integer type std::size_t implicitly narrows - write "
-        "'std::size_t(i)' or 'unchecked_narrow<std::size_t>(i)'",
+        "'std::size_t(i)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<std::size_t>(i)'",
         "12:12 'i+give(7u)+v.ssize()' is of type i64, so converting it to integer type int implicitly narrows - "
-        "write 'int(i+give(7u)+v.ssize())' or 'unchecked_narrow<int>(i+give(7u)+v.ssize())'",
+        "write 'int(i+give(7u)+v.ssize())', which -experiment=checked-arithmetic checks, or "
+        "'unchecked_narrow<int>(i+give(7u)+v.ssize())'",
     };
     const auto found = narrowings(source);
     for (const auto& line : found) INFO(line);
@@ -100,9 +101,9 @@ TEST_CASE("integer-narrowing checks a compound result unless a checked-arithmeti
         "}\n"};
     const auto expected = std::vector<std::string>{
         "3:5 'c += 1' converts its result of type int to integer type i8 implicitly, which narrows - assign "
-        "'i8(c + 1)' or 'unchecked_narrow<i8>(c + 1)'",
+        "'i8(c + 1)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<i8>(c + 1)'",
         "4:5 'c <<= 2' converts its result of type int to integer type i8 implicitly, which narrows - assign "
-        "'i8(c << 2)' or 'unchecked_narrow<i8>(c << 2)'",
+        "'i8(c << 2)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<i8>(c << 2)'",
     };
     CHECK(narrowings(source) == expected);
     CHECK(narrowings(source, true, {"checked-arithmetic"}).empty());

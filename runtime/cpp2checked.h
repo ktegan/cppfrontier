@@ -15,8 +15,8 @@
 //  type. `<<` and `>>` lower to `cpp2::checked_shift(a) << n`, which reports
 //  a count `n` that is negative or not less than the width of `a`'s promoted
 //  type, and `T(x)` to `static_cast<T>(cpp2::checked_conversion<T>(x))`,
-//  which reports a floating-point `x` whose truncated value an integer `T`
-//  cannot hold. `cpp2::wrapping_add(a, b)` and the
+//  which reports a floating-point `x` whose truncated value, or an integer
+//  `x` whose value, an integer `T` cannot hold. `cpp2::wrapping_add(a, b)` and the
 //  other `wrapping_*` helpers compute the same type's result modulo 2^N, for
 //  arithmetic that is meant to wrap.
 
@@ -451,9 +451,30 @@ constexpr auto checked_conversion(X x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -
     return x != x ? R{0} : x < 0 ? limits::min() : limits::max();
 }
 
+//  An integer `x` converted to an integer `T` other than `bool` is reported
+//  when `T` cannot hold its value, as `std::in_range` decides, character types
+//  included; after a handler that returns, the result is `static_cast<T>(x)`.
+template<typename T, std::integral X>
+    requires (std::integral<std::remove_cv_t<T>> && !std::same_as<std::remove_cv_t<T>, bool> &&
+              !std::same_as<X, bool>)
+constexpr auto checked_conversion(X x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> std::remove_cv_t<T>
+{
+    using R = std::remove_cv_t<T>;
+    using limits = std::numeric_limits<R>;
+    auto fits = true;
+    if constexpr (std::is_signed_v<X> == std::is_signed_v<R>) fits = x >= limits::min() && x <= limits::max();
+    else if constexpr (std::is_signed_v<X>) fits = x >= 0 && static_cast<std::make_unsigned_t<X>>(x) <= limits::max();
+    else fits = x <= static_cast<std::make_unsigned_t<R>>(limits::max());
+    if (!fits) {
+        arithmetic_safety.report_violation("integer conversion out of range" CPP2_SOURCE_LOCATION_ARG);
+    }
+    return static_cast<R>(x);
+}
+
 template<typename T, typename X>
-    requires (!std::floating_point<std::remove_cvref_t<X>> || !std::integral<std::remove_cv_t<T>> ||
-              std::same_as<std::remove_cv_t<T>, bool>)
+    requires (!(std::floating_point<std::remove_cvref_t<X>> ||
+                (std::integral<std::remove_cvref_t<X>> && !std::same_as<std::remove_cvref_t<X>, bool>)) ||
+              !std::integral<std::remove_cv_t<T>> || std::same_as<std::remove_cv_t<T>, bool>)
 constexpr auto checked_conversion(X&& x) -> X&& { return std::forward<X>(x); }
 
 //  The result of `a op b` in R, modulo 2^N: computed in R's unsigned

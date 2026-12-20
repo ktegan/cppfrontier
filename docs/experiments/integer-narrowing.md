@@ -72,8 +72,8 @@ main: () -> int = {
 With the flag:
 
 ```
-nn.cpp2:3:12: error: 'n' is of type i64, so converting it to integer type int implicitly narrows - write 'int(n)' or 'unchecked_narrow<int>(n)' [narrowing-assignment]
-nn.cpp2:9:15: error: 'i' is of type int, so converting it to integer type std::size_t implicitly narrows - write 'std::size_t(i)' or 'unchecked_narrow<std::size_t>(i)' [narrowing-assignment]
+nn.cpp2:3:12: error: 'n' is of type i64, so converting it to integer type int implicitly narrows - write 'int(n)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(n)' [narrowing-assignment]
+nn.cpp2:9:15: error: 'i' is of type int, so converting it to integer type std::size_t implicitly narrows - write 'std::size_t(i)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<std::size_t>(i)' [narrowing-assignment]
 ```
 
 `return int(n);` and `v.reserve(std::size_t(i));` are accepted.
@@ -101,8 +101,9 @@ nn.cpp2:9:15: error: 'i' is of type int, so converting it to integer type std::s
   ones report a result that the object cannot hold at run time, and the
   shifts store the bits as a shift does. `&=`, `|=` and `^=`, and
   `c = c << 2`, are still reported.
-- `T(x)` and `x.T()` convert explicitly. Unlike a floating-point source,
-  `-experiment=checked-arithmetic` does not check an integer one.
+- `T(x)` and `x.T()` convert explicitly, and
+  `-experiment=checked-arithmetic` reports at run time a value that `T`
+  cannot hold, as it does a floating-point one; the message says so.
 - A conversion to `bool`, a braced initialization (rejected by default,
   `narrowing-conversion`), a conversion inside a standard function, as
   `v.emplace_back(n)` makes, and a Cpp1 line are not reported.

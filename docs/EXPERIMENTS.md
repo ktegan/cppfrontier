@@ -381,8 +381,8 @@ entry here is the reference for its exact rules and implementation.
   the compiler checks; `<<=` and `>>=` lower to
   `checked_shl_assign` and `checked_shr_assign`. `T(x)` that converts by
   `static_cast`, other than of a literal, converts
-  `cpp2::checked_conversion<T>(x)`, which reports a floating-point value out
-  of an integer `T`'s range. Touches
+  `cpp2::checked_conversion<T>(x)`, which reports a floating-point or
+  integer value out of an integer `T`'s range. Touches
   `src/cpp1_expression_renderer.cpp` (`render_checked_arithmetic`,
   `render_checked_shift`, `checked_conversion`, `wrapping_names`), `src/include_policy.cpp`, `src/lowering.cpp`,
   `src/emitter.cpp`, `runtime/cpp2checked.h` and `src/clang/idioms.cpp`

@@ -3091,10 +3091,6 @@ private:
         return verbatim(node, texts) + after_macro(lines);
     }
 
-    // The argument `text` of `value`'s conversion to `type` by `T(x)` or
-    // `x.T()`: with checked arithmetic, `cpp2::checked_conversion<T>(x)`,
-    // which checks a floating-point value converted to an integer. A literal
-    // is a constant, which the typed checks check.
     // A literal, possibly grouped or negated, whose operation the compiler checks.
     [[nodiscard]] auto literal(const expression& value) const -> bool {
         const auto& written = ungrouped(*tokens_, value);
@@ -3103,6 +3099,10 @@ private:
         return operand.kind == expression_kind::literal;
     }
 
+    // The argument `text` of `value`'s conversion to `type` by `T(x)` or
+    // `x.T()`: with checked arithmetic, `cpp2::checked_conversion<T>(x)`,
+    // which checks a floating-point or integer value converted to an integer.
+    // A literal is a constant, which the typed checks check.
     auto checked_conversion(const std::string& type, const expression& value, const std::string& text)
         -> std::string {
         if (!checks_arithmetic() || literal(value)) return text;
