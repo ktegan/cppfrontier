@@ -61,3 +61,20 @@ TEST_CASE("each failing 'as' of one type pair is reported at its own line", "[cl
 )", {}).diagnostics;
     CHECK(lines_of(diagnostics, "as-no-conversion") == std::vector<std::uint32_t>{3, 4, 5, 5});
 }
+
+TEST_CASE("Clang's warnings of undefined behavior are errors on Cpp2 lines and warnings on Cpp1 lines",
+          "[clang-diag]") {
+    const auto compiled = cppfrontier::test::compile_phrased(R"(int cpp1(int x) { return x << 40; }
+no_value: (x: int) -> int = { std::cout << x; }
+shifted: (x: int) -> int = x << 40;
+in_range: (x: int) -> int = x << 31;
+main: () -> int = cpp1(1) + no_value(1) + shifted(1) + in_range(1);
+)", {});
+    CHECK(lines_of(compiled.diagnostics, "undefined-behavior") == std::vector<std::uint32_t>{2, 3});
+    REQUIRE(lines_of(compiled.diagnostics, "compiler-warning") == std::vector<std::uint32_t>{1});
+    for (const auto& value : compiled.diagnostics) {
+        CAPTURE(value.code, value.message);
+        CHECK(value.severity == (value.span.begin.line == 1 ? cppfrontier::diagnostic_severity::warning
+                                                            : cppfrontier::diagnostic_severity::error));
+    }
+}

@@ -1420,8 +1420,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   holds at least one `return` of a value, must not reach the end of its
   body: a path that does is `missing-return` ("not every path returns a
   value") at the closing brace. A body with no `return` of a value is not
-  checked, as `-> std::void_t<T> = { }` may be valid (the Cpp1 compiler's
-  `-Wreturn-type` warns of the others), and neither is a deduced function,
+  checked, as `-> std::void_t<T> = { }` may be valid; where the type is not
+  `void`, Clang's `-Wreturn-type` warning on it is an error (Safety checks,
+  Undefined behavior the compiler finds), and neither is a deduced function,
   `-> _`, `-> forward _` or `-> forward_ref _`, whose `if constexpr`
   branches may each return. The paths are those the initialization
   check follows: an `if` without `else` and a loop may fall through, and a
@@ -3555,6 +3556,29 @@ leaves open.
   pack, `x[xs...]`, may be several indexes and is not checked.
 - **Constant expressions.** A bounds-checked subscript works in a constant
   expression: the runtime builds the failure message only on failure.
+- **Undefined behavior the compiler finds.** Clang's warnings of undefined
+  behavior that happens whenever the code they are on runs are errors on a
+  Cpp2 line, `undefined-behavior` in Clang's words: a function or function
+  expression with a return type that no path returns a value from
+  (`-Wreturn-type`, "does not return a value"; one that only some paths
+  miss is `missing-return`, see Returns), a call of a pure virtual function
+  from a constructor or destructor
+  (`-Wcall-to-pure-virtual-from-ctor-dtor`), a shift by a constant count
+  that is negative or not less than the width (`-Wshift-count-negative`,
+  `-Wshift-count-overflow`), a division or remainder by a constant zero
+  (`-Wdivision-by-zero`), a variable used in its own initializer
+  (`-Wuninitialized`'s self-reference), a constant array index out of
+  bounds (`-Warray-bounds`), a reference bound to a dereferenced null
+  pointer (`-Wnull-dereference`) and a returned address of a local
+  (`-Wreturn-stack-address`, which is `owned-address-return`, see Returns).
+  A shift count is compared with the width of the left operand's promoted
+  type, so `c <<= 9` of a `u8`, which Clang measures against 8 bits, stays a
+  warning. `-Wunsequenced` is not one: it also warns of a function
+  expression's captures `[_0 = --x, _1 = ~x]`, whose initializations are
+  only in an unspecified order (`unsequenced-increment` is the translator's
+  check). Most are rejected earlier by the translator's own checks where
+  Cpp2 can spell them. On a Cpp1 line of a mixed file they stay Clang's
+  warnings.
 
 ## Metafunctions
 

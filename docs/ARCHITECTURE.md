@@ -959,7 +959,8 @@ translator and Clang, and none of them includes Clang's:
   `src/clang/phrasing.*` gives each Clang diagnostic ID its code and
   message, and a runtime static assertion (`cpp2:<code>: `) the code it
   names, with the function, object, argument and `as` types read from its
-  instantiation notes. A diagnostic in a lowered `.h2` header
+  instantiation notes; a warning of undefined behavior (`undefined_behavior`)
+  on a Cpp2 line is an error. A diagnostic in a lowered `.h2` header
   (`lowered_unit::headers`, which the command line fills, its nodes in file
   n for header n - 1) that no location in the main file places is placed in
   the header's map, without notes, and returned under the header. A

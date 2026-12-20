@@ -625,22 +625,33 @@ auto diag_translator::translate_at
                 "it is never used - to discard it, add '_ = " + name + ";' after the call";
         }
     }
-    // Clang's -Wreturn-stack-address: a returned pointer to, or view of, a
-    // local or a parameter, which the safety check reports where it knows
-    // the types (owned_return_message in check/dangling.cpp). One of a
-    // temporary is `dangling-view`'s.
-    if (primary.id == diag::warn_ret_stack_addr_ref &&
-        context != nullptr && primary.offset && !header) {
-        auto finder = function_finder{context->getSourceManager(), *primary.offset};
-        finder.TraverseDecl(context->getTranslationUnitDecl());
-        const auto* function = finder.found();
-        const auto pointer = function != nullptr && function->getReturnType()->isPointerType();
-        phrasing = {.code = "owned-address-return",
-                    .message = pointer ? "a return cannot return the address of a local variable or an 'in', "
-                                         "'copy', or 'move' parameter"
-                                       : "a return cannot return a view of a local variable, a temporary, or an "
-                                         "'in', 'copy', or 'move' parameter",
-                    .error = true};
+    // Clang's warnings of undefined behavior are errors on a Cpp2 line; on a
+    // Cpp1 line of a mixed file they stay Clang's warnings. Clang measures the
+    // count of a compound `<<=` or `>>=` against the unpromoted left operand,
+    // a `u8`'s 8 bits, so that warning may be of defined behavior.
+    const auto compound_shift = primary.id == diag::warn_shift_gt_typewidth && primary.offset &&
+        (std::string_view{main_.text}.substr(*primary.offset).starts_with("<<=") ||
+         std::string_view{main_.text}.substr(*primary.offset).starts_with(">>="));
+    if (place && primary.offset && !header && place->range->role != piece_role::cpp1 && !compound_shift &&
+        undefined_behavior(primary)) {
+        phrasing.error = true;
+        if (phrasing.clang_text) phrasing.code = "undefined-behavior";
+        // -Wreturn-stack-address: a returned pointer to, or view of, a local
+        // or a parameter, which the safety check reports where it knows the
+        // types (owned_return_message in check/dangling.cpp). One of a
+        // temporary is `dangling-view`'s.
+        if (primary.id == diag::warn_ret_stack_addr_ref && context != nullptr) {
+            auto finder = function_finder{context->getSourceManager(), *primary.offset};
+            finder.TraverseDecl(context->getTranslationUnitDecl());
+            const auto* function = finder.found();
+            const auto pointer = function != nullptr && function->getReturnType()->isPointerType();
+            phrasing = {.code = "owned-address-return",
+                        .message = pointer ? "a return cannot return the address of a local variable or an 'in', "
+                                             "'copy', or 'move' parameter"
+                                           : "a return cannot return a view of a local variable, a temporary, or "
+                                             "an 'in', 'copy', or 'move' parameter",
+                        .error = true};
+        }
     }
     if (phrasing.at == phrased::place::range && primary.range && !header) {
         if (auto better = places.at(*primary.range)) place = better;

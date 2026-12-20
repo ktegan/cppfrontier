@@ -333,6 +333,27 @@ auto phrase(const clang_report_group& group, node_kind kind) -> phrased {
             .clang_text = true, .notes_explain = true};
 }
 
+auto undefined_behavior(const clang_report& report) -> bool {
+    switch (report.id) {
+    // A function that no path returns a value from; one that only some paths
+    // do not ("in all control paths") may be ended by a call that does not
+    // return, so it is left to `missing-return`.
+    case diag::warn_falloff_nonvoid: return argument(report, 1) == "0";
+    case diag::warn_call_to_pure_virtual_member_function_from_ctor_dtor:
+    case diag::warn_shift_negative:
+    case diag::warn_shift_gt_typewidth:
+    case diag::warn_remainder_division_by_zero:
+    case diag::warn_uninit_self_reference_in_init:
+    case diag::warn_uninit_self_reference_in_reference_init:
+    case diag::warn_array_index_exceeds_bounds:
+    case diag::warn_array_index_precedes_bounds:
+    case diag::warn_binding_null_to_reference:
+    case diag::warn_ret_stack_addr_ref:
+        return true;
+    default: return false;
+    }
+}
+
 auto context_note(unsigned id) -> bool {
     switch (id) {
     case diag::note_template_class_instantiation_here:

@@ -80,6 +80,10 @@ struct phrased final {
 // The Cpp2 phrasing of `group`, whose location is on a Cpp2 node of kind `kind`.
 [[nodiscard]] auto phrase(const clang_report_group& group, node_kind kind) -> phrased;
 
+// Whether `report` is one of Clang's warnings of undefined behavior that
+// happens whenever the code it is on runs, which is an error on a Cpp2 line.
+[[nodiscard]] auto undefined_behavior(const clang_report& report) -> bool;
+
 // Whether a note says only where an instantiation, a macro expansion or a
 // default argument came from, or gives Cpp1 advice.
 [[nodiscard]] auto context_note(unsigned id) -> bool;

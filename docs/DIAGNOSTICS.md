@@ -481,6 +481,7 @@ Clang gives the Cpp2 code.
 | `unbraced-body` | a body not enclosed in `{ }` |  |
 | `uncaptured-name` | a name of the enclosing function used in a function expression without a capture | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Function expressions |
 | `undeclared-name` | (Clang) a name that is not declared |  |
+| `undefined-behavior` | (Clang) a Clang warning of undefined behavior on a Cpp2 line, which is an error | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Undefined behavior the compiler finds |
 | `unexpected-for-next-clause` | a `next` clause not after the `for` range | [LANGUAGE.md, Statements](LANGUAGE.md#statements): A `next` clause is one expression |
 | `unexpected-metafunction` | a metafunction separated by `,`, or a stray `@` | [LANGUAGE.md, Metafunctions](LANGUAGE.md#metafunctions): Placement |
 | `unexpected-token` | a token that does not begin a declaration |  |
