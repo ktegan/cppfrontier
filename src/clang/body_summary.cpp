@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <set>
 
 namespace cppfrontier {
 
@@ -22,15 +23,18 @@ constexpr auto object_operand = body_effect::object_operand;
 // The deepest depth told apart, as invalidated-view's deepest owner level.
 constexpr auto deepest = 3;
 
-// An operand's place; below depth 0, a local that holds a pointer or
-// reference to it, which is not the operand's. `sealed`: in an owner, whose
-// members are one place and whose pointers point into what it owns.
+// An operand's place. `sealed`: in an owner, whose members are one place
+// and whose pointers point into what it owns. Or with `holder`, a place of
+// the local that construction initializes, which holds pointers to places
+// of operands: below depth 0 the local's own, and from 0, past a pointer it
+// holds, those places' (past one it holds in what its members own, deeper).
 struct reach final {
     std::int32_t operand = object_operand;
     int depth = 0;
     std::string path;
     bool known = true;
     bool sealed = false;
+    const CXXConstructExpr* holder = nullptr;
 };
 
 auto join(std::string left, llvm::StringRef right) -> std::string {
@@ -283,10 +287,12 @@ public:
         const auto found = type->isReferenceType() ? operand_of(node->getRetValue())
             : type->isPointerType()                 ? pointee_operand(node->getRetValue())
                                                     : std::nullopt;
-        if (!found || found->depth < 0) return true;
-        merge(found->operand == object_operand ? result_.returns_object
-                                               : result_.returns_parameters[static_cast<std::size_t>(found->operand)],
-              place_of(*found));
+        for (const auto& each : operands(found)) {
+            if (each.depth < 0) continue;
+            merge(each.operand == object_operand ? result_.returns_object
+                                                 : result_.returns_parameters[static_cast<std::size_t>(each.operand)],
+                  place_of(each));
+        }
         return true;
     }
 
@@ -361,10 +367,12 @@ private:
     // The structure of the object at `found` may change; `owns`: whether
     // that object may own anything, as the owner a place in one is does.
     auto change(const std::optional<reach>& found, bool owns = true) -> void {
-        if (!found || found->depth < 0) return;
-        auto value = place_of(*found);
-        value.owns = owns || found->sealed;
-        if (std::ranges::find(result_.changes, value) == result_.changes.end()) result_.changes.push_back(std::move(value));
+        for (const auto& each : operands(found)) {
+            if (each.depth < 0) continue;
+            auto value = place_of(each);
+            value.owns = owns || each.sealed;
+            if (std::ranges::find(result_.changes, value) == result_.changes.end()) result_.changes.push_back(std::move(value));
+        }
     }
 
     // The lifetime of the object at `found` ends, which changes what holds
@@ -372,10 +380,15 @@ private:
     auto end(const std::optional<reach>& found) -> void { change(deeper(found, -1)); }
 
     auto store(const std::optional<reach>& into, const std::optional<reach>& from) -> void {
-        if (!into || !from || into->depth < 0 || from->depth < 0 || into->operand == from->operand) return;
-        auto value = body_effect::store{place_of(*into), place_of(*from)};
-        const auto same = [&](const body_effect::store& other) { return other.into == value.into && other.from == value.from; };
-        if (std::ranges::none_of(result_.stores, same)) result_.stores.push_back(std::move(value));
+        const auto sources = operands(from);
+        for (const auto& target : operands(into)) {
+            for (const auto& source : sources) {
+                if (target.depth < 0 || source.depth < 0 || target.operand == source.operand) continue;
+                auto value = body_effect::store{place_of(target), place_of(source)};
+                const auto same = [&](const body_effect::store& other) { return other.into == value.into && other.from == value.from; };
+                if (std::ranges::none_of(result_.stores, same)) result_.stores.push_back(std::move(value));
+            }
+        }
     }
 
     // A pointer that `value` designates or points to, from `from`, stored into `into`.
@@ -387,7 +400,9 @@ private:
     // What the object's own pointer and reference members hold, outside an
     // owner, may be other than its stores say.
     auto unknown_store(const std::optional<reach>& into) -> void {
-        if (into && into->operand == object_operand && into->depth == 0 && !into->sealed) result_.stores_known = false;
+        for (const auto& each : operands(into)) {
+            if (each.operand == object_operand && each.depth == 0 && !each.sealed) result_.stores_known = false;
+        }
     }
 
     // `part` given to a callee whose `effect` may store what its stores do not say.
@@ -465,6 +480,50 @@ private:
         return std::nullopt;
     }
 
+    // What the local that `construct` initializes holds: what its
+    // constructor stores from its arguments into the object, or when that is
+    // not known, the first argument it takes by non-const reference or
+    // pointer that has a place here, which it may keep.
+    auto held_by(const CXXConstructExpr& construct) -> std::vector<body_effect::store> {
+        const auto* constructor = construct.getConstructor();
+        if (auto held = held_arguments(summaries_.of(constructor))) return *held;
+        // A local constructed from itself, `T x(x)`, holds nothing of itself.
+        if (!holding_.insert(&construct).second) return {};
+        auto result = std::vector<body_effect::store>{};
+        const auto operands = call_operands{std::nullopt, {construct.arg_begin(), construct.arg_end()}, false};
+        for (auto index = 0u; index < construct.getNumArgs() && index < constructor->getNumParams(); ++index) {
+            const auto type = constructor->getParamDecl(index)->getType();
+            const auto from = place{static_cast<std::int32_t>(index), type->isPointerType() ? std::uint8_t{1} : std::uint8_t{0}};
+            if (writable(type) && mapped(from, *constructor, operands)) {
+                result.push_back({place{}, from});
+                break;
+            }
+        }
+        holding_.erase(&construct);
+        return result;
+    }
+
+    // The operands' places that `found` is: itself, or for a place of a
+    // local holder, the places past each pointer it holds, as a callee's
+    // place is in its caller's.
+    auto operands(const std::optional<reach>& found, int steps = 0) -> std::vector<reach> {
+        if (!found || steps > 8) return {};
+        if (!found->holder) return {*found};
+        const auto& construct = *found->holder;
+        const auto arguments = call_operands{std::nullopt, {construct.arg_begin(), construct.arg_end()}, false};
+        auto result = std::vector<reach>{};
+        for (const auto& [into, from] : held_by(construct)) {
+            const auto past = found->depth - into.depth;
+            if (past < 0) continue;
+            const auto inner = place{0, static_cast<std::uint8_t>(past), into.depth == 0 ? found->path : std::string{}, found->known};
+            for (auto each : operands(within(mapped(from, *construct.getConstructor(), arguments), inner), steps + 1)) {
+                each.sealed = found->sealed;
+                result.push_back(std::move(each));
+            }
+        }
+        return result;
+    }
+
     // The place of the object that `node` designates.
     auto operand_of(const Expr* node, int steps = 0) -> std::optional<reach> {
         node = designated(node);
@@ -494,23 +553,11 @@ private:
             const auto* init = alias_of(node);
             if (!init) return std::nullopt;
             if (name->getDecl()->getType()->isReferenceType()) return operand_of(init, steps + 1);
-            // A local constructed with an operand by non-const reference or
-            // pointer may keep it, so it holds the operand's object, one
-            // shallower; the local's own members are not the operand's.
+            // A local constructed with operands holds what its constructor
+            // keeps of them; its own members are not theirs.
             const auto* construct = dyn_cast<CXXConstructExpr>(init->IgnoreImplicit());
-            if (!construct) return std::nullopt;
-            const auto* constructor = construct->getConstructor();
-            for (auto index = 0u; index < construct->getNumArgs() && index < constructor->getNumParams(); ++index) {
-                const auto type = constructor->getParamDecl(index)->getType();
-                if (!writable(type)) continue;
-                auto found = type->isReferenceType() ? operand_of(construct->getArg(index), steps + 1)
-                                                     : pointee_operand(construct->getArg(index), steps + 1);
-                if (!found) continue;
-                --found->depth;
-                found->sealed = true;
-                return found;
-            }
-            return std::nullopt;
+            if (!construct || held_by(*construct).empty()) return std::nullopt;
+            return reach{object_operand, -1, "", true, true, construct};
         }
         const auto* call = dyn_cast<CallExpr>(node);
         const auto* callee = call ? call->getDirectCallee() : nullptr;
@@ -579,6 +626,8 @@ private:
     int lambdas_ = 0;
     // The part of the object each constructor call of an initializer constructs.
     std::map<const CXXConstructExpr*, std::optional<reach>> constructed_;
+    // The local holders whose holds are being found.
+    std::set<const CXXConstructExpr*> holding_;
 };
 
 }

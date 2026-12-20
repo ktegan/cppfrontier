@@ -216,6 +216,11 @@ struct body_effect final {
     std::vector<std::optional<place>> returns_parameters;
 };
 
+// What an object a constructor whose body has `effect` constructs holds:
+// its stores into the object, or into what the object's members own, from
+// its arguments. Unknown when the body may store what its stores do not say.
+auto held_arguments(const body_effect& effect) -> std::optional<std::vector<body_effect::store>>;
+
 struct decl_info final {
     std::string qualified_name;
     std::string file;

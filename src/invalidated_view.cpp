@@ -873,15 +873,12 @@ private:
     [[nodiscard]] auto constructed(const facts& facts, const callee_info& callee, const std::vector<referents>& items) const
         -> std::optional<loans> {
         if (!callee.constructor) return std::nullopt;
-        const auto effect = in_.known.effect(callee.function, false);
-        if (!effect.known || !effect.stores_known) return std::nullopt;
+        const auto held = held_arguments(in_.known.effect(callee.function, false));
+        if (!held) return std::nullopt;
         auto result = loans{};
-        for (const auto& [into, from] : effect.stores) {
-            if (into.operand != body_effect::object_operand) continue;
+        for (const auto& [into, from] : *held) {
             const auto index = static_cast<std::size_t>(from.operand);
-            if ((into.depth != 0 && !into.known) || from.operand < 0 || index >= items.size() || index >= callee.parameter_types.size()) {
-                return std::nullopt;
-            }
+            if (index >= items.size() || index >= callee.parameter_types.size()) return std::nullopt;
             const auto parameter = callee.parameter_types[index];
             const auto bound = info(parameter).reference ? info(parameter).pointee : std::optional{parameter};
             if (!bound) return std::nullopt;

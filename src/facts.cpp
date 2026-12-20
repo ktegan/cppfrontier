@@ -2,6 +2,17 @@
 
 namespace cppfrontier {
 
+auto held_arguments(const body_effect& effect) -> std::optional<std::vector<body_effect::store>> {
+    if (!effect.known || !effect.stores_known) return std::nullopt;
+    auto result = std::vector<body_effect::store>{};
+    for (const auto& value : effect.stores) {
+        if (value.into.operand != body_effect::object_operand) continue;
+        if ((value.into.depth != 0 && !value.into.known) || value.from.operand < 0) return std::nullopt;
+        result.push_back(value);
+    }
+    return result;
+}
+
 auto file_facts::in(cpp2_ref node) const -> cpp2_ref {
     if (node.file == 0) node.file = file_;
     else if (node.file == file_) node.file = 0;

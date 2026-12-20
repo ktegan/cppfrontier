@@ -1451,3 +1451,41 @@ TEST_CASE("a statement parameter refers to its argument as a reference local doe
     CHECK(found[3].starts_with("range-invalidated 16: 'u.push_back(x)' changes v, the range"));
     CHECK(found[4] == "invalidated-view 19: f refers into v, which 'move v' on line 18 moves from");
 }
+
+TEST_CASE("a local in a Cpp1 body holds what its constructor stores from each argument",
+          "[experiments][invalidated-view]") {
+    const auto result = translate(R"(struct pair_ref {
+    std::vector<int>& a;
+    std::vector<int>& b;
+    pair_ref(std::vector<int>& x, std::vector<int>& y) : a(x), b(y) {}
+    void grow_b() { b.push_back(1); }
+};
+struct second_ref {
+    std::vector<int>& b;
+    second_ref(std::vector<int>& x, std::vector<int>& y) : b(y) { (void)x; }
+    void grow() { b.push_back(1); }
+};
+void grow_second(std::vector<int>& x, std::vector<int>& y) { pair_ref h(x, y); h.grow_b(); }
+void read_second(std::vector<int>& x, std::vector<int>& y) { pair_ref h(x, y); std::cout << h.b.size(); }
+void grow_kept(std::vector<int>& x, std::vector<int>& y) { second_ref h(x, y); h.grow(); }
+main: () = {
+    x: std::vector<int> = (1, 2);
+    y: std::vector<int> = (1, 2);
+    p := y[0]&;
+    grow_second(x, y);
+    std::cout << p*;
+    q := y[0]&;
+    read_second(x, y);
+    std::cout << q*;
+    r := x[0]&;
+    s := y[0]&;
+    grow_kept(x, y);
+    std::cout << r* << s*;
+}
+)");
+    const auto found = views(result);
+    INFO(Catch::rangeToString(found));
+    REQUIRE(found.size() == 2);
+    CHECK(found[0] == "invalidated-view 20: p refers into y, which 'grow_second(x,y)' on line 19 may invalidate");
+    CHECK(found[1].starts_with("invalidated-view 27: s refers into y, which 'grow_kept(x,y)' on line 26"));
+}

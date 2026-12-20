@@ -133,10 +133,17 @@ anywhere, its own object's members included: a change past it is of all
 the operand at its depth and all the operand holds and, when what changes
 may own anything (an owner, or a class with one), of all the operand
 owns, as a change to each of its members would be. An element write
-through it, `*p = x` on an `int*`, owns nothing and changes no more. A local constructed with an operand by non-const
-reference or pointer may keep it, so it holds it: what is one deeper
-from the local is the operand's, and a change to the local's own members
-is not. A body changes the structure of a place when:
+through it, `*p = x` on an `int*`, owns nothing and changes no more.
+
+A local constructed in the body holds what its constructor's body stores
+from its arguments into it, by the same rule as a holder in Cpp2 code
+(above): past a pointer it holds is that argument's place, and a change to
+the local's own members is not a change of an operand. So `pair_ref h(x,
+y)`, whose constructor stores both references, holds both, and a change
+through it changes both. A constructor whose body is not known here, or
+that stores elsewhere, may keep the first argument it takes by non-const
+reference or pointer, so the local holds that one. A body changes the
+structure of a place when:
 
 - it assigns to the place, as `_M_impl._M_finish`, or increments it;
 - it calls a member function on the place, or passes it to a reference or
@@ -427,9 +434,10 @@ The check trusts that:
   pointer held by a `gsl::Owner` points into what the owner owns, as
   P1179 takes;
 - an object constructed by a constructor whose body is known holds what
-  that body stores into it; one whose body is not known may keep an
-  argument it takes by non-const reference or by pointer, and one it
-  takes by value or const reference is not changed through the object;
+  that body stores into it, in Cpp2 code and in a Cpp1 body alike; one
+  whose body is not known may keep an argument it takes by non-const
+  reference or by pointer (in a Cpp1 body, the first such one), and one
+  it takes by value or const reference is not changed through the object;
 - different decimal integer literal indexes, `v[0]` and `v[1]`, name
   different elements, unless the `operator[]` is marked
   `cpp2::aliasing_index`; `exclusivity` takes the same rule.
@@ -446,9 +454,10 @@ The check trusts that:
 - A borrow stored into an object that is not a local (a namespace-scope
   object, an object reached through a pointer the function was not
   given) is not followed. A holder's borrows are one set for all its
-  parts, and so are those of `this`'s pointer members in its methods and
-  of a closure called away from where it was made: a change through `a*`
-  invalidates a borrow of `b*`'s elements too.
+  parts, and so are those of `this`'s pointer members in its methods, of
+  a closure called away from where it was made and of a local holder in a
+  Cpp1 body: a change through `a*` invalidates a borrow of `b*`'s
+  elements too.
 - A borrow constructed from an owner by a constructor whose body is not
   known here, or that stores elsewhere than into its members and what
   they own, is taken to view the owner's elements, as `std::span` does.
