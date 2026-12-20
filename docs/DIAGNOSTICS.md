@@ -269,7 +269,7 @@ Clang gives the Cpp2 code.
 | `invalid-this-specifier` | a `this` parameter with more than one of `virtual`, `override` and `final` |  |
 | `invalid-throw` | a `throw` with no value or more than one | [LANGUAGE.md, Statements](LANGUAGE.md#statements): `throw;` |
 | `invalid-using-declaration` | a using-declaration that cannot name its target | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Using and namespace aliases |
-| `invalidated-view` | a use of a pointer, reference, view or iterator after its object's data may have changed | [experiments/invalidated-view.md, What it enables](experiments/invalidated-view.md#what-it-enables) |
+| `invalidated-view` | a use of a pointer, reference, view or iterator after its object's data may have changed | [experiments/invalidated-view.md, Diagnostics](experiments/invalidated-view.md#diagnostics) |
 | `is-value-incomparable` | (Clang) `is` of a value that cannot be compared with the subject |  |
 | `juxtaposed-operands` | two operands with no operator between them | [LANGUAGE.md, Types](LANGUAGE.md#types): Dependent names |
 | `keyword-type` | a keyword where a type is expected | [LANGUAGE.md, Types](LANGUAGE.md#types): A statement keyword names no type |
@@ -371,6 +371,7 @@ Clang gives the Cpp2 code.
 | `out-parameter-pack` | an `out` parameter pack | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Typed `out` parameters |
 | `own-initializer` | a name used in its own initializer | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Own initializer |
 | `owned-address-return` | a returned pointer or view to a local or temporary | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Returned addresses |
+| `owned-borrow` | a pointer into an object of the program given to a function that takes ownership of what it points to, or ends its lifetime | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Invalidated borrows |
 | `pack-declaration` | a pack that is not a parameter or template parameter | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Templates |
 | `pack-expansion-type` | a pack of types expanded outside a template argument list or base | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Templates |
 | `pack-not-last` | a template parameter pack that is not last |  |

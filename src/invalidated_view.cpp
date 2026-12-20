@@ -151,6 +151,8 @@ struct ending final {
     bool referred = false;
     // Why a call is assumed to make the change, when no body known here makes it.
     std::string assumed;
+    // A call that took ownership of what the pointer `owner` points to and ended its lifetime.
+    bool freed = false;
 };
 
 // `why`, assumed for `reason`.
@@ -168,6 +170,7 @@ auto hint(const ending& ended, std::string_view name) -> std::string {
             "; if it does not, mark it 'gsl::lifetime_const' or give it a borrow rule";
     }
     if (ended.scope) return " - declare " + ended.owner + " in a scope that holds the use of " + std::string{name};
+    if (ended.freed) return " - give " + std::string{name} + " a new value before this use";
     if (ended.moved) return " - copy what " + std::string{name} + " refers to before the move";
     return " - take " + std::string{name} + " again after the change, or copy what it refers to before it";
 }
@@ -336,10 +339,17 @@ public:
             if (bound_refers) local.to = {referent};
             return;
         }
-        if (!initialized || (!local.borrow && !local.reference && !local.holder)) return;
-        local.held = local.reference ? initialized->value.in
-                                     : holds(facts, *type, *initialized, in_.known.callee(declared_node(entry), context_));
-        if (bound_refers) local.to = initialized->value.to;
+        const auto callee = initialized ? in_.known.callee(declared_node(entry), context_) : std::nullopt;
+        if (initialized && (local.borrow || local.reference || local.holder)) {
+            local.held = local.reference ? initialized->value.in : holds(facts, *type, *initialized, callee);
+            if (bound_refers) local.to = initialized->value.to;
+        }
+        // The pointers a constructor takes ownership of, the owner now `entry`.
+        if (initialized && initialized->context != nullptr && callee && callee->constructor) {
+            take_ownership(*callee, *initialized->text, items_of(*initialized->text, *initialized->node),
+                           initialized->items, {{loan{&entry, "", 0}}}, facts, *initialized->context,
+                           initialized->point, initialized->statement, false);
+        }
     }
 
     auto evaluate(walk& walk, const statement& statement, const parsed_expression& text, path& state,
@@ -363,7 +373,9 @@ public:
         if (statement.kind == statement_kind::for_statement && loop != nullptr && &text == &loop->condition) {
             ranges_[&statement] = {contents(tree, *whole, value), spelled(tree, *whole), elements_refer(tree, *whole, value)};
         }
-        if (kind == flow::text_kind::initializer || kind == flow::text_kind::binding) initializer_ = initialized{std::move(value), &tree, whole, std::move(items)};
+        if (kind == flow::text_kind::initializer || kind == flow::text_kind::binding) {
+            initializer_ = initialized{std::move(value), &tree, whole, std::move(items), &context, point, statement.span};
+        }
         if (summary_ != nullptr && statement.kind == statement_kind::return_statement) returned(tree, *whole, value);
         check_range(statement, text, state, context);
     }
@@ -494,6 +506,10 @@ private:
         const expression* node = nullptr;
         // The values of a list `(a, b)`'s items, or the single value's.
         std::vector<referents> items;
+        // Where it was evaluated, for a report about the declaration.
+        const view_context* context = nullptr;
+        scope_point point;
+        source_span statement;
     };
     std::optional<initialized> initializer_;
 
@@ -684,7 +700,8 @@ private:
         const auto report = [&](const ending& ended, bool maybe, std::vector<diagnostic>& into) {
             const auto line = std::to_string(ended.at.begin.line);
             auto message = local.name + " refers into " + ended.owner;
-            if (ended.scope) message += ", declared on line " + line + ", whose scope has ended";
+            if (ended.freed) message = local.name + " points to what '" + ended.site + "' on line " + line + " ended";
+            else if (ended.scope) message += ", declared on line " + line + ", whose scope has ended";
             else if (ended.moved) message += ", which '" + ended.site + "' on line " + line + " moves from";
             else message += ", which '" + ended.site + "' on line " + line + " may invalidate";
             if (maybe) message += ", on some path to here";
@@ -866,6 +883,76 @@ private:
                      const std::shared_ptr<const ending>& why) -> void {
         end(facts, objects, static_cast<std::uint8_t>(hops + 1), false, conditional, why);
         if (hops > 0) end_through(facts, values_of(facts, objects), static_cast<std::uint8_t>(hops - 1), conditional, why);
+    }
+
+    // The items of a list `(a, b)`, or the single value, as `read_list` reads them.
+    [[nodiscard]] static auto items_of(const expression_text& text, const expression& written)
+        -> std::vector<const expression*> {
+        const auto& node = ungrouped(text.tokens, written);
+        if (node.kind != expression_kind::group) return {&node};
+        auto result = std::vector<const expression*>{};
+        for (const auto& child : node.children) result.push_back(&child);
+        return result;
+    }
+
+    // The pointer arguments `arguments`, whose values are `values`, that a
+    // call of `callee` gives to parameters marked `cpp2::takes_ownership`,
+    // which end the lifetime of what they point to, now or through the owner
+    // the call makes or changes. One that refers into an object of the
+    // program, as `x&`, `u.get()` or `v.data()` do, is `owned-borrow`, since
+    // that object's scope or owner ends it too. A pointer local given
+    // otherwise refers afterwards into what `owner` owns, or after a call
+    // `ends` that makes no owner, to an object whose lifetime has ended.
+    auto take_ownership(const callee_info& callee, const expression_text& text,
+                        const std::vector<const expression*>& arguments, const std::vector<referents>& values,
+                        const std::optional<loans>& owner, facts& facts, const view_context& context,
+                        scope_point point, source_span statement, bool conditional,
+                        const expression* ends = nullptr) -> void {
+        for (std::size_t index = 0; index < arguments.size() && index < values.size(); ++index) {
+            if (index >= callee.takes_ownership.size() || !callee.takes_ownership[index]) continue;
+            const auto* written = &ungrouped(text.tokens, *arguments[index]);
+            if (written->kind == expression_kind::argument && !written->children.empty()) {
+                written = &ungrouped(text.tokens, written->children.back());
+            }
+            const auto& argument = *written;
+            const auto type = type_of(text, argument);
+            if (!type || !info(*type).pointer) continue;
+            const auto at = token_at(text, argument.first, statement);
+            const auto& to = values[index].to;
+            if (const auto origin = std::ranges::find(to, std::uint8_t{0}, &loan::referent); origin != to.end()) {
+                if (summary_ != nullptr || !first_report(origin->root, at, "owned-borrow", context)) continue;
+                const auto* found = facts.locals.find(origin->root);
+                const auto into = origin->root == &this_object ? std::string{"this"}
+                    : found != nullptr                       ? found->name : origin->root->name;
+                auto name = rule_free_name(name_of(callee.function));
+                if (callee.constructor) name.resize(name.rfind("::") == std::string::npos ? name.size() : name.rfind("::"));
+                const auto* takes = callee.constructor || owner ? "' takes ownership of what " : "' ends the lifetime of what ";
+                context.diagnostics->push_back({"owned-borrow", diagnostic_severity::error, at,
+                    "'" + name + takes + spelled(text, argument) + " points to, in " + into +
+                    ", whose scope or owner ends it too - give it only a pointer that nothing else owns, as "
+                    "'release()' returns"});
+                continue;
+            }
+            const auto* entry = argument.kind == expression_kind::name && argument.last == argument.first + 1
+                ? name_at(text, argument.first, point) : nullptr;
+            const auto* local = entry != nullptr ? facts.locals.find(entry) : nullptr;
+            if (local == nullptr || !local->borrow || (!owner && !ends)) continue;
+            auto& changed = facts.locals.edit(entry);
+            if (owner) {
+                if (conditional) add(changed.held, owned(*owner, false));
+                else {
+                    changed.held = owned(*owner, false);
+                    changed.state = validity::valid;
+                    changed.ended.reset();
+                }
+                continue;
+            }
+            auto freed = ending{at, typed_detail::written(text, *ends), changed.name};
+            freed.freed = true;
+            if (!conditional || changed.state == validity::invalid) changed.state = validity::invalid;
+            else changed.state = validity::maybe;
+            changed.ended = std::make_shared<const ending>(std::move(freed));
+        }
     }
 
     // The objects a constructor `callee` may keep, as it may keep a pointer
@@ -1249,6 +1336,10 @@ private:
                 }
             }
         }
+        take_ownership(callee, text, arguments, values,
+                       object_values != nullptr ? std::optional{object_values->in} : std::nullopt, reader.state.facts,
+                       reader.context, reader.point, reader.statement, reader.conditional,
+                       object_values == nullptr && !callee.constructor ? &node : nullptr);
         if (read_values != nullptr) *read_values = {object_value, values};
         // What the result refers into.
         if (callee.result == result_borrow::nothing || !viewing) return result;
@@ -1423,9 +1514,14 @@ private:
             auto items = std::vector<referents>{};
             const auto value = read_list(text, node.children.back(), reader, items);
             const auto made = type_of(text, node);
+            const auto callee = callee_of(text, node);
             if (made) {
                 result.to = holds(reader.state.facts, *made, initialized{value, &text, &node.children.back(), items},
-                                  callee_of(text, node));
+                                  callee);
+            }
+            if (callee) {
+                take_ownership(*callee, text, items_of(text, node.children.back()), items, std::nullopt,
+                               reader.state.facts, reader.context, reader.point, reader.statement, reader.conditional);
             }
             return result;
         }
@@ -1454,9 +1550,13 @@ private:
         if (callee && callee->constructor) {
             // `T(args)`: a borrow constructed from one value refers into what it does.
             auto values = std::vector<referents>{};
+            auto arguments = std::vector<const expression*>{};
             for (std::size_t index = 1; index < node.children.size(); ++index) {
                 values.push_back(read(text, node.children[index], reader));
+                arguments.push_back(&node.children[index]);
             }
+            take_ownership(*callee, text, arguments, values, std::nullopt, reader.state.facts, reader.context,
+                           reader.point, reader.statement, reader.conditional);
             const auto made = type_of(text, node);
             if (!made) return result;
             if (auto exact = constructed(reader.state.facts, *callee, values)) {
@@ -1655,7 +1755,8 @@ private:
 };
 
 auto is_view_code(std::string_view code) -> bool {
-    return code == "invalidated-view" || code == "maybe-invalidated-view" || code == "range-invalidated";
+    return code == "invalidated-view" || code == "maybe-invalidated-view" || code == "range-invalidated" ||
+        code == "owned-borrow";
 }
 
 auto analyze_function(const ir_declaration& declaration, view_inputs& inputs, context_id context)

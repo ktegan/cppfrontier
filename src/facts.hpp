@@ -136,6 +136,10 @@ struct callee_info final {
     // `[[clang::lifetimebound]]` on the object and on each parameter.
     bool object_lifetimebound = false;
     std::vector<bool> lifetimebound;
+    // `[[cpp2::takes_ownership]]` on each parameter: the callee ends the
+    // lifetime of what its pointer argument points to, now or through the
+    // owner it makes.
+    std::vector<bool> takes_ownership;
     // For each parameter, the operands that keep a borrow of its argument
     // (`[[clang::lifetime_capture_by]]`, which Clang infers for a standard
     // container's insertion of a borrow): `captured_by_object` for the

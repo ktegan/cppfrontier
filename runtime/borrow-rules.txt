@@ -143,6 +143,27 @@ std::deque::back                      cpp2::result("addresses")
 # [unique.ptr.single.modifiers]: release gives up ownership without deleting.
 std::unique_ptr::release              gsl::lifetime_const cpp2::result("none")
 
+# [unique.ptr.single.ctor], [unique.ptr.single.modifiers],
+# [util.smartptr.shared.const], [util.smartptr.shared.mod]: an owner made or
+# reset from a pointer deletes what it points to. [c.malloc]: free and realloc
+# deallocate it. [specialized.destroy]: destroy_at, destroy and destroy_n end
+# the lifetimes of the objects. A pointer that refers into an object of the
+# program must not be given to them.
+std::unique_ptr::unique_ptr([[cpp2::takes_ownership]] _)
+std::unique_ptr::unique_ptr([[cpp2::takes_ownership]] _, _)
+std::unique_ptr::reset([[cpp2::takes_ownership]] _)
+std::shared_ptr::shared_ptr([[cpp2::takes_ownership]] _)
+std::shared_ptr::shared_ptr([[cpp2::takes_ownership]] _, _)
+std::shared_ptr::shared_ptr([[cpp2::takes_ownership]] _, _, _)
+std::shared_ptr::reset([[cpp2::takes_ownership]] _)
+std::shared_ptr::reset([[cpp2::takes_ownership]] _, _)
+std::shared_ptr::reset([[cpp2::takes_ownership]] _, _, _)
+free([[cpp2::takes_ownership]] _)
+realloc([[cpp2::takes_ownership]] _, _)
+std::destroy_at([[cpp2::takes_ownership]] _)
+std::destroy([[cpp2::takes_ownership]] _, _)
+std::destroy_n([[cpp2::takes_ownership]] _, _)
+
 # [alg.min.max], [alg.clamp]: the result is one of the arguments.
 std::min([[clang::lifetimebound]] _, [[clang::lifetimebound]] _)
 std::min([[clang::lifetimebound]] _, [[clang::lifetimebound]] _, _)

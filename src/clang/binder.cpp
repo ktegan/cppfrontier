@@ -31,9 +31,10 @@ namespace {
 // The borrow attributes that Clang does not define (`borrow_marks`), and
 // whether each takes a string argument. Each is kept as an annotation
 // spelled as written, which `[[clang::annotate("...")]]` also makes.
-constexpr auto borrow_attributes = std::array<std::pair<const char*, bool>, 6>{{
+constexpr auto borrow_attributes = std::array<std::pair<const char*, bool>, 7>{{
     {"gsl::lifetime_const", false}, {"cpp2::lifetime_const", true}, {"cpp2::invalidates", false},
-    {"cpp2::result", true}, {"cpp2::value", false}, {"cpp2::aliasing_index", false}}};
+    {"cpp2::result", true}, {"cpp2::value", false}, {"cpp2::aliasing_index", false},
+    {"cpp2::takes_ownership", false}}};
 
 template<std::size_t Index>
 struct borrow_attribute final : ParsedAttrInfo {
@@ -70,6 +71,7 @@ const ParsedAttrInfoRegistry::Add<borrow_attribute<2>> cpp2_invalidates{"cpp2::i
 const ParsedAttrInfoRegistry::Add<borrow_attribute<3>> cpp2_result{"cpp2::result", ""};
 const ParsedAttrInfoRegistry::Add<borrow_attribute<4>> cpp2_value{"cpp2::value", ""};
 const ParsedAttrInfoRegistry::Add<borrow_attribute<5>> cpp2_aliasing_index{"cpp2::aliasing_index", ""};
+const ParsedAttrInfoRegistry::Add<borrow_attribute<6>> cpp2_takes_ownership{"cpp2::takes_ownership", ""};
 
 // The lowered files one after another, the main file first, each range at
 // its file's offset in the whole. An empty `headers` is `main` alone.
@@ -1318,8 +1320,16 @@ private:
         }
         if (function) {
             result.this_bound = result.this_bound || object_lifetimebound(function);
+            const auto* written = cast<FunctionDecl>(pattern);
             for (unsigned index = 0; index < function->getNumParams(); ++index) {
                 if (function->getParamDecl(index)->hasAttr<LifetimeBoundAttr>()) result.bound.push_back(index);
+                if (index >= written->getNumParams()) continue;
+                for (const auto* annotation : written->getParamDecl(index)->specific_attrs<AnnotateAttr>()) {
+                    auto marks = borrow_marks{};
+                    if (!add_borrow_marking(annotation->getAnnotation(), marks) && marks.takes_ownership) {
+                        result.owning.push_back(index);
+                    }
+                }
             }
         }
         if (unit_.rules) {
@@ -1337,6 +1347,7 @@ private:
                 result.aliasing_index = result.aliasing_index || marks.aliasing_index;
                 result.this_bound = result.this_bound || marks.this_bound;
                 result.bound.insert(result.bound.end(), marks.bound.begin(), marks.bound.end());
+                result.owning.insert(result.owning.end(), marks.owning.begin(), marks.owning.end());
             }
         }
         marks_.emplace(declaration, result);
@@ -1616,6 +1627,10 @@ private:
             if (index < value.lifetimebound.size()) value.lifetimebound[index] = true;
         }
         value.object_lifetimebound = marks.this_bound;
+        value.takes_ownership.resize(value.parameters.size());
+        for (const auto index : marks.owning) {
+            if (index < value.takes_ownership.size()) value.takes_ownership[index] = true;
+        }
         const auto* method = dyn_cast<CXXMethodDecl>(function);
         const auto implicit_object = method && method->isImplicitObjectMemberFunction();
         value.captured_by.resize(value.parameters.size());

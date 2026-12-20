@@ -273,6 +273,7 @@ borrow rules file (below) to a declaration whose header cannot change.
 | `cpp2::result("addresses")` | the result borrows an element's address, as a reference does | function | `CPP2_RESULT_ADDRESSES` |
 | `cpp2::result("none")` | the result borrows nothing | function | `CPP2_RESULT_NONE` |
 | `cpp2::aliasing_index` | different indexes may name the same element, as in a ring buffer that indexes modulo its size | `operator[]` | `CPP2_ALIASING_INDEX` |
+| `cpp2::takes_ownership` | the function ends the lifetime of what this pointer parameter points to, now or through the owner it makes or changes | parameter | `CPP2_TAKES_OWNERSHIP` |
 
 `gsl::Owner`, `gsl::Pointer`, `clang::lifetimebound` and
 `clang::lifetime_capture_by` are Clang's own;
@@ -310,7 +311,8 @@ A borrow rules file attaches markings to declarations by name, one per
 line: the qualified name of a class, class template or function, for a
 function optionally its parameter types in parentheses, then the
 attributes, bare or in `[[ ]]`. A parameter type `_` matches any type, and
-a parameter may carry `[[clang::lifetimebound]]`. `#` starts a comment.
+a parameter may carry `[[clang::lifetimebound]]` or
+`[[cpp2::takes_ownership]]`. `#` starts a comment.
 
 ```
 # my_lib's arena keeps its elements in place
@@ -342,7 +344,9 @@ container and `swap` keep everything; insertion into an unordered
 container, `rehash` and `reserve`, and insertion at either end of a
 `deque` keep addresses; `std::min`, `std::max` and `std::clamp` return a
 borrow of their arguments; `unique_ptr::release` keeps everything and
-returns no borrow. A user's rule for the same declaration replaces the
+returns no borrow; the constructors and `reset` of `unique_ptr` and
+`shared_ptr` from a pointer, `free`, `realloc`, `destroy_at`, `destroy`
+and `destroy_n` take ownership of what their pointer argument points to. A user's rule for the same declaration replaces the
 default one; a user's files load with or without the defaults.
 
 ## Inference
@@ -499,4 +503,14 @@ check assumes (Assumptions), says why and how to say otherwise: `-
 'widget::refresh' may run an override, so it is assumed to change w; if
 it does not, mark it 'gsl::lifetime_const' or give it a borrow rule`, or
 `- the body of 'audit' or of a function it calls is not known here, ...`.
+- `owned-borrow`: `'std::unique_ptr' takes ownership of what x& points
+  to, in x, whose scope or owner ends it too - give it only a pointer that
+  nothing else owns, as 'release()' returns`, or `'std::destroy_at' ends
+  the lifetime of what s& points to, ...`, for a pointer known to refer
+  into an object of the program, at a parameter marked
+  `cpp2::takes_ownership`. A local pointer given to such a
+  function refers into the owner it makes or changes afterwards, and one
+  given to a function that makes no owner, as `std::free(p)`, points to no
+  object: a later use is `invalidated-view`, `p points to what
+  'std::free(p)' on line 4 ended - give p a new value before this use`.
 - `invalid-borrow-rules`: `file:line: message` for a rules file.

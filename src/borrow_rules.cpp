@@ -76,10 +76,11 @@ auto add_borrow_marking(std::string_view attribute, borrow_marks& marks) -> std:
     if (name == "gsl::Owner") marks.kind = borrow_kind::owner;
     else if (name == "gsl::Pointer") marks.kind = borrow_kind::pointer;
     else if (name == "cpp2::value" || name == "gsl::lifetime_const" || name == "cpp2::invalidates" ||
-             name == "cpp2::aliasing_index" || name == "clang::lifetimebound") {
+             name == "cpp2::aliasing_index" || name == "clang::lifetimebound" || name == "cpp2::takes_ownership") {
         if (open != std::string_view::npos) return "'" + std::string{name} + "' takes no argument";
         if (name == "cpp2::value") marks.kind = borrow_kind::value;
         else if (name == "cpp2::aliasing_index") marks.aliasing_index = true;
+        else if (name == "cpp2::takes_ownership") marks.takes_ownership = true;
         else if (name == "gsl::lifetime_const") marks.effect = borrow_effect::lifetime_const;
         else if (name == "cpp2::invalidates") marks.effect = borrow_effect::invalidates;
         else marks.this_bound = true;
@@ -184,15 +185,14 @@ auto parse_borrow_rules(std::string_view text, std::string_view file, borrow_rul
             if (close == line.size()) return error("unbalanced parameter list");
             rule.parameters.emplace();
             for (auto parameter : items(line.substr(at + 1, close - at - 1))) {
-                // `[[clang::lifetimebound]] T`.
+                // `[[clang::lifetimebound]] T`, `[[cpp2::takes_ownership]] T`.
                 if (parameter.starts_with("[[")) {
                     const auto attributes_end = parameter.find("]]");
                     if (attributes_end == std::string_view::npos) return error("unbalanced '[['");
                     for (const auto attribute : items(parameter.substr(2, attributes_end - 2))) {
-                        if (attribute != "clang::lifetimebound") {
-                            return error("a parameter takes only 'clang::lifetimebound'");
-                        }
-                        rule.marks.bound.push_back(rule.parameters->size());
+                        if (attribute == "clang::lifetimebound") rule.marks.bound.push_back(rule.parameters->size());
+                        else if (attribute == "cpp2::takes_ownership") rule.marks.owning.push_back(rule.parameters->size());
+                        else return error("a parameter takes only 'clang::lifetimebound' or 'cpp2::takes_ownership'");
                     }
                     parameter = trimmed(parameter.substr(attributes_end + 2));
                 }
@@ -201,10 +201,13 @@ auto parse_borrow_rules(std::string_view text, std::string_view file, borrow_rul
             at = close + 1;
         }
         const auto attributes = attributes_of(line.substr(at));
-        if (attributes.empty() && rule.marks.bound.empty()) return error("a rule needs an attribute");
+        if (attributes.empty() && rule.marks.bound.empty() && rule.marks.owning.empty()) {
+            return error("a rule needs an attribute");
+        }
         for (const auto attribute : attributes) {
             if (auto failed = add_borrow_marking(attribute, rule.marks)) return error(*failed);
         }
+        if (rule.marks.takes_ownership) return error("'cpp2::takes_ownership' marks a parameter");
         rules.add(std::move(rule));
     }
     return std::nullopt;

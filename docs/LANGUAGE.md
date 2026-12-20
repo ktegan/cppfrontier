@@ -3611,6 +3611,18 @@ leaves open.
   then the body Clang has of it, so `v[i] = x`, which changes an element,
   keeps `p`; a call whose body is not visible is assumed to change what it
   takes by non-const reference or pointer, and the message says so.
+  A pointer given to a function that takes ownership of what it points to,
+  a constructor or `reset` of `std::unique_ptr` or `std::shared_ptr`,
+  `std::free`, `std::realloc`, `std::destroy_at`, `std::destroy` or
+  `std::destroy_n`, is `owned-borrow` when it is known to refer into an
+  object of the program, as `x&`, `v.data()`, `o.get()` or a local holding
+  one do, since that object's scope or owner ends it too:
+  `a: std::unique_ptr<int> = (x&);` and `std::shared_ptr<int>(o.get())`.
+  A pointer that nothing else owns, as `o.release()` returns, or a parameter
+  is accepted. A local pointer given to an owner refers into it afterwards,
+  so its use after the owner's scope ends or after `u.reset()` is
+  `invalidated-view`, and one given to `std::free` or `std::destroy_at`
+  points to no object, so `std::free(p); std::free(p);` is too.
   `-no-invalidated-view` turns the check off.
   [experiments/invalidated-view.md](experiments/invalidated-view.md) gives
   the rules, the markings, borrow rules files, the assumptions and the

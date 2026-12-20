@@ -361,6 +361,7 @@ out-parameter-default an `out` parameter with a default argument
 out-parameter-pack an `out` parameter pack
 own-initializer a name used in its own initializer
 owned-address-return a returned pointer or view to a local or temporary
+owned-borrow a pointer into an object of the program given to a function that takes ownership of what it points to, or ends its lifetime
 pack-declaration a pack that is not a parameter or template parameter
 pack-expansion-type a pack of types expanded outside a template argument list or base
 pack-not-last a template parameter pack that is not last

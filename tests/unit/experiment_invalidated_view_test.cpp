@@ -40,6 +40,15 @@ auto views(const cppfrontier::translation_result& result) -> std::vector<std::st
     return found;
 }
 
+// Every diagnostic, one per element.
+auto all(const cppfrontier::translation_result& result) -> std::vector<std::string> {
+    auto found = std::vector<std::string>{};
+    for (const auto& issue : result.diagnostics) {
+        found.push_back(issue.code + " " + std::to_string(issue.span.begin.line) + ": " + issue.message);
+    }
+    return found;
+}
+
 }
 
 TEST_CASE("a pointer into a vector's element is invalidated by push_back", "[experiments][invalidated-view]") {
@@ -322,6 +331,9 @@ lib::release        cpp2::result("none") cpp2::invalidates
     REQUIRE(error);
     CHECK(error->starts_with("c.rules:2: "));
     CHECK(cppfrontier::parse_borrow_rules("x::y gsl::Unknown\n", "d.rules", rules));
+    CHECK_FALSE(cppfrontier::parse_borrow_rules("lib::adopt(_, [[cpp2::takes_ownership]] _)\n", "e.rules", rules));
+    CHECK(rules.find("lib::adopt", {"int", "int *"})->marks.owning == std::vector<std::size_t>{1});
+    CHECK(cppfrontier::parse_borrow_rules("lib::adopt cpp2::takes_ownership\n", "f.rules", rules));
     CHECK(cppfrontier::rule_name("std::__cxx11::list<int, std::allocator<int>>::insert") == "std::list::insert");
 }
 
@@ -1597,4 +1609,104 @@ main: () = {
     CHECK(found[0] == "invalidated-view 20: p refers into y, which 'grow_second(x, y)' on line 19 may invalidate"
           " - take p again after the change, or copy what it refers to before it");
     CHECK(found[1].starts_with("invalidated-view 27: s refers into y, which 'grow_kept(x, y)' on line 26"));
+}
+
+TEST_CASE("an owner made or reset from a pointer into an object of the program is owned-borrow",
+          "[invalidated-view][clang-diag]") {
+    const auto result = translate(R"(main: () -> int = {
+    x := 1;
+    a: std::unique_ptr<int> = (x&);
+    v: std::vector<int> = (1, 2);
+    b: std::shared_ptr<int> = (v.data());
+    o := new<int>(5);
+    c: std::shared_ptr<int> = (o.get());
+    q := x&;
+    d := std::unique_ptr<int>(q);
+    e: std::unique_ptr<int> = ();
+    e.reset(x&);
+    s: std::string = "a long string that is not in SSO storage";
+    std::destroy_at(s&);
+    std::free(v.data());
+    return 0;
+}
+)");
+    INFO(Catch::rangeToString(all(result)));
+    for (const auto line : {3U, 5U, 7U, 9U, 11U, 13U, 14U}) {
+        INFO(line);
+        CHECK(has(result, "owned-borrow", line));
+    }
+    CHECK(std::ranges::count(result.diagnostics, std::string{"owned-borrow"}, &cppfrontier::diagnostic::code) == 7);
+}
+
+TEST_CASE("an owner made from a pointer that nothing else owns is not owned-borrow", "[invalidated-view][clang-diag]") {
+    const auto result = translate(R"(make: () -> *int = { return new<int>(3).release(); }
+f: (p: *int) -> std::unique_ptr<int> = std::unique_ptr<int>(p);
+main: () -> int = {
+    o := new<int>(5);
+    g: std::unique_ptr<int> = (make());
+    h: std::unique_ptr<int> = (o.release());
+    m := std::malloc(4);
+    std::free(m);
+    i := f(new<int>(6).release());
+    return g* + h* + i*;
+}
+)");
+    INFO(Catch::rangeToString(all(result)));
+    CHECK_FALSE(result.has_errors());
+}
+
+TEST_CASE("a pointer given to an owner refers into it, and one freed refers to no object",
+          "[invalidated-view][clang-diag]") {
+    const auto result = translate(R"(make: () -> *int = { return new<int>(3).release(); }
+main: () -> int = {
+    p := make();
+    {
+        o: std::unique_ptr<int> = (p);
+    }
+    q := make();
+    u: std::unique_ptr<int> = ();
+    u.reset(q);
+    u.reset();
+    r := make();
+    w: std::unique_ptr<int> = (r);
+    n := r*;
+    m := std::malloc(4);
+    std::free(m);
+    std::free(m);
+    return p* + q* + n;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 16));
+    CHECK(has(result, "invalidated-view", 17));
+    CHECK_FALSE(has(result, "invalidated-view", 13));
+    CHECK(views(result).size() == 3);
+}
+
+TEST_CASE("a pointer from get() refers into what its owner owns", "[invalidated-view][clang-diag]") {
+    const auto result = translate(R"(main: () -> int = {
+    x := 1;
+    g := x&;
+    {
+        u := new<int>(2);
+        g = u.get();
+        x = g*;
+    }
+    return g*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 9));
+    CHECK(views(result).size() == 1);
+}
+
+TEST_CASE("an owner rule can be turned off with the default borrow rules", "[invalidated-view][clang-diag]") {
+    const auto source = std::string{R"(main: () -> int = {
+    x := 1;
+    a: std::unique_ptr<int> = (x&);
+    return a.release()*;
+}
+)"};
+    CHECK(has(translate(source), "owned-borrow", 3));
+    CHECK_FALSE(has(translate(source, {}, {}, false), "owned-borrow", 3));
 }

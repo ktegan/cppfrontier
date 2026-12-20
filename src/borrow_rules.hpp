@@ -39,6 +39,11 @@ struct borrow_marks final {
     bool this_bound = false;
     // The parameters, counted from 0, marked `clang::lifetimebound`.
     std::vector<std::size_t> bound;
+    // `cpp2::takes_ownership` on a parameter: the function ends the lifetime
+    // of what its pointer argument points to, now or through the owner it
+    // makes. `owning`: the parameters, counted from 0, so marked.
+    bool takes_ownership = false;
+    std::vector<std::size_t> owning;
 };
 
 // Adds the attribute `attribute`, as `cpp2::result("none")`, to `marks`,
