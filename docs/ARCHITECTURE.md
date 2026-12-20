@@ -960,7 +960,12 @@ translator and Clang, and none of them includes Clang's:
   message, and a runtime static assertion (`cpp2:<code>: `) the code it
   names, with the function, object, argument and `as` types read from its
   instantiation notes; a warning of undefined behavior (`undefined_behavior`)
-  on a Cpp2 line is an error. A diagnostic in a lowered `.h2` header
+  on a Cpp2 line is an error. `src/clang/delete_through_base.*` reports, as
+  a Clang warning whose message begins `cpp2:<code>: `, each conversion of
+  an owner of a `D` to `std::unique_ptr<B>` where `B`'s destructor is not
+  virtual, read from the constructor, assignment and `reset` calls of the
+  main file and the lowered headers when the parse ends (in
+  `compile_lowered`, after the decision round). A diagnostic in a lowered `.h2` header
   (`lowered_unit::headers`, which the command line fills, its nodes in file
   n for header n - 1) that no location in the main file places is placed in
   the header's map, without notes, and returned under the header. A

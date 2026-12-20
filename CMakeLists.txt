@@ -188,7 +188,7 @@ endforeach()
 add_custom_target(cppfrontier-clang-pch ALL DEPENDS ${CPPFRONTIER_CLANG_PCH_FILES})
 
 add_library(cppfrontier_clang STATIC src/clang/backend.cpp src/clang/binder.cpp src/clang/body_summary.cpp src/clang/clang_facts.cpp
-  src/clang/decide.cpp src/clang/oracle.cpp
+  src/clang/decide.cpp src/clang/delete_through_base.cpp src/clang/oracle.cpp
   src/clang/diag.cpp src/clang/idioms.cpp src/clang/phrasing.cpp src/clang/preamble.cpp src/clang/session.cpp
   src/clang/type_printer.cpp)
 target_include_directories(cppfrontier_clang SYSTEM PRIVATE ${CLANG_INCLUDE_DIRS} ${LLVM_INCLUDE_DIRS})

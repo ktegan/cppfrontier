@@ -1,6 +1,7 @@
 #include "preamble.hpp"
 
 #include "binder.hpp"
+#include "delete_through_base.hpp"
 #include "diag.hpp"
 #include "diagnostic_collector.hpp"
 
@@ -293,6 +294,7 @@ public:
     void HandleTranslationUnit(ASTContext& context) override {
         if (stop()) return;
         contain_exception(error_, [&] {
+            report_delete_through_base(context, lowered_);
             translator_.translate(context);
             if (options_.analyze) options_.analyze(*bind_facts(lowered_, context));
         });

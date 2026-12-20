@@ -125,6 +125,7 @@ Clang gives the Cpp2 code.
 | `delegate-unknown-function` | a @delegate of a function the member's type does not have | [experiments/delegate.md, Accepted form](experiments/delegate.md#accepted-form) |
 | `delegate-unknown-member` | a @delegate that names no data member | [experiments/delegate.md, Accepted form](experiments/delegate.md#accepted-form) |
 | `delegate-unknown-type` | a @delegate member whose type a trait generates | [experiments/delegate.md, Accepted form](experiments/delegate.md#accepted-form) |
+| `delete-through-base` | (Clang) a conversion to `std::unique_ptr<B>` of an owner of a `D`, where `B` is a base without a virtual destructor | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Deleting through a base |
 | `deleted-copy` | (Clang) a copy of a value whose type cannot be copied |  |
 | `deleted-function` | (Clang) a call of a deleted function or operator |  |
 | `destructor-template` | a destructor with template parameters | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): `operator=` and `that` |

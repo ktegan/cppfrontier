@@ -115,6 +115,7 @@ delegate-template-type a @delegate member whose type is nested in a template
 delegate-unknown-function a @delegate of a function the member's type does not have
 delegate-unknown-member a @delegate that names no data member
 delegate-unknown-type a @delegate member whose type a trait generates
+delete-through-base (Clang) a conversion to `std::unique_ptr<B>` of an owner of a `D`, where `B` is a base without a virtual destructor
 deleted-copy (Clang) a copy of a value whose type cannot be copied
 deleted-function (Clang) a call of a deleted function or operator
 destructor-template a destructor with template parameters

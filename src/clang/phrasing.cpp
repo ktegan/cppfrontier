@@ -1,5 +1,8 @@
 #include "phrasing.hpp"
 
+#include "delete_through_base.hpp"
+
+#include <clang/Basic/DiagnosticIDs.h>
 #include <clang/Basic/DiagnosticSema.h>
 
 #include <array>
@@ -12,6 +15,7 @@ namespace cppfrontier {
 
 namespace {
 
+using clang::DiagnosticIDs;
 using clang::DiagnosticsEngine;
 namespace diag = clang::diag;
 
@@ -322,11 +326,24 @@ auto table() -> const std::map<unsigned, phrase_function>& {
     return entries;
 }
 
+// The code of the translator's own report (`delete_through_base`), whose
+// message is `cpp2:<code>: <message>`, or empty.
+auto translator_code(const clang_report& report) -> std::string_view {
+    const auto message = std::string_view{report.message};
+    if (!DiagnosticIDs::IsCustomDiag(report.id) || !message.starts_with("cpp2:")) return {};
+    const auto colon = message.find(": ");
+    return colon == std::string_view::npos ? std::string_view{} : message.substr(5, colon - 5);
+}
+
 }
 
 auto phrase(const clang_report_group& group, node_kind kind) -> phrased {
     if (const auto found = table().find(group.primary.id); found != table().end()) {
         return found->second(group, kind);
+    }
+    if (const auto code = translator_code(group.primary); !code.empty()) {
+        return {.code = std::string{code},
+                .message = group.primary.message.substr(std::string_view{"cpp2:: "}.size() + code.size())};
     }
     const auto warning = group.primary.level == DiagnosticsEngine::Warning;
     return {.code = warning ? "compiler-warning" : "compiler-error", .message = group.primary.message,
@@ -350,7 +367,7 @@ auto undefined_behavior(const clang_report& report) -> bool {
     case diag::warn_binding_null_to_reference:
     case diag::warn_ret_stack_addr_ref:
         return true;
-    default: return false;
+    default: return translator_code(report) == delete_through_base_code;
     }
 }
 

@@ -1366,3 +1366,18 @@ TEST_CASE("language server answers an edit while the declarations' preamble is b
     CHECK(server.last_preamble(uri) == check_preamble::moved_declarations);
     CHECK(checked_places(server, uri, 3, text) == whole_check_places(uri, text));
 }
+
+TEST_CASE("language server reports a conversion to std::unique_ptr of a base without a virtual destructor",
+          "[language-server]") {
+    cppfrontier::language_server server;
+    server.open_document({"file:///delete.cpp2", 1,
+                          "B: type = { }\nD: type = { this: B = (); }\n"
+                          "main: () = {\n    p: std::unique_ptr<B> = new<D>();\n    _ = p;\n}\n"});
+    server.check_document("file:///delete.cpp2");
+    const auto issues = server.diagnostics("file:///delete.cpp2", 1);
+    REQUIRE(issues.size() == 1);
+    CHECK(issues[0].code == "delete-through-base");
+    CHECK(issues[0].severity == cppfrontier::diagnostic_severity::error);
+    CHECK(issues[0].span.begin.line == 4);
+    CHECK(issues[0].span.begin.column == 29);
+}

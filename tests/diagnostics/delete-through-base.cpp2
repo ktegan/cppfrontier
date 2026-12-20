@@ -1,0 +1,48 @@
+// Converting an owner of a D to std::unique_ptr<B> is rejected when B's
+// destructor is not virtual, on a Cpp2 line (a warning on a Cpp1 line): in a
+// declaration, an argument, a return, an assignment, a member's initializer,
+// a template's instantiation and `reset`. A @polymorphic_base or @interface
+// base, a base with a virtual function, std::shared_ptr and std::unique_ptr<D>
+// are not reported.
+#include <memory>
+struct CB { };
+struct CD : CB { int x = 1; };
+std::unique_ptr<CB> cpp1() { return std::make_unique<CD>(); }
+B: type = { operator=: (out this) = { } }
+D: type = { this: B = (); s: std::string = "a string"; operator=: (out this) = { } }
+P: @polymorphic_base type = { operator=: (out this) = { } }
+Q: type = { this: P = (); operator=: (out this) = { } }
+I: @interface type = { f: (this) -> int; }
+J: type = { this: I = (); f: (override this) -> int = 1; operator=: (out this) = { } }
+take: (p: std::unique_ptr<B>) = { _ = p; }
+make: () -> std::unique_ptr<B> = { return new<D>(); }
+made: <T> () -> std::unique_ptr<B> = new<T>();
+H: type = {
+    m: std::unique_ptr<B> = new<D>();
+    operator=: (out this) = { }
+}
+main: () -> int = {
+    p: std::unique_ptr<B> = new<D>();
+    take(new<D>());
+    p = new<D>();
+    e := new<D>();
+    p.reset(e.release());
+    t := made<D>();
+    q: std::unique_ptr<P> = new<Q>();
+    i: std::unique_ptr<I> = new<J>();
+    s: std::shared_ptr<B> = new<D>();
+    d: std::unique_ptr<D> = new<D>();
+    same: std::unique_ptr<B> = new<B>();
+    _ = q; _ = i; _ = s; _ = d; _ = same; _ = t;
+    return cpp1() != nullptr;
+}
+V: type = { f: (virtual this) -> int = 0; operator=: (out this) = { } }
+W: type = { this: V = (); f: (override this) -> int = 1; operator=: (out this) = { } }
+virtual_function: () -> std::unique_ptr<V> = new<W>();
+// expect-error: 18:43 [delete-through-base]
+// expect-error: 19:38 [delete-through-base]
+// expect-error: 21:29 [delete-through-base]
+// expect-error: 25:29 [delete-through-base]
+// expect-error: 26:10 [delete-through-base]
+// expect-error: 27:9 [delete-through-base]
+// expect-error: 29:7 [delete-through-base]

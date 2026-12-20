@@ -3579,6 +3579,20 @@ leaves open.
   check). Most are rejected earlier by the translator's own checks where
   Cpp2 can spell them. On a Cpp1 line of a mixed file they stay Clang's
   warnings.
+- **Deleting through a base.** Converting an owner of a `D` to
+  `std::unique_ptr<B>` with the default deleter, where `B` is a base of `D`
+  whose destructor is not virtual, is an error, `delete-through-base`: the
+  `unique_ptr` deletes the `D` as a `B`, which is undefined behavior even
+  when `D` adds no members. The owner is a `std::unique_ptr<D>`, as
+  `new<D>()` makes, or a `D*` that a constructor, an assignment or `reset`
+  of the `unique_ptr<B>` takes, in a declaration, an argument, a return, an
+  assignment or a member's initializer, also in a template's instantiation.
+  A `@polymorphic_base` or `@interface` base, and a type with a virtual
+  function (Functions and parameters), has a virtual destructor, and
+  `std::shared_ptr<B>` keeps the deleter of the `D` it is made from, so
+  neither is reported. A conversion that a standard function makes, as
+  `emplace_back` or `std::optional`'s constructor does, is not seen. On a
+  Cpp1 line of a mixed file it is a warning.
 
 ## Metafunctions
 

@@ -3,6 +3,7 @@
 #include "backend.hpp"
 #include "binder.hpp"
 #include "decide.hpp"
+#include "delete_through_base.hpp"
 #include "type_printer.hpp"
 
 #include <clang/AST/ASTDiagnostic.h>
@@ -788,6 +789,7 @@ auto compile_lowered(const clang_session& session, const lowered_unit& lowered, 
                     return;
                 }
             }
+            report_delete_through_base(context, lowered);
             if (options.analyze) options.analyze(*bind_facts(lowered, context));
         }};
     const auto compiled = run_clang(session, lowered.main.text, path, files, run, translator);
