@@ -3529,7 +3529,10 @@ leaves open.
   assignments); a named constant is not exempt, as in a braced
   initialization. A conversion inside a standard function, as
   `v.emplace_back(d)` makes, of a subscript's index, `v[d]`, and on a Cpp1
-  line is not seen.
+  line is not seen. An integer converted implicitly to a type that cannot
+  hold all of its type's values, as `i = n` for an `i64 n`, is not
+  rejected by default; `-experiment=integer-narrowing` rejects it the same
+  way ([experiments/integer-narrowing.md](experiments/integer-narrowing.md)).
 - **Unsequenced increments.** A local or parameter that is the whole
   operand of `++` or `--` may not be used elsewhere in the same expression
   unless C++17 sequences the two uses, as the initialization analysis

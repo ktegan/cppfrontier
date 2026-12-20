@@ -327,7 +327,7 @@ namespace-member-access a namespace member named with `.`, `N.x`, where Cpp2 wri
 namespace-metafunction a metafunction on a namespace
 namespace-scope-object-requires-type a namespace-scope object of deduced type that is not a `==` constant
 namespace-template-parameters a namespace or namespace alias with template parameters
-narrowing-assignment (Clang) a literal assigned, returned or passed to a type that cannot hold it, or a floating-point value converted to an integer implicitly
+narrowing-assignment (Clang) a literal assigned, returned or passed to a type that cannot hold it, or a floating-point value (with -experiment=integer-narrowing, an integer) converted implicitly to an integer type that cannot hold it
 narrowing-conversion (Clang) a braced initialization that narrows
 nested-capture a `$` capture inside another capture
 nested-wildcard a deduced `_` inside a template argument, alias or type operator

@@ -605,8 +605,11 @@ public:
         // call on operands other than integers.
         if (const FunctionDecl* target = nullptr; idioms::checked_operator(call, target)) {
             if (target) add_operator(call, target, sources_.getExpansionLoc(call->getBeginLoc()));
+            // The helper of two integers checks the value it stores; of an
+            // integer and a floating-point value it assigns as `+=` does.
             if (const auto* helper = call->getDirectCallee();
-                call->getNumArgs() == 2 && helper->getIdentifier() && helper->getName().ends_with("_assign")) {
+                call->getNumArgs() == 2 && helper->getIdentifier() && helper->getName().ends_with("_assign") &&
+                call->getArg(1)->getType()->isRealFloatingType()) {
                 add_compound_conversion(call, call->getArg(0)->getType(), call->getArg(1)->getType());
             }
             return true;
@@ -698,9 +701,22 @@ public:
         return true;
     }
 
+    // The operands of an operator other than `=`, whose conversions are the
+    // usual arithmetic conversions, not a value's to where it is stored.
+    auto VisitBinaryOperator(BinaryOperator* value) -> bool {
+        if (value->getOpcode() != BO_Assign) operands_.insert({value->getLHS(), value->getRHS()});
+        return true;
+    }
+    auto VisitConditionalOperator(ConditionalOperator* value) -> bool {
+        operands_.insert({value->getTrueExpr(), value->getFalseExpr()});
+        return true;
+    }
+
     auto VisitImplicitCastExpr(ImplicitCastExpr* value) -> bool {
-        if (value->getCastKind() == CK_FloatingToIntegral && !value->isPartOfExplicitCast() && !listed_.contains(value)) {
-            add_conversion(value, value->getType());
+        const auto* from = value->getSubExpr();
+        if (!value->isPartOfExplicitCast() && !listed_.contains(value) && !operands_.contains(value) &&
+            narrows(from->getType(), value->getType(), from)) {
+            add_conversion(value, from->getType(), value->getType());
         }
         return true;
     }
@@ -894,21 +910,48 @@ private:
         records_.push_back(std::move(value));
     }
 
-    // An implicit conversion of `value`, a floating-point value, to `target`,
-    // an integer type: of the operand of a last use's move, and of a name
-    // too, but not of a literal, whose value check_literal checks.
-    auto add_conversion(const Expr* value, QualType target) -> void {
+    // Whether converting a value of type `from` to `to` can lose it: a
+    // floating-point value converted to an integer, or an integer to a type
+    // that cannot hold all of `from`'s values, unless `value` is a constant
+    // that `to` holds. These are the conversions a braced initialization rejects.
+    auto narrows(QualType from, QualType to, const Expr* value) const -> bool {
+        if (from->isDependentType() || to->isDependentType() || !to->isIntegralOrEnumerationType() ||
+            to->isBooleanType()) {
+            return false;
+        }
+        if (from->isRealFloatingType()) return true;
+        if (!from->isIntegralOrEnumerationType()) return false;
+        const auto from_signed = from->isSignedIntegerOrEnumerationType();
+        const auto to_signed = to->isSignedIntegerOrEnumerationType();
+        const auto to_bits = context_.getIntWidth(to);
+        if (context_.getIntWidth(from) < to_bits + (from_signed == to_signed ? 1 : 0) && (!from_signed || to_signed)) {
+            return false;
+        }
+        if (!value || value->isValueDependent()) return true;
+        const auto constant = value->IgnoreImplicit()->getIntegerConstantExpr(context_);
+        if (!constant) return true;
+        auto held = constant->extOrTrunc(to_bits);
+        held.setIsSigned(to_signed);
+        return !llvm::APSInt::isSameValue(*constant, held);
+    }
+
+    // An implicit conversion of `value` from `from` to `to` that can lose
+    // it: of the operand of a last use's move, and of a name too, but not of
+    // a literal, whose value check_literal checks.
+    auto add_conversion(const Expr* value, QualType from, QualType to) -> void {
         if (const auto* operand = idioms::last_use_operand(value)) value = operand;
         const auto* literal = value->IgnoreParenImpCasts();
         if (const auto* sign = dyn_cast<UnaryOperator>(literal)) literal = sign->getSubExpr()->IgnoreParenImpCasts();
-        if (isa<FloatingLiteral>(literal)) return;
+        if (isa<FloatingLiteral, IntegerLiteral>(literal)) return;
         const auto whole = extent(value->getSourceRange());
         if (!whole) return;
         auto entry = record{};
         entry.fact.source = binding_source::conversion;
-        entry.fact.type = type_ref_of(target);
-        entry.fact.signature = target.getCanonicalType().getAsString();
-        entry.fact.text = "conversion => " + target.getAsString();
+        entry.fact.type = type_ref_of(to);
+        // The source's own type, not an alias's spelling, as `ssize()`'s `std::common_type_t<...>`.
+        entry.fact.from = type_ref_of(from.getCanonicalType().getUnqualifiedType());
+        entry.fact.signature = to.getCanonicalType().getAsString();
+        entry.fact.text = "conversion " + from.getAsString() + " => " + to.getAsString();
         entry.at = entry.begin = whole->first;
         entry.end = whole->second;
         entry.keyword = true;
@@ -918,11 +961,9 @@ private:
         records_.push_back(std::move(entry));
     }
 
-    // `i += d`, whose floating-point `result` is converted to `target`, the integer `i`.
+    // `i += n`, whose `result` is converted to `target`, the type of `i`.
     auto add_compound_conversion(const Expr* value, QualType target, QualType result) -> void {
-        if (target->isIntegerType() && !target->isBooleanType() && result->isRealFloatingType()) {
-            add_conversion(value, target);
-        }
+        if (narrows(result, target, nullptr)) add_conversion(value, result, target);
     }
 
     auto add_name(const Expr* value, SourceLocation name, const ValueDecl* declaration) -> void {
@@ -1084,14 +1125,9 @@ private:
     }
 
     // The arguments of a UFCS call `call` that the function's call `inner`
-    // in the idiom's lambda converts from floating-point to an integer: its
+    // in the idiom's lambda converts so that they can lose their value: its
     // arguments are the object, unless it is a member call, then the call's own.
     auto add_ufcs_conversions(const CallExpr* call, const CallExpr* inner) -> void {
-        const auto converted = [](const Expr* value) -> const ImplicitCastExpr* {
-            if (const auto* temporary = dyn_cast<MaterializeTemporaryExpr>(value)) value = temporary->getSubExpr();
-            const auto* cast = dyn_cast<ImplicitCastExpr>(value);
-            return cast && cast->getCastKind() == CK_FloatingToIntegral ? cast : nullptr;
-        };
         auto arguments = std::vector<const Expr*>{};
         const auto* receiver = dyn_cast_or_null<CallExpr>(idioms::strip(idioms::called(call)));
         if (!isa<CXXMemberCallExpr>(inner) && receiver && receiver->getNumArgs() > 0) {
@@ -1102,8 +1138,11 @@ private:
             arguments.push_back(call->getArg(index));
         }
         for (std::size_t index = 0; index < arguments.size() && index < inner->getNumArgs(); ++index) {
-            if (const auto* cast = converted(inner->getArg(static_cast<unsigned>(index)))) {
-                add_conversion(arguments[index], cast->getType());
+            const auto* value = inner->getArg(static_cast<unsigned>(index));
+            if (const auto* temporary = dyn_cast<MaterializeTemporaryExpr>(value)) value = temporary->getSubExpr();
+            const auto* cast = dyn_cast<ImplicitCastExpr>(value);
+            if (cast && narrows(cast->getSubExpr()->getType(), cast->getType(), arguments[index])) {
+                add_conversion(arguments[index], cast->getSubExpr()->getType(), cast->getType());
             }
         }
     }
@@ -1844,6 +1883,8 @@ private:
     std::set<const Decl*> visited_;
     std::set<const VarDecl*> seen_variables_;
     std::set<const Expr*> listed_;
+    // The operands of operators other than `=`.
+    std::set<const Expr*> operands_;
     unsigned pack_depth_ = 0;
     // The UFCS calls whose function a member hides, and where the lambda around each begins.
     std::unordered_map<const CallExpr*, SourceLocation> hidden_;

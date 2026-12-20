@@ -295,6 +295,7 @@ add_executable(cppfrontier-tests
   tests/unit/experiment_delegate_test.cpp
   tests/unit/experiment_linear_test.cpp
   tests/unit/experiment_use_after_move_test.cpp
+  tests/unit/experiment_integer_narrowing_test.cpp
   tests/unit/experiment_invalidated_view_test.cpp
   tests/unit/experiment_interface_defaults_test.cpp
   tests/unit/experiment_sealed_test.cpp

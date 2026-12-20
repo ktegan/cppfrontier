@@ -131,6 +131,10 @@ inline constexpr auto all_experiments = std::array{
                "of the object whose data it refers into (invalidated-view, maybe-invalidated-view), "
                "and a change to the range of an enclosing for loop (range-invalidated)",
                "none"},
+    experiment{"integer-narrowing",
+               "rejects an implicit integer conversion that can lose a value in an assignment, a compound "
+               "assignment, an argument or a return (narrowing-assignment), as braced initialization does",
+               "LANGUAGE.md Safety checks"},
 };
 
 [[nodiscard]] constexpr auto find_experiment(std::string_view name) -> std::optional<std::size_t> {

@@ -109,6 +109,12 @@ struct type_info final {
     std::vector<type_ref> elements;
 };
 
+// An implicit conversion of a value from one arithmetic type to another.
+struct narrowing_conversion final {
+    type_ref from = 0;
+    type_ref to = 0;
+};
+
 // A function body that a call may run: the function's declaration when it is
 // declared in the translated file, and the context its body is bound in.
 struct callee_body final {
@@ -255,11 +261,13 @@ public:
     // The types a pack expands to.
     [[nodiscard]] virtual auto pack(const cpp2_ref& node, context_id context) const
         -> std::vector<type_ref> = 0;
-    // The integer type that the floating-point value of `node` is converted
-    // to implicitly, as by `i = d`, `f(d)`, `return d;` or `i += d` for an
-    // integer `i` or parameter; not in a braced initialization, which rejects it.
-    [[nodiscard]] virtual auto floating_to_integral(const cpp2_ref& node, context_id context) const
-        -> std::optional<type_ref> {
+    // The implicit conversion of the value of `node` that can lose it, as by
+    // `i = d`, `f(n)`, `return n;` or `i += d` for an integer `i` or
+    // parameter: a floating-point value to an integer, or an integer to a type
+    // that cannot hold all of its type's values, not a constant that the type
+    // holds; not in a braced initialization, which rejects it.
+    [[nodiscard]] virtual auto narrowing(const cpp2_ref& node, context_id context) const
+        -> std::optional<narrowing_conversion> {
         (void)node;
         (void)context;
         return std::nullopt;
@@ -298,8 +306,8 @@ public:
     [[nodiscard]] auto declaration(const cpp2_ref& name, context_id context) const
         -> std::optional<decl_ref> override;
     [[nodiscard]] auto pack(const cpp2_ref& node, context_id context) const -> std::vector<type_ref> override;
-    [[nodiscard]] auto floating_to_integral(const cpp2_ref& node, context_id context) const
-        -> std::optional<type_ref> override;
+    [[nodiscard]] auto narrowing(const cpp2_ref& node, context_id context) const
+        -> std::optional<narrowing_conversion> override;
     [[nodiscard]] auto type(type_ref value) const -> const type_info& override;
     [[nodiscard]] auto decl(decl_ref value) const -> const decl_info& override;
     [[nodiscard]] auto owns(type_ref value) const -> ownership override;

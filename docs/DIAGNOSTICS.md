@@ -337,8 +337,8 @@ Clang gives the Cpp2 code.
 | `namespace-metafunction` | a metafunction on a namespace |  |
 | `namespace-scope-object-requires-type` | a namespace-scope object of deduced type that is not a `==` constant | [TYPE_INFORMATION.md, Declaration order](TYPE_INFORMATION.md#declaration-order): Namespace-scope objects |
 | `namespace-template-parameters` | a namespace or namespace alias with template parameters | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Templates |
-| `narrowing-assignment` | (Clang) a literal assigned, returned or passed to a type that cannot hold it, or a floating-point value converted to an integer implicitly | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Literal assignments |
-| `narrowing-conversion` | (Clang) a braced initialization that narrows |  |
+| `narrowing-assignment` | (Clang) a literal assigned, returned or passed to a type that cannot hold it, or a floating-point value (with -experiment=integer-narrowing, an integer) converted implicitly to an integer type that cannot hold it | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Literal assignments |
+| `narrowing-conversion` | (Clang) a braced initialization that narrows | [experiments/integer-narrowing.md, Rules and diagnostics](experiments/integer-narrowing.md#rules-and-diagnostics) |
 | `nested-capture` | a `$` capture inside another capture | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Interpolation |
 | `nested-wildcard` | a deduced `_` inside a template argument, alias or type operator | [LANGUAGE.md, Types](LANGUAGE.md#types): `_` |
 | `nesting-too-deep` | brackets, operators or else-if chains nested too deep | [LANGUAGE.md, Limits](LANGUAGE.md#limits): Nesting depth |

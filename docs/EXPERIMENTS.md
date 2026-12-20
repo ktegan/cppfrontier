@@ -698,6 +698,27 @@ entry here is the reference for its exact rules and implementation.
   `src/clang/body_summary.cpp`, `src/clang/binder.cpp` (`marks_of`,
   `inferred_of`), `src/translator.cpp`
   and `runtime/cpp2borrow.h`.
+- [`integer-narrowing`](experiments/integer-narrowing.md) ([`LANGUAGE.md` "Safety checks"](LANGUAGE.md#safety-checks)):
+  `narrowing-assignment`, which rejects a floating-point value converted
+  implicitly to an integer by default, also rejects an integer converted
+  implicitly to a type that cannot hold all of its type's values (narrower
+  of the same signedness, signed to unsigned, or unsigned to a signed type
+  that is not wider), unless it is a constant that the type holds: on a
+  Cpp2 line, the value of an assignment's right side, an argument (also
+  through UFCS, of a Cpp1 function), a return, or a compound assignment's
+  result, `c += 1` for `c: i8`. These are the conversions a braced
+  initialization rejects. The binder records each implicit conversion that
+  can lose a value with its source and target types
+  (`binding_source::conversion`, `facts::narrowing`), not one that is part
+  of an explicit cast, an element of a braced initialization or an operand
+  of an operator other than `=`, whose usual arithmetic conversions are not
+  a value's conversion to where it is stored; the typed check
+  `operand-types` reports an integer source only with the experiment. With
+  `checked-arithmetic`, an arithmetic or shift compound assignment of two
+  integers is a `checked_*_assign` helper, which decides its store, and is
+  not reported.
+  Touches `src/clang/binder.cpp`, `src/clang/clang_facts.cpp`,
+  `src/facts.hpp` and `src/check/operand_types.cpp`.
 
 ## Part of the default language
 

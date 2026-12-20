@@ -148,9 +148,11 @@ auto clang_facts::pack(const cpp2_ref& node, context_id context) const -> std::v
     return result;
 }
 
-auto clang_facts::floating_to_integral(const cpp2_ref& node, context_id context) const -> std::optional<type_ref> {
+auto clang_facts::narrowing(const cpp2_ref& node, context_id context) const -> std::optional<narrowing_conversion> {
     for (const auto& value : bindings(node)) {
-        if (value.source == binding_source::conversion && value.context == context) return value.type;
+        if (value.source == binding_source::conversion && value.context == context) {
+            return narrowing_conversion{.from = *value.from, .to = *value.type};
+        }
     }
     return std::nullopt;
 }

@@ -54,8 +54,8 @@ auto file_facts::pack(const cpp2_ref& node, context_id context) const -> std::ve
     return all_.pack(in(node), context);
 }
 
-auto file_facts::floating_to_integral(const cpp2_ref& node, context_id context) const -> std::optional<type_ref> {
-    return all_.floating_to_integral(in(node), context);
+auto file_facts::narrowing(const cpp2_ref& node, context_id context) const -> std::optional<narrowing_conversion> {
+    return all_.narrowing(in(node), context);
 }
 
 auto file_facts::type(type_ref value) const -> const type_info& { return all_.type(value); }
