@@ -185,7 +185,8 @@ inline auto element_index(const expression_text& text, const expression& node, c
 // of it, which a deeper place keeps while each pointer followed is one an
 // owner holds into what it owns. A pointer that may point anywhere, as a
 // public one, makes the place `known` false: all of the operand at that
-// depth and all it holds. The places whose structure the body may change,
+// depth and all it holds. `owns`: whether what changes there may own
+// anything, as an owner or a class with one does and an `int` does not. The places whose structure the body may change,
 // which invalidates the borrows of what they own (ending an object's
 // lifetime changes what holds it, one shallower). The borrows it stores:
 // into an operand's place, of an operand's place, and whether those are all
@@ -199,6 +200,7 @@ struct body_effect final {
         std::uint8_t depth = 0;
         std::string path;
         bool known = true;
+        bool owns = true;
 
         auto operator==(const place&) const -> bool = default;
     };

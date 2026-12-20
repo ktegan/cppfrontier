@@ -126,8 +126,11 @@ throughout. A place one deeper keeps that member when the pointer
 followed is one an owner holds, which points into what the owner owns
 (the elements of `v` in `v.items`), or a pointer member whose class
 points it at another of its members (below). Any other pointer may point
-anywhere: a place past it is all of the operand at its depth and all the
-operand holds. A local constructed with an operand by non-const
+anywhere, its own object's members included: a change past it is of all
+the operand at its depth and all the operand holds and, when what changes
+may own anything (an owner, or a class with one), of all the operand
+owns, as a change to each of its members would be. An element write
+through it, `*p = x` on an `int*`, owns nothing and changes no more. A local constructed with an operand by non-const
 reference or pointer may keep it, so it holds it: what is one deeper
 from the local is the operand's, and a change to the local's own members
 is not. A body changes the structure of a place when:
@@ -428,9 +431,11 @@ The check trusts that:
   store into it, the only code that names it: no cast, `offsetof` or
   pointer to member reaches it from elsewhere, and a derived class cannot
   (a protected member may point anywhere);
-- a public pointer or reference member may point anywhere, so a change
-  through it is a change of all the object holds; a pointer held by a
-  `gsl::Owner` points into what the owner owns, as P1179 takes;
+- a public pointer or reference member may point anywhere, its own
+  object's members included, so a structural change through it, as
+  `p->push_back(x)`, is a change of all the object owns and holds; a
+  pointer held by a `gsl::Owner` points into what the owner owns, as
+  P1179 takes;
 - an object constructed by a constructor whose body is known holds what
   that body stores into it; one whose body is not known may keep an
   argument it takes by non-const reference or by pointer, and one it
@@ -458,10 +463,6 @@ The check trusts that:
   known here, or that stores elsewhere than directly into its pointer and
   reference members, is taken to view the owner's elements, as
   `std::span` does.
-- A change through a pointer that may point anywhere is taken to be one
-  owner level deeper than the object, so a public pointer member pointed
-  at another member of its own object, `t.p = t.items&`, is not followed:
-  `t.add(1)` with `p->push_back(x)` keeps the borrows of `t.items`.
 - A container of iterators, a parameter that keeps a borrow without
   `lifetime_capture_by`, and `emplace_back`, which Clang does not mark,
   are not followed.

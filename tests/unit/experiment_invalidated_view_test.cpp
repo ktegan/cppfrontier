@@ -1302,3 +1302,31 @@ main: () = {
     CHECK(has(result, "invalidated-view", 24));
     CHECK(views(result).size() == 2);
 }
+
+TEST_CASE("a change through a pointer member that may point anywhere may change its own object's members",
+          "[experiments][invalidated-view]") {
+    const auto result = translate(R"(#include <iostream>
+#include <vector>
+struct table {
+    std::vector<int>* p = nullptr;
+    int* q = nullptr;
+    std::vector<int> items{1, 2};
+    void add(int x) { p->push_back(x); }
+    void set(int x) { *q = x; }
+};
+main: () = {
+    t: table = ();
+    n: int = 0;
+    t.q = n&;
+    r := t.items[0]&;
+    t.set(1);
+    std::cout << r*;
+    t.p = t.items&;
+    t.add(1);
+    std::cout << r*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 19));
+    CHECK(views(result).size() == 1);
+}

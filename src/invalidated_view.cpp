@@ -764,9 +764,11 @@ private:
     }
 
     // Ends the borrows of what the places `changed` of an operand whose
-    // value is `value` own: an owner's members, and through a pointer that
-    // may point anywhere, what the operand holds too. A borrow's or a
-    // holder's changes through its pointers are of what it refers into.
+    // value is `value` own: an owner's members. A change through a pointer
+    // that may point anywhere is also of what the operand holds and, when
+    // what changes may own anything, of what the operand itself owns, since
+    // the pointer may point into it. A borrow's or a holder's changes
+    // through its pointers are of what it refers into.
     auto end_changed(facts& facts, const std::vector<body_effect::place>& changed, const referents& value, bool is_owner,
                      bool pointer, bool conditional, const std::shared_ptr<const ending>& why,
                      const scope_entry* through) -> void {
@@ -776,6 +778,7 @@ private:
                 end(facts, objects, static_cast<std::uint8_t>(place.depth + 1), false, conditional,
                     why, through);
             }
+            if (!place.known && place.owns) end(facts, value.in, 1, false, conditional, why, through);
             if (place.depth == 0 || value.to.empty() || (is_owner && place.known) || (!is_owner && place.known && !pointer)) {
                 continue;
             }

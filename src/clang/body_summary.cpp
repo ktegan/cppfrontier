@@ -111,12 +111,13 @@ auto deeper(std::optional<reach> value, int by, bool owner = false) -> std::opti
 }
 
 // The place `inner` of a callee's operand, as a place of `outer`, where
-// that operand is. `owner`: whether the place reached is an owner.
+// that operand is. `owner`: whether the place reached is an owner. One
+// pointer from a place in an owner is one the owner holds, wherever in it.
 auto within(std::optional<reach> outer, const place& inner, bool owner = false) -> std::optional<reach> {
     if (!outer) return outer;
     if (outer->depth >= 0 || outer->depth + inner.depth > 0) {
         if (outer->depth == 0 && !outer->sealed) outer->path = join(outer->path, inner.path);
-        outer->known = outer->known && inner.known;
+        outer->known = outer->known && (inner.known || (outer->sealed && outer->depth >= 0 && inner.depth == 1));
     }
     if (inner.depth > 0) outer->sealed = owner;
     outer->depth = std::clamp(outer->depth + inner.depth, std::min(outer->depth, 0), deepest);
@@ -335,7 +336,7 @@ public:
     auto VisitBinaryOperator(BinaryOperator* node) -> bool {
         if (!node->isAssignmentOp()) return true;
         const auto target = operand_of(node->getLHS());
-        change(target);
+        change(target, holds(node->getLHS()->getType()));
         if (node->getOpcode() == BO_Assign && node->getLHS()->getType()->isPointerType()) {
             keep(target, pointee_operand(node->getRHS()), *node->getRHS());
         }
@@ -343,7 +344,7 @@ public:
     }
 
     auto VisitUnaryOperator(UnaryOperator* node) -> bool {
-        if (node->isIncrementDecrementOp()) change(operand_of(node->getSubExpr()));
+        if (node->isIncrementDecrementOp()) change(operand_of(node->getSubExpr()), holds(node->getSubExpr()->getType()));
         return true;
     }
 
@@ -363,7 +364,7 @@ public:
             const auto& effect = dispatched ? summaries_.without_body(method) : summaries_.of(method);
             if (!effect.known) change(operands.object);
             for (const auto& changed : effect.changes) {
-                if (changed.operand == object_operand) change(within(operands.object, changed));
+                if (changed.operand == object_operand) change(within(operands.object, changed), changed.owns);
             }
             given(operands.object, effect);
         }
@@ -464,10 +465,12 @@ private:
         return within(pointee, inner, owner);
     }
 
-    // The structure of the object at `found` may change.
-    auto change(const std::optional<reach>& found) -> void {
+    // The structure of the object at `found` may change; `owns`: whether
+    // that object may own anything, as the owner a place in one is does.
+    auto change(const std::optional<reach>& found, bool owns = true) -> void {
         if (!found || found->depth < 0) return;
         auto value = place_of(*found);
+        value.owns = owns || found->sealed;
         if (std::ranges::find(result_.changes, value) == result_.changes.end()) result_.changes.push_back(std::move(value));
     }
 
@@ -530,7 +533,9 @@ private:
                 continue;
             }
             for (const auto& changed : effect.changes) {
-                if (changed.operand == static_cast<std::int32_t>(index)) change(mapped(changed, *callee, operands));
+                if (changed.operand == static_cast<std::int32_t>(index)) {
+                    change(mapped(changed, *callee, operands), changed.owns);
+                }
             }
         }
         // A borrow of what is not an operand here, as a by-value argument, is not one the effect can say.

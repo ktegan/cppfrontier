@@ -27,9 +27,10 @@ namespace cppfrontier {
 // reference member whose class stores into it only the address of another
 // of its members points there, at the same depth. Any other pointer may
 // point anywhere: a place past it is all of the operand at its depth and all
-// the operand holds. A local constructed with one by non-const reference or
-// pointer may keep it, so it holds it: the local's objects one deeper are the
-// operand's. One rule, applied recursively: assigning an object or a part of
+// the operand holds. A change records whether what changes may own anything
+// (an owner, a class with one, any place in an owner). A local constructed
+// with one by non-const reference or pointer may keep it, so it holds it: the
+// local's objects one deeper are the operand's. One rule, applied recursively: assigning an object or a part of
 // it, `++` or `--`, a member call whose body changes its object, and passing
 // it to a reference or pointer parameter whose body changes it, change its
 // structure, which invalidates the borrows of what it owns; `delete` and an
