@@ -191,7 +191,9 @@ The project, its namespace, include paths and targets are named
   client of `flow::forward_analysis`) in each instantiation, which follows
   what each borrow and holder refers into and the invalidations of the
   callees Clang chose, and checks the pointers given to a parameter marked
-  `cpp2::takes_ownership` (`owned-borrow`), summarizing this program's Cpp2 functions from their
+  `cpp2::takes_ownership` (`owned-borrow`) and the accesses to one object
+  in an expression that a `++` or `--` is unsequenced with
+  (`unsequenced-increment`), summarizing this program's Cpp2 functions from their
   bodies (a virtual one with the overriders the binder records when they
   are all known).
 - `src/borrow_rules.*`: borrow rules files, which attach the borrow

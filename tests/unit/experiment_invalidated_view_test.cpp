@@ -1710,3 +1710,51 @@ TEST_CASE("an owner rule can be turned off with the default borrow rules", "[inv
     CHECK(has(translate(source), "owned-borrow", 3));
     CHECK_FALSE(has(translate(source, {}, {}, false), "owned-borrow", 3));
 }
+
+TEST_CASE("an increment and another access of one object in an expression are unsequenced",
+          "[invalidated-view][clang-diag]") {
+    const auto result = translate(R"(S: @struct type = { x: int = 0; y: int = 0; }
+main: () -> int = {
+    s: S = ();
+    a := s.x++ + s.x++;
+    v: std::vector<int> = (1, 2);
+    b := v[0]++ + v[0];
+    i := 0;
+    p := i&;
+    c := p*++ + i;
+    arr: std::array<int, 2> = (1, 2);
+    d := arr[1]-- * arr[1];
+    return a + b + c + d;
+}
+)");
+    INFO(Catch::rangeToString(all(result)));
+    for (const auto line : {4U, 6U, 9U, 11U}) {
+        INFO(line);
+        CHECK(has(result, "unsequenced-increment", line));
+    }
+}
+
+TEST_CASE("an increment of an object and an access of another or a sequenced one is not unsequenced",
+          "[invalidated-view][clang-diag]") {
+    const auto result = translate(R"(S: @struct type = { x: int = 0; y: int = 0; }
+take: (inout n: int, m: int) -> int = n + m;
+main: () -> int = {
+    s: S = ();
+    a := s.x++ + s.y++;
+    v: std::vector<int> = (1, 2);
+    b := v[0]++ + v[1];
+    j := 1;
+    c := v[j]++ + v[0];
+    i := 0;
+    p := i&;
+    d := p*++ == 1 && i == 1;
+    f := take(s.x, s.x++);
+    g := :() -> int = s$.x;() + s.x++;
+    h := "(s.x)$" + std::to_string(s.x++);
+    std::cout << s.x++ << s.x;
+    return a + b + c + d + f + g + h.ssize();
+}
+)");
+    INFO(Catch::rangeToString(all(result)));
+    CHECK(std::ranges::none_of(result.diagnostics, [](const auto& issue) { return issue.code == "unsequenced-increment"; }));
+}

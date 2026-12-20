@@ -365,10 +365,12 @@ public:
         auto reader = reading{state, context, point, statement.span, false};
         if (whole == nullptr) {
             for (const auto& child : tree.root.children) read(tree, child, reader);
+            report_unsequenced(reader);
             return;
         }
         auto items = std::vector<referents>{};
         auto value = read_list(tree, *whole, reader, items);
+        report_unsequenced(reader);
         const auto* loop = std::get_if<statement::loop_form>(&statement.form);
         if (statement.kind == statement_kind::for_statement && loop != nullptr && &text == &loop->condition) {
             ranges_[&statement] = {contents(tree, *whole, value), spelled(tree, *whole), elements_refer(tree, *whole, value)};
@@ -388,6 +390,7 @@ public:
             if (text->empty()) continue;
             auto reader = reading{state, context, point, statement.span, true};
             for (const auto& child : text->tree().root.children) read(text->tree(), child, reader);
+            report_unsequenced(reader);
         }
     }
 
@@ -473,6 +476,7 @@ public:
         if (const auto* whole = typed_detail::whole(tree)) {
             auto reader = reading{state, context, point, declaration.span, false};
             const auto value = read(tree, *whole, reader);
+            report_unsequenced(reader);
             if (summary_ != nullptr) returned(tree, *whole, value);
         }
         walk.leave_function(state, declaration.span, context, true, nullptr);
@@ -513,6 +517,15 @@ private:
     };
     std::optional<initialized> initializer_;
 
+    // An operand that accesses the objects `in`, a glvalue, which `++` or
+    // `--` (`op`) changes.
+    struct access final {
+        loans in;
+        const expression_text* text = nullptr;
+        const expression* node = nullptr;
+        std::string_view op;
+    };
+
     // The state of reading one text.
     // How an operand is read: wholly, or only for a part of it that is not
     // a borrow, `h.count`, or for a call whose result borrows nothing,
@@ -528,6 +541,11 @@ private:
         bool conditional = false;
         // How the next operand read is used.
         use part = use::whole;
+        // The next operand read names an object for a member, a subscript, a
+        // member call, `&` or `++`, rather than accessing it.
+        bool naming = false;
+        // The objects accessed, for `unsequenced`.
+        std::vector<access> accesses;
     };
 
 public:
@@ -885,6 +903,81 @@ private:
         if (hops > 0) end_through(facts, values_of(facts, objects), static_cast<std::uint8_t>(hops - 1), conditional, why);
     }
 
+    // Whether `node` is of a scalar type, whose `++` and `--` are not calls.
+    [[nodiscard]] auto scalar(const expression_text& text, const expression& node) const -> bool {
+        const auto type = type_of(text, node);
+        return type && info(*type).scalar && !info(*type).reference;
+    }
+
+    // Whether the tokens of `node` name an object without evaluating
+    // anything that may change: names, literals, `.`, `::`, `*`, `[` and `]`.
+    [[nodiscard]] static auto path_only(const expression_text& text, const expression& node) -> bool {
+        return std::all_of(text.tokens.begin() + static_cast<std::ptrdiff_t>(node.first),
+                           text.tokens.begin() + static_cast<std::ptrdiff_t>(node.last), [](const auto& token) {
+                               return token.kind != expression_token_kind::punctuation || token.text == "." ||
+                                   token.text == "::" || token.text == "*" || token.text == "[" || token.text == "]";
+                           });
+    }
+
+    // Whether two accesses are certainly of one object: they are spelled the
+    // same by a path that `path_only` evaluates nothing in, or both are of a
+    // whole local of scalar type, which has no parts.
+    [[nodiscard]] auto same_object(const access& one, const access& other) const -> bool {
+        if (path_only(*one.text, *one.node) && path_only(*other.text, *other.node) &&
+            spelled(*one.text, *one.node) == spelled(*other.text, *other.node)) {
+            return true;
+        }
+        const auto whole_scalar = [&](const loans& in) {
+            if (in.size() != 1) return std::optional<loan>{};
+            const auto& only = in.front();
+            if (only.level != 0 || !only.path.empty() || only.referent != 0 || only.root == &this_object) {
+                return std::optional<loan>{};
+            }
+            const auto type = declared_type(*only.root);
+            return type && info(*type).scalar && !info(*type).reference ? std::optional{only} : std::nullopt;
+        };
+        const auto left = whole_scalar(one.in);
+        return left && left == whole_scalar(other.in);
+    }
+
+    // Reports a `++` or `--` of an object of scalar type and another access
+    // of it in one text that C++17 does not sequence, as in `s.x++ + s.x` or
+    // `p*++ + i` where `p` points to `i`, which is undefined behavior. The
+    // definite-initialization analysis reports a local named in both.
+    auto report_unsequenced(const reading& reader) -> void {
+        if (summary_ != nullptr) return;
+        for (const auto& change : reader.accesses) {
+            if (change.op.empty()) continue;
+            for (const auto& other : reader.accesses) {
+                if (&other == &change || other.text != change.text || !same_object(change, other)) continue;
+                const auto& text = *change.text;
+                const auto [first, second] = std::minmax(change.node->first, other.node->first);
+                if (first == second || flow::evaluated_before(text, first, second)) continue;
+                if (change.node->first <= other.node->first && other.node->last <= change.node->last) continue;
+                if (other.node->first <= change.node->first && change.node->last <= other.node->last) continue;
+                auto one = flow::local_use{};
+                auto two = flow::local_use{};
+                flow::locate_use(text, change.node->first, one);
+                flow::locate_use(text, other.node->first, two);
+                if (flow::exclusive(one, two)) continue;
+                const auto* named = change.node->kind == expression_kind::name
+                    ? name_at(text, change.node->first, reader.point) : nullptr;
+                if (named != nullptr && reader.state.facts.locals.find(named) != nullptr &&
+                    other.node->kind == expression_kind::name &&
+                    name_at(text, other.node->first, reader.point) == named) {
+                    continue;
+                }
+                const auto at = token_at(text, std::max(change.node->first, other.node->first), reader.statement);
+                if (!first_report(change.in.front().root, at, "unsequenced-increment", reader.context)) return;
+                reader.context.diagnostics->push_back({"unsequenced-increment", diagnostic_severity::error, at,
+                    spelled(text, *change.node) + " is changed by '" + std::string{change.op} + "' and accessed as " +
+                    spelled(text, *other.node) + " in one expression, unsequenced, which is undefined behavior - "
+                    "change it in a statement of its own"});
+                return;
+            }
+        }
+    }
+
     // The items of a list `(a, b)`, or the single value, as `read_list` reads them.
     [[nodiscard]] static auto items_of(const expression_text& text, const expression& written)
         -> std::vector<const expression*> {
@@ -1208,6 +1301,7 @@ private:
         if (implicit) object_value = this_value();
         else if (object != nullptr) {
             reader.part = viewing ? use::whole : use::call;
+            reader.naming = true;
             object_value = read(text, *object, reader);
         }
         if (node.kind == expression_kind::call && !node.children.empty() && object != &node.children.front() &&
@@ -1215,8 +1309,13 @@ private:
             std::ranges::find(arguments, &node.children.front()) == arguments.end()) {
             read(text, node.children.front(), reader);
         }
+        // An argument bound to a reference is not accessed by the binding.
         auto values = std::vector<referents>{};
-        for (const auto* argument : arguments) values.push_back(read(text, *argument, reader));
+        for (const auto* argument : arguments) {
+            const auto index = values.size();
+            reader.naming = index < callee.parameter_types.size() && info(callee.parameter_types[index]).reference;
+            values.push_back(read(text, *argument, reader));
+        }
         const auto site = std::make_shared<const ending>(
             ending{token_at(text, node.first, reader.statement), typed_detail::written(text, node), "this", false, false});
         const auto ending_of = [&](const expression& operand) {
@@ -1472,6 +1571,12 @@ private:
         -> referents {
         const auto& node = ungrouped(text.tokens, written);
         const auto part = std::exchange(reader.part, use::whole);
+        const auto naming = std::exchange(reader.naming, false);
+        // An access of the objects `value` is in, unless `node` only names them.
+        const auto accessed = [&](const referents& value) -> referents {
+            if (!naming && !value.in.empty() && scalar(text, node)) reader.accesses.push_back({value.in, &text, &node, {}});
+            return value;
+        };
         auto result = referents{};
         const auto children = [&](std::size_t from, bool conditional) {
             const auto outer = reader.conditional;
@@ -1482,7 +1587,7 @@ private:
             reader.conditional = outer;
         };
         switch (node.kind) {
-        case expression_kind::name: return read_name(text, node, reader, writes, part);
+        case expression_kind::name: return accessed(read_name(text, node, reader, writes, part));
         case expression_kind::literal:
             for (auto index = node.first; index < node.last; ++index) {
                 if (text.tokens[index].kind != expression_token_kind::string) continue;
@@ -1573,38 +1678,50 @@ private:
         if (node.kind == expression_kind::assignment && node.children.size() == 2) {
             return read_assignment(text, node, callee, reader);
         }
-        if (callee && node.kind != expression_kind::member) return read_call(text, node, *callee, reader);
+        if (callee && node.kind != expression_kind::member) {
+            const auto value = read_call(text, node, *callee, reader);
+            const auto value_kind = category_of(text, node);
+            return value_kind && *value_kind != value_category::prvalue ? accessed(value) : value;
+        }
         switch (node.kind) {
         case expression_kind::member: {
             if (node.children.size() != 2 || text.tokens[node.op].text != ".") break;
             const auto type = type_of(text, node);
             const auto refers = type && (info(*type).refers || borrow(*type));
             reader.part = refers ? use::whole : use::field;
+            reader.naming = true;
             const auto object = read(text, node.children.front(), reader, writes);
             const auto& member = node.children.back();
             result.in = member_of(object.in, spelled(text, member));
             if (refers) result.to = object.to;
-            return result;
+            return accessed(result);
         }
         case expression_kind::postfix: {
             if (node.children.size() != 1) break;
             const auto& op = text.tokens[node.op].text;
+            const auto changes = op == "++" || op == "--";
+            reader.naming = op == "&" || changes;
             const auto operand = read(text, node.children.front(), reader, writes && op == "*");
+            if (changes && !operand.in.empty() && scalar(text, node.children.front())) {
+                reader.accesses.push_back({operand.in, &text, &node.children.front(), op});
+            }
             if (op == "&") result.to = operand.in;
             else if (op == "*") {
                 result.in = operand.to;
                 const auto type = type_of(text, node);
                 if (type && (info(*type).refers || borrow(*type))) result.to = values_of(reader.state.facts, result.in);
+                return accessed(result);
             }
             return result;
         }
         case expression_kind::subscript: {
             if (node.children.empty()) break;
+            const auto type = type_of(text, node.children.front());
+            reader.naming = !(type && info(*type).pointer);
             const auto operand = read(text, node.children.front(), reader, writes);
             children(1, false);
-            const auto type = type_of(text, node.children.front());
             result.in = type && info(*type).pointer ? operand.to : operand.in;
-            return result;
+            return accessed(result);
         }
         case expression_kind::is_as:
             if (node.children.empty()) break;
@@ -1756,7 +1873,7 @@ private:
 
 auto is_view_code(std::string_view code) -> bool {
     return code == "invalidated-view" || code == "maybe-invalidated-view" || code == "range-invalidated" ||
-        code == "owned-borrow";
+        code == "owned-borrow" || code == "unsequenced-increment";
 }
 
 auto analyze_function(const ir_declaration& declaration, view_inputs& inputs, context_id context)

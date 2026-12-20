@@ -3554,7 +3554,15 @@ leaves open.
   while `std::cout << i++ << i`, `v[i++] = i`, `i++ < n && v[i] > 0`,
   separate statements and a `next` clause are accepted. A capture `i$` is
   a use where its function expression is; a `++` in a string interpolation
-  is not checked.
+  is not checked. An object of scalar type reached otherwise is checked
+  too, as a typed check with `invalidated-view`'s borrows (off with
+  `-no-invalidated-view`), when the two accesses are certainly of it:
+  spelled the same by names, members, `*` and subscripts, as in
+  `s.x++ + s.x++` and `v[0]++ + v[0]`, or both of one whole local, as
+  `p*++ + i` for `p := i&`. `v[0]++ + v[1]` and `v[i]++ + v[j]` are
+  accepted, an argument bound to a reference parameter is not an access,
+  and a function expression's body and a string interpolation are not
+  compared with the expression around them.
 - **Division by zero.** A `/` or `%` is checked when its numerator, everything
   before the operator, and its denominator are integers, or convert to one:
   an enum, or a class such as `std::atomic<int>` or
