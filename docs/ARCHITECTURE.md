@@ -1074,7 +1074,7 @@ the example to copy.
 - `check_null_dereference` (default `true`, CLI `-no-null-checks`/`-no-n`)
   enables `cpp2::impl::assert_not_null` on postfix dereferences: a raw or
   smart pointer, `std::optional`, `std::expected`, and any other class `P`
-  with a unary `*` and `p == P{}` that is not an iterator
+  with a unary `*`, a test for `bool` and `p == P{}` that is not an iterator
   (`cpp2::impl::Nullable`).
 - `exceptions` (default `true`, CLI `-fno-exceptions`/`-fno-e`) emits
   `#define CPP2_NO_EXCEPTIONS Yes` before `"cpp2util.h"` when disabled.

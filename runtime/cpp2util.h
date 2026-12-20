@@ -1575,9 +1575,10 @@ struct ufcs_failure {
 //     - std::shared_ptr with no managed object
 //     - std::optional with no value
 //     - std::expected containing an unexpected value
-//     - any other class P with a unary * whose value equals P{}, as P3081's
-//       indirection_not_null, other than an iterator, whose comparison with a
-//       singular one is itself undefined
+//     - any other class P with a unary *, a test for bool, and a value equal to
+//       P{}, as P3081's indirection_not_null; the bool test leaves out value
+//       wrappers such as std::indirect, whose == compares the values; an
+//       iterator is left out too, since comparing a singular one is undefined
 //
 //  Note: For naming simplicity we consider all the above cases to be "null" states so that
 //        we can write: `*assert_not_null(object)`.
@@ -1601,6 +1602,7 @@ concept Expected = std::is_same_v<T, std::expected<typename T::value_type, typen
 template<typename T>
 concept Nullable = std::is_class_v<T> && !std::input_or_output_iterator<T> && requires (const T& p) {
     *p;
+    static_cast<bool>(p);
     { p == T{} } -> std::convertible_to<bool>;
 };
 
