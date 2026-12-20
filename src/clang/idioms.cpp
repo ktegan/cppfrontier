@@ -226,6 +226,17 @@ auto is_as_function(const FunctionDecl* function) -> bool {
     return scope && scope->getIdentifier() && (scope->getName() == "impl" || scope->getName() == "cpp2");
 }
 
+auto braced_construction(const Expr* value) -> const CXXConstructExpr* {
+    const auto* call = dyn_cast_or_null<CallExpr>(strip(value));
+    const auto* function = call ? call->getDirectCallee() : nullptr;
+    if (!function || !function->getIdentifier() || function->getName() != "braced") return nullptr;
+    const auto* scope = dyn_cast<NamespaceDecl>(function->getDeclContext());
+    if (!scope || !scope->getIdentifier() || scope->getName() != "impl") return nullptr;
+    const auto* returned = first_return(function->getBody());
+    if (const auto* cast = dyn_cast_or_null<CXXFunctionalCastExpr>(returned)) returned = strip(cast->getSubExpr());
+    return dyn_cast_or_null<CXXConstructExpr>(returned);
+}
+
 auto subscript_step(const FunctionDecl* function) -> bool {
     if (!function) return false;
     const auto* method = dyn_cast<CXXMethodDecl>(function);

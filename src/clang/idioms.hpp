@@ -10,9 +10,9 @@
 // Decoders of the idioms that lowering writes for Cpp2 constructs, which
 // Clang's AST shows only as the runtime's machinery: a CPP2_UFCS call, an
 // inspect's immediately called lambda, `is` and `as` as calls of the
-// runtime's functions, a constructor's `x = a;` as a member initializer, a
-// non-type template parameter's value, and a capture `x$` as the lambda's
-// `_N`. A last use's `cpp2::move(x)`, `CPP2_FORWARD(x)` or `cpp2::impl::last_use<H>(x)` is
+// runtime's functions, `cpp2::impl::braced<T>(x)` as `T{x}`, a
+// constructor's `x = a;` as a member initializer, a non-type template
+// parameter's value, and a capture `x$` as the lambda's `_N`. A last use's `cpp2::move(x)`, `CPP2_FORWARD(x)` or `cpp2::impl::last_use<H>(x)` is
 // seen through.
 
 namespace cppfrontier::idioms {
@@ -81,6 +81,11 @@ private:
 
 // Whether `function` is the runtime's `is`, `as`, `as_`, `is_value` or `type_is`.
 [[nodiscard]] auto is_as_function(const clang::FunctionDecl* function) -> bool;
+
+// The construction that `cpp2::impl::braced<T>(x)`, which `value` is,
+// runs in its instantiation, `T{x}` or `T(x)`; null for another value or a
+// reference `T`.
+[[nodiscard]] auto braced_construction(const clang::Expr* value) -> const clang::CXXConstructExpr*;
 
 // Whether `function` is a step of the runtime's checked subscript:
 // `in_bounds_subscript::operator[]` or `assert_in_bounds`.

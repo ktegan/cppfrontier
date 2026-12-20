@@ -1363,3 +1363,32 @@ main: () = {
     CHECK(has(result, "maybe-invalidated-view", 19));
     CHECK(views(result).size() == 2);
 }
+
+TEST_CASE("a declaration of a class template specialization holds what its constructor stores",
+          "[experiments][invalidated-view]") {
+    const auto result = translate(R"(#include <iostream>
+#include <vector>
+template <class T> struct cadder {
+    std::vector<T>* v;
+    int count = 0;
+    explicit cadder(std::vector<T>& x) : v(&x) {}
+    void bump() { ++count; }
+    void add(T n) { v->push_back(n); }
+};
+main: () = {
+    w: std::vector<int> = (1, 2);
+    d: cadder<int> = (w);
+    w.push_back(1);
+    d.bump();
+    e := :cadder<int> = (w);
+    w.push_back(1);
+    e.bump();
+    p := w[0]&;
+    d.add(3);
+    std::cout << p*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 20));
+    CHECK(views(result).size() == 1);
+}

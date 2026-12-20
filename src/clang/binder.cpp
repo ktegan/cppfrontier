@@ -929,9 +929,11 @@ private:
     }
 
     // The callee of an initializer that calls a constructor with its own
-    // arguments, not an initializer list's elements.
+    // arguments, not an initializer list's elements, directly or through
+    // `cpp2::impl::braced<T>(x)`.
     auto constructor_called(const Expr* initializer) -> std::optional<std::uint32_t> {
         const auto* construct = dyn_cast_or_null<CXXConstructExpr>(idioms::strip(initializer));
+        if (!construct) construct = idioms::braced_construction(initializer);
         if (!construct || construct->isStdInitListInitialization()) return std::nullopt;
         return callee_of(construct->getConstructor(), true, {});
     }
