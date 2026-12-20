@@ -73,10 +73,11 @@ The check follows what each local holder's borrows refer into:
   pointer and reference members, so `a: adder = (w)`, with a Cpp1
   constructor `adder(std::vector<int>& x) : v(x) {}`, holds `w`, as
   `b: padder = (w&)` does, and `t := std::span<int>(w)` holds `w`'s
-  elements. A constructor whose body is not known here, or that stores
-  elsewhere, as into a container member, may keep each argument it takes
-  by non-const reference or pointer, and a borrow constructed from an
-  owner views the owner's elements, as `std::span` does;
+  elements. A store into what a member owns counts too, as
+  `ps.push_back(p)` into a `std::vector<int*>` member. A constructor whose
+  body is not known here, or that stores elsewhere, may keep each argument
+  it takes by non-const reference or pointer, and a borrow constructed
+  from an owner views the owner's elements, as `std::span` does;
 - a call that keeps an argument, as `views.push_back(s)` or `m[s] = 1` on
   a container of views: a parameter marked
   `[[clang::lifetime_capture_by(this)]]` or another parameter, which Clang
@@ -191,12 +192,17 @@ that a live borrow refers into. A Cpp2 function of this program is
 summarized by the check itself, from its Cpp2 body, with the members it
 changes.
 
+Placement new, as `std::construct_at` does, initializes the object its
+address points to: a pointer it initializes stores a borrow there, so
+`ps.push_back(p)` stores `p` into what `ps` owns, and a constructor it
+runs constructs that object.
+
 Limits of the rule: depth counts pointers followed, while an owner's
 levels count owners, so a value held inline, as in an `std::optional` or
 a `std::array` member, is one level shallower than its depth says, and a
 change to it invalidates a level more than it must. A borrow that a body
-stores into a container or a global, rather than into a place of another
-operand, is not followed. A const member function without a body here
+stores into a global, rather than into a place of another operand, is
+not followed. A const member function without a body here
 that changes a member that is not an owner, as a reference count through
 a pointer, keeps borrows; mark it `cpp2::invalidates`, in the source or a
 rules file.
@@ -441,9 +447,8 @@ The check trusts that:
   of a closure called away from where it was made: a change through `a*`
   invalidates a borrow of `b*`'s elements too.
 - A borrow constructed from an owner by a constructor whose body is not
-  known here, or that stores elsewhere than directly into its pointer and
-  reference members, is taken to view the owner's elements, as
-  `std::span` does.
+  known here, or that stores elsewhere than into its members and what
+  they own, is taken to view the owner's elements, as `std::span` does.
 - A container of iterators, a parameter that keeps a borrow without
   `lifetime_capture_by`, and `emplace_back`, which Clang does not mark,
   are not followed.

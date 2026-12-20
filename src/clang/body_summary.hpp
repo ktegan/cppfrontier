@@ -41,8 +41,8 @@ namespace cppfrontier {
 // as it is. A builtin has no body: one that takes a reference, as
 // `std::move`, `std::forward` and `std::addressof`, returns its first
 // argument and changes nothing it is given by reference. Assigning a pointer
-// to an operand's object to a part of an operand, or initializing a member
-// with one, stores a borrow.
+// to an operand's object to a part of an operand, or initializing a member,
+// or by placement new an object, with one, stores a borrow.
 class body_summaries final {
 public:
     static constexpr std::size_t depth_limit = 24;

@@ -1330,3 +1330,36 @@ main: () = {
     CHECK(has(result, "invalidated-view", 19));
     CHECK(views(result).size() == 1);
 }
+
+TEST_CASE("a constructor or member that inserts a pointer argument into a container member holds it",
+          "[experiments][invalidated-view]") {
+    const auto result = translate(R"(#include <iostream>
+#include <vector>
+struct ptrs {
+    std::vector<int*> ps;
+    explicit ptrs(int* p) { ps.push_back(p); }
+    void add(int* p) { ps.push_back(p); }
+    int& first() const { return *ps[0]; }
+};
+main: () = {
+    v: std::vector<int> = (1, 2);
+    c: ptrs = (v[0]&);
+    v.push_back(3);
+    std::cout << c.first();
+    w: std::vector<int> = (1, 2);
+    d: ptrs = (w[0]&);
+    x: std::vector<int> = (1, 2);
+    d.add(x[0]&);
+    x.push_back(3);
+    std::cout << d.first();
+    z: std::vector<int> = (1, 2);
+    f: ptrs = (z[0]&);
+    z[1] = 3;
+    std::cout << f.first();
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 13));
+    CHECK(has(result, "maybe-invalidated-view", 19));
+    CHECK(views(result).size() == 2);
+}

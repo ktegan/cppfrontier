@@ -229,6 +229,21 @@ public:
         return true;
     }
 
+    // Placement new initializes the object its address points to: a pointer
+    // value stores a borrow there, as an assignment does, and a constructor
+    // constructs that object.
+    auto VisitCXXNewExpr(CXXNewExpr* node) -> bool {
+        const auto* value = node->getInitializer();
+        if (node->isArray() || value == nullptr || node->getNumPlacementArgs() != 1 || node->getOperatorNew() == nullptr ||
+            !node->getOperatorNew()->isReservedGlobalPlacementOperator()) {
+            return true;
+        }
+        const auto target = pointee_operand(node->getPlacementArg(0));
+        if (node->getAllocatedType()->isPointerType()) keep(target, pointee_operand(value), *value);
+        else if (const auto* construct = dyn_cast<CXXConstructExpr>(designated(value))) constructed_[construct] = target;
+        return true;
+    }
+
     auto VisitCXXDeleteExpr(CXXDeleteExpr* node) -> bool {
         end(pointee_operand(node->getArgument()));
         return true;
@@ -326,11 +341,17 @@ private:
         const auto index = static_cast<std::size_t>(value.operand);
         if (index >= operands.arguments.size() || index >= callee.getNumParams()) return std::nullopt;
         const auto type = callee.getParamDecl(static_cast<unsigned>(index))->getType();
-        if (type->isReferenceType()) return within(operand_of(operands.arguments[index]), value, owner);
-        if (!type->isPointerType()) return std::nullopt;
+        const auto* argument = operands.arguments[index];
+        if (type->isReferenceType()) {
+            if (auto found = operand_of(argument)) return within(found, value, owner);
+            // A reference to a pointer that is no operand's place, as a
+            // pointer parameter: past it is what it points to.
+            if (value.depth == 0 || !argument->getType()->isPointerType()) return std::nullopt;
+        }
+        else if (!type->isPointerType()) return std::nullopt;
         // A pointer parameter's object is at depth 1; at 0, only a change by
         // ending its object's lifetime is recorded.
-        const auto pointee = pointee_operand(operands.arguments[index]);
+        const auto pointee = pointee_operand(argument);
         if (value.depth == 0) return deeper(pointee, -1);
         auto inner = value;
         --inner.depth;
@@ -502,6 +523,10 @@ private:
     auto pointee_operand(const Expr* node, int steps = 0) -> std::optional<reach> {
         node = designated(node);
         if (steps > 8) return std::nullopt;
+        // A `void*` points to what the pointer it converts does.
+        if (const auto* cast = dyn_cast<CastExpr>(node); cast && cast->getCastKind() == CK_BitCast && cast->getType()->isVoidPointerType()) {
+            return pointee_operand(cast->getSubExpr(), steps + 1);
+        }
         if (const auto* cast = dyn_cast<ImplicitCastExpr>(node)) {
             // An array's elements are in its member.
             if (cast->getCastKind() == CK_ArrayToPointerDecay) {

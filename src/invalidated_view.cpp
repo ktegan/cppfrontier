@@ -870,7 +870,7 @@ private:
         for (const auto& [into, from] : effect.stores) {
             if (into.operand != body_effect::object_operand) continue;
             const auto index = static_cast<std::size_t>(from.operand);
-            if (into.depth != 0 || from.operand < 0 || index >= items.size() || index >= callee.parameter_types.size()) {
+            if ((into.depth != 0 && !into.known) || from.operand < 0 || index >= items.size() || index >= callee.parameter_types.size()) {
                 return std::nullopt;
             }
             const auto parameter = callee.parameter_types[index];
