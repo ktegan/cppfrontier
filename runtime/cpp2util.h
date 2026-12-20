@@ -1575,6 +1575,9 @@ struct ufcs_failure {
 //     - std::shared_ptr with no managed object
 //     - std::optional with no value
 //     - std::expected containing an unexpected value
+//     - any other class P with a unary * whose value equals P{}, as P3081's
+//       indirection_not_null, other than an iterator, whose comparison with a
+//       singular one is itself undefined
 //
 //  Note: For naming simplicity we consider all the above cases to be "null" states so that
 //        we can write: `*assert_not_null(object)`.
@@ -1595,11 +1598,17 @@ concept Expected = std::is_same_v<T, std::expected<typename T::value_type, typen
 
 #endif
 
+template<typename T>
+concept Nullable = std::is_class_v<T> && !std::input_or_output_iterator<T> && requires (const T& p) {
+    *p;
+    { p == T{} } -> std::convertible_to<bool>;
+};
+
 constexpr auto assert_not_null(auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
 {
-    //  NOTE: This "!= T{}" test may or may not work for STL iterators. The standard
-    //        doesn't guarantee that using == and != will reliably report whether an
-    //        STL iterator has the default-constructed value. So use it only for raw *...
+    //  NOTE: The "== T{}" test is not used for STL iterators: the standard doesn't
+    //        guarantee that == reports whether an iterator has the default-constructed
+    //        value, and comparing a singular one is undefined.
     if constexpr (std::is_pointer_v<CPP2_TYPEOF(arg)>) {
         if (arg == CPP2_TYPEOF(arg){}) {
             null_safety.report_violation("dynamic null dereference attempt detected" CPP2_SOURCE_LOCATION_ARG);
@@ -1627,6 +1636,11 @@ constexpr auto assert_not_null(auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAUL
         }
     }
 #endif
+    else if constexpr (Nullable<CPP2_TYPEOF(arg)>) {
+        if (arg == CPP2_TYPEOF(arg){}) {
+            null_safety.report_violation("dynamic null dereference attempt detected" CPP2_SOURCE_LOCATION_ARG);
+        }
+    }
 
     return CPP2_FORWARD(arg);
 }

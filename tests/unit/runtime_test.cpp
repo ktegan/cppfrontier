@@ -1000,6 +1000,53 @@ TEST_CASE("function types compile and run in documented forms",
     CHECK(run.output == "--> 123 <--\n--> 456 <--\n");
 }
 
+TEST_CASE("a dereference of a class with a unary * is checked against its value-initialized state",
+          "[runtime][safety][null]") {
+    const auto source = std::string{
+        "template<class T> struct observer { T* p = nullptr; T& operator*() const { return *p; }\n"
+        "    bool operator==(const observer&) const = default; };\n"
+        "static_assert(cpp2::impl::Nullable<observer<int>>);\n"
+        "static_assert(!cpp2::impl::Nullable<std::vector<int>::iterator>);\n"
+        "main: (args) -> int = {\n"
+        "    x := 7;\n"
+        "    h: observer<int> = ();\n"
+        "    if args.ssize() == 1 { h.p = x&; }\n"
+        "    v: std::vector<int> = (5);\n"
+        "    return h* + v.begin()*;\n"
+        "}\n"};
+    const auto translated = cppfrontier::translator{}.translate_source(source);
+    INFO(translated.cpp1);
+    REQUIRE_FALSE(translated.has_errors());
+
+    const auto compiler = std::string{CPPFRONTIER_GXX};
+    if (compiler.empty()) SKIP("g++ is unavailable");
+
+    const auto scratch = test_support::scratch_dir("cppfrontier-nullable-check");
+    const auto cpp1_path = scratch / "nullable_check.cpp";
+    const auto executable_path = scratch / "nullable_check";
+    test_support::write_file(cpp1_path, translated.cpp1);
+    const auto compiled = test_support::run_process({compiler, "-std=c++23", "-I",
+        CPPFRONTIER_RUNTIME_INCLUDE, "-o", executable_path.string(), cpp1_path.string()}, scratch,
+        std::chrono::seconds{60});
+    INFO("compiler output: " << compiled.output);
+    REQUIRE_FALSE(compiled.timed_out);
+    REQUIRE(compiled.exit_status == 0);
+
+    const auto valid = test_support::run_process({executable_path.string()}, scratch, std::chrono::seconds{10});
+    INFO("program output: " << valid.output);
+    CHECK(valid.exit_status == 12);
+    const auto null = test_support::run_process({executable_path.string(), "null"}, scratch,
+                                                std::chrono::seconds{10});
+    INFO("program output: " << null.output);
+    CHECK(null.exit_status != 12);
+    CHECK(null.output.find("null dereference") != std::string::npos);
+
+    auto options = cppfrontier::translation_options{};
+    options.check_null_dereference = false;
+    const auto unchecked = cppfrontier::translator{}.translate_source(source, options);
+    CHECK(unchecked.cpp1.find("assert_not_null") == std::string::npos);
+}
+
 TEST_CASE("integer division and modulo are checked at run time",
           "[runtime][expressions][division][safety]") {
     const auto translated = cppfrontier::translator{}.translate_source(
