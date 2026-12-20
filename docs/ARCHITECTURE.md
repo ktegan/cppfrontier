@@ -965,7 +965,9 @@ translator and Clang, and none of them includes Clang's:
   an owner of a `D` to `std::unique_ptr<B>` where `B`'s destructor is not
   virtual, read from the constructor, assignment and `reset` calls of the
   main file and the lowered headers when the parse ends (in
-  `compile_lowered`, after the decision round). A diagnostic in a lowered `.h2` header
+  `compile_lowered`, after the decision round), and from the functions
+  defined elsewhere that they call, directly or not, each read once and
+  reported at the main file's or header's call. A diagnostic in a lowered `.h2` header
   (`lowered_unit::headers`, which the command line fills, its nodes in file
   n for header n - 1) that no location in the main file places is placed in
   the header's map, without notes, and returned under the header. A

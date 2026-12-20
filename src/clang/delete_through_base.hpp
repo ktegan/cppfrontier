@@ -11,7 +11,9 @@
 // deleter, where B is a base of D whose destructor is not virtual: deleting the
 // D as a B is undefined behavior. The owner is a `std::unique_ptr<D>` or a `D*`
 // that a `std::unique_ptr<B>` constructor, assignment or `reset` takes, in the
-// translated file or a lowered `.h2` header.
+// translated file or a lowered `.h2` header, or in a function defined
+// outside them that such a file calls, directly or through other such
+// functions, as `emplace_back` does: that conversion is reported at the call.
 
 namespace cppfrontier {
 

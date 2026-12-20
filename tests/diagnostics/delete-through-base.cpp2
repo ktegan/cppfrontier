@@ -1,7 +1,9 @@
 // Converting an owner of a D to std::unique_ptr<B> is rejected when B's
 // destructor is not virtual, on a Cpp2 line (a warning on a Cpp1 line): in a
 // declaration, an argument, a return, an assignment, a member's initializer,
-// a template's instantiation and `reset`. A @polymorphic_base or @interface
+// a template's instantiation and `reset`, also in a standard function that a
+// Cpp2 line calls, as `emplace_back`, `try_emplace` and std::optional's
+// constructor are, reported at the call. A @polymorphic_base or @interface
 // base, a base with a virtual function, std::shared_ptr and std::unique_ptr<D>
 // are not reported.
 #include <memory>
@@ -33,16 +35,29 @@ main: () -> int = {
     s: std::shared_ptr<B> = new<D>();
     d: std::unique_ptr<D> = new<D>();
     same: std::unique_ptr<B> = new<B>();
+    v: std::vector<std::unique_ptr<B>> = ();
+    _ = v.emplace_back(new<D>());
+    o: std::optional<std::unique_ptr<B>> = std::make_unique<D>();
+    m: std::map<int, std::unique_ptr<B>> = ();
+    _ = m.try_emplace(1, new<D>());
+    w: std::vector<std::unique_ptr<D>> = ();
+    _ = w.emplace_back(new<D>());
+    pv: std::vector<std::unique_ptr<P>> = ();
+    _ = pv.emplace_back(new<Q>());
+    _ = o;
     _ = q; _ = i; _ = s; _ = d; _ = same; _ = t;
     return cpp1() != nullptr;
 }
 V: type = { f: (virtual this) -> int = 0; operator=: (out this) = { } }
 W: type = { this: V = (); f: (override this) -> int = 1; operator=: (out this) = { } }
 virtual_function: () -> std::unique_ptr<V> = new<W>();
-// expect-error: 18:43 [delete-through-base]
-// expect-error: 19:38 [delete-through-base]
-// expect-error: 21:29 [delete-through-base]
-// expect-error: 25:29 [delete-through-base]
-// expect-error: 26:10 [delete-through-base]
-// expect-error: 27:9 [delete-through-base]
-// expect-error: 29:7 [delete-through-base]
+// expect-error: 20:43 [delete-through-base]
+// expect-error: 21:38 [delete-through-base]
+// expect-error: 23:29 [delete-through-base]
+// expect-error: 27:29 [delete-through-base]
+// expect-error: 28:10 [delete-through-base]
+// expect-error: 29:9 [delete-through-base]
+// expect-error: 31:7 [delete-through-base]
+// expect-error: 39:11 [delete-through-base]
+// expect-error: 40:44 [delete-through-base]
+// expect-error: 42:11 [delete-through-base]

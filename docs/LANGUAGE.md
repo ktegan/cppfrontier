@@ -3607,10 +3607,13 @@ leaves open.
   A `@polymorphic_base` or `@interface` base, and a type with a virtual
   function (Functions and parameters), has a virtual destructor, and
   `std::shared_ptr<B>` keeps the deleter of the `D` it is made from, so
-  neither is reported. A conversion that a standard function makes, as
-  `emplace_back` or `std::optional`'s constructor does, is not seen. It is
-  an error on a Cpp2 line of an included `.h2` header too, and a warning
-  on a Cpp1 line of a mixed file.
+  neither is reported. A conversion that a function defined outside the
+  file and its `.h2` headers makes, directly or through the functions it
+  calls, is reported at the file's call: `v.emplace_back(new<D>())` for a
+  `std::vector<std::unique_ptr<B>>`, `std::optional<std::unique_ptr<B>>`'s
+  constructor from a `std::unique_ptr<D>`. It is an error on a Cpp2 line of
+  an included `.h2` header too, and a warning on a Cpp1 line of a mixed
+  file.
 
 ## Metafunctions
 
