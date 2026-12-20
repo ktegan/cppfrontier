@@ -208,6 +208,8 @@ struct body_effect final {
         std::string path;
         bool known = true;
         bool owns = true;
+        // A change assumed of a call that runs no body known here, rather than one a body makes.
+        bool assumed = false;
 
         auto operator==(const place&) const -> bool = default;
     };

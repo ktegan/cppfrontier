@@ -149,7 +149,28 @@ struct ending final {
     bool scope = false;
     // A change through the borrows of `owner`, of what they refer into.
     bool referred = false;
+    // Why a call is assumed to make the change, when no body known here makes it.
+    std::string assumed;
 };
+
+// `why`, assumed for `reason`.
+auto assumed(const std::shared_ptr<const ending>& why, std::string_view reason) -> std::shared_ptr<const ending> {
+    auto found = *why;
+    found.assumed = reason;
+    return std::make_shared<const ending>(std::move(found));
+}
+
+// What the message of a borrow's or a loop's ending `ended` of the borrow
+// or range `name` adds: what to do.
+auto hint(const ending& ended, std::string_view name) -> std::string {
+    if (!ended.assumed.empty()) {
+        return " - " + ended.assumed + ", so it is assumed to change " + ended.owner +
+            "; if it does not, mark it 'gsl::lifetime_const' or give it a borrow rule";
+    }
+    if (ended.scope) return " - declare " + ended.owner + " in a scope that holds the use of " + std::string{name};
+    if (ended.moved) return " - copy what " + std::string{name} + " refers to before the move";
+    return " - take " + std::string{name} + " again after the change, or copy what it refers to before it";
+}
 
 enum class validity : std::uint8_t { valid, maybe, invalid };
 
@@ -220,6 +241,8 @@ using view_context = flow::walk_context<view_facts, view_function_data>;
 struct summary final {
     bool known = false;
     loans invalidated;
+    // Those a change its body makes invalidates, not only an assumed one.
+    loans certain;
     referents result;
     // The borrows it stores into the parts of its object or parameters:
     // each part stored into, and what the stored values refer into.
@@ -643,8 +666,9 @@ private:
         context.diagnostics->push_back({"range-invalidated", diagnostic_severity::error, ended.at,
             "'" + ended.site + "' " + (local->range_state == validity::invalid ? "" : "may ") +
             "change" + (local->range_state == validity::invalid ? "s" : "") + " " + ended.owner +
-            ", the range of the enclosing for loop over " + local->range_name +
-            ", which invalidates its iteration"});
+            ", the range of the enclosing for loop over " + local->range_name + ", which invalidates its iteration" +
+            (ended.assumed.empty() ? " - change " + ended.owner + " after the loop, or loop over its indexes"
+                                   : hint(ended, local->range_name))});
     }
 
     [[nodiscard]] auto first_report(const scope_entry* entry, source_span at, std::string_view code,
@@ -664,6 +688,7 @@ private:
             else if (ended.moved) message += ", which '" + ended.site + "' on line " + line + " moves from";
             else message += ", which '" + ended.site + "' on line " + line + " may invalidate";
             if (maybe) message += ", on some path to here";
+            message += hint(ended, local.name);
             into.push_back({maybe ? "maybe-invalidated-view" : "invalidated-view", diagnostic_severity::error, at,
                             std::move(message)});
         };
@@ -689,7 +714,9 @@ private:
         if (objects.empty()) return;
         if (summary_ != nullptr && depth > 0) {
             for (const auto& object : objects) {
-                if (summarized(object)) add(summary_->invalidated, {object});
+                if (!summarized(object)) continue;
+                add(summary_->invalidated, {object});
+                if (why->assumed.empty()) add(summary_->certain, {object});
             }
         }
         const auto ending_object = [&](const loan& value) {
@@ -764,7 +791,7 @@ private:
         const auto operand = parameter ? static_cast<std::int32_t>(*parameter) : body_effect::object_operand;
         auto result = std::vector<body_effect::place>{};
         if (!effect.known) {
-            if (changes) result.push_back({operand, 0, "", true});
+            if (changes) result.push_back({operand, 0, "", true, true, true});
             return result;
         }
         std::ranges::copy_if(effect.changes, std::back_inserter(result),
@@ -777,11 +804,13 @@ private:
     // that may point anywhere is also of what the operand holds and, when
     // what changes may own anything, of what the operand itself owns, since
     // the pointer may point into it. A borrow's or a holder's changes
-    // through its pointers are of what it refers into.
+    // through its pointers are of what it refers into. A change assumed of
+    // a call of `callee` says why.
     auto end_changed(facts& facts, const std::vector<body_effect::place>& changed, const referents& value, bool is_owner,
-                     bool pointer, bool conditional, const std::shared_ptr<const ending>& why,
+                     bool pointer, bool conditional, const std::shared_ptr<const ending>& known, const callee_info& callee,
                      const scope_entry* through) -> void {
         for (const auto& place : changed) {
+            const auto why = place.assumed ? assumed(known, reason(callee.function, callee.dispatched)) : known;
             if (is_owner) {
                 const auto objects = place.path.empty() ? value.in : member_of(value.in, place.path);
                 end(facts, objects, static_cast<std::uint8_t>(place.depth + 1), false, conditional,
@@ -907,6 +936,13 @@ private:
     // The declaration a callee or type names, as a qualified name.
     [[nodiscard]] auto name_of(decl_ref declaration) const -> std::string {
         return rule_free_name(in_.known.decl(declaration).qualified_name);
+    }
+
+    // Why a call of `function`, which may run an override when `dispatched`,
+    // is assumed to change what no body known here changes.
+    [[nodiscard]] auto reason(decl_ref function, bool dispatched) const -> std::string {
+        const auto name = "'" + name_of(function) + "'";
+        return dispatched ? name + " may run an override" : "the body of " + name + " or of a function it calls is not known here";
     }
 
     static auto rule_free_name(std::string name) -> std::string {
@@ -1095,7 +1131,7 @@ private:
         auto values = std::vector<referents>{};
         for (const auto* argument : arguments) values.push_back(read(text, *argument, reader));
         const auto site = std::make_shared<const ending>(
-            ending{token_at(text, node.first, reader.statement), spelled(text, node), "this", false, false});
+            ending{token_at(text, node.first, reader.statement), typed_detail::written(text, node), "this", false, false});
         const auto ending_of = [&](const expression& operand) {
             auto found = *site;
             const auto& written = ungrouped(text.tokens, operand);
@@ -1127,6 +1163,9 @@ private:
                     through.referred = true;
                     why = std::make_shared<const ending>(std::move(through));
                 }
+                if (std::ranges::find(summarized->certain, value) == summarized->certain.end()) {
+                    why = assumed(why, reason(callee.function, false));
+                }
                 end(reader.state.facts, ended, 1, false, reader.conditional, why);
             }
         }
@@ -1148,7 +1187,7 @@ private:
             }
             if (is_owner && value.to.empty() && !ends_any(facts, value.in)) return;
             end_changed(facts, changed_places(callee, parameter, changing), value, is_owner, pointer, reader.conditional,
-                        why, through);
+                        why, callee, through);
         };
         const auto kills = [&](const expression* operand, const referents& value, std::optional<passing> how,
                                std::optional<std::size_t> parameter) {
@@ -1374,7 +1413,7 @@ private:
             if (keyword == "move" && !(type && info(*type).handle)) {
                 end(reader.state.facts, result.in, 1, false, reader.conditional,
                     std::make_shared<const ending>(ending{token_at(text, node.first, reader.statement),
-                                                          spelled(text, node), spelled(text, node.children.front()),
+                                                          typed_detail::written(text, node), spelled(text, node.children.front()),
                                                           true, false}));
             }
             return result;
@@ -1512,7 +1551,7 @@ private:
             if (type && owner(*type)) {
                 end(reader.state.facts, {loan{entry, "", 0}}, 1, false, reader.conditional,
                     std::make_shared<const ending>(ending{token_at(text, node.first, reader.statement),
-                                                          spelled(text, node), spelled(text, target), false, false}));
+                                                          typed_detail::written(text, node), spelled(text, target), false, false}));
             }
             assign(entry, text, target, initialized{right, &text, &value}, reader);
             result.in = {loan{entry, "", 0}};

@@ -265,9 +265,9 @@ public:
                                                                : call->getArg(0);
             const auto dispatched = !operands.qualified && dispatches(*method, object);
             const auto& effect = dispatched ? summaries_.without_body(method) : summaries_.of(method);
-            if (!effect.known) change(operands.object);
+            if (!effect.known) change(operands.object, true, true);
             for (const auto& changed : effect.changes) {
-                if (changed.operand == object_operand) change(within(operands.object, changed), changed.owns);
+                if (changed.operand == object_operand) change(within(operands.object, changed), changed.owns, changed.assumed);
             }
             given(operands.object, effect);
         }
@@ -368,13 +368,20 @@ private:
     }
 
     // The structure of the object at `found` may change; `owns`: whether
-    // that object may own anything, as the owner a place in one is does.
-    auto change(const std::optional<reach>& found, bool owns = true) -> void {
+    // that object may own anything, as the owner a place in one is does;
+    // `assumed`: whether a call that runs no body known here is assumed to change it.
+    auto change(const std::optional<reach>& found, bool owns = true, bool assumed = false) -> void {
         for (const auto& each : operands(found)) {
             if (each.depth < 0) continue;
             auto value = place_of(each);
             value.owns = owns || each.sealed;
-            if (std::ranges::find(result_.changes, value) == result_.changes.end()) result_.changes.push_back(std::move(value));
+            value.assumed = assumed;
+            const auto same = std::ranges::find_if(result_.changes, [&](place other) {
+                other.assumed = assumed;
+                return other == value;
+            });
+            if (same == result_.changes.end()) result_.changes.push_back(std::move(value));
+            else same->assumed = same->assumed && assumed;
         }
     }
 
@@ -424,7 +431,7 @@ private:
                 !writable(prototype->getParamType(static_cast<unsigned>(index)))) {
                 continue;
             }
-            change(operand_of(operands.arguments[index]));
+            change(operand_of(operands.arguments[index]), true, true);
             unknown_store(operand_of(operands.arguments[index]));
         }
     }
@@ -438,14 +445,14 @@ private:
                 // Unknown: what a reference binds changes, or what a pointer points to ends.
                 if (!writable(type)) continue;
                 const auto operand = static_cast<std::int32_t>(index);
-                change(mapped({operand, 0, "", true}, *callee, operands));
+                change(mapped({operand, 0, "", true}, *callee, operands), true, true);
                 unknown_store(mapped({operand, static_cast<std::uint8_t>(type->isPointerType() ? 1 : 0), "", true},
                                      *callee, operands));
                 continue;
             }
             for (const auto& changed : effect.changes) {
                 if (changed.operand == static_cast<std::int32_t>(index)) {
-                    change(mapped(changed, *callee, operands), changed.owns);
+                    change(mapped(changed, *callee, operands), changed.owns, changed.assumed);
                 }
             }
         }
@@ -652,10 +659,10 @@ auto body_summaries::without_body(const FunctionDecl* function) -> const body_ef
     result.known = true;
     auto paths = std::vector<std::string>{};
     mutable_owners(method->getParent()->getDefinition(), "", paths);
-    for (auto& path : paths) result.changes.push_back({object_operand, 0, std::move(path), true});
+    for (auto& path : paths) result.changes.push_back({object_operand, 0, std::move(path), true, true, true});
     for (unsigned index = 0; index < function->getNumParams(); ++index) {
         if (writable(function->getParamDecl(index)->getType())) {
-            result.changes.push_back({static_cast<std::int32_t>(index), 0, "", true});
+            result.changes.push_back({static_cast<std::int32_t>(index), 0, "", true, true, true});
         }
     }
     result.returns_parameters.resize(function->getNumParams());

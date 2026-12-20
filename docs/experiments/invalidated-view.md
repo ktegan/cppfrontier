@@ -264,7 +264,7 @@ borrow rules file (below) to a declaration whose header cannot change.
 | `gsl::Pointer` | the class is a borrow: it refers into another object | class | `CPP2_POINTER` |
 | `cpp2::value` | neither: the class neither owns nor borrows, whatever its shape | class | `CPP2_VALUE` |
 | `clang::lifetimebound` | the result borrows from this parameter (or, on the function, from `this`) | parameter, member function | `CPP2_LIFETIMEBOUND` |
-| `gsl::lifetime_const` | the member invalidates no borrow although it is non-const | member function | `CPP2_LIFETIME_CONST` |
+| `gsl::lifetime_const` | the function invalidates no borrow of its object or arguments although it is non-const or takes them by non-const reference or pointer | function | `CPP2_LIFETIME_CONST` |
 | `cpp2::lifetime_const("addresses")` | the member keeps the addresses of what the object owns but may invalidate positions (iterators) | member function | `CPP2_KEEPS_ADDRESSES` |
 | `cpp2::invalidates` | the member invalidates every borrow although it is const or its body changes no structure | member function | `CPP2_INVALIDATES` |
 | `cpp2::result("positions")` | the result borrows a position, as an iterator does | function | `CPP2_RESULT_POSITIONS` |
@@ -392,11 +392,11 @@ main: (args) = {
 ```
 
 ```
-bad.cpp2:7:18: error: p refers into v, which 'v.push_back(4)' on line 6 may invalidate [invalidated-view]
-bad.cpp2:11:18: error: sv refers into s, which 's="other"' on line 10 may invalidate [invalidated-view]
-bad.cpp2:14:18: error: it refers into v, which 'grow(v)' on line 13 may invalidate [invalidated-view]
-bad.cpp2:15:20: error: 'v.push_back(e)' changes v, the range of the enclosing for loop over v, which invalidates its iteration [range-invalidated]
-bad.cpp2:18:18: error: q refers into v, which 'v.clear()' on line 17 may invalidate, on some path to here [maybe-invalidated-view]
+bad.cpp2:7:18: error: p refers into v, which 'v.push_back(4)' on line 6 may invalidate - take p again after the change, or copy what it refers to before it [invalidated-view]
+bad.cpp2:11:18: error: sv refers into s, which 's = "other"' on line 10 may invalidate - take sv again after the change, or copy what it refers to before it [invalidated-view]
+bad.cpp2:14:18: error: it refers into v, which 'grow(v)' on line 13 may invalidate - take it again after the change, or copy what it refers to before it [invalidated-view]
+bad.cpp2:15:20: error: 'v.push_back(e)' changes v, the range of the enclosing for loop over v, which invalidates its iteration - change v after the loop, or loop over its indexes [range-invalidated]
+bad.cpp2:18:18: error: q refers into v, which 'v.clear()' on line 17 may invalidate, on some path to here - take q again after the change, or copy what it refers to before it [maybe-invalidated-view]
 ```
 
 Accepted: element assignment, an erase loop that takes `erase`'s result,
@@ -487,4 +487,14 @@ The check trusts that:
 - `range-invalidated`: `'v.push_back(e)' changes v, the range of the
   enclosing for loop over v, which invalidates its iteration`; with a
   callee that only may change it, `may change`.
+
+The change is spelled as written. Each message ends with what to do:
+`- take p again after the change, or copy what it refers to before it`,
+`- copy what p refers to before the move`, `- declare v in a scope that
+holds the use of p`, or for a loop `- change v after the loop, or loop
+over its indexes`. A change that no body known here makes, but that the
+check assumes (Assumptions), says why and how to say otherwise: `-
+'widget::refresh' may run an override, so it is assumed to change w; if
+it does not, mark it 'gsl::lifetime_const' or give it a borrow rule`, or
+`- the body of 'audit' or of a function it calls is not known here, ...`.
 - `invalid-borrow-rules`: `file:line: message` for a rules file.

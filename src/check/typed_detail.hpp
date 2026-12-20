@@ -46,6 +46,19 @@ inline auto spelled(const expression_text& text, const expression& node) -> std:
     return result;
 }
 
+// The text of `node` as the source writes it, with the whitespace and
+// comments between its tokens, a line break as a space.
+inline auto written(const expression_text& text, const expression& node) -> std::string {
+    auto result = std::string{};
+    for (auto index = node.first; index < node.last; ++index) {
+        const auto& token = text.tokens[index];
+        if (index > node.first) result += token.leading.find('\n') == std::string::npos ? token.leading : " ";
+        const auto* rewritten = text.rewritten_at(index);
+        result += rewritten != nullptr ? rewritten->written : token.spelling.empty() ? token.text : token.spelling;
+    }
+    return result;
+}
+
 // Whether `node` is an integer or floating-point literal, possibly
 // parenthesized or negated, `(-1)`.
 inline auto number_literal(const expression_text& text, const expression& node) -> bool {

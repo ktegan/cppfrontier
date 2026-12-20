@@ -4,8 +4,8 @@
 // flags: -experiment=invalidated-view
 // errors-from: clang
 // expect-error: e refers into v, which 'h.grow()' on line 25 may invalidate
-// expect-error: views refers into s, which 's="other"' on line 30 may invalidate
-// expect-error: show refers into s, which 's="again"' on line 34 may invalidate
+// expect-error: views refers into s, which 's = "other"' on line 30 may invalidate
+// expect-error: show refers into s, which 's = "again"' on line 34 may invalidate
 // expect-error: f refers into w, which 'push()' on line 39 may invalidate
 #include <iostream>
 #include <string>

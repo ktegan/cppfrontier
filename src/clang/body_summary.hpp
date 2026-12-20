@@ -49,8 +49,8 @@ namespace cppfrontier {
 // recursive call, a virtual call that may run an override and a call deeper
 // than `depth_limit` change all they are given by non-const reference or
 // pointer, as a call through a pointer does by its prototype, and a const member function among them changes its object's
-// mutable members that hold an owner; a summary made with such a call is kept
-// as it is. A builtin has no body: one that takes a reference, as
+// mutable members that hold an owner; such a change is `assumed`, and a
+// summary made with such a call is kept as it is. A builtin has no body: one that takes a reference, as
 // `std::move`, `std::forward` and `std::addressof`, returns its first
 // argument and changes nothing it is given by reference. Assigning a pointer
 // to an operand's object to a part of an operand, or initializing a member,

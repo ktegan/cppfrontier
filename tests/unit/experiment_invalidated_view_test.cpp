@@ -760,10 +760,49 @@ main: () = {
     std::cout << f*;
 }
 )");
-    INFO(Catch::rangeToString(views(result)));
-    CHECK(has(result, "invalidated-view", 13));
-    CHECK(has(result, "invalidated-view", 16));
-    CHECK(views(result).size() == 2);
+    const auto found = views(result);
+    INFO(Catch::rangeToString(found));
+    REQUIRE(found.size() == 2);
+    CHECK(found[0] == "invalidated-view 13: e refers into w, which 'r*.refresh()' on line 12 may invalidate - "
+                      "'widget::refresh' may run an override, so it is assumed to change w; if it does not, mark it "
+                      "'gsl::lifetime_const' or give it a borrow rule");
+    CHECK(found[1] == "invalidated-view 16: f refers into w, which 'touch(w)' on line 15 may invalidate - the body of "
+                      "'touch' or of a function it calls is not known here, so it is assumed to change w; if it does "
+                      "not, mark it 'gsl::lifetime_const' or give it a borrow rule");
+}
+
+TEST_CASE("a message says what to do, and when a change is assumed, why", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(int audit(std::vector<int>& v);
+count: (inout v: std::vector<int>) -> int = audit(v);
+grow: (inout v: std::vector<int>) = { v.push_back(audit(v)); }
+main: () = {
+    v: std::vector<int> = (1, 2);
+    p := v[0]&;
+    _ = count(v);
+    std::cout << p*;
+    q := v[0]&;
+    grow(v);
+    std::cout << q*;
+    r: *int = nullptr;
+    {
+        w: std::vector<int> = (1, 2);
+        r = w[0]&;
+    }
+    std::cout << r*;
+    for v do (e) { _ = audit(v); }
+}
+)");
+    const auto found = views(result);
+    INFO(Catch::rangeToString(found));
+    REQUIRE(found.size() == 4);
+    CHECK(found[0] == "invalidated-view 8: p refers into v, which 'count(v)' on line 7 may invalidate - the body of "
+                      "'count' or of a function it calls is not known here, so it is assumed to change v; if it does "
+                      "not, mark it 'gsl::lifetime_const' or give it a borrow rule");
+    CHECK(found[1] == "invalidated-view 11: q refers into v, which 'grow(v)' on line 10 may invalidate - take q again "
+                      "after the change, or copy what it refers to before it");
+    CHECK(found[2].ends_with(" - declare w in a scope that holds the use of r"));
+    CHECK(found[3].ends_with(" - the body of 'audit' or of a function it calls is not known here, so it is assumed "
+                             "to change v; if it does not, mark it 'gsl::lifetime_const' or give it a borrow rule"));
 }
 
 TEST_CASE("std::get_if borrows the alternative of what its pointer points to", "[experiments][invalidated-view]") {
@@ -1466,8 +1505,10 @@ main: () = {
     const auto found = views(result);
     INFO(Catch::rangeToString(found));
     REQUIRE(found.size() == 3);
-    CHECK(found[0] == "invalidated-view 8: e refers into v, which 'pp**.push_back(3)' on line 7 may invalidate");
-    CHECK(found[1] == "invalidated-view 13: r refers into a.items, which 'a.items.push_back(2)' on line 12 may invalidate");
+    CHECK(found[0] == "invalidated-view 8: e refers into v, which 'pp**.push_back(3)' on line 7 may invalidate"
+          " - take e again after the change, or copy what it refers to before it");
+    CHECK(found[1] == "invalidated-view 13: r refers into a.items, which 'a.items.push_back(2)' on line 12 may invalidate"
+          " - take r again after the change, or copy what it refers to before it");
     CHECK(found[2].starts_with("range-invalidated 14: 'p*.push_back(x)' changes v, the range"));
 }
 
@@ -1497,11 +1538,14 @@ TEST_CASE("a statement parameter refers to its argument as a reference local doe
     const auto found = views(result);
     INFO(Catch::rangeToString(found));
     REQUIRE(found.size() == 5);
-    CHECK(found[0] == "invalidated-view 5: a refers into v, which 'w.push_back(3)' on line 4 may invalidate");
-    CHECK(found[1] == "invalidated-view 14: d refers into v, which 'u.push_back(3)' on line 13 may invalidate");
-    CHECK(found[2] == "invalidated-view 15: e refers into v, which 'v.push_back(3)' on line 15 may invalidate");
+    CHECK(found[0] == "invalidated-view 5: a refers into v, which 'w.push_back(3)' on line 4 may invalidate"
+          " - take a again after the change, or copy what it refers to before it");
+    CHECK(found[1] == "invalidated-view 14: d refers into v, which 'u.push_back(3)' on line 13 may invalidate"
+          " - take d again after the change, or copy what it refers to before it");
+    CHECK(found[2] == "invalidated-view 15: e refers into v, which 'v.push_back(3)' on line 15 may invalidate"
+          " - take e again after the change, or copy what it refers to before it");
     CHECK(found[3].starts_with("range-invalidated 16: 'u.push_back(x)' changes v, the range"));
-    CHECK(found[4] == "invalidated-view 19: f refers into v, which 'move v' on line 18 moves from");
+    CHECK(found[4] == "invalidated-view 19: f refers into v, which 'move v' on line 18 moves from - copy what f refers to before the move");
 }
 
 TEST_CASE("a local in a Cpp1 body holds what its constructor stores from each argument",
@@ -1538,6 +1582,7 @@ main: () = {
     const auto found = views(result);
     INFO(Catch::rangeToString(found));
     REQUIRE(found.size() == 2);
-    CHECK(found[0] == "invalidated-view 20: p refers into y, which 'grow_second(x,y)' on line 19 may invalidate");
-    CHECK(found[1].starts_with("invalidated-view 27: s refers into y, which 'grow_kept(x,y)' on line 26"));
+    CHECK(found[0] == "invalidated-view 20: p refers into y, which 'grow_second(x, y)' on line 19 may invalidate"
+          " - take p again after the change, or copy what it refers to before it");
+    CHECK(found[1].starts_with("invalidated-view 27: s refers into y, which 'grow_kept(x, y)' on line 26"));
 }

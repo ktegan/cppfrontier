@@ -3,11 +3,11 @@
 // is rejected, and so is a change to the range of an enclosing for loop.
 // flags: -experiment=invalidated-view
 // errors-from: clang
-// expect-error: p refers into v, which 'v.push_back(4)' on line 21 may invalidate
-// expect-error: sv refers into s, which 's="other"' on line 25 may invalidate
-// expect-error: it refers into v, which 'grow(v)' on line 28 may invalidate
-// expect-error: 'v.push_back(e)' changes v, the range of the enclosing for loop over v
-// expect-error: q refers into v, which 'v.clear()' on line 32 may invalidate, on some path to here
+// expect-error: p refers into v, which 'v.push_back(4)' on line 21 may invalidate - take p again after the change, or copy what it refers to before it
+// expect-error: sv refers into s, which 's = "other"' on line 25 may invalidate - take sv again after the change, or copy what it refers to before it
+// expect-error: it refers into v, which 'grow(v)' on line 28 may invalidate - take it again after the change, or copy what it refers to before it
+// expect-error: 'v.push_back(e)' changes v, the range of the enclosing for loop over v, which invalidates its iteration - change v after the loop, or loop over its indexes
+// expect-error: q refers into v, which 'v.clear()' on line 32 may invalidate, on some path to here - take q again after the change, or copy what it refers to before it
 #include <iostream>
 #include <string>
 #include <string_view>
