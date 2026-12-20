@@ -1116,7 +1116,7 @@ main: () = {
     CHECK(views(result).size() == 1);
 }
 
-TEST_CASE("a private pointer member that its class points at its own member changes that member",
+TEST_CASE("a pointer member, private or public, may point to any member of its own object",
           "[experiments][invalidated-view]") {
     const auto source = std::string{R"(#include <iostream>
 #include <vector>
@@ -1140,11 +1140,11 @@ main: () = {
     std::cout << p*;
 }
 )"};
-    const auto exact = translate(source);
-    INFO(Catch::rangeToString(views(exact)));
-    CHECK(has(exact, "invalidated-view", 20));
-    CHECK(views(exact).size() == 1);
-    // A public pointer member may point anywhere: all the object owns.
+    const auto closed = translate(source);
+    INFO(Catch::rangeToString(views(closed)));
+    CHECK(has(closed, "invalidated-view", 19));
+    CHECK(has(closed, "invalidated-view", 20));
+    CHECK(views(closed).size() == 2);
     auto open = source;
     open.replace(open.find("class table {"), 13, "class table { public:");
     const auto anywhere = translate(open);

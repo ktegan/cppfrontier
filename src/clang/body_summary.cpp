@@ -3,7 +3,6 @@
 #include <clang/AST/ASTContext.h>
 #include <clang/AST/Attr.h>
 #include <clang/AST/DeclCXX.h>
-#include <clang/AST/DeclFriend.h>
 #include <clang/AST/DeclTemplate.h>
 #include <clang/AST/ExprCXX.h>
 #include <clang/AST/RecursiveASTVisitor.h>
@@ -182,124 +181,6 @@ auto null_pointer(const Expr* value) -> bool {
         isa<ImplicitValueInitExpr>(designated(value));
 }
 
-// The member path of `this`'s object that `node` designates.
-auto this_member(const Expr* node) -> std::optional<std::string> {
-    node = designated(node);
-    if (const auto* unary = dyn_cast<UnaryOperator>(node); unary && unary->getOpcode() == UO_Deref) {
-        return isa<CXXThisExpr>(designated(unary->getSubExpr())) ? std::optional<std::string>{""} : std::nullopt;
-    }
-    const auto* member = dyn_cast<MemberExpr>(node);
-    const auto* field = member ? dyn_cast<FieldDecl>(member->getMemberDecl()) : nullptr;
-    if (!field || field->getType()->isReferenceType()) return std::nullopt;
-    const auto base = member->isArrow()
-        ? (isa<CXXThisExpr>(designated(member->getBase())) ? std::optional<std::string>{""} : std::nullopt)
-        : this_member(member->getBase());
-    return base ? std::optional{join(*base, field->getName())} : std::nullopt;
-}
-
-// What the bodies of a class store into its pointer or reference member
-// `field`: the members of their own object whose addresses they store, or
-// unknown, for any other value or a use that may change it otherwise.
-class field_stores final : public RecursiveASTVisitor<field_stores> {
-public:
-    explicit field_stores(const FieldDecl& field) : field_{field} {}
-
-    [[nodiscard]] auto shouldVisitImplicitCode() const -> bool { return true; }
-
-    auto stored(const Expr* value) -> void {
-        if (value == nullptr) return;
-        if (field_.getType()->isReferenceType()) {
-            add(this_member(value));
-            return;
-        }
-        if (null_pointer(value)) return;
-        const auto* address = dyn_cast<UnaryOperator>(designated(value));
-        add(address && address->getOpcode() == UO_AddrOf ? this_member(address->getSubExpr()) : std::nullopt);
-    }
-
-    auto VisitBinaryOperator(BinaryOperator* node) -> bool {
-        const auto* target = dyn_cast<MemberExpr>(designated(node->getLHS()));
-        if (node->getOpcode() != BO_Assign || !target || target->getMemberDecl() != &field_) return true;
-        allowed_.insert(target);
-        if (!target->isArrow() || !isa<CXXThisExpr>(designated(target->getBase()))) unknown_ = true;
-        else stored(node->getRHS());
-        return true;
-    }
-
-    auto VisitImplicitCastExpr(ImplicitCastExpr* node) -> bool {
-        if (node->getCastKind() == CK_LValueToRValue) {
-            if (const auto* read = dyn_cast<MemberExpr>(designated(node->getSubExpr()))) allowed_.insert(read);
-        }
-        return true;
-    }
-
-    // A use other than reading or assigning it may change it.
-    auto VisitMemberExpr(MemberExpr* node) -> bool {
-        if (node->getMemberDecl() == &field_ && !field_.getType()->isReferenceType() && !allowed_.contains(node)) {
-            unknown_ = true;
-        }
-        return true;
-    }
-
-    auto TraverseConstructorInitializer(CXXCtorInitializer* init) -> bool {
-        if (init->getMember() == &field_) stored(initial(*init));
-        return RecursiveASTVisitor::TraverseConstructorInitializer(init);
-    }
-
-    [[nodiscard]] auto target() const -> std::optional<std::string> {
-        if (unknown_ || paths_.empty()) return std::nullopt;
-        auto result = paths_.front();
-        for (const auto& path : paths_) result = common(result, path);
-        return result;
-    }
-
-private:
-    auto add(const std::optional<std::string>& path) -> void {
-        if (path) paths_.push_back(*path);
-        else unknown_ = true;
-    }
-
-    const FieldDecl& field_;
-    std::set<const MemberExpr*> allowed_;
-    std::vector<std::string> paths_;
-    bool unknown_ = false;
-};
-
-// The member path that a private pointer or reference member `field`
-// points to, when every function that may store into it is visible and
-// stores only the address of a member of its own object.
-auto stored_target(const FieldDecl& field) -> std::optional<std::string> {
-    const auto* record = dyn_cast<CXXRecordDecl>(field.getParent());
-    if (field.getAccess() != AS_private || !record || record->isDependentContext() || !record->hasDefinition()) {
-        return std::nullopt;
-    }
-    auto scan = field_stores{field};
-    // An implicit or defaulted function that is not defined is not called.
-    const auto read = [&](const FunctionDecl* function) {
-        const FunctionDecl* definition = nullptr;
-        if (function->isDeleted()) return true;
-        if (!function->hasBody(definition) || definition == nullptr) return function->isImplicit() || function->isDefaulted();
-        scan.TraverseDecl(const_cast<FunctionDecl*>(definition));
-        return true;
-    };
-    for (const auto* declaration : record->getDefinition()->decls()) {
-        if (const auto* function = dyn_cast<FunctionDecl>(declaration)) {
-            if (!read(function)) return std::nullopt;
-        }
-        else if (isa<FunctionTemplateDecl>(declaration)) return std::nullopt;
-        else if (const auto* nested = dyn_cast<CXXRecordDecl>(declaration);
-                 nested && !nested->isInjectedClassName() && !nested->isLambda()) {
-            return std::nullopt;
-        }
-        else if (const auto* friendship = dyn_cast<FriendDecl>(declaration)) {
-            const auto* function = dyn_cast_or_null<FunctionDecl>(friendship->getFriendDecl());
-            if (!function || !read(function)) return std::nullopt;
-        }
-    }
-    scan.stored(field.getInClassInitializer());
-    return scan.target();
-}
-
 class body_reader final : public RecursiveASTVisitor<body_reader> {
 public:
     body_reader(body_summaries& summaries, const FunctionDecl& function, body_effect& result)
@@ -418,18 +299,9 @@ private:
     }
 
     // What the pointer or reference member `field` of the object at `holder`
-    // refers to: a member of that object, when its class says which, else
-    // one pointer further.
-    auto follow(std::optional<reach> holder, const FieldDecl& field) -> std::optional<reach> {
-        const auto pointee = field.getType()->getPointeeType();
-        if (holder && holder->depth >= 0 && !holder->sealed) {
-            if (const auto& target = summaries_.target(&field)) {
-                if (holder->depth == 0) holder->path = join(holder->path, *target);
-                holder->sealed = owner_type(pointee);
-                return holder;
-            }
-        }
-        return deeper(field_of(holder, field), 1, owner_type(pointee));
+    // refers to, one pointer further.
+    static auto follow(std::optional<reach> holder, const FieldDecl& field) -> std::optional<reach> {
+        return deeper(field_of(holder, field), 1, owner_type(field.getType()->getPointeeType()));
     }
 
     auto operands_of(const CallExpr& call) -> call_operands {
@@ -684,11 +556,6 @@ private:
     std::map<const CXXConstructExpr*, std::optional<reach>> constructed_;
 };
 
-}
-
-auto body_summaries::target(const FieldDecl* field) -> const std::optional<std::string>& {
-    if (const auto found = targets_.find(field); found != targets_.end()) return found->second;
-    return targets_[field] = stored_target(*field);
 }
 
 auto body_summaries::without_body(const FunctionDecl* function) -> const body_effect& {

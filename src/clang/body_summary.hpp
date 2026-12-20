@@ -2,12 +2,10 @@
 
 #include "../facts.hpp"
 
-#include <map>
 #include <set>
 #include <unordered_map>
 
 namespace clang {
-class FieldDecl;
 class FunctionDecl;
 }
 
@@ -23,9 +21,7 @@ namespace cppfrontier {
 // owner's elements are. A pointer parameter's object is at depth 1. At depth
 // 0 a place is in a member, by its `.` path; a class marked `gsl::Owner`
 // is one place, and the pointers it holds point into what it owns, so a
-// place past one stays in the member that holds it. A private pointer or
-// reference member whose class stores into it only the address of another
-// of its members points there, at the same depth. Any other pointer may
+// place past one stays in the member that holds it. Any other pointer may
 // point anywhere: a place past it is all of the operand at its depth and all
 // the operand holds. A change records whether what changes may own anything
 // (an owner, a class with one, any place in an owner). A local constructed
@@ -54,14 +50,10 @@ public:
     [[nodiscard]] auto of(const clang::FunctionDecl* function) -> const body_effect&;
     // The effect of a call of `function` that runs no body known here.
     [[nodiscard]] auto without_body(const clang::FunctionDecl* function) -> const body_effect&;
-    // The member path of the object holding `field` that it points to, when
-    // its class stores no other address into it.
-    [[nodiscard]] auto target(const clang::FieldDecl* field) -> const std::optional<std::string>&;
 
 private:
     std::unordered_map<const clang::FunctionDecl*, body_effect> made_;
     std::unordered_map<const clang::FunctionDecl*, body_effect> fallbacks_;
-    std::map<const clang::FieldDecl*, std::optional<std::string>> targets_;
     std::set<const clang::FunctionDecl*> active_;
     const body_effect unknown_{};
 };

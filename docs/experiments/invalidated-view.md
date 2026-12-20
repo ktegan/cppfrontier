@@ -124,8 +124,7 @@ depth 1. A place is also in a member: at depth 0, the member its `.` path
 names, as `cache` or `items`; a class marked `gsl::Owner` is one place
 throughout. A place one deeper keeps that member when the pointer
 followed is one an owner holds, which points into what the owner owns
-(the elements of `v` in `v.items`), or a pointer member whose class
-points it at another of its members (below). Any other pointer may point
+(the elements of `v` in `v.items`). Any other pointer may point
 anywhere, its own object's members included: a change past it is of all
 the operand at its depth and all the operand holds and, when what changes
 may own anything (an owner, or a class with one), of all the operand
@@ -175,19 +174,6 @@ the body returns at depth *d* of an operand, in its member `m`, is in
 what that member owns *d* owners deep, at least one. A summary keeps every
 place it changes, so `v.push_back(n); ++count;` through a reference
 member `v` changes what the object holds as well as the object.
-
-A private pointer or reference member of a class points into the members
-its class stores into it. The check reads the class's constructors,
-member functions, member initializers and friend functions: when each
-stores into the member only the address of another member of the same
-object, as `cur = &items`, or null, and otherwise only reads it, a
-change through it is a change of those members, so `cur->push_back(x)`
-invalidates the borrows of `items` and keeps those of the class's other
-members. Otherwise, as for a member stored from an argument, the member
-may point anywhere: a public or protected member, which code outside the
-class may store into; a member of a class with a nested class, a friend
-class, a member function template, or a member function declared without
-a body; and a member stored any other value.
 
 A body that stores a pointer to what one operand reaches into a place of
 another, as `target = &v` in a member function, keeps it: the caller's
@@ -426,12 +412,7 @@ The check trusts that:
   function with no visible body changes nothing but its object's
   `mutable` members that are or hold an owner, and one with a body changes
   what its body does;
-- a private pointer or reference member points only where its class's
-  constructors, member functions, member initializers and friend functions
-  store into it, the only code that names it: no cast, `offsetof` or
-  pointer to member reaches it from elsewhere, and a derived class cannot
-  (a protected member may point anywhere);
-- a public pointer or reference member may point anywhere, its own
+- a pointer or reference member may point anywhere, its own
   object's members included, so a structural change through it, as
   `p->push_back(x)`, is a change of all the object owns and holds; a
   pointer held by a `gsl::Owner` points into what the owner owns, as
