@@ -6,10 +6,19 @@
 #include <unordered_map>
 
 namespace clang {
+class CXXMethodDecl;
+class Expr;
 class FunctionDecl;
 }
 
 namespace cppfrontier {
+
+// Whether a call of `method` on `object` (null when not known) may run an
+// override, as Clang's devirtualization decides: `method` is virtual, and
+// neither it nor the class of `object` is `final`, nor is `object`, seen
+// through a last use or `std::move`, a local, parameter or member of class
+// type, not a reference or pointer, whose dynamic type is its declared type.
+[[nodiscard]] auto dispatches(const clang::CXXMethodDecl& method, const clang::Expr* object) -> bool;
 
 // What the body of a Cpp1 function does to its operands, its object and its
 // reference and pointer parameters, read from Clang's AST and kept per

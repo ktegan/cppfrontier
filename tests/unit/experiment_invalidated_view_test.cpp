@@ -714,6 +714,58 @@ main: () = {
     CHECK(views(result).size() == 1);
 }
 
+TEST_CASE("a virtual call on an object of known dynamic type runs its own body", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(struct widget {
+    std::vector<int> items{1, 2};
+    std::string title = "w";
+    virtual void refresh() { title += "!"; }
+    virtual void rename() final { title += "?"; }
+    virtual ~widget() = default;
+};
+struct panel { widget w; };
+inline void touch(panel& p) { p.w.refresh(); }
+main: () = {
+    w: widget = ();
+    e := w.items[0]&;
+    w.refresh();
+    w.rename();
+    std::cout << e*;
+    p: panel = ();
+    f := p.w.items[0]&;
+    touch(p);
+    p.w.refresh();
+    std::cout << f*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(views(result).empty());
+}
+
+TEST_CASE("a virtual call through a reference or pointer may run any override", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(struct widget {
+    std::vector<int> items{1, 2};
+    std::string title = "w";
+    virtual void refresh() { title += "!"; }
+    virtual ~widget() = default;
+};
+inline void touch(widget& w) { w.refresh(); }
+main: () = {
+    w: widget = ();
+    r: *widget = w&;
+    e := w.items[0]&;
+    r*.refresh();
+    std::cout << e*;
+    f := w.items[0]&;
+    touch(w);
+    std::cout << f*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 13));
+    CHECK(has(result, "invalidated-view", 16));
+    CHECK(views(result).size() == 2);
+}
+
 TEST_CASE("std::get_if borrows the alternative of what its pointer points to", "[experiments][invalidated-view]") {
     const auto result = translate(R"(main: () = {
     v: std::variant<int, std::string> = 1;

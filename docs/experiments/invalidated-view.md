@@ -43,13 +43,21 @@ What does not:
   of its caller refers into: it is summarized from its body, as are its
   result's origins and the borrows it stores. A summary names the members
   it changes, so a method that changes only `a` keeps the borrows of
-  member `b` valid. A virtual function is summarized as the union of its
-  own body and its overriders' when the program defines all of them: the
-  function or its class is `final`, or its class is declared in the
-  translated file rather than in a header that other code may include.
-  Otherwise, and for a function without a body here or a recursive one, a
-  call is taken to invalidate all its non-const arguments;
+  member `b` valid. A call of a virtual function that may run an
+  override is summarized as the union of its own body and its overriders'
+  when the program defines all of them, as when its class is declared in
+  the translated file rather than in a header that other code may
+  include. Otherwise, and for a function without a body here or a
+  recursive one, a call is taken to invalidate all its non-const
+  arguments;
 - what an attribute or a borrow rule (below) says a member keeps valid.
+
+A call of a virtual function runs only that function's body, in Cpp2 code
+and in a Cpp1 body alike, when the function or the class of its object is
+`final`, or when its object is a local, a parameter or a member of class
+type, not a reference or a pointer, whose dynamic type is its declared
+type: `w.refresh()` for `w: widget = ()`. Otherwise it may run an
+override.
 
 A call's own invalidations come before its result is recorded, so `it =
 v.erase(it)` leaves `it` valid. Taking `v&` invalidates nothing: the
@@ -154,7 +162,7 @@ structure of a place when:
 - a call that runs no body known here changes what it is given by
   non-const reference or pointer at the place itself: a callee without a
   body, a call through a function pointer, a recursive call, a virtual
-  call that may run an override, and a call deeper than 24 bodies; a
+  call that may run an override (above), and a call deeper than 24 bodies; a
   summary that needed one keeps that answer. A const member function
   among them changes only its object's `mutable` members that are or hold
   an owner, as `mutable std::vector<int> memo`. A builtin, which has no body, changes nothing it

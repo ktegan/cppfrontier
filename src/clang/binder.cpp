@@ -1,5 +1,6 @@
 #include "binder.hpp"
 
+#include "body_summary.hpp"
 #include "idioms.hpp"
 #include "../borrow_rules.hpp"
 #include "type_printer.hpp"
@@ -646,7 +647,7 @@ public:
         entry.fact.category = category_of(call);
         auto who = std::string{};
         if (function) {
-            entry.fact.callee = callee_of(function, isa<CXXMemberCallExpr>(call), {});
+            entry.fact.callee = callee_of(function, isa<CXXMemberCallExpr>(call), {}, object_of(call));
             who = function_text(function);
         }
         else if (call->isTypeDependent() || call->isValueDependent()) {
@@ -1072,7 +1073,7 @@ private:
         entry.fact.source = binding_source::operator_call;
         entry.fact.type = type_ref_of(call->getType());
         entry.fact.category = category_of(call);
-        entry.fact.callee = callee_of(function, false, {});
+        entry.fact.callee = callee_of(function, false, {}, object_of(call));
         entry.fact.entity = simple_name(function);
         entry.fact.signature = function_text(function) + "|" + call->getType().getCanonicalType().getAsString();
         entry.fact.text = "operator " + function_text(function) + " => " + call->getType().getAsString();
@@ -1099,7 +1100,10 @@ private:
                 if (!stack_.back().dependent) ++result_.ufcs_.second;
                 const auto member = target.how == idioms::ufcs_decoder::form::member ||
                     target.how == idioms::ufcs_decoder::form::member_callable;
-                entry.fact.callee = callee_of(target.function, member, target.how);
+                const auto* receiver = dyn_cast_or_null<CallExpr>(idioms::strip(idioms::called(call)));
+                const auto* object = target.how == idioms::ufcs_decoder::form::member && receiver && receiver->getNumArgs() > 0
+                    ? receiver->getArg(receiver->getNumArgs() - 1) : nullptr;
+                entry.fact.callee = callee_of(target.function, member, target.how, object);
                 add_ufcs_conversions(call, target.call);
             }
             const auto who = target.function ? function_text(target.function) : "<" + target.failure + ">";
@@ -1579,8 +1583,15 @@ private:
         return reference;
     }
 
-    auto callee_of(const FunctionDecl* function, bool member,
-                   std::optional<idioms::ufcs_decoder::form> how) -> std::uint32_t {
+    // The object of `call` when it calls a member function, or null.
+    [[nodiscard]] static auto object_of(const CallExpr* call) -> const Expr* {
+        if (const auto* member = dyn_cast<CXXMemberCallExpr>(call)) return member->getImplicitObjectArgument();
+        return isa<CXXOperatorCallExpr>(call) && call->getNumArgs() > 0 ? call->getArg(0) : nullptr;
+    }
+
+    // The callee `function` of a call, and with `object`, the object of a member call, whether it may run an override.
+    auto callee_of(const FunctionDecl* function, bool member, std::optional<idioms::ufcs_decoder::form> how,
+                   const Expr* object = nullptr) -> std::uint32_t {
         auto value = callee_info{};
         value.function = *decl_ref_of(function);
         value.member = member;
@@ -1632,7 +1643,7 @@ private:
         if (implicit_object && !value.constructor) {
             value.object = method->isConst() ? passing::in
                 : method->getRefQualifier() == RQ_RValue ? passing::move : passing::inout;
-            value.dispatched = method->isVirtual();
+            value.dispatched = dispatches(*method, object);
             if (value.dispatched) {
                 const auto* parent = method->getParent();
                 value.overriders_known = method->hasAttr<FinalAttr>() || parent->hasAttr<FinalAttr>() ||

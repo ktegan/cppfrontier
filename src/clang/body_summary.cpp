@@ -1,5 +1,7 @@
 #include "body_summary.hpp"
 
+#include "idioms.hpp"
+
 #include <clang/AST/ASTContext.h>
 #include <clang/AST/Attr.h>
 #include <clang/AST/DeclCXX.h>
@@ -259,8 +261,9 @@ public:
         const auto operands = operands_of(*call);
         if (operands.object && isa_and_nonnull<CXXDestructorDecl>(method)) end(operands.object);
         else if (operands.object && method && method->isImplicitObjectMemberFunction()) {
-            const auto dispatched = method->isVirtual() && !operands.qualified && !method->hasAttr<FinalAttr>() &&
-                !method->getParent()->hasAttr<FinalAttr>();
+            const auto* object = isa<CXXMemberCallExpr>(call) ? cast<CXXMemberCallExpr>(call)->getImplicitObjectArgument()
+                                                               : call->getArg(0);
+            const auto dispatched = !operands.qualified && dispatches(*method, object);
             const auto& effect = dispatched ? summaries_.without_body(method) : summaries_.of(method);
             if (!effect.known) change(operands.object);
             for (const auto& changed : effect.changes) {
@@ -630,6 +633,13 @@ private:
     std::set<const CXXConstructExpr*> holding_;
 };
 
+}
+
+auto dispatches(const CXXMethodDecl& method, const Expr* object) -> bool {
+    if (!method.isVirtual()) return false;
+    while (const auto* operand = idioms::last_use_operand(object)) object = operand;
+    const auto* called = method.getDevirtualizedMethod(object ? idioms::strip(object) : nullptr, false);
+    return called == nullptr || called->getCanonicalDecl() != method.getCanonicalDecl();
 }
 
 auto body_summaries::without_body(const FunctionDecl* function) -> const body_effect& {
