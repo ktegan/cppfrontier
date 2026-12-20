@@ -202,6 +202,7 @@ auto ufcs_decoder::decode(const CallExpr* call) const -> target {
         if (result.how == form::member_callable) result.member = name_of(called(taken));
     }
     result.function = taken->getDirectCallee();
+    result.call = taken;
     if (!result.function) result.failure = "indirect";
     return result;
 }

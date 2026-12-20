@@ -255,6 +255,15 @@ public:
     // The types a pack expands to.
     [[nodiscard]] virtual auto pack(const cpp2_ref& node, context_id context) const
         -> std::vector<type_ref> = 0;
+    // The integer type that the floating-point value of `node` is converted
+    // to implicitly, as by `i = d`, `f(d)`, `return d;` or `i += d` for an
+    // integer `i` or parameter; not in a braced initialization, which rejects it.
+    [[nodiscard]] virtual auto floating_to_integral(const cpp2_ref& node, context_id context) const
+        -> std::optional<type_ref> {
+        (void)node;
+        (void)context;
+        return std::nullopt;
+    }
     [[nodiscard]] virtual auto type(type_ref value) const -> const type_info& = 0;
     [[nodiscard]] virtual auto decl(decl_ref value) const -> const decl_info& = 0;
     [[nodiscard]] virtual auto owns(type_ref value) const -> ownership = 0;
@@ -289,6 +298,8 @@ public:
     [[nodiscard]] auto declaration(const cpp2_ref& name, context_id context) const
         -> std::optional<decl_ref> override;
     [[nodiscard]] auto pack(const cpp2_ref& node, context_id context) const -> std::vector<type_ref> override;
+    [[nodiscard]] auto floating_to_integral(const cpp2_ref& node, context_id context) const
+        -> std::optional<type_ref> override;
     [[nodiscard]] auto type(type_ref value) const -> const type_info& override;
     [[nodiscard]] auto decl(decl_ref value) const -> const decl_info& override;
     [[nodiscard]] auto owns(type_ref value) const -> ownership override;

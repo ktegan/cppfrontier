@@ -1,0 +1,41 @@
+// A floating-point value converted to an integer implicitly, by an
+// assignment, a compound assignment, an argument or a return, is rejected
+// on a Cpp2 line, as a braced initialization is (narrowing-assignment):
+// also through UFCS, of a Cpp1 function's parameter and in a template's
+// instantiation. `T(x)`, `unchecked_narrow<T>(x)`, a conversion to `bool`
+// or to `float` and a Cpp1 line are not reported.
+// errors-from: clang
+// expect-error: (19,37): error: 'd' is floating-point, so converting it to integer type int implicitly narrows - write 'int(d)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(d)'
+// expect-error: (20,28): error: 'd' is floating-point, so converting it to integer type int implicitly narrows - write 'int(d)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(d)'
+// expect-error: (21,26): error: 'x' is floating-point, so converting it to integer type int implicitly narrows - write 'int(x)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(x)' (in `gen<double>`)
+// expect-error: (25,9): error: 'd' is floating-point, so converting it to integer type int implicitly narrows - write 'int(d)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(d)'
+// expect-error: (26,5): error: 'i += d' converts its floating-point result to integer type int implicitly, which narrows - assign 'int(i + d)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(i + d)'
+// expect-error: (27,14): error: 'd' is floating-point, so converting it to integer type int implicitly narrows - write 'int(d)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(d)'
+// expect-error: (28,9): error: 'd' is floating-point, so converting it to integer type int implicitly narrows - write 'int(d)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(d)'
+// expect-error: (30,17): error: 'd' is floating-point, so converting it to integer type int implicitly narrows - write 'int(d)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(d)'
+#include <vector>
+int cpp1_take(double d) { int i = d; return i; }
+take: (x: int) -> int = x;
+give: (d: double) -> int = { return d; }
+expr: (d: double) -> int = d;
+gen: <T> (x: T) -> int = x;
+main: () -> int = {
+    d := 1.5;
+    i: int = 0;
+    i = d;
+    i += d;
+    i = take(d);
+    i = d.take();
+    v: std::vector<int> = ();
+    v.push_back(d);
+    i = gen(d);
+    i = gen(i);
+    i = int(d);
+    i = unchecked_narrow<int>(d);
+    i = 2;
+    b: bool = false;
+    b = d;
+    f: float = 0;
+    f = d;
+    return i + give(d) + expr(d) + b + int(f) + cpp1_take(d) + v.ssize();
+}

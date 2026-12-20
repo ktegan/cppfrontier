@@ -148,6 +148,13 @@ auto clang_facts::pack(const cpp2_ref& node, context_id context) const -> std::v
     return result;
 }
 
+auto clang_facts::floating_to_integral(const cpp2_ref& node, context_id context) const -> std::optional<type_ref> {
+    for (const auto& value : bindings(node)) {
+        if (value.source == binding_source::conversion && value.context == context) return value.type;
+    }
+    return std::nullopt;
+}
+
 auto clang_facts::type(type_ref value) const -> const type_info& { return types_.at(value).info; }
 
 auto clang_facts::decl(decl_ref value) const -> const decl_info& { return decls_.at(value); }

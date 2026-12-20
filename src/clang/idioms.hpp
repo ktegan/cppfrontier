@@ -56,6 +56,8 @@ public:
     struct target final {
         // Null when the call is dependent or not decoded; `failure` says why.
         const clang::FunctionDecl* function = nullptr;
+        // The call of the function in the lambda.
+        const clang::CallExpr* call = nullptr;
         form how = form::free;
         // The callable data member a `member_callable` call calls.
         std::string member;

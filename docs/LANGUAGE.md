@@ -3515,6 +3515,21 @@ leaves open.
   `xs...: u8`, takes the argument's own type. So is a literal converted by a
   call of a type with one argument, `u8(300)`, `int(2.7)`, `(300).u8()` or
   `float(1e40)`: `T(x)` converts between numbers, and `unchecked_narrow<T>(x)` truncates.
+- **Floating-point to integer conversions.** A floating-point value that an
+  assignment, a compound assignment, `i += d` for an `int i`, an argument
+  or a return converts to an integer type implicitly is
+  `narrowing-assignment` on a Cpp2 line, as `i: int = d` is rejected: the
+  conversion drops the fraction, and a value outside the type's range is
+  undefined behavior. The argument may be one of a Cpp1 function's, as
+  `v.push_back(d)` for a `std::vector<int>`, also through UFCS, and the
+  conversion is found in a template's instantiation too. `int(d)` converts
+  explicitly, which `-experiment=checked-arithmetic` range-checks, and
+  `unchecked_narrow<int>(d)` does not check; `d as int` is rejected
+  (`as-narrowing`). A literal is checked by its value instead (Literal
+  assignments); a named constant is not exempt, as in a braced
+  initialization. A conversion inside a standard function, as
+  `v.emplace_back(d)` makes, of a subscript's index, `v[d]`, and on a Cpp1
+  line is not seen.
 - **Unsequenced increments.** A local or parameter that is the whole
   operand of `++` or `--` may not be used elsewhere in the same expression
   unless C++17 sequences the two uses, as the initialization analysis

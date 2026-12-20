@@ -10,7 +10,7 @@
 #include <iostream>
 #include <string>
 
-f: (x: int = 1, y := 2) -> int = x + y;
+f: (x: int = 1, y := 2) -> int = int(x + y);
 g: (copy s := std::string("ab"), forward t := 3) -> std::string = s + std::to_string(t);
 h: (n: _ is std::integral = 4u) -> _ = n * 2u;
 grouped: <N: _ = (3)> (y := (2), f := (:(z: int) -> int = z + 1;)) -> int = f(y) * N;

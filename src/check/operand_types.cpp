@@ -129,6 +129,7 @@ private:
             if (op == "=") check_literal_assignment(text, node, span);
             check_zero_divisor(text, op, node.children[0], node.children[1], span);
         }
+        check_floating_conversion(text, node, span);
         if (node.kind == expression_kind::call && text.tokens[node.op].text == "(" && !node.children.empty()) {
             check_literal_arguments(text, node, span);
             check_literal_cast(text, node, span);
@@ -272,6 +273,40 @@ private:
         report("division-by-zero", token_at(text, divisor.first, span),
                "'" + spelled(text, numerator) + " " + std::string{op} + " " + spelled(text, divisor) +
                    "' divides an integer by zero, which is undefined behavior");
+    }
+
+    // `i = d`, `f(d)`, `return d;` or `i += d` for an `int i` and a `double
+    // d`: a floating-point value converted to an integer implicitly, which
+    // drops its fraction and is undefined behavior out of the integer's
+    // range. A literal's conversion is not a fact: check_literal checks its value.
+    auto check_floating_conversion(const expression_text& text, const expression& node, source_span span) -> void {
+        auto converted = std::optional<type_ref>{};
+        for (const auto kind : {node_kind_of(node), node_kind::expression}) {
+            const auto found = expression_node(text, node.first, node.last, kind);
+            if (found) converted = texts_.known().floating_to_integral(*found, texts_.context());
+            if (converted) break;
+        }
+        if (!converted || texts_.known().type(*converted).dependent) return;
+        const auto& type = texts_.known().type(*converted).cpp2;
+        const auto at = source_span{token_at(text, node.first, span).begin, token_at(text, node.last - 1, span).end};
+        const auto suggestion = [&](const std::string& verb, const std::string& value) {
+            return verb + " '" + type + "(" + value + ")', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<" +
+                type + ">(" + value + ")'";
+        };
+        if (node.kind == expression_kind::assignment && node.children.size() == 2) {
+            const auto op = binary_operator(text.tokens, node, 1);
+            const auto left = spelled(text, node.children[0]);
+            const auto right = spelled(text, node.children[1]);
+            const auto value = left + " " + op.substr(0, op.size() - 1) + " " + right;
+            report("narrowing-assignment", at,
+                   "'" + left + " " + op + " " + right + "' converts its floating-point result to integer type " + type +
+                       " implicitly, which narrows - " + suggestion("assign", value));
+            return;
+        }
+        const auto value = spelled(text, node);
+        report("narrowing-assignment", at,
+               "'" + value + "' is floating-point, so converting it to integer type " + type +
+                   " implicitly narrows - " + suggestion("write", value));
     }
 
     // `x = 300` for a `u8 x`.

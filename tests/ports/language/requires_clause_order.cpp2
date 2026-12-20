@@ -3,8 +3,8 @@
 // `requires (sizeof(T) > sizeof(later_t))` needs `later_t` complete, and the
 // declaration of a function, member function, type, variable or alias
 // template follows its definition.
-take: <T> (x: T) -> int requires (sizeof(T) > sizeof(later_t)) = 1 + (x - x);
-take: <T> (x: T) -> int requires (sizeof(T) <= sizeof(later_t)) = 2 + (x - x);
+take: <T> (x: T) -> int requires (sizeof(T) > sizeof(later_t)) = 1 + int(x - x);
+take: <T> (x: T) -> int requires (sizeof(T) <= sizeof(later_t)) = 2 + int(x - x);
 X: <T> type requires (sizeof(T) >= sizeof(later_t)) = {
     public v: T = ();
     f: (this) -> int requires (sizeof(T) > sizeof(other_t)) = 3;

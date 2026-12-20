@@ -1,8 +1,8 @@
 // Source: objects.md "Guaranteed initialization". A deferred local is read
 // through the runtime's `value()` everywhere, also where its own type has
 // members named `value` or `construct`, and a later assignment assigns as an
-// initialized local's does: `n = d;` for a `double d` converts, as it would
-// after `n: int = 1;`.
+// initialized local's does: `m = n + 4;` for a `short m` converts, as it
+// would after `m: short = 1;`.
 #include <iostream>
 #include <optional>
 #include <string>
@@ -23,7 +23,7 @@ main: () = {
     n: int;
     n = 1;
     d := 2.5;
-    n = d;
+    n = int(d);
     m: short;
     m = 3;
     m = n + 4;

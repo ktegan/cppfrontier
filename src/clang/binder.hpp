@@ -36,7 +36,8 @@ enum class binding_source : std::uint8_t {
     construct,    // a type's construction, `T(args)`
     is_as,        // a call of cpp2::impl::is, as_, is_value or type_is
     inspect,      // an inspect's immediately called lambda
-    expression    // any other expression whose text is exactly a Cpp2 expression's or call's
+    expression,   // any other expression whose text is exactly a Cpp2 expression's or call's
+    conversion    // an implicit floating-point to integer conversion of such an expression's value
 };
 
 // What one Clang node says about a Cpp2 node in one context.
@@ -98,6 +99,8 @@ public:
     [[nodiscard]] auto declaration(const cpp2_ref& name, context_id context) const
         -> std::optional<decl_ref> override;
     [[nodiscard]] auto pack(const cpp2_ref& node, context_id context) const -> std::vector<type_ref> override;
+    [[nodiscard]] auto floating_to_integral(const cpp2_ref& node, context_id context) const
+        -> std::optional<type_ref> override;
     [[nodiscard]] auto type(type_ref value) const -> const type_info& override;
     [[nodiscard]] auto decl(decl_ref value) const -> const decl_info& override;
     [[nodiscard]] auto owns(type_ref value) const -> ownership override;

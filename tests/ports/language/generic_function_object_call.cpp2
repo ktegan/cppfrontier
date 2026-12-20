@@ -19,7 +19,7 @@ scaler: @value type = {
     operator(): <T> (this, x: T) -> T = x * 3;
 }
 box: <U> type = {
-    operator(): <T> (this, x: U) -> T = x;
+    operator(): <T> (this, x: U) -> T = T(x);
 }
 scaled: (s: scaler) -> double = s<double>(0.5);
 apply: <F> (f: F) -> int = f<int>(2);

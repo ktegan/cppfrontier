@@ -25,7 +25,7 @@ Clang gives the Cpp2 code.
 | `as-bool-integer` | (Clang) `as bool` of an integer |  |
 | `as-bool-pointer` | (Clang) `as bool` of a pointer |  |
 | `as-expected-value` | (Clang) `as` a type that the `std::expected` cannot hold |  |
-| `as-narrowing` | (Clang) `as` a type that can lose information |  |
+| `as-narrowing` | (Clang) `as` a type that can lose information | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Floating-point to integer conversions |
 | `as-no-conversion` | (Clang) `as` a type that the value does not convert to | [experiments/newtype.md, Accepted form](experiments/newtype.md#accepted-form) |
 | `as-optional-value` | (Clang) `as` a type that the `std::optional` cannot hold |  |
 | `as-raw-pointer-ownership` | (Clang) `as` a smart pointer from a raw pointer |  |
@@ -337,7 +337,7 @@ Clang gives the Cpp2 code.
 | `namespace-metafunction` | a metafunction on a namespace |  |
 | `namespace-scope-object-requires-type` | a namespace-scope object of deduced type that is not a `==` constant | [TYPE_INFORMATION.md, Declaration order](TYPE_INFORMATION.md#declaration-order): Namespace-scope objects |
 | `namespace-template-parameters` | a namespace or namespace alias with template parameters | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Templates |
-| `narrowing-assignment` | (Clang) a literal assigned, returned or passed to a type that cannot hold it | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Literal assignments |
+| `narrowing-assignment` | (Clang) a literal assigned, returned or passed to a type that cannot hold it, or a floating-point value converted to an integer implicitly | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Literal assignments |
 | `narrowing-conversion` | (Clang) a braced initialization that narrows |  |
 | `nested-capture` | a `$` capture inside another capture | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Interpolation |
 | `nested-wildcard` | a deduced `_` inside a template argument, alias or type operator | [LANGUAGE.md, Types](LANGUAGE.md#types): `_` |

@@ -252,7 +252,7 @@ struct record final {
     bool parameter = false;
     // A member's declaration, whose name is not tagged: it belongs to the member's declaration node.
     bool field = false;
-    // An expression tagged as a name, `nullptr`.
+    // Placed on a name node too: an expression tagged as a name, `nullptr`, or a conversion of a name.
     bool keyword = false;
     // A pointer or cv-qualified type: the type nodes around the text of the
     // type it wraps, [inner_begin, inner_end), are its. A qualified type's
@@ -605,6 +605,10 @@ public:
         // call on operands other than integers.
         if (const FunctionDecl* target = nullptr; idioms::checked_operator(call, target)) {
             if (target) add_operator(call, target, sources_.getExpansionLoc(call->getBeginLoc()));
+            if (const auto* helper = call->getDirectCallee();
+                call->getNumArgs() == 2 && helper->getIdentifier() && helper->getName().ends_with("_assign")) {
+                add_compound_conversion(call, call->getArg(0)->getType(), call->getArg(1)->getType());
+            }
             return true;
         }
         const auto* callee = idioms::called(call);
@@ -685,6 +689,24 @@ public:
         entry.fact.in_pack = pack_depth_ > 0;
         entry.keyword = keyword;
         records_.push_back(std::move(entry));
+        return true;
+    }
+
+    // The elements of a braced initialization, which rejects their narrowing.
+    auto VisitInitListExpr(InitListExpr* list) -> bool {
+        if (list->isSemanticForm()) listed_.insert(list->inits().begin(), list->inits().end());
+        return true;
+    }
+
+    auto VisitImplicitCastExpr(ImplicitCastExpr* value) -> bool {
+        if (value->getCastKind() == CK_FloatingToIntegral && !value->isPartOfExplicitCast() && !listed_.contains(value)) {
+            add_conversion(value, value->getType());
+        }
+        return true;
+    }
+
+    auto VisitCompoundAssignOperator(CompoundAssignOperator* value) -> bool {
+        add_compound_conversion(value, value->getLHS()->getType(), value->getComputationResultType());
         return true;
     }
 
@@ -872,6 +894,37 @@ private:
         records_.push_back(std::move(value));
     }
 
+    // An implicit conversion of `value`, a floating-point value, to `target`,
+    // an integer type: of the operand of a last use's move, and of a name
+    // too, but not of a literal, whose value check_literal checks.
+    auto add_conversion(const Expr* value, QualType target) -> void {
+        if (const auto* operand = idioms::last_use_operand(value)) value = operand;
+        const auto* literal = value->IgnoreParenImpCasts();
+        if (const auto* sign = dyn_cast<UnaryOperator>(literal)) literal = sign->getSubExpr()->IgnoreParenImpCasts();
+        if (isa<FloatingLiteral>(literal)) return;
+        const auto whole = extent(value->getSourceRange());
+        if (!whole) return;
+        auto entry = record{};
+        entry.fact.source = binding_source::conversion;
+        entry.fact.type = type_ref_of(target);
+        entry.fact.signature = target.getCanonicalType().getAsString();
+        entry.fact.text = "conversion => " + target.getAsString();
+        entry.at = entry.begin = whole->first;
+        entry.end = whole->second;
+        entry.keyword = true;
+        entry.fact.context = stack_.back().context;
+        entry.fact.dependent = stack_.back().dependent;
+        entry.fact.in_pack = pack_depth_ > 0;
+        records_.push_back(std::move(entry));
+    }
+
+    // `i += d`, whose floating-point `result` is converted to `target`, the integer `i`.
+    auto add_compound_conversion(const Expr* value, QualType target, QualType result) -> void {
+        if (target->isIntegerType() && !target->isBooleanType() && result->isRealFloatingType()) {
+            add_conversion(value, target);
+        }
+    }
+
     auto add_name(const Expr* value, SourceLocation name, const ValueDecl* declaration) -> void {
         auto entry = record{};
         entry.fact.source = binding_source::name;
@@ -1006,6 +1059,7 @@ private:
                 const auto member = target.how == idioms::ufcs_decoder::form::member ||
                     target.how == idioms::ufcs_decoder::form::member_callable;
                 entry.fact.callee = callee_of(target.function, member, target.how);
+                add_ufcs_conversions(call, target.call);
             }
             const auto who = target.function ? function_text(target.function) : "<" + target.failure + ">";
             entry.fact.signature = how + "|" + who + "|" + call->getType().getCanonicalType().getAsString();
@@ -1027,6 +1081,31 @@ private:
         entry.fact.dependent = stack_.back().dependent;
         entry.fact.in_pack = pack_depth_ > 0;
         records_.push_back(std::move(entry));
+    }
+
+    // The arguments of a UFCS call `call` that the function's call `inner`
+    // in the idiom's lambda converts from floating-point to an integer: its
+    // arguments are the object, unless it is a member call, then the call's own.
+    auto add_ufcs_conversions(const CallExpr* call, const CallExpr* inner) -> void {
+        const auto converted = [](const Expr* value) -> const ImplicitCastExpr* {
+            if (const auto* temporary = dyn_cast<MaterializeTemporaryExpr>(value)) value = temporary->getSubExpr();
+            const auto* cast = dyn_cast<ImplicitCastExpr>(value);
+            return cast && cast->getCastKind() == CK_FloatingToIntegral ? cast : nullptr;
+        };
+        auto arguments = std::vector<const Expr*>{};
+        const auto* receiver = dyn_cast_or_null<CallExpr>(idioms::strip(idioms::called(call)));
+        if (!isa<CXXMemberCallExpr>(inner) && receiver && receiver->getNumArgs() > 0) {
+            arguments.push_back(receiver->getArg(receiver->getNumArgs() - 1));
+        }
+        // An operator call's first argument is the callable.
+        for (auto index = isa<CXXOperatorCallExpr>(call) ? 1U : 0U; index < call->getNumArgs(); ++index) {
+            arguments.push_back(call->getArg(index));
+        }
+        for (std::size_t index = 0; index < arguments.size() && index < inner->getNumArgs(); ++index) {
+            if (const auto* cast = converted(inner->getArg(static_cast<unsigned>(index)))) {
+                add_conversion(arguments[index], cast->getType());
+            }
+        }
     }
 
     auto function_text(const FunctionDecl* function) -> std::string {
@@ -1664,7 +1743,8 @@ private:
                 }
                 break;
             }
-            case binding_source::expression: {
+            case binding_source::expression:
+            case binding_source::conversion: {
                 for (const auto index : expression_ranges(value.begin, value.end, value.keyword)) {
                     put(tree_.at(index).node, value.fact);
                 }
@@ -1763,6 +1843,7 @@ private:
     std::vector<frame> stack_{{pattern_context, false}};
     std::set<const Decl*> visited_;
     std::set<const VarDecl*> seen_variables_;
+    std::set<const Expr*> listed_;
     unsigned pack_depth_ = 0;
     // The UFCS calls whose function a member hides, and where the lambda around each begins.
     std::unordered_map<const CallExpr*, SourceLocation> hidden_;
