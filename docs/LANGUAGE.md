@@ -3573,7 +3573,9 @@ leaves open.
   expression: the runtime builds the failure message only on failure.
 - **Undefined behavior the compiler finds.** Clang's warnings of undefined
   behavior that happens whenever the code they are on runs are errors on a
-  Cpp2 line, `undefined-behavior` in Clang's words: a function or function
+  Cpp2 line, also one of an included `.h2` header
+  (`undefined_behavior_header_error` port), `undefined-behavior` in Clang's
+  words: a function or function
   expression with a return type that no path returns a value from
   (`-Wreturn-type`, "does not return a value"; one that only some paths
   miss is `missing-return`, see Returns), a call of a pure virtual function
@@ -3606,8 +3608,9 @@ leaves open.
   function (Functions and parameters), has a virtual destructor, and
   `std::shared_ptr<B>` keeps the deleter of the `D` it is made from, so
   neither is reported. A conversion that a standard function makes, as
-  `emplace_back` or `std::optional`'s constructor does, is not seen. On a
-  Cpp1 line of a mixed file it is a warning.
+  `emplace_back` or `std::optional`'s constructor does, is not seen. It is
+  an error on a Cpp2 line of an included `.h2` header too, and a warning
+  on a Cpp1 line of a mixed file.
 
 ## Metafunctions
 

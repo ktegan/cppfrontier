@@ -71,6 +71,15 @@ auto main_offset(const SourceManager& sources, SourceLocation location) -> std::
     return std::nullopt;
 }
 
+// The offset of `location` in `file`, a lowered header, as main_offset's in the main file.
+auto header_offset(const SourceManager& sources, SourceLocation location, FileID file) -> std::optional<std::uint32_t> {
+    if (location.isInvalid()) return std::nullopt;
+    for (const auto at : {sources.getSpellingLoc(location), sources.getExpansionLoc(location)}) {
+        if (sources.getFileID(at) == file) return sources.getFileOffset(at);
+    }
+    return std::nullopt;
+}
+
 // A qualified name without template arguments, `cpp2::impl::` as `cpp2::`.
 auto without_angles(std::string name) -> std::string {
     for (auto at = name.find("cpp2::impl::"); at != std::string::npos; at = name.find("cpp2::impl::")) {
@@ -157,10 +166,12 @@ private:
     std::vector<const Expr*> arguments_;
 };
 
-// The innermost function defined in the main file whose body holds `offset`.
+// The innermost function defined in the main file, or in the lowered header
+// `header`, whose body holds `offset`.
 class function_finder final : public RecursiveASTVisitor<function_finder> {
 public:
-    function_finder(const SourceManager& sources, std::uint32_t offset) : sources_{sources}, offset_{offset} {}
+    function_finder(const SourceManager& sources, std::uint32_t offset, FileID header = {})
+        : sources_{sources}, offset_{offset}, header_{header} {}
 
     bool shouldVisitTemplateInstantiations() const { return false; }
     bool shouldVisitLambdaBodies() const { return true; }
@@ -168,8 +179,8 @@ public:
     bool VisitFunctionDecl(FunctionDecl* function) {
         const auto* body = function->getBody();
         if (body == nullptr) return true;
-        const auto begin = main_offset(sources_, body->getBeginLoc());
-        const auto end = main_offset(sources_, body->getEndLoc());
+        const auto begin = at(body->getBeginLoc());
+        const auto end = at(body->getEndLoc());
         if (begin && end && *begin <= offset_ && offset_ <= *end &&
             (found_ == nullptr || *end - *begin < size_)) {
             found_ = function;
@@ -183,8 +194,13 @@ public:
 private:
     const SourceManager& sources_;
     std::uint32_t offset_;
+    FileID header_;
     const FunctionDecl* found_ = nullptr;
     std::uint32_t size_ = 0;
+
+    [[nodiscard]] auto at(SourceLocation location) const -> std::optional<std::uint32_t> {
+        return header_.isValid() ? header_offset(sources_, location, header_) : main_offset(sources_, location);
+    }
 };
 
 // The calls of `callee` in the main file, outside unevaluated operands, by
@@ -253,6 +269,13 @@ auto diag_translator::header_of(const SourceManager& sources, FileID file) -> in
         }
     }
     return at->second;
+}
+
+auto diag_translator::header_file(std::size_t header) const -> FileID {
+    for (const auto& [file, index] : headers_) {
+        if (index == static_cast<int>(header)) return file;
+    }
+    return {};
 }
 
 auto diag_translator::begin(ASTContext& context) -> void { context_ = &context; }
@@ -626,15 +649,18 @@ auto diag_translator::translate_at
                 "it is never used - to discard it, add '_ = " + name + ";' after the call";
         }
     }
-    // Clang's warnings of undefined behavior are errors on a Cpp2 line; on a
-    // Cpp1 line of a mixed file they stay Clang's warnings. Clang measures the
+    // Clang's warnings of undefined behavior are errors on a Cpp2 line of the
+    // main file or a lowered header, where the warning itself is; on a Cpp1
+    // line of a mixed file they stay Clang's warnings. Clang measures the
     // count of a compound `<<=` or `>>=` against the unpromoted left operand,
     // a `u8`'s 8 bits, so that warning may be of defined behavior.
-    const auto compound_shift = primary.id == diag::warn_shift_gt_typewidth && primary.offset &&
-        (std::string_view{main_.text}.substr(*primary.offset).starts_with("<<=") ||
-         std::string_view{main_.text}.substr(*primary.offset).starts_with(">>="));
-    if (place && primary.offset && !header && place->range->role != piece_role::cpp1 && !compound_shift &&
-        undefined_behavior(primary)) {
+    const auto* own_file = primary.offset ? &main_ : primary.header ? &lowered_.headers[primary.header->first] : nullptr;
+    const auto own_offset = primary.offset ? *primary.offset : primary.header ? primary.header->second : 0;
+    const auto own = own_file ? placement{*own_file}.at(own_offset) : std::nullopt;
+    const auto own_text = own_file ? std::string_view{own_file->text}.substr(own_offset) : std::string_view{};
+    const auto compound_shift = primary.id == diag::warn_shift_gt_typewidth &&
+        (own_text.starts_with("<<=") || own_text.starts_with(">>="));
+    if (own && own->range->role != piece_role::cpp1 && !compound_shift && undefined_behavior(primary)) {
         phrasing.error = true;
         if (phrasing.clang_text) phrasing.code = "undefined-behavior";
         // -Wreturn-stack-address: a returned pointer to, or view of, a local
@@ -642,7 +668,8 @@ auto diag_translator::translate_at
         // types (owned_return_message in check/dangling.cpp). One of a
         // temporary is `dangling-view`'s.
         if (primary.id == diag::warn_ret_stack_addr_ref && context != nullptr) {
-            auto finder = function_finder{context->getSourceManager(), *primary.offset};
+            auto finder = function_finder{context->getSourceManager(), own_offset,
+                                          primary.offset ? FileID{} : header_file(primary.header->first)};
             finder.TraverseDecl(context->getTranslationUnitDecl());
             const auto* function = finder.found();
             const auto pointer = function != nullptr && function->getReturnType()->isPointerType();

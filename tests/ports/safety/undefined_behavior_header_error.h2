@@ -1,0 +1,12 @@
+// Functions of the undefined_behavior_header_error port: Cpp2 ones whose
+// undefined behavior Clang warns of, one in range, and Cpp1 ones.
+inline int cpp1_shift(int x) { return x << 40; }
+inline int cpp1_falloff(int x) { if (x) {} }
+B: type = { operator=: (out this) = { } }
+D: type = { this: B = (); s: std::string = "a string"; operator=: (out this) = { } }
+make: () -> std::unique_ptr<B> = { return new<D>(); }
+shifted: (x: int) -> int = x << 40;
+in_range: (x: int) -> int = x << 31;
+missing: (x: int) -> int = { std::cout << x; }
+enum class cpp1_enum { a, b };
+te: (t: cpp1_enum) -> * const cpp1_enum = t&;

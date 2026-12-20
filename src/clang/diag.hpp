@@ -48,6 +48,8 @@ private:
 
     // The lowered header that a file of the parse is, or -1.
     auto header_of(const clang::SourceManager& sources, clang::FileID file) -> int;
+    // The file of lowered header `header`, as `header_of` found it, or an invalid one.
+    [[nodiscard]] auto header_file(std::size_t header) const -> clang::FileID;
 
     const lowered_unit& lowered_;
     const lowered_file& main_;
