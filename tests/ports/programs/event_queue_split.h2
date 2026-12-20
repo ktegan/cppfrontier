@@ -81,7 +81,9 @@ queue: type = {
             log.push_back(e.describe());
             if e.kind == event_kind::stop { return now; }
             if handlers.contains(e.kind) {
-                for handlers[e.kind] do (h) { h(this, e); }
+                // A handler may subscribe to this kind, so iterate a copy.
+                hs := handlers[e.kind];
+                for hs do (h) { h(this, e); }
             }
         }
         return now;
