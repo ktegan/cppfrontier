@@ -180,37 +180,38 @@ inline auto element_index(const expression_text& text, const expression& node, c
 // What a Cpp1 function's body does to its operands: its object and its
 // reference and pointer parameters. An operand's objects are at a depth,
 // the pointers followed from it: 0 is the object a reference binds, 1 what
-// a pointer it holds, or a pointer parameter, points to. For each operand,
-// the depths at which the body may change an object's structure, bit d for
-// depth d, which invalidates the borrows of what that object owns (ending an
-// object's lifetime changes what holds it, one shallower). And the borrows
-// it stores: into an operand's object at a depth, of an operand's object at
-// a depth. And the depth of each operand's object that its reference result
-// binds or its pointer result points to. Unknown without a body Clang has.
+// a pointer it holds, or a pointer parameter, points to. A place is also in
+// a member of the operand: the member path reached at depth 0, `""` for all
+// of it, which a deeper place keeps while each pointer followed is one an
+// owner holds into what it owns. A pointer that may point anywhere, as a
+// public one, makes the place `known` false: all of the operand at that
+// depth and all it holds. The places whose structure the body may change,
+// which invalidates the borrows of what they own (ending an object's
+// lifetime changes what holds it, one shallower). The borrows it stores:
+// into an operand's place, of an operand's place, and whether those are all
+// it stores into its object's pointer and reference members. And the place
+// its reference result binds or its pointer result points to. Unknown
+// without a body Clang has.
 struct body_effect final {
     static constexpr std::int32_t object_operand = -1;
     struct place final {
         std::int32_t operand = object_operand;
         std::uint8_t depth = 0;
+        std::string path;
+        bool known = true;
+
+        auto operator==(const place&) const -> bool = default;
     };
     struct store final {
         place into;
         place from;
     };
     bool known = false;
-    std::uint8_t object = 0;
-    std::vector<std::uint8_t> parameters;
+    std::vector<place> changes;
     std::vector<store> stores;
-    std::optional<std::uint8_t> returns_object;
-    std::vector<std::optional<std::uint8_t>> returns_parameters;
-
-    // The shallowest depth from `from` in `depths`.
-    [[nodiscard]] static auto shallowest(std::uint8_t depths, std::uint8_t from = 0) -> std::optional<std::uint8_t> {
-        for (auto depth = from; depth < 8; ++depth) {
-            if ((depths >> depth) & 1u) return depth;
-        }
-        return std::nullopt;
-    }
+    bool stores_known = true;
+    std::optional<place> returns_object;
+    std::vector<std::optional<place>> returns_parameters;
 };
 
 struct decl_info final {
@@ -255,7 +256,12 @@ public:
     [[nodiscard]] virtual auto satisfies(type_ref value, std::string_view concept_name) const
         -> std::optional<bool> = 0;
     // The effect of the body of `function`, a Cpp1 function a call resolves to.
-    [[nodiscard]] virtual auto effect(decl_ref function) const -> body_effect { (void)function; return {}; }
+    // A call that dispatches runs no body known here.
+    [[nodiscard]] virtual auto effect(decl_ref function, bool dispatched) const -> body_effect {
+        (void)function;
+        (void)dispatched;
+        return {};
+    }
 };
 
 // The facts of one file of a translation, its main file (0) or a header
@@ -282,7 +288,9 @@ public:
     [[nodiscard]] auto same(type_ref left, type_ref right) const -> bool override;
     [[nodiscard]] auto satisfies(type_ref value, std::string_view concept_name) const
         -> std::optional<bool> override;
-    [[nodiscard]] auto effect(decl_ref function) const -> body_effect override { return all_.effect(function); }
+    [[nodiscard]] auto effect(decl_ref function, bool dispatched) const -> body_effect override {
+        return all_.effect(function, dispatched);
+    }
 
 private:
     [[nodiscard]] auto in(cpp2_ref node) const -> cpp2_ref;

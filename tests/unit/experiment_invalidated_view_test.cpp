@@ -1063,3 +1063,242 @@ TEST_CASE("node containers' insertions keep their behaviour through a holder of 
     INFO(Catch::rangeToString(views(with)));
     CHECK(views(with).empty());
 }
+
+TEST_CASE("a const member function's body decides what it changes", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(#include <iostream>
+#include <vector>
+struct table {
+    mutable std::vector<int> cache;
+    std::vector<int> items{1, 2};
+    const int& get(int i) const { cache.push_back(i); return cache.back(); }
+    std::size_t size() const { return items.size(); }
+};
+main: () = {
+    t: table = ();
+    r := t.get(1)&;
+    s := t.items[0]&;
+    t.get(2);
+    std::cout << r* << s*;
+    q := t.get(3)&;
+    std::cout << t.size();
+    std::cout << q*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 14));
+    REQUIRE(views(result).size() == 1);
+    CHECK(views(result).front().find(": r refers into t") != std::string::npos);
+}
+
+TEST_CASE("a change to one member keeps the borrows of the others", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(#include <iostream>
+#include <mutex>
+#include <vector>
+class guarded {
+    mutable std::mutex m;
+    std::vector<int> items{1, 2, 3};
+public:
+    std::size_t size() const { std::lock_guard<std::mutex> lock(m); return items.size(); }
+    const int& first() const { std::lock_guard<std::mutex> lock(m); return items[0]; }
+    void add(int x) { std::lock_guard<std::mutex> lock(m); items.push_back(x); }
+};
+main: () = {
+    g: guarded = ();
+    r := g.first()&;
+    std::cout << g.size();
+    std::cout << r*;
+    g.add(1);
+    std::cout << r*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 18));
+    CHECK(views(result).size() == 1);
+}
+
+TEST_CASE("a private pointer member that its class points at its own member changes that member",
+          "[experiments][invalidated-view]") {
+    const auto source = std::string{R"(#include <iostream>
+#include <vector>
+class table {
+    std::vector<int>* cur = &items;
+    std::vector<int> items{1, 2};
+    std::vector<int> other{3, 4};
+public:
+    table() = default;
+    table(const table&) = delete;
+    void add(int x) { cur->push_back(x); }
+    const std::vector<int>& all() const { return items; }
+    const std::vector<int>& rest() const { return other; }
+};
+main: () = {
+    t: table = ();
+    p := t.all()[0]&;
+    q := t.rest()[0]&;
+    t.add(1);
+    std::cout << q*;
+    std::cout << p*;
+}
+)"};
+    const auto exact = translate(source);
+    INFO(Catch::rangeToString(views(exact)));
+    CHECK(has(exact, "invalidated-view", 20));
+    CHECK(views(exact).size() == 1);
+    // A public pointer member may point anywhere: all the object owns.
+    auto open = source;
+    open.replace(open.find("class table {"), 13, "class table { public:");
+    const auto anywhere = translate(open);
+    INFO(Catch::rangeToString(views(anywhere)));
+    CHECK(has(anywhere, "invalidated-view", 19));
+    CHECK(has(anywhere, "invalidated-view", 20));
+    CHECK(views(anywhere).size() == 2);
+}
+
+TEST_CASE("a change through a public pointer member is of all the object holds", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(#include <iostream>
+#include <vector>
+struct pair_view {
+    std::vector<int>* p = nullptr;
+    std::vector<int>* q = nullptr;
+    int count = 0;
+    void add(int x) { p->push_back(x); }
+    void bump() { ++count; }
+};
+main: () = {
+    v: std::vector<int> = (1, 2);
+    w: std::vector<int> = (3, 4);
+    h: pair_view = ();
+    h.p = v&;
+    h.q = w&;
+    a := v[0]&;
+    b := w[0]&;
+    h.bump();
+    std::cout << a* << b*;
+    h.add(1);
+    std::cout << a* << b*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 21));
+    CHECK(views(result).size() == 2);
+}
+
+TEST_CASE("a const call without a body changes only its object's mutable owners", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(#include <iostream>
+#include <vector>
+struct cached {
+    std::vector<int> items{1, 2};
+    mutable std::vector<int> memo{0};
+    int peek() const;
+};
+struct plain {
+    std::vector<int> items{1, 2};
+    int peek() const;
+};
+main: () = {
+    c: cached = ();
+    r := c.memo[0]&;
+    s := c.items[0]&;
+    std::cout << c.peek();
+    std::cout << r* << s*;
+    p: plain = ();
+    t := p.items[0]&;
+    std::cout << p.peek();
+    std::cout << t*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 17));
+    REQUIRE(views(result).size() == 1);
+    CHECK(views(result).front().find(": r refers into c") != std::string::npos);
+}
+
+TEST_CASE("an object holds what its constructor stores", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(#include <iostream>
+#include <span>
+#include <vector>
+struct adder {
+    std::vector<int>& v;
+    int count = 0;
+    explicit adder(std::vector<int>& x) : v(x) {}
+    void add(int n) { v.push_back(n); ++count; }
+    void bump() { ++count; }
+};
+main: () = {
+    w: std::vector<int> = (1, 2);
+    a: adder = (w);
+    w.push_back(1);
+    a.bump();
+    e := w[0]&;
+    a.add(2);
+    std::cout << e*;
+    t := std::span<int>(w);
+    w.push_back(4);
+    std::cout << t[0] << w.size();
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 18));
+    CHECK(has(result, "invalidated-view", 21));
+    CHECK(views(result).size() == 2);
+}
+
+TEST_CASE("a call through a pointer changes only what its prototype lets it", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(#include <functional>
+#include <iostream>
+#include <optional>
+#include <string_view>
+parser: type = {
+    public fn: std::function<std::optional<std::string_view>(std::string_view)> = ();
+    operator=: (out this) = { }
+    operator=: (out this, that) = { fn = that.fn; }
+    operator(): (this, s: std::string_view) -> std::optional<std::string_view> = fn(s);
+}
+main: () = {
+    p: parser = ();
+    p.fn = :(s: std::string_view) -> std::optional<std::string_view> = s.substr(1);
+    both := :(s: std::string_view) -> std::size_t = {
+        first := p$(s);
+        more := p$(first*);
+        return first*.size() + more*.size();
+    };
+    std::cout << both("abc");
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(views(result).empty());
+}
+
+TEST_CASE("a constructor storing a borrow taken by value holds what the argument refers into",
+          "[experiments][invalidated-view]") {
+    const auto result = translate(R"(#include <iostream>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+struct sv_holder {
+    std::string_view s;
+    explicit sv_holder(std::string_view x) : s(x) {}
+    char first() const { return s[0]; }
+};
+struct span_holder {
+    std::span<int> s;
+    explicit span_holder(std::vector<int>& x) : s(x) {}
+    int first() const { return s[0]; }
+};
+main: () = {
+    str: std::string = "a string long enough to live on the heap";
+    a: sv_holder = (str);
+    str = "x";
+    std::cout << a.first();
+    w: std::vector<int> = (1, 2);
+    b: span_holder = (w);
+    w.push_back(3);
+    std::cout << b.first();
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 20));
+    CHECK(has(result, "invalidated-view", 24));
+    CHECK(views(result).size() == 2);
+}

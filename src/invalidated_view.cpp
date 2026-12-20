@@ -106,30 +106,35 @@ auto within_loan(loan base, const loan& value) -> loan {
     return base;
 }
 
-// Whether one path is the other's or within it. Elements of different
-// indexes are apart; a level without an index may be any element.
+// Whether one path is the other's or within it, level by level, to the end
+// of the shorter. At a level, elements of different indexes are apart and a
+// level without an index may be any element; a member is within a member
+// whose path it continues, and an empty member path is all of the level.
 auto overlaps(std::string_view left, std::string_view right) -> bool {
-    const auto index = [](std::string_view path, std::size_t at) {
-        return at < path.size() && path[at] == '[' ? path.substr(at, path.find(']', at) + 1 - at) : std::string_view{};
+    const auto index = [](std::string_view& part) {
+        if (part.empty() || part.front() != '[') return std::string_view{};
+        const auto found = part.substr(0, part.find(']') + 1);
+        part.remove_prefix(found.size());
+        return found;
     };
-    auto l = std::size_t{0};
-    auto r = std::size_t{0};
-    while (l < left.size() && r < right.size()) {
-        const auto left_index = index(left, l);
-        const auto right_index = index(right, r);
+    const auto within = [](std::string_view inner, std::string_view outer) {
+        return inner.starts_with(outer) && (inner.size() == outer.size() || inner[outer.size()] == '.');
+    };
+    while (true) {
+        const auto left_end = left.find('/');
+        const auto right_end = right.find('/');
+        auto left_part = left.substr(0, left_end);
+        auto right_part = right.substr(0, right_end);
+        const auto left_index = index(left_part);
+        const auto right_index = index(right_part);
         if (!left_index.empty() && !right_index.empty() && left_index != right_index) return false;
-        if (!left_index.empty() || !right_index.empty()) {
-            l += left_index.size();
-            r += right_index.size();
+        if (!left_part.empty() && !right_part.empty() && !within(left_part, right_part) && !within(right_part, left_part)) {
+            return false;
         }
-        else if (left[l++] != right[r++]) return false;
+        if (left_end == std::string_view::npos || right_end == std::string_view::npos) return true;
+        left.remove_prefix(left_end + 1);
+        right.remove_prefix(right_end + 1);
     }
-    // One ended: the other is it or within it unless that continues a name.
-    const auto boundary = [](std::string_view path, std::size_t at) {
-        return at == path.size() || path[at] == '.' || path[at] == '/' || path[at] == '[';
-    };
-    return continues(left.substr(0, l)) || continues(right.substr(0, r)) ||
-        (boundary(left, l) && boundary(right, r));
 }
 
 // What ended a borrow: the statement text `site` at `at` that changed or
@@ -301,8 +306,8 @@ public:
             return;
         }
         if (!initialized || (!local.borrow && !local.reference && !local.holder)) return;
-        local.held = local.reference ? initialized->value.in : stored(*type, *initialized);
-        if (!local.reference) add(local.held, kept(in_.known.callee(declared_node(entry), context_), initialized->items));
+        local.held = local.reference ? initialized->value.in
+                                     : holds(facts, *type, *initialized, in_.known.callee(declared_node(entry), context_));
         if (bound_refers) local.to = initialized->value.to;
     }
 
@@ -739,17 +744,46 @@ private:
         return false;
     }
 
-    // The shallowest depth from `from`, in pointers followed, at which a
-    // Cpp1 callee's body may change the structure of what its object
-    // (`parameter` none) or its parameter binds or points to: 0 for a
-    // virtual call, which may run an override, and a body not known.
-    [[nodiscard]] auto changed_depth(const callee_info& callee, std::optional<std::size_t> parameter,
-                                     std::uint8_t from = 0) const -> std::optional<std::uint8_t> {
-        const auto effect = callee.dispatched ? body_effect{} : in_.known.effect(callee.function);
-        const auto depths = !effect.known ? std::uint8_t{1}
-            : !parameter                  ? effect.object
-            : *parameter < effect.parameters.size() ? effect.parameters[*parameter] : std::uint8_t{0};
-        return body_effect::shallowest(depths, from);
+    // The places of what a Cpp1 callee's object (`parameter` none) or its
+    // parameter binds or points to whose structure its body may change. A
+    // call that runs no body known here, as a virtual one, changes the
+    // operand that it may change, `changes`; a const member function with
+    // none changes its object's mutable owners.
+    [[nodiscard]] auto changed_places(const callee_info& callee, std::optional<std::size_t> parameter, bool changes) const
+        -> std::vector<body_effect::place> {
+        const auto effect = in_.known.effect(callee.function, callee.dispatched);
+        const auto operand = parameter ? static_cast<std::int32_t>(*parameter) : body_effect::object_operand;
+        auto result = std::vector<body_effect::place>{};
+        if (!effect.known) {
+            if (changes) result.push_back({operand, 0, "", true});
+            return result;
+        }
+        std::ranges::copy_if(effect.changes, std::back_inserter(result),
+                             [&](const body_effect::place& value) { return value.operand == operand; });
+        return result;
+    }
+
+    // Ends the borrows of what the places `changed` of an operand whose
+    // value is `value` own: an owner's members, and through a pointer that
+    // may point anywhere, what the operand holds too. A borrow's or a
+    // holder's changes through its pointers are of what it refers into.
+    auto end_changed(facts& facts, const std::vector<body_effect::place>& changed, const referents& value, bool is_owner,
+                     bool pointer, bool conditional, const std::shared_ptr<const ending>& why,
+                     const scope_entry* through) -> void {
+        for (const auto& place : changed) {
+            if (is_owner) {
+                const auto objects = place.path.empty() ? value.in : member_of(value.in, place.path);
+                end(facts, objects, static_cast<std::uint8_t>(place.depth + 1), false, conditional,
+                    why, through);
+            }
+            if (place.depth == 0 || value.to.empty() || (is_owner && place.known) || (!is_owner && place.known && !pointer)) {
+                continue;
+            }
+            auto referred = *why;
+            referred.referred = true;
+            end_through(facts, value.to, static_cast<std::uint8_t>(place.depth - 1), conditional,
+                        std::make_shared<const ending>(std::move(referred)));
+        }
     }
 
     // What the values of the objects `values` refer into, `times` over: a
@@ -805,6 +839,41 @@ private:
             if (type.reference && type.pointee && !info(*type.pointee).is_const && how != passing::move) {
                 add(result, items[index].in);
             }
+        }
+        return result;
+    }
+
+    // What an object of type `target` that `value` initializes refers into:
+    // what its constructor `callee` stores into it, when its body says all
+    // it stores, else what `stored` and `kept` say.
+    [[nodiscard]] auto holds(const facts& facts, type_ref target, const initialized& value,
+                             const std::optional<callee_info>& callee) const -> loans {
+        if (callee) {
+            if (auto exact = constructed(facts, *callee, value.items)) return *exact;
+        }
+        auto result = stored(target, value);
+        if (info(target).refers) add(result, kept(callee, value.items));
+        return result;
+    }
+
+    // What a constructor `callee` stores into its object from its arguments,
+    // whose values are `items`, when its body says all it stores there.
+    [[nodiscard]] auto constructed(const facts& facts, const callee_info& callee, const std::vector<referents>& items) const
+        -> std::optional<loans> {
+        if (!callee.constructor) return std::nullopt;
+        const auto effect = in_.known.effect(callee.function, false);
+        if (!effect.known || !effect.stores_known) return std::nullopt;
+        auto result = loans{};
+        for (const auto& [into, from] : effect.stores) {
+            if (into.operand != body_effect::object_operand) continue;
+            const auto index = static_cast<std::size_t>(from.operand);
+            if (into.depth != 0 || from.operand < 0 || index >= items.size() || index >= callee.parameter_types.size()) {
+                return std::nullopt;
+            }
+            const auto parameter = callee.parameter_types[index];
+            const auto bound = info(parameter).reference ? info(parameter).pointee : std::optional{parameter};
+            if (!bound) return std::nullopt;
+            add(result, objects_at(facts, *bound, items[index], from.depth));
         }
         return result;
     }
@@ -1052,14 +1121,26 @@ private:
                 end(reader.state.facts, ended, 1, false, reader.conditional, why);
             }
         }
-        // The depth at which an owner's structure changes: 0 for a marked
-        // callee, else by its body, looked at only when a borrow may end.
-        const auto owner_depth = [&](const loans& objects, std::optional<std::size_t> parameter) {
-            if (callee.invalidates != invalidation::derived) return std::optional<std::uint8_t>{0};
-            return ends_any(reader.state.facts, objects) ? changed_depth(callee, parameter) : std::nullopt;
-        };
         const auto positions = callee.invalidates == invalidation::positions;
-        // `parameter`: the operand's parameter, or none for the object.
+        // The changes of an operand whose value is `value`: a marked callee's
+        // of an owner's structure; else by its body, looked at only when a
+        // borrow may end. `parameter`: the operand's parameter, or none for
+        // the object; `how`, how it is passed.
+        const auto changes_operand = [&](const referents& value, bool is_owner, std::optional<passing> how,
+                                         std::optional<std::size_t> parameter, bool pointer,
+                                         const std::shared_ptr<const ending>& why, const scope_entry* through) {
+            auto& facts = reader.state.facts;
+            const auto changing = pointer || (how && changes(*how));
+            if (callee.invalidates != invalidation::derived) {
+                if (is_owner && (callee.invalidates == invalidation::all || changing)) {
+                    end(facts, value.in, 1, positions, reader.conditional, why, through);
+                }
+                return;
+            }
+            if (is_owner && value.to.empty() && !ends_any(facts, value.in)) return;
+            end_changed(facts, changed_places(callee, parameter, changing), value, is_owner, pointer, reader.conditional,
+                        why, through);
+        };
         const auto kills = [&](const expression* operand, const referents& value, std::optional<passing> how,
                                std::optional<std::size_t> parameter) {
             if (operand == nullptr || known || callee.invalidates == invalidation::none) return;
@@ -1075,34 +1156,13 @@ private:
             if (bound && info(*parameter_type).reference && !in_.known.same(*bound, *operand_type) && !owner(*bound)) {
                 return;
             }
-            if (!owner(*operand_type)) {
-                // A borrow or holder: a change its callee's body makes through
-                // the pointers it holds is of what its value refers into.
-                const auto pointer = parameter_type && info(*parameter_type).pointer;
-                if (callee.invalidates != invalidation::derived || value.to.empty() ||
-                    !(pointer || (how && changes(*how)))) {
-                    return;
-                }
-                const auto depth = changed_depth(callee, parameter, 1);
-                if (!depth) return;
-                auto why = *ending_of(*operand);
-                why.referred = true;
-                end_through(reader.state.facts, value.to, static_cast<std::uint8_t>(*depth - 1), reader.conditional,
-                            std::make_shared<const ending>(std::move(why)));
-                return;
-            }
-            if (callee.invalidates != invalidation::all && (!how || !changes(*how))) return;
-            const auto depth = owner_depth(value.in, parameter);
-            if (!depth) return;
-            end(reader.state.facts, value.in, static_cast<std::uint8_t>(*depth + 1), positions, reader.conditional,
-                ending_of(*operand), pointed_by(text, written, reader));
+            const auto pointer = parameter_type && info(*parameter_type).pointer;
+            changes_operand(value, owner(*operand_type), how, parameter, pointer, ending_of(*operand),
+                            pointed_by(text, written, reader));
         };
         if (!implicit) kills(object, object_value, callee.object, std::nullopt);
-        else if (!known && callee.object && changes(*callee.object) && callee.invalidates != invalidation::none) {
-            if (const auto depth = owner_depth(object_value.in, std::nullopt)) {
-                end(reader.state.facts, object_value.in, static_cast<std::uint8_t>(*depth + 1), positions,
-                    reader.conditional, site);
-            }
+        else if (!known && callee.invalidates != invalidation::none) {
+            changes_operand(object_value, true, callee.object, std::nullopt, false, site, nullptr);
         }
         for (std::size_t index = 0; index < arguments.size(); ++index) {
             const auto how = index < callee.parameters.size() ? std::optional{callee.parameters[index]} : std::nullopt;
@@ -1126,7 +1186,7 @@ private:
                 const auto type = operand != nullptr ? type_of(text, *operand) : std::nullopt;
                 return value != nullptr && type ? objects_at(reader.state.facts, *type, *value, place.depth) : loans{};
             };
-            for (const auto& [into, from] : in_.known.effect(callee.function).stores) store(at(into), at(from), reader);
+            for (const auto& [into, from] : in_.known.effect(callee.function, false).stores) store(at(into), at(from), reader);
         }
         if (!known) {
             for (std::size_t index = 0; index < arguments.size() && index < callee.captured_by.size(); ++index) {
@@ -1157,14 +1217,15 @@ private:
         const auto described = library(name);
         // What a Cpp1 callee's body says its reference or pointer result is in.
         const auto effect = callee.result == result_borrow::derived && !callee.dispatched
-            ? in_.known.effect(callee.function) : body_effect{};
+            ? in_.known.effect(callee.function, false) : body_effect{};
         // A borrowed operand: what its contents are, an owner's or what a
         // borrow refers into; an element of a holder refers into what it holds.
         // A result that the callee's body reaches `depth` pointers past the
-        // operand's object (past its pointer argument's) is in what that owns
-        // as many owners deep, the first of them element `index`.
+        // operand's object (past its pointer argument's), in its member
+        // `path`, is in what that owns as many owners deep, the first of
+        // them element `index`.
         const auto borrowed = [&](const expression* operand, const referents& value, bool same,
-                                  std::optional<std::uint8_t> depth, std::string_view index = {}) {
+                                  const std::optional<body_effect::place>& at, std::string_view index = {}) {
             const auto operand_type = operand != nullptr ? type_of(text, *operand) : std::nullopt;
             if (same) {
                 if (glvalue) add(result.in, value.in);
@@ -1177,8 +1238,9 @@ private:
             const auto refers = !through && operand_type &&
                 (borrow(*operand_type) || (!owner(*operand_type) && info(*operand_type).refers));
             auto from = through || refers ? value.to : value.in;
+            if (!through && !refers && at && !at->path.empty()) from = member_of(from, at->path);
             if (!refers) {
-                const auto levels = depth ? std::max(1, *depth - (through ? 1 : 0)) : 1;
+                const auto levels = at ? std::max(1, at->depth - (through ? 1 : 0)) : 1;
                 for (auto count = 0; count < levels; ++count) from = owned(from, !address, count == 0 ? index : "");
             }
             if (glvalue) {
@@ -1313,8 +1375,10 @@ private:
             auto items = std::vector<referents>{};
             const auto value = read_list(text, node.children.back(), reader, items);
             const auto made = type_of(text, node);
-            if (made) result.to = stored(*made, initialized{value, &text, &node.children.back()});
-            if (made && info(*made).refers) add(result.to, kept(callee_of(text, node), items));
+            if (made) {
+                result.to = holds(reader.state.facts, *made, initialized{value, &text, &node.children.back(), items},
+                                  callee_of(text, node));
+            }
             return result;
         }
         case expression_kind::binary: {
@@ -1346,13 +1410,16 @@ private:
                 values.push_back(read(text, node.children[index], reader));
             }
             const auto made = type_of(text, node);
-            if (made && node.children.size() == 2) {
-                result.to = stored(*made, initialized{values.front(), &text, &node.children[1]});
+            if (!made) return result;
+            if (auto exact = constructed(reader.state.facts, *callee, values)) {
+                result.to = std::move(*exact);
+                return result;
             }
-            else if (made && borrow(*made)) {
+            if (node.children.size() == 2) result.to = stored(*made, initialized{values.front(), &text, &node.children[1]});
+            else if (borrow(*made)) {
                 for (const auto& value : values) add(result.to, value.to);
             }
-            if (made && info(*made).refers) add(result.to, kept(callee, values));
+            if (info(*made).refers) add(result.to, kept(callee, values));
             return result;
         }
         if (node.kind == expression_kind::assignment && node.children.size() == 2) {

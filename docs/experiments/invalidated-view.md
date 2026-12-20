@@ -34,8 +34,8 @@ What does not:
 - a Cpp1 function whose body changes no structure (below), such as
   `operator[]`, `at`, `front`, `begin` or `data`: assigning `v[i] = x`
   changes an element, not the vector;
-- a `forward` argument, which the callee may change but which this check
-  takes as read;
+- a `forward` argument to a function whose body is not known here, which
+  the callee may change but which this check takes as read;
 - an owner passed to a reference parameter of a type that is not an
   owner, as a `std::string` to `push_back(std::string_view&&)`: the
   parameter binds a converted temporary, which is what the callee changes;
@@ -69,9 +69,14 @@ aggregate with a pointer or view member, a closure, a container of views.
 The check follows what each local holder's borrows refer into:
 
 - storing into a part of it, `h.target = v&` or `views[0] = s`;
-- constructing it with an argument passed by non-const reference or a
-  pointer, which it may keep: `a: adder = (w)`, with a Cpp1 constructor
-  `adder(std::vector<int>& x)`, holds `w`, as `b: padder = (w&)` does;
+- constructing it: it holds what its constructor's body stores into its
+  pointer and reference members, so `a: adder = (w)`, with a Cpp1
+  constructor `adder(std::vector<int>& x) : v(x) {}`, holds `w`, as
+  `b: padder = (w&)` does, and `t := std::span<int>(w)` holds `w`'s
+  elements. A constructor whose body is not known here, or that stores
+  elsewhere, as into a container member, may keep each argument it takes
+  by non-const reference or pointer, and a borrow constructed from an
+  owner views the owner's elements, as `std::span` does;
 - a call that keeps an argument, as `views.push_back(s)` or `m[s] = 1` on
   a container of views: a parameter marked
   `[[clang::lifetime_capture_by(this)]]` or another parameter, which Clang
@@ -99,62 +104,94 @@ still holds `v`.
 
 A Cpp1 function's declaration does not say whether a non-const call
 changes the structure of what its object owns, as `push_back` does, or
-only returns a writable part of it, as `operator[]` does. P1179's default
-takes every non-const call on an owner to invalidate, so `v[i] = x` would
-end every borrow into `v`. The check instead reads the body Clang has of
-the function the call resolves to: an inline function, or a template's
-member as instantiated, the standard library's included. One rule,
-applied recursively through the callees' bodies, says how deep a body
-changes the structure of each operand: its object, what a non-const
-reference parameter binds, and what a non-const pointer parameter points
-to. A place in the body is at a *depth* of the operand: the number of
-pointers followed from it. Its members through `.`, a local reference or
-pointer to one and a reference or pointer a callee returns to one are at
-the same depth; `*`, `->` or `[]` on a pointer it holds, `[]` on an
-array, and a reference member's object are one deeper, since a reference
-member is a pointer that is never null; what a pointer parameter points
-to is at depth 1. A local constructed with an operand by non-const
+only returns a writable part of it, as `operator[]` does, nor whether a
+const one changes a `mutable` member. P1179's default takes every
+non-const call on an owner to invalidate, so `v[i] = x` would end every
+borrow into `v`. The check instead reads the body Clang has of the
+function the call resolves to, const or not: an inline function, or a
+template's member as instantiated, the standard library's included. One
+rule, applied recursively through the callees' bodies, says which places
+of each operand a body changes the structure of: its object, what a
+reference parameter binds, and what a pointer parameter points to.
+
+A place is at a *depth* of the operand: the number of pointers followed
+from it. Its members through `.`, a local reference or pointer to one and
+a reference or pointer a callee returns to one are at the same depth;
+`*`, `->` or `[]` on a pointer it holds, `[]` on an array, and a
+reference member's object are one deeper, since a reference member is a
+pointer that is never null; what a pointer parameter points to is at
+depth 1. A place is also in a member: at depth 0, the member its `.` path
+names, as `cache` or `items`; a class marked `gsl::Owner` is one place
+throughout. A place one deeper keeps that member when the pointer
+followed is one an owner holds, which points into what the owner owns
+(the elements of `v` in `v.items`), or a pointer member whose class
+points it at another of its members (below). Any other pointer may point
+anywhere: a place past it is all of the operand at its depth and all the
+operand holds. A local constructed with an operand by non-const
 reference or pointer may keep it, so it holds it: what is one deeper
 from the local is the operand's, and a change to the local's own members
-is not. A body changes the structure at a depth when:
+is not. A body changes the structure of a place when:
 
-- it assigns to a place there, as `_M_impl._M_finish`, or increments it;
-- it calls a non-const member function on a place, or passes one to a
-  non-const reference or pointer parameter, whose own body changes what
-  it is given, at its depth plus that callee's;
+- it assigns to the place, as `_M_impl._M_finish`, or increments it;
+- it calls a member function on the place, or passes it to a reference or
+  pointer parameter, whose own body changes what it is given, at the
+  place's depth plus that callee's and in its member;
 - it ends the lifetime of what a place points to, by `delete` or an
   explicit destructor call: a change one shallower, at the pointer;
-- a callee without a body, a recursive call, a virtual call that may run
-  an override, and a call deeper than 24 bodies change all they are given
-  at the place itself; a summary that needed one keeps that answer. A
-  builtin, which has no body, changes nothing it takes by reference and
-  returns its first argument, as `std::move`, `std::forward` and
-  `std::addressof` do. A defaulted function's body is the one Clang
-  defines for it, as a defaulted `operator=`.
+- a call that runs no body known here changes what it is given by
+  non-const reference or pointer at the place itself: a callee without a
+  body, a call through a function pointer, a recursive call, a virtual
+  call that may run an override, and a call deeper than 24 bodies; a
+  summary that needed one keeps that answer. A const member function
+  among them changes only its object's `mutable` members that are or hold
+  an owner, as `mutable std::vector<int> memo`. A builtin, which has no body, changes nothing it
+  takes by reference and returns its first argument, as `std::move`,
+  `std::forward` and `std::addressof` do. A defaulted function's body is
+  the one Clang defines for it, as a defaulted `operator=`.
 
-A change at depth *d* of an owner invalidates the borrows of what it owns
-*d* + 1 owners deep, and keeps the shallower ones: writing through the
-pointer the object holds, as `*(_M_start + n) = x`, is a change at depth
-1, which keeps the borrows of the elements; `p->push_back(x)` through a
-`std::unique_ptr<std::vector<T>>` member is a change at depth 1 of the
-vector it owns, which invalidates the borrows of the vector's elements
-but not of the vector. A change at depth *d* ≥ 1 through a pointer or a
-borrow argument is a change at depth *d* − 1 of what it refers into,
-following a pointer it points to as P1179's pset of a pset does; a
-change at depth 0 changes only the pointer. So `operator[]`, `at`, `front`, `begin`, `data`,
-`std::get` and `std::array::fill` keep borrows; `push_back`, `clear`,
-`reserve`, a map's `operator[]` and `optional::reset` invalidate them. A
+A change at depth *d* of a member of an owner invalidates the borrows of
+what that member owns *d* + 1 owners deep, and keeps the shallower ones
+and the other members': writing through the pointer the object holds, as
+`*(_M_start + n) = x`, is a change at depth 1, which keeps the borrows of
+the elements; `p->push_back(x)` through a `std::unique_ptr<std::vector<T>>`
+member is a change at depth 1 of the vector it owns, which invalidates
+the borrows of the vector's elements but not of the vector; a const
+getter that locks a `mutable std::mutex` member changes the mutex, which
+keeps the borrows of the other members. A change at depth *d* ≥ 1
+through a pointer or a borrow argument, or through a pointer that may
+point anywhere, is a change at depth *d* − 1 of what it refers into,
+following a pointer it points to as P1179's pset of a pset does; a change
+at depth 0 changes only the pointer. So `operator[]`, `at`, `front`,
+`begin`, `data`, `std::get` and `std::array::fill` keep borrows;
+`push_back`, `clear`, `reserve`, a map's `operator[]` and
+`optional::reset` invalidate them, and so does a const getter that fills
+a `mutable` cache, which invalidates the borrows of the cache. A
 copy-on-write container's non-const `begin()`, which may copy shared
 storage first, assigns its storage member, so it invalidates. A result
-the body returns at depth *d* of an operand is in what that owns *d*
-owners deep, at least one. A summary keeps every depth at which it
-changes an operand, so `v.push_back(n); ++count;` through a reference
+the body returns at depth *d* of an operand, in its member `m`, is in
+what that member owns *d* owners deep, at least one. A summary keeps every
+place it changes, so `v.push_back(n); ++count;` through a reference
 member `v` changes what the object holds as well as the object.
+
+A private pointer or reference member of a class points into the members
+its class stores into it. The check reads the class's constructors,
+member functions, member initializers and friend functions: when each
+stores into the member only the address of another member of the same
+object, as `cur = &items`, or null, and otherwise only reads it, a
+change through it is a change of those members, so `cur->push_back(x)`
+invalidates the borrows of `items` and keeps those of the class's other
+members. Otherwise, as for a member stored from an argument, the member
+may point anywhere: a public or protected member, which code outside the
+class may store into; a member of a class with a nested class, a friend
+class, a member function template, or a member function declared without
+a body; and a member stored any other value.
 
 A body that stores a pointer to what one operand reaches into a place of
 another, as `target = &v` in a member function, keeps it: the caller's
 object then holds a borrow of the argument, and a later change through
-it, `c.add(x)` with `target->push_back(x)`, changes the argument.
+it, `c.add(x)` with `target->push_back(x)`, changes the argument. A
+constructor's stores into its object's members say what the object it
+constructs holds (above).
 
 A call is decided by its rule in a borrow rules file, then the markings
 on its declaration (`gsl::lifetime_const`, `cpp2::invalidates`), then its
@@ -170,10 +207,10 @@ levels count owners, so a value held inline, as in an `std::optional` or
 a `std::array` member, is one level shallower than its depth says, and a
 change to it invalidates a level more than it must. A borrow that a body
 stores into a container or a global, rather than into a place of another
-operand, is not followed. Const member functions and const parameters
-are taken to change nothing, so a `mutable` member's change, as a
-reference count, keeps borrows. Mark such a function `cpp2::invalidates`
-or `gsl::lifetime_const`, in the source or a rules file.
+operand, is not followed. A const member function without a body here
+that changes a member that is not an owner, as a reference count through
+a pointer, keeps borrows; mark it `cpp2::invalidates`, in the source or a
+rules file.
 
 The generated Cpp1 is unchanged; the experiment only adds diagnostics, and
 with `-translate-only`, which does not ask Clang, it adds none.
@@ -382,10 +419,22 @@ The check trusts that:
 - markings and borrow rules files are true;
 - a function with no visible body changes everything it is given by
   non-const reference or pointer;
-- a const member function with no visible body changes nothing;
-- an object constructed with an argument by non-const reference or by
-  pointer may keep it, and one it takes by value or const reference is
-  not changed through the object;
+- `const` is trusted only where there is no body to read: a const member
+  function with no visible body changes nothing but its object's
+  `mutable` members that are or hold an owner, and one with a body changes
+  what its body does;
+- a private pointer or reference member points only where its class's
+  constructors, member functions, member initializers and friend functions
+  store into it, the only code that names it: no cast, `offsetof` or
+  pointer to member reaches it from elsewhere, and a derived class cannot
+  (a protected member may point anywhere);
+- a public pointer or reference member may point anywhere, so a change
+  through it is a change of all the object holds; a pointer held by a
+  `gsl::Owner` points into what the owner owns, as P1179 takes;
+- an object constructed by a constructor whose body is known holds what
+  that body stores into it; one whose body is not known may keep an
+  argument it takes by non-const reference or by pointer, and one it
+  takes by value or const reference is not changed through the object;
 - different decimal integer literal indexes, `v[0]` and `v[1]`, name
   different elements, unless the `operator[]` is marked
   `cpp2::aliasing_index`; `exclusivity` takes the same rule.
@@ -405,9 +454,14 @@ The check trusts that:
   parts, and so are those of `this`'s pointer members in its methods and
   of a closure called away from where it was made: a change through `a*`
   invalidates a borrow of `b*`'s elements too.
-- A borrow or holder constructed from an owner, `a: adder = (w)`, is
-  also taken to view the owner's elements, as `std::span` does, so a
-  change to `w`'s elements ends `a` although it holds only `w`.
+- A borrow constructed from an owner by a constructor whose body is not
+  known here, or that stores elsewhere than directly into its pointer and
+  reference members, is taken to view the owner's elements, as
+  `std::span` does.
+- A change through a pointer that may point anywhere is taken to be one
+  owner level deeper than the object, so a public pointer member pointed
+  at another member of its own object, `t.p = t.items&`, is not followed:
+  `t.add(1)` with `p->push_back(x)` keeps the borrows of `t.items`.
 - A container of iterators, a parameter that keeps a borrow without
   `lifetime_capture_by`, and `emplace_back`, which Clang does not mark,
   are not followed.

@@ -106,7 +106,7 @@ public:
     [[nodiscard]] auto satisfies(type_ref value, std::string_view concept_name) const
         -> std::optional<bool> override;
     // Read from the body while Clang's AST lives, once per function.
-    [[nodiscard]] auto effect(decl_ref function) const -> body_effect override;
+    [[nodiscard]] auto effect(decl_ref function, bool dispatched) const -> body_effect override;
 
     // Every binding of `node`, in all contexts.
     [[nodiscard]] auto bindings(const cpp2_ref& node) const -> const std::vector<binding>&;
