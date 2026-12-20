@@ -1392,3 +1392,29 @@ main: () = {
     CHECK(has(result, "invalidated-view", 20));
     CHECK(views(result).size() == 1);
 }
+
+TEST_CASE("a message names the local a borrow refers into when the change reaches it through another name",
+          "[experiments][invalidated-view]") {
+    const auto result = translate(R"(box: @struct type = { items: std::vector<int> = (); }
+main: () = {
+    v: std::vector<int> = (1, 2);
+    e := v[0]&;
+    p := v&;
+    pp := p&;
+    pp**.push_back(3);
+    std::cout << e*;
+    a: box = ();
+    a.items.push_back(1);
+    r := a.items[0]&;
+    a.items.push_back(2);
+    std::cout << r*;
+    for v do (x) { p*.push_back(x); }
+}
+)");
+    const auto found = views(result);
+    INFO(Catch::rangeToString(found));
+    REQUIRE(found.size() == 3);
+    CHECK(found[0] == "invalidated-view 8: e refers into v, which 'pp**.push_back(3)' on line 7 may invalidate");
+    CHECK(found[1] == "invalidated-view 13: r refers into a.items, which 'a.items.push_back(2)' on line 12 may invalidate");
+    CHECK(found[2].starts_with("range-invalidated 14: 'p*.push_back(x)' changes v, the range"));
+}

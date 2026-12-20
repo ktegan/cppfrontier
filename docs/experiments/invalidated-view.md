@@ -460,6 +460,9 @@ The check trusts that:
 - `invalidated-view`: `p refers into v, which 'v.push_back(4)' on line 6
   may invalidate`, or `... declared on line N, whose scope has ended`, or
   `... which 'move v' on line N moves from`.
+  The object named is the local the borrow refers into, also when the
+  change reaches it through another name: `e refers into v, which
+  'pp**.push_back(3)' on line 9 may invalidate`.
 - `maybe-invalidated-view`: the same, `on some path to here`.
 - `range-invalidated`: `'v.push_back(e)' changes v, the range of the
   enclosing for loop over v, which invalidates its iteration`; with a

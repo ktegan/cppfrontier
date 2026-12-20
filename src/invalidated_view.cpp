@@ -2,6 +2,8 @@
 #include "check/typed_entities.hpp"
 #include "facts.hpp"
 
+#include <cctype>
+
 // The experiment `invalidated-view`: a flow analysis of each function body,
 // in each instantiation, that follows what each borrow, a value that refers
 // into another object's storage, depends on, and reports a use of one after
@@ -150,6 +152,12 @@ struct ending final {
 };
 
 enum class validity : std::uint8_t { valid, maybe, invalid };
+
+// The name an operand's text begins with, `pp` of `pp**`.
+auto leading_name(std::string_view text) -> std::string_view {
+    const auto end = std::ranges::find_if_not(text, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; });
+    return text.substr(0, static_cast<std::size_t>(end - text.begin()));
+}
 
 auto merged(validity left, validity right) -> validity { return left == right ? left : validity::maybe; }
 
@@ -674,7 +682,8 @@ private:
     // own `depth` owners deep, from the objects themselves at 0: only
     // positions with `positions`, and possibly with `conditional`.
     // `through`: the local whose `*` the objects are, which still refers to
-    // them. A `referred` ending names the local of each loan it ends.
+    // them. An ending names the local of each loan it ends when it is
+    // `referred` or its operand is spelled from another name, as `pp**`.
     auto end(facts& facts, const loans& objects, std::uint8_t depth, bool positions, bool conditional,
              const std::shared_ptr<const ending>& why, const scope_entry* through = nullptr) -> void {
         if (objects.empty()) return;
@@ -691,10 +700,10 @@ private:
         };
         const auto ends = [&](const loan& value) { return ending_object(value) != objects.end(); };
         const auto named = [&](const loans& held) {
-            if (!why->referred) return why;
             for (const auto& value : held) {
                 const auto object = ending_object(value);
                 if (object == objects.end() || object->root == &this_object || object->referent) continue;
+                if (!why->referred && leading_name(why->owner) == object->root->name) return why;
                 auto found = *why;
                 found.owner = object->root->name;
                 return std::make_shared<const ending>(std::move(found));

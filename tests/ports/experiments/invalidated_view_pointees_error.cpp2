@@ -8,7 +8,7 @@
 // expect-error: e refers into b, which 'b.add(3)' on line 41 may invalidate
 // expect-error: f refers into v, which 'grow(v&)' on line 45 may invalidate
 // expect-error: g refers into v, which 'c.add(4)' on line 50 may invalidate
-// expect-error: h refers into pp**, which 'pp**.push_back(5)' on line 55 may invalidate
+// expect-error: h refers into v, which 'pp**.push_back(5)' on line 55 may invalidate
 // expect-error: s refers into r, which 'r.drop()' on line 59 may invalidate
 #include <iostream>
 #include <memory>
