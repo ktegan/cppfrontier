@@ -290,7 +290,7 @@ Clang gives the Cpp2 code.
 | `local-template` | a template declared in a function body | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Templates |
 | `local-type` | a type declared in a function body | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Local declarations |
 | `macro-changed-after-use` | a directive that changes a macro after a conditional directive tests it, which a reordered declaration is compiled in a copy of |  |
-| `maybe-invalidated-view` | a use of a pointer, reference, view or iterator after its object's data may have changed on some path | [experiments/invalidated-view.md, What it enables](experiments/invalidated-view.md#what-it-enables) |
+| `maybe-invalidated-view` | a use of a pointer, reference, view or iterator after its object's data may have changed on some path | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Invalidated borrows |
 | `member-copied-not-moved` | (warning) a member of a local's last use that is copied, not moved | [LANGUAGE.md, Moves and last use](LANGUAGE.md#moves-and-last-use): Member copies |
 | `member-named-type` | a member with the name of its type | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Member names |
 | `member-not-initialized` | an `operator=` that leaves a member without a default initializer uninitialized | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Access specifiers |
@@ -393,7 +393,7 @@ Clang gives the Cpp2 code.
 | `qualified-declaration-name` | a declaration with a qualified name | [LANGUAGE.md, Mixed files](LANGUAGE.md#mixed-files): Qualified declarations |
 | `quantity-scope` | a @quantity type whose generated operator cannot name it | [experiments/newtype.md, Accepted form](experiments/newtype.md#accepted-form) |
 | `range-dots` | a spaced `..`, or `..` where a range is meant | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): UFCS member-only calls |
-| `range-invalidated` | a change to the range of an enclosing for loop | [experiments/invalidated-view.md, What it enables](experiments/invalidated-view.md#what-it-enables) |
+| `range-invalidated` | a change to the range of an enclosing for loop | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Invalidated borrows |
 | `recursive-assignment` | an assignment generated from a constructor that would call itself | [LANGUAGE.md, Types](LANGUAGE.md#types): Generated assignments |
 | `recursive-construction` | a copy or move constructor that constructs its own type from `that` with itself | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Constructing a constructor's own type from `that` |
 | `reference-without-initializer` | (Clang) a reference object declared without an initializer |  |

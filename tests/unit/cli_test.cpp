@@ -818,4 +818,25 @@ main: () = {
     CHECK(translated.output.find("   Clang") == std::string::npos);
 }
 
+TEST_CASE("CLI reports an invalidated borrow unless -no-invalidated-view", "[cli][invalidated-view]") {
+    const auto scratch = test_support::scratch_dir("cppfrontier-cli");
+    test_support::write_file(scratch / "grow.cpp2", R"(main: () = {
+    v: std::vector<int> = (1, 2);
+    p := v[0]&;
+    v.push_back(3);
+    std::cout << p*;
+}
+)");
+    const auto reported = run_cli(scratch, {"-cwd", scratch.string(), "grow.cpp2"});
+    INFO(reported.output);
+    CHECK(reported.exit_status == 1);
+    CHECK(reported.output.find("grow.cpp2(5,18): error: p refers into v, which 'v.push_back(3)' on line 4 may "
+                               "invalidate") != std::string::npos);
+    const auto adopted = run_cli(scratch, {"-cwd", scratch.string(), "-experiment=invalidated-view", "grow.cpp2"});
+    CHECK(adopted.exit_status == 1);
+    const auto off = run_cli(scratch, {"-cwd", scratch.string(), "-no-invalidated-view", "grow.cpp2"});
+    INFO(off.output);
+    CHECK(off.exit_status == 0);
+}
+
 #endif

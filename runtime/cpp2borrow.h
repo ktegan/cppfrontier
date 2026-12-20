@@ -1,4 +1,4 @@
-// The borrow attributes of cppfrontier's experiment invalidated-view
+// The borrow attributes of cppfrontier's invalidated-view check
 // (docs/experiments/invalidated-view.md), for Cpp1 headers. Each macro is the
 // attribute where `__has_cpp_attribute` reports it, else the same marking as
 // a `clang::annotate` text, which cppfrontier reads alike, else nothing.

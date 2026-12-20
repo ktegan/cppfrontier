@@ -1688,7 +1688,7 @@ namespace cppfrontier {
 
 auto check_invalidated_view(const check_input& input, std::vector<diagnostic>& diagnostics) -> void {
     using namespace safety_detail;
-    if (input.types == nullptr) return;
+    if (input.types == nullptr || !input.options.check_invalidated_view) return;
     const auto& program = input.program;
     const auto names = name_table{program, input.scopes, input.tokens, nullptr};
     const auto entities = typed_entities{program};

@@ -48,10 +48,13 @@ struct translation_options final {
     std::string header_guard;
     // The opt-in language experiments; a stage asks `experiments.enabled("name")`.
     experiment_set experiments;
-    // Under experiment `invalidated-view`, reads the standard library's borrow
+    // The typed check `invalidated-view`, a use of a borrow after a change to
+    // what it refers into; off with `-no-invalidated-view`.
+    bool check_invalidated_view = true;
+    // With `check_invalidated_view`, reads the standard library's borrow
     // rules (runtime/borrow-rules.txt); off with `-no-default-borrow-rules`.
     bool default_borrow_rules = true;
-    // Under experiment `invalidated-view`, a Cpp1 free function with no body,
+    // With `check_invalidated_view`, a Cpp1 free function with no body,
     // borrow rule or attribute returns a borrow of its arguments
     // (`-strict-borrows`, P1179's default).
     bool strict_borrows = false;

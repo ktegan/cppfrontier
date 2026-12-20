@@ -1,8 +1,7 @@
-// Experiment invalidated-view (docs/experiments/invalidated-view.md): the
+// The invalidated-view check (docs/experiments/invalidated-view.md): the
 // standard library's own guarantees, its default borrow rules, keep borrows
 // valid. Insertion into a list or map keeps every iterator and reference;
 // insertion into an unordered map keeps references to its elements.
-// flags: -experiment=invalidated-view
 #include <iostream>
 #include <list>
 #include <map>

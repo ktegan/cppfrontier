@@ -1,7 +1,7 @@
-// Experiment invalidated-view (docs/experiments/invalidated-view.md): a
+// The invalidated-view check (docs/experiments/invalidated-view.md): a
 // user's borrow rules file attaches attributes to a Cpp1 class, as
 // `-borrow-rules=` names it: adding to the arena keeps its elements.
-// flags: -experiment=invalidated-view -borrow-rules=invalidated_view_rules.rules
+// flags: -borrow-rules=invalidated_view_rules.rules
 #include <deque>
 #include <iostream>
 

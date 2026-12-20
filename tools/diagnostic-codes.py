@@ -29,7 +29,7 @@ move-only-to-known-callees next-list owning-last-use nonnegative-literal-compari
 type-operators
 clean-cpp1 emit-cppfront-info fno-exceptions fno-rtti format-colon-errors import-std
 include-std line-paths no-comparison-checks no-div-zero-checks no-null-checks
-no-subscript-checks translate-only no-default-borrow-rules strict-borrows
+no-subscript-checks translate-only no-default-borrow-rules strict-borrows no-invalidated-view
 content-length cppfrontier-watch-headers utf-16
 consumed-capture linear-overwritten moved-use same-statement
 binding-only capture-expression escaped-name member-access nested-declaration-name

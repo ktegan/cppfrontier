@@ -1,6 +1,6 @@
 # The borrow rules that ship with cppfrontier: the guarantees the standard
 # library documents beyond what its declarations show, as the attributes the
-# declarations would carry. Experiment invalidated-view loads this file
+# declarations would carry. The invalidated-view check loads this file
 # unless -no-default-borrow-rules; docs/experiments/invalidated-view.md
 # describes the markings. Subclauses are C++23's (N4950).
 

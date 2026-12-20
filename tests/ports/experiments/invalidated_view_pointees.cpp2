@@ -1,9 +1,8 @@
-// Experiment invalidated-view (docs/experiments/invalidated-view.md): what
+// The invalidated-view check (docs/experiments/invalidated-view.md): what
 // a pointer reaches is one level deeper, so a change there keeps the
 // borrows of the shallower levels: a vector a smart pointer member owns
 // stays where it is when it grows, and writing an element through a
 // pointer keeps the borrows of the elements.
-// flags: -experiment=invalidated-view
 #include <iostream>
 #include <memory>
 #include <vector>

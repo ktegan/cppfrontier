@@ -74,7 +74,7 @@ auto check_use_after_move(const check_input& input, std::vector<diagnostic>& dia
 // (use_after_move.cpp)
 auto check_linear(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
 
-// The `invalidated-view` experiment: a use of a borrow after a non-const
+// Unless `-no-invalidated-view`: a use of a borrow after a non-const
 // use or the end of the object whose data it refers into, on every path
 // (`invalidated-view`) or some (`maybe-invalidated-view`), and a change to
 // the range of an enclosing for loop (`range-invalidated`).
@@ -117,8 +117,7 @@ constexpr auto checks = std::array{
           .experiment = experiment_id{"use-after-move"}, .run = check_use_after_move},
     check{.name = "linear", .phase = check_phase::typed,
           .experiment = experiment_id{"linear"}, .run = check_linear},
-    check{.name = "invalidated-view", .phase = check_phase::typed,
-          .experiment = experiment_id{"invalidated-view"}, .run = check_invalidated_view},
+    check{.name = "invalidated-view", .phase = check_phase::typed, .run = check_invalidated_view},
 };
 
 }

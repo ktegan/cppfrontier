@@ -15,6 +15,9 @@ default, so the default language never changes.
   `initializationOptions: {"experiments": ["name", ...]}` applies to every
   document of the session; `"all"` enables every one. An unknown name fails
   `initialize` with `Invalid params`.
+- The name of an experiment that became the default language and is listed
+  in `adopted_experiments` (`include/cppfrontier/experiments.hpp`), as
+  `invalidated-view`, is accepted and enables nothing.
 - An experiment that builds on another, such as `@given` on `@trait`, enables
   it: `-experiment=given` also enables `trait`. Experiments are independent
   otherwise, and new metafunctions are experiments like any other, so without
@@ -73,7 +76,8 @@ To drop it, delete its table entry; the build then names every
 its check registry entries and its own files go. To adopt it as the default
 language, delete the entry and the queries, keeping the experimental branch
 and dropping the `.experiment` of its registry entries, and state the rule
-in `LANGUAGE.md`. Either way, move or delete its
+in `LANGUAGE.md`; listing its name in `adopted_experiments` keeps
+`-experiment=name` working in existing command lines. Either way, move or delete its
 tests. With no experiments left the table is `std::array<experiment, 0>{}`.
 
 ## Current experiments
@@ -669,35 +673,6 @@ entry here is the reference for its exact rules and implementation.
   (`whole_list`), `src/cpp1_expression_renderer.cpp`
   (`render_cpp1_expression_items`) and `src/lowering.cpp`
   (`render_next_items`).
-- [`invalidated-view`](experiments/invalidated-view.md) (none): a typed check
-  (`check_invalidated_view`), a flow analysis of each function body in each
-  instantiation that follows borrows, values whose points-to set names
-  another object (level 0) or what it owns (levels 1 and deeper). A use of
-  one after the end of that object's scope, a non-const use of an owner it
-  refers into (a non-const member call, an assignment, an `inout`, `out` or
-  `move` argument) or an explicit `move` of it is `invalidated-view` on
-  every path and `maybe-invalidated-view` on some; a change to the range of
-  an enclosing `for` loop is `range-invalidated`. A `forward` argument,
-  and a call whose body, summarized (a Cpp1 function's from Clang's AST,
-  standard library included), changes no owner a borrow refers into in
-  structure, as `v[i]`, do not invalidate; a summary names the members it changes, unions a virtual
-  function's overriders when the program defines them all, and records
-  the borrows the function stores. Holders, objects with borrows among
-  their parts (a member of a local, a container of views, a closure), are
-  followed, as are changes through a pointer to an owner. Types are owners or borrows by a
-  borrow rule, else an attribute (Clang's implicit standard-library
-  `gsl::Owner`/`gsl::Pointer` included), else their shape (P1179); the
-  binder reads the attributes `gsl::lifetime_const`,
-  `cpp2::lifetime_const("addresses")`, `cpp2::invalidates`,
-  `cpp2::result(...)` and `cpp2::value`, which it registers with Clang, and
-  `-borrow-rules=file` attaches them by name (`invalid-borrow-rules`),
-  after `runtime/borrow-rules.txt`, the standard library's invalidation
-  guarantees, which load unless `-no-default-borrow-rules`;
-  `-strict-borrows` takes a Cpp1 function that nothing describes to return
-  a borrow of its arguments, as P1179 does. Touches `src/invalidated_view.cpp`, `src/borrow_rules.cpp`,
-  `src/clang/body_summary.cpp`, `src/clang/binder.cpp` (`marks_of`,
-  `inferred_of`), `src/translator.cpp`
-  and `runtime/cpp2borrow.h`.
 - [`integer-narrowing`](experiments/integer-narrowing.md) ([`LANGUAGE.md` "Safety checks"](LANGUAGE.md#safety-checks)):
   `narrowing-assignment`, which rejects a floating-point value converted
   implicitly to an integer by default, also rejects an integer converted
@@ -735,3 +710,6 @@ each page records the design.
   a template argument ending in a postfix `*`, such as `std::vector<Foo*>`, is an error.
 - [`cpp2-requires-parameters`](experiments/cpp2-requires-parameters.md):
   requires-expression parameters use Cpp2 syntax, `requires (inout a: T) { ... }`.
+- [`invalidated-view`](experiments/invalidated-view.md): a use of a
+  pointer, reference, view or iterator after a change to what it refers
+  into is an error, unless `-no-invalidated-view`.

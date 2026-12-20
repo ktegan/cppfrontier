@@ -721,6 +721,18 @@ TEST_CASE("language server finds the names a for-comprehension binds", "[languag
     CHECK(at(5, 9) == std::pair{1u, 1u});    // n outside it
 }
 
+TEST_CASE("language server reports an invalidated borrow by default", "[language-server][invalidated-view]") {
+    cppfrontier::language_server server;
+    server.open_document({"file:///grow.cpp2", 1,
+                          "main: () = {\n    v: std::vector<int> = (1, 2);\n    p := v[0]&;\n    v.push_back(3);\n"
+                          "    std::cout << p*;\n}\n"});
+    server.check_document("file:///grow.cpp2");
+    const auto diagnostics = server.diagnostics("file:///grow.cpp2", 1);
+    CHECK(std::ranges::any_of(diagnostics, [](const auto& issue) {
+        return issue.code == "invalidated-view" && issue.span.begin.line == 5;
+    }));
+}
+
 TEST_CASE("language server spans the whole expression a literal or temporary diagnostic names",
           "[language-server][hunt]") {
     const auto source = std::string{

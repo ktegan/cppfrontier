@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bitset>
 #include <cstddef>
@@ -126,11 +127,6 @@ inline constexpr auto all_experiments = std::array{
                "lets a loop's next clause be a list 'next (a += 1, b++)', whose items run in "
                "order at the end of each iteration",
                "LANGUAGE.md Statements"},
-    experiment{"invalidated-view",
-               "diagnoses a use of a pointer, reference, view or iterator after a non-const use "
-               "of the object whose data it refers into (invalidated-view, maybe-invalidated-view), "
-               "and a change to the range of an enclosing for loop (range-invalidated)",
-               "none"},
     experiment{"integer-narrowing",
                "rejects an implicit integer conversion that can lose a value in an assignment, a compound "
                "assignment, an argument or a return (narrowing-assignment), as braced initialization does",
@@ -173,15 +169,19 @@ private:
     std::size_t index_;
 };
 
+// Experiments that became the default language, whose names `enable` still accepts.
+inline constexpr auto adopted_experiments = std::array<std::string_view, 1>{"invalidated-view"};
+
 class experiment_set final {
 public:
     // Enables experiment `name` and those it builds on, or every one for "all";
-    // false if there is none.
+    // enables nothing for an adopted experiment; false if there is none.
     auto enable(std::string_view name) -> bool {
         if (name == "all") {
             enabled_.set();
             return true;
         }
+        if (std::ranges::find(adopted_experiments, name) != adopted_experiments.end()) return true;
         const auto found = find_experiment(name);
         if (!found) return false;
         enabled_.set(*found);

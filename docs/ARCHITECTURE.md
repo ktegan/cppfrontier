@@ -187,7 +187,7 @@ The project, its namespace, include paths and targets are named
   the types (scalar, `@linear`, owning or viewing) and the parameter
   passings of the callees Clang chose from the facts.
 - `src/invalidated_view.cpp`: `check_invalidated_view`, the
-  `invalidated-view` experiment's flow analysis of each function body (a
+  `invalidated-view` check's flow analysis of each function body (a
   client of `flow::forward_analysis`) in each instantiation, which follows
   what each borrow and holder refers into and the invalidations of the
   callees Clang chose, summarizing this program's Cpp2 functions from their
@@ -1076,6 +1076,13 @@ the example to copy.
   `#define CPP2_NO_RTTI Yes` before `"cpp2util.h"` when disabled.
 - `check_comparisons` (default `true`, CLI `-no-comparison-checks`) lowers
   `<`, `<=`, `>` and `>=`, alone or chained, through `cpp2::impl::cmp_*`.
+- `check_invalidated_view` (default `true`, CLI `-no-invalidated-view`)
+  runs the typed check `invalidated-view` and with `default_borrow_rules`
+  (default `true`, CLI `-no-default-borrow-rules`) loads
+  `runtime/borrow-rules.txt`. `borrow_rules` (CLI `-borrow-rules=path`)
+  adds rules files, whose markings every typed check reads, and
+  `strict_borrows` (CLI `-strict-borrows`) takes a Cpp1 function that
+  nothing describes to return a borrow of its arguments.
 - `standard_library` (CLI `-include-std`, `-import-std`) defines
   `CPP2_INCLUDE_STD` or `CPP2_IMPORT_STD` instead of inferring standard
   headers; `-include-std` wins.

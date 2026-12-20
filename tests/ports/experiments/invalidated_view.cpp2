@@ -1,8 +1,7 @@
-// Experiment invalidated-view (docs/experiments/invalidated-view.md): what
+// The invalidated-view check (docs/experiments/invalidated-view.md): what
 // keeps a borrow valid. An element assignment through an accessor, a loop
 // that takes erase's result, a Cpp2 function that does not change its inout
 // argument's data, and a forward argument.
-// flags: -experiment=invalidated-view
 #include <iostream>
 #include <string>
 #include <vector>

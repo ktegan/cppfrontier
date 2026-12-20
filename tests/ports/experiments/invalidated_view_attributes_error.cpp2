@@ -1,13 +1,12 @@
-// Experiment invalidated-view (docs/experiments/invalidated-view.md): Cpp1
+// The invalidated-view check (docs/experiments/invalidated-view.md): Cpp1
 // classes say what they are by their shape, or by attributes, which
 // cpp2borrow.h's macros spell for every compiler. `buffer` is an owner by
 // its shape: `begin`, `end` and a destructor. `span_of` is a borrow by its
 // shape: a range without a destructor.
-// flags: -experiment=invalidated-view
 // errors-from: clang
-// expect-error: p refers into b, which 'b.push(2)' on line 41 may invalidate
-// expect-error: q refers into b, which 'b.shrink()' on line 44 may invalidate
-// expect-error: view refers into w, which 'w.push_back(3)' on line 48 may invalidate
+// expect-error: p refers into b, which 'b.push(2)' on line 40 may invalidate
+// expect-error: q refers into b, which 'b.shrink()' on line 43 may invalidate
+// expect-error: view refers into w, which 'w.push_back(3)' on line 47 may invalidate
 #include "cpp2borrow.h"
 #include <iostream>
 #include <vector>

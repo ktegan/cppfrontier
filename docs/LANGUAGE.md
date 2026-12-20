@@ -3599,6 +3599,22 @@ leaves open.
   check). Most are rejected earlier by the translator's own checks where
   Cpp2 can spell them. On a Cpp1 line of a mixed file they stay Clang's
   warnings.
+- **Invalidated borrows.** A use of a pointer, reference, view or iterator
+  after a change that may invalidate what it refers into is an error, also
+  in each instantiation of a template (a typed check, TYPE_INFORMATION.md):
+  `invalidated-view` when every path to the use made the change,
+  `maybe-invalidated-view` when some path did, and `range-invalidated` for
+  a change to the range of an enclosing `for` loop in its body. A change
+  is a non-const use of the owner whose data the borrow refers into, as
+  `v.push_back(x)` for `p := v[0]&`, an explicit `move` of the owner, or
+  the end of its scope. A call is decided by its borrow rule, then its markings,
+  then the body Clang has of it, so `v[i] = x`, which changes an element,
+  keeps `p`; a call whose body is not visible is assumed to change what it
+  takes by non-const reference or pointer, and the message says so.
+  `-no-invalidated-view` turns the check off.
+  [experiments/invalidated-view.md](experiments/invalidated-view.md) gives
+  the rules, the markings, borrow rules files, the assumptions and the
+  limits.
 - **Deleting through a base.** Converting an owner of a `D` to
   `std::unique_ptr<B>` with the default deleter, where `B` is a base of `D`
   whose destructor is not virtual, is an error, `delete-through-base`: the

@@ -12,13 +12,12 @@
 
 namespace {
 
-// The translation of `source` with the typed checks run, under
-// `invalidated-view` and `also`.
+// The translation of `source` with the typed checks run, under the
+// experiments `also`.
 auto translate(const std::string& source, std::initializer_list<std::string_view> also = {},
                std::vector<std::string> rules = {}, bool defaults = true) -> cppfrontier::translation_result {
     auto options = cppfrontier::translation_options{};
     options.default_borrow_rules = defaults;
-    REQUIRE(options.experiments.enable("invalidated-view"));
     for (const auto other : also) REQUIRE(options.experiments.enable(other));
     options.borrow_rules = std::move(rules);
     return cppfrontier::test::translate_typed(source, options);
@@ -120,6 +119,20 @@ TEST_CASE("element assignment and erase loops keep borrows valid", "[experiments
 )");
     INFO(Catch::rangeToString(views(result)));
     CHECK(views(result).empty());
+}
+
+TEST_CASE("the check is on by default and off with check_invalidated_view", "[invalidated-view]") {
+    const auto source = std::string{R"(main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    p := v[0]&;
+    v.push_back(4);
+    std::cout << p*;
+}
+)"};
+    auto options = cppfrontier::translation_options{};
+    CHECK(has(cppfrontier::test::translate_typed(source, options), "invalidated-view", 5));
+    options.check_invalidated_view = false;
+    CHECK(views(cppfrontier::test::translate_typed(source, options)).empty());
 }
 
 TEST_CASE("a borrow invalidated on one path is maybe-invalidated-view", "[experiments][invalidated-view]") {
@@ -1059,7 +1072,6 @@ main: () = {
 )"};
     CHECK(views(translate(source)).empty());
     auto options = cppfrontier::translation_options{};
-    REQUIRE(options.experiments.enable("invalidated-view"));
     options.strict_borrows = true;
     const auto result = cppfrontier::test::translate_typed(source, options);
     INFO(Catch::rangeToString(views(result)));

@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-// The borrow markings of experiment `invalidated-view`: attributes that say
+// The borrow markings of the `invalidated-view` check: attributes that say
 // what a class is, what a function does to the borrows of what its object
 // owns, and what its result borrows from. Written in Cpp1 source, or
 // attached to declarations by borrow rules files: the defaults that ship

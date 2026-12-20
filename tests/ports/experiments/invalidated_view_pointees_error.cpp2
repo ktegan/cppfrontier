@@ -1,15 +1,14 @@
-// Experiment invalidated-view (docs/experiments/invalidated-view.md): what
+// The invalidated-view check (docs/experiments/invalidated-view.md): what
 // a pointer reaches is one level deeper. A Cpp1 body's change through a
 // smart pointer member, a pointer argument or a pointer it stored, and a
 // `delete` of what a member points to, invalidate the borrows of what that
 // object owns; a pointer to a pointer refers into what the pointer does.
-// flags: -experiment=invalidated-view
 // errors-from: clang
-// expect-error: e refers into b, which 'b.add(3)' on line 41 may invalidate
-// expect-error: f refers into v, which 'grow(v&)' on line 45 may invalidate
-// expect-error: g refers into v, which 'c.add(4)' on line 50 may invalidate
-// expect-error: h refers into v, which 'pp**.push_back(5)' on line 55 may invalidate
-// expect-error: s refers into r, which 'r.drop()' on line 59 may invalidate
+// expect-error: e refers into b, which 'b.add(3)' on line 40 may invalidate
+// expect-error: f refers into v, which 'grow(v&)' on line 44 may invalidate
+// expect-error: g refers into v, which 'c.add(4)' on line 49 may invalidate
+// expect-error: h refers into v, which 'pp**.push_back(5)' on line 54 may invalidate
+// expect-error: s refers into r, which 'r.drop()' on line 58 may invalidate
 #include <iostream>
 #include <memory>
 #include <vector>

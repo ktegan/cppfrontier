@@ -168,6 +168,9 @@ auto print_help(std::vector<flag> flags) -> void {
     std::cout << "\nLanguage experiments, off by default (not in cppfront)\n"
               << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "experiment=name"
               << "Enable experiment 'name' - 'list' lists them, 'all' enables all\n"
+              << "\nBorrow checks (not in cppfront)\n"
+              << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "no-invalidated-view"
+              << "Do not report a use of a borrow after a change to what it refers into\n"
               << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "borrow-rules=path"
               << "Read borrow rules, markings of declarations, from 'path' too (repeatable)\n"
               << "  -no-default-borrow-rules\n  " << std::setw(static_cast<int>(width + 4)) << ""
@@ -748,6 +751,10 @@ int main(int argc, char** argv) {
         }
         if (argument.starts_with("-borrow-rules=")) {
             values.translation.borrow_rules.emplace_back(argument.substr(argument.find('=') + 1));
+            continue;
+        }
+        if (argument == "-no-invalidated-view") {
+            values.translation.check_invalidated_view = false;
             continue;
         }
         if (argument == "-no-default-borrow-rules") {

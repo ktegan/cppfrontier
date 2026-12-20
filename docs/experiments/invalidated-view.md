@@ -1,8 +1,10 @@
 # `invalidated-view`
 
-Enable with `-experiment=invalidated-view`. It loads the standard
-library's guarantees unless `-no-default-borrow-rules`.
-Explores: a new feature.
+This is the default language ([`LANGUAGE.md` "Safety checks"](../LANGUAGE.md#safety-checks)),
+off with `-no-invalidated-view`; `-experiment=invalidated-view` is
+accepted and changes nothing. It loads the standard library's guarantees
+unless `-no-default-borrow-rules`.
+Explored: a new feature.
 
 ## What it enables
 
@@ -225,7 +227,7 @@ that changes a member that is not an owner, as a reference count through
 a pointer, keeps borrows; mark it `cpp2::invalidates`, in the source or a
 rules file.
 
-The generated Cpp1 is unchanged; the experiment only adds diagnostics, and
+The generated Cpp1 is unchanged; the check only adds diagnostics, and
 with `-translate-only`, which does not ask Clang, it adds none.
 
 ## Why it is useful
@@ -326,12 +328,12 @@ is `invalid-borrow-rules`, naming the file and line.
 
 The markings, in the source or from a rules file, are facts of the
 declarations for every check that reads Clang's, with or without this
-experiment: a class marked `gsl::Pointer` is a view to `dangling-view`
+check: a class marked `gsl::Pointer` is a view to `dangling-view`
 too, a `clang::lifetimebound` parameter is one that a result borrows, and
 a function marked `cpp2::result("none")` returns no borrow of a
 temporary.
 
-The experiment first loads
+The check first loads
 [`runtime/borrow-rules.txt`](../../runtime/borrow-rules.txt), unless
 `-no-default-borrow-rules`, the standard
 library's guarantees that its declarations do not show, each group citing
