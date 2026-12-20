@@ -12,7 +12,11 @@
 //  a negative operand is converted to an unsigned type (division by zero is
 //  checked separately).
 //  The compound forms store into their first operand and check against its
-//  type. `cpp2::wrapping_add(a, b)` and the
+//  type. `<<` and `>>` lower to `cpp2::checked_shift(a) << n`, which reports
+//  a count `n` that is negative or not less than the width of `a`'s promoted
+//  type, and `T(x)` to `static_cast<T>(cpp2::checked_conversion<T>(x))`,
+//  which reports a floating-point `x` whose truncated value an integer `T`
+//  cannot hold. `cpp2::wrapping_add(a, b)` and the
 //  other `wrapping_*` helpers compute the same type's result modulo 2^N, for
 //  arithmetic that is meant to wrap.
 
@@ -352,6 +356,105 @@ template<typename A> requires (!std::integral<std::remove_cvref_t<A>>)
 constexpr auto checked_increment(A&& a) -> decltype(auto) { return ++std::forward<A>(a); }
 template<typename A> requires (!std::integral<std::remove_cvref_t<A>>)
 constexpr auto checked_decrement(A&& a) -> decltype(auto) { return --std::forward<A>(a); }
+
+namespace impl {
+
+//  Whether `n` is a valid count for a shift of the promoted type `P`: at
+//  least zero and less than its width.
+template<std::integral P, std::integral B>
+constexpr auto shift_count_fits(B n) noexcept -> bool {
+    if constexpr (std::is_signed_v<B>) {
+        if (n < 0) return false;
+    }
+    return static_cast<std::uintmax_t>(n) < static_cast<std::uintmax_t>(std::numeric_limits<std::make_unsigned_t<P>>::digits);
+}
+
+//  `n` as a count for a shift of `P`, reported when it is not valid; after a
+//  handler that returns, it is `n` modulo the width.
+template<std::integral P, std::integral B>
+constexpr auto shift_count(B n CPP2_SOURCE_LOCATION_PARAM) -> B {
+    if (shift_count_fits<P>(n)) return n;
+    arithmetic_safety.report_violation("integer shift count is negative or not less than the width" CPP2_SOURCE_LOCATION_ARG);
+    constexpr auto width = static_cast<std::uintmax_t>(std::numeric_limits<std::make_unsigned_t<P>>::digits);
+    return static_cast<B>(static_cast<std::uintmax_t>(n) % width);
+}
+
+} // namespace impl
+
+//  The left operand of a shift of an integer, `value` promoted: `<<` and `>>`
+//  by an integer check the count; by another type they are the plain operator.
+template<std::integral P>
+struct checked_shift_operand final {
+    P value;
+#ifdef CPP2_USE_SOURCE_LOCATION
+    std::source_location where;
+#endif
+
+    template<std::integral B>
+    constexpr auto operator<<(B n) const -> P { return value << impl::shift_count<P>(n CPP2_SOURCE_LOCATION_ARG); }
+    template<std::integral B>
+    constexpr auto operator>>(B n) const -> P { return value >> impl::shift_count<P>(n CPP2_SOURCE_LOCATION_ARG); }
+    template<typename B> requires (!std::integral<std::remove_cvref_t<B>>)
+    constexpr auto operator<<(B&& n) const -> decltype(value << std::forward<B>(n)) { return value << std::forward<B>(n); }
+    template<typename B> requires (!std::integral<std::remove_cvref_t<B>>)
+    constexpr auto operator>>(B&& n) const -> decltype(value >> std::forward<B>(n)) { return value >> std::forward<B>(n); }
+};
+
+//  `cpp2::checked_shift(a) << n`: an integer `a` is a `checked_shift_operand`,
+//  and any other operand, such as a stream, is passed on to the operator.
+template<std::integral A>
+constexpr auto checked_shift(A a CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> checked_shift_operand<decltype(+a)>
+{
+    return {+a CPP2_SOURCE_LOCATION_ARG};
+}
+
+template<typename A> requires (!std::integral<std::remove_cvref_t<A>>)
+constexpr auto checked_shift(A&& a) -> A&& { return std::forward<A>(a); }
+
+//  `a <<= n` and `a >>= n`: the count is checked against `a`'s promoted type,
+//  and the result is stored as the plain operator stores it.
+template<std::integral A, std::integral B>
+constexpr auto checked_shl_assign(A& a, B n CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> A&
+{
+    return a <<= impl::shift_count<decltype(+a)>(n CPP2_SOURCE_LOCATION_ARG);
+}
+
+template<std::integral A, std::integral B>
+constexpr auto checked_shr_assign(A& a, B n CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> A&
+{
+    return a >>= impl::shift_count<decltype(+a)>(n CPP2_SOURCE_LOCATION_ARG);
+}
+
+template<typename A, typename B> requires (!impl::checked_operands<A, B>)
+constexpr auto checked_shl_assign(A&& a, B&& b) -> decltype(auto) { return std::forward<A>(a) <<= std::forward<B>(b); }
+template<typename A, typename B> requires (!impl::checked_operands<A, B>)
+constexpr auto checked_shr_assign(A&& a, B&& b) -> decltype(auto) { return std::forward<A>(a) >>= std::forward<B>(b); }
+
+//  `T(x)`'s argument: a floating-point `x` converted to an integer `T` other
+//  than `bool` is converted here, and reported when its truncated value does
+//  not fit `T`, as a NaN or an infinity does not; after a handler that
+//  returns, the result saturates: `T`'s minimum or maximum, or 0 for a NaN.
+//  Any other `x` is passed on unchanged.
+template<typename T, std::floating_point X>
+    requires (std::integral<std::remove_cv_t<T>> && !std::same_as<std::remove_cv_t<T>, bool>)
+constexpr auto checked_conversion(X x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> std::remove_cv_t<T>
+{
+    using R = std::remove_cv_t<T>;
+    using limits = std::numeric_limits<R>;
+    //  Exclusive bounds: `max + 1` is a power of two, exact in X unless it
+    //  overflows to infinity, and `min - 1` is exact unless X's spacing at
+    //  `min` exceeds 1, in which case no X lies between `min - 1` and `min`.
+    const auto high = static_cast<X>(limits::max() / 2 + 1) * 2;
+    const auto low = static_cast<X>(limits::min());
+    if ((low - 1 != low ? x > low - 1 : x >= low) && x < high) return static_cast<R>(x);
+    arithmetic_safety.report_violation("floating-point to integer conversion out of range" CPP2_SOURCE_LOCATION_ARG);
+    return x != x ? R{0} : x < 0 ? limits::min() : limits::max();
+}
+
+template<typename T, typename X>
+    requires (!std::floating_point<std::remove_cvref_t<X>> || !std::integral<std::remove_cv_t<T>> ||
+              std::same_as<std::remove_cv_t<T>, bool>)
+constexpr auto checked_conversion(X&& x) -> X&& { return std::forward<X>(x); }
 
 //  The result of `a op b` in R, modulo 2^N: computed in R's unsigned
 //  counterpart, where wrapping is defined, and converted back.

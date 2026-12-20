@@ -2910,9 +2910,9 @@ private:
             // `x.T()` of a type that `T(x)` converts to by `static_cast`,
             // `x.u8()`, `x.std::uintptr_t()` or `x.P()` for an alias `P`.
             if (node.children.size() == 1 && conversion_type(member)) {
-                return "static_cast<" + std::string{is_fundamental_type_keyword(token(member.first))
-                                                         ? "cpp2::" : ""} +
-                    name + ">(" + object + ")";
+                const auto type = std::string{is_fundamental_type_keyword(token(member.first)) ? "cpp2::" : ""} +
+                    name;
+                return "static_cast<" + type + ">(" + checked_conversion(type, callee.children[0], object) + ")";
             }
             const auto support = names_support(member);
             const auto separator = last_separator(member);
@@ -3079,13 +3079,34 @@ private:
         // `T(x)` of a fundamental type is `static_cast<T>(x)`, an explicit
         // conversion that, unlike Cpp1's functional cast, never reinterprets
         // a pointer or casts away const.
-        if (fundamental_conversion(node)) texts[0] = "static_cast<" + texts[0] + ">";
+        if (fundamental_conversion(node)) {
+            texts[1] = checked_conversion(texts[0], node.children[1], texts[1]);
+            texts[0] = "static_cast<" + texts[0] + ">";
+        }
         // Cpp1 calls do not allow a trailing comma.
         if (has_trailing_comma(node)) {
             return splice(node.first, node.last - 2, node.children, texts) +
                 line_breaks_before(node.last - 2, node.last) + ")" + after_macro(lines);
         }
         return verbatim(node, texts) + after_macro(lines);
+    }
+
+    // The argument `text` of `value`'s conversion to `type` by `T(x)` or
+    // `x.T()`: with checked arithmetic, `cpp2::checked_conversion<T>(x)`,
+    // which checks a floating-point value converted to an integer. A literal
+    // is a constant, which the typed checks check.
+    // A literal, possibly grouped or negated, whose operation the compiler checks.
+    [[nodiscard]] auto literal(const expression& value) const -> bool {
+        const auto& written = ungrouped(*tokens_, value);
+        const auto& operand = written.kind == expression_kind::prefix && token(written.first) == "-"
+            ? ungrouped(*tokens_, written.children.front()) : written;
+        return operand.kind == expression_kind::literal;
+    }
+
+    auto checked_conversion(const std::string& type, const expression& value, const std::string& text)
+        -> std::string {
+        if (!checks_arithmetic() || literal(value)) return text;
+        return "cpp2::checked_conversion<" + type + ">(" + text + ")";
     }
 
     // Whether the call `node` is `T(x)` for a fundamental or pointer type `T`,
@@ -3446,11 +3467,33 @@ private:
         return result;
     }
 
+    // `a << b >> c` is `cpp2::checked_shift(cpp2::checked_shift(a) << b) >> c`:
+    // the helper checks the count of a shift of an integer and passes any
+    // other operand, such as a stream, to the operator. A literal count is
+    // left to the compiler, which reports one out of range.
+    auto render_checked_shift(const expression& node, const std::vector<std::string>& texts)
+        -> std::optional<std::string> {
+        const auto level = binary_operator(*tokens_, node, 1);
+        if (level != "<<" && level != ">>") return std::nullopt;
+        auto result = texts.front();
+        auto checked = false;
+        for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
+            const auto op = node.children[index - 1].last;
+            const auto count = literal(node.children[index]);
+            checked = checked || !count;
+            result = (count ? result : "cpp2::checked_shift(" + result + ")") + leading(op) +
+                splice(op, node.children[index].last, node.children, texts);
+        }
+        if (!checked) return std::nullopt;
+        return result;
+    }
+
     auto render_binary(const expression& node) -> std::string {
         auto texts = render_children(node);
         if (auto chain = render_comparison_chain(node, texts)) return *std::move(chain);
         if (checks_arithmetic() && !expands(node)) {
             if (auto chain = render_checked_arithmetic(node, texts)) return *std::move(chain);
+            if (auto chain = render_checked_shift(node, texts)) return *std::move(chain);
         }
         if (checks(options_.lowering().checks.division_by_zero) && !options_.constant) {
             // The numerator is everything before the operator: `a * b / c` divides `a * b`.
@@ -3477,7 +3520,8 @@ private:
     auto render_assignment(const expression& node) -> std::string {
         const auto& target = node.children[0];
         const auto& value = node.children[1];
-        const auto op = token(node.op);
+        // `>>=` is spelled by three tokens.
+        const auto op = binary_operator(*tokens_, node, 1);
         // A target in grouping parentheses, `(x) = v`, is the name.
         const auto* named = &target;
         while (named->kind == expression_kind::group && named->children.size() == 1) {
@@ -3548,11 +3592,12 @@ private:
         if (checks(options_.lowering().checks.division_by_zero) && (op == "/=" || op == "%=")) {
             texts[1] = checked_denominator(texts[0], op, value, texts[1]);
         }
-        if (checks_arithmetic() &&
-            (op == "+=" || op == "-=" || op == "*=" || op == "/=" || op == "%=")) {
+        if (checks_arithmetic() && (op == "+=" || op == "-=" || op == "*=" || op == "/=" || op == "%=" ||
+                                    op == "<<=" || op == ">>=")) {
             return tagged_token(node.op, op == "+=" ? "cpp2::checked_add_assign" : op == "-="
                 ? "cpp2::checked_sub_assign" : op == "*=" ? "cpp2::checked_mul_assign"
-                : op == "/=" ? "cpp2::checked_div_assign" : "cpp2::checked_mod_assign") + "(" +
+                : op == "/=" ? "cpp2::checked_div_assign" : op == "%=" ? "cpp2::checked_mod_assign"
+                : op == "<<=" ? "cpp2::checked_shl_assign" : "cpp2::checked_shr_assign") + "(" +
                 texts[0] + ", " + texts[1] + ")";
         }
         // An assignment from a list, `v = (1, 2)`, `v = ()` or `v = ((1, 2))`, to

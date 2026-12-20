@@ -6,10 +6,13 @@ Explores: a new feature.
 ## What it enables
 
 Integer `+`, `-`, `*`, `/`, `%`, unary `-`, `+=`, `-=`, `*=`, `/=`, `%=`, `++`
-and `--` are checked for overflow at run time. Every such operator lowers to a
+and `--` are checked for overflow at run time, the shifts `<<`, `>>`, `<<=`
+and `>>=` for a count out of range, and a conversion `T(x)` of a
+floating-point value to an integer type for a value out of range. Every such
+operator lowers to a
 helper, and the helper's overload on the operands' Cpp1 types decides: two
-integers are checked, and any other operands, a `double`, a `std::string` or
-a type with operator functions, get the plain operator.
+integers are checked, and any other operands, a `double`, a `std::string`, a
+stream or a type with operator functions, get the plain operator.
 They lower to the `cpp2::checked_*` helpers of `runtime/cpp2checked.h`, which compute the same result as the plain operator
 and report a violation of the `cpp2::arithmetic_safety` contract group when
 the mathematical result does not fit the result type. The default handler
@@ -27,7 +30,10 @@ defined but is almost always a bug where it happens by accident: an elapsed
 time or a size difference that should have been small becomes about four
 billion. Cpp2 already checks subscripts, null dereferences and division by
 zero by default. This experiment adds the remaining common arithmetic error,
-including `MIN / -1`, which is undefined behavior in C++ and traps on x86.
+including `MIN / -1`, which is undefined behavior in C++ and traps on x86, and
+the other operations whose undefined behavior depends only on their operand
+values: a shift by a negative count or one not less than the width, and
+`int(d)` of a `d` that `int` cannot hold.
 
 Checking unsigned arithmetic is deliberate, as in Rust's debug builds. Code
 that relies on wraparound says so with a `wrapping_*` call, which also
@@ -60,6 +66,10 @@ expansion, as `g(1 + xs...)`.
   project-wide setting, that make integer overflow throw
   `OverflowException`. The experiment is per translation unit, with
   `unsafe { }` as the unchecked block.
+- **Rust** also panics on a shift count not less than the width in debug
+  builds, and does not check the bits a left shift drops; its `as` from a
+  float to an integer saturates and maps NaN to 0, which is the result here
+  after a handler that returns.
 - **Zig** treats overflow as illegal behavior that is checked in its safe
   build modes and has wrapping operators `+%`, `-%` and `*%`.
 
@@ -135,6 +145,32 @@ p2.cpp2(8) unsigned int fnv1a(cpp2::impl::in<std::basic_string_view<char> >): Ar
   (not 5), while `-6 % 2u` is 0 either way. The division-by-zero check is kept around the
   divisor, so `a / b` is `cpp2::checked_div(a, CPP2_ASSERT_NOT_ZERO_OP(
   CPP2_TYPEOF(a),/,b))`; `-no-div-zero-checks` removes only that check.
+- `a << n` is `cpp2::checked_shift(a) << n`, and `>>` likewise; `a << b >> c`
+  is `cpp2::checked_shift(cpp2::checked_shift(a) << b) >> c`. For an integer
+  `a`, `cpp2::checked_shift` returns its promoted value in a
+  `cpp2::checked_shift_operand`, whose `<<` and `>>` by an integer report a
+  count that is negative or not less than the width of the promoted type;
+  any other `a`, such as a stream, is passed on unchanged, so
+  `std::cout << x << std::endl` and `words >> a` call the stream's operators.
+  A shift by a literal count, `x << 3` or `std::cout << "\n"`, is not
+  wrapped: Clang reports a constant count out of range, which is an error on
+  a Cpp2 line ([LANGUAGE.md, Safety checks](../LANGUAGE.md#safety-checks)).
+  `x <<= n` and `x >>= n` are `cpp2::checked_shl_assign(x, n)` and
+  `cpp2::checked_shr_assign(x, n)`, which check the count against `x`'s
+  promoted type. Only the count is checked: shifting a negative value, and
+  the bits a left shift drops, are defined since C++20 and are the usual
+  bit operations, so `1 << 31` is `MIN` and a rotation needs no
+  `wrapping_*`.
+- `T(x)` and `x.T()` that convert by `static_cast`
+  ([LANGUAGE.md, Expressions](../LANGUAGE.md#expressions)) are
+  `static_cast<T>(cpp2::checked_conversion<T>(x))`. When `T` is an integer
+  type other than `bool` and `x` is floating-point, the helper converts and
+  reports a value whose truncation `T` cannot hold, a NaN or an infinity;
+  otherwise it returns `x` unchanged. A literal argument, `int(2.5)`, is a
+  constant, which the conversion check reports at compile time, and keeps
+  the plain `static_cast`. An implicit floating-to-integer conversion, in
+  an assignment `i = d`, an argument or a return, is not checked:
+  initialization `i: int = d` and `as` already reject it.
 - The result type is the plain operator's type after the usual arithmetic
   conversions. A compound assignment, `++` or `--` checks against the type
   of the object it stores to, so `c: i8 = 127; c++;` and
@@ -150,10 +186,14 @@ p2.cpp2(8) unsigned int fnv1a(cpp2::impl::in<std::basic_string_view<char> >): Ar
   turns off checked arithmetic alone.
 - A run-time violation reports `integer addition overflow`,
   `integer subtraction overflow`, `integer multiplication overflow`,
-  `integer division overflow`, `integer remainder overflow` or
-  `integer negation overflow` through `cpp2::arithmetic_safety`. After a
-  handler that returns, the result is the wrapped value: `MIN` for
-  `MIN / -1`, `0` for `MIN % -1`. The
+  `integer division overflow`, `integer remainder overflow`,
+  `integer negation overflow`,
+  `integer shift count is negative or not less than the width` or
+  `floating-point to integer conversion out of range` through
+  `cpp2::arithmetic_safety`. After a handler that returns, the result is the
+  wrapped value: `MIN` for `MIN / -1`, `0` for `MIN % -1`; a shift uses the
+  count modulo the width, and a conversion saturates to `T`'s minimum or
+  maximum, or is 0 for a NaN. The
   translator adds no diagnostics.
 
 Full entry: [`EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
@@ -162,6 +202,7 @@ Tests:
 [`checked_arithmetic.cpp2`](../../tests/ports/experiments/checked_arithmetic.cpp2),
 [`checked_arithmetic_wrapping.cpp2`](../../tests/ports/experiments/checked_arithmetic_wrapping.cpp2),
 [`checked_arithmetic_division.cpp2`](../../tests/ports/experiments/checked_arithmetic_division.cpp2),
+[`checked_arithmetic_shift.cpp2`](../../tests/ports/experiments/checked_arithmetic_shift.cpp2),
 [`checked_arithmetic_quantity.cpp2`](../../tests/ports/experiments/checked_arithmetic_quantity.cpp2),
 [`exclusivity_checked_arithmetic_error.cpp2`](../../tests/ports/experiments/exclusivity_checked_arithmetic_error.cpp2),
 [`experiment_checked_arithmetic_test.cpp`](../../tests/unit/experiment_checked_arithmetic_test.cpp).

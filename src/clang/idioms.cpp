@@ -267,7 +267,10 @@ auto checked_subscript(const CallExpr* call) -> const FunctionDecl* {
 auto checked_operator(const CallExpr* call, const FunctionDecl*& target) -> bool {
     target = nullptr;
     const auto* function = call->getDirectCallee();
-    if (!function || !function->getIdentifier() || !function->getName().starts_with("checked_")) return false;
+    // A helper, or an operator of a helper class such as `checked_shift_operand`.
+    const auto* method = dyn_cast_or_null<CXXMethodDecl>(function);
+    const NamedDecl* named = method ? static_cast<const NamedDecl*>(method->getParent()) : function;
+    if (!named || !named->getIdentifier() || !named->getName().starts_with("checked_")) return false;
     const auto* scope = dyn_cast<NamespaceDecl>(function->getDeclContext()->getEnclosingNamespaceContext());
     if (!scope || !scope->getIdentifier() || scope->getName() != "cpp2" ||
         !scope->getDeclContext()->getRedeclContext()->isTranslationUnit()) {

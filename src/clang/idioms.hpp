@@ -97,8 +97,8 @@ private:
 [[nodiscard]] auto checked_subscript(const clang::CallExpr* call) -> const clang::FunctionDecl*;
 
 // Whether `call` calls one of `runtime/cpp2checked.h`'s arithmetic helpers,
-// `cpp2::checked_add` and the like, which checked-arithmetic lowers the
-// operators to. `target` is then the operator function that the helper's
+// `cpp2::checked_add` and the like, or an operator of `checked_shift_operand`,
+// which checked-arithmetic lowers the operators to. `target` is then the operator function that the helper's
 // plain operator calls on operands other than integers, or null.
 [[nodiscard]] auto checked_operator(const clang::CallExpr* call, const clang::FunctionDecl*& target) -> bool;
 

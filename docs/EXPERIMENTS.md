@@ -370,9 +370,17 @@ entry here is the reference for its exact rules and implementation.
   too, so `i - 1` for `i: u32 = 0` is a violation; arithmetic meant to wrap,
   such as a hash, calls `wrapping_add`, `wrapping_sub` or `wrapping_mul`
   (`h.wrapping_mul(p)`), which compute the plain operator's result modulo 2^N
-  and are support names like `unchecked_div`. Touches
+  and are support names like `unchecked_div`. `a << n` and `a >> n` lower to
+  `cpp2::checked_shift(a) << n`, which for an integer `a` reports a count
+  that is negative or not less than the promoted width and otherwise passes
+  `a`, such as a stream, to the operator, except for a literal count, which
+  the compiler checks; `<<=` and `>>=` lower to
+  `checked_shl_assign` and `checked_shr_assign`. `T(x)` that converts by
+  `static_cast`, other than of a literal, converts
+  `cpp2::checked_conversion<T>(x)`, which reports a floating-point value out
+  of an integer `T`'s range. Touches
   `src/cpp1_expression_renderer.cpp` (`render_checked_arithmetic`,
-  `wrapping_names`), `src/include_policy.cpp`, `src/lowering.cpp`,
+  `render_checked_shift`, `checked_conversion`, `wrapping_names`), `src/include_policy.cpp`, `src/lowering.cpp`,
   `src/emitter.cpp`, `runtime/cpp2checked.h` and `src/clang/idioms.cpp`
   (`checked_operator`, which binds a helper call as its operator).
 - [`delegate`](experiments/delegate.md) (none): `@delegate<member>` generates, for each public function

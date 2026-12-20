@@ -390,6 +390,84 @@ int main() {
     }
 }
 
+TEST_CASE("shifts by a variable count and conversions to an integer type go through the checked helpers",
+          "[experiments][checked-arithmetic]") {
+    const auto result = translate(
+        "#include <iostream>\n"
+        "f: (a: int, n: int, d: double) -> int = {\n"
+        "    x := a << n;\n"
+        "    y := a >> n << 1;\n"
+        "    x <<= n;\n"
+        "    y >>= n;\n"
+        "    std::cout << x << std::endl;\n"
+        "    constant := 1 << 3;\n"
+        "    i := int(d);\n"
+        "    j := d.i64();\n"
+        "    literal := int(2.0);\n"
+        "    negated := int(-2.0);\n"
+        "    return x + y + constant + i + literal + negated + int(j);\n"
+        "}\n");
+    for (const auto& issue : result.diagnostics) INFO(issue.message);
+    REQUIRE_FALSE(result.has_errors());
+    const auto& cpp1 = result.cpp1;
+    INFO(cpp1);
+    for (const auto* text : {"auto x = cpp2::checked_shift(a) << n;",
+                             "auto y = cpp2::checked_shift(a) >> n << 1;",
+                             "    cpp2::checked_shl_assign(x, n);\n", "    cpp2::checked_shr_assign(y, n);\n",
+                             "cpp2::checked_shift(cpp2::checked_shift(std::cout) << x) << std::endl;",
+                             "auto constant = 1 << 3;",
+                             "auto i = static_cast<int>(cpp2::checked_conversion<int>(d));",
+                             "auto j = static_cast<cpp2::i64>(cpp2::checked_conversion<cpp2::i64>(d));",
+                             "auto literal = static_cast<int>(2.0);", "auto negated = static_cast<int>(-2.0);"}) {
+        CAPTURE(text);
+        CHECK(cpp1.find(text) != std::string::npos);
+    }
+}
+
+TEST_CASE("a shift count out of range and an out-of-range conversion to an integer are violations",
+          "[experiments][checked-arithmetic]") {
+    const auto ran = compile_and_run(
+        "#include <iostream>\n"
+        "#include <limits>\n"
+        "main: () -> int = {\n"
+        "    cpp2::arithmetic_safety.set_handler(:(msg: * const char, copy _: std::source_location) = {\n"
+        "        std::cout << \"violation: \" << msg << \"\\n\";\n"
+        "    });\n"
+        "    one: i32 = 1;\n"
+        "    c: i8 = 1;\n"
+        "    for (0, 31, 32, -1) do (n) {\n"
+        "        r := one << n;\n"
+        "        std::cout << \"shift \" << n << \": \" << r << \"\\n\";\n"
+        "    }\n"
+        "    c <<= 20;\n"
+        "    std::cout << \"narrow \" << (c as int) << \"\\n\";\n"
+        "    for (255.9, -0.9, 256.0, -1.0, std::numeric_limits<double>::quiet_NaN()) do (d) {\n"
+        "        r := u8(d);\n"
+        "        std::cout << \"u8 \" << (r as int) << \"\\n\";\n"
+        "    }\n"
+        "    big: double = 9223372036854775808.0;\n"
+        "    low := i64(-big);\n"
+        "    std::cout << \"i64 \" << low << \"\\n\";\n"
+        "    high := big.i64();\n"
+        "    std::cout << \"i64 \" << high << \"\\n\";\n"
+        "    std::cout << \"bool \" << bool(big) << \"\\n\";\n"
+        "    return 0;\n"
+        "}\n", "checked-shift-conversion");
+    CHECK(ran.exit_status == 0);
+    CHECK(ran.output ==
+          "shift 0: 1\nshift 31: -2147483648\n"
+          "violation: integer shift count is negative or not less than the width\nshift 32: 1\n"
+          "violation: integer shift count is negative or not less than the width\nshift -1: -2147483648\n"
+          "narrow 0\n"
+          "u8 255\nu8 0\n"
+          "violation: floating-point to integer conversion out of range\nu8 255\n"
+          "violation: floating-point to integer conversion out of range\nu8 0\n"
+          "violation: floating-point to integer conversion out of range\nu8 0\n"
+          "i64 -9223372036854775808\n"
+          "violation: floating-point to integer conversion out of range\ni64 9223372036854775807\n"
+          "bool 1\n");
+}
+
 TEST_CASE("checked arithmetic changes nothing unless enabled",
           "[experiments][checked-arithmetic]") {
     const auto source = std::string{
