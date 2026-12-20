@@ -340,7 +340,7 @@ public:
         if (statement.kind == statement_kind::for_statement && loop != nullptr && &text == &loop->condition) {
             ranges_[&statement] = {contents(tree, *whole, value), spelled(tree, *whole), elements_refer(tree, *whole, value)};
         }
-        if (kind == flow::text_kind::initializer) initializer_ = initialized{std::move(value), &tree, whole, std::move(items)};
+        if (kind == flow::text_kind::initializer || kind == flow::text_kind::binding) initializer_ = initialized{std::move(value), &tree, whole, std::move(items)};
         if (summary_ != nullptr && statement.kind == statement_kind::return_statement) returned(tree, *whole, value);
         check_range(statement, text, state, context);
     }

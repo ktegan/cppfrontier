@@ -379,6 +379,7 @@ struct path_state final {
 enum class text_kind : std::uint8_t {
     statement,    // an expression statement, where `name = value` may construct
     initializer,  // of a value, which a whole name passes on
+    binding,      // of an object that a name refers to, as an `inout` statement parameter's
     condition,
     other,
 };
@@ -670,7 +671,7 @@ private:
             evaluate(statement, parameter.initializer, state, context, loop_depth,
                      passing == passing_style::copy || passing == passing_style::move ||
                              passing == passing_style::forward
-                         ? text_kind::initializer : text_kind::other,
+                         ? text_kind::initializer : text_kind::binding,
                      scopes_.at(parameter));
             if (const auto* entry = scopes_.declared_as(parameter.value)) {
                 client_.declare(state.facts, *entry, loop_depth);

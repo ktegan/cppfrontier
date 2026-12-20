@@ -1418,3 +1418,36 @@ main: () = {
     CHECK(found[1] == "invalidated-view 13: r refers into a.items, which 'a.items.push_back(2)' on line 12 may invalidate");
     CHECK(found[2].starts_with("range-invalidated 14: 'p*.push_back(x)' changes v, the range"));
 }
+
+TEST_CASE("a statement parameter refers to its argument as a reference local does",
+          "[experiments][invalidated-view]") {
+    const auto result = translate(R"(main: () = {
+    v: std::vector<int> = (1, 2);
+    a := v[0]&;
+    (inout w := v) { w.push_back(3); }
+    std::cout << a*;
+    b := v[0]&;
+    (copy w := v) { w.push_back(3); }
+    std::cout << b*;
+    c := v[0]&;
+    (in w := v) { std::cout << w.size(); }
+    std::cout << c*;
+    d := v[0]&;
+    (inout w := v) { (inout u := w) { u.push_back(3); } }
+    std::cout << d*;
+    (in e := v[0]) { v.push_back(3); std::cout << e; }
+    for v do (x) { (inout u := v) u.push_back(x); }
+    f := v[0]&;
+    (move w := (move v)) { std::cout << w.size(); }
+    std::cout << f*;
+}
+)");
+    const auto found = views(result);
+    INFO(Catch::rangeToString(found));
+    REQUIRE(found.size() == 5);
+    CHECK(found[0] == "invalidated-view 5: a refers into v, which 'w.push_back(3)' on line 4 may invalidate");
+    CHECK(found[1] == "invalidated-view 14: d refers into v, which 'u.push_back(3)' on line 13 may invalidate");
+    CHECK(found[2] == "invalidated-view 15: e refers into v, which 'v.push_back(3)' on line 15 may invalidate");
+    CHECK(found[3].starts_with("range-invalidated 16: 'u.push_back(x)' changes v, the range"));
+    CHECK(found[4] == "invalidated-view 19: f refers into v, which 'move v' on line 18 moves from");
+}

@@ -60,7 +60,10 @@ of `this`, a capture of a function expression and a pointer stored in
 another object: what the callee changes through them is what its caller's
 arguments point to. A pointer to a pointer refers into what that pointer
 does, so `pp := p&` with `p := v&` makes `pp**.push_back(1)` a change of
-`v`, after P1179's psets of psets.
+`v`, after P1179's psets of psets. An `in`, `inout` or `forward`
+statement parameter refers to its argument's object, as a reference does,
+so `(inout w := v) { w.push_back(3); }` is a change of `v`; a `copy` one
+is an object of its own, and `(move w := (move v))` moves from `v`.
 
 ### Borrows held by other objects
 
