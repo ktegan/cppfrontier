@@ -33,13 +33,16 @@ const auto this_object = scope_entry{};
 // iterator, rather than an element's address. In a summarized function, a
 // loan of a parameter's `referent` is of what the argument's value refers
 // into rather than of the argument, and at `referent` 2 of what the values
-// there refer into, and so on.
+// there refer into, and so on. `placed`: of an object placed in that
+// storage, which a pointer converted from a pointer to another type points
+// to, and which the storage's scope or owner does not end.
 struct loan final {
     const scope_entry* root = nullptr;
     std::string path;
     std::uint8_t level = 0;
     bool position = false;
     std::uint8_t referent = 0;
+    bool placed = false;
 
     auto operator<=>(const loan&) const = default;
 };
@@ -105,6 +108,7 @@ auto within_loan(loan base, const loan& value) -> loan {
         base.level = deepest;
     }
     base.position = base.position || value.position;
+    base.placed = base.placed || value.placed;
     return base;
 }
 
@@ -1017,7 +1021,8 @@ private:
             if (!type || !info(*type).pointer) continue;
             const auto at = token_at(text, argument.first, statement);
             const auto& to = values[index].to;
-            if (const auto origin = std::ranges::find(to, std::uint8_t{0}, &loan::referent); origin != to.end()) {
+            const auto origin = std::ranges::find_if(to, [](const loan& value) { return value.referent == 0 && !value.placed; });
+            if (origin != to.end()) {
                 if (summary_ != nullptr || !first_report(origin->root, at, "owned-borrow", context)) continue;
                 const auto* found = facts.locals.find(origin->root);
                 const auto into = origin->root == &this_object ? std::string{"this"}
@@ -1515,6 +1520,11 @@ private:
             const auto refers = !through && operand_type &&
                 (borrow(*operand_type) || (!owner(*operand_type) && info(*operand_type).may_refer));
             auto from = through || refers ? value.to : value.in;
+            // A pointer converted to point to another type points to an object placed in that storage.
+            const auto result_pointee = type && info(*type).pointer ? info(*type).pointee : std::nullopt;
+            if (refers && pointer && pointee && result_pointee && !in_.known.same(*pointee, *result_pointee)) {
+                for (auto& each : from) each.placed = true;
+            }
             if (!through && !refers && at && !at->path.empty()) from = member_of(from, at->path);
             if (!refers) {
                 const auto levels = at ? std::max(1, at->depth - (through ? 1 : 0)) : 1;

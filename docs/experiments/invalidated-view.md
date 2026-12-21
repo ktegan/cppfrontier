@@ -440,7 +440,10 @@ main: () = {
 The check trusts that:
 
 - nothing writes through a `const_cast`, and no `reinterpret_cast` or
-  other cast rereads memory as another type;
+  other cast rereads memory as another type: a pointer converted to point
+  to another type, as `unchecked_cast<*T>(storage.data())`, points to an
+  object placed in that storage, which the storage's scope or owner does
+  not end;
 - pointer arithmetic stays within its element, never reaching a
   neighbouring element or field;
 - markings and borrow rules files are true;
@@ -516,7 +519,9 @@ it does not, mark it 'gsl::lifetime_const' or give it a borrow rule`, or
   nothing else owns, as 'release()' returns`, or `'std::destroy_at' ends
   the lifetime of what s& points to, ...`, for a pointer known to refer
   into an object of the program, at a parameter marked
-  `cpp2::takes_ownership`. A local pointer given to such a
+  `cpp2::takes_ownership`, other than to an object placed in its storage
+  (Assumptions), as `std::destroy_at` of a `T` constructed in an array of
+  `std::max_align_t` takes. A local pointer given to such a
   function refers into the owner it makes or changes afterwards, and one
   given to a function that makes no owner, as `std::free(p)`, points to no
   object: a later use is `invalidated-view`, `p points to what

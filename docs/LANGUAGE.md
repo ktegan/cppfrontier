@@ -3669,7 +3669,9 @@ leaves open.
   one do, since that object's scope or owner ends it too:
   `a: std::unique_ptr<int> = (x&);` and `std::shared_ptr<int>(o.get())`.
   A pointer that nothing else owns, as `o.release()` returns, or a parameter
-  is accepted. A local pointer given to an owner refers into it afterwards,
+  is accepted, and so is one converted to point to another type than the
+  storage it points into, as `unchecked_cast<*T>(buffer.data())`, which
+  points to an object placed there. A local pointer given to an owner refers into it afterwards,
   so its use after the owner's scope ends or after `u.reset()` is
   `invalidated-view`, and one given to `std::free` or `std::destroy_at`
   points to no object, so `std::free(p); std::free(p);` is too.

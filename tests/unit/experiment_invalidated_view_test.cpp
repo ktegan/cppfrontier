@@ -1669,6 +1669,28 @@ TEST_CASE("an owner made or reset from a pointer into an object of the program i
     CHECK(std::ranges::count(result.diagnostics, std::string{"owned-borrow"}, &cppfrontier::diagnostic::code) == 7);
 }
 
+TEST_CASE("an object placed in storage of another type may have its lifetime ended", "[invalidated-view][clang-diag]") {
+    const auto result = translate(R"(slot: @struct type = { storage: std::array<std::max_align_t, 8> = (); }
+object_at: (inout s: slot) -> *std::string = std::launder(unchecked_cast<*std::string>(s.storage.data()));
+main: () -> int = {
+    s: slot = ();
+    _ = std::construct_at(unchecked_cast<*std::string>(s.storage.data()), "a");
+    std::destroy_at(object_at(s));
+    _ = s;
+    t: std::string = "b";
+    std::destroy_at(unchecked_cast<*std::string>(t&));
+    v: std::vector<std::max_align_t> = (8);
+    p := unchecked_cast<*int>(v.data());
+    v.push_back(std::max_align_t());
+    return p*;
+}
+)");
+    INFO(Catch::rangeToString(all(result)));
+    CHECK(has(result, "owned-borrow", 9));
+    CHECK(std::ranges::count(result.diagnostics, std::string{"owned-borrow"}, &cppfrontier::diagnostic::code) == 1);
+    CHECK(has(result, "invalidated-view", 13));
+}
+
 TEST_CASE("an owner made from a pointer that nothing else owns is not owned-borrow", "[invalidated-view][clang-diag]") {
     const auto result = translate(R"(make: () -> *int = { return new<int>(3).release(); }
 f: (p: *int) -> std::unique_ptr<int> = std::unique_ptr<int>(p);
