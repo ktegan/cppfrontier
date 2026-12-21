@@ -11,10 +11,10 @@ default, so the default language never changes.
   with their descriptions. An unknown name is an error. The flag is matched
   in full, unlike upstream's flags, so it does not shorten their unique
   prefixes.
-- Language server: the `initialize` request's
-  `initializationOptions: {"experiments": ["name", ...]}` applies to every
-  document of the session; `"all"` enables every one. An unknown name fails
-  `initialize` with `Invalid params`.
+- Language server: the same flag in the `initialize` request's
+  `initializationOptions: {"flags": ["-experiment=name", ...]}` applies to
+  every document of the session. An unknown name fails `initialize` with
+  `Invalid params`.
 - An experiment that builds on another, such as `@given` on `@trait`, enables
   it: `-experiment=given` also enables `trait`. Experiments are independent
   otherwise, and new metafunctions are experiments like any other, so without

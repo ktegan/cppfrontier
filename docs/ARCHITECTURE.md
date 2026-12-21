@@ -686,8 +686,8 @@ The project, its namespace, include paths and targets are named
 - `src/language_server.cpp`: in-process document snapshots, symbols,
   diagnostics, go to definition, hover and references; with `src/lsp.cpp`
   it is the `cppfrontier_lsp` library. A document's included `.h2` headers
-  are searched beside its file and in the `includeDirectories` of
-  `initializationOptions`, and an open document's text is used for a header
+  are searched beside its file and in the `-I` directories of
+  `initializationOptions.flags`, and an open document's text is used for a header
   at its path; a change to a document, or to a file at a path that an open
   document looked for a header at, translates again each open document
   that includes it (`dependents`). A document is translated
@@ -745,10 +745,19 @@ The project, its namespace, include paths and targets are named
 - `include/cppfrontier/lsp.hpp`, `src/lsp.cpp`, `src/lsp_main.cpp`: the
   `cppfrontier-lsp` executable, a JSON-RPC 2.0 adapter over `language_server`
   on standard input and output with `Content-Length` framing. It handles
-  `initialize` (whose `initializationOptions.experiments` enables experiments and
-  `initializationOptions.includeDirectories` adds include directories, a
-  relative one in the first of `workspaceFolders`, else in `rootUri`, else
-  in the working directory),
+  `initialize` (whose `initializationOptions.flags`, an array of command-line
+  arguments read by `parse_command_line`, sets the options of every
+  document's translation and check; a relative `-I` directory or
+  `-borrow-rules=` path is in the first of `workspaceFolders`, else in
+  `rootUri`, else in the working directory. The flags it takes are those that
+  set what a translation is checked as or against: `-import-std`,
+  `-include-std`, `-pure-cpp2`, `-std=`, `-fno-exceptions`, `-fno-rtti`,
+  `-experiment=name`, the `-no-*-checks`, `-checked-arithmetic`, the borrow
+  checks' flags and `-I`. A flag that the command-line driver alone uses
+  (printing, outputs, the Cpp1 file's content, `-c`, `-exe`, `-g`, `-O`,
+  `-library-hardening`, `-translate-only`, `-experiment=list`), an unknown
+  flag, a file and an invalid value fail `initialize` with `Invalid params`
+  naming it),
   `initialized` (which, for a client that registers them dynamically,
   registers a watcher of `**/*.h2` files), `shutdown`, `exit`, full-sync
   `textDocument/didOpen`/`didChange`/`didClose` (each publishing
@@ -790,6 +799,10 @@ The project, its namespace, include paths and targets are named
   an error that names the rebuild. `src/clang/` is the
   `cppfrontier_clang` library, built without RTTI, and the only code that
   includes Clang's headers; `session.hpp` only declares Clang's types.
+- `src/command_line.cpp`: the command line's flags, read by
+  `parse_command_line` for `src/main.cpp` and for the language server's
+  `initializationOptions.flags`; each flag is marked as setting the
+  translation (`translation_options`) or only the driver.
 - `src/main.cpp`: the command line, compatible with upstream's: its flags and
   unique prefixes (`-help`, `-version`, `-verbose`, `-quiet`,
   `-format-colon-errors`, `-emit-cppfront-info`, `-clean-cpp1`,

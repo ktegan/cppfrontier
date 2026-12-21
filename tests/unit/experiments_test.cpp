@@ -373,11 +373,11 @@ TEST_CASE("owning-last-use knows the type of the value the try operator unwraps"
     CHECK(contains(result, "sink(cpp2::move(p))"));
 }
 
-TEST_CASE("LSP initialization options enable experiments", "[experiments][lsp]") {
-    const auto initialize = [](json::value names) {
+TEST_CASE("LSP initialization flags enable experiments", "[experiments][lsp]") {
+    const auto initialize = [](json::array flags) {
         return json::serialize(json::object{{"jsonrpc", "2.0"}, {"id", 1},
             {"method", "initialize"}, {"params", json::object{{"capabilities", json::object{}},
-                {"initializationOptions", json::object{{"experiments", std::move(names)}}}}}});
+                {"initializationOptions", json::object{{"flags", std::move(flags)}}}}}});
     };
     const auto open = json::serialize(json::object{{"jsonrpc", "2.0"},
         {"method", "textDocument/didOpen"}, {"params", json::object{{"textDocument",
@@ -394,11 +394,11 @@ TEST_CASE("LSP initialization options enable experiments", "[experiments][lsp]")
     CHECK(diagnostics(standard) > 0);
 
     auto experiment = cppfrontier::lsp::session{};
-    static_cast<void>(experiment.handle(initialize(json::array{"defer"})));
+    static_cast<void>(experiment.handle(initialize(json::array{"-experiment=defer"})));
     CHECK(diagnostics(experiment) == 0);
 
     auto unknown = cppfrontier::lsp::session{};
-    const auto replies = unknown.handle(initialize(json::array{"no-such-experiment"}));
+    const auto replies = unknown.handle(initialize(json::array{"-experiment=no-such-experiment"}));
     REQUIRE(replies.size() == 1);
     const auto error = *json::parse(replies[0])->find("error");
     CHECK(error.find("code")->as_number() == -32602);

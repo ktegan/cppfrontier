@@ -1,5 +1,7 @@
 #include <cppfrontier/lsp.hpp>
 
+#include <cppfrontier/command_line.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -350,43 +352,41 @@ auto session::dispatch(const std::string& method, const json::value& params,
         for (auto& checked : check()) notifications.push_back(std::move(checked));
     }
     if (method == "initialize") {
-        // `initializationOptions: {experiments: ["name", ...]}` enables experiments.
-        auto options = translation_options{};
+        // `initializationOptions: {flags: ["-checked-arithmetic", ...]}` gives the
+        // command line's flags that set what a translation is checked as or
+        // against; a relative include directory or borrow rules path is in the
+        // first workspace folder, else in `rootUri`, else in the working directory.
         const auto* settings = params.find("initializationOptions");
-        // `initializationOptions: {includeDirectories: ["dir", ...]}` adds include
-        // directories; a relative one is in the first workspace folder, else in
-        // `rootUri`, else in the working directory.
-        if (const auto* directories =
-                settings != nullptr ? settings->find("includeDirectories") : nullptr) {
-            if (!directories->is_array()) throw invalid_params{};
-            auto workspace = std::filesystem::path{};
-            const auto* folders = params.find("workspaceFolders");
-            const auto* root = params.find("rootUri");
-            if (folders != nullptr && folders->is_array() && !folders->as_array().empty()) {
-                const auto* folder = folders->as_array().front().find("uri");
-                if (folder != nullptr && folder->is_string()) {
-                    workspace = uri_path(folder->as_string());
-                }
-            }
-            else if (root != nullptr && root->is_string()) {
-                workspace = uri_path(root->as_string());
-            }
-            for (const auto& directory : directories->as_array()) {
-                if (!directory.is_string()) throw invalid_params{};
-                const auto path = std::filesystem::path{directory.as_string()};
-                options.include_directories.push_back(
-                    workspace.empty() ? path.string() : (workspace / path).string());
+        auto arguments = std::vector<std::string>{};
+        if (const auto* flags = settings != nullptr ? settings->find("flags") : nullptr) {
+            if (!flags->is_array()) throw invalid_params{};
+            for (const auto& flag : flags->as_array()) {
+                if (!flag.is_string()) throw invalid_params{};
+                arguments.push_back(flag.as_string());
             }
         }
-        if (const auto* names = settings != nullptr ? settings->find("experiments") : nullptr) {
-            if (!names->is_array()) throw invalid_params{};
-            for (const auto& name : names->as_array()) {
-                if (!name.is_string()) throw invalid_params{};
-                if (!options.experiments.enable(name.as_string())) {
-                    throw invalid_params{"Invalid params: unknown experiment '" +
-                                         name.as_string() + "'"};
-                }
-            }
+        auto parsed = parse_command_line(arguments);
+        if (!parsed.error.empty()) throw invalid_params{"Invalid params: " + parsed.error};
+        if (!parsed.driver_flags.empty()) {
+            throw invalid_params{"Invalid params: the language server does not take " +
+                                 parsed.driver_flags.front() + ", which sets no check"};
+        }
+        if (!parsed.files.empty()) {
+            throw invalid_params{"Invalid params: '" + parsed.files.front() + "' is not a flag"};
+        }
+        auto root_path = std::filesystem::path{};
+        const auto* folders = params.find("workspaceFolders");
+        const auto* root = params.find("rootUri");
+        if (folders != nullptr && folders->is_array() && !folders->as_array().empty()) {
+            const auto* folder = folders->as_array().front().find("uri");
+            if (folder != nullptr && folder->is_string()) root_path = uri_path(folder->as_string());
+        }
+        else if (root != nullptr && root->is_string()) {
+            root_path = uri_path(root->as_string());
+        }
+        auto& options = parsed.translation;
+        for (auto* paths : {&options.include_directories, &options.borrow_rules}) {
+            for (auto& path : *paths) path = (root_path / path).string();
         }
         server_ = language_server{std::move(options)};
         initialized_ = true;

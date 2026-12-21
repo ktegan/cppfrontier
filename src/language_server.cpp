@@ -679,7 +679,8 @@ auto lowered_header_guard(const std::string& path) -> std::string {
 }
 
 auto session_options(const translation_options& options) -> clang_session_options {
-    auto result = clang_session_options{.standard_library = options.standard_library};
+    auto result = clang_session_options{.standard = options.standard,
+                                        .standard_library = options.standard_library};
     // The precompiled runtime has exceptions and RTTI.
     result.precompiled_runtime = options.exceptions && options.rtti;
     if (!options.exceptions) result.extra_arguments.emplace_back("-fno-exceptions");
