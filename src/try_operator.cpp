@@ -9,7 +9,6 @@
 #include "cpp1_expression_renderer.hpp"
 #include "ir_walk.hpp"
 #include "parser_context.hpp"
-#include "scope_model.hpp"
 
 #include <algorithm>
 #include <map>
@@ -22,8 +21,6 @@
 
 namespace cppfrontier {
 namespace {
-
-constexpr auto experiment = std::string_view{"try-operator"};
 
 // The error of a `?` in a function whose return type, `written`, or a deduced
 // one when empty, is not one `try_failure` can build.
@@ -159,9 +156,8 @@ auto uses_of(const parsed_expression& text) -> text_uses {
 
 class checker final {
 public:
-    checker(const scope_model& scopes, const token_list& tokens,
-            std::vector<diagnostic>& diagnostics)
-        : scopes_{scopes}, tokens_{tokens}, diagnostics_{diagnostics} {}
+    checker(const token_list& tokens, std::vector<diagnostic>& diagnostics)
+        : tokens_{tokens}, diagnostics_{diagnostics} {}
 
     // The spans of the statements and declarations with an error.
     std::vector<source_span> failed;
@@ -184,7 +180,6 @@ public:
     }
 
 private:
-    const scope_model& scopes_;
     const token_list& tokens_;
     std::vector<diagnostic>& diagnostics_;
     std::set<const function_body*> checked_;
@@ -353,7 +348,7 @@ auto check_try_return_type(const check_input& input, std::vector<diagnostic>& di
     if (input.types == nullptr) return;
     const auto& known = *input.types;
     auto ignored = std::vector<diagnostic>{};
-    auto check = checker{input.scopes, input.tokens, ignored};
+    auto check = checker{input.tokens, ignored};
     ir_detail::visit_declarations(input.program.declarations,
                                   [&](const ir_declaration& declaration) { check.check(declaration); });
     const auto entities = typed_entities{input.program};
@@ -389,7 +384,7 @@ auto check_try_return_type(const check_input& input, std::vector<diagnostic>& di
 
 auto check_try_operator(const check_input& input, std::vector<diagnostic>& diagnostics) -> void {
     const auto& program = input.program;
-    auto check = checker{input.scopes, input.tokens, diagnostics};
+    auto check = checker{input.tokens, diagnostics};
     ir_detail::visit_declarations(program.declarations,
                                   [&](const ir_declaration& declaration) { check.check(declaration); });
     // A statement whose `?` is an error does not return early: the safety

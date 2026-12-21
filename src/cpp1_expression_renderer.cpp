@@ -596,12 +596,6 @@ private:
                                        : std::string_view{};
     }
 
-    // The token at `index` as keyword rules read it, `__identifier__type` for
-    // an escaped name.
-    [[nodiscard]] auto keyword(std::size_t index) const -> std::string_view {
-        return index < tokens_->size() ? keyword_text((*tokens_)[index]) : std::string_view{};
-    }
-
     [[nodiscard]] auto leading(std::size_t index) const -> std::string {
         const auto& value = (*tokens_)[index].leading;
         const auto blank = std::all_of(value.begin(), value.end(),

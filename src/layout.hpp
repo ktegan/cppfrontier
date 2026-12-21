@@ -524,7 +524,6 @@ private:
     // Finds the member aliases defined early.
     auto find_early_aliases(const ir_declaration& declaration) -> void;
 
-    const ir_program& input_;
     const ir_detail::emitted_declarations declarations_;
     const cpp1_model& cpp1_;
     const scope_model& scopes_;

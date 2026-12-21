@@ -73,8 +73,6 @@ public:
         else place(record.text, record.tags, false);
     }
 
-    auto place(const tag_record& record) -> void { place(record, locate(record)); }
-
     // Where `text` is, ignoring the places taken.
     [[nodiscard]] auto find_untaken(std::string_view text) const -> std::optional<std::uint32_t> {
         auto placer = tag_placer{text_, tags_};

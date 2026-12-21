@@ -50,7 +50,7 @@ struct loan final {
     // A borrow that a function expression's capture of an address, `x&$`, holds.
     bool captured = false;
 
-    auto operator<=>(const loan&) const = default;
+    bool operator==(const loan&) const = default;
 };
 using loans = std::vector<loan>;
 

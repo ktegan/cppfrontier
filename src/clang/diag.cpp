@@ -175,7 +175,6 @@ public:
         : sources_{sources}, offset_{offset}, header_{header} {}
 
     bool shouldVisitTemplateInstantiations() const { return false; }
-    bool shouldVisitLambdaBodies() const { return true; }
 
     bool VisitFunctionDecl(FunctionDecl* function) {
         const auto* body = function->getBody();

@@ -117,7 +117,7 @@ piece_graph::piece_graph(const ir_program& input, const source_text& source, con
                          const lowering_options& options, std::string_view returns_space,
                          const std::string& header_guard, std::size_t top_index,
                          std::size_t tail_index)
-    : input_{input}, declarations_{input}, source_{source}, cpp1_{cpp1}, regions_{cpp1.regions},
+    : declarations_{input}, source_{source}, cpp1_{cpp1}, regions_{cpp1.regions},
       scopes_{scopes}, bindings_{bindings}, scan_{scan}, neighbors_{neighbors},
       layout_{layout}, heads_{heads}, forms_{forms}, early_{early},
       expressions_{expressions}, context_{context}, options_{options},

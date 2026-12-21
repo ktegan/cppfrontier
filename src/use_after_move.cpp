@@ -641,12 +641,6 @@ private:
                            [](const std::optional<passing>& how) { return how && takes_value(*how); });
     }
 
-    // Whether moves are followed in this function: for every name under
-    // `use-after-move`, and for values of `@linear` types.
-    [[nodiscard]] auto follows_moves() const -> bool {
-        return in_.use_after_move || !in_.linear.empty();
-    }
-
     // Whether `entry` has no report `code` at `at` yet, which records it.
     // While a loop is analyzed again, only `move-in-loop`, a report of `carried`, is made.
     [[nodiscard]] auto first_report(const scope_entry& entry, std::string_view code,

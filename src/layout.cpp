@@ -645,7 +645,7 @@ program_layout::program_layout(const ir_program& input, const cpp1_model& cpp1, 
                                const declaration_bindings& bindings, const declaration_scan& scan,
                                const cpp1_neighbors& neighbors, program_aliases& aliases,
                                const lowering_context& context, std::string_view returns_space)
-    : input_{input}, declarations_{input}, cpp1_{cpp1}, scopes_{scopes}, bindings_{bindings},
+    : declarations_{input}, cpp1_{cpp1}, scopes_{scopes}, bindings_{bindings},
       scan_{scan}, neighbors_{neighbors}, aliases_{aliases}, context_{context},
       returns_space_{returns_space} {
     find_names();

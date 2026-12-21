@@ -256,32 +256,6 @@ private:
             (bound == parts.binding ? "'as' binding" : "destructuring")});
     }
 
-
-    static auto spelled(const expression_text& text, const expression& node) -> std::string {
-        auto result = std::string{};
-        const auto word = [](char value) {
-            return std::isalnum(static_cast<unsigned char>(value)) != 0 || value == '_';
-        };
-        for (auto index = node.first; index < node.last; ++index) {
-            // A capture or function expression as written, `x$` for `_0`.
-            const auto* rewritten = text.rewritten_at(index);
-            const auto& token = rewritten != nullptr ? rewritten->written : text.tokens[index].text;
-            // Adjacent string literals, `"a" "b"`, are spelled apart, and so
-            // is a word after an operand, `(x) as T` or `x$ as T`.
-            if (!result.empty() && !token.empty() &&
-                ((word(token.front()) &&
-                  (word(result.back()) ||
-                   std::string_view{")]$\"'"}.find(result.back()) != std::string_view::npos)) ||
-                 (index > node.first &&
-                  text.tokens[index - 1].kind == expression_token_kind::string &&
-                  text.tokens[index].kind == expression_token_kind::string))) {
-                result += ' ';
-            }
-            result += token;
-        }
-        return result;
-    }
-
     const scope_model& scopes_;
     std::vector<diagnostic>& diagnostics_;
     // The text being checked, which locates its tokens, and the path from it
@@ -296,11 +270,6 @@ private:
         auto path = path_;
         path.push_back(token);
         return interpolated_span(*located_, path).value_or(span);
-    }
-
-    // Where the tokens [first, last) of the text or interpolation being checked are.
-    auto span_of(std::size_t first, std::size_t last, source_span span) const -> source_span {
-        return {span_of(first, span).begin, span_of(last - 1, span).end};
     }
 };
 

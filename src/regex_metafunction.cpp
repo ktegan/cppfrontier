@@ -804,16 +804,6 @@ public:
     auto grab_until_one_of(std::string_view end, std::string& result) -> bool {
         return grab_until_impl(end, result, true);
     }
-    auto grab_n(int n, std::string& result) -> bool {
-        const auto count = static_cast<std::size_t>(n);
-        if (pos_ + count > regex_.size()) {
-            result.clear();
-            return false;
-        }
-        result = regex_.substr(pos_, count);
-        pos_ += count - 1;
-        return true;
-    }
     auto grab_number() -> std::string {
         const auto start = pos_;
         auto search = pos_;

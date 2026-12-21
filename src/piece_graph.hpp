@@ -285,7 +285,6 @@ private:
         -> std::optional<std::uint32_t>;
     [[nodiscard]] auto directive_at(std::uint32_t line) const -> std::string;
 
-    const ir_program& input_;
     const ir_detail::emitted_declarations declarations_;
     const source_text& source_;
     const cpp1_model& cpp1_;

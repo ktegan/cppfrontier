@@ -46,7 +46,6 @@ public:
     region_writer(const region_writer&) = delete;
     auto operator=(const region_writer&) -> region_writer& = delete;
 
-    [[nodiscard]] auto ambient() const -> const std::vector<std::size_t>& { return chains_.ambient(); }
     [[nodiscard]] auto chain_at(std::uint32_t line) const -> const std::vector<std::size_t>& {
         return chains_.chain_at(line);
     }

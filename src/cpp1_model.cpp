@@ -258,15 +258,6 @@ private:
         return at;
     }
 
-    auto skip_template_head(std::size_t at) const -> std::size_t {
-        while (at < tokens_.size() && tokens_[at].is("template")) {
-            const auto end = skip_angles(at + 1);
-            if (end == at + 1) return at + 1;
-            at = end;
-        }
-        return at;
-    }
-
     // Past `[[...]]` and `alignas(...)` at `at`.
     auto skip_attributes(std::size_t at) const -> std::size_t {
         while (at + 1 < tokens_.size()) {
