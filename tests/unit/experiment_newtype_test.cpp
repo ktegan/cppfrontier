@@ -186,6 +186,14 @@ TEST_CASE("@newtype, @quantity and @unit reject what clashes with what they gene
              rejected{"C: @newtype<i32> type = { value: i32 = 0; }\n", "newtype-member-name",
                       "'@newtype' generates the member 'value' holding the underlying value, so "
                       "the type cannot declare its own"},
+             rejected{"C: @newtype<i32 = 3> type = { }\n", "newtype-underlying-type",
+                      "'i32 = 3' cannot be the underlying type of '@newtype', which declares a data "
+                      "member, an alias and an 'in' parameter of that type: '=' is not part of the "
+                      "type - is a ',', '=' or ';' missing?"},
+             rejected{"C: @quantity<const i32> type = { }\n", "newtype-underlying-type",
+                      "'const i32' cannot be the underlying type of '@quantity', which declares a "
+                      "data member, an alias and an 'in' parameter of that type: an 'in' parameter "
+                      "is always const, 'const' isn't needed and isn't allowed"},
              rejected{"H: type = { protected L: @quantity<float> type = { } }\n", "quantity-scope",
                       "the 'k * q' operator of a @quantity type is declared at namespace scope, "
                       "which cannot name 'L': 'L' is a protected member of 'H'"},

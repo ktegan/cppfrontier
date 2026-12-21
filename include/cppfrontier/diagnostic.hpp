@@ -25,6 +25,12 @@ struct diagnostic final {
     std::vector<diagnostic_note> notes;
 };
 
+// The message of an internal error, a translator bug: `what` happened.
+[[nodiscard]] inline auto internal_error_message(std::string_view what) -> std::string {
+    return "internal error: " + std::string{what} +
+        "; this is a translator bug, please report it with the input that caused it";
+}
+
 [[nodiscard]] inline auto severity_name(diagnostic_severity severity) noexcept -> std::string_view {
     switch (severity) {
     case diagnostic_severity::information: return "information";

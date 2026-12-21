@@ -329,7 +329,8 @@ auto parse_declarations(std::string_view text, const ir_declaration* parent,
                                           program, origin.span, experiments);
     if (!parsed.error.empty()) {
         add_error(diagnostics, origin.span, "trait-generated-code",
-                  "'@trait' generated invalid Cpp2: " + parsed.error);
+                  internal_error_message("'@trait' generated code that is not valid Cpp2 (" +
+                                         parsed.error + ")") + ":\n" + std::string{text});
         return {};
     }
     if (parent == nullptr) {

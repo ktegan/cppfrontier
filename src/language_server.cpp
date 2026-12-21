@@ -57,7 +57,7 @@ namespace {
 auto internal_error(std::string_view what) -> translation_result {
     auto result = translation_result{};
     result.diagnostics.push_back({"internal-error", diagnostic_severity::error, {},
-                                  "internal error: " + std::string{what}});
+                                  internal_error_message(what)});
     return result;
 }
 

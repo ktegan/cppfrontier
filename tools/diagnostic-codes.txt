@@ -224,7 +224,7 @@ interface-final a `final` @interface function
 interface-function-access a non-public @interface function
 interface-function-body an @interface function with a body
 interface-function-this an @interface function without a `this` parameter
-internal-error an internal translator error
+internal-error (internal) an exception inside the translator
 interpolation-comment a comment in a string interpolation
 interpolation-lifetime a string interpolation in a `==` constant
 invalid-alias a malformed alias declaration
@@ -291,7 +291,7 @@ metaclass-after-template-parameters a metafunction after the template parameters
 metaclass-parentheses a metafunction written with `()`
 metafunction-argument a metafunction given arguments it does not take
 metafunction-combination two metafunctions that cannot be combined
-metafunction-generated-code a metafunction that generates code that is not valid Cpp2
+metafunction-generated-code (internal) a built-in metafunction that generated code that is not valid Cpp2
 metafunction-repeated a metafunction applied twice
 metafunction-requires-type a metafunction on a declaration that is not a type
 metafunction-reserved-name a member with a name the metafunction reserves
@@ -335,6 +335,7 @@ nested-wildcard a deduced `_` inside a template argument, alias or type operator
 nesting-too-deep brackets, operators or else-if chains nested too deep
 newtype-composition @newtype, @quantity or @unit combined with a metafunction it cannot follow
 newtype-member-name a member named `value` in a type whose metafunction generates it
+newtype-underlying-type a @newtype or @quantity argument that is not a type a data member, a type alias and an `in` parameter can have
 newtype-without-underlying-type a @newtype or @quantity without its underlying type
 next-clause-list a second `next` clause on one loop, `next i++ next j++`
 no-conversion (Clang) an initialization from a type that does not convert to the object's type
@@ -452,7 +453,7 @@ trait-function-body a trait function with a body
 trait-function-contract a trait function with contracts
 trait-function-form a trait function that is a template or an operator
 trait-function-this a trait function without `this` or `inout this`
-trait-generated-code an @trait that generates code that is not valid Cpp2
+trait-generated-code (internal) an @trait that generated code that is not valid Cpp2
 trait-generated-name a declaration with a name a trait generates
 trait-generic-parameter a trait function parameter without a type, or `forward`
 trait-member-kind a trait member that is not a function

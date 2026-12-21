@@ -1315,8 +1315,8 @@ auto add_generated_members(ir_program& program, ir_declaration& type, const std:
     auto parsed = parse_generated_members(text, type, program, type.span, experiments);
     if (!parsed.error.empty()) {
         diagnostics.push_back({"metafunction-generated-code", diagnostic_severity::error,
-                               type.span, "generated code is not valid Cpp2 (" + parsed.error +
-                                   "):\n" + text});
+                               type.span, internal_error_message("a metafunction generated code that is not valid "
+                                                          "Cpp2 (" + parsed.error + ")") + ":\n" + text});
         return;
     }
     auto printed = ir_declaration::generated_member{text, std::nullopt, {}};
@@ -3485,6 +3485,22 @@ auto apply_newtype(metafunction_context& context) -> void {
         diagnostics.push_back({std::move(code), diagnostic_severity::error, declaration.span,
                                std::move(message)});
     };
+    // The underlying type is that of the member `value`, of an alias and of
+    // an `in` parameter, as the generated code declares them.
+    auto probe = ir_program{};
+    probe.symbols = context.program.symbols;
+    if (const auto failed = parse_generated_members(
+            "value: " + underlying + ";\ncpp2_newtype_rep: type == " + underlying +
+                ";\noperator=: (out this, v: " + underlying + ") = { }",
+            declaration, probe, declaration.span, context.experiments).error;
+        !failed.empty()) {
+        diagnostics.push_back({"newtype-underlying-type", diagnostic_severity::error,
+                               context.argument_span(0),
+                               "'" + underlying + "' cannot be the underlying type of '@" +
+                                   std::string{metaclass} + "', which declares a data member, an "
+                                   "alias and an 'in' parameter of that type: " + failed});
+        return;
+    }
     if (std::any_of(declaration.members.begin(), declaration.members.end(),
                     [](const ir_declaration& member) { return member.name == "value"; })) {
         return error("newtype-member-name", "'@" + std::string{metaclass} + "' generates the "

@@ -173,7 +173,9 @@ exponent-list:
   that encloses it is a template.
 - A unit is its dimensions: two non-template `@unit` types with the same
   underlying type and exponents would be one type, and are rejected.
-- The underlying type may be any type-id, such as `@newtype<std::vector<i32>>`.
+- The underlying type may be any type-id that a data member, a type alias
+  and an `in` parameter can be declared with, such as `@newtype<std::vector<i32>>`;
+  `_`, a `const` type and an expression are not.
 - `@unit` exponents are in the order length, mass, time, current,
   temperature, amount of substance, luminous intensity. Each is an integer
   literal in any base, without a suffix, as an `@enum` value is, so `010`
@@ -191,6 +193,9 @@ exponent-list:
   types. Other operators are free functions written by the user.
 - `newtype-without-underlying-type`: `@newtype`, `@quantity` or `@unit` has
   no type argument.
+- `newtype-underlying-type`: the argument of `@newtype` or `@quantity` is
+  not a type that the data member `value` and an `in` parameter can be
+  declared with, as `@newtype<const i32>` or `@newtype<i32 = 3>`.
 - `unit-with-members`: a `@unit` type declares members. Use `@quantity`
   for that.
 - `unit-dimension`: an exponent is not an integer, or there are more than

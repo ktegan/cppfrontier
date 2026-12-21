@@ -8,7 +8,9 @@ is current. A code marked (Clang) is reported by Clang's in-process check
 of the translation (not with `-translate-only`), from Clang's diagnostic
 on the lowered Cpp1, from a runtime static assertion whose message
 begins `cpp2:<code>: `, or from a typed check, which reads the types
-Clang gives the Cpp2 code.
+Clang gives the Cpp2 code. A code marked (internal) is a translator bug,
+not a problem in the input: its message asks to report it with the input
+that caused it.
 
 | Code | Reports | Rule |
 | --- | --- | --- |
@@ -234,7 +236,7 @@ Clang gives the Cpp2 code.
 | `interface-function-access` | a non-public @interface function | [experiments/interface-defaults.md, Rules and diagnostics](experiments/interface-defaults.md#rules-and-diagnostics) |
 | `interface-function-body` | an @interface function with a body | [experiments/interface-defaults.md, What it enables](experiments/interface-defaults.md#what-it-enables) |
 | `interface-function-this` | an @interface function without a `this` parameter | [experiments/interface-defaults.md, Rules and diagnostics](experiments/interface-defaults.md#rules-and-diagnostics) |
-| `internal-error` | an internal translator error |  |
+| `internal-error` | (internal) an exception inside the translator |  |
 | `interpolation-comment` | a comment in a string interpolation | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Interpolation |
 | `interpolation-lifetime` | a string interpolation in a `==` constant | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Interpolation |
 | `invalid-alias` | a malformed alias declaration |  |
@@ -301,7 +303,7 @@ Clang gives the Cpp2 code.
 | `metaclass-parentheses` | a metafunction written with `()` | [LANGUAGE.md, Metafunctions](LANGUAGE.md#metafunctions): Placement |
 | `metafunction-argument` | a metafunction given arguments it does not take | [LANGUAGE.md, Metafunctions](LANGUAGE.md#metafunctions): Placement |
 | `metafunction-combination` | two metafunctions that cannot be combined | [LANGUAGE.md, Metafunctions](LANGUAGE.md#metafunctions): Combinations |
-| `metafunction-generated-code` | a metafunction that generates code that is not valid Cpp2 |  |
+| `metafunction-generated-code` | (internal) a built-in metafunction that generated code that is not valid Cpp2 |  |
 | `metafunction-repeated` | a metafunction applied twice | [LANGUAGE.md, Metafunctions](LANGUAGE.md#metafunctions): Repeated metafunctions |
 | `metafunction-requires-type` | a metafunction on a declaration that is not a type |  |
 | `metafunction-reserved-name` | a member with a name the metafunction reserves | [LANGUAGE.md, Metafunctions](LANGUAGE.md#metafunctions): Reserved members |
@@ -345,6 +347,7 @@ Clang gives the Cpp2 code.
 | `nesting-too-deep` | brackets, operators or else-if chains nested too deep | [LANGUAGE.md, Limits](LANGUAGE.md#limits): Nesting depth |
 | `newtype-composition` | @newtype, @quantity or @unit combined with a metafunction it cannot follow | [experiments/newtype.md, Accepted form](experiments/newtype.md#accepted-form) |
 | `newtype-member-name` | a member named `value` in a type whose metafunction generates it | [experiments/newtype.md, Accepted form](experiments/newtype.md#accepted-form) |
+| `newtype-underlying-type` | a @newtype or @quantity argument that is not a type a data member, a type alias and an `in` parameter can have | [experiments/newtype.md, Accepted form](experiments/newtype.md#accepted-form) |
 | `newtype-without-underlying-type` | a @newtype or @quantity without its underlying type | [experiments/newtype.md, Accepted form](experiments/newtype.md#accepted-form) |
 | `next-clause-list` | a second `next` clause on one loop, `next i++ next j++` | [LANGUAGE.md, Statements](LANGUAGE.md#statements): A `next` clause is one expression or a list |
 | `no-conversion` | (Clang) an initialization from a type that does not convert to the object's type |  |
@@ -462,7 +465,7 @@ Clang gives the Cpp2 code.
 | `trait-function-contract` | a trait function with contracts | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-function-form` | a trait function that is a template or an operator | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-function-this` | a trait function without `this` or `inout this` | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `trait-generated-code` | an @trait that generates code that is not valid Cpp2 |  |
+| `trait-generated-code` | (internal) an @trait that generated code that is not valid Cpp2 |  |
 | `trait-generated-name` | a declaration with a name a trait generates | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-generic-parameter` | a trait function parameter without a type, or `forward` | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-member-kind` | a trait member that is not a function | [experiments/trait.md, Rules](experiments/trait.md#rules) |
