@@ -36,8 +36,9 @@ namespace cppfrontier {
 // (an owner, a class with one, any place in an owner). A local constructed
 // with operands holds what its constructor's summary stores from them into
 // it (`held_arguments`), as the caller's object does; when that is unknown,
-// the first it takes by non-const reference or pointer, which it may keep.
-// Past a pointer it holds are those operands' places. One rule, applied
+// the first it takes by non-const reference or pointer, which it may keep,
+// and a change through it is `assumed`. Past a pointer it holds are those
+// operands' places. One rule, applied
 // recursively: assigning an object or a part of
 // it, `++` or `--`, a member call whose body changes its object, and passing
 // it to a reference or pointer parameter whose body changes it, change its

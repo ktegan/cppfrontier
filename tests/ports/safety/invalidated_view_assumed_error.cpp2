@@ -1,0 +1,38 @@
+// invalidated-view (docs/language/invalidated-view.md, Severity): a change
+// assumed of a call that runs no body known here, and a borrow assumed kept
+// by a constructor whose body is not known, are warnings; a change a rule or
+// a body shows on some path is an error.
+// errors-from: clang
+// expect-error: y refers into v, which 'v.push_back(4)' on line 31 may invalidate - take y again after the change, or copy what it refers to before it
+// expect-warning: x refers into v, which 'touch(v)' on line 26 may invalidate - the body of 'touch' or of a function it calls is not known here, so it is assumed to change v; if it does not, mark it 'gsl::lifetime_const' or give it a borrow rule
+// expect-warning: o refers into v, which 'touch(v)' on line 26 may invalidate - a constructor whose body is not known here, or stores elsewhere, is assumed to keep what it takes by non-const reference or pointer; if o does not keep v, take that parameter by const reference or define the constructor where it is seen
+// expect-warning: 'touch(v)' changes v, the range of the enclosing for loop over v, which invalidates its iteration - the body of 'touch' or of a function it calls is not known here, so it is assumed to change v; if it does not, mark it 'gsl::lifetime_const' or give it a borrow rule
+#include <iostream>
+#include <vector>
+
+void touch(std::vector<int>& v);
+struct opaque {
+    int* p;
+    opaque(int& x);
+    int get() const { return *p; }
+};
+
+main: () -> int = {
+    v: std::vector<int> = (1, 2);
+    v.reserve(8);
+    x := v[0]&;
+    y := v[1]&;
+    o: opaque = (v[0]);
+    touch(v);
+    std::cout << x*;
+    if std::cin.good() {
+        touch(v);
+    }
+    else { v.push_back(4); }
+    std::cout << y*;
+    for v do (e) {
+        touch(v);
+        std::cout << e;
+    }
+    return o.get();
+}

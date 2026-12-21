@@ -3734,7 +3734,9 @@ leaves open.
   the end of its scope. A call is decided by its borrow rule, then its markings,
   then the body Clang has of it, so `v[i] = x`, which changes an element,
   keeps `p`; a call whose body is not visible is assumed to change what it
-  takes by non-const reference or pointer, and the message says so.
+  takes by non-const reference or pointer, and a report that rests only on
+  such an assumption is a warning that says so
+  ([invalidated-view.md, Severity](language/invalidated-view.md#severity)).
   A pointer given to a function that takes ownership of what it points to,
   a constructor or `reset` of `std::unique_ptr` or `std::shared_ptr`,
   `std::free`, `std::realloc`, `std::destroy_at`, `std::destroy` or

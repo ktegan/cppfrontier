@@ -93,7 +93,8 @@ The check follows what each local holder's borrows refer into:
   `ps.push_back(p)` into a `std::vector<int*>` member. A constructor whose
   body is not known here, or that stores elsewhere, may keep each argument
   it takes by non-const reference or pointer, and a borrow constructed
-  from an owner views the owner's elements, as `std::span` does;
+  from an owner views the owner's elements, as `std::span` does; for a
+  class not marked `gsl::Pointer` these are assumed (Severity);
 - a call that keeps an argument, as `views.push_back(s)` or `m[s] = 1` on
   a container of views: a parameter marked
   `[[clang::lifetime_capture_by(this)]]` or another parameter, which Clang
@@ -451,6 +452,33 @@ main: () = {
 }
 ```
 
+## Severity
+
+A report is an error when it rests on the rules above: a scope's end, a
+move, a marking, a borrow rule, or a change or a store that a body shows
+by the rules of body summaries. It is a warning when it rests on an
+assumption about code the check cannot read:
+
+- the change is assumed of a call that runs no body known here: a callee
+  without a body, a call through a function pointer, a recursive call, a
+  virtual call that may run an override, or a call deeper than 24 bodies,
+  also inside the bodies of the callees it does read (body summaries); or
+- every borrow it ends was only assumed kept by a constructor whose body
+  is not known here, or stores elsewhere than into its object: an argument
+  it takes by non-const reference or pointer, or, for a class not marked
+  `gsl::Pointer`, what the one value it is made from refers into or, for an
+  owner, the owner's elements. A copy of such an object keeps the
+  assumption.
+
+Of the changes that reach a use, one shown by a rule or a body is reported
+over an assumed one, whichever comes first on a path and on whichever path
+into a join, so a use that some path reaches after a shown change is an
+error. `escaping-borrow` and `owned-borrow` are warnings when the borrow
+they name was only assumed kept. Each warning says what it assumed and
+the fix: mark the callee `gsl::lifetime_const` or give it a borrow rule,
+or take the constructor's parameter by const reference or define the
+constructor where it is seen.
+
 ## Assumptions
 
 The check trusts that:
@@ -464,7 +492,8 @@ The check trusts that:
   neighbouring element or field;
 - markings and borrow rules files are true;
 - a function with no visible body changes everything it is given by
-  non-const reference or pointer;
+  non-const reference or pointer (a report resting on it is a warning,
+  Severity);
 - `const` is trusted only where there is no body to read: a const member
   function with no visible body changes nothing but its object's
   `mutable` members that are or hold an owner, and one with a body changes
@@ -477,8 +506,9 @@ The check trusts that:
 - an object constructed by a constructor whose body is known holds what
   that body stores into it, in Cpp2 code and in a Cpp1 body alike; one
   whose body is not known may keep an argument it takes by non-const
-  reference or by pointer (in a Cpp1 body, the first such one), and one
-  it takes by value or const reference is not changed through the object;
+  reference or by pointer (in a Cpp1 body, the first such one; a report
+  resting on it is a warning, Severity), and one it takes by value or
+  const reference is not changed through the object;
 - different decimal integer literal indexes, `v[0]` and `v[1]`, name
   different elements, unless the `operator[]` is marked
   `cpp2::aliasing_index`; `exclusivity` takes the same rule.
@@ -526,10 +556,15 @@ The change is spelled as written. Each message ends with what to do:
 `- copy what p refers to before the move`, `- declare v in a scope that
 holds the use of p`, or for a loop `- change v after the loop, or loop
 over its indexes`. A change that no body known here makes, but that the
-check assumes (Assumptions), says why and how to say otherwise: `-
-'widget::refresh' may run an override, so it is assumed to change w; if
-it does not, mark it 'gsl::lifetime_const' or give it a borrow rule`, or
-`- the body of 'audit' or of a function it calls is not known here, ...`.
+check assumes, is a warning (Severity) that says why and how to say
+otherwise: `- 'widget::refresh' may run an override, so it is assumed to
+change w; if it does not, mark it 'gsl::lifetime_const' or give it a
+borrow rule`, or `- the body of 'audit' or of a function it calls is not
+known here, ...`. One of a borrow assumed kept ends `- a constructor whose
+body is not known here, or stores elsewhere, is assumed to keep what it
+takes by non-const reference or pointer; if o does not keep v, take that
+parameter by const reference or define the constructor where it is
+seen`.
 - `owned-borrow`: `'std::unique_ptr' takes ownership of what x& points
   to, in x, whose scope or owner ends it too - give it only a pointer that
   nothing else owns, as 'release()' returns`, or `'std::destroy_at' ends

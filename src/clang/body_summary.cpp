@@ -37,6 +37,8 @@ struct reach final {
     bool known = true;
     bool sealed = false;
     const CXXConstructExpr* holder = nullptr;
+    // Reached through a holder only assumed to keep the argument (`held_by`).
+    bool assumed = false;
 };
 
 auto join(std::string left, llvm::StringRef right) -> std::string {
@@ -392,16 +394,16 @@ private:
             if (each.depth < 0) continue;
             auto value = place_of(each);
             value.owns = owns || each.sealed;
-            value.assumed = assumed;
+            value.assumed = assumed || each.assumed;
             value.ends = ends;
             const auto same = std::ranges::find_if(result_.changes, [&](place other) {
-                other.assumed = assumed;
+                other.assumed = value.assumed;
                 other.ends = ends;
                 return other == value;
             });
             if (same == result_.changes.end()) result_.changes.push_back(std::move(value));
             else {
-                same->assumed = same->assumed && assumed;
+                same->assumed = same->assumed && value.assumed;
                 same->ends = same->ends || ends;
             }
         }
@@ -534,10 +536,11 @@ private:
     // What the local that `construct` initializes holds: what its
     // constructor stores from its arguments into the object, or when that is
     // not known, the first argument it takes by non-const reference or
-    // pointer that has a place here, which it may keep.
-    auto held_by(const CXXConstructExpr& construct) -> std::vector<body_effect::store> {
+    // pointer that has a place here, which it may keep (`assumed`).
+    auto held_by(const CXXConstructExpr& construct, bool& assumed) -> std::vector<body_effect::store> {
         const auto* constructor = construct.getConstructor();
         if (auto held = held_arguments(summaries_.of(constructor))) return *held;
+        assumed = true;
         // A local constructed from itself, `T x(x)`, holds nothing of itself.
         if (!holding_.insert(&construct).second) return {};
         auto result = std::vector<body_effect::store>{};
@@ -563,12 +566,14 @@ private:
         const auto& construct = *found->holder;
         const auto arguments = call_operands{std::nullopt, {construct.arg_begin(), construct.arg_end()}, false};
         auto result = std::vector<reach>{};
-        for (const auto& [into, from] : held_by(construct)) {
+        auto assumed = found->assumed;
+        for (const auto& [into, from] : held_by(construct, assumed)) {
             const auto past = found->depth - into.depth;
             if (past < 0) continue;
             const auto inner = place{0, static_cast<std::uint8_t>(past), into.depth == 0 ? found->path : std::string{}, found->known};
             for (auto each : operands(within(mapped(from, *construct.getConstructor(), arguments), inner), steps + 1)) {
                 each.sealed = found->sealed;
+                each.assumed = each.assumed || assumed;
                 result.push_back(std::move(each));
             }
         }
@@ -607,7 +612,8 @@ private:
             // A local constructed with operands holds what its constructor
             // keeps of them; its own members are not theirs.
             const auto* construct = dyn_cast<CXXConstructExpr>(init->IgnoreImplicit());
-            if (!construct || held_by(*construct).empty()) return std::nullopt;
+            auto assumed = false;
+            if (!construct || held_by(*construct, assumed).empty()) return std::nullopt;
             return reach{object_operand, -1, "", true, true, construct};
         }
         const auto* call = dyn_cast<CallExpr>(node);

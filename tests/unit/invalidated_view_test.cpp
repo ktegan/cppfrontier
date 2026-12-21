@@ -40,6 +40,15 @@ auto views(const cppfrontier::translation_result& result) -> std::vector<std::st
     return found;
 }
 
+// The lines of the diagnostics that are warnings.
+auto warned(const cppfrontier::translation_result& result) -> std::vector<std::uint32_t> {
+    auto found = std::vector<std::uint32_t>{};
+    for (const auto& issue : result.diagnostics) {
+        if (issue.severity == cppfrontier::diagnostic_severity::warning) found.push_back(issue.span.begin.line);
+    }
+    return found;
+}
+
 // Every diagnostic, one per element.
 auto all(const cppfrontier::translation_result& result) -> std::vector<std::string> {
     auto found = std::vector<std::string>{};
@@ -794,6 +803,7 @@ main: () = {
     CHECK(found[1] == "invalidated-view 16: f refers into w, which 'touch(w)' on line 15 may invalidate - the body of "
                       "'touch' or of a function it calls is not known here, so it is assumed to change w; if it does "
                       "not, mark it 'gsl::lifetime_const' or give it a borrow rule");
+    CHECK(warned(result) == std::vector<std::uint32_t>{13, 16});
 }
 
 TEST_CASE("a message says what to do, and when a change is assumed, why", "[invalidated-view]") {
@@ -828,6 +838,71 @@ main: () = {
     CHECK(found[2].ends_with(" - declare w in a scope that holds the use of r"));
     CHECK(found[3].ends_with(" - the body of 'audit' or of a function it calls is not known here, so it is assumed "
                              "to change v; if it does not, mark it 'gsl::lifetime_const' or give it a borrow rule"));
+    CHECK(warned(result) == std::vector<std::uint32_t>{8, 18});
+}
+
+TEST_CASE("a change shown by a rule or a body on some path is an error over an assumed one", "[invalidated-view]") {
+    const auto result = translate(R"(void touch(std::vector<int>& v);
+main: () = {
+    v: std::vector<int> = (1, 2);
+    x := v[0]&;
+    touch(v);
+    v.push_back(3);
+    std::cout << x*;
+    y := v[0]&;
+    if std::cin.good() { touch(v); }
+    else { v.push_back(4); }
+    std::cout << y*;
+    z := v[0]&;
+    touch(v);
+    std::cout << z*;
+}
+)");
+    const auto found = views(result);
+    INFO(Catch::rangeToString(found));
+    REQUIRE(found.size() == 3);
+    CHECK(found[0].starts_with("invalidated-view 7: x refers into v, which 'v.push_back(3)' on line 6"));
+    CHECK(found[1].starts_with("invalidated-view 11: y refers into v, which 'v.push_back(4)' on line 10"));
+    CHECK(found[2].starts_with("invalidated-view 14: z refers into v, which 'touch(v)' on line 13"));
+    CHECK(warned(result) == std::vector<std::uint32_t>{14});
+}
+
+TEST_CASE("an object made by a constructor whose body is not known is assumed to keep what it takes",
+          "[invalidated-view]") {
+    const auto result = translate(R"(struct opaque {
+    int* p;
+    opaque(int& x);
+    int get() const { return *p; }
+};
+struct opaque_ptr {
+    int* p;
+    opaque_ptr(int* x);
+    int get() const { return *p; }
+};
+struct holder {
+    int* p;
+    holder(int& x) : p(&x) {}
+    int get() const { return *p; }
+};
+main: () -> int = {
+    v: std::vector<int> = (1, 2, 3);
+    o: opaque = (v[0]);
+    q: opaque_ptr = (v[1]&);
+    c := o;
+    h: holder = (v[2]);
+    v.push_back(4);
+    return o.get() + q.get() + c.get() + h.get();
+}
+)");
+    const auto found = views(result);
+    INFO(Catch::rangeToString(found));
+    REQUIRE(found.size() == 4);
+    CHECK(found[0] == "invalidated-view 23: o refers into v, which 'v.push_back(4)' on line 22 may invalidate - a "
+                      "constructor whose body is not known here, or stores elsewhere, is assumed to keep what it "
+                      "takes by non-const reference or pointer; if o does not keep v, take that parameter by const "
+                      "reference or define the constructor where it is seen");
+    CHECK(found[3].ends_with("take h again after the change, or copy what it refers to before it"));
+    CHECK(warned(result) == std::vector<std::uint32_t>{23, 23, 23});
 }
 
 TEST_CASE("std::get_if borrows the alternative of what its pointer points to", "[invalidated-view]") {

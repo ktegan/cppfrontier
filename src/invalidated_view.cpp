@@ -49,8 +49,15 @@ struct loan final {
     std::uint8_t handled = 0;
     // A borrow that a function expression's capture of an address, `x&$`, holds.
     bool captured = false;
+    // A borrow only assumed kept, by a constructor whose body says nothing of
+    // what it stores (`kept`); not part of what the loan is.
+    bool kept = false;
 
-    bool operator==(const loan&) const = default;
+    bool operator==(const loan& other) const {
+        return root == other.root && path == other.path && level == other.level && position == other.position &&
+            referent == other.referent && placed == other.placed && handled == other.handled &&
+            captured == other.captured;
+    }
 };
 using loans = std::vector<loan>;
 
@@ -58,7 +65,9 @@ constexpr auto deepest = std::uint8_t{3};
 
 auto add(loans& to, const loans& from) -> void {
     for (const auto& value : from) {
-        if (std::ranges::find(to, value) == to.end()) to.push_back(value);
+        const auto found = std::ranges::find(to, value);
+        if (found == to.end()) to.push_back(value);
+        else found->kept = found->kept && value.kept;
     }
 }
 
@@ -122,6 +131,7 @@ auto within_loan(loan base, const loan& value) -> loan {
     base.position = base.position || value.position;
     base.placed = base.placed || value.placed;
     base.captured = base.captured || value.captured;
+    base.kept = base.kept || value.kept;
     return base;
 }
 
@@ -170,6 +180,13 @@ struct ending final {
     std::string assumed;
     // A call that took ownership of what the pointer `owner` points to and ended its lifetime.
     bool freed = false;
+    // Every loan it ended was only assumed kept (`loan::kept`).
+    bool kept = false;
+
+    // Assumed rather than shown by a rule or a body, which makes a report a warning.
+    [[nodiscard]] auto severity() const -> diagnostic_severity {
+        return assumed.empty() && !kept ? diagnostic_severity::error : diagnostic_severity::warning;
+    }
 };
 
 // `why`, assumed for `reason`.
@@ -182,6 +199,11 @@ auto assumed(const std::shared_ptr<const ending>& why, std::string_view reason) 
 // What the message of a borrow's or a loop's ending `ended` of the borrow
 // or range `name` adds: what to do.
 auto hint(const ending& ended, std::string_view name) -> std::string {
+    if (ended.kept) {
+        return " - a constructor whose body is not known here, or stores elsewhere, is assumed to keep what it takes "
+            "by non-const reference or pointer; if " + std::string{name} + " does not keep " + ended.owner +
+            ", take that parameter by const reference or define the constructor where it is seen";
+    }
     if (!ended.assumed.empty()) {
         return " - " + ended.assumed + ", so it is assumed to change " + ended.owner +
             "; if it does not, mark it 'gsl::lifetime_const' or give it a borrow rule";
@@ -192,7 +214,35 @@ auto hint(const ending& ended, std::string_view name) -> std::string {
     return " - take " + std::string{name} + " again after the change, or copy what it refers to before it";
 }
 
+// The first of `values` that `matches`, one not only assumed kept if there is one.
+template <typename Matches>
+auto first_shown(const loans& values, Matches matches) -> loans::const_iterator {
+    const auto shown = std::ranges::find_if(values, [&](const loan& value) { return !value.kept && matches(value); });
+    return shown != values.end() ? shown : std::ranges::find_if(values, matches);
+}
+
+// What a report of the loan `value` adds when it is only assumed kept, and its severity.
+auto kept_hint(const loan& value) -> std::string {
+    if (!value.kept) return "";
+    return "; a constructor whose body is not known here, or stores elsewhere, is assumed to keep what it takes by "
+           "non-const reference or pointer - if it does not, take that parameter by const reference or define the "
+           "constructor where it is seen";
+}
+auto severity_of(const loan& value) -> diagnostic_severity {
+    return value.kept ? diagnostic_severity::warning : diagnostic_severity::error;
+}
+
 enum class validity : std::uint8_t { valid, maybe, invalid };
+
+// Whether a path's ending `found`, of a borrow in state `state` there, is
+// reported at a join rather than `kept`: the first one, or one shown by a
+// rule or a body over an assumed one.
+auto shown_over(const std::shared_ptr<const ending>& kept, const std::shared_ptr<const ending>& found, validity state)
+    -> bool {
+    if (!kept) return true;
+    return found && state != validity::valid && kept->severity() == diagnostic_severity::warning &&
+        found->severity() == diagnostic_severity::error;
+}
 
 // The name an operand's text begins with, `pp` of `pp**`.
 auto leading_name(std::string_view text) -> std::string_view {
@@ -342,10 +392,10 @@ public:
             add(local.held, found.held);
             add(local.to, found.to);
             local.state = merged(local.state, found.state);
-            if (!local.ended) local.ended = found.ended;
+            if (shown_over(local.ended, found.ended, found.state)) local.ended = found.ended;
             if (!local.carried) local.carried = found.carried;
             local.range_state = merged(local.range_state, found.range_state);
-            if (!local.range_ended) local.range_ended = found.range_ended;
+            if (shown_over(local.range_ended, found.range_ended, found.range_state)) local.range_ended = found.range_ended;
         }).locals, std::move(escapes)};
     }
 
@@ -501,9 +551,10 @@ public:
         for (const auto& each : facts.escapes) {
             const auto& name = each.value.root->name;
             if (!first_report(each.value.root, each.at, "escaping-borrow", context)) continue;
-            context.diagnostics->push_back({"escaping-borrow", diagnostic_severity::error, each.at,
+            context.diagnostics->push_back({"escaping-borrow", severity_of(each.value), each.at,
                 "this stores a borrow of " + name + " in " + place_name(each.part) + ", which outlives the function, while " +
-                    name + " ends with it - store a copy of what it refers to" + capture_hint(each.value)});
+                    name + " ends with it - store a copy of what it refers to" + capture_hint(each.value) +
+                    kept_hint(each.value)});
         }
     }
 
@@ -753,11 +804,11 @@ private:
         }
         const auto& ended = *local->range_ended;
         if (!first_report(entry, ended.at, "range-invalidated", context)) return;
-        context.diagnostics->push_back({"range-invalidated", diagnostic_severity::error, ended.at,
+        context.diagnostics->push_back({"range-invalidated", ended.severity(), ended.at,
             "'" + ended.site + "' " + (local->range_state == validity::invalid ? "" : "may ") +
             "change" + (local->range_state == validity::invalid ? "s" : "") + " " + ended.owner +
             ", the range of the enclosing for loop over " + local->range_name + ", which invalidates its iteration" +
-            (ended.assumed.empty() ? " - change " + ended.owner + " after the loop, or loop over its indexes"
+            (ended.assumed.empty() && !ended.kept ? " - change " + ended.owner + " after the loop, or loop over its indexes"
                                    : hint(ended, local->range_name))});
     }
 
@@ -780,7 +831,7 @@ private:
             else message += ", which '" + ended.site + "' on line " + line + " may invalidate";
             if (maybe) message += ", on some path to here";
             message += hint(ended, local.name);
-            into.push_back({maybe ? "maybe-invalidated-view" : "invalidated-view", diagnostic_severity::error, at,
+            into.push_back({maybe ? "maybe-invalidated-view" : "invalidated-view", ended.severity(), at,
                             std::move(message)});
         };
         if (local.carried && context.loop_diagnostics != nullptr &&
@@ -825,15 +876,25 @@ private:
         };
         const auto ends = [&](const loan& value) { return ending_object(value) != objects.end(); };
         const auto named = [&](const loans& held) {
+            const auto kept = std::ranges::all_of(held, [&](const loan& value) { return value.kept || !ends(value); });
             for (const auto& value : held) {
                 const auto object = ending_object(value);
                 if (object == objects.end() || object->root == &this_object || object->referent) continue;
-                if (!why->referred && leading_name(why->owner) == object->root->name) return why;
+                if (!why->referred && leading_name(why->owner) == object->root->name && kept == why->kept) return why;
                 auto found = *why;
                 found.owner = object->root->name;
+                found.kept = kept;
                 return std::make_shared<const ending>(std::move(found));
             }
-            return why;
+            if (kept == why->kept) return why;
+            auto found = *why;
+            found.kept = kept;
+            return std::make_shared<const ending>(std::move(found));
+        };
+        // An ending shown replaces an assumed one of the same state.
+        const auto replaces = [&](const std::shared_ptr<const ending>& old, const loans& held) {
+            return old && old->severity() == diagnostic_severity::warning &&
+                named(held)->severity() == diagnostic_severity::error;
         };
         const auto state_after = [&](const loans& held, validity state) {
             const auto ended = std::ranges::count_if(held, ends);
@@ -846,13 +907,16 @@ private:
             const auto& local = facts.locals.at(entry);
             const auto state = state_after(local.held, local.state);
             const auto range_state = state_after(local.range, local.range_state);
-            if (state == local.state && range_state == local.range_state) continue;
+            const auto again = state != validity::valid && state == local.state && replaces(local.ended, local.held);
+            const auto range_again = range_state != validity::valid && range_state == local.range_state &&
+                replaces(local.range_ended, local.range);
+            if (state == local.state && range_state == local.range_state && !again && !range_again) continue;
             auto& changed = facts.locals.edit(entry);
-            if (state != changed.state) {
+            if (state != changed.state || again) {
                 changed.state = state;
                 changed.ended = named(changed.held);
             }
-            if (range_state != changed.range_state) {
+            if (range_state != changed.range_state || range_again) {
                 changed.range_state = range_state;
                 changed.range_ended = named(changed.range);
             }
@@ -1077,7 +1141,7 @@ private:
             if (!type || !info(*type).pointer) continue;
             const auto at = token_at(text, argument.first, statement);
             const auto& to = values[index].to;
-            const auto origin = std::ranges::find_if(to, [](const loan& value) { return value.referent == 0 && !value.placed; });
+            const auto origin = first_shown(to, [](const loan& value) { return value.referent == 0 && !value.placed; });
             if (origin != to.end()) {
                 if (summary_ != nullptr || !first_report(origin->root, at, "owned-borrow", context)) continue;
                 const auto* found = facts.locals.find(origin->root);
@@ -1086,10 +1150,10 @@ private:
                 auto name = rule_free_name(name_of(callee.function));
                 if (callee.constructor) name.resize(name.rfind("::") == std::string::npos ? name.size() : name.rfind("::"));
                 const auto* takes = callee.constructor || owner ? "' takes ownership of what " : "' ends the lifetime of what ";
-                context.diagnostics->push_back({"owned-borrow", diagnostic_severity::error, at,
+                context.diagnostics->push_back({"owned-borrow", severity_of(*origin), at,
                     "'" + name + takes + spelled(text, argument) + " points to, in " + into +
                     ", whose scope or owner ends it too - give it only a pointer that nothing else owns, as "
-                    "'release()' returns"});
+                    "'release()' returns" + kept_hint(*origin)});
                 continue;
             }
             const auto* entry = argument.kind == expression_kind::name && argument.last == argument.first + 1
@@ -1126,7 +1190,10 @@ private:
             const auto how = index < callee->parameters.size() ? callee->parameters[index] : passing::in;
             if (type.reference && type.pointee && !info(*type.pointee).is_const && how != passing::move &&
                 how != passing::forward) {
-                add(result, items[index].in);
+                for (auto value : items[index].in) {
+                    value.kept = true;
+                    add(result, {value});
+                }
             }
         }
         return result;
@@ -1140,8 +1207,24 @@ private:
         if (callee) {
             if (auto exact = constructed(facts, target, *callee, value.items)) return *exact;
         }
-        auto result = stored(target, value);
+        auto result = stored_by(target, value, callee);
         if (info(target).may_refer) add(result, kept(callee, value.items));
+        return result;
+    }
+
+    // What `stored` says an object of `target` made by `callee` refers into.
+    // For a class not marked `gsl::Pointer`, made by a constructor whose body
+    // does not say what it stores from a value of another type, that is assumed.
+    [[nodiscard]] auto stored_by(type_ref target, const initialized& value, const std::optional<callee_info>& callee) const
+        -> loans {
+        auto result = stored(target, value);
+        if (!callee || !callee->constructor || info(target).attribute == gsl_category::pointer || value.text == nullptr ||
+            value.node == nullptr) {
+            return result;
+        }
+        const auto type = type_of(*value.text, *value.node);
+        if (type && in_.known.same(target, *type)) return result;
+        for (auto& each : result) each.kept = true;
         return result;
     }
 
@@ -1708,7 +1791,7 @@ private:
         if (summary_ != nullptr || !escaping_store_) return;
         auto& facts = reader.state.facts;
         const auto part = std::ranges::find_if(parts, [&](const loan& value) { return outlives_function(value, facts); });
-        const auto value = std::ranges::find_if(values, [&](const loan& found) { return ends_with_function(found, facts); });
+        const auto value = first_shown(values, [&](const loan& found) { return ends_with_function(found, facts); });
         if (part == parts.end() || value == values.end()) return;
         auto stored = escape{*part, *value, reader.statement};
         if (std::ranges::find(facts.escapes, stored) == facts.escapes.end()) facts.escapes.push_back(std::move(stored));
@@ -1739,13 +1822,13 @@ private:
         const auto type = type_of(text, node);
         if (type ? !info(*type).may_refer : !closure(text, node)) return;
         const auto& facts = reader.state.facts;
-        const auto value = std::ranges::find_if(returned.to, [&](const loan& found) { return ends_with_function(found, facts); });
+        const auto value = first_shown(returned.to, [&](const loan& found) { return ends_with_function(found, facts); });
         if (value == returned.to.end() || !first_report(value->root, reader.statement, "escaping-borrow", reader.context)) {
             return;
         }
-        reader.context.diagnostics->push_back({"escaping-borrow", diagnostic_severity::error, reader.statement,
+        reader.context.diagnostics->push_back({"escaping-borrow", severity_of(*value), reader.statement,
             "the returned value refers into " + value->root->name + ", which ends with the function - return a copy "
-            "of what it refers to" + capture_hint(*value)});
+            "of what it refers to" + capture_hint(*value) + kept_hint(*value)});
     }
 
     // Whether a summary can name `value` to its callers: a loan of a
@@ -1876,7 +1959,9 @@ private:
                 result.to = std::move(*exact);
                 return result;
             }
-            if (node.children.size() == 2) result.to = stored(*made, initialized{values.front(), &text, &node.children[1]});
+            if (node.children.size() == 2) {
+                result.to = stored_by(*made, initialized{values.front(), &text, &node.children[1]}, callee);
+            }
             else if (borrow(*made)) {
                 for (const auto& value : values) add(result.to, value.to);
             }
