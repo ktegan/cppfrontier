@@ -1108,7 +1108,7 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
                    .subscripts = options.check_subscripts,
                    .null_dereference = options.check_null_dereference,
                    .comparisons = options.check_comparisons,
-                   .arithmetic = options.experiments.enabled("checked-arithmetic")},
+                   .arithmetic = options.checked_arithmetic},
         .experiments = options.experiments,
         .lazy_objects = &lazy_objects,
         .names = &names,
@@ -1125,7 +1125,7 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
     context.declarations = &declarations;
     // What the names of each declaration's source bind to.
     const auto bindings =
-        declaration_bindings{names, input, scopes, context.experiments};
+        declaration_bindings{names, input, scopes, context.checks.arithmetic};
     context.bindings = &bindings;
     auto aliases = program_aliases{input, context};
     context.guided_types = &cpp1.deduction_guides;
@@ -1254,7 +1254,7 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
             added = true;
         });
     };
-    if (options.experiments.enabled("checked-arithmetic") &&
+    if (options.checked_arithmetic &&
         std::any_of(text.pieces().begin(), text.pieces().end(), [](const auto& piece) {
             return piece.text.find("cpp2::checked_") != std::string::npos ||
                 piece.text.find("cpp2::wrapping_") != std::string::npos ||

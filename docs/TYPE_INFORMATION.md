@@ -633,7 +633,7 @@ known in this translation unit:
   the decision round asks the call itself.
   `exclusivity` reads the passing of the function Clang chose instead
   ([`experiments/exclusivity.md`](experiments/exclusivity.md)).
-- `checked-arithmetic` lowers every arithmetic operator to a helper whose
+- `-checked-arithmetic` lowers every arithmetic operator to a helper whose
   overloads check integer operands and apply the plain operator to others.
 - `sealed` and `patterns` check exhaustiveness with the type Clang gives
   the subject, in each instantiation, and the declaration Clang binds each

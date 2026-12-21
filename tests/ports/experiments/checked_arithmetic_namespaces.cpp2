@@ -1,7 +1,7 @@
-// Experiment checked-arithmetic (docs/EXPERIMENTS.md): arithmetic on a
+// -checked-arithmetic (docs/experiments/checked-arithmetic.md): arithmetic on a
 // namespace-scope integer object is checked when it is named qualified,
 // `limits::largest`, or by a using-declaration at namespace or block scope.
-// flags: -experiment=checked-arithmetic
+// flags: -checked-arithmetic
 limits: namespace = {
     largest: i32 = 2147483647;
     smallest: i32 = -2147483647 - 1;

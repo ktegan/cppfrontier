@@ -1,4 +1,4 @@
-// flags: -experiment=exclusivity -experiment=checked-arithmetic
+// flags: -experiment=exclusivity -checked-arithmetic
 // errors-from: clang
 // Source: docs/experiments/checked-arithmetic.md. An operator that
 // checked-arithmetic lowers to a cpp2::checked_* helper is still checked as

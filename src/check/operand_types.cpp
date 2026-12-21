@@ -299,7 +299,7 @@ private:
         // checked-arithmetic checks `T(x)` to an integer type.
         const auto suggestion = [&](const std::string& verb, const std::string& value) {
             return verb + " '" + type + "(" + value + ")'" +
-                (to.integral && !to.boolean ? ", which -experiment=checked-arithmetic checks," : "") +
+                (to.integral && !to.boolean ? ", which -checked-arithmetic checks," : "") +
                 " or 'unchecked_narrow<" + type + ">(" + value + ")'";
         };
         if (node.kind == expression_kind::assignment && node.children.size() == 2) {

@@ -1,4 +1,4 @@
-// Experiment checked-arithmetic (docs/EXPERIMENTS.md): `/`, `%`, `/=` and
+// -checked-arithmetic (docs/experiments/checked-arithmetic.md): `/`, `%`, `/=` and
 // `%=` on integers report `MIN / -1` and `MIN % -1`, whose quotient
 // does not fit the type, through cpp2::checked_div and its siblings, next to
 // the division-by-zero check. A compound assignment checks against the type
@@ -8,7 +8,7 @@
 // the usual arithmetic conversions make unsigned is a violation when the
 // result is not the mathematical one: `-6 / 2u` is not 2147483645, while
 // `-6 % 2u` is 0 either way.
-// flags: -experiment=checked-arithmetic
+// flags: -checked-arithmetic
 #include <limits>
 main: () = {
     cpp2::arithmetic_safety.set_handler(:(msg: * const char, copy _: std::source_location) = {

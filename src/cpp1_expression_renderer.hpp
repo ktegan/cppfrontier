@@ -355,8 +355,7 @@ struct interpolation final {
 [[nodiscard]] auto is_cpp2_support_name(std::string_view name) -> bool;
 // Whether `name` renders as `cpp2::name` in an expression: a support name, and
 // with `checked-arithmetic` a `wrapping_*` helper. Declaring one is an error.
-[[nodiscard]] auto is_cpp2_support_name(std::string_view name, const experiment_set& experiments)
-    -> bool;
+[[nodiscard]] auto is_cpp2_support_name(std::string_view name, bool checked_arithmetic) -> bool;
 
 // `text`, copied from source line `line`, between the marks that place it on
 // that line; unchanged if `line` is 0.

@@ -424,7 +424,7 @@ TEST_CASE("CLI checks a conversion to an unfixed enumeration against its enumera
                              "    std::cout << c;\n"
                              "    return 0;\n"
                              "}\n");
-    const auto built = run_cli(scratch, {"-cwd", scratch.string(), "-experiment=checked-arithmetic", "-exe", "color",
+    const auto built = run_cli(scratch, {"-cwd", scratch.string(), "-checked-arithmetic", "-exe", "color",
                                          "color.cpp2"});
     INFO(built.output);
     REQUIRE(built.exit_status == 0);
@@ -435,6 +435,22 @@ TEST_CASE("CLI checks a conversion to an unfixed enumeration against its enumera
     const auto out = test_support::run_process({(scratch / "color").string(), "-"}, scratch, std::chrono::seconds{10});
     CHECK(out.exit_status != 0);
     CHECK(out.output.find("conversion to an enumeration out of range") != std::string::npos);
+}
+
+TEST_CASE("CLI -checked-arithmetic checks arithmetic, also as -experiment=checked-arithmetic or all",
+          "[cli][checked-arithmetic]") {
+    const auto scratch = test_support::scratch_dir("cppfrontier-cli");
+    test_support::write_file(scratch / "add.cpp2", "f: (a: int, b: int) -> int = a + b;\n");
+    for (const auto* flag : {"-checked-arithmetic", "-experiment=checked-arithmetic", "-experiment=all", ""}) {
+        CAPTURE(flag);
+        auto arguments = std::vector<std::string>{"-cwd", scratch.string(), "-translate-only", "add.cpp2"};
+        if (*flag != '\0') arguments.insert(arguments.begin() + 2, flag);
+        const auto run = run_cli(scratch, arguments);
+        INFO(run.output);
+        REQUIRE(run.exit_status == 0);
+        const auto cpp1 = test_support::read_file(scratch / "add.cpp");
+        CHECK((cpp1.find("cpp2::checked_add(a, b)") != std::string::npos) == (*flag != '\0'));
+    }
 }
 
 TEST_CASE("CLI prints warnings after the status line and succeeds", "[cli]") {

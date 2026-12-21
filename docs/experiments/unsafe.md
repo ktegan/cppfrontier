@@ -10,8 +10,8 @@ Explores: a new feature.
 `-no-comparison-checks` flags were given for it alone: subscripts are not
 bounds-checked, `p*` is not null-checked, `/` and `%` do not check for a
 zero divisor, and comparisons are plain Cpp1 comparisons, so a mixed-sign
-comparison is accepted. With [`checked-arithmetic`](checked-arithmetic.md)
-also enabled, its arithmetic is unchecked too. This covers everything
+comparison is accepted. With [`-checked-arithmetic`](checked-arithmetic.md),
+its arithmetic is unchecked too. This covers everything
 lexically inside the block, including function expressions, their default
 arguments and string interpolations. The checks resume after the closing `}`.
 
@@ -126,7 +126,7 @@ The line classifier (`src/source.cpp`) treats a file-scope line beginning
 ## Rules and diagnostics
 
 - The block turns off exactly what the four `-no-*-checks` flags turn off,
-  plus the `checked-arithmetic` checks, for everything lexically inside it:
+  plus the `-checked-arithmetic` checks, for everything lexically inside it:
   nested blocks, function expressions and their default arguments, template
   arguments and string interpolations. Nested
   `unsafe` blocks are allowed.

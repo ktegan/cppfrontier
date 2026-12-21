@@ -1,10 +1,10 @@
-// Experiment checked-arithmetic (docs/EXPERIMENTS.md): arithmetic is checked
+// -checked-arithmetic (docs/experiments/checked-arithmetic.md): arithmetic is checked
 // on an object of an alias of an integer type, `I: type == i32`, a statement
 // parameter `(copy i := big)`, a capture `big$` in a function expression or a
 // postcondition, a local deduced from one, `c := big$`, and a nested
 // function expression's capture of that local, `c$`. A capture of a `double`
 // gets the plain operator.
-// flags: -experiment=checked-arithmetic
+// flags: -checked-arithmetic
 I: type == i32;
 J: type == I;
 bump: (inout x: i32) post(x == x$ + 1) = { x = x; }

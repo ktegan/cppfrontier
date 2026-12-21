@@ -305,7 +305,7 @@ TEST_CASE("patterns prove an inspect exhaustive wherever it appears", "[experime
 TEST_CASE("patterns bindings hide outer names", "[experiments][patterns]") {
     auto options = patterns_options();
     REQUIRE(options.experiments.enable("use-after-move"));
-    REQUIRE(options.experiments.enable("checked-arithmetic"));
+    options.checked_arithmetic = true;
     const auto result = cppfrontier::test::translate_typed(
         "main: () = {\n"
         "    p: std::pair<std::string, int> = (\"hello\", 1);\n"

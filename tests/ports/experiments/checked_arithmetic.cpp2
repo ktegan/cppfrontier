@@ -1,8 +1,8 @@
-// Experiment checked-arithmetic (docs/EXPERIMENTS.md): `+`, `-`, `*`, unary
+// -checked-arithmetic (docs/experiments/checked-arithmetic.md): `+`, `-`, `*`, unary
 // `-`, the compound assignments and `++`/`--` go through cpp2::checked_*
 // helpers, which terminate on integer overflow. In-range results are
 // unchanged, and a `double` gets the plain operators.
-// flags: -experiment=checked-arithmetic
+// flags: -checked-arithmetic
 #include <iostream>
 
 sum: (n: i32) -> i64 = {

@@ -18,6 +18,8 @@ default, so the default language never changes.
 - The name of an experiment that became the default language and is listed
   in `adopted_experiments` (`include/cppfrontier/experiments.hpp`), as
   `invalidated-view` or `escaping-store`, is accepted and enables nothing.
+  `checked-arithmetic`, which became the flag `-checked-arithmetic`, sets
+  that flag, and so does `all`.
 - An experiment that builds on another, such as `@given` on `@trait`, enables
   it: `-experiment=given` also enables `trait`. Experiments are independent
   otherwise, and new metafunctions are experiments like any other, so without
@@ -363,32 +365,6 @@ entry here is the reference for its exact rules and implementation.
   `generate_value_set`), `src/emitter.cpp`
   (the include), `include/cppfrontier/ir.hpp`
   (`ir_declaration::generates_no_assignment`) and `runtime/cpp2util.h`.
-- [`checked-arithmetic`](experiments/checked-arithmetic.md) (none): every `+`, `-`, `*`, `/`, `%`,
-  unary `-`, `+=`, `-=`, `*=`, `/=`, `%=`, `++` and `--`, except in a chain of
-  literals, a type, a `requires` clause or a pack expansion's pattern, lowers to the `cpp2::checked_*` helpers of `runtime/cpp2checked.h`.
-  Their overloads on the operands' Cpp1 types check two integers, reporting an
-  `arithmetic_safety` violation when the result does not fit the type of the
-  plain operator (or, for the compound forms, the stored-to type), and apply
-  the plain operator to any other operands. `/`, `%`, `/=` and `%=` likewise
-  report `MIN / -1` and `MIN % -1`, and a result that a negative operand made
-  unsigned changes (`-6 / 2u`), next to the division-by-zero check. An
-  `unsafe` block keeps the plain operators. Unsigned arithmetic is checked
-  too, so `i - 1` for `i: u32 = 0` is a violation; arithmetic meant to wrap,
-  such as a hash, calls `wrapping_add`, `wrapping_sub` or `wrapping_mul`
-  (`h.wrapping_mul(p)`), which compute the plain operator's result modulo 2^N
-  and are support names like `unchecked_div`. `a << n` and `a >> n` lower to
-  `cpp2::checked_shift(a) << n`, which for an integer `a` reports a count
-  that is negative or not less than the promoted width and otherwise passes
-  `a`, such as a stream, to the operator, except for a literal count, which
-  the compiler checks; `<<=` and `>>=` lower to
-  `checked_shl_assign` and `checked_shr_assign`. `T(x)` that converts by
-  `static_cast`, other than of a literal, converts
-  `cpp2::checked_conversion<T>(x)`, which reports a floating-point or
-  integer value out of an integer `T`'s range. Touches
-  `src/cpp1_expression_renderer.cpp` (`render_checked_arithmetic`,
-  `render_checked_shift`, `checked_conversion`, `wrapping_names`), `src/include_policy.cpp`, `src/lowering.cpp`,
-  `src/emitter.cpp`, `runtime/cpp2checked.h` and `src/clang/idioms.cpp`
-  (`checked_operator`, which binds a helper call as its operator).
 - [`delegate`](experiments/delegate.md) (none): `@delegate<member>` generates, for each public function
   of the data member's type and its Cpp2 non-template bases that takes an
   `in` or `inout` `this` and is not an operator, special member or
@@ -693,7 +669,7 @@ entry here is the reference for its exact rules and implementation.
   of an operator other than `=`, whose usual arithmetic conversions are not
   a value's conversion to where it is stored; the typed check
   `operand-types` reports an integer source only with the experiment. With
-  `checked-arithmetic`, an arithmetic or shift compound assignment of two
+  `-checked-arithmetic`, an arithmetic or shift compound assignment of two
   integers is a `checked_*_assign` helper, which decides its store, and is
   not reported.
   Touches `src/clang/binder.cpp`, `src/clang/clang_facts.cpp`,
@@ -720,3 +696,38 @@ each page records the design.
 - [`escaping-store`](experiments/escaping-store.md): a borrow of an object
   that ends with the function stored where it outlives the function, and
   still there as it returns, is an error, unless `-no-escaping-store`.
+
+## Became flags
+
+These experiments are regular opt-in flags, off by default and not in
+`-experiment=list`; `-experiment=name` and `-experiment=all` are accepted
+and set the flag (`translation_options::enable_experiment`). Each page
+records the design.
+
+- [`checked-arithmetic`](experiments/checked-arithmetic.md), now `-checked-arithmetic`: every `+`, `-`, `*`, `/`, `%`,
+  unary `-`, `+=`, `-=`, `*=`, `/=`, `%=`, `++` and `--`, except in a chain of
+  literals, a type, a `requires` clause or a pack expansion's pattern, lowers to the `cpp2::checked_*` helpers of `runtime/cpp2checked.h`.
+  Their overloads on the operands' Cpp1 types check two integers, reporting an
+  `arithmetic_safety` violation when the result does not fit the type of the
+  plain operator (or, for the compound forms, the stored-to type), and apply
+  the plain operator to any other operands. `/`, `%`, `/=` and `%=` likewise
+  report `MIN / -1` and `MIN % -1`, and a result that a negative operand made
+  unsigned changes (`-6 / 2u`), next to the division-by-zero check. An
+  `unsafe` block keeps the plain operators. Unsigned arithmetic is checked
+  too, so `i - 1` for `i: u32 = 0` is a violation; arithmetic meant to wrap,
+  such as a hash, calls `wrapping_add`, `wrapping_sub` or `wrapping_mul`
+  (`h.wrapping_mul(p)`), which compute the plain operator's result modulo 2^N
+  and are support names like `unchecked_div`. `a << n` and `a >> n` lower to
+  `cpp2::checked_shift(a) << n`, which for an integer `a` reports a count
+  that is negative or not less than the promoted width and otherwise passes
+  `a`, such as a stream, to the operator, except for a literal count, which
+  the compiler checks; `<<=` and `>>=` lower to
+  `checked_shl_assign` and `checked_shr_assign`. `T(x)` that converts by
+  `static_cast`, other than of a literal, converts
+  `cpp2::checked_conversion<T>(x)`, which reports a floating-point or
+  integer value out of an integer `T`'s range, or an integer that is not a
+  value of an enumeration `T`. Touches
+  `src/cpp1_expression_renderer.cpp` (`render_checked_arithmetic`,
+  `render_checked_shift`, `checked_conversion`, `wrapping_names`), `src/include_policy.cpp`, `src/lowering.cpp`,
+  `src/emitter.cpp`, `runtime/cpp2checked.h` and `src/clang/idioms.cpp`
+  (`checked_operator`, which binds a helper call as its operator).

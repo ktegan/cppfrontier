@@ -576,7 +576,7 @@ of zero to `type_safety`, as a Cpp2 integer division does, also with
 `-no-div-zero-checks`, which the header cannot see.
 
 `cpp2checked.h` is this project's own: the `cpp2::checked_*` helpers of
-experiment `checked-arithmetic`, included after `cpp2util.h` when the
+`-checked-arithmetic`, included after `cpp2util.h` when the
 generated Cpp1 calls one or names `arithmetic_safety`. Every arithmetic
 operator lowers to a helper, which checks two integer operands and applies
 the plain operator to any others.

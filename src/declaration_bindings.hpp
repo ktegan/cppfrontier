@@ -198,9 +198,9 @@ using binding_ranges = std::unordered_map<symbol_id, std::pair<std::size_t, std:
 // function expression's names are its enclosing declaration's.
 class declaration_bindings final {
 public:
-    // `experiments` decide the support names.
+    // With `checked_arithmetic`, the `wrapping_*` helpers are support names.
     declaration_bindings(const name_table& names, const ir_program& program,
-                         const scope_model& scopes, const experiment_set& experiments = {});
+                         const scope_model& scopes, bool checked_arithmetic = false);
     // With the names resolved here.
     declaration_bindings(const ir_program& program, const scope_model& scopes,
                          const token_list& tokens, const source_text& source);

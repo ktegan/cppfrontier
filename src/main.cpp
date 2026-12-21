@@ -165,7 +165,10 @@ auto print_help(std::vector<flag> flags) -> void {
         std::cout << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << name
                   << value.description << '\n';
     }
-    std::cout << "\nLanguage experiments, off by default (not in cppfront)\n"
+    std::cout << "\nArithmetic checks, off by default (not in cppfront)\n"
+              << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "checked-arithmetic"
+              << "Report integer overflow, an out-of-range shift count or T(x) conversion\n"
+              << "\nLanguage experiments, off by default (not in cppfront)\n"
               << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "experiment=name"
               << "Enable experiment 'name' - 'list' lists them, 'all' enables all\n"
               << "\nBorrow checks (not in cppfront)\n"
@@ -757,7 +760,7 @@ int main(int argc, char** argv) {
                 print_experiments();
                 values.help = true;
             }
-            else if (!values.translation.experiments.enable(name)) {
+            else if (!values.translation.enable_experiment(name)) {
                 return error("unknown experiment '" + std::string{name} +
                              "' (try -experiment=list)");
             }
@@ -777,6 +780,10 @@ int main(int argc, char** argv) {
         }
         if (argument == "-no-default-borrow-rules") {
             values.translation.default_borrow_rules = false;
+            continue;
+        }
+        if (argument == "-checked-arithmetic") {
+            values.translation.checked_arithmetic = true;
             continue;
         }
         if (argument == "-strict-borrows") {

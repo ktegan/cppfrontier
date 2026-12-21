@@ -26,7 +26,7 @@ struct runtime_checks final {
     bool null_dereference = true;
     // `<`, `<=`, `>` and `>=` through `cpp2::impl::cmp_*`, which rejects mixed-sign integers.
     bool comparisons = true;
-    // Experiment `checked-arithmetic`: `+`, `-`, `*`, `/`, `%`, unary `-`,
+    // `-checked-arithmetic`: `+`, `-`, `*`, `/`, `%`, unary `-`,
     // their compound assignments, `++` and `--` through `cpp2::checked_*`,
     // which check integer operands.
     bool arithmetic = false;

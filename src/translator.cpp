@@ -450,7 +450,7 @@ auto translate(const std::string& source_data, translation_options options,
     const auto parsed_without_errors = std::none_of(result.diagnostics.begin(),
         result.diagnostics.end(), is_parse_error);
     const auto reserve = [&](const std::string& name, source_span span) {
-        if (is_cpp2_support_name(name, result.options.experiments)) {
+        if (is_cpp2_support_name(name, result.options.checked_arithmetic)) {
             result.diagnostics.push_back({"reserved-support-name", diagnostic_severity::error,
                 span, "'" + name + "' is a Cpp2 support name (cpp2::" + name +
                 ") and cannot be declared"});

@@ -1,10 +1,10 @@
-// Experiment checked-arithmetic (docs/experiments/checked-arithmetic.md):
+// -checked-arithmetic (docs/experiments/checked-arithmetic.md):
 // `<<`, `>>`, `<<=` and `>>=` report a count that is negative or not less
 // than the width of the left operand's promoted type, and `T(x)` and
 // `x.T()` report a floating-point `x` whose truncated value does not fit an
 // integer `T`. A stream's `<<` and `>>`, a constant count and a conversion
 // in range are unchanged.
-// flags: -experiment=checked-arithmetic
+// flags: -checked-arithmetic
 #include <limits>
 #include <sstream>
 main: () = {

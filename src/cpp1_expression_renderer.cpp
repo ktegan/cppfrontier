@@ -122,7 +122,7 @@ constexpr std::array support_names{
     std::string_view{"cpp1_rvalue_ref"},
 };
 
-// Support names of experiment `checked-arithmetic`.
+// Support names of `-checked-arithmetic`.
 constexpr std::array wrapping_names{
     std::string_view{"wrapping_add"}, std::string_view{"wrapping_sub"},
     std::string_view{"wrapping_mul"},
@@ -3235,7 +3235,7 @@ private:
     }
 
     auto is_support_name(std::string_view name) const -> bool {
-        return is_cpp2_support_name(name, options_.lowering().experiments);
+        return is_cpp2_support_name(name, options_.lowering().checks.arithmetic);
     }
 
     [[nodiscard]] auto is_integer_literal_node(const expression& node) const -> bool {
@@ -4500,9 +4500,9 @@ auto is_cpp2_support_name(std::string_view name) -> bool {
     return std::find(support_names.begin(), support_names.end(), name) != support_names.end();
 }
 
-auto is_cpp2_support_name(std::string_view name, const experiment_set& experiments) -> bool {
+auto is_cpp2_support_name(std::string_view name, bool checked_arithmetic) -> bool {
     return is_cpp2_support_name(name) ||
-        (experiments.enabled("checked-arithmetic") &&
+        (checked_arithmetic &&
          std::find(wrapping_names.begin(), wrapping_names.end(), name) != wrapping_names.end());
 }
 

@@ -3,7 +3,7 @@
 // functions and non-negative literal comparisons apply in a default argument
 // of a function, a member function and a function expression, and in a
 // requires clause, as in a body.
-// flags: -experiment=checked-arithmetic -experiment=nonnegative-literal-comparisons
+// flags: -checked-arithmetic -experiment=nonnegative-literal-comparisons
 #include <limits>
 big: i32 = std::numeric_limits<i32>::max();
 n: u8 = 200;

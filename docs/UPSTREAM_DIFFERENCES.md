@@ -2834,3 +2834,5 @@ full rather than by unique prefix. For example, `nonnegative-literal-comparisons
 lets a literal of a signed type compare with either signedness, so `u < 5`
 with an unsigned `u` compiles; by default it is rejected, as upstream rejects
 it. [EXPERIMENTS.md](EXPERIMENTS.md) describes each experiment.
+`-checked-arithmetic` checks integer overflow at run time (LANGUAGE.md,
+"Integer overflow"); `-experiment=checked-arithmetic` sets it too.

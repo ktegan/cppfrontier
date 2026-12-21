@@ -1,4 +1,4 @@
-//  Checked integer arithmetic for the `checked-arithmetic` experiment.
+//  Checked integer arithmetic for `-checked-arithmetic`.
 //
 //  The translator lowers every `+`, `-`, `*`, `/`, `%`, unary `-`, their
 //  compound assignments, `++` and `--` to these helpers, which dispatch on the

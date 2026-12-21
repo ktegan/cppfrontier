@@ -3571,7 +3571,7 @@ leaves open.
   undefined behavior. The argument may be one of a Cpp1 function's, as
   `v.push_back(d)` for a `std::vector<int>`, also through UFCS, and the
   conversion is found in a template's instantiation too. `int(d)` converts
-  explicitly, which `-experiment=checked-arithmetic` range-checks, and
+  explicitly, which `-checked-arithmetic` range-checks, and
   `unchecked_narrow<int>(d)` does not check; `d as int` is rejected
   (`as-narrowing`). A literal is checked by its value instead (Literal
   assignments); a named constant is not exempt, as in a braced
@@ -3630,6 +3630,16 @@ leaves open.
   pack, `x[xs...]`, may be several indexes and is not checked.
 - **Constant expressions.** A bounds-checked subscript works in a constant
   expression: the runtime builds the failure message only on failure.
+- **Integer overflow.** Integer arithmetic is unchecked by default, as in
+  Cpp1, so signed overflow is undefined behavior. `-checked-arithmetic`
+  checks it at run time: integer `+`, `-`, `*`, `/`, `%`, unary `-`, their
+  compound assignments, `++` and `--` report a result the type cannot hold
+  (`MIN / -1` included, and unsigned wraparound, which `wrapping_add`,
+  `wrapping_sub` and `wrapping_mul` request), a shift a count out of range,
+  and `T(x)` to an integer or enumeration type a value `T` does not hold,
+  through `cpp2::arithmetic_safety`
+  ([experiments/checked-arithmetic.md](experiments/checked-arithmetic.md)).
+  An `unsafe` block (experiment `unsafe`) keeps the plain operators.
 - **Standard library preconditions.** A standard library call outside its
   preconditions, as `v.front()` of an empty vector, is checked by the
   library's own assertions, which have a run-time cost and are opt-in:

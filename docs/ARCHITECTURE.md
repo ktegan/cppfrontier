@@ -805,7 +805,7 @@ The project, its namespace, include paths and targets are named
   `-output`, `-cwd`, `-fno-exceptions`, `-fno-rtti`), status lines and
   `file(line,col): error:` diagnostics, default output paths, `.h` header
   guards, and exit codes, plus `-j N`, `-source-map file`,
-  `-experiment=name`, `-I directory` (the directories included `.h2`
+  `-experiment=name`, `-checked-arithmetic`, `-I directory` (the directories included `.h2`
   headers are searched in) and `-MF file` (a Make dependency file of one
   input's output file, which is not stdout, on the input and the headers it
   read, written when it translates); `stdout` as the path of `-output`,

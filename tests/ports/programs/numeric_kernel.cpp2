@@ -6,7 +6,7 @@
 // alias, overflow-detected factorials, std::in_range and unchecked_narrow,
 // and Q16 fixed point. Upstream: the member operator* template, whose
 // in<mat<T, C, K>> parameter deduces no K.
-// flags: -experiment=checked-arithmetic
+// flags: -checked-arithmetic
 
 // A Cpp1 alias for the 128-bit intermediate products.
 __extension__ typedef unsigned __int128 u128;

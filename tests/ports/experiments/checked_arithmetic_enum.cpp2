@@ -1,4 +1,4 @@
-// Experiment checked-arithmetic (docs/experiments/checked-arithmetic.md):
+// -checked-arithmetic (docs/experiments/checked-arithmetic.md):
 // `E(x)` and `x.E()` of a Cpp1 enumeration are `static_cast<E>(x)`, and
 // report an integer `x` that is not a value of `E`: one its fixed
 // underlying type cannot hold, or for an unfixed one, a value outside the
@@ -6,7 +6,7 @@
 // diagnoses such a conversion in a constant expression, as Clang; g++
 // checks the underlying type, so this program uses only values outside it).
 // After the handler returns, the result is the value 0.
-// flags: -experiment=checked-arithmetic
+// flags: -checked-arithmetic
 enum color { red, green, blue };
 enum class level : unsigned char { low, high = 200 };
 enum class wide { first };

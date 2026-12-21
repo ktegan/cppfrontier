@@ -11,7 +11,7 @@ namespace {
 auto translate(const std::string& source, std::vector<std::string> experiments = {"checked-arithmetic"})
     -> cppfrontier::translation_result {
     auto options = cppfrontier::translation_options{};
-    for (const auto& name : experiments) REQUIRE(options.experiments.enable(name));
+    for (const auto& name : experiments) REQUIRE(options.enable_experiment(name));
     return cppfrontier::translator{}.translate_source(source, options);
 }
 

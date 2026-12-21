@@ -1,11 +1,11 @@
-// Experiments checked-arithmetic and newtype (docs/EXPERIMENTS.md): each
+// -checked-arithmetic and experiment newtype (docs/EXPERIMENTS.md): each
 // operator of a `@quantity<U>` computes its result by a compound assignment
 // to a `U`, so a `U` narrower than `int` is checked against `U` by `+`, `-`,
 // unary `-`, `*`, `/` and the ratio as it is by `+=`, although the plain
 // operator's result fits `int`. A floating-point quantity keeps the sign of
 // a negated zero. Unary `-` multiplies by `-1`, so its violation is a
 // multiplication overflow.
-// flags: -experiment=checked-arithmetic -experiment=newtype
+// flags: -checked-arithmetic -experiment=newtype
 #include <cmath>
 Small: @quantity<i8> type = { }
 Real: @quantity<double> type = { }

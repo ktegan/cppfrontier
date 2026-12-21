@@ -71,10 +71,6 @@ inline constexpr auto all_experiments = std::array{
                "adds the @newtype, @quantity and @unit metafunctions: distinct value types over "
                "an underlying type that do not convert implicitly",
                "none"},
-    experiment{"checked-arithmetic",
-               "lowers +, -, *, /, %, unary -, +=, -=, *=, /=, %=, ++ and -- to cpp2::checked_* "
-               "helpers that terminate on integer overflow, MIN / -1 included",
-               "none"},
     experiment{"delegate",
                "adds the @delegate<member> metafunction, which forwards the public functions of "
                "a data member's type",

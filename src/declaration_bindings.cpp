@@ -148,8 +148,8 @@ auto token_text(const expression_text& text, std::size_t first, std::size_t last
 class binding_builder final {
 public:
     binding_builder(const ir_program& program, const scope_model& scopes,
-                    const experiment_set& experiments)
-        : cpp1_{program.cpp1}, scopes_{scopes}, experiments_{experiments} {
+                    bool checked_arithmetic)
+        : cpp1_{program.cpp1}, scopes_{scopes}, checked_arithmetic_{checked_arithmetic} {
         for (const auto& line : cpp1_.lines) {
             if (line.opaque) {
                 first_opaque_ = line.number;
@@ -429,7 +429,7 @@ private:
 
     const cpp1_model& cpp1_;
     const scope_model& scopes_;
-    experiment_set experiments_;
+    bool checked_arithmetic_;
     // The first `#include`, import or other Cpp1 line that may declare any name.
     std::uint32_t first_opaque_ = 0;
     std::unordered_map<symbol_id, const ir_declaration*> declarations_;
@@ -988,7 +988,7 @@ private:
         result.held = part.holds;
         result.held_softly = part.holds && part.softly;
         result.function_object = name.function_object &&
-            !is_cpp2_support_name(name.name, experiments_) && calls_function_objects(part, point);
+            !is_cpp2_support_name(name.name, checked_arithmetic_) && calls_function_objects(part, point);
         // A declaration of an included header is a Cpp1 declaration of its `#include` line.
         if (name.target != nullptr && name.target->cpp1 != nullptr) {
             result.kind = binding_kind::cpp1;
@@ -1100,8 +1100,8 @@ auto name_table::references() const -> std::vector<symbol_reference> {
 
 declaration_bindings::declaration_bindings(
     const name_table& names, const ir_program& program, const scope_model& scopes,
-    const experiment_set& experiments) {
-    auto builder = binding_builder{program, scopes, experiments};
+    bool checked_arithmetic) {
+    auto builder = binding_builder{program, scopes, checked_arithmetic};
     auto ends = std::vector<std::size_t>{};
     located_ = resolve_names_at(program, scopes, builder.texts(), ends);
     builder.bind(names.all(), located_, ends, macro_words_, bindings_, ranges_, self_uses_, self_ranges_);
@@ -1111,7 +1111,7 @@ declaration_bindings::declaration_bindings(
 declaration_bindings::declaration_bindings(const ir_program& program, const scope_model& scopes,
                                            const token_list& tokens, const source_text& source)
     : own_names_{std::make_shared<const name_table>(program, scopes, tokens, &source)} {
-    auto builder = binding_builder{program, scopes, {}};
+    auto builder = binding_builder{program, scopes, false};
     auto ends = std::vector<std::size_t>{};
     located_ = resolve_names_at(program, scopes, builder.texts(), ends);
     builder.bind(own_names_->all(), located_, ends, macro_words_, bindings_, ranges_, self_uses_,

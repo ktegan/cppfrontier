@@ -1,9 +1,9 @@
-// Experiment checked-arithmetic (docs/EXPERIMENTS.md) with patterns and
+// -checked-arithmetic (docs/experiments/checked-arithmetic.md) with patterns and
 // condition-bindings: a binding `is T as n` of an inspect alternative or a
 // pattern test has type `T`, so arithmetic on it, and on a capture `n$` of
 // it, is checked when `T` is an integer type. A binding of a value pattern,
 // `is (1) as n`, is the subject, whose type is not known here.
-// flags: -experiment=checked-arithmetic -experiment=patterns -experiment=condition-bindings
+// flags: -checked-arithmetic -experiment=patterns -experiment=condition-bindings
 next: (v: std::variant<i32, std::string>) -> i32 = {
     return inspect v -> i32 {
         is i32 as n = n + 1;

@@ -7,15 +7,15 @@
 // operator, a conversion to `bool` and a Cpp1 line are not reported.
 // flags: -experiment=integer-narrowing
 // errors-from: clang
-// expect-error: (22,34): error: 'u' is of type u32, so converting it to integer type int implicitly narrows - write 'int(u)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(u)'
-// expect-error: (23,26): error: 'x' is of type i64, so converting it to integer type int implicitly narrows - write 'int(x)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(x)' (in `gen<i64>`)
-// expect-error: (28,9): error: 'n' is of type i64, so converting it to integer type int implicitly narrows - write 'int(n)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(n)'
-// expect-error: (29,5): error: 'i += n' converts its result of type i64 to integer type int implicitly, which narrows - assign 'int(i + n)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(i + n)'
-// expect-error: (30,5): error: 'c += 1' converts its result of type int to integer type i8 implicitly, which narrows - assign 'i8(c + 1)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<i8>(c + 1)'
-// expect-error: (31,14): error: 'n' is of type i64, so converting it to integer type int implicitly narrows - write 'int(n)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(n)'
-// expect-error: (32,9): error: 'n' is of type i64, so converting it to integer type int implicitly narrows - write 'int(n)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(n)'
-// expect-error: (34,15): error: 'i' is of type int, so converting it to integer type std::size_t implicitly narrows - write 'std::size_t(i)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<std::size_t>(i)'
-// expect-error: (37,9): error: 'v.ssize()' is of type i64, so converting it to integer type int implicitly narrows - write 'int(v.ssize())', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(v.ssize())'
+// expect-error: (22,34): error: 'u' is of type u32, so converting it to integer type int implicitly narrows - write 'int(u)', which -checked-arithmetic checks, or 'unchecked_narrow<int>(u)'
+// expect-error: (23,26): error: 'x' is of type i64, so converting it to integer type int implicitly narrows - write 'int(x)', which -checked-arithmetic checks, or 'unchecked_narrow<int>(x)' (in `gen<i64>`)
+// expect-error: (28,9): error: 'n' is of type i64, so converting it to integer type int implicitly narrows - write 'int(n)', which -checked-arithmetic checks, or 'unchecked_narrow<int>(n)'
+// expect-error: (29,5): error: 'i += n' converts its result of type i64 to integer type int implicitly, which narrows - assign 'int(i + n)', which -checked-arithmetic checks, or 'unchecked_narrow<int>(i + n)'
+// expect-error: (30,5): error: 'c += 1' converts its result of type int to integer type i8 implicitly, which narrows - assign 'i8(c + 1)', which -checked-arithmetic checks, or 'unchecked_narrow<i8>(c + 1)'
+// expect-error: (31,14): error: 'n' is of type i64, so converting it to integer type int implicitly narrows - write 'int(n)', which -checked-arithmetic checks, or 'unchecked_narrow<int>(n)'
+// expect-error: (32,9): error: 'n' is of type i64, so converting it to integer type int implicitly narrows - write 'int(n)', which -checked-arithmetic checks, or 'unchecked_narrow<int>(n)'
+// expect-error: (34,15): error: 'i' is of type int, so converting it to integer type std::size_t implicitly narrows - write 'std::size_t(i)', which -checked-arithmetic checks, or 'unchecked_narrow<std::size_t>(i)'
+// expect-error: (37,9): error: 'v.ssize()' is of type i64, so converting it to integer type int implicitly narrows - write 'int(v.ssize())', which -checked-arithmetic checks, or 'unchecked_narrow<int>(v.ssize())'
 #include <vector>
 int cpp1_take(long n) { int i = n; return i; }
 take: (x: int) -> int = x;

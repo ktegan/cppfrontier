@@ -1,7 +1,7 @@
-// Experiment checked-arithmetic (docs/EXPERIMENTS.md): unsigned arithmetic is
+// -checked-arithmetic (docs/experiments/checked-arithmetic.md): unsigned arithmetic is
 // checked too, and `wrapping_add`, `wrapping_sub` and `wrapping_mul` compute
 // arithmetic that is meant to wrap, here an FNV-1a hash.
-// flags: -experiment=checked-arithmetic
+// flags: -checked-arithmetic
 
 fnv1a: (s: std::string_view) -> u64 = {
     h: u64 = 14695981039346656037;

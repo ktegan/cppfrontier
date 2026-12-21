@@ -72,8 +72,8 @@ main: () -> int = {
 With the flag:
 
 ```
-nn.cpp2:3:12: error: 'n' is of type i64, so converting it to integer type int implicitly narrows - write 'int(n)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(n)' [narrowing-assignment]
-nn.cpp2:9:15: error: 'i' is of type int, so converting it to integer type std::size_t implicitly narrows - write 'std::size_t(i)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<std::size_t>(i)' [narrowing-assignment]
+nn.cpp2:3:12: error: 'n' is of type i64, so converting it to integer type int implicitly narrows - write 'int(n)', which -checked-arithmetic checks, or 'unchecked_narrow<int>(n)' [narrowing-assignment]
+nn.cpp2:9:15: error: 'i' is of type int, so converting it to integer type std::size_t implicitly narrows - write 'std::size_t(i)', which -checked-arithmetic checks, or 'unchecked_narrow<std::size_t>(i)' [narrowing-assignment]
 ```
 
 `return int(n);` and `v.reserve(std::size_t(i));` are accepted.
@@ -95,14 +95,14 @@ nn.cpp2:9:15: error: 'i' is of type int, so converting it to integer type std::s
   operator are not checked: their usual arithmetic conversions, as of `n`
   to `std::size_t` in `v.size() - n`, are not a value's conversion to where
   it is stored, and the operator's result is checked where it goes.
-- With `-experiment=checked-arithmetic`, `+=`, `-=`, `*=`, `/=`, `%=`,
+- With `-checked-arithmetic`, `+=`, `-=`, `*=`, `/=`, `%=`,
   `<<=` and `>>=` of two integers are `cpp2::checked_*_assign` helpers,
   which decide their store, so they are not reported here: the arithmetic
   ones report a result that the object cannot hold at run time, and the
   shifts store the bits as a shift does. `&=`, `|=` and `^=`, and
   `c = c << 2`, are still reported.
 - `T(x)` and `x.T()` convert explicitly, and
-  `-experiment=checked-arithmetic` reports at run time a value that `T`
+  `-checked-arithmetic` reports at run time a value that `T`
   cannot hold, as it does a floating-point one; the message says so.
 - A conversion to `bool`, a braced initialization (rejected by default,
   `narrowing-conversion`), a conversion inside a standard function, as

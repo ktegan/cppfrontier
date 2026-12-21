@@ -163,7 +163,7 @@ exponent-list:
   multiplies a copy by `-1` with `*=`, and the ratio `a / b` divides a `U`
   holding `a.value` with `/=`. A `U` narrower than `int` therefore wraps
   to `U` in every operator, and experiment
-  [`checked-arithmetic`](checked-arithmetic.md) checks each against `U`,
+  [`-checked-arithmetic`](checked-arithmetic.md) checks each against `U`,
   as it checks `+=`.
 - The `k * q` operator of a `@quantity` type is a Cpp2 function at
   namespace scope, declared after the outermost type the quantity is nested

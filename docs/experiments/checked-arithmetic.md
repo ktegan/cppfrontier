@@ -1,7 +1,10 @@
 # `checked-arithmetic`
 
-Enable with `-experiment=checked-arithmetic`.
-Explores: a new feature.
+This is a regular opt-in flag, `-checked-arithmetic`
+([`LANGUAGE.md` "Safety checks"](../LANGUAGE.md#safety-checks)), off by
+default; `-experiment=checked-arithmetic` and `-experiment=all` are
+accepted and set it.
+Explored: a new feature.
 
 ## What it enables
 
@@ -29,7 +32,7 @@ Signed overflow is undefined behavior in C++, and unsigned wraparound is
 defined but is almost always a bug where it happens by accident: an elapsed
 time or a size difference that should have been small becomes about four
 billion. Cpp2 already checks subscripts, null dereferences and division by
-zero by default. This experiment adds the remaining common arithmetic error,
+zero by default. `-checked-arithmetic` adds the remaining common arithmetic error,
 including `MIN / -1`, which is undefined behavior in C++ and traps on x86, and
 the other operations whose undefined behavior depends only on their operand
 values: a shift by a negative count or one not less than the width, and
@@ -56,15 +59,15 @@ expansion, as `g(1 + xs...)`.
 - **Rust** panics on integer overflow when `overflow-checks` is on, the
   default for debug builds, and wraps otherwise (RFC 560). It offers
   `wrapping_add`, `wrapping_sub` and `wrapping_mul` methods, along with
-  `checked_*`, `saturating_*` and `overflowing_*`. The experiment
+  `checked_*`, `saturating_*` and `overflowing_*`. `-checked-arithmetic`
   checks in every build and borrows the `wrapping_*` names and their UFCS
   spelling.
 - **Swift** traps on overflow of `+`, `-` and `*` in normal builds and
-  provides the wrapping operators `&+`, `&-` and `&*`. The experiment uses
+  provides the wrapping operators `&+`, `&-` and `&*`. `-checked-arithmetic` uses
   functions instead of new operators.
 - **C#** has `checked` and `unchecked` expressions and blocks, and a
   project-wide setting, that make integer overflow throw
-  `OverflowException`. The experiment is per translation unit, with
+  `OverflowException`. `-checked-arithmetic` is per translation unit, with
   `unsafe { }` as the unchecked block.
 - **Rust** also panics on a shift count not less than the width in debug
   builds, and does not check the bits a left shift drops; its `as` from a
@@ -192,7 +195,7 @@ p2.cpp2(8) unsigned int fnv1a(cpp2::impl::in<std::basic_string_view<char> >): Ar
   operator's result modulo 2^N in that same type, so for `n: u8 = 200`,
   `wrapping_mul(n, n)` is `40000` (an `int`). They are support names, like
   `unchecked_div`, and lower to `cpp2::wrapping_*`, also when called with
-  UFCS. They exist only with the experiment.
+  UFCS. They exist only with `-checked-arithmetic`.
 - Code in an `unsafe` block (experiment [`unsafe`](unsafe.md)) uses the
   plain operators. The block turns off the checks that the `-no-*-checks`
   flags turn off, and checked arithmetic as well. No command-line flag
@@ -202,14 +205,15 @@ p2.cpp2(8) unsigned int fnv1a(cpp2::impl::in<std::basic_string_view<char> >): Ar
   `integer division overflow`, `integer remainder overflow`,
   `integer negation overflow`,
   `integer shift count is negative or not less than the width` or
-  `floating-point to integer conversion out of range` through
+  `floating-point to integer conversion out of range`,
+  `conversion to an enumeration out of range` through
   `cpp2::arithmetic_safety`. After a handler that returns, the result is the
   wrapped value: `MIN` for `MIN / -1`, `0` for `MIN % -1`; a shift uses the
   count modulo the width, and a conversion saturates to `T`'s minimum or
   maximum, or is 0 for a NaN. The
   translator adds no diagnostics.
 
-Full entry: [`EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
+Summary: [`EXPERIMENTS.md`](../EXPERIMENTS.md#became-flags).
 
 Tests:
 [`checked_arithmetic.cpp2`](../../tests/ports/experiments/checked_arithmetic.cpp2),

@@ -5,14 +5,14 @@
 // instantiation. `T(x)`, `unchecked_narrow<T>(x)`, a conversion to `bool`
 // or to `float` and a Cpp1 line are not reported.
 // errors-from: clang
-// expect-error: (19,37): error: 'd' is floating-point, so converting it to integer type int implicitly narrows - write 'int(d)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(d)'
-// expect-error: (20,28): error: 'd' is floating-point, so converting it to integer type int implicitly narrows - write 'int(d)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(d)'
-// expect-error: (21,26): error: 'x' is floating-point, so converting it to integer type int implicitly narrows - write 'int(x)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(x)' (in `gen<double>`)
-// expect-error: (25,9): error: 'd' is floating-point, so converting it to integer type int implicitly narrows - write 'int(d)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(d)'
-// expect-error: (26,5): error: 'i += d' converts its floating-point result to integer type int implicitly, which narrows - assign 'int(i + d)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(i + d)'
-// expect-error: (27,14): error: 'd' is floating-point, so converting it to integer type int implicitly narrows - write 'int(d)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(d)'
-// expect-error: (28,9): error: 'd' is floating-point, so converting it to integer type int implicitly narrows - write 'int(d)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(d)'
-// expect-error: (30,17): error: 'd' is floating-point, so converting it to integer type int implicitly narrows - write 'int(d)', which -experiment=checked-arithmetic checks, or 'unchecked_narrow<int>(d)'
+// expect-error: (19,37): error: 'd' is floating-point, so converting it to integer type int implicitly narrows - write 'int(d)', which -checked-arithmetic checks, or 'unchecked_narrow<int>(d)'
+// expect-error: (20,28): error: 'd' is floating-point, so converting it to integer type int implicitly narrows - write 'int(d)', which -checked-arithmetic checks, or 'unchecked_narrow<int>(d)'
+// expect-error: (21,26): error: 'x' is floating-point, so converting it to integer type int implicitly narrows - write 'int(x)', which -checked-arithmetic checks, or 'unchecked_narrow<int>(x)' (in `gen<double>`)
+// expect-error: (25,9): error: 'd' is floating-point, so converting it to integer type int implicitly narrows - write 'int(d)', which -checked-arithmetic checks, or 'unchecked_narrow<int>(d)'
+// expect-error: (26,5): error: 'i += d' converts its floating-point result to integer type int implicitly, which narrows - assign 'int(i + d)', which -checked-arithmetic checks, or 'unchecked_narrow<int>(i + d)'
+// expect-error: (27,14): error: 'd' is floating-point, so converting it to integer type int implicitly narrows - write 'int(d)', which -checked-arithmetic checks, or 'unchecked_narrow<int>(d)'
+// expect-error: (28,9): error: 'd' is floating-point, so converting it to integer type int implicitly narrows - write 'int(d)', which -checked-arithmetic checks, or 'unchecked_narrow<int>(d)'
+// expect-error: (30,17): error: 'd' is floating-point, so converting it to integer type int implicitly narrows - write 'int(d)', which -checked-arithmetic checks, or 'unchecked_narrow<int>(d)'
 #include <vector>
 int cpp1_take(double d) { int i = d; return i; }
 take: (x: int) -> int = x;
