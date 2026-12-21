@@ -3,10 +3,9 @@
 // value, so a returned pointer to it dangles (`owned-address-return`;
 // `owned_address_return_error` for the others). Upstream emits the
 // dangling pointer.
-// errors-from: clang
-// expect-error: (11,43): error: a return cannot return the address of a local variable
-// expect-error: (13,45): error: a return cannot return the address of a local variable
-// expect-error: (15,45): error: a return cannot return the address of a local variable
+// expect-error: (10,43): error: a return cannot return the address of a local variable
+// expect-error: (12,45): error: a return cannot return the address of a local variable
+// expect-error: (14,45): error: a return cannot return the address of a local variable
 enum class cpp1_enum { a, b };
 te: (t: cpp1_enum) -> * const cpp1_enum = t&;
 typedef enum { cpp1_red, cpp1_green } cpp1_color;
