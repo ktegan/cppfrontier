@@ -1,11 +1,11 @@
-// Clang's warnings of undefined behavior are errors on Cpp2 lines and stay
-// warnings on Cpp1 lines; an in-range constant shift is not reported, nor a
-// compound shift's count that Clang measures against the unpromoted `u8`.
+// Clang's warnings of undefined behavior are `undefined-behavior` warnings
+// on Cpp2 lines and stay Clang's warnings on Cpp1 lines; an in-range
+// constant shift is not reported, and a compound shift's count that Clang
+// measures against the unpromoted `u8` is Clang's warning. The translator's
+// own rules, `shift-count` and `pure-virtual-call`, are typed checks that
+// this harness does not run.
 int cpp1_falloff(int x) { if (x) {} }
 int cpp1_shift(int x) { return x << 40; }
-no_value: (x: int) -> int = {
-    std::cout << x;
-}
 shifted: (x: int) -> int = x << 40;
 negative: (x: int) -> int = x >> -1;
 in_range: (x: int) -> int = x << 31;
@@ -15,15 +15,15 @@ B: type = {
     operator=: (virtual move this) = { }
 }
 main: () -> int = {
-    l := :(x: int) -> int = { std::cout << x; };
-    return cpp1_falloff(1) + cpp1_shift(1) + no_value(0) + shifted(1) + negative(1) + in_range(1) + l(1);
+    return cpp1_falloff(1) + cpp1_shift(1) + shifted(1) + negative(1) + in_range(1);
 }
 compound: (copy c: u8) -> u8 = {
     c <<= 9;
     return c;
 }
-// expect-error: 6:1 [undefined-behavior]
-// expect-error: 9:30 [undefined-behavior]
-// expect-error: 10:31 [undefined-behavior]
-// expect-error: 14:44 [undefined-behavior]
-// expect-error: 18:10 [undefined-behavior]
+// expect-warning: 7:37 [compiler-warning]
+// expect-warning: 8:34 [compiler-warning]
+// expect-warning: 9:30 [undefined-behavior]
+// expect-warning: 10:31 [undefined-behavior]
+// expect-warning: 14:44 [undefined-behavior]
+// expect-warning: 21:7 [compiler-warning]

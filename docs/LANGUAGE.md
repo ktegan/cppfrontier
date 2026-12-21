@@ -1417,12 +1417,17 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `return expr;` is an error there, even when `expr` is a `void` call.
 - **Every path returns a value.** A function with a block body whose result
   type is written, `-> T` or `-> forward T` and not `_`, and whose body
-  holds at least one `return` of a value, must not reach the end of its
-  body: a path that does is `missing-return` ("not every path returns a
-  value") at the closing brace. A body with no `return` of a value is not
-  checked, as `-> std::void_t<T> = { }` may be valid; where the type is not
-  `void`, Clang's `-Wreturn-type` warning on it is an error (Safety checks,
-  Undefined behavior the compiler finds), and neither is a deduced function,
+  holds at least one `return` of a value or whose result type is visibly
+  not `void`, must not reach the end of its body: a path that does is
+  `missing-return` ("not every path returns a value") at the closing brace.
+  A result type is visibly not `void` when it is `-> forward T`, a
+  fundamental type other than `void`, a pointer, `const` one of these, or a
+  type this translation unit declares, named plainly or qualified, also
+  through its aliases (`A: type == T;`), so `f: () -> int = { }` is one. Any
+  other body with no `return` of a value is not checked, as
+  `-> std::void_t<T> = { }` or `-> T` for a template parameter `T` may be
+  `void`; Clang's `-Wreturn-type` on one whose type is not `void` is a
+  warning (Safety checks, Undefined behavior the compiler finds). Neither is a deduced function,
   `-> _`, `-> forward _` or `-> forward_ref _`, whose `if constexpr`
   branches may each return. The paths are those the initialization
   check follows: an `if` without `else` and a loop may fall through, and a
@@ -3643,6 +3648,21 @@ leaves open.
   negated, of an integer numerator, as `x / 0`, `x % (0)` or `x /= 0` for an
   `int x`, is `division-by-zero` at translation (a typed check,
   TYPE_INFORMATION.md).
+- **Shift counts.** A shift whose count is an integer literal, possibly
+  parenthesized or negated, that is negative or not less than the width of
+  the left operand's promoted type, as `x << 32` or `x >> -1` for an
+  `int x`, is `shift-count` at translation (a typed check). The promoted
+  type of an integer narrower than `int` is `int`, 32 bits, so
+  `c <<= 9` of a `u8` is accepted and `c <<= 32` is not; an `i64`'s is 64
+  bits. A computed count is checked at run time with `-checked-arithmetic`.
+- **Pure virtual calls during construction.** In a constructor,
+  `operator=: (out this, ...)`, or a destructor, `operator=: (move this)`, a
+  call of a pure virtual function (one declared without a body, as
+  `f: (virtual this) -> int;`) on `this`, written `f()`, `this.f()` or
+  `f(this)`, is `pure-virtual-call` (a typed check): the object's own
+  override does not run until construction ends or after destruction
+  begins, so the call is undefined behavior. A call through another member
+  function is not followed.
 - **Subscripts.** `x[i]` with one integer index is bounds-checked when `x`
   has a size (`std::size(x)` and `std::ssize(x)`) and is indexable by an
   integer (P3081's `std::as_const(x)[2]`), iterators or not, as a
@@ -3678,30 +3698,31 @@ leaves open.
   iterator, `*v.end()`, which needs the library's debug mode or bounded
   iterators, both of which change the ABI.
 - **Undefined behavior the compiler finds.** Clang's warnings of undefined
-  behavior that happens whenever the code they are on runs are errors on a
-  Cpp2 line, also one of an included `.h2` header
-  (`undefined_behavior_header_error` port), `undefined-behavior` in Clang's
-  words: a function or function
-  expression with a return type that no path returns a value from
-  (`-Wreturn-type`, "does not return a value"; one that only some paths
-  miss is `missing-return`, see Returns), a call of a pure virtual function
-  from a constructor or destructor
+  behavior that happens whenever the code they are on runs are
+  `undefined-behavior` warnings on a Cpp2 line, also one of an included
+  `.h2` header (`undefined_behavior_header_error` port): a function or
+  function expression with a return type that no path returns a value from
+  (`-Wreturn-type`, "does not return a value"), a call of a pure virtual
+  function from a constructor or destructor
   (`-Wcall-to-pure-virtual-from-ctor-dtor`), a shift by a constant count
   that is negative or not less than the width (`-Wshift-count-negative`,
   `-Wshift-count-overflow`), a division or remainder by a constant zero
   (`-Wdivision-by-zero`), a variable used in its own initializer
   (`-Wuninitialized`'s self-reference), a constant array index out of
-  bounds (`-Warray-bounds`), a reference bound to a dereferenced null
-  pointer (`-Wnull-dereference`) and a returned address of a local
-  (`-Wreturn-stack-address`, which is `owned-address-return`, see Returns).
-  A shift count is compared with the width of the left operand's promoted
-  type, so `c <<= 9` of a `u8`, which Clang measures against 8 bits, stays a
-  warning. `-Wunsequenced` is not one: it also warns of a function
-  expression's captures `[_0 = --x, _1 = ~x]`, whose initializations are
-  only in an unspecified order (`unsequenced-increment` is the translator's
-  check). Most are rejected earlier by the translator's own checks where
-  Cpp2 can spell them. On a Cpp1 line of a mixed file they stay Clang's
-  warnings.
+  bounds (`-Warray-bounds`) and a reference bound to a dereferenced null
+  pointer (`-Wnull-dereference`). When Clang warns is its own, so they are
+  warnings; the translator's rules with exact conditions are the errors:
+  `missing-return` (Returns), `shift-count` (Shift counts),
+  `division-by-zero` (Division by zero), `pure-virtual-call` (Pure virtual
+  calls during construction) and
+  `own-initializer`, and Clang's warning of the same line is dropped where
+  one of them reports it. Clang measures a compound `c <<= 9` of a `u8`
+  against 8 bits, so that warning keeps Clang's text and code.
+  `-Wunsequenced` is not one: it also warns of a function expression's
+  captures `[_0 = --x, _1 = ~x]`, whose initializations are only in an
+  unspecified order (`unsequenced-increment` is the translator's check).
+  `-Wreturn-stack-address` is `owned-address-return` (Returns). On a Cpp1
+  line of a mixed file they stay Clang's warnings.
 - **Invalidated borrows.** A use of a pointer, reference, view or iterator
   after a change that may invalidate what it refers into is an error, also
   in each instantiation of a template (a typed check, TYPE_INFORMATION.md):

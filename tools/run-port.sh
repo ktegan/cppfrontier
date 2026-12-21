@@ -20,6 +20,9 @@
 # the external compiler compiles the program instead: the flags -fno-exceptions and
 # -fno-rtti, also abbreviated as -fno-e and -fno-r, are also the compiler's, and the
 # compiler uses the precompiled runtime headers in $PCH where they apply (tools/pch.sh).
+# Each `// expect-warning: text` line names a text that a warning line of the
+# in-process translation must hold, of a rejected file or of one that runs; with
+# `--cxx` they are not checked.
 # A port with `// errors-from: clang` expects errors that only the in-process Clang
 # check reports, from the typed checks; with `--cxx` it must translate without them.
 # A port with `// decided-by: clang` compiles only as Clang's decision round lowers
@@ -39,6 +42,7 @@ setting() {
   printf '%s' "${values[0]-}"
 }
 mapfile -t errors < <(sed -n 's|^[[:space:]]*// expect-error:[[:space:]]*||p' "$source")
+mapfile -t warnings < <(sed -n 's|^[[:space:]]*// expect-warning:[[:space:]]*||p' "$source")
 mapfile -t links < <(sed -n 's|^[[:space:]]*// link:[[:space:]]*||p' "$source")
 std=$(setting cxx-std) && flag_text=$(setting flags) && expected_exit=$(setting exit) &&
   errors_from=$(setting errors-from) && decided_by=$(setting decided-by) || exit 1
@@ -81,6 +85,15 @@ if [[ -n $cxx && ( -n $errors_from || -n $decided_by ) ]]; then
     { echo "rejected without Clang:"; echo "$output"; exit 1; }
   exit 0
 fi
+# Each `// expect-warning:` text must be on a warning line of `$output`.
+check_warnings() {
+  [[ -n $cxx ]] && return
+  local text warned
+  warned=$(grep -E ': warning: ' <<< "$output")
+  for text in "${warnings[@]}"; do
+    [[ $warned == *"$text"* ]] || { echo "missing warning: $text"; echo "$output"; exit 1; }
+  done
+}
 # A program with expected errors is only translated (and, in process, checked by Clang).
 if (( ${#errors[@]} )); then
   output=$(cd "$scratch" && timeout 30 "$bin" "${flags[@]}" "$source" -o "$name.cpp" 2>&1)
@@ -90,6 +103,7 @@ if (( ${#errors[@]} )); then
   for text in "${errors[@]}"; do
     [[ $diagnostics == *"$text"* ]] || { echo "missing diagnostic: $text"; echo "$output"; exit 1; }
   done
+  check_warnings
   exit 0
 fi
 # Runs the program and compares its output and exit status with the expected ones.
@@ -108,6 +122,7 @@ if [[ -z $cxx ]]; then
   for link in "${links[@]}"; do sources+=("$(dirname "$source")/$link"); done
   output=$(cd "$scratch" && timeout 120 "$bin" "${flags[@]}" -exe "$name" "${sources[@]}" 2>&1) ||
     { echo "compilation failed:"; echo "$output"; exit 1; }
+  check_warnings
   run_program
 fi
 output=$(cd "$scratch" && timeout 30 "$bin" "${flags[@]}" "$source" -o "$name.cpp" -MF "$name.d" 2>&1) ||

@@ -162,6 +162,8 @@ struct callee_info final {
     std::vector<std::vector<std::int32_t>> captured_by;
     static constexpr std::int32_t captured_by_object = -1;
     bool constructor = false;
+    // A pure virtual function, `= 0`.
+    bool pure = false;
     // A call of a virtual member function that may run an override: not a
     // `final` one, nor one on an object whose dynamic type is known.
     bool dispatched = false;

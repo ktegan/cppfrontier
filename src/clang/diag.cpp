@@ -661,11 +661,13 @@ auto diag_translator::translate_at
                 "it is never used - to discard it, add '_ = " + name + ";' after the call";
         }
     }
-    // Clang's warnings of undefined behavior are errors on a Cpp2 line of the
-    // main file or a lowered header, where the warning itself is; on a Cpp1
-    // line of a mixed file they stay Clang's warnings. Clang measures the
-    // count of a compound `<<=` or `>>=` against the unpromoted left operand,
-    // a `u8`'s 8 bits, so that warning may be of defined behavior.
+    // On a Cpp2 line of the main file or a lowered header, where the warning
+    // itself is, Clang's warnings of undefined behavior are
+    // `undefined-behavior` warnings, and `delete-through-base`, the
+    // translator's own, is an error; on a Cpp1 line of a mixed file they stay
+    // Clang's warnings. Clang measures the count of a compound `<<=` or `>>=`
+    // against the unpromoted left operand, a `u8`'s 8 bits, so that warning
+    // may be of defined behavior.
     const auto* own_file = primary.offset ? &main_ : primary.header ? &lowered_.headers[primary.header->first] : nullptr;
     const auto own_offset = primary.offset ? *primary.offset : primary.header ? primary.header->second : 0;
     const auto own = own_file ? placement{*own_file}.at(own_offset) : std::nullopt;
@@ -673,7 +675,7 @@ auto diag_translator::translate_at
     const auto compound_shift = primary.id == diag::warn_shift_gt_typewidth &&
         (own_text.starts_with("<<=") || own_text.starts_with(">>="));
     if (own && own->range->role != piece_role::cpp1 && !compound_shift && undefined_behavior(primary)) {
-        phrasing.error = true;
+        if (phrasing.code == delete_through_base_code) phrasing.error = true;
         if (phrasing.clang_text) phrasing.code = "undefined-behavior";
         // -Wreturn-stack-address: a returned pointer to, or view of, a local
         // or a parameter, which the safety check reports where it knows the

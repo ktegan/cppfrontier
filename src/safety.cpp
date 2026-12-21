@@ -403,15 +403,46 @@ auto comparison_return_error(const ir_declaration& function, const scope_model& 
     return message;
 }
 
+// Whether `type`, written at `point`, is visibly not `void`: a fundamental
+// type other than `void`, a pointer, or a type this translation unit
+// declares, named plainly or qualified, also through its aliases.
+auto visibly_not_void(const type_id& type, const scope_model& scopes, scope_point point, int depth = 0) -> bool {
+    if (depth > 8) return false;
+    switch (type.kind) {
+    case type_kind::fundamental: return type.text != "void";
+    case type_kind::pointer: return true;
+    case type_kind::constant:
+        return !type.children.empty() && visibly_not_void(type.children.front(), scopes, point, depth + 1);
+    case type_kind::name: break;
+    default: return false;
+    }
+    if (type.is_dependent || type.components.empty()) return false;
+    auto name = std::string{type.is_global ? "::" : ""};
+    for (auto index = std::size_t{0}; index < type.components.size(); ++index) {
+        if (index + 1 < type.components.size() && type.components[index].has_arguments) return false;
+        if (index != 0) name += "::";
+        name += type.components[index].identifier;
+    }
+    const auto* entry = scopes.lookup(name, point);
+    if (entry != nullptr) entry = scopes.resolve(*entry);
+    if (entry == nullptr || entry->kind != scope_model::entry_kind::type) return false;
+    return entry->alias.empty() || visibly_not_void(parse_type(entry->alias), scopes, entry->point(), depth + 1);
+}
+
 // Whether every path through a function's block body must return a value:
 // its result type is written, not deduced, and the body returns a value
-// somewhere. `main` returns 0, and named return values are returned at the end.
-auto returns_value(const ir_declaration& declaration) -> bool {
+// somewhere, or that type is visibly not `void`. `main` returns 0, and named
+// return values are returned at the end.
+auto returns_value(const ir_declaration& declaration, const scope_model& scopes) -> bool {
     const auto form = return_form_of(declaration);
     if (declaration.is_entry_point || declaration.is_generated ||
         !declaration.named_returns.empty() || !declaration.function_statements ||
         (form != return_form::declared && form != return_form::declared_forwarding)) {
         return false;
+    }
+    if (form == return_form::declared_forwarding ||
+        visibly_not_void(declaration.type, scopes, scopes.inside(declaration.symbol))) {
+        return true;
     }
     auto found = false;
     ir_detail::visit_statements(declaration.function_statements->statements,
@@ -1069,7 +1100,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes, const 
             auto brace = declaration.span.end;
             if (brace.column > 1) --brace.column;
             walk.analyze_body(declaration.function_statements->statements, state, context,
-                              source_span{brace, brace}, returns_value(declaration));
+                              source_span{brace, brace}, returns_value(declaration, scopes));
         }
         flow::definite_init::report_uninitialized(state.facts.init, !state.leaves, diagnostics);
     });

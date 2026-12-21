@@ -323,7 +323,7 @@ Clang gives the Cpp2 code.
 | `missing-override` | a function with the parameters of a base's final function | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Virtual functions |
 | `missing-range` | a `for` without a range |  |
 | `missing-requires-clause` | a `requires` without a constraint |  |
-| `missing-return` | a function with a return type that does not return a value on every path | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Every path returns a value |
+| `missing-return` | a function with a return type that returns a value or is visibly not `void` and does not return a value on every path | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Every path returns a value |
 | `missing-return-type` | a `->` without a return type |  |
 | `missing-semicolon` | a missing `;` |  |
 | `mixed-is-as` | `is` and `as` mixed without parentheses | [experiments/condition-bindings.md, Grammar](experiments/condition-bindings.md#grammar) |
@@ -392,6 +392,7 @@ Clang gives the Cpp2 code.
 | `postfix-after-is-as` | a postfix operator after the type of `is` or `as` | [LANGUAGE.md, Types](LANGUAGE.md#types): No Cpp1 declarators |
 | `postfix-star-in-template-argument` | a postfix `*` in a template argument | [LANGUAGE.md, Types](LANGUAGE.md#types): Template arguments |
 | `pure-cpp2` | a preprocessor line or Cpp1 code under `-pure-cpp2` |  |
+| `pure-virtual-call` | (Clang) a call of a pure virtual function on `this` in a constructor or destructor | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Pure virtual calls during construction |
 | `qualified-declaration-name` | a declaration with a qualified name | [LANGUAGE.md, Mixed files](LANGUAGE.md#mixed-files): Qualified declarations |
 | `quantity-scope` | a @quantity type whose generated operator cannot name it | [experiments/newtype.md, Accepted form](experiments/newtype.md#accepted-form) |
 | `range-dots` | a spaced `..`, or `..` where a range is meant | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): UFCS member-only calls |
@@ -419,6 +420,7 @@ Clang gives the Cpp2 code.
 | `sealed-not-polymorphic` | a @sealed type that is neither @polymorphic_base nor @interface | [experiments/sealed.md, Rules and diagnostics](experiments/sealed.md#rules-and-diagnostics) |
 | `sealed-scope` | a @sealed type outside namespace scope | [experiments/sealed.md, Rules and diagnostics](experiments/sealed.md#rules-and-diagnostics) |
 | `sealed-template` | a @sealed template | [experiments/sealed.md, Rules and diagnostics](experiments/sealed.md#rules-and-diagnostics) |
+| `shift-count` | (Clang) a shift by an integer literal that is negative or not less than the width of the promoted left operand | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Shift counts |
 | `signature-on-object` | a contract or `throws` on an object | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Signature order |
 | `signature-order` | `throws`, `->` or a contract out of order in a function signature | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Signature order |
 | `singleton-constructor` | a @singleton with a user-written constructor |  |
@@ -484,7 +486,7 @@ Clang gives the Cpp2 code.
 | `unbraced-body` | a body not enclosed in `{ }` |  |
 | `uncaptured-name` | a name of the enclosing function used in a function expression without a capture | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Function expressions |
 | `undeclared-name` | (Clang) a name that is not declared |  |
-| `undefined-behavior` | (Clang) a Clang warning of undefined behavior on a Cpp2 line, which is an error | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Undefined behavior the compiler finds |
+| `undefined-behavior` | (Clang) a Clang warning of undefined behavior on a Cpp2 line (a warning) | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Undefined behavior the compiler finds |
 | `unexpected-for-next-clause` | a `next` clause not after the `for` range | [LANGUAGE.md, Statements](LANGUAGE.md#statements): A `next` clause is one expression or a list |
 | `unexpected-metafunction` | a metafunction separated by `,`, or a stray `@` | [LANGUAGE.md, Metafunctions](LANGUAGE.md#metafunctions): Placement |
 | `unexpected-token` | a token that does not begin a declaration |  |

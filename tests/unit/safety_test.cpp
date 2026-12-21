@@ -310,7 +310,6 @@ TEST_CASE("a function that returns a value returns on every path", "[safety][ret
              "f: () -> _ = { }\n",
              "f: () -> _ = { if g() { return 1; } }\n",
              "f: <T> () -> _ = { if constexpr std::is_integral_v<T> { return 1; } }\n",
-             "f: () -> int = { }\n",
              "f: <T> () -> std::void_t<decltype(T().f())> = { }\n",
              "main: () -> int = { }\n",
              "f: () -> (r: int) = { r = 1; }\n",
@@ -348,6 +347,26 @@ TEST_CASE("a function that returns a value returns on every path", "[safety][ret
         CAPTURE(source);
         const auto line = std::to_string(std::count(source, source + std::strlen(source), '\n') + 1);
         CHECK(errors(prelude + source) == std::vector<std::string>{line + ":1" + message});
+    }
+    // A body with no return of a value is checked when its result type is
+    // visibly not `void`: a fundamental type, a pointer, or a type the
+    // translation unit declares, also through its aliases.
+    for (const auto* source : {
+             "f: () -> int = {\n    g();\n}\n",
+             "f: () -> int = {\n}\n",
+             "f: () -> *int = {\n    g();\n}\n",
+             "T: type = { }\nf: () -> T = {\n    g();\n}\n",
+             "T: type = { }\nA: type == T;\nf: () -> A = {\n    g();\n}\n",
+             "n: namespace = { T: type = { } }\nf: () -> n::T = {\n    g();\n}\n"}) {
+        CAPTURE(source);
+        const auto line = std::to_string(std::count(source, source + std::strlen(source), '\n') + 1);
+        CHECK(errors(prelude + source) == std::vector<std::string>{line + ":1" + message});
+    }
+    for (const auto* source : {"V: type == void;\nf: () -> V = { g(); }\n",
+                               "f: () -> void = { g(); }\n", "f: () -> std::string = { g(); }\n",
+                               "f: <T> () -> T = { g(); }\n", "f: () -> std::void_t<int> = { g(); }\n"}) {
+        CAPTURE(source);
+        CHECK(errors(prelude + source).empty());
     }
     // A function expression is checked as a function is.
     CHECK(errors(prelude + "f: () = {\n    h := :() -> int = {\n        if g() { return 1; }\n"

@@ -1,7 +1,9 @@
 // diagnostics-check [-raw] file.cpp2...: compiles each file in process and
 // checks that Clang's diagnostics on its translation come back as the Cpp2
-// errors its `// expect-error: L:C [code]` lines list, exactly, each placed on
-// the Cpp2 token L:C, and none outside the file. `// cxx-std: c++26` selects
+// errors its `// expect-error: L:C [code]` lines list, and, when it has
+// `// expect-warning: L:C [code]` lines, the warnings they list, exactly,
+// each placed on the Cpp2 token L:C, and none outside the file. A file that
+// expects no error must compile. `// cxx-std: c++26` selects
 // the standard. With -raw, Clang's own diagnostics are printed too.
 #include <cppfrontier/translator.hpp>
 
@@ -22,8 +24,8 @@ using namespace cppfrontier;
 
 namespace {
 
-auto expectations(const std::string& source) -> std::multiset<std::string> {
-    static const auto line = std::regex{R"(//\s*expect-error:\s*(\d+:\d+ \[[a-z0-9-]+\]))"};
+auto expectations(const std::string& source, const std::string& kind) -> std::multiset<std::string> {
+    const auto line = std::regex{"//\\s*expect-" + kind + R"(:\s*(\d+:\d+ \[[a-z0-9-]+\]))"};
     auto result = std::multiset<std::string>{};
     for (auto at = std::sregex_iterator{source.begin(), source.end(), line}; at != std::sregex_iterator{}; ++at) {
         result.insert((*at)[1]);
@@ -84,6 +86,7 @@ auto main(int argc, char** argv) -> int {
         }
         const auto compiled = compile_lowered(*session, translation.lowered, cpp);
         auto got = std::multiset<std::string>{};
+        auto warned = std::multiset<std::string>{};
         for (const auto& issue : compiled.diagnostics) {
             std::cout << "  " << name << ":" << where(issue.span) << ": " << severity_name(issue.severity) << ": "
                       << issue.message << " [" << issue.code << "]\n";
@@ -91,7 +94,8 @@ auto main(int argc, char** argv) -> int {
                 std::cout << "      note: " << where(note.span) << ": " << note.message << "\n";
             }
             notes += issue.notes.size();
-            if (issue.severity == diagnostic_severity::error) got.insert(where(issue.span) + " [" + issue.code + "]");
+            (issue.severity == diagnostic_severity::error ? got : warned)
+                .insert(where(issue.span) + " [" + issue.code + "]");
         }
         for (const auto& value : compiled.elsewhere) {
             std::cout << "  elsewhere: " << value.file << ":" << value.line << ":" << value.column << ": "
@@ -103,12 +107,15 @@ auto main(int argc, char** argv) -> int {
         totals.cascades += counts.cascades;
         totals.context_notes += counts.context_notes;
         totals.clang_text += counts.clang_text;
-        const auto want = expectations(source);
-        const auto ok = !want.empty() && got == want && compiled.elsewhere.empty() && !compiled.compiled;
+        const auto want = expectations(source, "error");
+        const auto warnings = expectations(source, "warning");
+        const auto ok = (!want.empty() || !warnings.empty()) && got == want &&
+            (warnings.empty() || warned == warnings) && compiled.elsewhere.empty() && compiled.compiled == want.empty();
         passed += ok ? 1 : 0;
         if (!ok) {
             std::cout << "  FAIL: expected";
             for (const auto& value : want) std::cout << " " << value;
+            for (const auto& value : warnings) std::cout << " warning " << value;
             std::cout << "\n";
         }
     }

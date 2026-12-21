@@ -72,6 +72,7 @@ public:
         return texts_.each_declaration(input_.program, [&](const ir_declaration& declaration, bool body,
                                                            std::vector<diagnostic>& found) {
             diagnostics_ = &found;
+            special_ = special_member(declaration);
             typed_detail::declaration_texts(input_, declaration, body,
                 [&](const parsed_expression& text, source_span span, scope_point) {
                     // Inside an `unsafe` block, as with `-no-comparison-checks`, a
@@ -95,6 +96,15 @@ private:
     mutable std::map<const ir_program*, std::map<cpp2_ref, const ir_declaration*>> declarations_;
     std::vector<diagnostic>* diagnostics_ = nullptr;
     bool unchecked_ = false;
+    // "a constructor" or "a destructor" while one's body is read, else empty.
+    std::string_view special_;
+
+    // Whether `declaration` is a constructor, `operator=: (out this, ...)`, or
+    // a destructor, `operator=: (move this)`.
+    [[nodiscard]] static auto special_member(const ir_declaration& declaration) -> std::string_view {
+        if (is_constructor(declaration)) return "a constructor";
+        return declaration.special_member == ir_declaration::special_member_kind::destructor ? "a destructor" : "";
+    }
 
     auto report(std::string code, source_span span, std::string message) -> void {
         diagnostics_->push_back({std::move(code), diagnostic_severity::error, span, std::move(message)});
@@ -123,15 +133,18 @@ private:
                 if (kind != '\0') check_signedness(text, node.children[index - 1], node.children[index], op, span);
                 if (kind != '\0') check_address_comparison(text, node.children[index - 1], node.children[index], span);
                 if (index == 1) check_zero_divisor(text, op, node.children[0], node.children[1], span);
+                if (index == 1) check_shift_count(text, op, node.children[0], node.children[1], span);
             }
         }
         if (node.kind == expression_kind::assignment && node.children.size() == 2) {
             const auto& op = text.tokens[node.op].text;
             if (op == "=") check_literal_assignment(text, node, span);
             check_zero_divisor(text, op, node.children[0], node.children[1], span);
+            check_shift_count(text, op, node.children[0], node.children[1], span);
         }
         check_narrowing_conversion(text, node, span);
         if (node.kind == expression_kind::call && text.tokens[node.op].text == "(" && !node.children.empty()) {
+            check_pure_virtual_call(text, node, span);
             check_literal_arguments(text, node, span);
             check_literal_cast(text, node, span);
         }
@@ -274,6 +287,56 @@ private:
         report("division-by-zero", token_at(text, divisor.first, span),
                "'" + spelled(text, numerator) + " " + std::string{op} + " " + spelled(text, divisor) +
                    "' divides an integer by zero, which is undefined behavior");
+    }
+
+    // In a constructor or destructor, `f()`, `this.f()` or `f(this)` that
+    // calls a pure virtual function on `this`, which the object's type when
+    // it runs does not override.
+    auto check_pure_virtual_call(const expression_text& text, const expression& call, source_span span) -> void {
+        if (special_.empty()) return;
+        const auto callee = texts_.callee_at(expression_node(text, call));
+        if (!callee || !callee->pure || !callee->object) return;
+        const auto is_this = [&](const expression& value) {
+            const auto& written = ungrouped(text.tokens, value);
+            return written.last == written.first + 1 && text.tokens[written.first].text == "this";
+        };
+        const auto& called = call.children.front();
+        const auto on_this = called.kind == expression_kind::member && called.children.size() == 2 &&
+                text.tokens[called.op].text == "."
+            ? is_this(called.children.front())
+            : called.kind == expression_kind::name &&
+                (call.children.size() - 1 == callee->parameters.size() ||
+                 (call.children.size() > 1 && is_this(call.children[1])));
+        if (!on_this) return;
+        report("pure-virtual-call", token_at(text, call.first, span),
+               "'" + spelled(text, call) + "' calls the pure virtual function '" +
+                   texts_.known().decl(callee->function).qualified_name + "' in " + std::string{special_} +
+                   ", which is undefined behavior - call it from a member function that runs after construction "
+                   "and before destruction");
+    }
+
+    // `x << 40`, `x >> -1`, `x <<= 40` and `x >>= 40` for an integer `x`: a
+    // count that is an integer literal, possibly parenthesized or negated,
+    // that is negative or not less than the width of `x`'s promoted type,
+    // `int`'s 32 bits for a narrower type.
+    auto check_shift_count(const expression_text& text, std::string_view op, const expression& shifted,
+                           const expression& count, source_span span) -> void {
+        if (op != "<<" && op != ">>" && op != "<<=" && op != ">>=") return;
+        if (!typed_detail::number_literal(text, count)) return;
+        const auto& written = ungrouped(text.tokens, count);
+        const auto negated = written.kind == expression_kind::prefix;
+        const auto& literal = negated ? ungrouped(text.tokens, written.children.front()) : written;
+        const auto value = detail::integer_literal_value(text.tokens[literal.first].text);
+        if (!value) return;
+        const auto* type = texts_.type_at(text, shifted);
+        if (type == nullptr || !type->integral || type->bits == 0) return;
+        const auto width = std::max<std::uint32_t>(type->bits, 32);
+        if (!(negated && *value != 0) && *value < width) return;
+        report("shift-count", token_at(text, count.first, span),
+               "'" + spelled(text, shifted) + " " + std::string{op} + " " + spelled(text, count) + "' shifts a " +
+                   std::to_string(width) + "-bit value by " + (negated ? "a negative count" : "its width or more") +
+                   ", which is undefined behavior - the count must be at least 0 and less than " +
+                   std::to_string(width));
     }
 
     // `i = d`, `f(d)`, `return d;` or `i += d` for an `int i` and a `double

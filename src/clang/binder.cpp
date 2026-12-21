@@ -1580,6 +1580,7 @@ private:
                                                                 : result_borrow::derived;
         value.aliasing_index = marks.aliasing_index;
         value.constructor = isa<CXXConstructorDecl>(function);
+        value.pure = function->isPureVirtual();
         if (implicit_object && !value.constructor) {
             value.object = method->isConst() ? passing::in
                 : method->getRefQualifier() == RQ_RValue ? passing::move : passing::inout;

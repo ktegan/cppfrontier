@@ -153,6 +153,7 @@ auto run_checks(check_phase phase, const check_input& input, std::vector<diagnos
 auto drop_restated(std::vector<diagnostic>& compiled, std::vector<diagnostic>& typed) -> void {
     const auto restates = [](std::string_view typed_code, std::string_view code) {
         if (typed_code == "mixed-sign-comparison") return code == typed_code;
+
         // Clang's -Wdangling: "object backing the pointer 'a' will be destroyed ...".
         if (typed_code == "dangling-view") return code == "compiler-warning";
         return typed_code == "narrowing-assignment" && (code == "narrowing-conversion" || code == "compiler-warning");
@@ -165,12 +166,22 @@ auto drop_restated(std::vector<diagnostic>& compiled, std::vector<diagnostic>& t
             (value.message.starts_with("cannot return 'std::nullopt_t'") ||
              value.message.starts_with("cannot return 'std::unexpected<"));
     };
+    // Clang's -Wshift-count-*, also of a compound shift, -Wdivision-by-zero
+    // and -Wcall-to-pure-virtual-from-ctor-dtor, placed at the operator or
+    // the call, on the line of the translator's rule.
+    const auto restates_undefined = [](const diagnostic& error, const diagnostic& value) {
+        return (error.code == "shift-count" || error.code == "division-by-zero" ||
+                error.code == "pure-virtual-call") &&
+            (value.code == "undefined-behavior" ||
+             (error.code == "shift-count" && value.code == "compiler-warning")) &&
+            value.span.begin.line == error.span.begin.line;
+    };
     std::erase_if(compiled, [&](const diagnostic& value) {
         return std::ranges::any_of(typed, [&](const diagnostic& error) {
             return error.severity == diagnostic_severity::error &&
                 ((restates(error.code, value.code) && error.span.begin <= value.span.begin &&
                   value.span.begin <= error.span.end) ||
-                 restates_try(error, value));
+                 restates_try(error, value) || restates_undefined(error, value));
         });
     });
     std::erase_if(typed, [&](const diagnostic& value) {
