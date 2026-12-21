@@ -1937,3 +1937,34 @@ main: () -> int = {
     CHECK(has(result, "invalidated-view", 26));
     CHECK(views(result).size() == 3);
 }
+
+TEST_CASE("a Cpp2 function's returned value refers into what its return statements return",
+          "[invalidated-view][clang-diag]") {
+    const auto result = translate(R"(first: (inout v: std::vector<int>) -> *int = {
+    if v.empty() { v.push_back(0); }
+    return v[0]&;
+}
+pick: (inout a: std::string, inout b: std::string, left: bool) -> std::string_view = {
+    if left { return a; }
+    return b;
+}
+whole: (inout a: std::string) -> std::string_view = a;
+main: () -> int = {
+    v: std::vector<int> = (1, 2);
+    p := first(v);
+    v.push_back(4);
+    a: std::string = "x";
+    b: std::string = "y";
+    s := pick(a, b, true);
+    b.push_back('z');
+    t := whole(a);
+    a.push_back('z');
+    return p* + s.ssize() + t.ssize();
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(std::ranges::any_of(views(result), [](const std::string& found) { return found.find("20: p refers into v") != std::string::npos; }));
+    CHECK(std::ranges::any_of(views(result), [](const std::string& found) { return found.find("20: s refers into b") != std::string::npos; }));
+    CHECK(std::ranges::any_of(views(result), [](const std::string& found) { return found.find("20: t refers into a") != std::string::npos; }));
+    CHECK(views(result).size() == 3);
+}

@@ -43,7 +43,10 @@ What does not:
   parameter binds a converted temporary, which is what the callee changes;
 - a Cpp2 function of this program whose body changes nothing that a borrow
   of its caller refers into: it is summarized from its body, as are its
-  result's origins and the borrows it stores. A summary names the members
+  result's origins and the borrows it stores. The result refers into what
+  each `return` or expression body's value does, converted to the
+  declared result type, so `-> std::string_view = { return s; }` refers
+  into what `s` owns. A summary names the members
   it changes, so a method that changes only `a` keeps the borrows of
   member `b` valid. A call of a virtual function that may run an
   override is summarized as the union of its own body and its overriders'

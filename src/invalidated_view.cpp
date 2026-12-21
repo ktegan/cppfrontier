@@ -392,11 +392,13 @@ public:
         if (statement.kind == statement_kind::for_statement && loop != nullptr && &text == &loop->condition) {
             ranges_[&statement] = {contents(tree, *whole, value), spelled(tree, *whole), elements_refer(tree, *whole, value)};
         }
-        if (statement.kind == statement_kind::return_statement) report_returned(tree, *whole, value, reader);
+        if (statement.kind == statement_kind::return_statement) {
+            report_returned(tree, *whole, value, reader);
+            if (summary_ != nullptr) returned(tree, *whole, value);
+        }
         if (kind == flow::text_kind::initializer || kind == flow::text_kind::binding) {
             initializer_ = initialized{std::move(value), &tree, whole, std::move(items), &context, point, statement.span};
         }
-        if (summary_ != nullptr && statement.kind == statement_kind::return_statement) returned(tree, *whole, value);
         check_range(statement, text, state, context);
     }
 
@@ -1171,6 +1173,12 @@ private:
     auto returned(const expression_text& text, const expression& node, const referents& value) -> void {
         if (function_ == nullptr) return;
         const auto form = return_form_of(*function_);
+        // A declared result is initialized from the value, as a `std::string_view` from a string.
+        if (const auto declared = form == return_form::declared
+                ? type_at(cpp2_ref{0, function_->type.span, node_kind::type}) : std::nullopt) {
+            add(summary_->result.to, stored(*declared, initialized{value, &text, &node}));
+            return;
+        }
         const auto type = type_of(text, node);
         if (form == return_form::deduced_forwarding || form == return_form::declared_forwarding ||
             form == return_form::deduced_forwarding_ref || form == return_form::implicit_deduced) {
