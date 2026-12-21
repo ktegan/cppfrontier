@@ -4,6 +4,9 @@
 #include <clang/AST/Expr.h>
 #include <clang/AST/ExprCXX.h>
 
+#include <cppfrontier/lowered.hpp>
+
+#include <map>
 #include <optional>
 #include <string>
 
@@ -103,6 +106,21 @@ private:
 // which checked-arithmetic lowers the operators to. `target` is then the operator function that the helper's
 // plain operator calls on operands other than integers, or null.
 [[nodiscard]] auto checked_operator(const clang::CallExpr* call, const clang::FunctionDecl*& target) -> bool;
+
+// Whether a location is in a translated file: the main file, its
+// preamble, or a lowered `.h2` header.
+class translated_files final {
+public:
+    translated_files(const clang::SourceManager& sources, const lowered_unit& lowered)
+        : sources_{sources}, lowered_{lowered} {}
+
+    [[nodiscard]] auto contains(clang::SourceLocation location) -> bool;
+
+private:
+    const clang::SourceManager& sources_;
+    const lowered_unit& lowered_;
+    std::map<clang::FileID, bool> files_;
+};
 
 // Whether `name` is a capture's `_N`.
 [[nodiscard]] auto capture_name(llvm::StringRef name) -> bool;

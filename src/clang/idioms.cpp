@@ -7,6 +7,7 @@
 #include <clang/Lex/Lexer.h>
 #include <llvm/ADT/StringExtras.h>
 
+#include <algorithm>
 #include <cctype>
 
 namespace cppfrontier::idioms {
@@ -44,6 +45,19 @@ auto last_use_operand(const Expr* value) -> const Expr* {
     const auto outer = scope->getName();
     if (outer != "std" && outer != "cpp2" && outer != "impl") return nullptr;
     return call->getArg(0);
+}
+
+auto translated_files::contains(SourceLocation location) -> bool {
+    const auto file = sources_.getFileID(sources_.getExpansionLoc(location));
+    if (file == sources_.getMainFileID() || (file.isValid() && file == sources_.getPreambleFileID())) return true;
+    const auto [found, added] = files_.try_emplace(file, false);
+    if (!added) return found->second;
+    const auto entry = sources_.getFileEntryRefForID(file);
+    found->second = entry && std::ranges::any_of(lowered_.headers, [&](const lowered_file& header) {
+        const auto path = sources_.getFileManager().getOptionalFileRef(header.path);
+        return path && &path->getFileEntry() == &entry->getFileEntry();
+    });
+    return found->second;
 }
 
 auto head_location(const Expr* callee) -> SourceLocation {

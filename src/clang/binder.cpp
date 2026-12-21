@@ -2,6 +2,7 @@
 
 #include "body_summary.hpp"
 #include "idioms.hpp"
+#include "type_shape.hpp"
 #include "../borrow_rules.hpp"
 #include "type_printer.hpp"
 
@@ -231,19 +232,6 @@ auto passing_of(const ParmVarDecl* parameter) -> passing {
     return passing::copy;
 }
 
-auto object_lifetimebound(const FunctionDecl* function) -> bool {
-    const auto* written = function->getTypeSourceInfo();
-    if (!written) return false;
-    for (auto value = written->getTypeLoc(); value;) {
-        if (auto attributed = value.getAs<AttributedTypeLoc>()) {
-            if (attributed.getAttrAs<LifetimeBoundAttr>()) return true;
-            value = attributed.getModifiedLoc();
-        }
-        else break;
-    }
-    return false;
-}
-
 // A Clang node's facts before they are placed on the Cpp2 node its text was made for.
 struct record final {
     binding fact;
@@ -292,7 +280,7 @@ public:
     binder(ASTContext& context, const lowered_unit& unit, clang_facts& result)
         : context_{context}, sources_{context.getSourceManager()}, main_file_{sources_.getMainFileID()},
           unit_{unit}, combined_{concatenated(unit)}, lowered_{combined_ ? *combined_ : unit.main}, tree_{lowered_},
-          result_{result}, ufcs_{context} {
+          result_{result}, ufcs_{context}, shapes_{context, unit.rules.get()} {
         auto base = static_cast<std::uint32_t>(unit.main.text.size());
         for (const auto& header : unit.headers) {
             bases_.push_back(base);
@@ -1183,7 +1171,7 @@ private:
         if (const auto* array = context_.getAsArrayType(value)) return ownership_of(array->getElementType(), depth + 1);
         const auto* record = value->getAsCXXRecordDecl();
         if (!record || !record->hasDefinition() || record->isLambda()) return ownership::unknown;
-        const auto attribute = attribute_of(record);
+        const auto attribute = shapes_.attribute(record);
         if (attribute == gsl_category::owner) return ownership::owner;
         if (attribute == gsl_category::pointer) return ownership::pointer;
         auto result = ownership::value;
@@ -1196,20 +1184,6 @@ private:
             join(field->getType()->isReferenceType() ? ownership::pointer : ownership_of(field->getType(), depth + 1));
         }
         return result;
-    }
-
-    // The type that `cpp2::impl::deferred_init<T>` or `cpp2::impl::out<T>`
-    // holds, which its Cpp2 spelling names and whose properties it reports.
-    static auto held_type(QualType value) -> QualType {
-        const auto* specialization = dyn_cast_or_null<ClassTemplateSpecializationDecl>(value->getAsCXXRecordDecl());
-        if (!specialization) return value;
-        const auto name = specialization->getSpecializedTemplate()->getQualifiedNameAsString();
-        const auto& arguments = specialization->getTemplateArgs();
-        if ((name != "cpp2::impl::deferred_init" && name != "cpp2::impl::out") || arguments.size() == 0 ||
-            arguments[0].getKind() != TemplateArgument::Type) {
-            return value;
-        }
-        return arguments[0].getAsType().getCanonicalType();
     }
 
     auto type_ref_of(QualType value) -> std::optional<type_ref> {
@@ -1225,7 +1199,7 @@ private:
         entry.canonical = canonical.getAsString(policy);
         entry.info.dependent = value->isDependentType();
         entry.info.reference = canonical->isReferenceType();
-        const auto object = held_type(canonical.getNonReferenceType());
+        const auto object = type_shape::held_type(canonical.getNonReferenceType());
         entry.info.scalar = object->isScalarType();
         entry.info.integral = object->isIntegralOrEnumerationType() && !object->isEnumeralType();
         entry.info.is_signed = object->isSignedIntegerOrEnumerationType();
@@ -1243,11 +1217,11 @@ private:
         if (const auto* tag = object->getAsTagDecl()) entry.info.declaration = decl_ref_of(tag);
         entry.owns = ownership_of(value);
         entry.unqualified = canonical.getUnqualifiedType().getAsString(policy);
-        entry.info.refers = refers_of(canonical);
-        entry.info.may_refer = refers_of(canonical, true);
+        entry.info.refers = shapes_.refers(canonical);
+        entry.info.may_refer = shapes_.refers(canonical, true);
         entry.info.holds = holds_of(object);
         if (const auto* record = object->getAsCXXRecordDecl()) {
-            entry.info.attribute = attribute_of(record);
+            entry.info.attribute = shapes_.attribute(record);
             entry.info.owner = entry.info.attribute == gsl_category::owner;
             entry.info.inferred = inferred_of(record);
             entry.info.handle = (entry.info.owner || entry.info.inferred == gsl_category::owner) &&
@@ -1259,7 +1233,7 @@ private:
         types_.emplace(key, reference);
         // The type arguments and elements may name this type again.
         auto arguments = std::vector<type_ref>{};
-        for (const auto argument : type_arguments(object)) {
+        for (const auto argument : type_shape::type_arguments(object)) {
             if (const auto found = type_ref_of(argument)) arguments.push_back(*found);
         }
         auto elements = std::vector<type_ref>{};
@@ -1275,18 +1249,6 @@ private:
         return reference;
     }
 
-    // `type_info::attribute`.
-    auto attribute_of(const CXXRecordDecl* record) -> gsl_category {
-        if (const auto* definition = record->getDefinition()) record = definition;
-        switch (marks_of(record).kind) {
-        case borrow_kind::owner: return gsl_category::owner;
-        case borrow_kind::pointer: return gsl_category::pointer;
-        case borrow_kind::value: return gsl_category::value;
-        case borrow_kind::unset: return gsl_category::none;
-        }
-        return gsl_category::none;
-    }
-
     // Records `overrider` as an overrider of what `method` overrides, and of what that overrides.
     auto note_overrider(const CXXMethodDecl* method, const CXXMethodDecl* overrider) -> void {
         for (const auto* overridden : method->overridden_methods()) {
@@ -1296,63 +1258,6 @@ private:
             found.emplace_back(canonical, *decl_ref_of(overrider));
             note_overrider(overridden, overrider);
         }
-    }
-
-    // The borrow markings of `declaration`: its borrow rule's, then its
-    // attributes', `gsl::Owner` and `gsl::Pointer` from Clang's own too.
-    auto marks_of(const NamedDecl* declaration) -> borrow_marks {
-        if (const auto found = marks_.find(declaration); found != marks_.end()) return found->second;
-        auto result = borrow_marks{};
-        const auto* function = dyn_cast<FunctionDecl>(declaration);
-        // A specialization's attributes and rule are its pattern's.
-        const auto* pattern = declaration;
-        if (function) {
-            const auto* written = function->getTemplateInstantiationPattern();
-            pattern = written ? written : function;
-        }
-        if (const auto* record = dyn_cast<CXXRecordDecl>(declaration)) {
-            if (const auto* definition = record->getDefinition()) record = definition;
-            result.kind = record->hasAttr<OwnerAttr>() ? borrow_kind::owner
-                : record->hasAttr<PointerAttr>()       ? borrow_kind::pointer : borrow_kind::unset;
-            pattern = record;
-        }
-        for (const auto* annotation : pattern->specific_attrs<AnnotateAttr>()) {
-            static_cast<void>(add_borrow_marking(annotation->getAnnotation(), result));
-        }
-        if (function) {
-            result.this_bound = result.this_bound || object_lifetimebound(function);
-            const auto* written = cast<FunctionDecl>(pattern);
-            for (unsigned index = 0; index < function->getNumParams(); ++index) {
-                if (function->getParamDecl(index)->hasAttr<LifetimeBoundAttr>()) result.bound.push_back(index);
-                if (index >= written->getNumParams()) continue;
-                for (const auto* annotation : written->getParamDecl(index)->specific_attrs<AnnotateAttr>()) {
-                    auto marks = borrow_marks{};
-                    if (!add_borrow_marking(annotation->getAnnotation(), marks) && marks.takes_ownership) {
-                        result.owning.push_back(index);
-                    }
-                }
-            }
-        }
-        if (unit_.rules) {
-            auto parameters = std::vector<std::string>{};
-            if (const auto* written = dyn_cast<FunctionDecl>(pattern)) {
-                auto policy = PrintingPolicy{context_.getLangOpts()};
-                policy.SuppressTagKeyword = true;
-                for (const auto* parameter : written->parameters()) parameters.push_back(parameter->getType().getAsString(policy));
-            }
-            if (const auto* rule = unit_.rules->find(rule_name(declaration->getQualifiedNameAsString()), parameters)) {
-                const auto& marks = rule->marks;
-                if (marks.kind != borrow_kind::unset) result.kind = marks.kind;
-                if (marks.effect != borrow_effect::unset) result.effect = marks.effect;
-                if (marks.result != borrow_result::unset) result.result = marks.result;
-                result.aliasing_index = result.aliasing_index || marks.aliasing_index;
-                result.this_bound = result.this_bound || marks.this_bound;
-                result.bound.insert(result.bound.end(), marks.bound.begin(), marks.bound.end());
-                result.owning.insert(result.owning.end(), marks.owning.begin(), marks.owning.end());
-            }
-        }
-        marks_.emplace(declaration, result);
-        return result;
     }
 
     // The category of a member or base of type `value`: its class's
@@ -1367,7 +1272,7 @@ private:
         if (const auto* array = context_.getAsArrayType(value)) return part_category(array->getElementType(), depth);
         const auto* record = value->getAsCXXRecordDecl();
         if (!record) return gsl_category::none;
-        const auto attribute = attribute_of(record);
+        const auto attribute = shapes_.attribute(record);
         return attribute != gsl_category::none ? attribute : inferred_of(record, depth + 1);
     }
 
@@ -1392,7 +1297,7 @@ private:
     auto inferred_of(const CXXRecordDecl* record, int depth = 0) -> gsl_category {
         if (!record || !record->hasDefinition() || depth > 8) return gsl_category::none;
         record = record->getDefinition();
-        if (attribute_of(record) != gsl_category::none) return gsl_category::none;
+        if (shapes_.attribute(record) != gsl_category::none) return gsl_category::none;
         if (const auto found = inferred_.find(record); found != inferred_.end()) return found->second;
         // A class that contains itself through others is none while it is inferred.
         inferred_.emplace(record, gsl_category::none);
@@ -1437,58 +1342,15 @@ private:
         return result;
     }
 
-    // Whether `record` is declared in the standard library's namespaces.
-    [[nodiscard]] static auto in_library(const CXXRecordDecl* record) -> bool {
-        const auto* context = record->getDeclContext()->getEnclosingNamespaceContext();
-        while (const auto* space = dyn_cast_or_null<NamespaceDecl>(context)) {
-            if (isa<TranslationUnitDecl>(space->getParent()->getEnclosingNamespaceContext())) {
-                const auto name = space->getName();
-                return name == "std" || name == "__gnu_cxx";
-            }
-            context = space->getParent()->getEnclosingNamespaceContext();
-        }
-        return false;
-    }
-
-    // A standard range view other than `owning_view`, which refers to what its fields do.
-    [[nodiscard]] static auto range_view(const CXXRecordDecl* record) -> bool {
-        const auto name = record->getName();
-        return name.ends_with("_view") && name != "owning_view" && name != "basic_string_view";
-    }
-
-    // A standard view, iterator or reference holder, which refers to what it views.
-    [[nodiscard]] static auto library_view(const CXXRecordDecl* record) -> bool {
-        const auto name = record->getName();
-        return record->hasAttr<PointerAttr>() || name.contains("iterator") || name == "basic_string_view" ||
-            name == "span" || name == "reference_wrapper" || name == "initializer_list" || name == "subrange";
-    }
-
-    // The type arguments of a class template specialization, a pack's expanded.
-    [[nodiscard]] static auto type_arguments(QualType value) -> std::vector<QualType> {
-        auto result = std::vector<QualType>{};
-        const auto* specialization = dyn_cast_or_null<ClassTemplateSpecializationDecl>(value->getAsCXXRecordDecl());
-        if (!specialization) return result;
-        const auto add = [&](const TemplateArgument& argument) {
-            if (argument.getKind() == TemplateArgument::Type) result.push_back(argument.getAsType().getCanonicalType());
-        };
-        for (const auto& argument : specialization->getTemplateArgs().asArray()) {
-            if (argument.getKind() == TemplateArgument::Pack) {
-                for (const auto& element : argument.pack_elements()) add(element);
-            }
-            else add(argument);
-        }
-        return result;
-    }
-
     // What a list initializes in order (`type_info::elements`).
     [[nodiscard]] auto elements_of(QualType value) -> std::vector<QualType> {
         auto result = std::vector<QualType>{};
         const auto* record = value->getAsCXXRecordDecl();
         if (!record || !record->hasDefinition() || value->isDependentType()) return result;
         record = record->getDefinition();
-        if (in_library(record)) {
+        if (type_shape::in_library(record)) {
             const auto name = record->getName();
-            if (name == "pair" || name == "tuple") return type_arguments(value);
+            if (name == "pair" || name == "tuple") return type_shape::type_arguments(value);
             return result;
         }
         if (!record->isAggregate()) return result;
@@ -1499,48 +1361,10 @@ private:
         return result;
     }
 
-    // `type_info::refers`, and with `erased`, `type_info::may_refer`.
-    auto refers_of(QualType value, bool erased = false, int depth = 0) -> bool {
-        if (value.isNull() || value->isDependentType() || depth > 8) return false;
-        value = value.getCanonicalType();
-        if (value->isReferenceType()) return true;
-        value = held_type(value);
-        if (value->isFunctionPointerType() || value->isMemberPointerType()) return false;
-        if (value->isPointerType()) return true;
-        if (const auto* array = context_.getAsArrayType(value)) return refers_of(array->getElementType(), erased, depth + 1);
-        const auto* record = value->getAsCXXRecordDecl();
-        if (!record || !record->hasDefinition()) return false;
-        record = record->getDefinition();
-        const auto attribute = attribute_of(record);
-        if (attribute == gsl_category::pointer) return true;
-        if (attribute == gsl_category::value) return false;
-        const auto fields = [&] {
-            const auto refers = [&](QualType part) { return refers_of(part, erased, depth + 1); };
-            return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return refers(base.getType()); }) ||
-                std::ranges::any_of(record->fields(), [&](const FieldDecl* field) { return refers(field->getType()); });
-        };
-        if (in_library(record)) {
-            const auto name = record->getName();
-            if (library_view(record)) return true;
-            if (name == "unique_ptr" || name == "shared_ptr") return false;
-            if (name == "function" || name == "move_only_function" || name == "copyable_function" || name == "any") {
-                return erased;
-            }
-            if (range_view(record)) return fields();
-            return std::ranges::any_of(type_arguments(value),
-                                       [&](QualType argument) { return refers_of(argument, erased, depth + 1); });
-        }
-        if (attribute == gsl_category::owner) {
-            return std::ranges::any_of(type_arguments(value),
-                                       [&](QualType argument) { return refers_of(argument, erased, depth + 1); });
-        }
-        return fields();
-    }
-
     // `type_info::holds`.
     auto holds_of(QualType value, int depth = 0) -> bool {
         if (value.isNull() || value->isDependentType() || depth > 8) return false;
-        value = held_type(value.getCanonicalType());
+        value = type_shape::held_type(value.getCanonicalType());
         if (const auto* array = context_.getAsArrayType(value)) {
             const auto element = array->getElementType();
             return element->isScalarType() ? !element->isPointerType() : holds_of(element, depth + 1);
@@ -1548,10 +1372,10 @@ private:
         const auto* record = value->getAsCXXRecordDecl();
         if (!record || !record->hasDefinition() || record->isLambda()) return false;
         record = record->getDefinition();
-        const auto attribute = attribute_of(record);
+        const auto attribute = shapes_.attribute(record);
         if (attribute == gsl_category::owner || attribute == gsl_category::value) return true;
         if (attribute == gsl_category::pointer) return false;
-        if (in_library(record) && !range_view(record)) return !library_view(record);
+        if (type_shape::in_library(record) && !type_shape::range_view(record)) return !type_shape::library_view(record);
         return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return holds_of(base.getType(), depth + 1); }) ||
             std::ranges::any_of(record->fields(), [&](const FieldDecl* field) {
                 return !field->getType()->isReferenceType() && holds_of(field->getType(), depth + 1);
@@ -1624,7 +1448,7 @@ private:
             value.parameters.push_back(passing_of(written));
             value.parameter_types.push_back(*type_ref_of(parameter->getType()));
         }
-        const auto marks = marks_of(function);
+        const auto marks = shapes_.marks(function);
         value.lifetimebound.resize(value.parameters.size());
         for (const auto index : marks.bound) {
             if (index < value.lifetimebound.size()) value.lifetimebound[index] = true;
@@ -1908,6 +1732,7 @@ private:
     std::map<FileID, std::optional<std::uint32_t>> header_bases_;
     clang_facts& result_;
     idioms::ufcs_decoder ufcs_;
+    type_shape shapes_;
     std::vector<frame> stack_{{pattern_context, false}};
     std::set<const Decl*> visited_;
     std::set<const VarDecl*> seen_variables_;
@@ -1919,7 +1744,6 @@ private:
     std::unordered_map<const CallExpr*, SourceLocation> hidden_;
     std::vector<record> records_;
     std::unordered_map<const void*, type_ref> types_;
-    std::unordered_map<const NamedDecl*, borrow_marks> marks_;
     // `type_info::inferred` of each class inferred.
     std::unordered_map<const CXXRecordDecl*, gsl_category> inferred_;
     std::unordered_map<const Decl*, decl_ref> decls_;

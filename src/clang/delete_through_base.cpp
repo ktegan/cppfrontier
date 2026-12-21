@@ -78,8 +78,8 @@ struct body final {
 // Reads the translated files, or with `body`, one function outside them.
 class finder final : public RecursiveASTVisitor<finder> {
 public:
-    finder(ASTContext& context, const lowered_unit& lowered, std::map<FileID, bool>& translated, body* read = nullptr)
-        : context_{context}, sources_{context.getSourceManager()}, lowered_{lowered}, translated_{translated},
+    finder(ASTContext& context, idioms::translated_files& translated, body* read = nullptr)
+        : context_{context}, translated_{translated},
           body_{read} {}
 
     [[nodiscard]] auto shouldVisitTemplateInstantiations() const -> bool { return true; }
@@ -133,25 +133,12 @@ public:
 
 private:
     ASTContext& context_;
-    const SourceManager& sources_;
-    const lowered_unit& lowered_;
-    std::map<FileID, bool>& translated_;
+    idioms::translated_files& translated_;
     body* body_;
     std::vector<std::pair<const FunctionDecl*, const Expr*>> calls_;
 
     // In the main file, or a lowered header.
-    [[nodiscard]] auto translated(SourceLocation location) -> bool {
-        const auto file = sources_.getFileID(sources_.getExpansionLoc(location));
-        if (file == sources_.getMainFileID() || (file.isValid() && file == sources_.getPreambleFileID())) return true;
-        const auto [found, added] = translated_.try_emplace(file, false);
-        if (!added) return found->second;
-        const auto entry = sources_.getFileEntryRefForID(file);
-        found->second = entry && std::ranges::any_of(lowered_.headers, [&](const lowered_file& header) {
-            const auto path = sources_.getFileManager().getOptionalFileRef(header.path);
-            return path && &path->getFileEntry() == &entry->getFileEntry();
-        });
-        return found->second;
-    }
+    [[nodiscard]] auto translated(SourceLocation location) -> bool { return translated_.contains(location); }
 
     // Whether `value` converts: a conversion that the call itself makes is not
     // looked for again in the function it calls.
@@ -205,8 +192,8 @@ private:
 }
 
 auto report_delete_through_base(ASTContext& context, const lowered_unit& lowered) -> void {
-    auto translated = std::map<FileID, bool>{};
-    auto files = finder{context, lowered, translated};
+    auto translated = idioms::translated_files{context.getSourceManager(), lowered};
+    auto files = finder{context, translated};
     files.TraverseAST(context);
     // The functions outside that the translated files call, and those they call.
     auto bodies = std::map<const FunctionDecl*, body>{};
@@ -217,7 +204,7 @@ auto report_delete_through_base(ASTContext& context, const lowered_unit& lowered
         pending.pop_back();
         const auto [entry, added] = bodies.try_emplace(function);
         if (!added) continue;
-        finder{context, lowered, translated, &entry->second}.TraverseDecl(const_cast<FunctionDecl*>(function));
+        finder{context, translated, &entry->second}.TraverseDecl(const_cast<FunctionDecl*>(function));
         pending.insert(pending.end(), entry->second.calls.begin(), entry->second.calls.end());
     }
     // A function converts when one it calls does.
