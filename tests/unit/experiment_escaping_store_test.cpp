@@ -135,3 +135,28 @@ main: () = { }
 )"};
     CHECK(escapes(source) == std::vector<std::uint32_t>{13, 19, 22});
 }
+
+TEST_CASE("a borrow that a capture of an address holds is told to capture a copy wherever it goes",
+          "[experiments][escaping-store]") {
+    const auto source = std::string{R"(add: (inout fs: std::vector<std::function<int()>>, forward f) = { fs.push_back(f); }
+stored: (inout fs: std::vector<std::function<int()>>) = {
+    x: int = 1;
+    add(fs, :() -> int = x&$*;);
+}
+returned: () -> std::vector<std::function<int()>> = {
+    x: int = 1;
+    fs: std::vector<std::function<int()>> = ();
+    fs.push_back(:() -> int = x&$*;);
+    return fs;
+}
+pointer: (inout fs: std::vector<std::function<int()>>) = {
+    x: int = 1;
+    p := x&;
+    fs.push_back(:() -> int = p$*;);
+}
+main: () = { }
+)"};
+    CHECK(escapes(source) == std::vector<std::uint32_t>{4, 10, 15});
+    // A capture of a pointer, `p$`, already captures a copy.
+    CHECK(hinted(source) == std::vector<std::uint32_t>{4, 10});
+}

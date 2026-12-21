@@ -47,6 +47,8 @@ struct loan final {
     std::uint8_t referent = 0;
     bool placed = false;
     std::uint8_t handled = 0;
+    // A borrow that a function expression's capture of an address, `x&$`, holds.
+    bool captured = false;
 
     auto operator<=>(const loan&) const = default;
 };
@@ -119,6 +121,7 @@ auto within_loan(loan base, const loan& value) -> loan {
     }
     base.position = base.position || value.position;
     base.placed = base.placed || value.placed;
+    base.captured = base.captured || value.captured;
     return base;
 }
 
@@ -242,13 +245,12 @@ struct view_local final {
 
 using view_map = flow::local_map<view_local>;
 
-// A store at `at` of a borrow of `value`, an object that ends with the
-// function, into `part`, which outlives it (experiment `escaping-store`).
+// A store at `at` of a borrow `value` of an object that ends with the
+// function into `part`, which outlives it (experiment `escaping-store`).
 struct escape final {
     loan part;
-    const scope_entry* value = nullptr;
+    loan value;
     source_span at;
-    bool of_closure = false;
 
     auto operator==(const escape&) const -> bool = default;
 };
@@ -497,11 +499,11 @@ public:
     // A borrow stored into what outlives the function and still there when it returns escapes.
     auto left(facts& facts, source_span, bool, const scope_entry*, const view_context& context) -> void {
         for (const auto& each : facts.escapes) {
-            if (!first_report(each.value, each.at, "escaping-borrow", context)) continue;
+            const auto& name = each.value.root->name;
+            if (!first_report(each.value.root, each.at, "escaping-borrow", context)) continue;
             context.diagnostics->push_back({"escaping-borrow", diagnostic_severity::error, each.at,
-                "this stores a borrow of " + each.value->name + " in " + place_name(each.part) +
-                    ", which outlives the function, while " + each.value->name +
-                    " ends with it - store a copy of what it refers to" + capture_hint(each.of_closure)});
+                "this stores a borrow of " + name + " in " + place_name(each.part) + ", which outlives the function, while " +
+                    name + " ends with it - store a copy of what it refers to" + capture_hint(each.value)});
         }
     }
 
@@ -1513,14 +1515,8 @@ private:
                 if (from && place.depth > 0 && owner(*type) && (how == passing::move || how == passing::forward)) return {};
                 return objects_at(reader.state.facts, *type, *value, place.depth);
             };
-            const auto stored_closure = [&](body_effect::place place) {
-                const auto index = static_cast<std::size_t>(place.operand);
-                const auto* operand = place.operand == body_effect::object_operand ? object
-                    : index < arguments.size()                                     ? arguments[index] : nullptr;
-                return operand != nullptr && closure(text, *operand);
-            };
             for (const auto& [into, from] : in_.known.effect(callee.function, false).stores) {
-                store(at(into, false), at(from, true), reader, stored_closure(from));
+                store(at(into, false), at(from, true), reader);
             }
         }
         if (!known) {
@@ -1532,8 +1528,7 @@ private:
                     if (into == nullptr) continue;
                     const auto parameter = callee.parameter_types[index];
                     const auto kept = info(parameter).pointee ? *info(parameter).pointee : parameter;
-                    store(into->in, stored(kept, initialized{values[index], &text, arguments[index]}), reader,
-                          closure(text, *arguments[index]));
+                    store(into->in, stored(kept, initialized{values[index], &text, arguments[index]}), reader);
                 }
             }
         }
@@ -1638,9 +1633,9 @@ private:
     // Stores borrows that refer into `values` into the objects that `parts`
     // are in: a followed local's own, or in a summary a parameter's or the
     // object's. A local holds no borrow of itself.
-    auto store(const loans& parts, const loans& values, reading& reader, bool of_closure = false) -> void {
+    auto store(const loans& parts, const loans& values, reading& reader) -> void {
         if (values.empty()) return;
-        report_escape(parts, values, reader, of_closure);
+        report_escape(parts, values, reader);
         for (const auto& part : parts) {
             if (summary_ != nullptr && summarized(part)) {
                 auto kept = loans{};
@@ -1702,21 +1697,21 @@ private:
     }
 
     // The hint of an `escaping-borrow` of a closure, which can capture a copy.
-    static auto capture_hint(bool of_closure) -> std::string {
-        return of_closure ? ", or capture one ('x$' rather than 'x&$')" : "";
+    static auto capture_hint(const loan& value) -> std::string {
+        return value.captured ? ", or capture one ('x$' rather than 'x&$')" : "";
     }
 
     // Records a store of a borrow `values` of an object that ends with the
     // function into `parts` that outlive it, with experiment
     // `escaping-store`: one still there when the function returns is
-    // reported (`escaping-borrow`); `of_closure` when the value stored is a closure.
-    auto report_escape(const loans& parts, const loans& values, const reading& reader, bool of_closure) -> void {
+    // reported (`escaping-borrow`).
+    auto report_escape(const loans& parts, const loans& values, const reading& reader) -> void {
         if (summary_ != nullptr || !escaping_store_) return;
         auto& facts = reader.state.facts;
         const auto part = std::ranges::find_if(parts, [&](const loan& value) { return outlives_function(value, facts); });
         const auto value = std::ranges::find_if(values, [&](const loan& found) { return ends_with_function(found, facts); });
         if (part == parts.end() || value == values.end()) return;
-        auto stored = escape{*part, value->root, reader.statement, of_closure};
+        auto stored = escape{*part, *value, reader.statement};
         if (std::ranges::find(facts.escapes, stored) == facts.escapes.end()) facts.escapes.push_back(std::move(stored));
     }
 
@@ -1751,7 +1746,7 @@ private:
         }
         reader.context.diagnostics->push_back({"escaping-borrow", diagnostic_severity::error, reader.statement,
             "the returned value refers into " + value->root->name + ", which ends with the function - return a copy "
-            "of what it refers to" + capture_hint(closure(text, node))});
+            "of what it refers to" + capture_hint(*value)});
     }
 
     // Whether a summary can name `value` to its callers: a loan of a
@@ -1968,7 +1963,7 @@ private:
         const auto keep = [&](const loans& parts, const referents& right) {
             const auto type = type_of(text, target);
             if (op == "=" && !reader.conditional) take_escapes(reader.state.facts, parts, 0, true);
-            if (op == "=" && type) store(parts, stored(*type, initialized{right, &text, &value}), reader, closure(text, value));
+            if (op == "=" && type) store(parts, stored(*type, initialized{right, &text, &value}), reader);
         };
         auto result = referents{};
         if (callee && !assigns) {
@@ -1987,7 +1982,7 @@ private:
             }
             assign(entry, text, target, initialized{right, &text, &value}, reader);
             if (!reader.conditional) take_escapes(reader.state.facts, {loan{entry, "", 0}}, 0, true);
-            if (type) report_escape({loan{entry, "", 0}}, stored(*type, initialized{right, &text, &value}), reader, closure(text, value));
+            if (type) report_escape({loan{entry, "", 0}}, stored(*type, initialized{right, &text, &value}), reader);
             result.in = {loan{entry, "", 0}};
         }
         else {
@@ -2080,7 +2075,11 @@ private:
             const auto& tree = capture.expression.tree();
             const auto* whole = typed_detail::whole(tree);
             if (whole == nullptr) continue;
-            const auto value = read(tree, *whole, reader).to;
+            auto value = read(tree, *whole, reader).to;
+            if (const auto& written = ungrouped(tree.tokens, *whole);
+                written.kind == expression_kind::postfix && tree.tokens[written.op].text == "&") {
+                for (auto& each : value) each.captured = true;
+            }
             add(captures[index], value);
             add(result.to, value);
         }

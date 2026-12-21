@@ -546,15 +546,17 @@ it does not, mark it 'gsl::lifetime_const' or give it a borrow rule`, or
   'std::free(p)' on line 4 ended - give p a new value before this use`.
 - `escaping-borrow`: `the returned value refers into x, which ends with
   the function - return a copy of what it refers to` for a returned value
-  of a type that may refer, or a function expression, whose message adds
-  `, or capture one ('x$' rather than 'x&$')`, that refers into a local or a parameter taken by
-  value, other than into what it owns through a smart pointer, which may
-  be moved or shared out; with `-experiment=escaping-store`, `this stores
-  a borrow of x in v, which outlives the function, while x ends with it
-  - ...` for such a borrow stored into what outlives the function, and
-  still there when it returns: the
-  object, a namespace-scope, `static` or named return object, or what an
-  `out` or reference parameter of the function names
+  of a type that may refer, or a function expression, that refers into a
+  local or a parameter taken by value, other than into what it owns
+  through a smart pointer, which may be moved or shared out. When the
+  borrow is one a function expression's capture of an address holds, as
+  that of `x&$` in a closure returned or held by a returned container, the
+  message adds `, or capture one ('x$' rather than 'x&$')`. With
+  `-experiment=escaping-store`, `this stores a borrow of x in v, which
+  outlives the function, while x ends with it - ...` is reported for such
+  a borrow stored into what outlives the function, and still there when it
+  returns: the object, a namespace-scope, `static` or named return object,
+  or what an `out` or reference parameter of the function names
   ([escaping-store.md](escaping-store.md)). A returned closure or a store
   that the syntactic `dangling-capture` reports stops the typed checks
   first.
