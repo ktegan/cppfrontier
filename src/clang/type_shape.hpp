@@ -7,6 +7,7 @@
 #include <clang/AST/ASTContext.h>
 #include <clang/AST/DeclCXX.h>
 
+#include <map>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -23,9 +24,13 @@ public:
 
     // The borrow markings of `declaration`: its attributes', then its borrow
     // rule's, or for a class without one, the rule of a member type that
-    // names the class. Attributes Clang infers itself are not read: the
-    // default rules write the markings it infers for the standard library.
-    auto marks(const clang::NamedDecl* declaration) -> borrow_marks;
+    // names the class. For a member function called on an object of
+    // `object`, a class that inherits it, the rule names `object` before the
+    // class that declares the function. Attributes Clang infers itself are
+    // not read: the default rules write the markings it infers for the
+    // standard library.
+    auto marks(const clang::NamedDecl* declaration, const clang::CXXRecordDecl* object = nullptr)
+        -> borrow_marks;
     // `type_info::attribute`.
     auto attribute(const clang::CXXRecordDecl* record) -> gsl_category;
     // `type_info::refers`, and with `erased`, `type_info::may_refer`.
@@ -59,7 +64,7 @@ private:
 
     clang::ASTContext& context_;
     const borrow_rules* rules_;
-    std::unordered_map<const clang::NamedDecl*, borrow_marks> marks_;
+    std::map<std::pair<const clang::NamedDecl*, const clang::CXXRecordDecl*>, borrow_marks> marks_;
     // The classes that rules of member types name, found at first use.
     std::optional<std::unordered_map<const clang::CXXRecordDecl*, const borrow_rule*>> member_types_;
     // The types `refers` is deciding.

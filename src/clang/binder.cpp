@@ -1529,7 +1529,13 @@ private:
             value.parameters.push_back(passing_of(written));
             value.parameter_types.push_back(*type_ref_of(parameter->getType()));
         }
-        const auto marks = shapes_.marks(function);
+        // A rule names the class of the object the call is on, which may inherit the member.
+        const auto* object_class = [&]() -> const CXXRecordDecl* {
+            if (!object) return nullptr;
+            const auto type = object->IgnoreParenImpCasts()->getType();
+            return type->isPointerType() ? type->getPointeeType()->getAsCXXRecordDecl() : type->getAsCXXRecordDecl();
+        }();
+        const auto marks = shapes_.marks(function, object_class);
         value.lifetimebound.resize(value.parameters.size());
         for (const auto index : marks.bound) {
             if (index < value.lifetimebound.size()) value.lifetimebound[index] = true;

@@ -158,3 +158,22 @@ main: () = { }
     // A capture of a pointer, `p$`, already captures a copy.
     CHECK(hinted(source) == std::vector<std::uint32_t>{4, 10});
 }
+
+
+TEST_CASE("a rule names a member that a class inherits, as a flat container's insert", "[escaping-store]") {
+    // libstdc++ declares the flat containers' `insert` in a base; the rules
+    // `std::flat_set::insert` and `std::flat_multiset::insert` name it. The
+    // moved `w` calls `insert(value_type&&)`.
+    CHECK(escapes(R"(#include <flat_set>
+views: (inout v: std::flat_set<std::string_view>) = {
+    s: std::string = "a string long enough to live on the heap";
+    w: std::string_view = s;
+    v.insert(w);
+}
+pointers: (inout m: std::flat_multiset<*int>) = {
+    x: int = 1;
+    m.insert(x&);
+}
+main: () = { }
+)") == std::vector<std::uint32_t>{5, 9});
+}

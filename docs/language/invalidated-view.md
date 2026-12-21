@@ -348,7 +348,11 @@ type, as `std::vector::iterator gsl::Pointer`, marks the class the type
 names; when it names a specialization of a class template, as libstdc++'s
 `__normal_iterator<T*, vector<T>>`, it marks the template, and a member
 type that depends on the class template's arguments marks the class it
-names in each specialization. `clang::lifetime_capture_by(this)` on a
+names in each specialization. A rule for a member function names the
+class of the object a call is on, also where that class inherits the
+member: for `m.insert(x)` on a `std::flat_map` `m`, whose `insert`
+libstdc++ declares in a base, the rule `std::flat_map::insert` applies,
+before a rule naming the base's member. `clang::lifetime_capture_by(this)` on a
 function marks each of its reference parameters to a pointer or a
 `gsl::Pointer` class, unless the source marks one of its parameters.
 
@@ -427,9 +431,9 @@ in a standard header or the program's, is read:
   containers, container adaptors and `basic_string`, and of the
   `operator[]` of `std::map` and `unordered_map`, unless one of its
   parameters has the attribute written. Clang marks these members of
-  every class in `std`; the rules name the standard classes, so a member
-  that a container inherits from a base of the library's, as libstdc++'s
-  `flat_map` does its `insert`, is not marked.
+  every class in `std`; the rules name the standard classes, and a rule
+  applies to a member the class inherits, as libstdc++'s `flat_map` does
+  its `insert` (Borrow rules files).
 
 ## Inference
 

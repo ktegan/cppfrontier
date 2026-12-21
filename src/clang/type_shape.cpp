@@ -87,10 +87,17 @@ auto type_shape::attribute(const CXXRecordDecl* record) -> gsl_category {
     return gsl_category::none;
 }
 
-auto type_shape::marks(const NamedDecl* declaration) -> borrow_marks {
-    if (const auto found = marks_.find(declaration); found != marks_.end()) return found->second;
-    auto result = borrow_marks{};
+auto type_shape::marks(const NamedDecl* declaration, const CXXRecordDecl* object) -> borrow_marks {
     const auto* function = dyn_cast<FunctionDecl>(declaration);
+    // The class of the object a member is called on, when it inherits the member.
+    const auto* method = dyn_cast_or_null<CXXMethodDecl>(function);
+    if (object) object = object->getDefinition();
+    if (!method || !object || object->getCanonicalDecl() == method->getParent()->getCanonicalDecl() ||
+        !object->isDerivedFrom(method->getParent())) {
+        object = nullptr;
+    }
+    if (const auto found = marks_.find({declaration, object}); found != marks_.end()) return found->second;
+    auto result = borrow_marks{};
     // A specialization's attributes and rule are its pattern's.
     const auto* pattern = declaration;
     if (function) {
@@ -128,7 +135,10 @@ auto type_shape::marks(const NamedDecl* declaration) -> borrow_marks {
             policy.SuppressTagKeyword = true;
             for (const auto* parameter : written->parameters()) parameters.push_back(parameter->getType().getAsString(policy));
         }
-        const auto* rule = rules_->find(rule_name(declaration->getQualifiedNameAsString()), parameters);
+        const auto* rule = object
+            ? rules_->find(rule_name(object->getQualifiedNameAsString()) + "::" + method->getNameAsString(), parameters)
+            : nullptr;
+        if (!rule) rule = rules_->find(rule_name(declaration->getQualifiedNameAsString()), parameters);
         if (!rule && record) rule = member_type_rule(record);
         if (rule) {
             const auto& marks = rule->marks;
@@ -160,7 +170,7 @@ auto type_shape::marks(const NamedDecl* declaration) -> borrow_marks {
             }
         }
     }
-    marks_.emplace(declaration, result);
+    marks_.emplace(std::pair{declaration, object}, result);
     return result;
 }
 

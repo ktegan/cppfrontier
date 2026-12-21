@@ -272,8 +272,8 @@ std::span::span([[clang::lifetimebound]] _(&)[_])
 # A container keeps a pointer or a view it is given to insert: each reference
 # parameter to a pointer or a gsl::Pointer class of these members, and of
 # the insertions above that carry the same marking, is
-# clang::lifetime_capture_by(this). A member a container inherits from a
-# base of the library's is named by that base, which no rule here names.
+# clang::lifetime_capture_by(this). A rule names the class a call is on,
+# also for a member it inherits from a base, as the flat containers' insert.
 std::vector::insert                   clang::lifetime_capture_by(this)
 std::vector::push_back                clang::lifetime_capture_by(this)
 std::deque::insert                    clang::lifetime_capture_by(this)
