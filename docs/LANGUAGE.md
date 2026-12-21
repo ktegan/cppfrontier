@@ -1563,7 +1563,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   and for a cast `x as T` of one, as `(x: int) = x as int`.
 - **Returned addresses.** A return of the address of an object the
   function owns, `return x&;` or `= x&;` for a local or an `in`, `copy` or
-  `move` parameter (an `in` one may be passed by value, unless its type is
+  `move` parameter (an `in` one is passed by value, unless its type is
   deduced, or names a template parameter of the function, or of the class
   template whose constructor it is, which it takes as `T const&`, or is a
   class, which `in` passes by reference: a standard string,
@@ -1571,15 +1571,16 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `std::any`, `std::optional`, `std::expected`, `std::pair`, `std::tuple`,
   `std::variant` or standard view (`std::span`, `std::string_view`), or a
   type declared here, in Cpp2 or by a Cpp1
-  `struct`, `class` or `union` (not an `enum`), also by a typedef of its
-  body, `typedef struct { ... } X;`, or a Cpp1 alias of one,
-  `using W = box<int>;`, so `(v: std::vector<int>) =
-  v[0]&` and `(x) = std::max(x, 0)` are accepted), is
-  `owned-address-return` in every function, as the pointer dangles; that
-  of an `in` parameter of a Cpp1 enumeration, which is passed by value, is
-  the compiler's `-Wreturn-stack-address` warning, reported as this error
-  (`owned_address_cpp1_enum_error` port; with `-translate-only`, the Cpp1
-  compiler's warning). What
+  `struct`, `class` or `union`, also by a typedef of its
+  body, `typedef struct { ... } X;`, or any Cpp1 alias, which may name
+  one, `using W = box<int>;`, so `(v: std::vector<int>) =
+  v[0]&` and `(x) = std::max(x, 0)` are accepted; a Cpp1 `enum`,
+  `enum class` or `typedef enum { ... } X;` is passed by value,
+  `owned_address_cpp1_enum_error` port), is
+  `owned-address-return` in every function, as the pointer dangles. The
+  message names the fixes: return the value, or take the object as an
+  `in_ref` or `inout` parameter. Clang's `-Wreturn-stack-address` of a
+  return these rules do not cover is an `owned-address-return` warning. What
   it refers into is found as above, so `return v[0]&;` of a local `v` is
   rejected and `return p*&;` is not, unless `p` holds the address of an
   owned object; so is a return of such a `p` itself, `p := x&; return p;`
@@ -2482,8 +2483,16 @@ leaves open.
   `last_use_move_only` for a move-only argument a callee may copy, which
   must move, a static assertion unless they own), which moves only when
   `cpp2::impl::owner<decltype(h)>` holds, and, with holders through others,
-  `cpp2::impl::any_owner<...>` holds when one of them owns. Past 8 sets of
-  holders for one name, or 8 paths to one mention, they hold it surely. `owner` is false for a reference, a pointer other than a
+  `cpp2::impl::any_owner<...>` holds when one of them owns. The holders
+  whose types decide a mention are a set for each path of bindings to it,
+  and a set that contains another is dropped. Two bounds make them hold it
+  surely, as if their types referred: a mention that a ninth set would
+  reach, which keeps one empty set instead, and a name whose mentions
+  through holders have more than 8 different sets, where every such
+  holder holds it surely. Bindings that reach each other, as `a = b; b =
+  a;`, are followed path by path when there are at most 6 of them; in a
+  larger such group each holds what any of them holds directly, decided
+  by the holder of its last step. `owner` is false for a reference, a pointer other than a
   function pointer, an iterator, a standard view, a function object (a
   closure may capture addresses), `std::any`, `std::function` and
   `std::weak_ptr`; a smart pointer to a class with a virtual function,
@@ -3618,8 +3627,12 @@ leaves open.
   too, as a typed check with `invalidated-view`'s borrows (off with
   `-no-invalidated-view`), when the two accesses are certainly of it:
   spelled the same by names, members, `*` and subscripts, as in
-  `s.x++ + s.x++` and `v[0]++ + v[0]`, or both of one whole local, as
-  `p*++ + i` for `p := i&`. `v[0]++ + v[1]` and `v[i]++ + v[j]` are
+  `s.x++ + s.x++` and `v[0]++ + v[0]`, or both the whole of one local of
+  scalar type, as the invalidated-view check finds what each refers into (its
+  name, or a dereference of a pointer that refers into that local and no
+  other object on any path to here, with what a callee's body or
+  borrow rule returns followed), as `p*++ + i` for `p := i&`.
+  `v[0]++ + v[1]` and `v[i]++ + v[j]` are
   accepted, an argument bound to a reference parameter is not an access,
   and a function expression's body and a string interpolation are not
   compared with the expression around them.
@@ -3721,7 +3734,8 @@ leaves open.
   `-Wunsequenced` is not one: it also warns of a function expression's
   captures `[_0 = --x, _1 = ~x]`, whose initializations are only in an
   unspecified order (`unsequenced-increment` is the translator's check).
-  `-Wreturn-stack-address` is `owned-address-return` (Returns). On a Cpp1
+  `-Wreturn-stack-address` is an `owned-address-return` warning where the
+  translator's rule (Returns) does not report the return. On a Cpp1
   line of a mixed file they stay Clang's warnings.
 - **Invalidated borrows.** A use of a pointer, reference, view or iterator
   after a change that may invalidate what it refers into is an error, also
@@ -4129,10 +4143,18 @@ leaves open.
   before the region's opening, which its copy would be evaluated without (`tests/ports/syntax/mixed_conditional_move_define.cpp2`).
   None moves past a `#pragma` that is no region's. A copy's
   condition is evaluated where the copy is, so a `#define` or `#undef`
-  after a region's opening, of a macro its directives name, would change
-  the branch of a definition that follows the Cpp1 lines, as the `#define`
-  of an `#ifndef` guard does when the guard does not enclose all code; it
-  is rejected (`tests/ports/syntax/mixed_cpp1_macro_changed_error.cpp2`).
+  after a region's opening, of a word of its directives or, in turn, of
+  the definitions of the macros they name, would change the branch of a
+  definition that follows the Cpp1 lines, as the `#define` of an `#ifndef`
+  guard does when the guard does not enclose all code; it is
+  `macro-changed-after-use`, unless an `#if` branch keeps the directive
+  and the declaration apart. So is a `#define` or `#undef`, after a Cpp2
+  function, of a macro defined before it that its body names, since the
+  body follows the Cpp1 lines
+  (`tests/ports/syntax/mixed_cpp1_macro_changed_error.cpp2`). The message
+  names the fixes: move the directive before the region's opening or the
+  function, the declaration out of the region, or give the macro another
+  name.
   Cpp1 lines stay in place. A region open at the first code line whose end no code follows,
   such as a header guard, encloses every piece: the generated declarations
   follow its opening lines, and the definitions precede the line that ends

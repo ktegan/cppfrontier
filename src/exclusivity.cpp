@@ -1046,7 +1046,7 @@ private:
         diagnostics_.push_back({"exclusivity-violation", diagnostic_severity::error, at,
             "'" + (argument.element.empty() ? spell(argument.binds) + "'"
                                             : argument.element + "', which refers into '" + spell_all(argument.binds) + "',") +
-                " is passed " + std::string{passing} + " and also used by another argument of the same call"});
+                " is passed " + std::string{passing} + " and also used by another argument of the same call - copy what the other argument reads into a local before the call"});
     }
 
     // The span of the expression token `index` of a text that does not know

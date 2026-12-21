@@ -678,9 +678,9 @@ auto diag_translator::translate_at
         if (phrasing.code == delete_through_base_code) phrasing.error = true;
         if (phrasing.clang_text) phrasing.code = "undefined-behavior";
         // -Wreturn-stack-address: a returned pointer to, or view of, a local
-        // or a parameter, which the safety check reports where it knows the
-        // types (owned_return_message in check/dangling.cpp). One of a
-        // temporary is `dangling-view`'s.
+        // or a parameter, which the safety check reports by its own rules
+        // (owned_return_message in check/dangling.cpp); Clang's report of
+        // another is a warning. One of a temporary is `dangling-view`'s.
         if (primary.id == diag::warn_ret_stack_addr_ref && context != nullptr) {
             auto finder = function_finder{context->getSourceManager(), own_offset,
                                           primary.offset ? FileID{} : header_file(primary.header->first)};
@@ -689,10 +689,12 @@ auto diag_translator::translate_at
             const auto pointer = function != nullptr && function->getReturnType()->isPointerType();
             phrasing = {.code = "owned-address-return",
                         .message = pointer ? "a return cannot return the address of a local variable or an 'in', "
-                                             "'copy', or 'move' parameter"
+                                             "'copy', or 'move' parameter - return the value instead, or take the "
+                                             "object as an 'in_ref' or 'inout' parameter so the caller owns it"
                                            : "a return cannot return a view of a local variable, a temporary, or "
-                                             "an 'in', 'copy', or 'move' parameter",
-                        .error = true};
+                                             "an 'in', 'copy', or 'move' parameter - return an owning value, as a "
+                                             "std::string, or take the object as an 'in_ref' or 'inout' parameter "
+                                             "so the caller owns it"};
         }
     }
     if (phrasing.at == phrased::place::range && primary.range && !header) {

@@ -161,7 +161,7 @@ TEST_CASE("Clang's error at a `?`'s early return gives way to the typed return-t
     CHECK(compiled[1].message.starts_with("cannot return 'const char *'"));
 }
 
-TEST_CASE("an escaping-borrow of a return that Clang reports as owned-address-return gives way to it",
+TEST_CASE("Clang's -Wreturn-stack-address of a return a typed error reports gives way to it",
           "[operand-types][invalidated-view]") {
     using cppfrontier::diagnostic;
     using cppfrontier::diagnostic_severity;
@@ -170,11 +170,12 @@ TEST_CASE("an escaping-borrow of a return that Clang reports as owned-address-re
     };
     auto typed = std::vector<diagnostic>{
         {.code = "escaping-borrow", .span = {{3, 1}, {3, 50}}},
-        {.code = "escaping-borrow", .span = {{5, 5}, {5, 14}}}};
+        {.code = "escaping-borrow", .severity = diagnostic_severity::warning, .span = {{5, 5}, {5, 14}}}};
     auto compiled = std::vector<diagnostic>{
-        {.code = "owned-address-return", .severity = diagnostic_severity::error, .span = at(3, 43)}};
+        {.code = "owned-address-return", .severity = diagnostic_severity::warning, .span = at(3, 43)},
+        {.code = "owned-address-return", .severity = diagnostic_severity::warning, .span = at(5, 12)}};
     cppfrontier::drop_restated(compiled, typed);
-    CHECK(compiled.size() == 1);
-    REQUIRE(typed.size() == 1);
-    CHECK(typed.front().span.begin.line == 5);
+    REQUIRE(compiled.size() == 1);
+    CHECK(compiled.front().span.begin.line == 5);
+    CHECK(typed.size() == 2);
 }

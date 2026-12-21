@@ -165,7 +165,7 @@ TEST_CASE("the Cpp1 model reads parenthesized declarators and unscoped enumerato
     CHECK(names == std::vector<std::pair<std::string, kind>>{
         {"fp", kind::object}, {"arr", kind::object}, {"ref", kind::object},
         {"handler", kind::function}, {"E", kind::type}, {"A", kind::object},
-        {"B", kind::object}, {"C", kind::object}, {"D", kind::object}, {"F", kind::alias},
+        {"B", kind::object}, {"C", kind::object}, {"D", kind::object}, {"F", kind::type},
         {"G", kind::type}, {"n", kind::namespace_node}, {"I", kind::object}, {"S", kind::type}});
 }
 

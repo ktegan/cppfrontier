@@ -8,5 +8,3 @@ make: () -> std::unique_ptr<B> = { return new<D>(); }
 shifted: (x: int) -> int = x << 40;
 in_range: (x: int) -> int = x << 31;
 missing: (x: int) -> std::string = { std::cout << x; }
-enum class cpp1_enum { a, b };
-te: (t: cpp1_enum) -> * const cpp1_enum = t&;

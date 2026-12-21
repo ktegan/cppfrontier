@@ -2482,7 +2482,9 @@ TEST_CASE("a qualified name through a cycle of aliases of specializations ends",
                       "B: <T: type> type == A::x;\n"
                       "main: () = { A::f(); }\n") ==
           std::vector<std::string>{"1:1: no declaration order: 'A' (line 1) needs 'B' (line 2) "
-                                   "declared, which needs 'A' (line 1) complete"});
+                                   "declared, which needs 'A' (line 1) complete - break the cycle: define one of them "
+                                   "without naming the next, or hold one of them through a pointer, as "
+                                   "std::unique_ptr"});
 }
 
 TEST_CASE("forward returns cannot return references into locals or by-value parameters",
@@ -2617,7 +2619,8 @@ TEST_CASE("a forward return follows a local or parameter of reference type to it
         CHECK(has_error(owned, at + message));
     }
     CHECK(has_error(owned, "9:49: a return cannot return the address of a local variable or an "
-                           "'in', 'copy', or 'move' parameter"));
+                           "'in', 'copy', or 'move' parameter - return the value instead, or take the object "
+                           "as an 'in_ref' or 'inout' parameter so the caller owns it"));
     CHECK(owned.size() == 4);
     CHECK(error_lines(
         "g: int = 1;\n"
@@ -4900,7 +4903,8 @@ TEST_CASE("a type moves ahead out of a #pragma push region but not past another 
                       "Inner: type = { public c: char = 'a'; public x: int = 1; }\n") ==
           std::vector<std::string>{"1:1: no declaration order: 'Outer' (line 1) needs 'Inner' "
                                    "(line 3) complete, which follows the Cpp1 code at line 2, "
-                                   "which follows 'Outer' (line 1)"});
+                                   "which follows 'Outer' (line 1) - break the cycle: hold one of them "
+                                   "through a pointer, as std::unique_ptr, or move the Cpp1 code"});
     // Nor past a Cpp1 line that applies one by the `_Pragma` operator, also
     // through a macro.
     for (const auto* line : {"_Pragma(\"pack(1)\")\n", "PACK\n"}) {

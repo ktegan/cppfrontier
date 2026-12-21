@@ -368,10 +368,43 @@ returns no borrow; the constructors and `reset` of `unique_ptr` and
 and `destroy_n` take ownership of what their pointer argument points to. A user's rule for the same declaration replaces the
 default one; a user's files load with or without the defaults.
 
+## Markings Clang attaches
+
+Clang 21, which cppfrontier uses, attaches markings to the standard
+library itself, which this check, `dangling-view` and the other typed
+checks read as written ones:
+
+- `gsl::Owner` on the class templates `std::any`, `array`, `basic_regex`,
+  `basic_string`, `deque`, `forward_list`, `list`, `map`, `multimap`,
+  `multiset`, `optional`, `priority_queue`, `queue`, `set`, `stack`,
+  `unique_ptr`, `unordered_map`, `unordered_multimap`,
+  `unordered_multiset`, `unordered_set`, `variant` and `vector`;
+- `gsl::Pointer` on `std::basic_string_view`, `reference_wrapper`,
+  `regex_iterator` and `span`, and on the class that a member type named
+  `iterator`, `const_iterator`, `reverse_iterator` or
+  `const_reverse_iterator` of `std::array`, `basic_string`, `deque`,
+  `forward_list`, `list`, `map`, `multimap`, `multiset`, `set`,
+  `unordered_map`, `unordered_multimap`, `unordered_multiset`,
+  `unordered_set` or `vector` names, as libstdc++'s `__normal_iterator`,
+  `_Rb_tree_iterator`, `_Deque_iterator` and `std::reverse_iterator`;
+- `clang::lifetimebound` on the first parameter of `std::move`,
+  `std::forward`, `std::forward_like`, `std::move_if_noexcept`,
+  `std::as_const` and `std::addressof`, on the pointer parameter of a
+  `std::basic_string_view` constructor and on the array reference
+  parameter of a `std::span` constructor;
+- `clang::lifetime_capture_by(this)` on each reference parameter to a
+  pointer or a `gsl::Pointer` class of a standard class's member functions
+  `insert`, `insert_or_assign`, `push`, `push_front` and `push_back`, and
+  of the `operator[]` of `std::map`, `multimap`, `unordered_map` and
+  `unordered_multimap`, unless one of its parameters has the attribute
+  written.
+
+A borrow rule or a written attribute of the same kind replaces them.
+
 ## Inference
 
-A class with no rule and no attribute (Clang marks most of the standard
-library's itself) is classified by its shape, after P1179:
+A class with no rule and no attribute is classified by its shape, after
+P1179:
 
 - an *owner*: it has `begin` and `end`, or a unary `*`, is not an iterator,
   and has a non-trivial destructor, as `std::shared_ptr`; or it has a public

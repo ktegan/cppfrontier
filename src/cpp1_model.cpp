@@ -67,10 +67,12 @@ public:
         at = skip_attributes(at);
         if (at >= tokens_.size()) return std::nullopt;
         const auto& first = tokens_[at];
-        // `typedef struct { ... } X;` names the class `X`.
+        // `typedef struct { ... } X;` names the class `X`, and `typedef enum
+        // { ... } X;` the enumeration.
         if (first.is("typedef") && opens_body) {
             const auto& next = tokens_[std::min(at + 1, tokens_.size() - 1)];
-            return next.is("struct") || next.is("class") || next.is("union") ? kind::type : kind::alias;
+            return next.is("struct") || next.is("class") || next.is("union") || next.is("enum") ? kind::type
+                                                                                                : kind::alias;
         }
         if (first.is("using")) {
             const auto count = model_.declarations.size();
@@ -579,6 +581,8 @@ struct brace_frame final {
     // An unscoped enumeration's body, whose enumerators are objects of the
     // enclosing scope.
     bool enumerators = false;
+    // A `typedef enum { ... }` body, whose declarators name the enumeration.
+    bool typedef_enumeration = false;
     // The declaration of the class whose body it is.
     std::optional<std::size_t> members_of;
 };
@@ -599,7 +603,13 @@ public:
             if (const auto owner = members_of(); owner && !after_body_) {
                 reader().read_member(tokens_, *owner);
             }
-            if (after_body_) reader().read_after_body(std::exchange(tokens_, {}), *after_body_);
+            if (after_body_) {
+                const auto count = model_.declarations.size();
+                reader().read_after_body(std::exchange(tokens_, {}), *after_body_);
+                for (auto index = count; after_enumeration_ && index < model_.declarations.size(); ++index) {
+                    model_.declarations[index].enumeration = true;
+                }
+            }
             else static_cast<void>(reader().read(std::exchange(tokens_, {}), false));
             end_statement();
             return;
@@ -636,6 +646,7 @@ public:
             }
             else {
                 frame.enumerators = statement_reader::opens_unscoped_enum(head);
+                frame.typedef_enumeration = head.size() > 1 && head[0].is("typedef") && head[1].is("enum");
                 frame.declarators = inner.read(std::move(head), true);
                 frame.members_of = inner.opened_class();
             }
@@ -649,6 +660,7 @@ public:
                 const auto frame = std::move(frames_.back());
                 frames_.pop_back();
                 after_body_ = frame.declarators;
+                after_enumeration_ = frame.typedef_enumeration;
                 if (frame.enumerators) reader().read_after_body(std::move(body), kind::object);
             }
             return;
@@ -678,6 +690,7 @@ public:
         angles_ = 0;
         initializer_ = false;
         after_body_.reset();
+        after_enumeration_ = false;
     }
     // Each branch of an `#if` group begins with the braces open at the `#if`,
     // and the first one's are open after the `#endif`, as if it were taken.
@@ -706,6 +719,7 @@ private:
     bool initializer_ = false;
     // The statement follows a class or typedef body, and declares these.
     std::optional<kind> after_body_;
+    bool after_enumeration_ = false;
     std::vector<brace_frame> frames_;
     std::vector<group> groups_;
 

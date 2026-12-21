@@ -91,7 +91,7 @@ main: () = {
 ```
 
 ```
-bad.cpp2:11:15: error: 'a' is passed inout and also used by another argument of the same call [exclusivity-violation]
+bad.cpp2:11:15: error: 'a' is passed inout and also used by another argument of the same call - copy what the other argument reads into a local before the call [exclusivity-violation]
 ```
 
 Without the flag this call translates and, at run time, pushes into the

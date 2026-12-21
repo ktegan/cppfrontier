@@ -266,9 +266,10 @@ not with `-translate-only` and not on a translation with other errors.
   `-translate-only` the others are not reported.
 - **Returned addresses of parameters passed by value.** Clang's
   `-Wreturn-stack-address`, a returned address of or reference to a local
-  or a parameter, is reported as `owned-address-return`, an error: an `in`
-  parameter of a Cpp1 enumeration, which `in` passes by value (one into a
-  temporary is `dangling-view`'s). With `-translate-only` it is the Cpp1 compiler's warning.
+  or a parameter, is an `owned-address-return` warning where the
+  translator's own rule (LANGUAGE.md, Returned addresses) does not report
+  the return (one into a temporary is `dangling-view`'s). With
+  `-translate-only` it is the Cpp1 compiler's warning.
 - **Division by zero.** Every `/` and `%` denominator is
   `CPP2_ASSERT_NOT_ZERO_OP(CPP2_TYPEOF(numerator), op, denominator)`
   (`_LITERAL_OP` for a decimal literal), which checks

@@ -1,5 +1,5 @@
 // On a Cpp2 line of an included `.h2` header, as of the file itself,
-// delete-through-base, shift-count and owned-address-return are errors and
+// delete-through-base and shift-count are errors and
 // Clang's warnings of undefined behavior, as a `-> std::string` function
 // that returns no value, are warnings; on a Cpp1 line they are Clang's
 // warnings. An in-range shift is not reported.
@@ -7,6 +7,5 @@
 // expect-error: undefined_behavior_header_error.h2(7,43): error: converting 'std::unique_ptr<D>' to 'std::unique_ptr<B>' deletes the 'D'
 // expect-error: undefined_behavior_header_error.h2(8,33): error: 'x << 40' shifts a 32-bit value
 // expect-warning: undefined_behavior_header_error.h2(10,1): warning: non-void function does not return a value
-// expect-error: undefined_behavior_header_error.h2(12,43): error: a return cannot return the address of a local variable
 #include "undefined_behavior_header_error.h2"
-main: () -> int = cpp1_shift(1) + cpp1_falloff(1) + shifted(1) + in_range(1) + missing(0).ssize() + (make() != nullptr) + (te(cpp1_enum::a) != nullptr);
+main: () -> int = cpp1_shift(1) + cpp1_falloff(1) + shifted(1) + in_range(1) + missing(0).ssize() + (make() != nullptr);

@@ -1,14 +1,16 @@
 // Source: functions.md parameter passing: an `in` parameter of a Cpp1
-// enumeration, which is no class, may be passed by value, so a returned
-// pointer to it dangles. Its type is a Cpp1 declaration's, so Clang's
-// -Wreturn-stack-address reports it, as this error
-// (`owned_address_return_error` for the others). Upstream emits the
+// enumeration, `enum`, `enum class` or `typedef enum { ... }`, is passed by
+// value, so a returned pointer to it dangles (`owned-address-return`;
+// `owned_address_return_error` for the others). Upstream emits the
 // dangling pointer.
 // errors-from: clang
 // expect-error: (11,43): error: a return cannot return the address of a local variable
 // expect-error: (13,45): error: a return cannot return the address of a local variable
+// expect-error: (15,45): error: a return cannot return the address of a local variable
 enum class cpp1_enum { a, b };
 te: (t: cpp1_enum) -> * const cpp1_enum = t&;
 typedef enum { cpp1_red, cpp1_green } cpp1_color;
 tc: (t: cpp1_color) -> * const cpp1_color = t&;
+enum cpp1_plain { cpp1_p, cpp1_q };
+tp: (t: cpp1_plain) -> * const cpp1_plain = t&;
 main: () = { }

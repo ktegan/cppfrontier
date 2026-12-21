@@ -166,8 +166,8 @@ The project, its namespace, include paths and targets are named
   declared in `runner.cpp` beside its line in the table, which gives its
   name, phase, experiment and whether it runs after an error.
   `drop_restated` removes Clang's diagnostics that a typed error restates
-  at its place, and an `escaping-borrow` of a return that Clang's
-  `owned-address-return` reports.
+  at its place, and Clang's `-Wreturn-stack-address` of a return that a
+  typed `escaping-borrow` or `owned-address-return` error reports.
 - `src/constraint_checker.cpp`: `check_constraints`, that a type constraint
   names a concept, and that a member of a base not dependent does not hide a
   type's template parameter.

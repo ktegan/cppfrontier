@@ -184,10 +184,12 @@ auto drop_restated(std::vector<diagnostic>& compiled, std::vector<diagnostic>& t
                  restates_try(error, value) || restates_undefined(error, value));
         });
     });
-    std::erase_if(typed, [&](const diagnostic& value) {
-        return value.code == "escaping-borrow" && std::ranges::any_of(compiled, [&](const diagnostic& error) {
-            return error.code == "owned-address-return" && error.severity == diagnostic_severity::error &&
-                value.span.begin <= error.span.begin && error.span.begin <= value.span.end;
+    // Clang's -Wreturn-stack-address of a return that a typed check reports.
+    std::erase_if(compiled, [&](const diagnostic& value) {
+        return value.code == "owned-address-return" && std::ranges::any_of(typed, [&](const diagnostic& error) {
+            return (error.code == "escaping-borrow" || error.code == "owned-address-return") &&
+                error.severity == diagnostic_severity::error && error.span.begin <= value.span.begin &&
+                value.span.begin <= error.span.end;
         });
     });
 }

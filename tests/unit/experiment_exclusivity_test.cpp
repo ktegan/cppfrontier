@@ -144,9 +144,9 @@ TEST_CASE("an object passed inout cannot be used by another argument", "[experim
     CHECK(at(result, 15, 16));
     CHECK(at(result, 16, 13));
     CHECK(found.front().message ==
-          "'x' is passed inout and also used by another argument of the same call");
+          "'x' is passed inout and also used by another argument of the same call - copy what the other argument reads into a local before the call");
     CHECK(found[3].message ==
-          "'y' is passed out and also used by another argument of the same call");
+          "'y' is passed out and also used by another argument of the same call - copy what the other argument reads into a local before the call");
 }
 
 TEST_CASE("the argument read while another is inout is reported", "[experiments][exclusivity]") {
@@ -213,7 +213,7 @@ TEST_CASE("a call's result that refers into an operand is within that operand", 
     CHECK(found[1].span.begin.line == 9);
     // The message names the element expression passed, and the operand it refers into.
     CHECK(found[0].message ==
-          "'items.front()', which refers into 'items', is passed inout and also used by another argument of the same call");
+          "'items.front()', which refers into 'items', is passed inout and also used by another argument of the same call - copy what the other argument reads into a local before the call");
 }
 
 TEST_CASE("a call's result that may refer into several operands is within each of them", "[experiments][exclusivity]") {
@@ -235,7 +235,7 @@ TEST_CASE("a call's result that may refer into several operands is within each o
     REQUIRE(found.size() == 1);
     CHECK(found[0].span.begin.line == 10);
     CHECK(found[0].message == "'pick(items, other, true)', which refers into 'items' or 'other', is passed inout and also "
-                              "used by another argument of the same call");
+                              "used by another argument of the same call - copy what the other argument reads into a local before the call");
 }
 
 TEST_CASE("a call's result that refers into what a raw pointer operand points to is within its pointee",
@@ -257,7 +257,7 @@ TEST_CASE("a call's result that refers into what a raw pointer operand points to
     REQUIRE(found.size() == 2);
     CHECK(found[0].span.begin.line == 8);
     CHECK(found[1].span.begin.line == 10);
-    CHECK(found[0].message == "'first(p)', which refers into 'p*', is passed inout and also used by another argument of the same call");
+    CHECK(found[0].message == "'first(p)', which refers into 'p*', is passed inout and also used by another argument of the same call - copy what the other argument reads into a local before the call");
 }
 
 TEST_CASE("a call in a capture is checked where its function expression appears",
@@ -294,9 +294,9 @@ TEST_CASE("a function expression's capture is an object of its own",
     CHECK(at(result, 11, 26));
     CHECK(at(result, 13, 26));
     CHECK(found.front().message ==
-          "'k$' is passed inout and also used by another argument of the same call");
+          "'k$' is passed inout and also used by another argument of the same call - copy what the other argument reads into a local before the call");
     CHECK(found.back().message ==
-          "'p$.x' is passed inout and also used by another argument of the same call");
+          "'p$.x' is passed inout and also used by another argument of the same call - copy what the other argument reads into a local before the call");
 }
 
 TEST_CASE("distinct objects, in parameters and unknown callees are not reported",
@@ -369,13 +369,13 @@ TEST_CASE("an inout receiver is the first argument of its call", "[experiments][
     CHECK(at(result, 27, 11));
     CHECK(at(result, 30, 11));
     CHECK(found.front().message ==
-          "'this' is passed inout and also used by another argument of the same call");
+          "'this' is passed inout and also used by another argument of the same call - copy what the other argument reads into a local before the call");
     CHECK(found[2].message ==
-          "'this' is passed inout and also used by another argument of the same call");
+          "'this' is passed inout and also used by another argument of the same call - copy what the other argument reads into a local before the call");
     CHECK(found[3].message ==
-          "'m' is passed inout and also used by another argument of the same call");
+          "'m' is passed inout and also used by another argument of the same call - copy what the other argument reads into a local before the call");
     CHECK(found[5].message ==
-          "'t' is passed inout and also used by another argument of the same call");
+          "'t' is passed inout and also used by another argument of the same call - copy what the other argument reads into a local before the call");
 }
 
 TEST_CASE("a member operator called by name is resolved as a named member",
@@ -480,7 +480,7 @@ TEST_CASE("parts of an object are disjoint, and callees may be qualified or rece
     const auto found = std::find_if(result.diagnostics.begin(), result.diagnostics.end(),
         [](const auto& issue) { return issue.span.begin.line == 19; });
     REQUIRE(found != result.diagnostics.end());
-    CHECK(found->message == "'p.a' is passed inout and also used by another argument of the same call");
+    CHECK(found->message == "'p.a' is passed inout and also used by another argument of the same call - copy what the other argument reads into a local before the call");
     CHECK(at(result, 20, 13));
     CHECK(at(result, 22, 13));
     CHECK(at(result, 23, 14));
@@ -533,7 +533,7 @@ TEST_CASE("an argument's parts follow its member paths", "[experiments][exclusiv
     const auto found = violations(result);
     REQUIRE_FALSE(found.empty());
     CHECK(found.front().message ==
-          "'p.a.x' is passed inout and also used by another argument of the same call");
+          "'p.a.x' is passed inout and also used by another argument of the same call - copy what the other argument reads into a local before the call");
 }
 
 TEST_CASE("a call of a library function is not checked", "[experiments][exclusivity][review]") {
@@ -624,7 +624,7 @@ TEST_CASE("a name that refers to an object is that object", "[experiments][exclu
     CHECK(found.size() == 10);
     REQUIRE_FALSE(found.empty());
     CHECK(found.front().message ==
-          "'x' is passed inout and also used by another argument of the same call");
+          "'x' is passed inout and also used by another argument of the same call - copy what the other argument reads into a local before the call");
 }
 
 TEST_CASE("an object passed move cannot be used by another argument",
@@ -653,7 +653,7 @@ TEST_CASE("an object passed move cannot be used by another argument",
     CHECK(found.size() == 3);
     REQUIRE_FALSE(found.empty());
     CHECK(found.front().message ==
-          "'v' is passed move and also used by another argument of the same call");
+          "'v' is passed move and also used by another argument of the same call - copy what the other argument reads into a local before the call");
 }
 
 TEST_CASE("a default argument is checked", "[experiments][exclusivity][hunt]") {
@@ -967,7 +967,7 @@ TEST_CASE("the check passes each argument as the callee that the facts give take
     auto found = program.check();
     REQUIRE(found.size() == 1);
     CHECK(found.front().span.begin == cppfrontier::source_position{4, 12});
-    CHECK(found.front().message == "'x' is passed out and also used by another argument of the same call");
+    CHECK(found.front().message == "'x' is passed out and also used by another argument of the same call - copy what the other argument reads into a local before the call");
     // A function declared outside the file, a library's, is not checked.
     auto library = program.callee({passing::inout, passing::in});
     library.cpp2_declaration.reset();
@@ -994,7 +994,7 @@ TEST_CASE("a template's call is checked in each instantiation",
     REQUIRE(found.size() == 1);
     CHECK(found.front().span.begin == cppfrontier::source_position{2, 32});
     CHECK(found.front().message ==
-          "'x' is passed inout and also used by another argument of the same call (in `g<int>`)");
+          "'x' is passed inout and also used by another argument of the same call - copy what the other argument reads into a local before the call (in `g<int>`)");
 }
 
 TEST_CASE("a member function called on the implicit this uses it", "[experiments][exclusivity]") {
@@ -1007,5 +1007,5 @@ TEST_CASE("a member function called on the implicit this uses it", "[experiments
     const auto found = violations(result);
     REQUIRE(found.size() == 1);
     CHECK(at(result, 4, 31));
-    CHECK(found.front().message == "'m' is passed inout and also used by another argument of the same call");
+    CHECK(found.front().message == "'m' is passed inout and also used by another argument of the same call - copy what the other argument reads into a local before the call");
 }

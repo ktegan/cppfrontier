@@ -1,6 +1,7 @@
 #include "piece_graph.hpp"
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <map>
 #include <ranges>
@@ -1297,13 +1298,24 @@ auto piece_graph::break_dependency_cycles() -> void {
         }
         for (const auto id : cycle) reported.insert(graph_.edge_at(id).from);
         auto message = "no declaration order: " + describe(graph_.edge_at(cycle.front()).from);
+        // The fix for each kind of step, in the order of `need_names`, then a Cpp1 piece's.
+        static constexpr const char* fixes[] = {
+            "define one of them without naming the next", "hold one of them through a pointer, as std::unique_ptr",
+            "declare the type of one of them instead of deducing it, or compute one without the other",
+            "move the Cpp1 code"};
+        auto used = std::array<bool, 4>{};
         for (const auto id : cycle) {
             static constexpr const char* need_names[] = {"declared", "complete", "defined"};
             const auto need = edge_needs_[id];
+            used[need ? static_cast<std::size_t>(*need) : 3] = true;
             if (id != cycle.front()) message += ", which";
             message += need ? " needs " + describe(graph_.edge_at(id).to) + " " +
                                   need_names[static_cast<std::size_t>(*need)]
                             : " follows " + describe(graph_.edge_at(id).to);
+        }
+        message += " - break the cycle:";
+        for (auto index = std::size_t{}, count = std::size_t{}; index < used.size(); ++index) {
+            if (used[index]) message += std::string{count++ ? ", or " : " "} + fixes[index];
         }
         const auto& first = pieces[graph_.edge_at(cycle.front()).from];
         const auto at = first.declaration != nullptr ? first.declaration->span
@@ -1407,6 +1419,7 @@ auto piece_graph::break_dependency_cycles() -> void {
             message += std::string{index > 1 ? ", which" : ""} + " needs " + named(node, cycle[index]) +
                 " complete";
         }
+        message += " - hold one of them through a pointer, as std::unique_ptr";
         order_diagnostics.push_back({"no-declaration-order", diagnostic_severity::error, first->span,
                                      std::move(message)});
     }
@@ -1511,7 +1524,8 @@ auto piece_graph::check_incomplete_type_evaluations() -> void {
                 binding.name->span,
                 "'" + member.name + "' cannot evaluate '" + binding.name->name +
                     "' in its declaration: it is defined only after its type '" +
-                    owner->second->name + "' is complete"});
+                    owner->second->name + "' is complete - declare '" + member.name + "' outside '" +
+                    owner->second->name + "', or compute it without '" + binding.name->name + "'"});
             break;
         }
     };
@@ -2473,7 +2487,8 @@ auto piece_graph::check_changed_macros(const output_piece& value) -> void {
                 std::string{directive_name(source_, opening.front() - 1)} + "' at line " +
                 std::to_string(opening.front()) + " that tests it, and the definition of '" +
                 declaration.name + "', which follows the Cpp1 lines, is compiled in a copy of "
-                "that directive");
+                "that directive - move the directive before line " + std::to_string(opening.front()) +
+                ", or '" + declaration.name + "' out of the region");
             return;
         }
     }
@@ -2487,7 +2502,8 @@ auto piece_graph::check_changed_macros(const output_piece& value) -> void {
         }
         if (const auto changed = changed_after(declaration.span.end.line, line, {name})) {
             report(directive_at(*changed) + " follows '" + declaration.name +
-                "', which names '" + name + "', and its body follows the Cpp1 lines");
+                "', which names '" + name + "', and its body follows the Cpp1 lines - move the directive "
+                "before '" + declaration.name + "', or give the macro it changes another name");
             return;
         }
     }

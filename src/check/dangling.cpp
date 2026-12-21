@@ -122,8 +122,7 @@ namespace {
 // (`known_types::is_owning_standard`), a standard view, a `std::optional`, `std::expected`,
 // `std::pair`, `std::tuple` or `std::variant`, or a type declared here, in
 // Cpp2, or a type or alias that Cpp1 lines declare, which may be a class;
-// a view of an `in` parameter of a Cpp1 enumeration passed by value is
-// Clang's `-Wreturn-stack-address`.
+// a Cpp1 enumeration is passed by value.
 auto in_passes_by_reference(const type_id& type, const scope_model& scopes, scope_point at) -> bool {
     if (holds_elements(type) || known_types::is_standard_view(type)) return true;
     const auto& core = type.core();
@@ -141,9 +140,10 @@ auto in_passes_by_reference(const type_id& type, const scope_model& scopes, scop
     const auto* found = scopes.lookup(name, at);
     if (found == nullptr) {
         const auto cpp1 = scopes.lookup_cpp1(name, at);
+        // A Cpp1 enumeration is passed by value, as a scalar.
         return !cpp1.empty() && std::ranges::all_of(cpp1, [&](const scope_model::entry* value) {
             return value->cpp1->kind == cpp1_model::declaration_kind::alias ||
-                value->cpp1->kind == cpp1_model::declaration_kind::type;
+                (value->cpp1->kind == cpp1_model::declaration_kind::type && !value->cpp1->enumeration);
         });
     }
     found = scopes.resolve(*found);
@@ -680,10 +680,10 @@ namespace {
 
 constexpr auto owned_address_message = std::string_view{
     "a return cannot return the address of a local variable or an 'in', 'copy', or 'move' "
-    "parameter"};
+    "parameter - return the value instead, or take the object as an 'in_ref' or 'inout' parameter so the caller owns it"};
 constexpr auto owned_view_message = std::string_view{
     "a return cannot return a view of a local variable, a temporary, or an 'in', 'copy', or "
-    "'move' parameter"};
+    "'move' parameter - return an owning value, as a std::string, or take the object as an 'in_ref' or 'inout' parameter so the caller owns it"};
 
 // The operand that `value` of `tree`, at `point`, makes a view of: `x` of a
 // construction `V(x)`, `V{x}` or `:V = x`, or of a cast `x as V`, of a view
