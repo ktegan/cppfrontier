@@ -1,7 +1,7 @@
-// Experiment next-list: the #line mapping of a next clause's list. Each
+// next-list: the #line mapping of a next clause's list. Each
 // `z(__LINE__, n)` is on source line n, so the line the Cpp1 compiler counts
 // there must be n, for each item of the list in a `for`, `while` and `do`.
-// flags: -experiment=next-list
+// Line numbers count from the first line of this file.
 #include <iostream>
 failures: int = 0;
 z: (got: int, want: int) = {

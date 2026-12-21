@@ -2322,8 +2322,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   the object's initializer, so `if b > :int = 0 { }` compares.
 - **`for (x) do`** iterates `x`, since `(x)` is grouping, so `for (1) do` is
   not a range. A one-element range is `std::views::single(x)`.
-- **A `next` clause is one expression**: `next (a += 1, b++)` is
-  `next-clause-list`, as is a second clause, `next i++ next j++`. A range `for`'s `next` clause precedes `do (e)`, so it
+- **A `next` clause is one expression or a list** `next (e1, e2, ...)` of
+  two or more, whose items run in order as statements at the end of each
+  iteration of a `while`, `do` or range `for` loop, also after `continue`;
+  it is never a comma operator. `(x)` and `(x,)` are one expression. Each
+  item is checked as a `next` clause of its own: one assignment, not a
+  chain or a list. Only the whole clause may be a list, so
+  `next (a, b) + 1` is `comma-operator`, and a second clause,
+  `next i++ next j++`, is `next-clause-list`
+  ([experiments/next-list.md](experiments/next-list.md)). A range `for`'s `next` clause precedes `do (e)`, so it
   is outside the parameter's scope: in `for v next i++ do (i)` it names the
   enclosing `i`. `next` right after `for` is the range when `do`, `next` or
   an operator follows it, so `for next do (x)` iterates an object named

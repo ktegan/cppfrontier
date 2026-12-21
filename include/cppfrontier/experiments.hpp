@@ -119,10 +119,6 @@ inline constexpr auto all_experiments = std::array{
                "adds 'name := value as T else { ... }', which declares 'name' when 'value is T' "
                "and otherwise runs a block that must not complete normally",
                "none"},
-    experiment{"next-list",
-               "lets a loop's next clause be a list 'next (a += 1, b++)', whose items run in "
-               "order at the end of each iteration",
-               "LANGUAGE.md Statements"},
     experiment{"integer-narrowing",
                "rejects an implicit integer conversion that can lose a value in an assignment, a compound "
                "assignment, an argument or a return (narrowing-assignment), as braced initialization does",

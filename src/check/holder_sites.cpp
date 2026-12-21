@@ -69,7 +69,7 @@ public:
                 const auto& tree = text->tree();
                 const auto* listed = whole_expression(tree);
                 if (listed == nullptr) return;
-                // Each item of a `next` list `(a = x, i++)` (experiment `next-list`).
+                // Each item of a `next` list `(a = x, i++)`.
                 auto items = std::vector<const expression*>{listed};
                 if (loop != nullptr && listed->kind == expression_kind::group &&
                     listed->children.size() > 1) {

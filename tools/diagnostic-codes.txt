@@ -336,7 +336,7 @@ nesting-too-deep brackets, operators or else-if chains nested too deep
 newtype-composition @newtype, @quantity or @unit combined with a metafunction it cannot follow
 newtype-member-name a member named `value` in a type whose metafunction generates it
 newtype-without-underlying-type a @newtype or @quantity without its underlying type
-next-clause-list a `next` clause that is a list, without the next-list experiment
+next-clause-list a second `next` clause on one loop, `next i++ next j++`
 no-conversion (Clang) an initialization from a type that does not convert to the object's type
 no-declaration-order declarations whose needs no order meets, or a declaration that evaluates what its incomplete type defines later
 no-member (Clang) a member access that names no member of the type

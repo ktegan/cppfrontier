@@ -1,8 +1,7 @@
-// Experiment next-list: a loop's next clause may be a list of expressions,
+// next-list: a loop's next clause may be a list of expressions,
 // run in order at the end of each iteration, also after 'continue', in
 // 'while', 'do' and 'for' loops. '(x)' and '(x,)' stay one expression. An
 // overloaded 'operator,' does not change the order.
-// flags: -experiment=next-list
 #include <iostream>
 #include <vector>
 

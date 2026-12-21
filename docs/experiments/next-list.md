@@ -1,7 +1,8 @@
 # `next-list`
 
-Enable with `-experiment=next-list`.
-Explores: [`LANGUAGE.md` "Statements"](../LANGUAGE.md#statements), which keeps a `next` clause one expression.
+This is the default language ([`LANGUAGE.md` "Statements"](../LANGUAGE.md#statements)),
+with no flag to turn it off.
+Explored: a new form of an existing clause.
 
 ## What it enables
 
@@ -21,10 +22,10 @@ middle, an index and a running total, an iterator and a counter. With one
 keeps all the steps in the loop header and runs them on every path to the
 next iteration.
 
-Without the experiment, `next (a += 1, b++)` is an error that names the
-rule, since Cpp2 has no comma operator. Upstream accepts the list only
-because it emits it as a Cpp1 comma operator, which an overloaded
-`operator,` takes over.
+Cpp2 has no comma operator, so a list elsewhere is `comma-operator`.
+Upstream accepts the list only because it emits it as a Cpp1 comma
+operator, which an overloaded `operator,` takes over; upstream's own
+`include/cpp2regex.h2` writes one.
 
 ## Prior art
 
@@ -148,13 +149,14 @@ single `next` expression.
 - The items are mentions like any other `next` expression for the safety
   analyses: they run on every iteration, so nothing in them is a definite
   last use moved out of the loop.
-- Without the experiment, a list is `next-clause-list`:
-  `a 'next' clause is one expression, not a list '(a, b)' -
-  '-experiment=next-list' runs each item in order`.
+- A second clause, `next i++ next j++`, is `next-clause-list`:
+  `a loop has one 'next' clause - a list 'next (a, b)' runs each item in
+  order`.
 
-Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
+Listed in [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#part-of-the-default-language).
 
 Tests: [`next_list.cpp2`](../../tests/ports/experiments/next_list.cpp2),
 [`next_list_error.cpp2`](../../tests/ports/experiments/next_list_error.cpp2),
-[`next_list_default.cpp2`](../../tests/ports/experiments/next_list_default.cpp2);
+[`next_list_lines.cpp2`](../../tests/ports/experiments/next_list_lines.cpp2),
+[`next_list_holder_last_use.cpp2`](../../tests/ports/experiments/next_list_holder_last_use.cpp2);
 [`experiment_next_list_test.cpp`](../../tests/unit/experiment_next_list_test.cpp).

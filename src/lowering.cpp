@@ -901,13 +901,12 @@ auto render_requires_clause(
     return render_cpp1_expression(declaration.requires_clause, options);
 }
 
-// A loop's rendered `next` clause, one expression without a `;`, or with
-// experiment `next-list` each item of a list `(a, b)`.
+// A loop's rendered `next` clause, one expression without a `;`, or each
+// item of a list `(a, b)`.
 auto render_next_items(const parsed_expression& next, const cpp1_expression_options& options)
     -> std::vector<std::string> {
-    auto items = options.lowering().experiments.enabled("next-list")
-        ? render_cpp1_expression_items(next, options)
-        : std::vector{render_cpp1_expression(next, options)};
+    auto items = whole_list(next.tree()) != nullptr ? render_cpp1_expression_items(next, options)
+                                                    : std::vector{render_cpp1_expression(next, options)};
     for (auto& item : items) {
         while (!item.empty() && (item.back() == ';' ||
                std::isspace(static_cast<unsigned char>(item.back())))) {

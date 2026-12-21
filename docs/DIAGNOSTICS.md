@@ -346,7 +346,7 @@ Clang gives the Cpp2 code.
 | `newtype-composition` | @newtype, @quantity or @unit combined with a metafunction it cannot follow | [experiments/newtype.md, Accepted form](experiments/newtype.md#accepted-form) |
 | `newtype-member-name` | a member named `value` in a type whose metafunction generates it | [experiments/newtype.md, Accepted form](experiments/newtype.md#accepted-form) |
 | `newtype-without-underlying-type` | a @newtype or @quantity without its underlying type | [experiments/newtype.md, Accepted form](experiments/newtype.md#accepted-form) |
-| `next-clause-list` | a `next` clause that is a list, without the next-list experiment | [LANGUAGE.md, Statements](LANGUAGE.md#statements): A `next` clause is one expression |
+| `next-clause-list` | a second `next` clause on one loop, `next i++ next j++` | [LANGUAGE.md, Statements](LANGUAGE.md#statements): A `next` clause is one expression or a list |
 | `no-conversion` | (Clang) an initialization from a type that does not convert to the object's type |  |
 | `no-declaration-order` | declarations whose needs no order meets, or a declaration that evaluates what its incomplete type defines later | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Namespace-scope objects |
 | `no-member` | (Clang) a member access that names no member of the type |  |
@@ -485,7 +485,7 @@ Clang gives the Cpp2 code.
 | `uncaptured-name` | a name of the enclosing function used in a function expression without a capture | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Function expressions |
 | `undeclared-name` | (Clang) a name that is not declared |  |
 | `undefined-behavior` | (Clang) a Clang warning of undefined behavior on a Cpp2 line, which is an error | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Undefined behavior the compiler finds |
-| `unexpected-for-next-clause` | a `next` clause not after the `for` range | [LANGUAGE.md, Statements](LANGUAGE.md#statements): A `next` clause is one expression |
+| `unexpected-for-next-clause` | a `next` clause not after the `for` range | [LANGUAGE.md, Statements](LANGUAGE.md#statements): A `next` clause is one expression or a list |
 | `unexpected-metafunction` | a metafunction separated by `,`, or a stray `@` | [LANGUAGE.md, Metafunctions](LANGUAGE.md#metafunctions): Placement |
 | `unexpected-token` | a token that does not begin a declaration |  |
 | `unexpected-type-token` | a token that cannot appear in a type | [UPSTREAM_DIFFERENCES.md, Rejected where upstream accepts](UPSTREAM_DIFFERENCES.md#rejected-where-upstream-accepts) |

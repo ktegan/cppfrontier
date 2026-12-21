@@ -428,8 +428,8 @@ struct block_parser final {
         context.add_diagnostic("missing-next-expression", diagnostic_severity::error,
                                context.token_at(keyword).span, "expected an expression after 'next'");
     }
-    // A `next` clause in tokens [begin, end) is one expression; with experiment
-    // `next-list` it may be a list `(a, b)`, each item checked as one.
+    // A `next` clause in tokens [begin, end) is one expression or a list
+    // `(a, b)`, each item checked as one.
     auto check_next(const parsed_expression& next, std::size_t begin, std::size_t end) -> void {
         // `next i++ next j++` writes a second clause.
         for (auto at = begin + 1, depth = std::size_t{0}; at < end; ++at) {
@@ -440,21 +440,13 @@ struct block_parser final {
                      context.token_at(at + 1).kind != token_kind::punctuation) {
                 context.add_diagnostic("next-clause-list", diagnostic_severity::error,
                                        context.token_at(at).span,
-                                       "a loop has one 'next' clause, which is one expression - "
-                                       "'-experiment=next-list' runs each item of a list "
-                                       "'next (a, b)' in order");
+                                       "a loop has one 'next' clause - a list "
+                                       "'next (a, b)' runs each item in order");
                 return;
             }
         }
         if (whole_list(next.tree()) == nullptr) {
             context.diagnose_juxtaposition(next, begin, end, true);
-            return;
-        }
-        if (!context.experiment_enabled("next-list")) {
-            context.add_diagnostic("next-clause-list", diagnostic_severity::error,
-                                   context.token_at(begin).span,
-                                   "a 'next' clause is one expression, not a list '(a, b)' - "
-                                   "'-experiment=next-list' runs each item in order");
             return;
         }
         for (const auto& [first, last] : context.top_level_items(begin + 1, end - 1)) {

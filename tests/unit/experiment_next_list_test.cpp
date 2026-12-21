@@ -6,11 +6,8 @@
 
 namespace {
 
-auto translate(const std::string& source, std::initializer_list<std::string_view> experiments =
-                                              {"next-list"}) -> cppfrontier::translation_result {
-    auto options = cppfrontier::translation_options{};
-    for (const auto name : experiments) REQUIRE(options.experiments.enable(name));
-    return cppfrontier::translator{}.translate_source(source, options);
+auto translate(const std::string& source) -> cppfrontier::translation_result {
+    return cppfrontier::translator{}.translate_source(source);
 }
 
 auto has_diagnostic(const cppfrontier::translation_result& result, std::string_view code,
@@ -28,22 +25,35 @@ auto contains(const cppfrontier::translation_result& result, std::string_view te
 
 }
 
-TEST_CASE("a next list is one error without the experiment", "[experiments][next-list]") {
-    const auto result = translate(
+TEST_CASE("a next list is accepted by default",
+          "[experiments][next-list]") {
+    const auto source = std::string{
         "f: () = {\n"
         "    a := 0;\n"
         "    b := 0;\n"
         "    while a < 3 next (a += 1, b++) { }\n"
-        "    while a < 3 next (a++, b++) { }\n"
         "    while a < 3 next (a += 1) { }\n"
         "    while a < 3 next (a += 1,) { }\n"
-        "}\n", {});
-    CHECK(has_diagnostic(result, "next-clause-list", 4, 22));
-    CHECK(has_diagnostic(result, "next-clause-list", 5, 22));
-    CHECK(std::count_if(result.diagnostics.begin(), result.diagnostics.end(),
-                        [](const auto& value) {
-                            return value.severity == cppfrontier::diagnostic_severity::error;
-                        }) == 2);
+        "}\n"};
+    const auto result = translate(source);
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    CHECK(contains(result, "for (; cpp2::impl::cmp_less(a,3); [&]{ a += 1; ++b; }()) {\n"));
+    auto options = cppfrontier::translation_options{};
+    CHECK_FALSE(options.experiments.enable("next-list"));
+}
+
+TEST_CASE("a list in a next clause that is not the whole clause is a comma operator",
+          "[experiments][next-list]") {
+    const auto result = translate(
+        "f: () = {\n"
+        "    a := 0;\n"
+        "    b := 0;\n"
+        "    while a < 3 next (a, b) + 1 { }\n"
+        "    while a < 3 next a++ next b++ { }\n"
+        "}\n");
+    CHECK(has_diagnostic(result, "comma-operator", 4, 22));
+    CHECK(has_diagnostic(result, "next-clause-list", 5, 26));
 }
 
 TEST_CASE("a next list runs one statement per item", "[experiments][next-list]") {

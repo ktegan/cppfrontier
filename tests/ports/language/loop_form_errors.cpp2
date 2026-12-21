@@ -7,7 +7,7 @@
 // expect-error: loop_form_errors.cpp2(16,21): error: a loop's 'next' clause goes before its body, as in 'while i < n next i++ { ... }'
 // expect-error: loop_form_errors.cpp2(17,22): error: a loop's 'next' clause goes before its body, as in 'for r next i++ do (x) { ... }'
 // expect-error: loop_form_errors.cpp2(19,18): error: a range 'for' loop's 'next' clause goes before 'do', as in 'for r next i++ do (x) { ... }'
-// expect-error: loop_form_errors.cpp2(21,26): error: a loop has one 'next' clause, which is one expression - '-experiment=next-list' runs each item of a list 'next (a, b)' in order
+// expect-error: loop_form_errors.cpp2(21,26): error: a loop has one 'next' clause - a list 'next (a, b)' runs each item in order
 main: () = {
     i := 0;
     v: std::vector<int> = (1, 2);

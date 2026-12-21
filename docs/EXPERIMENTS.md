@@ -17,7 +17,8 @@ default, so the default language never changes.
   `initialize` with `Invalid params`.
 - The name of an experiment that became the default language and is listed
   in `adopted_experiments` (`include/cppfrontier/experiments.hpp`), as
-  `invalidated-view` or `escaping-store`, is accepted and enables nothing.
+  `invalidated-view` or `escaping-store`, is accepted and
+  enables nothing.
   `checked-arithmetic`, which became the flag `-checked-arithmetic`, sets
   that flag, and so does `all`.
 - An experiment that builds on another, such as `@given` on `@trait`, enables
@@ -637,22 +638,6 @@ entry here is the reference for its exact rules and implementation.
   `ast.hpp`, `src/ir_builder.cpp`, `src/scope_model.cpp`, `src/safety.cpp`, `src/check/dangling.cpp`,
   `src/check/holder_sites.cpp` (`let_else_initializer`), `src/cpp1_expression_renderer.cpp`
   (`render_cpp1_let_else`) and `src/lowering.cpp` (`render_let_else`).
-- [`next-list`](experiments/next-list.md) ([`LANGUAGE.md` "Statements"](LANGUAGE.md#statements)): a loop's
-  `next` clause may be a list `next (e1, e2, ...)` of two or more items,
-  which run in order at the end of each iteration of a `while`, `do` or
-  range `for` loop, also after `continue`. `(x)` and `(x,)` stay one
-  expression, and a trailing comma is ignored. Each item is checked as a
-  `next` clause of its own, so it may be one assignment (`next (i += 1, j
-  -= 1)`) but not a chain or a list, and `_ = x` discards `x`. The items
-  are Cpp1 statements, never a Cpp1 comma operator, which an overloaded
-  `operator,` could take over: a `while` runs them in a lambda
-  `[&]{ e1; e2; }()` in the Cpp1 `for` increment, a `do` in the lambda
-  before its condition, and a range `for` as statements after the body.
-  Without the experiment a list is `next-clause-list`. Touches
-  `src/statement_parser.cpp` (`check_next`), `src/expression_parser.cpp`
-  (`whole_list`), `src/cpp1_expression_renderer.cpp`
-  (`render_cpp1_expression_items`) and `src/lowering.cpp`
-  (`render_next_items`).
 - [`integer-narrowing`](experiments/integer-narrowing.md) ([`LANGUAGE.md` "Safety checks"](LANGUAGE.md#safety-checks)):
   `narrowing-assignment`, which rejects a floating-point value converted
   implicitly to an integer by default, also rejects an integer converted
@@ -696,6 +681,9 @@ each page records the design.
 - [`escaping-store`](experiments/escaping-store.md): a borrow of an object
   that ends with the function stored where it outlives the function, and
   still there as it returns, is an error, unless `-no-escaping-store`.
+- [`next-list`](experiments/next-list.md): a loop's `next` clause may be a
+  list `next (e1, e2, ...)`, whose items run in order as statements at the
+  end of each iteration; there is no flag to turn it off.
 
 ## Became flags
 

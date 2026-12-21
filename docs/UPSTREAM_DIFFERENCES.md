@@ -1436,9 +1436,10 @@ the Cpp1 compiler reports remains.
   item that is a list, `for ((1, 2), (3, 4))`. Upstream emits `auto b {};`,
   `auto const& x = {}` and a range that does not deduce, which do not
   compile.
-- A loop's `next` clause is one expression, so `next (a += 1, b++)` is
-  `next-clause-list`; upstream emits the Cpp1 comma operator. Experiment
-  `next-list` runs each item in order.
+- A loop's `next` clause may be a list, `next (a += 1, b++)`, whose items
+  run in order as Cpp1 statements; upstream emits the Cpp1 comma operator,
+  which an overloaded `operator,` takes over. A second clause,
+  `next i++ next j++`, is `next-clause-list`.
 - A range whose last bound is a range, `1 ..< 3 ..< 5`, is
   `chained-range`, a pack expansion statement `xs...;` is
   `expansion-statement`, and an expansion that ends a value, `a := xs...;`,
