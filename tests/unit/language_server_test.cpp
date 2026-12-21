@@ -733,6 +733,18 @@ TEST_CASE("language server reports an invalidated borrow by default", "[language
     }));
 }
 
+TEST_CASE("language server reports an escaping store by default", "[language-server][escaping-store]") {
+    cppfrontier::language_server server;
+    server.open_document({"file:///keep.cpp2", 1,
+                          "keep: (inout v: std::vector<*int>) = {\n    x: int = 1;\n    v.push_back(x&);\n}\n"
+                          "main: () = { }\n"});
+    server.check_document("file:///keep.cpp2");
+    const auto diagnostics = server.diagnostics("file:///keep.cpp2", 1);
+    CHECK(std::ranges::any_of(diagnostics, [](const auto& issue) {
+        return issue.code == "escaping-borrow" && issue.span.begin.line == 3;
+    }));
+}
+
 TEST_CASE("language server spans the whole expression a literal or temporary diagnostic names",
           "[language-server][hunt]") {
     const auto source = std::string{

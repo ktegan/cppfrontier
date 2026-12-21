@@ -551,8 +551,8 @@ it does not, mark it 'gsl::lifetime_const' or give it a borrow rule`, or
   through a smart pointer, which may be moved or shared out. When the
   borrow is one a function expression's capture of an address holds, as
   that of `x&$` in a closure returned or held by a returned container, the
-  message adds `, or capture one ('x$' rather than 'x&$')`. With
-  `-experiment=escaping-store`, `this stores a borrow of x in v, which
+  message adds `, or capture one ('x$' rather than 'x&$')`. Unless
+  `-no-escaping-store`, `this stores a borrow of x in v, which
   outlives the function, while x ends with it - ...` is reported for such
   a borrow stored into what outlives the function, and still there when it
   returns: the object, a namespace-scope, `static` or named return object,

@@ -10,10 +10,10 @@
 namespace {
 
 // The `escaping-borrow` lines of `source`'s translation with the typed
-// checks, with the experiment or without it.
+// checks, with `check_escaping_store` or without it.
 auto escapes(const std::string& source, bool enabled = true) -> std::vector<std::uint32_t> {
     auto options = cppfrontier::translation_options{};
-    if (enabled) REQUIRE(options.experiments.enable("escaping-store"));
+    options.check_escaping_store = enabled;
     const auto result = cppfrontier::test::translate_typed(source, options);
     auto found = std::vector<std::uint32_t>{};
     for (const auto& issue : result.diagnostics) {
@@ -27,9 +27,7 @@ auto escapes(const std::string& source, bool enabled = true) -> std::vector<std:
 
 // The lines of `source`'s `escaping-borrow` diagnostics that tell to capture a copy.
 auto hinted(const std::string& source) -> std::vector<std::uint32_t> {
-    auto options = cppfrontier::translation_options{};
-    REQUIRE(options.experiments.enable("escaping-store"));
-    const auto result = cppfrontier::test::translate_typed(source, options);
+    const auto result = cppfrontier::test::translate_typed(source, cppfrontier::translation_options{});
     auto found = std::vector<std::uint32_t>{};
     for (const auto& issue : result.diagnostics) {
         if (issue.message.ends_with(", or capture one ('x$' rather than 'x&$')")) found.push_back(issue.span.begin.line);

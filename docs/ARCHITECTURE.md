@@ -1109,7 +1109,9 @@ the example to copy.
 - `check_invalidated_view` (default `true`, CLI `-no-invalidated-view`)
   runs the typed check `invalidated-view` and with `default_borrow_rules`
   (default `true`, CLI `-no-default-borrow-rules`) loads
-  `runtime/borrow-rules.txt`. `borrow_rules` (CLI `-borrow-rules=path`)
+  `runtime/borrow-rules.txt`; with it `check_escaping_store` (default
+  `true`, CLI `-no-escaping-store`) reports a borrow of a local stored where
+  it outlives the function. `borrow_rules` (CLI `-borrow-rules=path`)
   adds rules files, whose markings every typed check reads, and
   `strict_borrows` (CLI `-strict-borrows`) takes a Cpp1 function that
   nothing describes to return a borrow of its arguments.

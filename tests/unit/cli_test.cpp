@@ -839,4 +839,25 @@ TEST_CASE("CLI reports an invalidated borrow unless -no-invalidated-view", "[cli
     CHECK(off.exit_status == 0);
 }
 
+TEST_CASE("CLI reports a borrow of a local stored where it outlives the function unless -no-escaping-store",
+          "[cli][escaping-store]") {
+    const auto scratch = test_support::scratch_dir("cppfrontier-cli");
+    test_support::write_file(scratch / "keep.cpp2", R"(keep: (inout v: std::vector<*int>) = {
+    x: int = 1;
+    v.push_back(x&);
+}
+main: () = { }
+)");
+    const auto reported = run_cli(scratch, {"-cwd", scratch.string(), "keep.cpp2"});
+    INFO(reported.output);
+    CHECK(reported.exit_status == 1);
+    CHECK(reported.output.find("keep.cpp2(3,5): error: this stores a borrow of x in v, which outlives the function, "
+                               "while x ends with it") != std::string::npos);
+    const auto adopted = run_cli(scratch, {"-cwd", scratch.string(), "-experiment=escaping-store", "keep.cpp2"});
+    CHECK(adopted.exit_status == 1);
+    const auto off = run_cli(scratch, {"-cwd", scratch.string(), "-no-escaping-store", "keep.cpp2"});
+    INFO(off.output);
+    CHECK(off.exit_status == 0);
+}
+
 #endif

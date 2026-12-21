@@ -1,14 +1,14 @@
 # `escaping-store`
 
-Enable with `-experiment=escaping-store`.
-Explores: a stricter rule for an existing check
-([`LANGUAGE.md` "Safety checks"](../LANGUAGE.md#safety-checks)).
+This is the default language ([`LANGUAGE.md` "Safety checks"](../LANGUAGE.md#safety-checks)),
+part of `invalidated-view`, off with `-no-escaping-store`;
+`-experiment=escaping-store` is accepted and changes nothing.
+Explored: a stricter rule for an existing check.
 
 ## What it enables
 
 `invalidated-view` reports a returned value that refers into an object
-that ends with the function (`escaping-borrow`). With this experiment it
-also reports a store of such a borrow, still there when the function
+that ends with the function (`escaping-borrow`). It also reports a store of such a borrow, still there when the function
 returns, into an object that outlives the function: the function's object, a namespace-scope, `static` or named
 return object, or what an `out` or reference parameter of the function
 names. The borrow is any the check follows: an address `x&`, a view of a
@@ -54,8 +54,8 @@ main: () = {
 bad.cpp2:3:5: error: this stores a borrow of s in views, which outlives the function, while s ends with it - store a copy of what it refers to [escaping-borrow]
 ```
 
-Without the flag this translates, and `views[0]` refers into `s` after
-`remember` returns.
+With `-no-escaping-store` this translates, and `views[0]` refers into `s`
+after `remember` returns.
 
 ## Rules and diagnostics
 

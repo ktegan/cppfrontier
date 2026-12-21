@@ -246,7 +246,7 @@ struct view_local final {
 using view_map = flow::local_map<view_local>;
 
 // A store at `at` of a borrow `value` of an object that ends with the
-// function into `part`, which outlives it (experiment `escaping-store`).
+// function into `part`, which outlives it (`escaping-store`).
 struct escape final {
     loan part;
     loan value;
@@ -313,7 +313,7 @@ public:
 
     view_analysis(view_inputs& inputs, context_id context, summary* summarizing)
         : in_{inputs}, scopes_{inputs.input.scopes}, context_{context}, summary_{summarizing},
-          escaping_store_{inputs.input.options.experiments.enabled("escaping-store")} {}
+          escaping_store_{inputs.input.options.check_escaping_store} {}
 
     auto join(const facts& before, const std::vector<const path*>& paths) const -> facts {
         auto locals = std::vector<flow::path_locals<view_local>>{};
@@ -1702,9 +1702,8 @@ private:
     }
 
     // Records a store of a borrow `values` of an object that ends with the
-    // function into `parts` that outlive it, with experiment
-    // `escaping-store`: one still there when the function returns is
-    // reported (`escaping-borrow`).
+    // function into `parts` that outlive it, unless `-no-escaping-store`: one
+    // still there when the function returns is reported (`escaping-borrow`).
     auto report_escape(const loans& parts, const loans& values, const reading& reader) -> void {
         if (summary_ != nullptr || !escaping_store_) return;
         auto& facts = reader.state.facts;

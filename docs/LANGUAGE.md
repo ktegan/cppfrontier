@@ -3682,12 +3682,12 @@ leaves open.
   holder into what its parts do, a `std::vector<*int>` given `x&` or a
   `std::function` or `std::any` given such a function expression. What a
   local owns through a smart pointer may be moved or shared out of it, so
-  `p.get()` is not taken to end with `p`. With `-experiment=escaping-store`,
-  so is a store of such a borrow into an object that outlives the
+  `p.get()` is not taken to end with `p`. So is a store of such a borrow into an object that outlives the
   function: a member, a namespace-scope or `static` object, a named return
   value, or what an `out` or reference parameter names, as
   `v.push_back(x&)` for an `inout v`, still there when the function
-  returns ([experiments/escaping-store.md](experiments/escaping-store.md)).
+  returns, unless `-no-escaping-store`
+  ([experiments/escaping-store.md](experiments/escaping-store.md)).
   `-no-invalidated-view` turns the check off.
   [experiments/invalidated-view.md](experiments/invalidated-view.md) gives
   the rules, the markings, borrow rules files, the assumptions and the

@@ -51,6 +51,10 @@ struct translation_options final {
     // The typed check `invalidated-view`, a use of a borrow after a change to
     // what it refers into; off with `-no-invalidated-view`.
     bool check_invalidated_view = true;
+    // With `check_invalidated_view`, a store of a borrow of an object that ends
+    // with the function into one that outlives it is `escaping-borrow`; off
+    // with `-no-escaping-store`.
+    bool check_escaping_store = true;
     // With `check_invalidated_view`, reads the standard library's borrow
     // rules (runtime/borrow-rules.txt); off with `-no-default-borrow-rules`.
     bool default_borrow_rules = true;

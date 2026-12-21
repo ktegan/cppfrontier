@@ -171,6 +171,8 @@ auto print_help(std::vector<flag> flags) -> void {
               << "\nBorrow checks (not in cppfront)\n"
               << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "no-invalidated-view"
               << "Do not report a use of a borrow after a change to what it refers into\n"
+              << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "no-escaping-store"
+              << "Do not report a borrow of a local stored where it outlives the function\n"
               << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "borrow-rules=path"
               << "Read borrow rules, markings of declarations, from 'path' too (repeatable)\n"
               << "  -no-default-borrow-rules\n  " << std::setw(static_cast<int>(width + 4)) << ""
@@ -755,6 +757,10 @@ int main(int argc, char** argv) {
         }
         if (argument == "-no-invalidated-view") {
             values.translation.check_invalidated_view = false;
+            continue;
+        }
+        if (argument == "-no-escaping-store") {
+            values.translation.check_escaping_store = false;
             continue;
         }
         if (argument == "-no-default-borrow-rules") {

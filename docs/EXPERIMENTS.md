@@ -17,7 +17,7 @@ default, so the default language never changes.
   `initialize` with `Invalid params`.
 - The name of an experiment that became the default language and is listed
   in `adopted_experiments` (`include/cppfrontier/experiments.hpp`), as
-  `invalidated-view`, is accepted and enables nothing.
+  `invalidated-view` or `escaping-store`, is accepted and enables nothing.
 - An experiment that builds on another, such as `@given` on `@trait`, enables
   it: `-experiment=given` also enables `trait`. Experiments are independent
   otherwise, and new metafunctions are experiments like any other, so without
@@ -698,14 +698,6 @@ entry here is the reference for its exact rules and implementation.
   not reported.
   Touches `src/clang/binder.cpp`, `src/clang/clang_facts.cpp`,
   `src/facts.hpp` and `src/check/operand_types.cpp`.
-- [`escaping-store`](experiments/escaping-store.md) ([`LANGUAGE.md` "Safety checks"](LANGUAGE.md#safety-checks)):
-  `invalidated-view`, which reports a returned value that refers into an
-  object that ends with the function (`escaping-borrow`), also reports a
-  store of such a borrow into an object that outlives the function: the
-  object, a namespace-scope, `static` or named return object, or what an
-  `out` or reference parameter of the function names, when it is still
-  there as the function returns. Touches `src/invalidated_view.cpp`
-  (`report_escape`, `take_escapes`).
 
 ## Part of the default language
 
@@ -725,3 +717,6 @@ each page records the design.
 - [`invalidated-view`](experiments/invalidated-view.md): a use of a
   pointer, reference, view or iterator after a change to what it refers
   into is an error, unless `-no-invalidated-view`.
+- [`escaping-store`](experiments/escaping-store.md): a borrow of an object
+  that ends with the function stored where it outlives the function, and
+  still there as it returns, is an error, unless `-no-escaping-store`.
