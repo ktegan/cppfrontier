@@ -204,8 +204,6 @@ TEST_CASE("defer is an ordinary name unless the experiment is enabled", "[experi
     CHECK_FALSE(translate(statement).has_errors());
     CHECK(has_diagnostic(translate("main: () = {\n    defer std::cout << 1;\n}\n", false),
                          "experiment-statement", 2));
-    CHECK(has_diagnostic(translate("main: () = {\n    unsafe { }\n}\n", false),
-                         "experiment-statement", 2));
 
     const auto plain = std::string{"main: () = {\n    x := 1;\n    x++;\n}\n"};
     CHECK(translate(plain, false).cpp1 == translate(plain).cpp1);

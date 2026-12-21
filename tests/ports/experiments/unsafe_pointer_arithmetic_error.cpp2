@@ -1,6 +1,5 @@
-// Experiment unsafe (docs/experiments/unsafe.md): pointer arithmetic is
+// An `unsafe` block (docs/LANGUAGE.md, "Unsafe blocks"): pointer arithmetic is
 // permitted only inside an `unsafe` block, and the error names the opt-outs.
-// flags: -experiment=unsafe
 // errors-from: clang
 // expect-error: + - pointer arithmetic is illegal - use std::span or gsl::span instead, or opt out with 'unchecked_subscript(p, i)', 'unchecked_offset(p, n)', 'unchecked_difference(p, q)' or an 'unsafe' block
 // expect-error: [ - pointer arithmetic is illegal

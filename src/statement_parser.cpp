@@ -625,30 +625,25 @@ auto block_parser::parse_statement(const token& current) -> step {
     const auto statement_word =
         current.kind == token_kind::identifier && !current.escaped_identifier;
     if (current.text == "{") return parse_compound(current);
-    // `defer` begins a statement of its experiment, and `unsafe` before a
-    // block. Without the experiment, one before a block or an operand is
-    // parsed after naming the experiment.
-    const auto experiment_statement = [&](std::string_view name, experiment_id id,
-                                          bool operand) {
-        if (current.text != name || !statement_word || statement_begin != index ||
-            saw_expression_start) {
-            return false;
-        }
+    // `defer` begins a statement of its experiment. Without the experiment,
+    // one before a block or an operand is parsed after naming the experiment.
+    if (current.text == "defer" && statement_word && statement_begin == index && !saw_expression_start) {
         const auto& after = context.token_at(index + 1);
-        const auto enabled = context.experiment_enabled(id);
-        if (after.text != "{" && (!operand || (!enabled &&
-                (after.kind == token_kind::punctuation ||
-                 after.kind == token_kind::end_of_file)))) {
-            return false;
+        const auto enabled = context.experiment_enabled("defer");
+        if (after.text == "{" || enabled ||
+            (after.kind != token_kind::punctuation && after.kind != token_kind::end_of_file)) {
+            if (!enabled) {
+                context.add_diagnostic("experiment-statement", diagnostic_severity::error,
+                                       current.span, experiment_message("defer", "a statement", "defer"));
+            }
+            return parse_defer(current);
         }
-        if (!enabled) {
-            context.add_diagnostic("experiment-statement", diagnostic_severity::error,
-                                   current.span, experiment_message(name, "a statement", name));
-        }
-        return true;
-    };
-    if (experiment_statement("defer", "defer", true)) return parse_defer(current);
-    if (experiment_statement("unsafe", "unsafe", false)) return parse_unsafe(current);
+    }
+    // `unsafe` before a block begins an `unsafe` block; elsewhere it is a name.
+    if (current.text == "unsafe" && statement_word && statement_begin == index && !saw_expression_start &&
+        context.token_at(index + 1).text == "{") {
+        return parse_unsafe(current);
+    }
     if (current.text == "assert" && statement_word &&
         statement_begin == index && !saw_expression_start) {
         if (context.token_at(index + 1).text == "(" || context.token_at(index + 1).text == "<") {
@@ -2006,7 +2001,7 @@ auto block_parser::parse_defer(const token& current) -> step {
     return step::next;
 }
 
-// `unsafe { ... }` (experiment `unsafe`): a block whose runtime checks are
+// `unsafe { ... }`: a block whose runtime checks are
 // not emitted.
 auto block_parser::parse_unsafe(const token& current) -> step {
     flush();

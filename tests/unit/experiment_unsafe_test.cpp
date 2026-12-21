@@ -9,10 +9,8 @@
 
 namespace {
 
-auto translate(const std::string& source, bool enabled = true) -> cppfrontier::translation_result {
-    auto options = cppfrontier::translation_options{};
-    if (enabled) REQUIRE(options.experiments.enable("unsafe"));
-    return test_support::translate_checked(source, options);
+auto translate(const std::string& source) -> cppfrontier::translation_result {
+    return test_support::translate_checked(source);
 }
 
 auto has_diagnostic(const cppfrontier::translation_result& result, std::string_view code,
@@ -177,17 +175,21 @@ TEST_CASE("an unsafe block needs an enclosing function body", "[experiments][uns
     CHECK(file_scope.diagnostics.size() == 2);
 }
 
-TEST_CASE("unsafe is an ordinary name unless the experiment is enabled", "[experiments][unsafe]") {
-    const auto named = std::string{"main: () = {\n    unsafe := 1;\n    unsafe++;\n}\n"};
-    CHECK(translate(named, false).cpp1 == translate(named).cpp1);
-    CHECK(translate(named).cpp1.find("auto unsafe = 1;") != std::string::npos);
-
-    const auto block = std::string{"main: () = {\n    unsafe { f(); }\n}\n"};
-    CHECK(translate(block, false).has_errors());
-    CHECK_FALSE(translate(block).has_errors());
-
-    const auto plain = std::string{"f: (i: int) -> int = {\n    return i / 2;\n}\n"};
-    CHECK(translate(plain, false).cpp1 == translate(plain).cpp1);
+TEST_CASE("unsafe is an ordinary name except before a block that begins a statement", "[experiments][unsafe]") {
+    const auto named = translate(
+        "unsafe: (n: int) -> int = n + 1;\n"
+        "main: () -> int = {\n"
+        "    unsafe := 1;\n"
+        "    unsafe++;\n"
+        "    return unsafe + ::unsafe(unsafe);\n"
+        "}\n");
+    INFO(named.cpp1);
+    REQUIRE_FALSE(named.has_errors());
+    CHECK(named.cpp1.find("auto unsafe = 1;") != std::string::npos);
+    CHECK(named.cpp1.find("{ // unsafe") == std::string::npos);
+    CHECK_FALSE(translate("main: () = {\n    unsafe { f(); }\n}\n").has_errors());
+    auto options = cppfrontier::translation_options{};
+    CHECK_FALSE(options.experiments.enable("unsafe"));
 }
 
 TEST_CASE("an unsafe block in one function leaves the checks of the others on",

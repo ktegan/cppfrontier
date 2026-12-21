@@ -17,8 +17,7 @@ class pointer_checker final {
 public:
     explicit pointer_checker(const check_input& input)
         : input_{input}, texts_{input},
-          unsafe_blocks_{input.options.experiments.enabled("unsafe") ? ir_detail::unsafe_spans(input.program.declarations)
-                                                                     : std::vector<source_span>{}} {}
+          unsafe_blocks_{ir_detail::unsafe_spans(input.program.declarations)} {}
 
     auto check() -> std::vector<diagnostic> {
         return texts_.each_declaration(input_.program, [&](const ir_declaration& declaration, bool body,
@@ -40,10 +39,9 @@ private:
     typed_detail::typed_texts texts_;
     std::vector<diagnostic>* diagnostics_ = nullptr;
     // The spans of the `unsafe` blocks, inside which pointer arithmetic is
-    // permitted (experiment `unsafe`), and whether the text checked is in one.
+    // permitted, and whether the text checked is in one.
     std::vector<source_span> unsafe_blocks_;
     bool unsafe_ = false;
-    std::string arithmetic_message_ = pointer_arithmetic_message(input_.options.experiments.enabled("unsafe"));
 
     auto report(std::string code, source_span span, std::string message,
                 diagnostic_severity severity = diagnostic_severity::error) -> void {
@@ -102,7 +100,7 @@ private:
             if (node.children.size() != 2 || !is_pointer(text, node.children[0]) || overloaded(text, node.op)) break;
             const auto& op = text.tokens[node.op].text;
             if (op == "+=" || op == "-=") {
-                report("pointer-arithmetic", token_at(text, node.op, span), op + arithmetic_message_);
+                report("pointer-arithmetic", token_at(text, node.op, span), op + std::string{pointer_arithmetic_message});
             }
             else if (op == "=" && is_null(text, node.children[1])) {
                 report("pointer-null-assignment", token_at(text, node.op, span),
@@ -120,7 +118,7 @@ private:
                 report("pointer-bitwise", token_at(text, node.op, span),
                        "~ - pointer bitwise manipulation is illegal - use std::bit_cast to convert to raw bytes first");
             }
-            else report("pointer-arithmetic", token_at(text, node.op, span), op + arithmetic_message_);
+            else report("pointer-arithmetic", token_at(text, node.op, span), op + std::string{pointer_arithmetic_message});
             break;
         }
         case expression_kind::subscript:
@@ -130,7 +128,7 @@ private:
                            "[ - 'args.argv' is a pointer, so this is pointer arithmetic, which is illegal - use "
                            "'args[i]', a std::string_view, instead");
                 }
-                else report("pointer-arithmetic", token_at(text, node.op, span), "[" + arithmetic_message_);
+                else report("pointer-arithmetic", token_at(text, node.op, span), "[" + std::string{pointer_arithmetic_message});
             }
             break;
         case expression_kind::typed_value:
@@ -187,7 +185,7 @@ private:
                        (literal || right_literal)
                            ? op + " - a string literal is an array, so this is pointer arithmetic, which is illegal - "
                                   "use std::string or std::string_view to concatenate or take a substring"
-                           : op + arithmetic_message_);
+                           : op + std::string{pointer_arithmetic_message});
             }
             left = !arithmetic ? (left == operand::offset && right == operand::offset ? operand::offset : operand::other)
                 : pointers == 2 ? operand::offset : operand::pointer;

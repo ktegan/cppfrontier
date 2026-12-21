@@ -1,8 +1,8 @@
-// Experiments let-else, defer and unsafe (docs/EXPERIMENTS.md): a jump from
+// Experiments let-else and defer (docs/EXPERIMENTS.md): a jump from
 // a nested loop out of a let-else block, an unsafe block, a catch handler and
 // a defer's block, to a loop with a next clause, which runs on continue and
 // not on break; and a next clause that throws.
-// flags: -experiment=let-else -experiment=defer -experiment=unsafe
+// flags: -experiment=let-else -experiment=defer
 #include <iostream>
 #include <optional>
 #include <stdexcept>

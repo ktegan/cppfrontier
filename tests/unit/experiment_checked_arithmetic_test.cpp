@@ -534,7 +534,7 @@ TEST_CASE("checked arithmetic changes nothing unless enabled",
         "}\n"};
     const auto off = translate(source, {});
     REQUIRE_FALSE(off.has_errors());
-    CHECK(off.cpp1 == translate(source, {"defer", "unsafe"}).cpp1);
+    CHECK(off.cpp1 == translate(source, {"defer"}).cpp1);
     CHECK(off.cpp1.find("checked") == std::string::npos);
     CHECK(off.cpp1.find("auto x = a + b * 2;") != std::string::npos);
     CHECK(off.cpp1.find("    ++x;\n") != std::string::npos);
@@ -553,7 +553,7 @@ TEST_CASE("an unsafe block uses the plain operators", "[experiments][checked-ari
         "    }\n"
         "    x += a;\n"
         "    return x;\n"
-        "}\n", {"checked-arithmetic", "unsafe"});
+        "}\n", {"checked-arithmetic"});
     for (const auto& issue : result.diagnostics) INFO(issue.message);
     REQUIRE_FALSE(result.has_errors());
     const auto& cpp1 = result.cpp1;

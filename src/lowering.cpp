@@ -5964,9 +5964,7 @@ function_expressions::function_expressions(const ir_program& input,
             capture_free_.insert(expression.name);
         }
     }
-    if (options.lowering().experiments.enabled("unsafe")) {
-        unsafe_blocks_ = ir_detail::unsafe_spans(ir_detail::emitted_declarations{input});
-    }
+    unsafe_blocks_ = ir_detail::unsafe_spans(ir_detail::emitted_declarations{input});
 }
 
 auto function_expressions::named(std::string_view name) const -> const ir_declaration* {

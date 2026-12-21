@@ -38,10 +38,6 @@ inline constexpr auto all_experiments = std::array{
                "adds 'defer statement;' and 'defer { ... }', which run when the enclosing block "
                "exits",
                "none"},
-    experiment{"unsafe",
-               "adds 'unsafe { ... }', a block whose subscript, null, division and comparison "
-               "checks are not emitted",
-               "none"},
     experiment{"destructuring",
                "adds '(a, b) := value;', which binds the elements of a tuple-like value to "
                "deduced locals",

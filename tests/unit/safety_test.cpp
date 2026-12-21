@@ -2211,8 +2211,8 @@ TEST_CASE("pointer arithmetic is written with the runtime's opt-outs", "[safety]
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(result.diagnostics.front().span.begin.line == 8);
     CHECK(result.diagnostics.front().message.find("opt out with 'unchecked_subscript(p, i)', "
-                                                  "'unchecked_offset(p, n)' or 'unchecked_difference(p, q)'") !=
-          std::string::npos);
+                                                  "'unchecked_offset(p, n)', 'unchecked_difference(p, q)' or an "
+                                                  "'unsafe' block") != std::string::npos);
     CHECK(result.cpp1.find("cpp2::unchecked_offset(p, 2)") != std::string::npos);
     CHECK(result.cpp1.find("cpp2::unchecked_difference(q, p)") != std::string::npos);
 }

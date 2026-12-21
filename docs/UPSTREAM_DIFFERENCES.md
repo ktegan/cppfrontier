@@ -719,6 +719,14 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   statement parameter `(__identifier__in := 1)`, a parameter type
   `(x: __identifier__in)` or a return type `-> __identifier__forward`;
   upstream rejects it.
+- `unsafe { ... }` at the start of a statement in a function body is a
+  block in which the run-time checks of subscripts, null dereferences,
+  division and comparisons, and with `-checked-arithmetic` of arithmetic,
+  are off and pointer arithmetic is permitted (LANGUAGE.md, "Unsafe
+  blocks"); it lowers to a block marked `// unsafe`. Upstream has no such
+  block and turns checks off only file-wide, with its `-no-*-checks` flags,
+  or per expression, as `unchecked_subscript(a, i)`. `unsafe` elsewhere is
+  a name, as upstream.
 
 ## Rejected where upstream accepts
 

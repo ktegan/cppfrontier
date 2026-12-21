@@ -2690,7 +2690,7 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                        ? "'" + word + "' is a type, not a value - 'v is T' tests one type; to "
                          "test several, write 'v is A || v is B'"
                    : code == "pointer-arithmetic"
-                       ? word + pointer_arithmetic_message(experiment_enabled("unsafe"))
+                       ? word + std::string{pointer_arithmetic_message}
                    : code == "misleading-postfix-spacing"
                        ? "this '" + word + "' is a postfix " +
                          (word == "*" ? "dereference" : "address-of") + " of the operand " +

@@ -2341,7 +2341,8 @@ auto error_lines(const std::string& source) -> std::vector<std::string> {
 
 // The end of a pointer arithmetic error, which names the runtime's opt-outs.
 const auto opt_outs = std::string{
-    ", or opt out with 'unchecked_subscript(p, i)', 'unchecked_offset(p, n)' or 'unchecked_difference(p, q)'"};
+    ", or opt out with 'unchecked_subscript(p, i)', 'unchecked_offset(p, n)', 'unchecked_difference(p, q)' or an "
+    "'unsafe' block"};
 
 auto has_error(const std::vector<std::string>& lines, const std::string& expected) -> bool {
     for (const auto& line : lines) INFO(line);

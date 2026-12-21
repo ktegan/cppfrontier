@@ -52,14 +52,14 @@ TEST_CASE("experiments are registered once with a description and a decision", "
     }
     auto experiments = cppfrontier::experiment_set{};
     CHECK_FALSE(experiments.enable("no-such-experiment"));
-    CHECK_FALSE(experiments.enabled("unsafe"));
-    CHECK(experiments.enable("unsafe"));
-    CHECK(experiments.enabled("unsafe"));
     CHECK_FALSE(experiments.enabled("defer"));
+    CHECK(experiments.enable("defer"));
+    CHECK(experiments.enabled("defer"));
+    CHECK_FALSE(experiments.enabled("lazy"));
 
     auto all = cppfrontier::experiment_set{};
     CHECK(all.enable("all"));
-    CHECK(all.enabled("unsafe"));
+    CHECK(all.enabled("lazy"));
     CHECK(all.enabled("defer"));
 
     for (const auto name : cppfrontier::adopted_experiments) {
@@ -388,7 +388,7 @@ TEST_CASE("LSP initialization options enable experiments", "[experiments][lsp]")
     const auto open = json::serialize(json::object{{"jsonrpc", "2.0"},
         {"method", "textDocument/didOpen"}, {"params", json::object{{"textDocument",
             json::object{{"uri", "file:///s.cpp2"}, {"version", 1},
-                         {"text", "f: (s: std::size_t) -> bool = { unsafe { return s > 1u; } }\n"}}}}}});
+                         {"text", "f: () = { defer { } }\n"}}}}}});
     const auto diagnostics = [&](cppfrontier::lsp::session& server) {
         const auto replies = server.handle(open);
         REQUIRE(replies.size() == 1);
@@ -400,7 +400,7 @@ TEST_CASE("LSP initialization options enable experiments", "[experiments][lsp]")
     CHECK(diagnostics(standard) > 0);
 
     auto experiment = cppfrontier::lsp::session{};
-    static_cast<void>(experiment.handle(initialize(json::array{"unsafe"})));
+    static_cast<void>(experiment.handle(initialize(json::array{"defer"})));
     CHECK(diagnostics(experiment) == 0);
 
     auto unknown = cppfrontier::lsp::session{};

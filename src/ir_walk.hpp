@@ -154,7 +154,7 @@ auto visit_source_texts(const ir_program& program, const Visit& visit) -> void {
     }
 }
 
-// The spans of the `unsafe` blocks in `declarations` (experiment `unsafe`).
+// The spans of the `unsafe` blocks in `declarations`.
 template <typename Declarations>
 auto unsafe_spans(const Declarations& declarations) -> std::vector<source_span> {
     auto result = std::vector<source_span>{};

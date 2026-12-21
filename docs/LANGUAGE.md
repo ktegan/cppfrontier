@@ -1782,10 +1782,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   written with the runtime's opt-outs, support names like `unchecked_div`:
   `unchecked_subscript(p, i)` is `p[i]`, `unchecked_offset(p, n)` is
   `p + n` (`p - n` as a negative `n`, `p++` as `p = unchecked_offset(p, 1)`)
-  and `unchecked_difference(p, q)` is `p - q`, for raw pointers; with
-  experiment `unsafe` every pointer arithmetic lexically inside an
-  `unsafe { }` block is permitted
-  ([experiments/unsafe.md](experiments/unsafe.md)). The error names them.
+  and `unchecked_difference(p, q)` is `p - q`, for raw pointers; every
+  pointer arithmetic lexically inside an `unsafe { }` block is permitted
+  (Safety checks, "Unsafe blocks"). The error names them.
 - **Arithmetic on a string literal.** A string literal is an array, which
   decays to a pointer, so `"abc" + 1`, `1 + "abc"`, `"xyz" + 'c'` and
   `"abc" - n` for an integer `n` are `pointer-arithmetic`, and so is
@@ -3665,7 +3664,7 @@ leaves open.
   and `T(x)` to an integer or enumeration type a value `T` does not hold,
   through `cpp2::arithmetic_safety`
   ([experiments/checked-arithmetic.md](experiments/checked-arithmetic.md)).
-  An `unsafe` block (experiment `unsafe`) keeps the plain operators.
+  An `unsafe` block keeps the plain operators.
 - **Standard library preconditions.** A standard library call outside its
   preconditions, as `v.front()` of an empty vector, is checked by the
   library's own assertions, which have a run-time cost and are opt-in:
@@ -3764,6 +3763,22 @@ leaves open.
   constructor from a `std::unique_ptr<D>`. It is an error on a Cpp2 line of
   an included `.h2` header too, and a warning on a Cpp1 line of a mixed
   file.
+- **Unsafe blocks.** `unsafe { ... }` in a function body is a block in
+  which everything lexically inside it, nested blocks, function expressions
+  and their default arguments, template arguments and string
+  interpolations included, is translated as with `-no-null-checks`,
+  `-no-div-zero-checks`, `-no-subscript-checks` and `-no-comparison-checks`
+  (so a mixed-sign comparison is accepted) and without
+  `-checked-arithmetic`'s checks, and in which pointer arithmetic, `p + n`,
+  `p - q`, `p[i]`, `p++`, `p += n` and `x& + 1`, is permitted. Other
+  diagnostics still apply. It is a scope like `{ ... }` and lowers to a
+  plain Cpp1 block marked `// unsafe`, so each place the checks are off is
+  visible in the source and in the output; the checks resume after its
+  `}`. One at file, namespace or type scope, or as a function's whole body
+  (`k: () = unsafe { m(); };`), is `unsafe-scope`. `unsafe` is a
+  contextual keyword: it begins a block only at the start of a statement
+  and before `{`, and is otherwise a name, as in `unsafe := 1;`
+  ([experiments/unsafe.md](experiments/unsafe.md)).
 
 ## Metafunctions
 

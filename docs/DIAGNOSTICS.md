@@ -516,7 +516,7 @@ Clang gives the Cpp2 code.
 | `unnamed-out-parameter` | an unnamed `out` parameter | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Typed `out` parameters |
 | `unparenthesized-contract` | a contract condition without parentheses | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Contracts |
 | `unreachable-alternative` | an inspect alternative that an earlier one always chooses first | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Unreachable alternatives |
-| `unsafe-scope` | an unsafe block outside a function body | [experiments/unsafe.md, Rules and diagnostics](experiments/unsafe.md#rules-and-diagnostics) |
+| `unsafe-scope` | an unsafe block outside a function body | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Unsafe blocks |
 | `unsequenced-increment` | a local incremented and used again unsequenced in one expression | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Unsequenced increments |
 | `unsupported-capture` | a `$` capture in a string interpolation outside a function expression or postcondition | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Interpolation |
 | `unsupported-metaclass` | an unknown metafunction, or one of an experiment that is not enabled | [EXPERIMENTS.md, Using one](EXPERIMENTS.md#using-one) |

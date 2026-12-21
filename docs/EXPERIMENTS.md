@@ -165,22 +165,6 @@ entry here is the reference for its exact rules and implementation.
   classifier (`src/source.cpp`), the parser (`parse_defer`), `ast.hpp`
   (`defer_statement`), `src/ir_builder.cpp`, `src/safety.cpp` (last uses) and
   `src/lowering.cpp`.
-- [`unsafe`](experiments/unsafe.md) (none): `unsafe { ... }` is a block in which everything lexically
-  inside, function expressions and string interpolations included, is
-  translated as with `-no-null-checks`, `-no-div-zero-checks`,
-  `-no-subscript-checks` and `-no-comparison-checks` (so a mixed-sign
-  comparison is accepted too), and without checked arithmetic
-  (`lowering_context::unchecked`), and pointer arithmetic (`p + n`, `p[i]`,
-  `p++`, `p - q`, `x& + 1`) is permitted in it; it lowers to a plain block marked `// unsafe`,
-  and the checks resume after it. Outside a function body it is
-  `unsafe-scope`; `unsafe` not followed by `{` stays an identifier. Without
-  the experiment, a statement `unsafe { ... }` is `experiment-statement`,
-  which names the experiment. Touches
-  the line classifier (`src/source.cpp`), the parser (`parse_unsafe`,
-  `skip_misplaced_statement`), `ast.hpp` (`unsafe_block`),
-  `src/ir_builder.cpp`, `src/flow/last_use.cpp` (last uses, as a block),
-  `src/check/operand_types.cpp` (`check_operand_types`), `src/check/pointer_checks.cpp`,
-  `src/parser_context.cpp` (`in_unsafe_block`), `src/lowering.cpp` and `src/emitter.cpp`.
 - [`destructuring`](experiments/destructuring.md) (none): `(a, b) := value;` binds the elements of a
   tuple-like value to deduced locals, lowering to `auto [a, b] = value;`; `_`
   binds a `[[maybe_unused]]` generated name. It is its own statement form,
@@ -686,6 +670,9 @@ each page records the design.
 - [`next-list`](experiments/next-list.md): a loop's `next` clause may be a
   list `next (e1, e2, ...)`, whose items run in order as statements at the
   end of each iteration; there is no flag to turn it off.
+- [`unsafe`](experiments/unsafe.md): `unsafe { ... }` is a block in which
+  the run-time checks are off and pointer arithmetic is permitted, marked
+  `// unsafe` in the output (LANGUAGE.md, "Unsafe blocks"); there is no flag.
 
 ## Became flags
 

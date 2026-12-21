@@ -1,7 +1,8 @@
 # `unsafe`
 
-Enable with `-experiment=unsafe`.
-Explores: a new feature.
+This is the default language ([`LANGUAGE.md` "Safety checks"](../LANGUAGE.md#safety-checks)),
+with no flag.
+Explored: a new feature.
 
 ## What it enables
 
@@ -122,9 +123,9 @@ unsafe-block:
 (`src/statement_parser.cpp`, `parse_unsafe`).
 
 `unsafe` is a contextual keyword. It is lexed as an identifier, and it
-begins a block only at the start of a statement, followed by `{`, while the
-experiment is enabled. Anywhere else, as in `unsafe := 1;` or
-`f(unsafe)`, it is an ordinary name, with or without the experiment.
+begins a block only at the start of a statement, followed by `{`.
+Anywhere else, as in `unsafe := 1;`, `unsafe++;` or `f(unsafe)`, it is an
+ordinary name, and so is `__identifier__unsafe`.
 The line classifier (`src/source.cpp`) treats a file-scope line beginning
 `unsafe {` as Cpp2, so that it is diagnosed instead of passed through.
 

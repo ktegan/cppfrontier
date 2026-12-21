@@ -128,7 +128,7 @@ private:
 
     // Reports and skips a destructuring declaration, a `defer` statement or an
     // `unsafe` block where a declaration or function body is expected
-    // (experiments `destructuring`, `defer`, `unsafe`).
+    // (experiments `destructuring`, `defer`).
     auto skip_misplaced_statement() -> bool {
         if (at_eof()) return false;
         const auto& current = token_at(index_);
@@ -146,8 +146,7 @@ private:
             add_diagnostic("defer-scope", current.span,
                            "a defer statement must be inside a function body");
         }
-        else if (current.text == "unsafe" && context_.experiment_enabled("unsafe") &&
-                 next.text == "{") {
+        else if (current.text == "unsafe" && !current.escaped_identifier && next.text == "{") {
             add_diagnostic("unsafe-scope", current.span,
                            "an unsafe block must be inside a function body");
         }

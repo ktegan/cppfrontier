@@ -66,8 +66,7 @@ public:
         : input_{input}, texts_{input}, check_signedness_{input.options.check_comparisons},
           literals_either_sign_{input.options.experiments.enabled("nonnegative-literal-comparisons")},
           integer_narrowing_{input.options.experiments.enabled("integer-narrowing")},
-          unsafe_blocks_{input.options.experiments.enabled("unsafe") ? ir_detail::unsafe_spans(input.program.declarations)
-                                                                     : std::vector<source_span>{}} {}
+          unsafe_blocks_{ir_detail::unsafe_spans(input.program.declarations)} {}
 
     auto check() -> std::vector<diagnostic> {
         return texts_.each_declaration(input_.program, [&](const ir_declaration& declaration, bool body,

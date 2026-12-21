@@ -1,7 +1,6 @@
-// Experiment unsafe (docs/EXPERIMENTS.md): an `unsafe` block renders its
+// An `unsafe` block (docs/LANGUAGE.md, "Unsafe blocks") renders its
 // statements without subscript, null, division and comparison checks; checks
 // resume after it.
-// flags: -experiment=unsafe
 #include <iostream>
 #include <vector>
 

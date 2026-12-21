@@ -71,12 +71,12 @@ auto is_cpp2_using(std::string_view text) -> bool {
 auto begins_cpp2_declaration(std::string_view text, const experiment_set& experiments) -> bool {
     text = trimmed(text);
     if (experiments.enabled("destructuring") && begins_destructuring_declaration(text)) return true;
-    // A `defer` statement or an `unsafe` block, which the parser rejects
-    // outside a function body (experiments `defer`, `unsafe`).
+    // A `defer` statement (experiment `defer`) or an `unsafe` block, which
+    // the parser rejects outside a function body.
     const auto word = text.substr(0, std::min(text.find_first_not_of(
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"), text.size()));
     if (word == "defer" && experiments.enabled("defer")) return true;
-    if (word == "unsafe" && experiments.enabled("unsafe")) {
+    if (word == "unsafe") {
         const auto rest = trimmed(text.substr(word.size()));
         if (rest.empty() || rest.starts_with('{')) return true;
     }
