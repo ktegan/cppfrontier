@@ -1224,9 +1224,7 @@ private:
             entry.info.attribute = shapes_.attribute(record);
             entry.info.owner = entry.info.attribute == gsl_category::owner;
             entry.info.inferred = inferred_of(record);
-            entry.info.handle = (entry.info.owner || entry.info.inferred == gsl_category::owner) &&
-                has_method(record, context_.DeclarationNames.getCXXOperatorName(OO_Star), 0) &&
-                !has_method(record, DeclarationName{&context_.Idents.get("begin")}, 0);
+            entry.info.handle = (entry.info.owner || entry.info.inferred == gsl_category::owner) && handle_of(record);
         }
         result_.types_.push_back(std::move(entry));
         const auto reference = static_cast<type_ref>(result_.types_.size() - 1);
@@ -1291,6 +1289,54 @@ private:
             return base.getAccessSpecifier() == AS_public && !base.getType()->isDependentType() &&
                 has_method(base.getType()->getAsCXXRecordDecl(), name, arity, depth + 1);
         });
+    }
+
+    // The type that `record`'s unary `*`, or else its one-argument `[]`,
+    // refers to, as a smart pointer's to one object or an array's element.
+    static auto dereferenced(const CXXRecordDecl* record, DeclarationName name, int arity, int depth = 0) -> QualType {
+        if (!record || !record->hasDefinition() || depth > 8) return {};
+        record = record->getDefinition();
+        for (const auto* found : record->lookup(name)) {
+            if (const auto* shadow = dyn_cast<UsingShadowDecl>(found)) found = shadow->getTargetDecl();
+            const auto* function = dyn_cast<FunctionDecl>(found);
+            if (function && function->getNumParams() == static_cast<unsigned>(arity) &&
+                function->getReturnType()->isReferenceType()) {
+                return function->getReturnType()->getPointeeType();
+            }
+        }
+        for (const auto& base : record->bases()) {
+            if (base.getAccessSpecifier() != AS_public || base.getType()->isDependentType()) continue;
+            if (const auto found = dereferenced(base.getType()->getAsCXXRecordDecl(), name, arity, depth + 1); !found.isNull()) {
+                return found;
+            }
+        }
+        return {};
+    }
+
+    // Whether an object of `type`, or a member or base of it, is or holds
+    // `held` in place: not through a pointer or a reference.
+    static auto in_place(QualType type, QualType held, int depth = 0) -> bool {
+        if (type.isNull() || depth > 8 || type->isReferenceType() || type->isPointerType()) return false;
+        type = type.getCanonicalType().getUnqualifiedType();
+        if (type == held) return true;
+        if (const auto* array = type->getAsArrayTypeUnsafe()) return in_place(array->getElementType(), held, depth + 1);
+        const auto* record = type->getAsCXXRecordDecl();
+        if (!record || !record->hasDefinition()) return false;
+        record = record->getDefinition();
+        return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return in_place(base.getType(), held, depth + 1); }) ||
+            std::ranges::any_of(record->fields(), [&](const FieldDecl* field) { return in_place(field->getType(), held, depth + 1); });
+    }
+
+    // `type_info::handle`: a class with a unary `*`, or else a one-argument
+    // `[]`, and no `begin`, that holds what they refer to elsewhere than in
+    // itself, as a smart pointer does and `std::optional` does not.
+    auto handle_of(const CXXRecordDecl* record) -> bool {
+        auto& names = context_.DeclarationNames;
+        if (has_method(record, DeclarationName{&context_.Idents.get("begin")}, 0)) return false;
+        auto owned = dereferenced(record, names.getCXXOperatorName(OO_Star), 0);
+        if (owned.isNull()) owned = dereferenced(record, names.getCXXOperatorName(OO_Subscript), 1);
+        if (owned.isNull() || owned->isDependentType() || owned->isIncompleteType()) return false;
+        return !in_place(QualType{record->getTypeForDecl(), 0}, owned.getCanonicalType().getUnqualifiedType());
     }
 
     // `type_info::inferred`.

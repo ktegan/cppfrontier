@@ -234,7 +234,7 @@ public:
     auto VisitBinaryOperator(BinaryOperator* node) -> bool {
         if (!node->isAssignmentOp()) return true;
         const auto target = operand_of(node->getLHS());
-        change(target, holds(node->getLHS()->getType()));
+        change(target, holds(node->getLHS()->getType()), false, false);
         if (node->getOpcode() == BO_Assign && node->getLHS()->getType()->isPointerType()) {
             keep(target, pointee_operand(node->getRHS()), *node->getRHS());
         }
@@ -242,7 +242,9 @@ public:
     }
 
     auto VisitUnaryOperator(UnaryOperator* node) -> bool {
-        if (node->isIncrementDecrementOp()) change(operand_of(node->getSubExpr()), holds(node->getSubExpr()->getType()));
+        if (node->isIncrementDecrementOp()) {
+            change(operand_of(node->getSubExpr()), holds(node->getSubExpr()->getType()), false, false);
+        }
         return true;
     }
 
@@ -278,7 +280,9 @@ public:
             const auto& effect = dispatched ? summaries_.without_body(method) : summaries_.of(method);
             if (!effect.known) change(operands.object, true, true);
             for (const auto& changed : effect.changes) {
-                if (changed.operand == object_operand) change(within(operands.object, changed), changed.owns, changed.assumed);
+                if (changed.operand == object_operand) {
+                    change(within(operands.object, changed), changed.owns, changed.assumed, changed.ends);
+                }
             }
             given(operands.object, effect);
         }
@@ -380,25 +384,43 @@ private:
 
     // The structure of the object at `found` may change; `owns`: whether
     // that object may own anything, as the owner a place in one is does;
-    // `assumed`: whether a call that runs no body known here is assumed to change it.
-    auto change(const std::optional<reach>& found, bool owns = true, bool assumed = false) -> void {
+    // `assumed`: whether a call that runs no body known here is assumed to
+    // change it; `ends`: whether the change may end the lifetime of what it
+    // owns, rather than only move it or point elsewhere.
+    auto change(const std::optional<reach>& found, bool owns = true, bool assumed = false, bool ends = true) -> void {
         for (const auto& each : operands(found)) {
             if (each.depth < 0) continue;
             auto value = place_of(each);
             value.owns = owns || each.sealed;
             value.assumed = assumed;
+            value.ends = ends;
             const auto same = std::ranges::find_if(result_.changes, [&](place other) {
                 other.assumed = assumed;
+                other.ends = ends;
                 return other == value;
             });
             if (same == result_.changes.end()) result_.changes.push_back(std::move(value));
-            else same->assumed = same->assumed && assumed;
+            else {
+                same->assumed = same->assumed && assumed;
+                same->ends = same->ends || ends;
+            }
         }
     }
 
     // The lifetime of the object at `found` ends, which changes what holds
-    // it; an operand's own ending counts as a change to it.
-    auto end(const std::optional<reach>& found) -> void { change(deeper(found, -1)); }
+    // it; an operand's own ending counts as a change to it. Ending an object
+    // that this body has moved from, as relocating it does, ends nothing it
+    // owned.
+    auto end(const std::optional<reach>& found) -> void { change(deeper(found, -1), true, false, !moved(found)); }
+
+    // Whether this body has moved from each object at `found`: given it as an
+    // xvalue to an rvalue reference parameter, as `T(std::move(x))`.
+    [[nodiscard]] auto moved(const std::optional<reach>& found) -> bool {
+        const auto each = operands(found);
+        return !each.empty() && std::ranges::all_of(each, [&](const reach& value) {
+            return std::ranges::any_of(moved_, [&](const place& other) { return other == place_of(value); });
+        });
+    }
 
     auto store(const std::optional<reach>& into, const std::optional<reach>& from) -> void {
         const auto sources = operands(from);
@@ -450,21 +472,29 @@ private:
     // Each argument passed to a parameter that may change it, and the borrows the callee stores.
     auto pass(const FunctionDecl* callee, const call_operands& operands) -> void {
         const auto& effect = summaries_.of(callee);
+        // A deallocation function frees storage; it runs no destructor.
+        const auto deallocates = callee->isReplaceableGlobalAllocationFunction() &&
+            (callee->getOverloadedOperator() == OO_Delete || callee->getOverloadedOperator() == OO_Array_Delete);
         for (std::size_t index = 0; index < operands.arguments.size() && index < callee->getNumParams(); ++index) {
             const auto type = callee->getParamDecl(static_cast<unsigned>(index))->getType();
+            const auto* argument = operands.arguments[index];
+            if (type->isRValueReferenceType() && argument->isXValue() && argument->getType()->isRecordType()) {
+                for (const auto& each : this->operands(operand_of(argument))) moved_.push_back(place_of(each));
+            }
             if (!effect.known) {
                 // Unknown: what a reference binds changes, or what a pointer points to ends.
                 if (!writable(type)) continue;
                 const auto operand = static_cast<std::int32_t>(index);
-                change(mapped({operand, 0, "", true}, *callee, operands), true, true);
+                change(mapped({operand, 0, "", true}, *callee, operands), true, true, !deallocates);
                 unknown_store(mapped({operand, static_cast<std::uint8_t>(type->isPointerType() ? 1 : 0), "", true},
                                      *callee, operands));
                 continue;
             }
             for (const auto& changed : effect.changes) {
-                if (changed.operand == static_cast<std::int32_t>(index)) {
-                    change(mapped(changed, *callee, operands), changed.owns, changed.assumed);
-                }
+                if (changed.operand != static_cast<std::int32_t>(index)) continue;
+                // At depth 0 of a pointer parameter, the end of what it points to.
+                const auto relocated = changed.depth == 0 && type->isPointerType() && moved(pointee_operand(argument));
+                change(mapped(changed, *callee, operands), changed.owns, changed.assumed, changed.ends && !relocated);
             }
         }
         // A borrow of what is not an operand here, as a by-value argument, is not one the effect can say.
@@ -649,6 +679,8 @@ private:
     std::map<const CXXConstructExpr*, std::optional<reach>> constructed_;
     // The local holders whose holds are being found.
     std::set<const CXXConstructExpr*> holding_;
+    // The places of the objects this body has moved from.
+    std::vector<place> moved_;
 };
 
 }

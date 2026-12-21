@@ -101,8 +101,10 @@ struct type_info final {
     // closure or a class with a trivial destructor that has a pointer or
     // reference member or a pointer base, as a closure capturing by reference.
     gsl_category inferred = gsl_category::none;
-    // An owner of one object through a unary `*` and no `begin`, as a smart
-    // pointer: moving it transfers that object rather than moving it.
+    // An owner of one object through a unary `*`, or of an array through a
+    // `[]`, with no `begin`, that holds it elsewhere than in itself, as a
+    // smart pointer does and `std::optional` does not: moving it transfers
+    // that object rather than moving it.
     bool handle = false;
     // The type a reference refers to, or a pointer to an object points to.
     std::optional<type_ref> pointee;
@@ -218,6 +220,11 @@ struct body_effect final {
         bool owns = true;
         // A change assumed of a call that runs no body known here, rather than one a body makes.
         bool assumed = false;
+        // A change that may end the lifetime of what the place owns, by a
+        // destructor call, `delete` or a call that runs no body known here,
+        // rather than only move it, as relocating does, or point elsewhere,
+        // as an assignment does.
+        bool ends = true;
 
         auto operator==(const place&) const -> bool = default;
     };

@@ -35,7 +35,10 @@ const auto this_object = scope_entry{};
 // into rather than of the argument, and at `referent` 2 of what the values
 // there refer into, and so on. `placed`: of an object placed in that
 // storage, which a pointer converted from a pointer to another type points
-// to, and which the storage's scope or owner does not end.
+// to, and which the storage's scope or owner does not end. `handled`: bit
+// k - 1 for a level k that is what a handle at level k - 1 owns, as a smart
+// pointer's object, which moving the handle or pointing it elsewhere does
+// not move.
 struct loan final {
     const scope_entry* root = nullptr;
     std::string path;
@@ -43,6 +46,7 @@ struct loan final {
     bool position = false;
     std::uint8_t referent = 0;
     bool placed = false;
+    std::uint8_t handled = 0;
 
     auto operator<=>(const loan&) const = default;
 };
@@ -66,15 +70,20 @@ struct referents final {
 // Whether a member path continues `path` without a `.`.
 auto continues(std::string_view path) -> bool { return path.empty() || path.back() == '/' || path.back() == ']'; }
 
+// The bit of `loan::handled` for `level`, and those of every level.
+constexpr auto handled_at(int level) -> std::uint8_t { return static_cast<std::uint8_t>(1U << (level - 1)); }
+constexpr auto handled_levels = static_cast<std::uint8_t>((1U << deepest) - 1);
+
 // `values` one owner deeper: what the objects they are own, or their
-// element `index`.
-auto owned(const loans& values, bool position, std::string_view index = {}) -> loans {
+// element `index`; with `handle`, what handles own.
+auto owned(const loans& values, bool position, std::string_view index = {}, bool handle = false) -> loans {
     auto result = loans{};
     for (auto value : values) {
         if (value.level < deepest) {
             ++value.level;
             value.path += '/';
             value.path += index;
+            if (handle) value.handled |= handled_at(value.level);
         }
         value.position = position;
         add(result, {value});
@@ -99,6 +108,7 @@ auto within_loan(loan base, const loan& value) -> loan {
         base.path += '.';
     }
     if (base.level < deepest) base.path += value.path;
+    base.handled = static_cast<std::uint8_t>((base.handled | (value.handled << base.level)) & handled_levels);
     base.level = static_cast<std::uint8_t>(base.level + value.level);
     if (base.level > deepest) {
         // Kept to the deepest level's owner.
@@ -250,6 +260,8 @@ struct summary final {
     loans invalidated;
     // Those a change its body makes invalidates, not only an assumed one.
     loans certain;
+    // Those a change may end the lifetimes in, not only move or point elsewhere.
+    loans lifetimes;
     referents result;
     // The borrows it stores into the parts of its object or parameters:
     // each part stored into, and what the stored values refer into.
@@ -753,20 +765,26 @@ private:
     // `through`: the local whose `*` the objects are, which still refers to
     // them. An ending names the local of each loan it ends when it is
     // `referred` or its operand is spelled from another name, as `pp**`.
+    // Without `lifetimes`, the change ends no object's lifetime but only
+    // moves objects or points elsewhere, so what a handle owns at those
+    // levels or deeper keeps its loans.
     auto end(facts& facts, const loans& objects, std::uint8_t depth, bool positions, bool conditional,
-             const std::shared_ptr<const ending>& why, const scope_entry* through = nullptr) -> void {
+             const std::shared_ptr<const ending>& why, const scope_entry* through = nullptr, bool lifetimes = true) -> void {
         if (objects.empty()) return;
         if (summary_ != nullptr && depth > 0) {
             for (const auto& object : objects) {
                 if (!summarized(object)) continue;
                 add(summary_->invalidated, {object});
                 if (why->assumed.empty()) add(summary_->certain, {object});
+                if (lifetimes) add(summary_->lifetimes, {object});
             }
         }
         const auto ending_object = [&](const loan& value) {
             return std::ranges::find_if(objects, [&](const loan& object) {
+                const auto first = object.level + depth;
                 return object.root == value.root && object.referent == value.referent && overlaps(object.path, value.path) &&
-                    value.level >= object.level + depth && (!positions || value.position);
+                    value.level >= first && (!positions || value.position) &&
+                    (lifetimes || (value.handled >> (std::max(first, 1) - 1)) == 0);
             });
         };
         const auto ends = [&](const loan& value) { return ending_object(value) != objects.end(); };
@@ -858,16 +876,16 @@ private:
             if (is_owner) {
                 const auto objects = place.path.empty() ? value.in : member_of(value.in, place.path);
                 end(facts, objects, static_cast<std::uint8_t>(place.depth + 1), false, conditional,
-                    why, through);
+                    why, through, place.ends);
             }
-            if (!place.known && place.owns) end(facts, value.in, 1, false, conditional, why, through);
+            if (!place.known && place.owns) end(facts, value.in, 1, false, conditional, why, through, place.ends);
             if (place.depth == 0 || value.to.empty() || (is_owner && place.known) || (!is_owner && place.known && !pointer)) {
                 continue;
             }
             auto referred = *why;
             referred.referred = true;
             end_through(facts, value.to, static_cast<std::uint8_t>(place.depth - 1), conditional,
-                        std::make_shared<const ending>(std::move(referred)));
+                        std::make_shared<const ending>(std::move(referred)), place.ends);
         }
     }
 
@@ -899,7 +917,7 @@ private:
         if (depth == 0) return value.in;
         if (!owner(type)) return values_of(facts, value.to, static_cast<std::uint8_t>(depth - 1));
         auto result = value.in;
-        for (auto count = 0; count < depth; ++count) result = owned(result, false);
+        for (auto count = 0; count < depth; ++count) result = owned(result, false, {}, count == 0 && info(type).handle);
         return result;
     }
 
@@ -907,9 +925,11 @@ private:
     // own, each pointer followed either to what an object owns or to what a
     // followed borrow refers into.
     auto end_through(facts& facts, const loans& objects, std::uint8_t hops, bool conditional,
-                     const std::shared_ptr<const ending>& why) -> void {
-        end(facts, objects, static_cast<std::uint8_t>(hops + 1), false, conditional, why);
-        if (hops > 0) end_through(facts, values_of(facts, objects), static_cast<std::uint8_t>(hops - 1), conditional, why);
+                     const std::shared_ptr<const ending>& why, bool lifetimes) -> void {
+        end(facts, objects, static_cast<std::uint8_t>(hops + 1), false, conditional, why, nullptr, lifetimes);
+        if (hops > 0) {
+            end_through(facts, values_of(facts, objects), static_cast<std::uint8_t>(hops - 1), conditional, why, lifetimes);
+        }
     }
 
     // Whether `node` is of a scalar type, whose `++` and `--` are not calls.
@@ -1375,7 +1395,8 @@ private:
                 if (std::ranges::find(summarized->certain, value) == summarized->certain.end()) {
                     why = assumed(why, reason(callee.function, false));
                 }
-                end(reader.state.facts, ended, 1, false, reader.conditional, why);
+                end(reader.state.facts, ended, 1, false, reader.conditional, why, nullptr,
+                    std::ranges::find(summarized->lifetimes, value) != summarized->lifetimes.end());
             }
         }
         const auto positions = callee.invalidates == invalidation::positions;
@@ -1528,7 +1549,12 @@ private:
             if (!through && !refers && at && !at->path.empty()) from = member_of(from, at->path);
             if (!refers) {
                 const auto levels = at ? std::max(1, at->depth - (through ? 1 : 0)) : 1;
-                for (auto count = 0; count < levels; ++count) from = owned(from, !address, count == 0 ? index : "");
+                // The first level is what the operand, or what it points to, owns: a handle's object.
+                const auto* holder = through ? &info(*pointee) : operand_type ? &info(*operand_type) : nullptr;
+                const auto handle = holder != nullptr && holder->handle;
+                for (auto count = 0; count < levels; ++count) {
+                    from = owned(from, !address, count == 0 ? index : "", count == 0 && handle);
+                }
             }
             if (glvalue) {
                 add(result.in, from);
@@ -1737,13 +1763,14 @@ private:
             if (node.children.empty()) return result;
             const auto& keyword = text.tokens[node.op].text;
             result = read(text, node.children.front(), reader, keyword == "out");
-            // `move x` moves what `x` owns away; a smart pointer's object stays.
+            // `move x` moves what `x` owns away, ending no lifetime; a smart pointer's object stays.
             const auto type = keyword == "move" ? type_of(text, node.children.front()) : std::nullopt;
             if (keyword == "move" && !(type && info(*type).handle)) {
                 end(reader.state.facts, result.in, 1, false, reader.conditional,
                     std::make_shared<const ending>(ending{token_at(text, node.first, reader.statement),
                                                           typed_detail::written(text, node), spelled(text, node.children.front()),
-                                                          true, false}));
+                                                          true, false}),
+                    nullptr, false);
             }
             return result;
         }

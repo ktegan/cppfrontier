@@ -26,8 +26,8 @@ What invalidates a borrow:
 - a non-const use of an owner the borrow refers into what it owns: a call
   of a non-const member function, an assignment, or passing it `inout`,
   `out` or `move`;
-- an explicit `move x`, which moves what `x` owns away, unless `x` is a
-  smart pointer (below). A last use that
+- an explicit `move x`, which moves what `x` owns away, other than what a
+  smart pointer, `x` or one it owns, owns (below). A last use that
   Cpp2 moves implicitly is not moved while a borrow of it is used later
   (`move-argument-held` reports it), so it invalidates nothing.
 
@@ -175,6 +175,15 @@ structure of a place when:
   takes by reference and returns its first argument, as `std::move`,
   `std::forward` and `std::addressof` do. A defaulted function's body is
   the one Clang defines for it, as a defaulted `operator=`.
+
+A change may end the lifetimes of what the place owns unless it only
+moves it or points elsewhere: an assignment or increment points the place
+elsewhere, and so does ending an object the body has moved from, given as
+an xvalue to an rvalue reference parameter, as relocating an element
+constructs a new one from `std::move(*old)` and destroys the old one; a
+replaceable global `operator delete` frees storage without running a
+destructor. Such a change keeps the borrows of what a handle owns
+(Inference), and so does a Cpp2 function's change of the same kind.
 
 A lambda's body is read as part of the body that writes it, its captures
 being that body's objects; a generic lambda's are the bodies of its call
@@ -374,9 +383,15 @@ library's itself) is classified by its shape, after P1179:
   is not;
 - otherwise a value.
 
-An owner with a unary `*` and no `begin`, a smart pointer, owns one object
-elsewhere: moving it transfers that object, so `move p` does not invalidate
-`p.get()`.
+An owner with a unary `*`, or else a `[]`, and no `begin`, that holds what
+they refer to elsewhere than in itself, is a *handle*: a smart pointer, and
+not `std::optional`, whose object is one of its members. It owns one object
+or array elsewhere: moving it transfers that, so `move p` does not
+invalidate `p.get()`, and neither does a change that only moves handles or
+points them elsewhere (Cpp1 calls), as growing a
+`std::vector<std::unique_ptr<T>>`, which moves its elements, or
+`u.swap(w)`. A change that may end what they own, as `pop_back`, `reset`
+or assigning one a new pointer, invalidates it.
 
 ## Example
 

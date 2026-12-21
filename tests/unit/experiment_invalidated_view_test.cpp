@@ -1900,3 +1900,40 @@ main: () = { }
     INFO(Catch::rangeToString(all(result)));
     CHECK(result.diagnostics.empty());
 }
+
+TEST_CASE("what a handle owns outlives moving the handle, and its ending does not",
+          "[invalidated-view][clang-diag]") {
+    const auto result = translate(R"(grow: (inout v: std::vector<std::unique_ptr<int>>) = { v.push_back(std::make_unique<int>(3)); }
+shrink: (inout v: std::vector<std::unique_ptr<int>>) = { v.pop_back(); }
+main: () -> int = {
+    v: std::vector<std::unique_ptr<int>> = ();
+    v.push_back(std::make_unique<int>(1));
+    a := v[0].get();
+    v.push_back(std::make_unique<int>(2));
+    grow(v);
+    pairs: std::vector<std::pair<int, std::unique_ptr<int[]>>> = ();
+    pairs.emplace_back(1, std::make_unique<int[]>(2));
+    b := pairs[0].second.get();
+    pairs.emplace_back(2, std::make_unique<int[]>(2));
+    u := std::make_unique<int>(4);
+    w := std::make_unique<int>(5);
+    c := u.get();
+    u.swap(w);
+    n := a* + b[0] + c*;
+    e := v[0].get();
+    shrink(v);
+    n += e*;
+    f := v[0].get();
+    v[0] = std::make_unique<int>(6);
+    n += f*;
+    g := v[0]&;
+    v.push_back(std::make_unique<int>(7));
+    return n + g**;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 20));
+    CHECK(has(result, "invalidated-view", 23));
+    CHECK(has(result, "invalidated-view", 26));
+    CHECK(views(result).size() == 3);
+}
