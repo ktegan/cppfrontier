@@ -176,6 +176,10 @@ structure of a place when:
   `std::forward` and `std::addressof` do. A defaulted function's body is
   the one Clang defines for it, as a defaulted `operator=`.
 
+A lambda's body is read as part of the body that writes it, its captures
+being that body's objects; a generic lambda's are the bodies of its call
+operator's specializations, which are what runs.
+
 A change at depth *d* of a member of an owner invalidates the borrows of
 what that member owns *d* + 1 owners deep, and keeps the shallower ones
 and the other members': writing through the pointer the object holds, as

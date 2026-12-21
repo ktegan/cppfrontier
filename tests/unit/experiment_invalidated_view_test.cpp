@@ -1008,6 +1008,37 @@ main: () = {
     CHECK(views(result).size() == 3);
 }
 
+TEST_CASE("a generic lambda in a Cpp1 body changes what its specializations change", "[experiments][invalidated-view]") {
+    const auto result = translate(R"(#include <iostream>
+#include <variant>
+#include <vector>
+inline void grow_all(std::vector<int>& v) { auto f = [&](auto x) { v.push_back(x); }; f(1); }
+tag: @struct type = { label: std::string = "?"; }
+entity: type = {
+    public parts: std::vector<std::variant<int, tag>> = ();
+    name: (this) -> std::string = {
+        for parts do (c) {
+            if c is tag { return (c as tag).label; }
+        }
+        return "x";
+    }
+}
+main: () = {
+    e: entity = ();
+    e.parts.push_back(tag());
+    p := std::get_if<tag>(e.parts[0]&);
+    std::cout << e.name() << p*.label;
+    v: std::vector<int> = (1);
+    q := v[0]&;
+    grow_all(v);
+    std::cout << q*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 23));
+    CHECK(views(result).size() == 1);
+}
+
 TEST_CASE("a Cpp1 body's change through a pointer argument is of what it points to", "[experiments][invalidated-view]") {
     const auto result = translate(R"(#include <iostream>
 #include <vector>

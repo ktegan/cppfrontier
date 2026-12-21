@@ -195,9 +195,20 @@ public:
     // The bodies of defaulted functions, as a defaulted `operator=`.
     [[nodiscard]] auto shouldVisitImplicitCode() const -> bool { return true; }
 
+    // A generic lambda runs its call operator's specializations, not its
+    // dependent pattern.
     auto TraverseLambdaExpr(LambdaExpr* lambda) -> bool {
         ++lambdas_;
-        const auto result = RecursiveASTVisitor::TraverseLambdaExpr(lambda);
+        auto result = true;
+        if (const auto* generic = lambda->getCallOperator()->getDescribedFunctionTemplate()) {
+            for (auto* init : lambda->capture_inits()) {
+                if (init != nullptr && !TraverseStmt(init)) result = false;
+            }
+            for (const auto* specialization : generic->specializations()) {
+                if (specialization->hasBody() && !TraverseStmt(specialization->getBody())) result = false;
+            }
+        }
+        else result = RecursiveASTVisitor::TraverseLambdaExpr(lambda);
         --lambdas_;
         return result;
     }

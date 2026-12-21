@@ -52,7 +52,9 @@ namespace cppfrontier {
 // mutable members that hold an owner; such a change is `assumed`, and a
 // summary made with such a call is kept as it is. A builtin has no body: one that takes a reference, as
 // `std::move`, `std::forward` and `std::addressof`, returns its first
-// argument and changes nothing it is given by reference. Assigning a pointer
+// argument and changes nothing it is given by reference. A lambda's body is
+// read as part of the body that writes it, a generic lambda's as its call
+// operator's specializations. Assigning a pointer
 // to an operand's object to a part of an operand, or initializing a member,
 // or by placement new an object, with one, stores a borrow.
 class body_summaries final {
