@@ -156,7 +156,7 @@ main: () = {
     CHECK(program("s: std::array<char, 8> = ();", "t := s; _ = t;").empty());
 }
 
-TEST_CASE("-translate-only moves a last use past an unknown Cpp1 holder without an error", "[clang-diag][last-use]") {
+TEST_CASE("translation without Clang moves a last use past an unknown Cpp1 holder without an error", "[clang-diag][last-use]") {
     const auto result = cppfrontier::translator{}.translate_source(R"(struct holder { const char* p; };
 take: (copy s: std::string) = std::cout << s.size() << "\n";
 main: () = {
