@@ -52,6 +52,7 @@ if(NOT CPPFRONTIER_UPSTREAM_BIN)
 endif()
 
 add_library(cppfrontier
+  src/command_line.cpp
   src/source.cpp
   src/cpp1_model.cpp
   src/lexy_lexer.cpp

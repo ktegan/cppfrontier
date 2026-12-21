@@ -38,6 +38,8 @@ struct translation_options final {
     bool check_comparisons = true;
     bool exceptions = true;
     bool rtti = true;
+    // The C++ standard Clang checks the translation as: "c++20", "c++23" or "c++26".
+    std::string standard = "c++23";
     // Rejects Cpp1 lines other than comments and imports.
     bool pure_cpp2 = false;
     bool line_directives = true;

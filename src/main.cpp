@@ -1,3 +1,4 @@
+#include <cppfrontier/command_line.hpp>
 #include <cppfrontier/json.hpp>
 #include <cppfrontier/token.hpp>
 #include <cppfrontier/translator.hpp>
@@ -28,172 +29,6 @@ using namespace cppfrontier;
 
 namespace {
 
-// Upstream cppfront's command line: each flag can be abbreviated to any
-// prefix that is unique among the flags, and the part of a flag's name after
-// a space names its value.
-enum class flag_id : std::uint8_t {
-    help, version, verbose, colon_errors, quiet, emit_info,
-    clean_cpp1, line_paths, import_std, include_std, pure_cpp2, no_null_checks,
-    no_div_zero_checks, no_subscript_checks, no_comparison_checks, output, cwd, no_exceptions,
-    no_rtti, jobs, source_map, include_directory, dependency_file,
-};
-
-struct flag final {
-    int group = 0;
-    std::string_view name;
-    std::string_view description;
-    flag_id id = flag_id::help;
-    std::string_view synonym = {};
-    std::size_t unique_prefix = 0;
-
-    [[nodiscard]] auto takes_value() const -> bool {
-        return name.find(' ') != std::string_view::npos;
-    }
-
-    // The name with the optional part of its spelling in brackets.
-    [[nodiscard]] auto display_name() const -> std::string {
-        const auto length = std::min(name.find(' '), name.size());
-        auto result = std::string{name.substr(0, unique_prefix)};
-        if (unique_prefix < length) {
-            result += "[" + std::string{name.substr(unique_prefix, length - unique_prefix)} + "]";
-        }
-        return result + std::string{name.substr(length)};
-    }
-};
-
-auto make_flags() -> std::vector<flag> {
-    auto flags = std::vector<flag>{
-        {0, "help", "Print help", flag_id::help, "?"},
-        {0, "version", "Print version information", flag_id::version},
-        {9, "verbose", "Print verbose output and statistics", flag_id::verbose},
-        {9, "format-colon-errors", "Emit ':line:col:' format for messages - lights up some tools",
-         flag_id::colon_errors},
-        {9, "quiet", "Print only error output", flag_id::quiet},
-        {8, "emit-cppfront-info", "Emit cppfrontier version in Cpp1 file", flag_id::emit_info},
-        {8, "clean-cpp1", "Emit clean Cpp1 without #line directives", flag_id::clean_cpp1},
-        {8, "line-paths", "Emit absolute paths in #line directives", flag_id::line_paths},
-        {0, "import-std", "import all std:: via 'import std;' - ignored if -include-std is set",
-         flag_id::import_std},
-        {0, "include-std", "#include all std:: headers", flag_id::include_std},
-        {0, "pure-cpp2", "Allow Cpp2 syntax only - also sets -import-std", flag_id::pure_cpp2},
-        {2, "no-null-checks", "Disable null safety checks", flag_id::no_null_checks},
-        {2, "no-div-zero-checks", "Disable integer division by zero checks",
-         flag_id::no_div_zero_checks},
-        {2, "no-subscript-checks", "Disable subscript safety checks", flag_id::no_subscript_checks},
-        {2, "no-comparison-checks", "Disable mixed-sign comparison safety checks",
-         flag_id::no_comparison_checks},
-        {9, "output filename", "Output to 'filename' (can be 'stdout') - default is *.cpp/*.h",
-         flag_id::output},
-        {9, "cwd path", "Change current working directory to path", flag_id::cwd},
-        {4, "fno-exceptions", "Disable C++ EH - failed 'as' for 'variant' will assert",
-         flag_id::no_exceptions},
-        {4, "fno-rtti", "Disable C++ RTTI - using 'as' for '*'/'std::any' will assert",
-         flag_id::no_rtti},
-        {9, "jobs count", "Translate up to 'count' files in parallel - default is the CPU count",
-         flag_id::jobs},
-        {9, "source-map filename",
-         "Write a JSON map of output lines to source lines (can be 'stdout')",
-         flag_id::source_map},
-        {0, "I directory", "Search 'directory' for included .h2 headers - also -Idirectory",
-         flag_id::include_directory},
-        {9, "MF filename",
-         "Write a Make dependency file listing the .h2 headers read (can be 'stdout')",
-         flag_id::dependency_file},
-    };
-    for (auto first = flags.begin(); first != flags.end(); ++first) {
-        for (auto second = first + 1; second != flags.end(); ++second) {
-            auto shared = std::size_t{0};
-            while (shared < first->name.size() && shared < second->name.size() &&
-                   first->name[shared] != ' ' && second->name[shared] != ' ' &&
-                   first->name[shared] == second->name[shared]) {
-                ++shared;
-            }
-            first->unique_prefix = std::max(first->unique_prefix, shared + 1);
-            second->unique_prefix = std::max(second->unique_prefix, shared + 1);
-        }
-    }
-    return flags;
-}
-
-// The flag that `argument` (`-name` or `/name`) spells, matched as upstream:
-// all of it but one trailing character, and at least the unique prefix, must
-// begin the flag's name.
-auto match_flag(const std::vector<flag>& flags, std::string_view argument) -> const flag* {
-    if (argument.size() < 2 || (argument[0] != '-' && argument[0] != '/')) return nullptr;
-    const auto text = argument.substr(1);
-    for (const auto& candidate : flags) {
-        const auto length = std::max(candidate.unique_prefix, argument.size() - 1);
-        if (text.starts_with(candidate.name.substr(0, length)) ||
-            (!candidate.synonym.empty() && text == candidate.synonym)) {
-            return &candidate;
-        }
-    }
-    return nullptr;
-}
-
-auto print_help(std::vector<flag> flags) -> void {
-    std::sort(flags.begin(), flags.end(), [](const flag& left, const flag& right) {
-        return left.group < right.group || (left.group == right.group && left.name < right.name);
-    });
-    auto width = std::size_t{0};
-    for (const auto& value : flags) width = std::max(width, value.name.size());
-    const auto label = [](int group) -> std::string_view {
-        switch (group) {
-        case 2: return "Additional dynamic safety check controls";
-        case 4: return "Support for constrained target environments";
-        case 8: return "Cpp1 file content options";
-        case 9: return "Cppfront output options";
-        default: return "";
-        }
-    };
-    std::cout << "\nUsage: cppfrontier [options] file ...\n"
-                 "\n  file                    source file(s) (can be 'stdin')\n"
-                 "\nOptions: \n";
-    auto group = -1;
-    for (const auto& value : flags) {
-        if (value.group != group) {
-            group = value.group;
-            std::cout << '\n';
-            if (!label(group).empty()) std::cout << label(group) << '\n';
-        }
-        auto name = value.display_name();
-        if (!value.synonym.empty()) name += ", -" + std::string{value.synonym};
-        std::cout << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << name
-                  << value.description << '\n';
-    }
-    std::cout << "\nArithmetic checks, off by default (not in cppfront)\n"
-              << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "checked-arithmetic"
-              << "Report integer overflow, an out-of-range shift count or T(x) conversion\n"
-              << "\nLanguage experiments, off by default (not in cppfront)\n"
-              << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "experiment=name"
-              << "Enable experiment 'name' - 'list' lists them, 'all' enables all\n"
-              << "\nBorrow checks (not in cppfront)\n"
-              << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "no-invalidated-view"
-              << "Do not report a use of a borrow after a change to what it refers into\n"
-              << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "no-escaping-store"
-              << "Do not report a borrow of a local stored where it outlives the function\n"
-              << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "borrow-rules=path"
-              << "Read borrow rules, markings of declarations, from 'path' too (repeatable)\n"
-              << "  -no-default-borrow-rules\n  " << std::setw(static_cast<int>(width + 4)) << ""
-              << "Do not read the standard library's borrow rules (runtime/borrow-rules.txt)\n"
-              << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "strict-borrows"
-              << "Take a Cpp1 function that nothing describes to return a borrow of its arguments\n";
-    std::cout << "\nCompilation by Clang in process (not in cppfront): Clang checks each translation,\n"
-                 "the typed checks read the types and callees it finds, and the Cpp1 is written\n"
-                 "only without errors\n";
-    for (const auto& [name, description] : {
-             std::pair{"c", "Compile each file to an object file - default *.o, or -output's name"},
-             std::pair{"exe path", "Compile the files and link them into the executable 'path'"},
-             std::pair{"g", "With -c or -exe, emit debug information for the Cpp2 lines"},
-             std::pair{"O[level]", "With -c or -exe, optimize at level 0, 1 (-O), 2, 3, s, z or g"},
-             std::pair{"library-hardening", "With -c or -exe, check the standard library's preconditions, as front() of an empty vector"},
-             std::pair{"std=standard", "Check or compile as c++20, c++23 (default) or c++26"},
-             std::pair{"translate-only", "Write the Cpp1 without Clang, so without the typed checks, as cppfront does"}}) {
-        std::cout << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << name << description
-                  << '\n';
-    }
-}
-
 auto print_experiments() -> void {
     for (const auto& value : all_experiments) {
         std::cout << value.name << "\n    " << value.description << " (" << value.decision;
@@ -209,87 +44,9 @@ auto print_version() -> void {
                  "\nA Cpp2 to Cpp1 translator with cppfront's command line\n";
 }
 
-struct settings final {
-    translation_options translation;
-    std::string output;
-    std::string source_map;
-    std::string dependency_file;
-    std::filesystem::path cwd;
-    // -c: an object file of each input; -exe: an executable of all of them.
-    bool compile_objects = false;
-    std::string executable;
-    // -translate-only: no Clang.
-    bool translate_only = false;
-    bool debug_info = false;
-    // -library-hardening: with -c or -exe, the standard library checks its preconditions.
-    bool library_hardening = false;
-    // -O<level>, Clang's flag as written; empty for none.
-    std::string optimization;
-    std::string standard = "c++23";
-    unsigned jobs = std::max(1u, std::thread::hardware_concurrency());
-    bool quiet = false;
-    bool verbose = false;
-    bool colon_errors = false;
-    bool line_paths = false;
-    bool help = false;
-};
-
 auto error(std::string_view message) -> int {
     std::cerr << "cppfrontier: error: " << message << '\n';
     return 1;
-}
-
-// Applies flag `id`, spelled `text`, with `argument` if it takes one; returns
-// an exit status if the command line is invalid.
-auto apply(settings& values, const std::vector<flag>& flags, flag_id id, std::string_view text,
-           std::string_view argument) -> std::optional<int> {
-    auto& options = values.translation;
-    // `-include-std` wins over `-import-std` in either order.
-    const auto import_std = [&] {
-        if (options.standard_library != standard_library_mode::include_all) {
-            options.standard_library = standard_library_mode::import_all;
-        }
-    };
-    switch (id) {
-    case flag_id::help: print_help(flags); values.help = true; break;
-    case flag_id::version: print_version(); values.help = true; break;
-    case flag_id::verbose: values.verbose = true; break;
-    case flag_id::colon_errors: values.colon_errors = true; break;
-    case flag_id::quiet: values.quiet = true; break;
-    case flag_id::emit_info: options.emit_version_info = true; break;
-    case flag_id::clean_cpp1: options.line_directives = false; break;
-    case flag_id::line_paths: values.line_paths = true; break;
-    case flag_id::import_std: import_std(); break;
-    case flag_id::include_std: options.standard_library = standard_library_mode::include_all; break;
-    case flag_id::pure_cpp2: options.pure_cpp2 = true; import_std(); break;
-    case flag_id::no_null_checks: options.check_null_dereference = false; break;
-    case flag_id::no_div_zero_checks: options.check_division_by_zero = false; break;
-    case flag_id::no_subscript_checks: options.check_subscripts = false; break;
-    case flag_id::no_comparison_checks: options.check_comparisons = false; break;
-    case flag_id::no_exceptions: options.exceptions = false; break;
-    case flag_id::no_rtti: options.rtti = false; break;
-    case flag_id::output: values.output = argument; break;
-    case flag_id::cwd: values.cwd = std::filesystem::path{std::string{argument}}; break;
-    case flag_id::source_map: values.source_map = argument; break;
-    case flag_id::include_directory: options.include_directories.emplace_back(argument); break;
-    case flag_id::dependency_file: values.dependency_file = argument; break;
-    case flag_id::jobs: {
-        auto parsed_jobs = 0u;
-        const auto parsed = std::from_chars(argument.data(), argument.data() + argument.size(),
-                                            parsed_jobs);
-        if (parsed.ec == std::errc::result_out_of_range &&
-            parsed.ptr == argument.data() + argument.size()) {
-            return error(std::string{text} + " " + std::string{argument} + " is out of range");
-        }
-        if (parsed.ec != std::errc{} || parsed.ptr != argument.data() + argument.size() ||
-            parsed_jobs == 0) {
-            return error(std::string{text} + " requires a positive integer");
-        }
-        values.jobs = parsed_jobs;
-        break;
-    }
-    }
-    return std::nullopt;
 }
 
 // Reads the file at `path`, which is not a directory.
@@ -485,9 +242,9 @@ auto clang_diagnostic_text(const clang_diagnostic& value, const std::string& nam
 // Clang's settings for the translations: the standard, the standard library
 // mode, the translator's -fno-exceptions, -fno-rtti and include directories,
 // and with -c or -exe, -library-hardening's macros.
-auto compile_session(const settings& values) -> clang_session {
+auto compile_session(const command_line& values) -> clang_session {
     const auto& translation = values.translation;
-    auto options = clang_session_options{.standard = values.standard,
+    auto options = clang_session_options{.standard = translation.standard,
                                          .standard_library = translation.standard_library};
     // The precompiled runtime has exceptions and RTTI.
     options.precompiled_runtime = translation.exceptions && translation.rtti;
@@ -539,7 +296,7 @@ struct compile_outcome final {
 // its headers are lowered again with those decisions, and `translation` is
 // the final round's. Clang's diagnostics come back as Cpp2 diagnostics on
 // the input; when one is an error, all go to `issues`, otherwise to `warnings`.
-auto compile_translation(const settings& values, const clang_session& session, const input_file& input,
+auto compile_translation(const command_line& values, const clang_session& session, const input_file& input,
                          translation_result& translation, const std::filesystem::path& object,
                          compile_outcome& outcome) -> void {
     auto& issues = outcome.issues;
@@ -666,27 +423,6 @@ auto compile_translation(const settings& values, const clang_session& session, c
     }
 }
 
-auto report_flag(const std::vector<flag>& flags, std::string_view argument) -> int {
-    if (argument.size() == 1) {
-        std::cerr << argument << " - missing compiler flag name (try " << argument << "help)\n";
-        return 1;
-    }
-    auto candidates = std::vector<std::string>{};
-    for (const auto& value : flags) {
-        if (value.name.starts_with(argument.substr(1))) candidates.push_back(value.display_name());
-    }
-    if (candidates.empty()) {
-        std::cerr << argument << " - unknown compiler flag name (try " << argument.front()
-                  << "help)\n";
-        return 1;
-    }
-    std::cerr << argument << " - ambiguous compiler flag name, did you mean one of these?\n";
-    for (const auto& candidate : candidates) {
-        std::cerr << "  " << argument.front() << candidate << '\n';
-    }
-    return 1;
-}
-
 auto print_statistics(std::ostream& out, const source_text& source, std::chrono::milliseconds elapsed,
                       const compile_outcome& outcome) -> void {
     // As upstream, a file with Cpp2 counts only its preprocessor lines as Cpp1.
@@ -734,119 +470,21 @@ auto print_statistics(std::ostream& out, const source_text& source, std::chrono:
 }
 
 int main(int argc, char** argv) {
-    const auto flags = make_flags();
-    auto values = settings{};
-    auto arguments = std::vector<std::string>{};
-    // The arguments after `--` are input files, even those that look like flags.
-    auto files_after = std::size_t{0};
-    for (int index = 1; index < argc; ++index) {
-        const std::string_view argument = argv[index];
-        if (argument == "--") {
-            for (++index; index < argc; ++index, ++files_after) arguments.emplace_back(argv[index]);
-            break;
-        }
-        // `-experiment=name` is matched in full, so it shortens no upstream flag's prefix.
-        if (argument.starts_with("-experiment=")) {
-            const auto name = argument.substr(argument.find('=') + 1);
-            if (name == "list") {
-                print_experiments();
-                values.help = true;
-            }
-            else if (!values.translation.experiments.enable(name)) {
-                return error("unknown experiment '" + std::string{name} +
-                             "' (try -experiment=list)");
-            }
-            continue;
-        }
-        if (argument.starts_with("-borrow-rules=")) {
-            values.translation.borrow_rules.emplace_back(argument.substr(argument.find('=') + 1));
-            continue;
-        }
-        if (argument == "-no-invalidated-view") {
-            values.translation.check_invalidated_view = false;
-            continue;
-        }
-        if (argument == "-no-escaping-store") {
-            values.translation.check_escaping_store = false;
-            continue;
-        }
-        if (argument == "-no-default-borrow-rules") {
-            values.translation.default_borrow_rules = false;
-            continue;
-        }
-        if (argument == "-checked-arithmetic") {
-            values.translation.checked_arithmetic = true;
-            continue;
-        }
-        if (argument == "-strict-borrows") {
-            values.translation.strict_borrows = true;
-            continue;
-        }
-        // The compilation flags, as a Cpp1 compiler's, are matched in full.
-        if (argument == "-c" || argument == "-g") {
-            (argument == "-c" ? values.compile_objects : values.debug_info) = true;
-            continue;
-        }
-        if (argument == "-library-hardening") {
-            values.library_hardening = true;
-            continue;
-        }
-        if (argument == "-translate-only") {
-            values.translate_only = true;
-            continue;
-        }
-        if (argument.starts_with("-O")) {
-            if (argument.size() > 3 || (argument.size() == 3 && std::string_view{"0123szg"}.find(argument[2]) ==
-                                                                   std::string_view::npos)) {
-                return error("unsupported optimization level '" + std::string{argument} +
-                             "' (-O takes 0, 1, 2, 3, s, z or g)");
-            }
-            values.optimization = argument == "-O0" ? std::string{} : std::string{argument};
-            continue;
-        }
-        if (argument == "-exe") {
-            if (index + 1 >= argc) return error("missing argument to option -exe (try -help)");
-            values.executable = argv[++index];
-            continue;
-        }
-        if (argument.starts_with("-std=")) {
-            values.standard = argument.substr(5);
-            if (values.standard != "c++20" && values.standard != "c++23" && values.standard != "c++26") {
-                return error("unsupported standard '" + values.standard + "' (-std= takes c++20, c++23 or c++26)");
-            }
-            continue;
-        }
-        // `-Idirectory`, as a Cpp1 compiler's.
-        if (argument.starts_with("-I") && argument.size() > 2) {
-            values.translation.include_directories.emplace_back(argument.substr(2));
-            continue;
-        }
-        const auto* matched = match_flag(flags, argument);
-        if (matched == nullptr) {
-            arguments.emplace_back(argument);
-            continue;
-        }
-        auto value = std::string_view{};
-        if (matched->takes_value()) {
-            if (index + 1 >= argc) {
-                if (matched->id == flag_id::jobs) {
-                    return error(std::string{argument} + " requires a positive integer");
-                }
-                return error("missing argument to option " + std::string{argument} +
-                             " (try -help)");
-            }
-            value = argv[++index];
-        }
-        if (const auto status = apply(values, flags, matched->id, argument, value)) return *status;
-    }
-    if (values.help) return 0;
-
-    for (const auto& argument : arguments | std::views::take(arguments.size() - files_after)) {
-        if (argument.starts_with('-') ||
-            (argument.starts_with('/') && argument.find('.') == std::string::npos)) {
-            return report_flag(flags, argument);
+    const auto values = parse_command_line(std::vector<std::string>(argv + 1, argv + argc));
+    for (const auto request : values.requests) {
+        switch (request) {
+        case command_line_request::help: print_help(std::cout); break;
+        case command_line_request::version: print_version(); break;
+        case command_line_request::experiments: print_experiments(); break;
         }
     }
+    if (values.unknown_flag) {
+        std::cerr << values.error << '\n';
+        return 1;
+    }
+    if (!values.error.empty()) return error(values.error);
+    if (!values.requests.empty()) return 0;
+    const auto& arguments = values.files;
     if (arguments.empty()) return error("no input files (try -help)");
     const auto compiling = values.compile_objects || !values.executable.empty();
     if (values.compile_objects && !values.executable.empty()) return error("-c and -exe cannot be combined");
