@@ -86,9 +86,9 @@ TEST_CASE("a last use moved past a holder whose unknown Cpp1 class may point int
     CHECK(diagnostics.front().message ==
           "'s' is moved at its last use while 'h' is used later, on line 7, and the type of 'h', 'holder', is a "
           "Cpp1 class that may point into 's' and that 'cpp2::owns_data' does not describe, so moving 's' would "
-          "leave 'h' pointing into a moved-from object - copy 's' at this use, as 'std::as_const(s)', or "
-          "specialize 'cpp2::owns_data<holder>' as 'std::false_type', which copies 's' at such last uses, or as "
-          "'std::true_type' if the class owns what it points to");
+          "leave 'h' pointing into a moved-from object - specialize 'cpp2::owns_data<holder>' as "
+          "'std::false_type', which copies 's' at such last uses, or as 'std::true_type' if the class owns "
+          "what it points to, or copy 's' at this use, as 'std::as_const(s)'");
 }
 
 TEST_CASE("an unknown Cpp1 class that may point is found as a part of a holder's type", "[clang-diag][last-use]") {

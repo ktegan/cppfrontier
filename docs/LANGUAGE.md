@@ -2483,12 +2483,13 @@ leaves open.
   by-value parameter's move constructor does, or calls a `&&` member
   function on it, also through a UFCS call, and its type is not trivially
   copyable; `v.size()` or `m.contains(s)` at the last use is not reported.
-  The generated code is the same. The fix is a copy at that use,
-  `take(std::as_const(s))`, which Clang's decision round keeps unmoved
-  (`unknown_holder_copy_last_use` port), or a specialization of
-  `cpp2::owns_data<C>`, also with `-translate-only`: `std::false_type`,
-  which copies at such last uses, or `std::true_type` if `C` owns what it
-  points to (`unknown_holder_last_use` port). With
+  The generated code is the same. The fix is a specialization of
+  `cpp2::owns_data<C>`: `std::false_type`, which copies at such last uses,
+  or `std::true_type` if `C` owns what it points to
+  (`unknown_holder_last_use` port). A copy at that use,
+  `take(std::as_const(s))`, also works, but only with Clang, whose decision
+  round keeps it unmoved (`unknown_holder_copy_last_use` port); with
+  `-translate-only` it calls the deleted `std::as_const` of an rvalue. With
   `-experiment=owning-last-use` such a last use copies, and no error is
   reported. A holder that the last
   use's own statement declares, `h := f(s);`, leaves its set out, so
