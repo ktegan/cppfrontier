@@ -897,10 +897,11 @@ main: () -> int = {
     const auto found = views(result);
     INFO(Catch::rangeToString(found));
     REQUIRE(found.size() == 4);
-    CHECK(found[0] == "invalidated-view 23: o refers into v, which 'v.push_back(4)' on line 22 may invalidate - a "
-                      "constructor whose body is not known here, or stores elsewhere, is assumed to keep what it "
-                      "takes by non-const reference or pointer; if o does not keep v, take that parameter by const "
-                      "reference or define the constructor where it is seen");
+    CHECK(found[0] == "invalidated-view 23: o refers into v, which 'v.push_back(4)' on line 22 may invalidate - take o "
+                      "again after the change, or copy what it refers to before it; o is only assumed to keep v: the "
+                      "constructor that made it is not known here, stores elsewhere than into its object, or makes a "
+                      "class not marked 'gsl::Pointer' - define the constructor where it is seen, take that parameter "
+                      "by const reference if it does not keep it, or mark the class 'gsl::Pointer' if it does");
     CHECK(found[3].ends_with("take h again after the change, or copy what it refers to before it"));
     CHECK(warned(result) == std::vector<std::uint32_t>{23, 23, 23});
 }

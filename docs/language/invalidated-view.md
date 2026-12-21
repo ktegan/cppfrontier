@@ -508,9 +508,9 @@ over an assumed one, whichever comes first on a path and on whichever path
 into a join, so a use that some path reaches after a shown change is an
 error. `escaping-borrow` and `owned-borrow` are warnings when the borrow
 they name was only assumed kept. Each warning says what it assumed and
-the fix: mark the callee `gsl::lifetime_const` or give it a borrow rule,
-or take the constructor's parameter by const reference or define the
-constructor where it is seen.
+the fix: mark the callee `gsl::lifetime_const` or give it a borrow rule;
+or define the constructor where it is seen, take its parameter by const
+reference, or mark the class `gsl::Pointer`.
 
 ## Assumptions
 
@@ -593,11 +593,12 @@ check assumes, is a warning (Severity) that says why and how to say
 otherwise: `- 'widget::refresh' may run an override, so it is assumed to
 change w; if it does not, mark it 'gsl::lifetime_const' or give it a
 borrow rule`, or `- the body of 'audit' or of a function it calls is not
-known here, ...`. One of a borrow assumed kept ends `- a constructor whose
-body is not known here, or stores elsewhere, is assumed to keep what it
-takes by non-const reference or pointer; if o does not keep v, take that
-parameter by const reference or define the constructor where it is
-seen`.
+known here, ...`. One of a borrow assumed kept adds to its fix `; o is
+only assumed to keep v: the constructor that made it is not known here,
+stores elsewhere than into its object, or makes a class not marked
+'gsl::Pointer' - define the constructor where it is seen, take that
+parameter by const reference if it does not keep it, or mark the class
+'gsl::Pointer' if it does`.
 - `owned-borrow`: `'std::unique_ptr' takes ownership of what x& points
   to, in x, whose scope or owner ends it too - give it only a pointer that
   nothing else owns, as 'release()' returns`, or `'std::destroy_at' ends

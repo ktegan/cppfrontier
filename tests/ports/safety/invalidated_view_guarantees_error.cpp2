@@ -1,12 +1,13 @@
 // The invalidated-view check (docs/language/invalidated-view.md): with
 // -no-default-borrow-rules, the standard library's guarantees are not
 // known, so insertion into a list, a map or an unordered map may invalidate
-// what refers into it, as a vector's does.
+// what refers into it, as a vector's does. libstdc++'s map insertion
+// calls a function whose body is not known here: a warning (Severity).
 // flags: -no-default-borrow-rules
 // errors-from: clang
-// expect-error: it refers into l, which 'l.push_back(4)' on line 18 may invalidate
-// expect-error: r refers into m, which 'm[2]' on line 24 may invalidate
-// expect-error: a refers into u, which 'u[2]' on line 30 may invalidate
+// expect-error: it refers into l, which 'l.push_back(4)' on line 19 may invalidate
+// expect-warning: r refers into m, which 'm[2]' on line 25 may invalidate
+// expect-error: a refers into u, which 'u[2]' on line 31 may invalidate
 #include <iostream>
 #include <list>
 #include <map>

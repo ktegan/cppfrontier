@@ -189,6 +189,12 @@ struct ending final {
     }
 };
 
+// Why a borrow is only assumed kept (`loan::kept`), and how to make it shown.
+constexpr auto kept_reason = std::string_view{
+    ": the constructor that made it is not known here, stores elsewhere than into its object, or makes a class "
+    "not marked 'gsl::Pointer' - define the constructor where it is seen, take that parameter by const reference "
+    "if it does not keep it, or mark the class 'gsl::Pointer' if it does"};
+
 // `why`, assumed for `reason`.
 auto assumed(const std::shared_ptr<const ending>& why, std::string_view reason) -> std::shared_ptr<const ending> {
     auto found = *why;
@@ -200,9 +206,10 @@ auto assumed(const std::shared_ptr<const ending>& why, std::string_view reason) 
 // or range `name` adds: what to do.
 auto hint(const ending& ended, std::string_view name) -> std::string {
     if (ended.kept) {
-        return " - a constructor whose body is not known here, or stores elsewhere, is assumed to keep what it takes "
-            "by non-const reference or pointer; if " + std::string{name} + " does not keep " + ended.owner +
-            ", take that parameter by const reference or define the constructor where it is seen";
+        auto shown = ended;
+        shown.kept = false;
+        return hint(shown, name) + "; " + std::string{name} + " is only assumed to keep " + ended.owner +
+            std::string{kept_reason};
     }
     if (!ended.assumed.empty()) {
         return " - " + ended.assumed + ", so it is assumed to change " + ended.owner +
@@ -224,9 +231,7 @@ auto first_shown(const loans& values, Matches matches) -> loans::const_iterator 
 // What a report of the loan `value` adds when it is only assumed kept, and its severity.
 auto kept_hint(const loan& value) -> std::string {
     if (!value.kept) return "";
-    return "; a constructor whose body is not known here, or stores elsewhere, is assumed to keep what it takes by "
-           "non-const reference or pointer - if it does not, take that parameter by const reference or define the "
-           "constructor where it is seen";
+    return std::string{"; it is only assumed to keep what it was made from"} + std::string{kept_reason};
 }
 auto severity_of(const loan& value) -> diagnostic_severity {
     return value.kept ? diagnostic_severity::warning : diagnostic_severity::error;
