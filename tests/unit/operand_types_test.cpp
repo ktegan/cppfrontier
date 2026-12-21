@@ -124,7 +124,7 @@ TEST_CASE("Clang's diagnostics that restate a typed error at its place are dropp
     const auto at = [](std::uint32_t line, std::uint32_t column) {
         return cppfrontier::source_span{{line, column}, {line, column}};
     };
-    const auto typed = std::vector<diagnostic>{
+    auto typed = std::vector<diagnostic>{
         {.code = "mixed-sign-comparison", .span = {{1, 5}, {1, 10}}},
         {.code = "narrowing-assignment", .span = {{2, 9}, {2, 13}}}};
     auto compiled = std::vector<diagnostic>{
@@ -145,7 +145,7 @@ TEST_CASE("Clang's error at a `?`'s early return gives way to the typed return-t
     const auto at = [](std::uint32_t line, std::uint32_t column) {
         return cppfrontier::source_span{{line, column}, {line, column}};
     };
-    const auto typed = std::vector<diagnostic>{{.code = "try-operator-return-type", .span = at(6, 18)}};
+    auto typed = std::vector<diagnostic>{{.code = "try-operator-return-type", .span = at(6, 18)}};
     auto compiled = std::vector<diagnostic>{
         {.code = "return-conversion", .span = at(6, 5),
          .message = "cannot return 'std::nullopt_t' from a function whose return type is 'int'"},
@@ -159,4 +159,22 @@ TEST_CASE("Clang's error at a `?`'s early return gives way to the typed return-t
     REQUIRE(compiled.size() == 2);
     CHECK(compiled[0].span == at(4, 5));
     CHECK(compiled[1].message.starts_with("cannot return 'const char *'"));
+}
+
+TEST_CASE("an escaping-borrow of a return that Clang reports as owned-address-return gives way to it",
+          "[operand-types][invalidated-view]") {
+    using cppfrontier::diagnostic;
+    using cppfrontier::diagnostic_severity;
+    const auto at = [](std::uint32_t line, std::uint32_t column) {
+        return cppfrontier::source_span{{line, column}, {line, column}};
+    };
+    auto typed = std::vector<diagnostic>{
+        {.code = "escaping-borrow", .span = {{3, 1}, {3, 50}}},
+        {.code = "escaping-borrow", .span = {{5, 5}, {5, 14}}}};
+    auto compiled = std::vector<diagnostic>{
+        {.code = "owned-address-return", .severity = diagnostic_severity::error, .span = at(3, 43)}};
+    cppfrontier::drop_restated(compiled, typed);
+    CHECK(compiled.size() == 1);
+    REQUIRE(typed.size() == 1);
+    CHECK(typed.front().span.begin.line == 5);
 }

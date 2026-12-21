@@ -629,7 +629,7 @@ auto compile_translation(const settings& values, const clang_session& session, c
     outcome.unmoved = decided.decided.unmoved().size();
     outcome.made_mutable = decided.decided.mutable_lambdas().size();
     auto& compiled = decided.compiled;
-    const auto add_typed = [](std::vector<diagnostic>& list, const std::vector<diagnostic>& found) {
+    const auto add_typed = [](std::vector<diagnostic>& list, std::vector<diagnostic>& found) {
         drop_restated(list, found);
         list.insert(list.end(), found.begin(), found.end());
         std::stable_sort(list.begin(), list.end(), compare_by_source);

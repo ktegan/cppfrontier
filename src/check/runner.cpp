@@ -150,7 +150,7 @@ auto run_checks(check_phase phase, const check_input& input, std::vector<diagnos
     }
 }
 
-auto drop_restated(std::vector<diagnostic>& compiled, const std::vector<diagnostic>& typed) -> void {
+auto drop_restated(std::vector<diagnostic>& compiled, std::vector<diagnostic>& typed) -> void {
     const auto restates = [](std::string_view typed_code, std::string_view code) {
         if (typed_code == "mixed-sign-comparison") return code == typed_code;
         // Clang's -Wdangling: "object backing the pointer 'a' will be destroyed ...".
@@ -171,6 +171,12 @@ auto drop_restated(std::vector<diagnostic>& compiled, const std::vector<diagnost
                 ((restates(error.code, value.code) && error.span.begin <= value.span.begin &&
                   value.span.begin <= error.span.end) ||
                  restates_try(error, value));
+        });
+    });
+    std::erase_if(typed, [&](const diagnostic& value) {
+        return value.code == "escaping-borrow" && std::ranges::any_of(compiled, [&](const diagnostic& error) {
+            return error.code == "owned-address-return" && error.severity == diagnostic_severity::error &&
+                value.span.begin <= error.span.begin && error.span.begin <= value.span.end;
         });
     });
 }
