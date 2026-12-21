@@ -1447,8 +1447,14 @@ private:
                 if (from && place.depth > 0 && owner(*type) && (how == passing::move || how == passing::forward)) return {};
                 return objects_at(reader.state.facts, *type, *value, place.depth);
             };
+            const auto stored_closure = [&](body_effect::place place) {
+                const auto index = static_cast<std::size_t>(place.operand);
+                const auto* operand = place.operand == body_effect::object_operand ? object
+                    : index < arguments.size()                                     ? arguments[index] : nullptr;
+                return operand != nullptr && closure(text, *operand);
+            };
             for (const auto& [into, from] : in_.known.effect(callee.function, false).stores) {
-                store(at(into, false), at(from, true), reader);
+                store(at(into, false), at(from, true), reader, stored_closure(from));
             }
         }
         if (!known) {

@@ -25,6 +25,19 @@ auto escapes(const std::string& source, bool enabled = true) -> std::vector<std:
     return found;
 }
 
+// The lines of `source`'s `escaping-borrow` diagnostics that tell to capture a copy.
+auto hinted(const std::string& source) -> std::vector<std::uint32_t> {
+    auto options = cppfrontier::translation_options{};
+    REQUIRE(options.experiments.enable("escaping-store"));
+    const auto result = cppfrontier::test::translate_typed(source, options);
+    auto found = std::vector<std::uint32_t>{};
+    for (const auto& issue : result.diagnostics) {
+        if (issue.message.ends_with(", or capture one ('x$' rather than 'x&$')")) found.push_back(issue.span.begin.line);
+    }
+    std::ranges::sort(found);
+    return found;
+}
+
 }
 
 TEST_CASE("a borrow of a local stored where it outlives the function escapes", "[experiments][escaping-store]") {
@@ -56,6 +69,8 @@ main: () = { }
 )"};
     CHECK(escapes(source) == std::vector<std::uint32_t>{3, 7, 11, 16, 22});
     CHECK(escapes(source, false).empty());
+    // Only a stored closure is told to capture a copy.
+    CHECK(hinted(source) == std::vector<std::uint32_t>{11, 16, 22});
 }
 
 TEST_CASE("a borrow stored into a local, a loop parameter's element or from an owner moved out does not escape",
