@@ -1,0 +1,33 @@
+// The invalidated-view check (docs/language/invalidated-view.md): a use
+// of a borrow after a non-const use of the object whose data it refers into
+// is rejected, and so is a change to the range of an enclosing for loop.
+// errors-from: clang
+// expect-error: p refers into v, which 'v.push_back(4)' on line 20 may invalidate - take p again after the change, or copy what it refers to before it
+// expect-error: sv refers into s, which 's = "other"' on line 24 may invalidate - take sv again after the change, or copy what it refers to before it
+// expect-error: it refers into v, which 'grow(v)' on line 27 may invalidate - take it again after the change, or copy what it refers to before it
+// expect-error: 'v.push_back(e)' changes v, the range of the enclosing for loop over v, which invalidates its iteration - change v after the loop, or loop over its indexes
+// expect-error: q refers into v, which 'v.clear()' on line 31 may invalidate, on some path to here - take q again after the change, or copy what it refers to before it
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+grow: (inout v: std::vector<int>) = { v.push_back(1); }
+
+main: (args) = {
+    v: std::vector<int> = (1, 2, 3);
+    p := v[0]&;
+    v.push_back(4);
+    std::cout << p* << "\n";
+    s: std::string = "a string long enough to live on the heap";
+    sv: std::string_view = s;
+    s = "other";
+    std::cout << sv << "\n";
+    it := v.begin();
+    grow(v);
+    std::cout << it* << "\n";
+    for v do (e) { v.push_back(e); }
+    q := v[0]&;
+    if args.ssize() > 1 { v.clear(); }
+    std::cout << q* << "\n";
+}

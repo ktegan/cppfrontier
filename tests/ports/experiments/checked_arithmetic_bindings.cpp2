@@ -1,4 +1,4 @@
-// -checked-arithmetic (docs/experiments/checked-arithmetic.md) with patterns and
+// -checked-arithmetic (docs/language/checked-arithmetic.md) with patterns and
 // condition-bindings: a binding `is T as n` of an inspect alternative or a
 // pattern test has type `T`, so arithmetic on it, and on a capture `n$` of
 // it, is checked when `T` is an integer type. A binding of a value pattern,

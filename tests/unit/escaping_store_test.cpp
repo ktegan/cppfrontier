@@ -1,0 +1,160 @@
+#include <catch2/catch_all.hpp>
+#include <cppfrontier/translator.hpp>
+
+#include "../support/typed_translation.hpp"
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+namespace {
+
+// The `escaping-borrow` lines of `source`'s translation with the typed
+// checks, with `check_escaping_store` or without it.
+auto escapes(const std::string& source, bool enabled = true) -> std::vector<std::uint32_t> {
+    auto options = cppfrontier::translation_options{};
+    options.check_escaping_store = enabled;
+    const auto result = cppfrontier::test::translate_typed(source, options);
+    auto found = std::vector<std::uint32_t>{};
+    for (const auto& issue : result.diagnostics) {
+        INFO(issue.code << ": " << issue.message);
+        CHECK(issue.code == "escaping-borrow");
+        found.push_back(issue.span.begin.line);
+    }
+    std::ranges::sort(found);
+    return found;
+}
+
+// The lines of `source`'s `escaping-borrow` diagnostics that tell to capture a copy.
+auto hinted(const std::string& source) -> std::vector<std::uint32_t> {
+    const auto result = cppfrontier::test::translate_typed(source, cppfrontier::translation_options{});
+    auto found = std::vector<std::uint32_t>{};
+    for (const auto& issue : result.diagnostics) {
+        if (issue.message.ends_with(", or capture one ('x$' rather than 'x&$')")) found.push_back(issue.span.begin.line);
+    }
+    std::ranges::sort(found);
+    return found;
+}
+
+}
+
+TEST_CASE("a borrow of a local stored where it outlives the function escapes", "[escaping-store]") {
+    const auto source = std::string{R"(pointers: (inout v: std::vector<*int>) = {
+    x: int = 1;
+    v.push_back(x&);
+}
+views: (inout v: std::vector<std::string_view>) = {
+    s: std::string = "a string long enough to live on the heap";
+    v.push_back(s);
+}
+closures: (inout v: std::vector<std::function<int()>>) = {
+    x: int = 1;
+    v.push_back(:() -> int = x&$*;);
+}
+box: @struct type = { f: std::function<int()>; }
+member: (inout b: box) = {
+    x: int = 1;
+    b.f = :() -> int = x&$*;
+}
+holder: type = {
+    public fs: std::vector<std::function<int()>> = ();
+    add: (inout this) = {
+        x: int = 1;
+        fs.push_back(:() -> int = x&$*;);
+    }
+}
+main: () = { }
+)"};
+    CHECK(escapes(source) == std::vector<std::uint32_t>{3, 7, 11, 16, 22});
+    CHECK(escapes(source, false).empty());
+    // Only a stored closure is told to capture a copy.
+    CHECK(hinted(source) == std::vector<std::uint32_t>{11, 16, 22});
+}
+
+TEST_CASE("a borrow stored into a local, a loop parameter's element or from an owner moved out does not escape",
+          "[escaping-store]") {
+    CHECK(escapes(R"(local: (inout v: std::vector<std::string_view>) = {
+    s: std::string = "a string long enough to live on the heap";
+    w: std::vector<std::string_view> = ();
+    w.push_back(s);
+    v.push_back("a literal");
+}
+elements: () = {
+    e: std::string = "a string long enough to live on the heap";
+    ve: std::vector<std::string_view> = (std::string_view());
+    for ve do (inout x) { x = e; }
+}
+kept: std::vector<std::unique_ptr<int>> = ();
+pointers: std::vector<*int> = ();
+moved: () = {
+    p := new<int>(1);
+    pointers.push_back(p.get());
+    kept.push_back(move p);
+}
+main: () = { }
+)").empty());
+}
+
+TEST_CASE("a borrow stored where it outlives the function escapes only if it is still there when the function returns",
+          "[escaping-store]") {
+    const auto source = std::string{R"(last: std::string_view = "";
+replaced: (copy s: std::string) = {
+    last = s;
+    std::cout << last;
+    last = "";
+}
+popped: (inout views: std::vector<std::string_view>, copy s: std::string) = {
+    views.push_back(s);
+    std::cout << views.back();
+    views.pop_back();
+}
+kept_on_a_path: (copy s: std::string, keep: bool) = {
+    last = s;
+    if keep { return; }
+    last = "";
+}
+grown: (inout views: std::vector<std::string_view>, copy s: std::string) = {
+    views.push_back("a literal");
+    views.push_back(s);
+}
+replaced_conditionally: (copy s: std::string, keep: bool) = {
+    last = s;
+    if keep { last = ""; }
+}
+member: type = {
+    public cur: std::string_view = ();
+    feed: (inout this, copy line: std::string) = {
+        cur = line;
+        std::cout << cur;
+        cur = "";
+    }
+}
+main: () = { }
+)"};
+    CHECK(escapes(source) == std::vector<std::uint32_t>{13, 19, 22});
+}
+
+TEST_CASE("a borrow that a capture of an address holds is told to capture a copy wherever it goes",
+          "[escaping-store]") {
+    const auto source = std::string{R"(add: (inout fs: std::vector<std::function<int()>>, forward f) = { fs.push_back(f); }
+stored: (inout fs: std::vector<std::function<int()>>) = {
+    x: int = 1;
+    add(fs, :() -> int = x&$*;);
+}
+returned: () -> std::vector<std::function<int()>> = {
+    x: int = 1;
+    fs: std::vector<std::function<int()>> = ();
+    fs.push_back(:() -> int = x&$*;);
+    return fs;
+}
+pointer: (inout fs: std::vector<std::function<int()>>) = {
+    x: int = 1;
+    p := x&;
+    fs.push_back(:() -> int = p$*;);
+}
+main: () = { }
+)"};
+    CHECK(escapes(source) == std::vector<std::uint32_t>{4, 10, 15});
+    // A capture of a pointer, `p$`, already captures a copy.
+    CHECK(hinted(source) == std::vector<std::uint32_t>{4, 10});
+}

@@ -62,8 +62,8 @@ ports/experiments/given_types -Wunused-parameter: user text: an unused named par
 ports/language/function_type_returns -Wunused-parameter: user text: an unused named parameter
 ports/language/requires_parameters -Wunused-parameter: user text: an unused named parameter
 ports/language/autodiff_passive_loops -Wunused-variable: user text: an unused loop parameter `i`
-ports/experiments/checked_arithmetic_wrapping warning g++: user text: an unsuffixed literal above INT64_MAX
-ports/experiments/checked_arithmetic_wrapping -Wimplicitly-unsigned-literal clang++: user text: an unsuffixed literal above INT64_MAX
+ports/safety/checked_arithmetic_wrapping warning g++: user text: an unsuffixed literal above INT64_MAX
+ports/safety/checked_arithmetic_wrapping -Wimplicitly-unsigned-literal clang++: user text: an unsuffixed literal above INT64_MAX
 ports/language/assignment_early_return -Wself-assign-overloaded clang++: user text: `c = c;` tests self-assignment
 ports/syntax/mixed_cpp1_forms -Wtautological-compare clang++: user text: `green == Color::green` compares an enumerator with itself
 ports/compiletime/constexpr_member_reads_constant cfail clang++: Clang does not evaluate a class template's static constant defined after the class in a constant expression
@@ -111,8 +111,8 @@ ports/language/autodiff_ufcs_calls -Wunused-but-set-variable clang++: @autodiff'
 ports/language/interface_bases -Wdefaulted-function-deleted clang++: an interface's defaulted protected copy and move members are deleted where its base `lock` has none
 ports/language/pack_captures -Wunused-lambda-capture clang++: user text: a captured pack that only `sizeof...` reads
 ports/language/pack_captures -Wunused-result: user text: a comma fold discards all but its last result
-ports/experiments/checked_arithmetic_captures -Wself-assign clang++: user text: `x = x;`
-ports/experiments/checked_arithmetic_captures -Wunused-parameter: user text: an unused named parameter
+ports/safety/checked_arithmetic_captures -Wself-assign clang++: user text: `x = x;`
+ports/safety/checked_arithmetic_captures -Wunused-parameter: user text: an unused named parameter
 ports/experiments/defer_contract_groups -Wunused-parameter: user text: an unused named parameter
 ports/language/contract_group_reads -Wunused-parameter: user text: an unused named parameter
 ports/experiments/linear_default_constructor -Wpessimizing-move: user text: `(move Box<long>())` moves a temporary

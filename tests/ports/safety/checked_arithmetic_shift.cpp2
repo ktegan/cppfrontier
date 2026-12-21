@@ -1,0 +1,40 @@
+// -checked-arithmetic (docs/language/checked-arithmetic.md):
+// `<<`, `>>`, `<<=` and `>>=` report a count that is negative or not less
+// than the width of the left operand's promoted type, and `T(x)` and
+// `x.T()` report a floating-point `x` whose truncated value does not fit an
+// integer `T`. A stream's `<<` and `>>`, a constant count and a conversion
+// in range are unchanged.
+// flags: -checked-arithmetic
+#include <limits>
+#include <sstream>
+main: () = {
+    cpp2::arithmetic_safety.set_handler(:(msg: * const char, copy _: std::source_location) = {
+        std::cout << "violation: " << msg << "\n";
+    });
+    one: i32 = 1;
+    for (0, 31, 32, -1) do (n) {
+        r := one << n;
+        std::cout << "1 << " << n << " = " << r << std::endl;
+    }
+    big: u64 = 1;
+    big = big << 63 >> 62;
+    std::cout << big << "\n";
+    c: u8 = 1;
+    c <<= 9;
+    std::cout << (c as int) << "\n";
+    w := 8;
+    c >>= w;
+    words: std::istringstream = ("7 9");
+    a := 0;
+    b := 0;
+    words >> a >> b;
+    std::cout << a << " " << b << std::flush << "\n";
+    for (2.9, -2.9, 2147483647.5, 2147483648.0, -2147483649.0) do (d) {
+        r := i32(d);
+        std::cout << "i32(" << d << ") = " << r << "\n";
+    }
+    nan := std::numeric_limits<double>::quiet_NaN();
+    r := nan.u16();
+    std::cout << "u16(nan) = " << r << "\n";
+    std::cout << "double(" << a << ") = " << double(a) << "\n";
+}

@@ -2,8 +2,9 @@
 """Generate docs/DIAGNOSTICS.md from the table tools/diagnostic-codes.txt.
 
 Each code gets its summary and the doc section that names it in backticks
-most often in the first of LANGUAGE.md, the experiment pages, EXPERIMENTS.md,
-TYPE_INFORMATION.md and UPSTREAM_DIFFERENCES.md that names it.
+most often in the first of LANGUAGE.md, the pages of docs/language/, the
+experiment pages, EXPERIMENTS.md, TYPE_INFORMATION.md and
+UPSTREAM_DIFFERENCES.md that names it.
 
 With --check, nothing is written: the run fails when the table is unsorted,
 names a code that src/ does not, misses a code that src/ uses, or when
@@ -78,8 +79,9 @@ def doc_sections():
     under a `##` or deeper heading, outside code fences; `item` is the bold
     label that begins the list item the line is in."""
     docs = ['LANGUAGE.md']
-    docs += sorted('experiments/' + name
-                   for name in os.listdir(os.path.join(repo, 'docs', 'experiments')))
+    for folder in ['language', 'experiments']:
+        docs += sorted(folder + '/' + name
+                       for name in os.listdir(os.path.join(repo, 'docs', folder)))
     docs += ['EXPERIMENTS.md', 'TYPE_INFORMATION.md', 'UPSTREAM_DIFFERENCES.md']
     for doc in docs:
         heading, slug, item, seen, fenced = None, None, None, {}, False
@@ -91,7 +93,7 @@ def doc_sections():
             if line.startswith('#'):
                 title = line.lstrip('#').strip()
                 slug, item = anchor(title, seen), None
-                # A page's title section introduces it, and an experiment
+                # A page's title section introduces it, and a feature
                 # page's example, motivation and prior art state no rule.
                 heading = title if line.startswith('##') and title not in NO_RULE else None
                 continue
@@ -104,17 +106,10 @@ def doc_sections():
                 yield doc, heading, slug, item, line
 
 
-def adopted(doc):
-    """Whether the experiment page `doc` says it is the default language."""
-    with open(os.path.join(repo, 'docs', doc), encoding='utf-8') as page:
-        return 'This is the default language' in page.read(2000)
-
-
 def rule_sections(codes):
     """For each code, the section and list item that name it most often (the
     first of equals) in the first doc that names it, where the page of the
-    experiment whose name begins the code comes first, unless the experiment
-    is the default language, whose rules LANGUAGE.md states."""
+    experiment whose name begins the code comes first."""
     wanted = set(codes)
     counts = {}
     for doc, heading, slug, item, line in doc_sections():
@@ -126,8 +121,7 @@ def rule_sections(codes):
     result = {}
     for code, docs in counts.items():
         own = [doc for doc in docs if doc.startswith('experiments/') and
-               (code + '-').startswith(doc[len('experiments/'):-len('.md')] + '-') and
-               not adopted(doc)]
+               (code + '-').startswith(doc[len('experiments/'):-len('.md')] + '-')]
         places = docs[own[0] if own else next(iter(docs))]
         result[code] = max(places, key=places.get)
     return result

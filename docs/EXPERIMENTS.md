@@ -72,9 +72,12 @@ To drop it, delete its table entry; the build then names every
 `enabled("name")` query and `experiment_id{"name"}`, and those branches,
 its check registry entries and its own files go. To adopt it as the default
 language, delete the entry and the queries, keeping the experimental branch
-and dropping the `.experiment` of its registry entries, and state the rule
-in `LANGUAGE.md`; its name is then an unknown experiment. Either way, move or
-delete its tests. With no experiments left the table is `std::array<experiment, 0>{}`.
+and dropping the `.experiment` of its registry entries, state the rule
+in `LANGUAGE.md` and move its page to `docs/language/`; its name is then an
+unknown experiment. Either way, move or delete its tests: an adopted
+experiment's ports go to the `tests/ports/` directory of their topic and its
+`[experiments]` unit tests lose that tag and the `experiment_` file prefix.
+With no experiments left the table is `std::array<experiment, 0>{}`.
 
 ## Current experiments
 
@@ -639,63 +642,3 @@ entry here is the reference for its exact rules and implementation.
   Touches `src/clang/binder.cpp`, `src/clang/clang_facts.cpp`,
   `src/facts.hpp` and `src/check/operand_types.cpp`.
 
-## Part of the default language
-
-These experiments are the default language, or a default rule covers them;
-each page records the design.
-
-- [`contract-uses-never-move`](experiments/contract-uses-never-move.md):
-  a mention in an `assert` statement is a use that is never moved.
-- [`forward-return-bare-names`](experiments/forward-return-bare-names.md):
-  a default rule covers it: a `-> forward` return may not refer
-  into a local or an `in`, `copy` or `move` parameter through member accesses, subscripts,
-  calls, postfix operators, `as` casts or `move` and `forward`, up to a postfix `*`.
-- [`reject-postfix-star-template-arguments`](experiments/reject-postfix-star-template-arguments.md):
-  a template argument ending in a postfix `*`, such as `std::vector<Foo*>`, is an error.
-- [`cpp2-requires-parameters`](experiments/cpp2-requires-parameters.md):
-  requires-expression parameters use Cpp2 syntax, `requires (inout a: T) { ... }`.
-- [`invalidated-view`](experiments/invalidated-view.md): a use of a
-  pointer, reference, view or iterator after a change to what it refers
-  into is an error, unless `-no-invalidated-view`.
-- [`escaping-store`](experiments/escaping-store.md): a borrow of an object
-  that ends with the function stored where it outlives the function, and
-  still there as it returns, is an error, unless `-no-escaping-store`.
-- [`next-list`](experiments/next-list.md): a loop's `next` clause may be a
-  list `next (e1, e2, ...)`, whose items run in order as statements at the
-  end of each iteration; there is no flag to turn it off.
-- [`unsafe`](experiments/unsafe.md): `unsafe { ... }` is a block in which
-  the run-time checks are off and pointer arithmetic is permitted, marked
-  `// unsafe` in the output (LANGUAGE.md, "Unsafe blocks"); there is no flag.
-
-## Became flags
-
-These are regular opt-in flags, off by default; `-experiment=all` does not
-set them. Each page records the design.
-
-- [`checked-arithmetic`](experiments/checked-arithmetic.md), now `-checked-arithmetic`: every `+`, `-`, `*`, `/`, `%`,
-  unary `-`, `+=`, `-=`, `*=`, `/=`, `%=`, `++` and `--`, except in a chain of
-  literals, a type, a `requires` clause or a pack expansion's pattern, lowers to the `cpp2::checked_*` helpers of `runtime/cpp2checked.h`.
-  Their overloads on the operands' Cpp1 types check two integers, reporting an
-  `arithmetic_safety` violation when the result does not fit the type of the
-  plain operator (or, for the compound forms, the stored-to type), and apply
-  the plain operator to any other operands. `/`, `%`, `/=` and `%=` likewise
-  report `MIN / -1` and `MIN % -1`, and a result that a negative operand made
-  unsigned changes (`-6 / 2u`), next to the division-by-zero check. An
-  `unsafe` block keeps the plain operators. Unsigned arithmetic is checked
-  too, so `i - 1` for `i: u32 = 0` is a violation; arithmetic meant to wrap,
-  such as a hash, calls `wrapping_add`, `wrapping_sub` or `wrapping_mul`
-  (`h.wrapping_mul(p)`), which compute the plain operator's result modulo 2^N
-  and are support names like `unchecked_div`. `a << n` and `a >> n` lower to
-  `cpp2::checked_shift(a) << n`, which for an integer `a` reports a count
-  that is negative or not less than the promoted width and otherwise passes
-  `a`, such as a stream, to the operator, except for a literal count, which
-  the compiler checks; `<<=` and `>>=` lower to
-  `checked_shl_assign` and `checked_shr_assign`. `T(x)` that converts by
-  `static_cast`, other than of a literal, converts
-  `cpp2::checked_conversion<T>(x)`, which reports a floating-point or
-  integer value out of an integer `T`'s range, or an integer that is not a
-  value of an enumeration `T`. Touches
-  `src/cpp1_expression_renderer.cpp` (`render_checked_arithmetic`,
-  `render_checked_shift`, `checked_conversion`, `wrapping_names`), `src/include_policy.cpp`, `src/lowering.cpp`,
-  `src/emitter.cpp`, `runtime/cpp2checked.h` and `src/clang/idioms.cpp`
-  (`checked_operator`, which binds a helper call as its operator).

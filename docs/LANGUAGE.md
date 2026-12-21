@@ -2342,7 +2342,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   chain or a list. Only the whole clause may be a list, so
   `next (a, b) + 1` is `comma-operator`, and a second clause,
   `next i++ next j++`, is `next-clause-list`
-  ([experiments/next-list.md](experiments/next-list.md)). A range `for`'s `next` clause precedes `do (e)`, so it
+  ([language/next-list.md](language/next-list.md)). A range `for`'s `next` clause precedes `do (e)`, so it
   is outside the parameter's scope: in `for v next i++ do (i)` it names the
   enclosing `i`. `next` right after `for` is the range when `do`, `next` or
   an operator follows it, so `for next do (x)` iterates an object named
@@ -3663,7 +3663,7 @@ leaves open.
   `wrapping_sub` and `wrapping_mul` request), a shift a count out of range,
   and `T(x)` to an integer or enumeration type a value `T` does not hold,
   through `cpp2::arithmetic_safety`
-  ([experiments/checked-arithmetic.md](experiments/checked-arithmetic.md)).
+  ([language/checked-arithmetic.md](language/checked-arithmetic.md)).
   An `unsafe` block keeps the plain operators.
 - **Standard library preconditions.** A standard library call outside its
   preconditions, as `v.front()` of an empty vector, is checked by the
@@ -3740,9 +3740,9 @@ leaves open.
   value, or what an `out` or reference parameter names, as
   `v.push_back(x&)` for an `inout v`, still there when the function
   returns, unless `-no-escaping-store`
-  ([experiments/escaping-store.md](experiments/escaping-store.md)).
+  ([language/escaping-store.md](language/escaping-store.md)).
   `-no-invalidated-view` turns the check off.
-  [experiments/invalidated-view.md](experiments/invalidated-view.md) gives
+  [language/invalidated-view.md](language/invalidated-view.md) gives
   the rules, the markings, borrow rules files, the assumptions and the
   limits.
 - **Deleting through a base.** Converting an owner of a `D` to
@@ -3778,7 +3778,7 @@ leaves open.
   (`k: () = unsafe { m(); };`), is `unsafe-scope`. `unsafe` is a
   contextual keyword: it begins a block only at the start of a statement
   and before `{`, and is otherwise a name, as in `unsafe := 1;`
-  ([experiments/unsafe.md](experiments/unsafe.md)).
+  ([language/unsafe.md](language/unsafe.md)).
 
 ## Metafunctions
 

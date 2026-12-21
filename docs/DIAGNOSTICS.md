@@ -94,7 +94,7 @@ Clang gives the Cpp2 code.
 | `cpp1-prefix-dereference` | a prefix `*p` |  |
 | `cpp1-prefix-increment` | a prefix `++x` or `--x` |  |
 | `cpp1-reference-type` | a Cpp1 reference type `T&` or `&T` | [LANGUAGE.md, Types](LANGUAGE.md#types): No Cpp1 references |
-| `cpp1-requires-parameter` | a requires-expression parameter in Cpp1 syntax | [experiments/cpp2-requires-parameters.md, Rules and diagnostics](experiments/cpp2-requires-parameters.md#rules-and-diagnostics) |
+| `cpp1-requires-parameter` | a requires-expression parameter in Cpp1 syntax | [language/cpp2-requires-parameters.md, Rules and diagnostics](language/cpp2-requires-parameters.md#rules-and-diagnostics) |
 | `cpp1-specifier` | a Cpp1 specifier, template header or requires-clause in Cpp2 code | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Cpp1 specifiers |
 | `cpp1-statement` | a Cpp1 statement (`switch`, `goto`, ...) | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Cpp1 declarations |
 | `cpp1-std-forward` | `std::forward` | [LANGUAGE.md, Moves and last use](LANGUAGE.md#moves-and-last-use): Explicit moves are `move x` |
@@ -239,7 +239,7 @@ Clang gives the Cpp2 code.
 | `interpolation-lifetime` | a string interpolation in a `==` constant | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Interpolation |
 | `invalid-alias` | a malformed alias declaration |  |
 | `invalid-base` | a malformed base declaration | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): `this` outside a type |
-| `invalid-borrow-rules` | a borrow rules file that cannot be read or parsed | [experiments/invalidated-view.md, Borrow rules files](experiments/invalidated-view.md#borrow-rules-files) |
+| `invalid-borrow-rules` | a borrow rules file that cannot be read or parsed | [language/invalidated-view.md, Borrow rules files](language/invalidated-view.md#borrow-rules-files) |
 | `invalid-capture` | a `$` capture where no capture is allowed | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Interpolation |
 | `invalid-catch-parameter` | a malformed catch parameter | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Cpp1 declarations |
 | `invalid-condition-binding` | a binding pattern test that is malformed or binds a name twice | [experiments/condition-bindings.md, Rules and diagnostics](experiments/condition-bindings.md#rules-and-diagnostics) |

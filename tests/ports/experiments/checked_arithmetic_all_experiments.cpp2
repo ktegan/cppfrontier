@@ -1,4 +1,4 @@
-// docs/experiments/checked-arithmetic.md: with every experiment enabled,
+// docs/language/checked-arithmetic.md: with every experiment enabled,
 // integer arithmetic is checked in a lazy object's use, a next
 // list, a default argument, a delegated member function and after a hoisted
 // `?`, and not in an unsafe block.

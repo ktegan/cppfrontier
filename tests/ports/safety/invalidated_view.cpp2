@@ -1,0 +1,35 @@
+// The invalidated-view check (docs/language/invalidated-view.md): what
+// keeps a borrow valid. An element assignment through an accessor, a loop
+// that takes erase's result, a Cpp2 function that does not change its inout
+// argument's data, and a forward argument.
+#include <iostream>
+#include <string>
+#include <vector>
+
+holder: type = {
+    items: std::vector<std::string> = ();
+    add: (inout this, x: std::string) = { items.push_back(x); }
+    first: (in this) -> forward std::string = items[0];
+    count: (inout this) -> i64 = { return items.ssize(); }
+}
+
+look: (forward x: std::vector<int>) = { std::cout << x.size() << "\n"; }
+
+main: () = {
+    v: std::vector<int> = (1, 2, 3, 2);
+    p := v[0]&;
+    i := 1;
+    v[i] = 5;
+    look(v);
+    std::cout << p* << "\n";
+    it := v.begin();
+    while it != v.end() {
+        if it* == 2 { it = v.erase(it); }
+        else { it++; }
+    }
+    std::cout << v.size() << "\n";
+    h: holder = ();
+    h.add("first");
+    r := h.first()&;
+    std::cout << h.count() << " " << r* << "\n";
+}

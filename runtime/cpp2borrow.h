@@ -1,5 +1,5 @@
 // The borrow attributes of cppfrontier's invalidated-view check
-// (docs/experiments/invalidated-view.md), for Cpp1 headers. Each macro is the
+// (docs/language/invalidated-view.md), for Cpp1 headers. Each macro is the
 // attribute where `__has_cpp_attribute` reports it, else the same marking as
 // a `clang::annotate` text, which cppfrontier reads alike, else nothing.
 // cppfrontier's Clang accepts `gsl::lifetime_const` and the `cpp2::`

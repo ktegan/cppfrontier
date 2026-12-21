@@ -191,7 +191,9 @@ patches listed in `runtime/README.md`, under upstream's license
 ## Documentation
 
 - [docs/LANGUAGE.md](docs/LANGUAGE.md): the language rules where the Cpp2
-  documentation is silent or open to more than one reading.
+  documentation is silent or open to more than one reading;
+  [docs/language/](docs/language/) has a page with the motivation, prior art
+  and an example for some of its features and for `-checked-arithmetic`.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the pipeline, modules, Cpp2
   coverage, and verification layers.
 - [docs/UPSTREAM_DIFFERENCES.md](docs/UPSTREAM_DIFFERENCES.md): every known

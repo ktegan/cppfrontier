@@ -119,7 +119,7 @@ target_link_libraries(cppfrontier PRIVATE
   foonathan::lexy
 )
 target_compile_definitions(cppfrontier PUBLIC CPPFRONTIER_VERSION="${PROJECT_VERSION}")
-# The borrow rules that ship with the compiler (experiment invalidated-view).
+# The borrow rules that ship with the compiler (the invalidated-view check).
 target_compile_definitions(cppfrontier PRIVATE
   CPPFRONTIER_BORROW_RULES="${CMAKE_CURRENT_SOURCE_DIR}/runtime/borrow-rules.txt")
 
@@ -276,13 +276,13 @@ add_executable(cppfrontier-tests
   tests/unit/declaration_bindings_test.cpp
   tests/unit/declaration_order_test.cpp
   tests/unit/emitter_test.cpp
-  tests/unit/experiment_checked_arithmetic_test.cpp
+  tests/unit/checked_arithmetic_test.cpp
   tests/unit/operand_types_test.cpp
   tests/unit/dangling_view_test.cpp
   tests/unit/experiment_defer_test.cpp
-  tests/unit/experiment_escaping_store_test.cpp
+  tests/unit/escaping_store_test.cpp
   tests/unit/experiment_exclusivity_test.cpp
-  tests/unit/experiment_unsafe_test.cpp
+  tests/unit/unsafe_test.cpp
   tests/unit/experiment_destructuring_test.cpp
   tests/unit/experiment_given_test.cpp
   tests/unit/experiment_trait_test.cpp
@@ -290,14 +290,14 @@ add_executable(cppfrontier-tests
   tests/unit/experiment_patterns_test.cpp
   tests/unit/experiment_condition_bindings_test.cpp
   tests/unit/experiment_let_else_test.cpp
-  tests/unit/experiment_next_list_test.cpp
+  tests/unit/next_list_test.cpp
   tests/unit/experiment_try_operator_test.cpp
   tests/unit/experiment_newtype_test.cpp
   tests/unit/experiment_delegate_test.cpp
   tests/unit/experiment_linear_test.cpp
   tests/unit/experiment_use_after_move_test.cpp
   tests/unit/experiment_integer_narrowing_test.cpp
-  tests/unit/experiment_invalidated_view_test.cpp
+  tests/unit/invalidated_view_test.cpp
   tests/unit/experiment_interface_defaults_test.cpp
   tests/unit/experiment_sealed_test.cpp
   tests/unit/experiment_lazy_test.cpp

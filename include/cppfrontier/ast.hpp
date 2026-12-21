@@ -264,7 +264,7 @@ enum class statement_kind : std::uint8_t {
     contract_statement,
     // Experiment `defer`: a block that runs when its enclosing block exits.
     defer_statement,
-    // Experiment `unsafe`: a block whose runtime checks are not emitted.
+    // An `unsafe` block: a block whose runtime checks are not emitted.
     unsafe_block,
 };
 

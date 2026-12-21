@@ -1,6 +1,6 @@
 // flags: -experiment=exclusivity -checked-arithmetic
 // errors-from: clang
-// Source: docs/experiments/checked-arithmetic.md. An operator that
+// Source: docs/language/checked-arithmetic.md. An operator that
 // checked-arithmetic lowers to a cpp2::checked_* helper is still checked as
 // the operator function that the helper calls on a class: `a += a` and
 // `a -= a.n` pass `a` to an `inout` parameter while the other operand reads it.

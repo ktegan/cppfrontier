@@ -4,7 +4,7 @@
 
 #include <cctype>
 
-// The experiment `invalidated-view`: a flow analysis of each function body,
+// The `invalidated-view` check: a flow analysis of each function body,
 // in each instantiation, that follows what each borrow, a value that refers
 // into another object's storage, depends on, and reports a use of one after
 // a non-const use of the object whose data it refers into, or the end of
