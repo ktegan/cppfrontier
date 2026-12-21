@@ -1,9 +1,7 @@
 #pragma once
 
 #include <algorithm>
-#include <atomic>
 #include <functional>
-#include <mutex>
 #include <string>
 #include <vector>
 
@@ -50,18 +48,13 @@ struct file_request final {
 struct file_result final {
     std::uint64_t index = 0;
     translation_result translation;
-    bool completed = false;
 };
 
 class parallel_translator final {
 public:
     explicit parallel_translator(unsigned worker_count = 0) noexcept;
-    // Stops the batches in progress; a cancel that stops no request stops the
-    // next batch instead. Requests not yet started are returned with
-    // `completed` false.
-    void request_cancel();
     // A request whose translation throws completes with an `internal-error` diagnostic.
-    // `finish`, if given, runs on each completed result in the worker that
+    // `finish`, if given, runs on each result in the worker that
     // translated it, such as to compile it; an exception it throws is an
     // `internal-error` diagnostic of the result.
     [[nodiscard]] std::vector<file_result> translate_files(
@@ -69,14 +62,6 @@ public:
         const std::function<void(file_result&)>& finish = {});
 
 private:
-    struct batch;
-
     unsigned worker_count_;
-    std::mutex mutex_;
-    std::vector<batch*> running_;
-    // A cancel for the next batch.
-    bool pending_cancel_ = false;
-    // Whether the current cancel has stopped a request of a running batch.
-    bool cancel_effective_ = false;
 };
 }

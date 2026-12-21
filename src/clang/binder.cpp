@@ -1868,11 +1868,6 @@ auto bind_facts(const lowered_unit& lowered, ASTContext& context) -> std::unique
     return result;
 }
 
-auto facts_analysis(const lowered_unit& lowered, std::function<void(const clang_facts&)> use)
-    -> std::function<void(ASTContext&, Sema&)> {
-    return [&lowered, use = std::move(use)](ASTContext& context, Sema&) { use(*bind_facts(lowered, context)); };
-}
-
 auto bind_translation(const clang_session& session, const lowered_unit& lowered, const std::string& path,
                       const std::vector<clang_file>& files) -> bound_translation {
     using clock = std::chrono::steady_clock;

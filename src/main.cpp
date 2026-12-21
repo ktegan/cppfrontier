@@ -1023,13 +1023,12 @@ int main(int argc, char** argv) {
         }
         const auto* result = next_result != results.end() && next_result->index == index
             ? &*next_result++ : nullptr;
-        if (result != nullptr && !result->completed) input.failure = "was not translated";
         auto issues = std::vector<std::string>{};
         // Printed with the errors, or after the status line when there are none.
         auto warnings = std::vector<std::string>{};
         if (!input.failure.empty()) issues.push_back(input.name + ": error: " + input.failure);
         auto& outcome = outcomes[index];
-        if (result != nullptr && result->completed) {
+        if (result != nullptr) {
             const auto& translation = result->translation;
             out << translation.printed;
             for (const auto& issue : translation.diagnostics) {
@@ -1062,7 +1061,7 @@ int main(int argc, char** argv) {
         }
         // A failed translation or compilation removes its earlier output, source
         // map and dependency file, so a build cannot use those instead.
-        if (result != nullptr && (!result->completed || result->translation.has_errors() || outcome.failed)) {
+        if (result != nullptr && (result->translation.has_errors() || outcome.failed)) {
             for (const auto& path : {input.output, values.source_map, values.dependency_file}) {
                 auto error = std::error_code{};
                 if (!path.empty() && path != "stdout" && read_path(input, result->translation, path).empty() &&

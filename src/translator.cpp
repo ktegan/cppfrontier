@@ -8,7 +8,7 @@
 #include <cctype>
 #include <cstdint>
 #include <future>
-#include <mutex>
+#include <atomic>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -707,31 +707,14 @@ auto internal_error(std::string_view what) -> translation_result {
 
 }
 
-struct parallel_translator::batch final {
-    std::atomic<bool> cancelled{false};
-};
-
 parallel_translator::parallel_translator(unsigned worker_count) noexcept
     : worker_count_{worker_count ? worker_count : std::max(1u, std::thread::hardware_concurrency())} {}
-
-void parallel_translator::request_cancel() {
-    const auto lock = std::lock_guard{mutex_};
-    if (running_.empty()) pending_cancel_ = true;
-    for (auto* running : running_) running->cancelled.store(true, std::memory_order_relaxed);
-    cancel_effective_ = false;
-}
 
 std::vector<file_result> parallel_translator::translate_files(const std::vector<file_request>& requests,
                                                               const std::function<void(file_result&)>& finish) {
     auto results = std::vector<file_result>(requests.size());
     for (std::size_t index = 0; index < requests.size(); ++index) {
         results[index].index = requests[index].index;
-    }
-    auto state = batch{};
-    {
-        const auto lock = std::lock_guard{mutex_};
-        state.cancelled.store(std::exchange(pending_cancel_, false), std::memory_order_relaxed);
-        running_.push_back(&state);
     }
     const auto local_translator = translator{};
     auto next = std::atomic<std::size_t>{0};
@@ -753,11 +736,10 @@ std::vector<file_result> parallel_translator::translate_files(const std::vector<
     };
     for (std::size_t worker = 0; worker < task_count; ++worker) {
         futures.emplace_back(std::async(std::launch::async, [&] {
-            while (!state.cancelled.load(std::memory_order_relaxed)) {
+            for (;;) {
                 const auto index = next.fetch_add(1, std::memory_order_relaxed);
                 if (index >= requests.size()) break;
                 results[index].translation = translate(index);
-                results[index].completed = true;
                 if (!finish) continue;
                 auto& diagnostics = results[index].translation.diagnostics;
                 try {
@@ -773,18 +755,6 @@ std::vector<file_result> parallel_translator::translate_files(const std::vector<
         }));
     }
     for (auto& future : futures) future.get();
-
-    const auto lock = std::lock_guard{mutex_};
-    std::erase(running_, &state);
-    if (state.cancelled.load(std::memory_order_relaxed)) {
-        const auto stopped = std::any_of(results.begin(), results.end(),
-            [](const file_result& result) { return !result.completed; });
-        cancel_effective_ = cancel_effective_ || stopped;
-        if (running_.empty()) {
-            pending_cancel_ = !cancel_effective_;
-            cancel_effective_ = false;
-        }
-    }
     return results;
 }
 

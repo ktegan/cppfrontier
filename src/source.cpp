@@ -571,19 +571,6 @@ auto source_text::cpp2_sections() const -> std::vector<section_range> {
     return sections_;
 }
 
-auto category_name(source_category category) noexcept -> std::string_view {
-    switch (category) {
-    case source_category::empty: return "empty";
-    case source_category::comment: return "comment";
-    case source_category::import: return "import";
-    case source_category::preprocessor: return "preprocessor";
-    case source_category::cpp1: return "cpp1";
-    case source_category::cpp2: return "cpp2";
-    case source_category::raw_string: return "raw_string";
-    }
-    return "cpp1";
-}
-
 auto continues_line(const source_text& source, std::size_t index) -> bool {
     return index < source.lines().size() && source.lines()[index].spliced;
 }

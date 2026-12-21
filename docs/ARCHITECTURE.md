@@ -414,16 +414,8 @@ The project, its namespace, include paths and targets are named
   kind `free`, the member functions of `x`'s type that `args` select when
   the name finds them, and else any function of its name.
 - `src/declaration_order.hpp`, `src/declaration_order.cpp`: the dependency
-  graph of emitted pieces. A node has a sort key (rank, line, column, kind)
-  and may have a parent, a compound node such as a preprocessor region,
-  whose children are ordered among themselves; an edge between nodes of
-  different parents counts between the ancestors that share one.
-  `dependency_schedule` tracks what each node still waits for as nodes are
-  emitted and edges are added or removed. `sort_dependencies` is Kahn's
-  algorithm, taking the ready node of lowest key; when none is ready it
-  offers the earliest cycle that needs no other to a split callback, and
-  if that changes nothing it emits the cycle's first node and records a
-  shortest cycle through it. The component search
+  graph of emitted pieces. A node has a sort key (rank, line, column,
+  kind). The component search
   (`strongly_connected_components`) is iterative. `break_cycles` removes
   edges until no node needs itself, offering each strongly connected
   component to a split callback, and returns a shortest cycle through the
@@ -847,8 +839,7 @@ translator and Clang, and none of them includes Clang's:
   is its own library, `cppfrontier_clang`.
 - `src/clang/binder.hpp`: `clang_facts`, the `facts` of one parsed
   translation, and the ways to build them: `bind_translation` parses a
-  `lowered_unit` with a `clang_session` and binds it, `facts_analysis`
-  binds inside `clang_object_options::analyze`, and `bind_facts` binds an
+  `lowered_unit` with a `clang_session` and binds it, and `bind_facts` binds an
   `ASTContext` already parsed. The binder walks the AST of the main file
   and the lowered `.h2` headers, instantiations included, and finds the
   Cpp2 node each Clang node's location was made for in its file's lowered
@@ -1762,8 +1753,6 @@ lists the rules shaped by lowering's types, which it reads before Clang.
   (`typename`, `template`) by the entry it binds to, and by lookup where
   the text has no source position. Types in a function body render their
   expressions with the body's options (`with_body_expressions`).
-- Whole-file cancellation is the only cancellation mode. Requests are checked
-  between files; a translation already in progress is not interrupted.
 - Typed `out` parameters use `cpp2::impl::out<T>`. Assignment to an out
   parameter lowers to `.construct(...)`; other uses read through `.value()`,
   and explicit `out x` call arguments lower to `cpp2::impl::out(&x)`, as

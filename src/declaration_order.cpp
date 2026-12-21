@@ -16,15 +16,11 @@ constexpr auto none = dependency_graph::none;
 
 }
 
-auto dependency_graph::add_node(key value, node_id parent) -> node_id {
+auto dependency_graph::add_node(key value) -> node_id {
     const auto node = keys_.size();
     keys_.push_back(value);
-    parents_.push_back(parent);
-    depths_.push_back(parent == none ? 0 : depths_[parent] + 1);
-    children_.emplace_back();
     needs_.emplace_back();
     needed_by_.emplace_back();
-    (parent == none ? roots_ : children_[parent]).push_back(node);
     return node;
 }
 
@@ -40,72 +36,6 @@ auto dependency_graph::remove_edge(edge_id id) -> void {
     if (edges_[id].removed) return;
     edges_[id].removed = true;
     removed_.push_back(id);
-}
-
-auto dependency_graph::lifted(edge_id id) const -> std::pair<node_id, node_id> {
-    auto from = edges_[id].from;
-    auto to = edges_[id].to;
-    while (depths_[from] > depths_[to]) from = parents_[from];
-    while (depths_[to] > depths_[from]) to = parents_[to];
-    if (from == to) return {none, none};
-    while (parents_[from] != parents_[to]) {
-        from = parents_[from];
-        to = parents_[to];
-    }
-    return {from, to};
-}
-
-dependency_schedule::dependency_schedule(const dependency_graph& graph) : graph_{graph} {
-    sync([](node_id) {});
-}
-
-auto dependency_schedule::add(edge_id id) -> void {
-    const auto [from, to] = graph_.lifted(id);
-    lifted_.push_back({from, to});
-    counted_.push_back(false);
-    if (from == none || graph_.edge_at(id).removed || emitted_[from] || emitted_[to]) return;
-    counted_[id] = true;
-    ++waiting_[from];
-    dependents_[to].push_back(id);
-    needs_[from].push_back(id);
-}
-
-auto dependency_schedule::emit(node_id node, const std::function<void(node_id)>& became_ready)
-    -> void {
-    emitted_[node] = true;
-    for (const auto id : dependents_[node]) {
-        if (!counted_[id]) continue;
-        counted_[id] = false;
-        const auto from = lifted_[id].first;
-        if (--waiting_[from] == 0 && !emitted_[from]) became_ready(from);
-    }
-}
-
-auto dependency_schedule::sync(const std::function<void(node_id)>& became_ready) -> void {
-    const auto known_nodes = waiting_.size();
-    waiting_.resize(graph_.size());
-    emitted_.resize(graph_.size());
-    dependents_.resize(graph_.size());
-    needs_.resize(graph_.size());
-    for (; known_edges_ < graph_.edge_count(); ++known_edges_) add(known_edges_);
-    for (; known_removed_ < graph_.removed_edges().size(); ++known_removed_) {
-        const auto id = graph_.removed_edges()[known_removed_];
-        if (!counted_[id]) continue;
-        counted_[id] = false;
-        const auto from = lifted_[id].first;
-        if (--waiting_[from] == 0 && !emitted_[from]) became_ready(from);
-    }
-    for (auto node = known_nodes; node < graph_.size(); ++node) {
-        if (waiting_[node] == 0) became_ready(node);
-    }
-}
-
-auto dependency_schedule::waiting_for(node_id node) const -> std::vector<node_id> {
-    auto result = std::vector<node_id>{};
-    for (const auto id : needs_[node]) {
-        if (counted_[id]) result.push_back(lifted_[id].second);
-    }
-    return result;
 }
 
 auto strongly_connected_components(
@@ -159,140 +89,6 @@ auto strongly_connected_components(
     }
     return result;
 }
-
-auto shortest_cycle(const dependency_graph& graph, std::span<const node_id> nodes, node_id node)
-    -> std::vector<edge_id> {
-    auto inside = std::vector<bool>(graph.size(), false);
-    for (const auto member : nodes) inside[member] = true;
-    auto edges = std::unordered_map<node_id, std::vector<edge_id>>{};
-    for (edge_id id = 0; id < graph.edge_count(); ++id) {
-        if (graph.edge_at(id).removed) continue;
-        const auto [from, to] = graph.lifted(id);
-        if (from != none && inside[from] && inside[to]) edges[from].push_back(id);
-    }
-    // A search from `node` through what it needs, back to it.
-    auto reached_by = std::unordered_map<node_id, edge_id>{};
-    auto pending = std::queue<node_id>{};
-    pending.push(node);
-    while (!pending.empty()) {
-        const auto current = pending.front();
-        pending.pop();
-        for (const auto id : edges[current]) {
-            const auto next = graph.lifted(id).second;
-            if (next == node) {
-                auto result = std::vector<edge_id>{id};
-                for (auto at = current; at != node;) {
-                    const auto back = reached_by.at(at);
-                    result.push_back(back);
-                    at = graph.lifted(back).first;
-                }
-                std::ranges::reverse(result);
-                return result;
-            }
-            if (reached_by.try_emplace(next, id).second) pending.push(next);
-        }
-    }
-    return {};
-}
-
-auto sort_dependencies(dependency_graph& graph, const dependency_split& split) -> dependency_order {
-    auto result = dependency_order{};
-    auto schedule = dependency_schedule{graph};
-    const auto later = [&](node_id left, node_id right) {
-        return std::pair{graph.key_of(left), left} > std::pair{graph.key_of(right), right};
-    };
-    using ready_queue = std::priority_queue<node_id, std::vector<node_id>, decltype(later)>;
-    struct frame final {
-        node_id group;
-        ready_queue ready;
-    };
-    auto frames = std::vector<frame>{};
-    // The frame of each compound node being emitted, by node; the file's is `none`'s.
-    auto open = std::unordered_map<node_id, std::size_t>{};
-    auto started = std::vector<bool>(graph.size(), false);
-    auto forced = std::vector<bool>(graph.size(), false);
-    const auto push_ready = [&](node_id node) {
-        if (const auto found = open.find(graph.parent_of(node)); found != open.end()) {
-            frames[found->second].ready.push(node);
-        }
-    };
-    const auto enter = [&](node_id group) {
-        open.emplace(group, frames.size());
-        frames.push_back({group, ready_queue{later}});
-        for (const auto child : graph.children(group)) {
-            if (schedule.ready(child)) frames.back().ready.push(child);
-        }
-    };
-    enter(none);
-    while (!frames.empty()) {
-        auto& top = frames.back();
-        if (!top.ready.empty()) {
-            const auto node = top.ready.top();
-            top.ready.pop();
-            if (started[node] || (!schedule.ready(node) && !forced[node])) continue;
-            started[node] = true;
-            result.nodes.push_back(node);
-            if (graph.children(node).empty()) schedule.emit(node, push_ready);
-            else enter(node);
-            continue;
-        }
-        auto remaining = std::vector<node_id>{};
-        for (const auto child : graph.children(top.group)) {
-            if (!started[child]) remaining.push_back(child);
-        }
-        if (remaining.empty()) {
-            const auto group = top.group;
-            open.erase(group);
-            frames.pop_back();
-            if (group != none) schedule.emit(group, push_ready);
-            continue;
-        }
-        // Each waits for another: the first cycle that needs no other.
-        auto inside = std::vector<bool>(graph.size(), false);
-        for (const auto node : remaining) inside[node] = true;
-        const auto components = strongly_connected_components(graph.size(), remaining,
-            [&](node_id node) {
-                auto next = schedule.waiting_for(node);
-                std::erase_if(next, [&](node_id other) { return !inside[other]; });
-                return next;
-            });
-        auto chosen = std::span<const node_id>{};
-        auto first = none;
-        for (const auto& members : components.members) {
-            const auto needs_other = std::ranges::any_of(members, [&](node_id node) {
-                return std::ranges::any_of(schedule.waiting_for(node), [&](node_id other) {
-                    return inside[other] && components.component[other] != components.component[node];
-                });
-            });
-            if (needs_other) continue;
-            const auto earliest = *std::ranges::min_element(members, [&](node_id left, node_id right) {
-                return std::pair{graph.key_of(left), left} < std::pair{graph.key_of(right), right};
-            });
-            if (first == none || later(first, earliest)) {
-                first = earliest;
-                chosen = members;
-            }
-        }
-        auto cycle = std::vector<node_id>(chosen.begin(), chosen.end());
-        std::ranges::sort(cycle, [&](node_id left, node_id right) { return later(right, left); });
-        const auto size = graph.size();
-        const auto edges = graph.edge_count();
-        const auto removed = graph.removed_edges().size();
-        if (split && split(graph, cycle) &&
-            (graph.size() != size || graph.edge_count() != edges ||
-             graph.removed_edges().size() != removed)) {
-            started.resize(graph.size());
-            forced.resize(graph.size());
-            schedule.sync(push_ready);
-            continue;
-        }
-        result.cycles.push_back(shortest_cycle(graph, cycle, first));
-        forced[first] = true;
-        frames.back().ready.push(first);
-    }
-    return result;
-}
-
 
 auto break_cycles(dependency_graph& graph, const dependency_split& split)
     -> std::vector<std::vector<edge_id>> {

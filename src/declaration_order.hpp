@@ -15,11 +15,7 @@
 namespace cppfrontier {
 
 // The pieces of emitted output and what each needs emitted before it. An
-// edge `from -> to` means `to` comes before `from`. A node may have a parent:
-// a compound node, such as a preprocessor region, whose children are ordered
-// among themselves and emitted together where it is. An edge between nodes
-// of different compound nodes is taken as an edge between the ancestors of
-// its ends that share a parent.
+// edge `from -> to` means `to` comes before `from`.
 class dependency_graph final {
 public:
     using node_id = std::size_t;
@@ -44,18 +40,13 @@ public:
         bool removed = false;
     };
 
-    auto add_node(key value, node_id parent = none) -> node_id;
+    auto add_node(key value) -> node_id;
     // `from` needs `to` emitted first.
     auto add_edge(node_id from, node_id to, std::string reason = {}) -> edge_id;
     auto remove_edge(edge_id id) -> void;
 
     [[nodiscard]] auto size() const -> std::size_t { return keys_.size(); }
     [[nodiscard]] auto key_of(node_id node) const -> const key& { return keys_[node]; }
-    [[nodiscard]] auto parent_of(node_id node) const -> node_id { return parents_[node]; }
-    // The children of `group`, the nodes without a parent for `none`.
-    [[nodiscard]] auto children(node_id group) const -> const std::vector<node_id>& {
-        return group == none ? roots_ : children_[group];
-    }
     [[nodiscard]] auto edge_count() const -> std::size_t { return edges_.size(); }
     [[nodiscard]] auto edge_at(edge_id id) const -> const edge& { return edges_[id]; }
     // The edges from and to a node, removed ones included.
@@ -65,58 +56,15 @@ public:
     [[nodiscard]] auto needed_by(node_id node) const -> const std::vector<edge_id>& {
         return needed_by_[node];
     }
-    // The ends of an edge raised to the ancestors that share a parent, or
-    // `none` twice when one end holds the other.
-    [[nodiscard]] auto lifted(edge_id id) const -> std::pair<node_id, node_id>;
     // The edges removed so far, in order.
     [[nodiscard]] auto removed_edges() const -> const std::vector<edge_id>& { return removed_; }
 
 private:
     std::vector<key> keys_;
-    std::vector<node_id> parents_;
-    std::vector<std::size_t> depths_;
-    std::vector<std::vector<node_id>> children_;
-    std::vector<node_id> roots_;
     std::vector<edge> edges_;
     std::vector<std::vector<edge_id>> needs_;
     std::vector<std::vector<edge_id>> needed_by_;
     std::vector<edge_id> removed_;
-};
-
-// Which nodes of a graph are emitted, and how many nodes each still waits
-// for through the edges that are not removed, as lifted. A compound node is
-// emitted when its children are. It follows edits of the graph at `sync`.
-class dependency_schedule final {
-public:
-    using node_id = dependency_graph::node_id;
-
-    explicit dependency_schedule(const dependency_graph& graph);
-
-    [[nodiscard]] auto ready(node_id node) const -> bool { return waiting_[node] == 0; }
-    [[nodiscard]] auto emitted(node_id node) const -> bool { return emitted_[node]; }
-    // Marks `node` emitted and calls `became_ready` with each node not yet
-    // emitted that then waits for nothing.
-    auto emit(node_id node, const std::function<void(node_id)>& became_ready) -> void;
-    // Takes in the nodes and edges added and the edges removed since the
-    // last call, calling `became_ready` as `emit` does.
-    auto sync(const std::function<void(node_id)>& became_ready) -> void;
-    // The nodes not yet emitted that `node` needs directly, as lifted.
-    [[nodiscard]] auto waiting_for(node_id node) const -> std::vector<node_id>;
-
-private:
-    auto add(dependency_graph::edge_id id) -> void;
-
-    const dependency_graph& graph_;
-    std::vector<std::size_t> waiting_;
-    std::vector<bool> emitted_;
-    // Each edge's lifted ends, and whether it still counts as waited for.
-    std::vector<std::pair<node_id, node_id>> lifted_;
-    std::vector<bool> counted_;
-    // The lifted edges that end and that begin at each node.
-    std::vector<std::vector<dependency_graph::edge_id>> dependents_;
-    std::vector<std::vector<dependency_graph::edge_id>> needs_;
-    std::size_t known_edges_ = 0;
-    std::size_t known_removed_ = 0;
 };
 
 // Visits `root` and, before it, what it needs, depth first and without
@@ -236,27 +184,11 @@ struct dependency_components final {
     const std::function<std::vector<dependency_graph::node_id>(dependency_graph::node_id)>& edges_of)
     -> dependency_components;
 
-// The edges of a shortest cycle through `node` among `nodes`, through the
-// lifted edges not removed whose ends are both in `nodes`; empty when none.
-[[nodiscard]] auto shortest_cycle(const dependency_graph& graph,
-                                  std::span<const dependency_graph::node_id> nodes,
-                                  dependency_graph::node_id node)
-    -> std::vector<dependency_graph::edge_id>;
-
-// Called when the sort finds the nodes of `cycle`, children of one parent,
-// waiting for each other and for nothing else not yet emitted. It may split
-// a node, adding nodes and edges and removing edges, and returns whether it
-// changed the graph.
+// Called by `break_cycles` with the nodes of `cycle`, which need each other.
+// It may split a node, adding nodes and edges and removing edges, and
+// returns whether it changed the graph.
 using dependency_split = std::function<bool(dependency_graph& graph,
                                             std::span<const dependency_graph::node_id> cycle)>;
-
-struct dependency_order final {
-    // Each node once, a compound node right before its children.
-    std::vector<dependency_graph::node_id> nodes;
-    // For each cycle that no split broke, the edges of a shortest cycle
-    // through its first node, which was then emitted before what it needs.
-    std::vector<std::vector<dependency_graph::edge_id>> cycles;
-};
 
 // Removes edges until no node needs itself through others: each cycle, as
 // the nodes of a strongly connected component, lowest key first, is given to
@@ -286,11 +218,5 @@ using node_filter = std::function<bool(dependency_graph::node_id)>;
 [[nodiscard]] auto sort_by_first_need(const dependency_graph& graph, const node_filter& fixed,
                                       const node_filter& passing = {})
     -> first_need_order;
-
-// Kahn's algorithm: emits the ready node of lowest key, so the order of keys
-// is kept wherever the edges allow it. When nodes remain and none is ready,
-// `split` is offered the cycle of the first key that needs no other cycle.
-[[nodiscard]] auto sort_dependencies(dependency_graph& graph, const dependency_split& split = {})
-    -> dependency_order;
 
 }

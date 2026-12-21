@@ -254,11 +254,6 @@ struct cpp1_condition_operand final {
                                         type_parse_options type_options = {},
                                         source_span span = {}) -> type_id;
 
-// `type` with each `decltype(x)` of a deferred local or `out` parameter `x` in
-// `wrapped` replaced by `x`'s declared type, not that of its wrapper.
-[[nodiscard]] auto with_declared_types(
-    type_id type, const wrapped_parameter_list& wrapped)
-    -> type_id;
 // `type` with each `decltype(e)` and value argument rendered as in a function
 // body with `options`, where `x.f()` is a UFCS call, not a member call.
 [[nodiscard]] auto with_body_expressions(type_id type, const cpp1_expression_options& options)

@@ -62,8 +62,6 @@ public:
 
     // The member named `key` of an object, or null if absent or not an object.
     [[nodiscard]] auto find(std::string_view key) const -> const value*;
-    // The member named `key`, added as null if absent; requires an object.
-    auto operator[](std::string_view key) -> value&;
 
     friend auto operator==(const value&, const value&) -> bool = default;
 

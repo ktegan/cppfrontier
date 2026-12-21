@@ -168,11 +168,6 @@ private:
 [[nodiscard]] auto bind_facts(const lowered_unit& lowered, clang::ASTContext& context)
     -> std::unique_ptr<clang_facts>;
 
-// An analysis for `clang_object_options::analyze` that binds `lowered` and
-// passes the facts to `use`, while Clang's AST lives.
-[[nodiscard]] auto facts_analysis(const lowered_unit& lowered, std::function<void(const clang_facts&)> use)
-    -> std::function<void(clang::ASTContext&, clang::Sema&)>;
-
 // One parse of a translation and its facts.
 struct bound_translation final {
     clang_unit unit;

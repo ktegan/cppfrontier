@@ -300,11 +300,6 @@ auto checked_operator(const CallExpr* call, const FunctionDecl*& target) -> bool
     return true;
 }
 
-auto capture_name(llvm::StringRef name) -> bool {
-    return name.size() > 1 && name[0] == '_' &&
-        std::all_of(name.begin() + 1, name.end(), [](char value) { return std::isdigit(static_cast<unsigned char>(value)); });
-}
-
 auto initialized_member(const CXXCtorInitializer* initializer) -> const FieldDecl* {
     return initializer->isWritten() ? initializer->getMember() : nullptr;
 }

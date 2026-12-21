@@ -3998,12 +3998,6 @@ auto declared_types(type_id type,
 
 }
 
-auto with_declared_types(
-    type_id type, const wrapped_parameter_list& wrapped)
-    -> type_id {
-    return declared_types(std::move(type), wrapped, nullptr, {}, nullptr, 0);
-}
-
 auto with_declared_types(type_id type, const cpp1_expression_options& options) -> type_id {
     if (options.scopes != nullptr && options.point.valid()) {
         qualify_dependent_base_types(type, *options.scopes, options.point, options.context,

@@ -15,14 +15,6 @@ auto value::find(std::string_view key) const -> const value* {
     return nullptr;
 }
 
-auto value::operator[](std::string_view key) -> value& {
-    auto& members = as_object();
-    for (auto& [name, member] : members) {
-        if (name == key) return member;
-    }
-    return members.emplace_back(std::string{key}, value{}).second;
-}
-
 namespace {
 
 constexpr auto max_depth = 256;

@@ -78,7 +78,6 @@ private:
 [[nodiscard]] auto categorize_lines(std::string_view text,
                                     const experiment_set& experiments = {})
     -> std::vector<source_line>;
-[[nodiscard]] auto category_name(source_category category) noexcept -> std::string_view;
 // Whether line `index` continues the line before it, as `source_line::spliced`.
 [[nodiscard]] auto continues_line(const source_text& source, std::size_t index) -> bool;
 [[nodiscard]] auto code_begin_index(const source_text& source) -> std::size_t;

@@ -73,8 +73,6 @@ public:
 
     // The bytes the preambles hold in memory, or 0 without one.
     [[nodiscard]] auto preamble_size() const -> std::size_t;
-    // How many times a preamble was built.
-    [[nodiscard]] auto preamble_builds() const -> std::size_t;
     // Which preamble the last check parsed after.
     [[nodiscard]] auto last_preamble() const -> check_preamble;
 

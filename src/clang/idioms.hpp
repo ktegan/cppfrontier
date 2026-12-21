@@ -122,9 +122,6 @@ private:
     std::map<clang::FileID, bool> files_;
 };
 
-// Whether `name` is a capture's `_N`.
-[[nodiscard]] auto capture_name(llvm::StringRef name) -> bool;
-
 // The member that a constructor's written initializer, lowered from `x = a;`, initializes.
 [[nodiscard]] auto initialized_member(const clang::CXXCtorInitializer* initializer) -> const clang::FieldDecl*;
 

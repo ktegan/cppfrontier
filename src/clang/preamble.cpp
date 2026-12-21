@@ -472,7 +472,6 @@ struct document_checker::state final {
     std::string declared;
     std::vector<clang_file> declared_files;
     std::string refused;
-    std::size_t builds = 0;
     check_preamble last = check_preamble::none;
 
     // Keeps the preamble built, once it is, or when `wait`, once the build ends.
@@ -493,7 +492,6 @@ struct document_checker::state final {
                           const PreambleBounds& bounds,
                           const llvm::IntrusiveRefCntPtr<llvm::vfs::FileSystem>& file_system,
                           const clang_session& session, const std::vector<clang_file>& files) -> bool {
-        ++builds;
         directives = {build_preamble(invocation, buffer, bounds, file_system, session.pch_operations()),
                       buffer.getBuffer().substr(0, bounds.Size).str(), files, false};
         return directives.preamble.has_value();
@@ -626,7 +624,6 @@ auto document_checker::prepare(const lowered_unit& lowered, const std::string& p
     }
     // The thread has the invocation, the buffer and the file system to
     // itself, and Clang's instances that it makes.
-    ++state.builds;
     const auto bounds = PreambleBounds{static_cast<unsigned>(state.declared.size()), true};
     auto job = [invocation = std::move(invocation), buffer = std::move(buffer), file_system = std::move(file_system),
                 operations = session_->pch_operations(), bounds, before = std::move(before)] {
@@ -647,8 +644,6 @@ auto document_checker::preamble_size() const -> std::size_t {
     }
     return size + state_->declared.size() + state_->refused.size();
 }
-
-auto document_checker::preamble_builds() const -> std::size_t { return state_->builds; }
 
 auto document_checker::last_preamble() const -> check_preamble { return state_->last; }
 

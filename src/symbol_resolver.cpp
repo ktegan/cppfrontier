@@ -761,10 +761,4 @@ auto resolve_names_at(const ir_program& program, const scope_model& scopes,
     return resolve_all(program, scopes, {}, nullptr, texts, ends);
 }
 
-auto resolve_symbols(const ir_program& program, const scope_model& scopes,
-                     const token_list& section, const source_text* source)
-    -> std::vector<symbol_reference> {
-    return name_table{program, scopes, section, source}.references();
-}
-
 }
