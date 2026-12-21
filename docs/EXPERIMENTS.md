@@ -488,7 +488,9 @@ entry here is the reference for its exact rules and implementation.
   statement or range parameter, a let-else name, a pattern test's binding or
   a local that refers to an object is that object, or an element of it that
   overlaps all of it; one that a for-comprehension initializes, with a type
-  that does not own its values, is an element of its range; and a use of a name an inspect alternative binds is a
+  that does not own its values, is an element of its range; a call whose
+  result refers into what an operand owns, as `v.front()`, is an element of
+  that operand; and a use of a name an inspect alternative binds is a
   use of its subject. A mention is any outside a compile-time context (`sizeof`, `decltype`, template
   arguments), including captures and string interpolations. The receiver of
   a member or UFCS call, `x.f()`, `(x).f()` or the implicit `this` of

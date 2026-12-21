@@ -124,7 +124,15 @@ vector it is iterating over.
   `v[0]` or `pp*.x`. A dereferenced address `x&*` names `x`, so
   `add(x&*, x)` conflicts, but the dereference `p*` of a pointer local
   initialized with `x&` does not, as `p` may be reassigned: after
-  `p := x&;`, `add(x, p*)` is accepted.
+  `p := x&;`, `add(x, p*)` is accepted. A call whose result refers into
+  what an operand owns is an element of that operand: one whose callee
+  marks the operand `[[clang::lifetimebound]]` or whose body returns into
+  it, and, for a function of the standard library or the runtime, its
+  object or else an argument it takes by reference. So with
+  `f: (v: std::vector<int>, inout e: int)`, `f(v, v.front())` conflicts,
+  and so does `f(v, first(v))` for `first: (inout v) -> forward int = v[0]`,
+  while a result in what a pointer or view operand points to, as
+  `pointed(p)`'s through `p: *std::vector<int>`, is in no operand.
 - Distinct parts of an object are disjoint: `add(p.a, p.b)`,
   `add(p.a.x, p.a.y)`, `addb(p.b, p.a < 3)` and, inside a member function,
   `add(m, n)` are accepted. A part is the member path `p.a.x` of the

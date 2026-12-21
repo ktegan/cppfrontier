@@ -1,5 +1,6 @@
 #include <cppfrontier/pipeline.hpp>
 #include "check/check.hpp"
+#include "check/typed_detail.hpp"
 #include "facts.hpp"
 
 #include <algorithm>
@@ -791,9 +792,51 @@ private:
                 *exact = false;
             }
         }
+        if (const auto* operand = result_operand(text, *root)) {
+            if (exact != nullptr) *exact = false;
+            return bound_object(text, *operand, point, paths);
+        }
         if (single_name(text, *root)) return access_at(text, root->first, point, paths);
         const auto name = qualified_name(text, *root);
         return name.empty() ? access_path{} : access_of(name, point, {});
+    }
+
+    // The operand of a call whose result refers into what the operand owns,
+    // as `items.front()` does into `items`, by the callee's
+    // `[[clang::lifetimebound]]`, its body, or for one of the standard library
+    // or the runtime its object or an argument it binds by reference; null for
+    // a result that refers to no object, or into an operand that refers, as
+    // a view, rather than owns. Of several such operands, the first.
+    [[nodiscard]] auto result_operand(const expression_text& text, const expression& call) const
+        -> const expression* {
+        if (call.kind != expression_kind::call) return nullptr;
+        const auto callee = callee_at(text, call);
+        if (!callee || callee->constructor || callee->result == result_borrow::nothing) return nullptr;
+        const auto node = expression_node(text, call);
+        const auto category = node ? facts_.category(*node, context_) : std::nullopt;
+        const auto* type = type_at(node);
+        if ((!category || *category == value_category::prvalue) && (type == nullptr || !(type->pointer || type->refers))) {
+            return nullptr;
+        }
+        const auto [object, arguments] = typed_detail::operands(text, call, *callee);
+        const auto library = typed_detail::library(facts_.decl(callee->function).qualified_name);
+        const auto effect = callee->dispatched ? body_effect{} : facts_.effect(callee->function, false);
+        const auto owns = [&](const expression* operand) -> const expression* {
+            const auto* operand_type = operand != nullptr ? type_at(expression_node(text, *operand)) : nullptr;
+            return operand_type != nullptr && !operand_type->pointer && !operand_type->refers ? operand : nullptr;
+        };
+        if (object != nullptr &&
+            (callee->object_lifetimebound || effect.returns_object || library || callee->result != result_borrow::derived)) {
+            return owns(object);
+        }
+        for (auto index = std::size_t{0}; index < arguments.size(); ++index) {
+            const auto bound = index < callee->lifetimebound.size() && callee->lifetimebound[index];
+            const auto returned = index < effect.returns_parameters.size() && effect.returns_parameters[index];
+            const auto by_reference = !callee->object && library && index < callee->parameters.size() &&
+                callee->parameters[index] != passing::copy;
+            if (bound || returned || by_reference) return owns(arguments[index]);
+        }
+        return nullptr;
     }
 
     // The mentions of `mentions` in `node`.

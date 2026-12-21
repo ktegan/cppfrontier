@@ -191,6 +191,28 @@ TEST_CASE("a container and its element passed to one call, either of them inout,
     }
 }
 
+TEST_CASE("a call's result that refers into an operand is within that operand", "[experiments][exclusivity]") {
+    const auto result = translate(
+        "f: (in v: std::vector<int>, inout e: int) = { e = v.ssize(); }\n"
+        "first: (inout v: std::vector<int>) -> forward int = v[0];\n"
+        "pointed: (in p: *std::vector<int>) -> forward int = p*[0];\n"
+        "fp: (in p: *std::vector<int>, inout e: int) = { e = p*.ssize(); }\n"
+        "main: () = {\n"
+        "    items: std::vector<int> = (1, 2, 3);\n"
+        "    other: std::vector<int> = (4);\n"
+        "    f(items, items.front());\n"
+        "    f(items, first(items));\n"
+        "    f(other, items.front());\n"
+        "    p := items&;\n"
+        "    fp(p, pointed(p));\n"
+        "}\n");
+    // The result of `pointed(p)` is in what `p` points to, not in `p`.
+    const auto found = violations(result);
+    REQUIRE(found.size() == 2);
+    CHECK(found[0].span.begin.line == 8);
+    CHECK(found[1].span.begin.line == 9);
+}
+
 TEST_CASE("a call in a capture is checked where its function expression appears",
           "[experiments][exclusivity][hunt]") {
     const auto result = translate(std::string{callees} +
