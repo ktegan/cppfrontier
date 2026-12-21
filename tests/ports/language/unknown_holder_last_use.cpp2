@@ -4,11 +4,13 @@
 // `count` and `name`, Clang agrees, and the last use of `s` moves. A class
 // that `owns_data` describes is not reported: as `std::true_type` it moves
 // (`pinned`, which points at static text), as `std::false_type` it copies
-// (`cursor`). A standard view, which the translator knows refers, copies
+// (`cursor`, and `shape`, a class with a virtual function, which describes
+// what a `std::unique_ptr` to it owns). A standard view, which the translator knows refers, copies
 // too. Each holder is used after the last use.
 // unknown_holder_last_use_error.cpp2 has the classes that are reported, and
 // unknown_holder_copy_last_use.cpp2 a copy at the last use.
 #include <iostream>
+#include <memory>
 #include <string>
 #include <string_view>
 struct tracked {
@@ -22,7 +24,9 @@ struct name { std::string text; };
 struct pinned { const char* p; };
 struct cursor { const char* p; };
 template <> struct cpp2::owns_data<pinned> : std::true_type {};
+struct shape { const char* p = nullptr; virtual ~shape() = default; };
 template <> struct cpp2::owns_data<cursor> : std::false_type {};
+template <> struct cpp2::owns_data<shape> : std::false_type {};
 inline auto label_of(const tracked& t) -> const char* { return t.text.empty() ? "empty" : "full"; }
 take: (copy t: tracked) = std::cout << t.text.ssize() << "\n";
 main: () = {
@@ -45,6 +49,12 @@ main: () = {
     u: cursor = (e.text.c_str());
     take(e);
     std::cout << u.p << "\n";
+
+    f: tracked = ("a string long enough to live on the heap f");
+    w: std::unique_ptr<shape> = std::make_unique<shape>();
+    w*.p = f.text.c_str();
+    take(f);
+    std::cout << w*.p << "\n";
 
     g: tracked = ("a string long enough to live on the heap g");
     v: std::string_view = g.text;

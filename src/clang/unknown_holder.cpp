@@ -386,6 +386,20 @@ private:
         return owns_data_->findSpecialization(ArrayRef{argument}, position);
     }
 
+    // Whether `type` is the runtime's class `cpp2::impl::name`, or a specialization of it.
+    auto runtime_class(QualType type, StringRef name) const -> bool {
+        const auto* record = type->getAsCXXRecordDecl();
+        return record != nullptr && record->getIdentifier() && record->getName() == name &&
+            record->getDeclContext()->getRedeclContext()->Equals(space_);
+    }
+
+    // `T` of `cpp2::impl::pointee<T>`.
+    auto pointee(QualType type) const -> std::optional<QualType> {
+        if (!runtime_class(type, "pointee")) return std::nullopt;
+        const auto arguments = type_shape::type_arguments(type);
+        return arguments.size() == 1 ? std::optional{arguments.front()} : std::nullopt;
+    }
+
     // The classes of `type`'s data that `cpp2::impl::owner`, holding for
     // `type`, takes to own their data by its default for a class it does
     // not know (`owns<true, T, Seen>` in runtime/cpp2util.h): a class with
@@ -402,7 +416,14 @@ private:
         };
         if (const auto* specialization = owns_data(type)) {
             if (member(specialization, "value") != nullptr) return;
-            if (const auto data = listed(specialization, "data")) return walk(*data);
+            if (const auto data = listed(specialization, "data")) {
+                // A smart pointer's `pointee<T>` of a class with a virtual function lists
+                // `unknown`, which stands for the class it points to, decided as `T` is.
+                if (const auto pointed = pointee(type); pointed && data->size() == 1 && runtime_class((*data)[0], "unknown")) {
+                    return parts.push_back(*pointed);
+                }
+                return walk(*data);
+            }
         }
         if (type->isPointerType()) return;
         if (const auto* array = context_.getAsArrayType(type)) {

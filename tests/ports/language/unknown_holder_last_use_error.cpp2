@@ -4,21 +4,25 @@
 // Clang sees that the class may point into that object, as `holder` with
 // its `const char*`, also as a member of a Cpp2 type, through a holder made
 // from it, or moved by a `&&` member function, as `std::optional`'s `value()`,
+// or as the class a `std::unique_ptr` points to that has a virtual function,
 // the move is `unknown-holder-last-use`. The generated code is the same
 // (`-translate-only` moves `s`, and `h` dangles, as upstream does).
 // unknown_holder_last_use.cpp2 has the holders that own their data or that
 // `cpp2::owns_data` describes, unknown_holder_copy_last_use.cpp2 a copy at
 // the last use; experiments/owning_last_use_unknown_holder.cpp2 copies instead.
 // errors-from: clang
-// expect-error: unknown_holder_last_use_error.cpp2(31,10): error: 's' is moved at its last use while 'h' is used later, on line 32, and the type of 'h', 'holder', is a Cpp1 class that may point into 's' and that 'cpp2::owns_data' does not describe, so moving 's' would leave 'h' pointing into a moved-from object - specialize 'cpp2::owns_data<holder>' as 'std::false_type', which copies 's' at such last uses, or as 'std::true_type' if the class owns what it points to, or copy 's' at this use, as 'std::as_const(s)'
-// expect-error: unknown_holder_last_use_error.cpp2(37,10): error: 's' is moved at its last use while 'w' is used later, on line 38, and 'holder', a part of the type of 'w', 'wrap', is a Cpp1 class
-// expect-error: unknown_holder_last_use_error.cpp2(44,10): error: 's' is moved at its last use while 'o', made from 'h', is used later, on line 45, and the type of 'h', 'holder', is a Cpp1 class
-// expect-error: unknown_holder_last_use_error.cpp2(49,10): error: 's' is moved at its last use while 'h' is used later, on line 50, and the type of 'h', 'holder', is a Cpp1 class
-// expect-error: unknown_holder_last_use_error.cpp2(55,10): error: 's' is moved at its last use while 'h' is used later, on line 56, and the type of 'h', 'holder', is a Cpp1 class
+// expect-error: unknown_holder_last_use_error.cpp2(35,10): error: 's' is moved at its last use while 'h' is used later, on line 36, and the type of 'h', 'holder', is a Cpp1 class that may point into 's' and that 'cpp2::owns_data' does not describe, so moving 's' would leave 'h' pointing into a moved-from object - specialize 'cpp2::owns_data<holder>' as 'std::false_type', which copies 's' at such last uses, or as 'std::true_type' if the class owns what it points to, or copy 's' at this use, as 'std::as_const(s)'
+// expect-error: unknown_holder_last_use_error.cpp2(41,10): error: 's' is moved at its last use while 'w' is used later, on line 42, and 'holder', a part of the type of 'w', 'wrap', is a Cpp1 class
+// expect-error: unknown_holder_last_use_error.cpp2(48,10): error: 's' is moved at its last use while 'o', made from 'h', is used later, on line 49, and the type of 'h', 'holder', is a Cpp1 class
+// expect-error: unknown_holder_last_use_error.cpp2(53,10): error: 's' is moved at its last use while 'h' is used later, on line 54, and the type of 'h', 'holder', is a Cpp1 class
+// expect-error: unknown_holder_last_use_error.cpp2(60,10): error: 's' is moved at its last use while 'h' is used later, on line 61, and 'node', a part of the type of 'h', 'std::unique_ptr<node>', is a Cpp1 class
+// expect-error: unknown_holder_last_use_error.cpp2(66,10): error: 's' is moved at its last use while 'h' is used later, on line 67, and the type of 'h', 'holder', is a Cpp1 class
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <string>
 struct holder { const char* p; };
+struct node { const char* p; virtual ~node() = default; };
 take: (copy s: std::string) = std::cout << s.size() << "\n";
 wrap: type = {
     h: holder;
@@ -49,6 +53,13 @@ generic: <T> (copy s: T) = {
     take(s);
     std::cout << h.p << "\n";
 }
+pointed: () = {
+    s: std::string = "a string long enough to live on the heap";
+    h: std::unique_ptr<node> = std::make_unique<node>();
+    h*.p = s.c_str();
+    take(s);
+    std::cout << h*.p << "\n";
+}
 rvalue_member: () = {
     s: std::optional<std::string> = ("a string long enough to live on the heap");
     h: holder = (s*.c_str());
@@ -61,4 +72,5 @@ main: () = {
     through();
     generic(std::string("a string long enough to live on the heap"));
     rvalue_member();
+    pointed();
 }

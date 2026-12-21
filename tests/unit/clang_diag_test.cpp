@@ -109,6 +109,25 @@ TEST_CASE("an unknown Cpp1 class that may point is found as a part of a holder's
     CHECK(codes(base) == std::vector<std::string>{"unknown-holder-last-use"});
 }
 
+TEST_CASE("a smart pointer to a class with a virtual function is decided by the class it points to",
+          "[clang-diag][last-use]") {
+    const auto base = std::string{"struct base { const char* p; virtual ~base() = default; };\n"};
+    const auto declaration = std::string{"h: std::unique_ptr<base> = std::make_unique<base>(); h*.p = s.c_str();"};
+    const auto pointing = holder_diagnostics(base, declaration);
+    REQUIRE(codes(pointing) == std::vector<std::string>{"unknown-holder-last-use"});
+    CHECK(pointing.front().message.find("and 'base', a part of the type of 'h', 'std::unique_ptr<base>', is a Cpp1 "
+                                        "class") != std::string::npos);
+    CHECK(pointing.front().message.find("specialize 'cpp2::owns_data<base>'") != std::string::npos);
+    // `cpp2::owns_data` of the class describes what a smart pointer to it owns.
+    CHECK(holder_diagnostics(base + "template <> struct cpp2::owns_data<base> : std::false_type {};", declaration)
+              .empty());
+    CHECK(holder_diagnostics(base + "template <> struct cpp2::owns_data<base> : std::true_type {};", declaration)
+              .empty());
+    CHECK(holder_diagnostics("struct base { int n; virtual ~base() = default; };",
+                             "h: std::unique_ptr<base> = std::make_unique<base>();")
+              .empty());
+}
+
 TEST_CASE("a last use moved past a holder that owns its data, or that cpp2::owns_data describes, is no error",
           "[clang-diag][last-use]") {
     CHECK(holder_diagnostics("struct holder { int n; };", "h: holder = (unchecked_narrow<int>(s.ssize()));").empty());

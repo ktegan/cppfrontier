@@ -977,7 +977,8 @@ translator and Clang, and none of them includes Clang's:
   `cpp2::impl::owner`'s default for a class the trait does not know: it
   reads the instantiated `owner<H>`, follows the trait's walk of `H`
   through the `owns_data` specializations and `__cpp2_data` lists Clang
-  instantiated to the classes the default was applied to, and reports
+  instantiated to the classes the default was applied to (for a smart
+  pointer's `pointee<T>` that lists `unknown`, `T`), and reports
   when one of them refers (`type_shape::refers`), no holder of the set
   owns its data otherwise, and the call's result may be moved from: bound
   to an rvalue reference parameter or the object of a `&&` member

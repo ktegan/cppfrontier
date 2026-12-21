@@ -436,7 +436,8 @@ Differences from upstream in `cpp2util.h`. The first fifty are collected in
   than a function pointer, an iterator, a standard view or a function
   object; standard containers, `std::optional`, `std::variant`, tuples and
   smart pointers as their arguments, a smart pointer to a non-final class
-  with a virtual function as an unknown class; a Cpp2 type as the types its
+  with a virtual function as an unknown class unless `owns_data` describes
+  that class; a Cpp2 type as the types its
   `__cpp2_data = data_of<...>` lists; another class template as its type
   arguments; any other class does. A program specializes `owns_data<C>`
   as `std::true_type`, `std::false_type` or with `using data =

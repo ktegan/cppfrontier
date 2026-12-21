@@ -2463,7 +2463,7 @@ leaves open.
   closure may capture addresses), `std::any`, `std::function` and
   `std::weak_ptr`; a smart pointer to a class with a virtual function,
   which may point to an object that refers to more, owns as an unknown
-  class does; standard
+  class does unless `cpp2::owns_data` describes that class; standard
   containers, `std::optional`, `std::variant`, `std::tuple`, `std::pair`
   and smart pointers own as their arguments do; a type of this program, and
   the result struct of named return values, own as the types the translator
@@ -2477,7 +2477,9 @@ leaves open.
   the error `unknown-holder-last-use`: the holder would point into a
   moved-from object. So is one whose holder is a Cpp2 type or a standard
   class template holding such a class, and, through holders through
-  others, one where none of them owns its data otherwise
+  others, one where none of them owns its data otherwise, and one whose
+  holder is a smart pointer to a class with a virtual function that may
+  refer, as Clang sees that class
   (`unknown_holder_last_use_error` port). It is reported only where the
   use may move `s`: Clang binds it to an rvalue reference parameter, as a
   by-value parameter's move constructor does, or calls a `&&` member

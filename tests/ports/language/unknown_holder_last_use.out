@@ -7,4 +7,6 @@ full
 copy 42
 a string long enough to live on the heap e
 copy 42
+a string long enough to live on the heap f
+copy 42
 a string long enough to live on the heap g
