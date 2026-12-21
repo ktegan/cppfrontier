@@ -187,6 +187,7 @@ auto print_help(std::vector<flag> flags) -> void {
              std::pair{"exe path", "Compile the files and link them into the executable 'path'"},
              std::pair{"g", "With -c or -exe, emit debug information for the Cpp2 lines"},
              std::pair{"O[level]", "With -c or -exe, optimize at level 0, 1 (-O), 2, 3, s, z or g"},
+             std::pair{"library-hardening", "With -c or -exe, check the standard library's preconditions, as front() of an empty vector"},
              std::pair{"std=standard", "Check or compile as c++20, c++23 (default) or c++26"},
              std::pair{"translate-only", "Write the Cpp1 without Clang, so without the typed checks, as cppfront does"}}) {
         std::cout << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << name << description
@@ -221,6 +222,8 @@ struct settings final {
     // -translate-only: no Clang.
     bool translate_only = false;
     bool debug_info = false;
+    // -library-hardening: with -c or -exe, the standard library checks its preconditions.
+    bool library_hardening = false;
     // -O<level>, Clang's flag as written; empty for none.
     std::string optimization;
     std::string standard = "c++23";
@@ -485,7 +488,8 @@ auto clang_diagnostic_text(const clang_diagnostic& value, const std::string& nam
 }
 
 // Clang's settings for the translations: the standard, the standard library
-// mode, and the translator's -fno-exceptions, -fno-rtti and include directories.
+// mode, the translator's -fno-exceptions, -fno-rtti and include directories,
+// and with -c or -exe, -library-hardening's macros.
 auto compile_session(const settings& values) -> clang_session {
     const auto& translation = values.translation;
     auto options = clang_session_options{.standard = values.standard,
@@ -496,6 +500,14 @@ auto compile_session(const settings& values) -> clang_session {
     if (!translation.rtti) options.extra_arguments.emplace_back("-fno-rtti");
     for (const auto& directory : translation.include_directories) {
         options.extra_arguments.push_back("-I" + std::filesystem::absolute(directory).string());
+    }
+    // libstdc++'s and libc++'s precondition checks change the standard
+    // headers, which the precompiled runtime has without them.
+    if (values.library_hardening && (values.compile_objects || !values.executable.empty())) {
+        options.precompiled_runtime = false;
+        options.extra_arguments.insert(options.extra_arguments.end(),
+                                       {"-D_GLIBCXX_ASSERTIONS=1",
+                                        "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST"});
     }
     return clang_session{std::move(options)};
 }
@@ -774,6 +786,10 @@ int main(int argc, char** argv) {
         // The compilation flags, as a Cpp1 compiler's, are matched in full.
         if (argument == "-c" || argument == "-g") {
             (argument == "-c" ? values.compile_objects : values.debug_info) = true;
+            continue;
+        }
+        if (argument == "-library-hardening") {
+            values.library_hardening = true;
             continue;
         }
         if (argument == "-translate-only") {

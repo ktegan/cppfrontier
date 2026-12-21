@@ -2619,7 +2619,8 @@ these differences.
   and its `.cpp` is written only when neither reports an error;
   `-translate-only` translates without Clang, as upstream does. `-c` and
   `-exe path` compile in process to object files or an executable, with
-  `-g`, `-O<level>` and `-std=`; upstream has none of these flags.
+  `-g`, `-O<level>`, `-library-hardening` and `-std=`; upstream has none of
+  these flags.
 - Status lines, `file(line,col): error: message` and `-format-colon-errors`
   follow upstream, but the file is printed as given on the command line, where
   upstream strips its directory.

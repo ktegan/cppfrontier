@@ -3624,6 +3624,18 @@ leaves open.
   pack, `x[xs...]`, may be several indexes and is not checked.
 - **Constant expressions.** A bounds-checked subscript works in a constant
   expression: the runtime builds the failure message only on failure.
+- **Standard library preconditions.** A standard library call outside its
+  preconditions, as `v.front()` of an empty vector, is checked by the
+  library's own assertions, which have a run-time cost and are opt-in:
+  `-library-hardening` with `-c` or `-exe` defines `_GLIBCXX_ASSERTIONS`
+  (libstdc++) and `_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST`
+  (libc++), and compiles without the precompiled runtime, which has
+  neither. For Cpp1 compiled elsewhere, define the same macros, or
+  `-fhardened` with GCC. libstdc++ 15 already enables its assertions in an
+  unoptimized compilation, and the in-process compilation parses unoptimized
+  at every `-O` level. Neither mode checks the dereference of a past-the-end
+  iterator, `*v.end()`, which needs the library's debug mode or bounded
+  iterators, both of which change the ABI.
 - **Undefined behavior the compiler finds.** Clang's warnings of undefined
   behavior that happens whenever the code they are on runs are errors on a
   Cpp2 line, also one of an included `.h2` header

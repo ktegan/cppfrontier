@@ -101,7 +101,9 @@ The typed checks then read the types and callees Clang found.
   for one input), and `-exe path` links all inputs into one executable
   through the `clang++-21` driver. `-g` adds debug information whose line
   table names the Cpp2 lines, and `-O`, `-O1`, `-O2`, `-O3`, `-Os`, `-Oz` or
-  `-Og` sets the optimization level (default `-O0`).
+  `-Og` sets the optimization level (default `-O0`). `-library-hardening`
+  turns on the standard library's precondition checks
+  (LANGUAGE.md, Safety checks).
 - `-translate-only` writes the `.cpp` without Clang, as upstream cppfront
   does, so the typed checks do not run; another C++ compiler reports what it
   can. It is the fast mode for iterating on the translator (Clang adds about

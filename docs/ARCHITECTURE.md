@@ -830,7 +830,8 @@ The project, its namespace, include paths and targets are named
   of them reports an error; `-std=` selects the standard Clang uses, with
   libstdc++. `-exe` links the objects with the clang++ driver; `-g` and
   `-O<level>` (0, 1, 2, 3, s, z, g) apply to the code `-c` and `-exe`
-  generate. `-translate-only` cannot be combined with `-c` or `-exe`. A
+  generate, and `-library-hardening` defines the standard library's
+  hardening macros for them, parsing without the precompiled runtime. `-translate-only` cannot be combined with `-c` or `-exe`. A
   translation with errors, the translator's or Clang's, removes the regular
   files at its output, source map and dependency file paths, which an
   earlier run left.

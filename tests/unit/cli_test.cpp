@@ -396,6 +396,24 @@ TEST_CASE("CLI -O sets the optimization level of -c and -exe", "[cli][backend]")
     CHECK(unknown.output.find("unsupported optimization level '-O4'") != std::string::npos);
 }
 
+TEST_CASE("CLI -library-hardening defines the standard library's hardening macros for -exe",
+          "[cli][backend]") {
+    const auto scratch = test_support::scratch_dir("cppfrontier-cli");
+    test_support::write_file(scratch / "mode.cpp2",
+                             "#ifdef _LIBCPP_HARDENING_MODE\nconstexpr auto hardened = true;\n#else\n"
+                             "constexpr auto hardened = false;\n#endif\n"
+                             "main: () = std::cout << hardened << \"\\n\";\n");
+    const auto mode = [&](std::vector<std::string> flags) {
+        flags.insert(flags.end(), {"-cwd", scratch.string(), "-O2", "-exe", "mode", "mode.cpp2"});
+        const auto result = run_cli(scratch, flags);
+        INFO(result.output);
+        REQUIRE(result.exit_status == 0);
+        return test_support::run_process({(scratch / "mode").string()}, scratch, std::chrono::seconds{10}).output;
+    };
+    CHECK(mode({}) == "0\n");
+    CHECK(mode({"-library-hardening"}) == "1\n");
+}
+
 TEST_CASE("CLI prints warnings after the status line and succeeds", "[cli]") {
     const auto scratch = test_support::scratch_dir("cppfrontier-cli");
     const auto input = scratch / "warn.cpp2";
