@@ -169,6 +169,28 @@ TEST_CASE("the argument read while another is inout is reported", "[experiments]
     CHECK(found[2].span.begin.column == 9);
 }
 
+TEST_CASE("a container and its element passed to one call, either of them inout, conflict", "[experiments][exclusivity]") {
+    const auto result = translate(
+        "f: (in v: std::vector<int>, inout e: int) = { e = v.ssize(); }\n"
+        "g: (inout v: std::vector<int>, in e: int) = { v.push_back(e); }\n"
+        "h: (inout v: std::vector<int>, inout e: int) = { v.push_back(e); e = 1; }\n"
+        "k: (in e: int, inout v: std::vector<int>) = { v.push_back(e); }\n"
+        "main: () = {\n"
+        "    items: std::vector<int> = (1, 2, 3);\n"
+        "    f(items, items[0]);\n"
+        "    g(items, items[0]);\n"
+        "    h(items, items[0]);\n"
+        "    k(items[0], items);\n"
+        "    items.g(items[1]);\n"
+        "}\n");
+    const auto found = violations(result);
+    REQUIRE(found.size() == 5);
+    for (std::uint32_t line = 7; line <= 11; ++line) {
+        INFO(line);
+        CHECK(std::ranges::any_of(found, [&](const auto& issue) { return issue.span.begin.line == line; }));
+    }
+}
+
 TEST_CASE("a call in a capture is checked where its function expression appears",
           "[experiments][exclusivity][hunt]") {
     const auto result = translate(std::string{callees} +
