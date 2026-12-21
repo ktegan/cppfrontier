@@ -273,6 +273,24 @@ auto only_qualifiers(std::string_view text) -> bool {
     return found;
 }
 
+// The bits and signedness of the integer whose values an enumeration holds
+// ([dcl.enum]): its fixed underlying type's, or else those of the smallest
+// bit-field that holds its enumerators, as Clang's constant evaluation decides
+// (EnumDecl::getValueRange). Nothing for an incomplete enumeration.
+auto enumeration_range(const EnumType& type, const ASTContext& context)
+    -> std::optional<std::pair<std::uint32_t, bool>> {
+    const auto* definition = type.getDecl()->getDefinition();
+    if (definition == nullptr) return std::nullopt;
+    if (definition->isFixed()) {
+        const auto underlying = definition->getIntegerType();
+        return std::pair{static_cast<std::uint32_t>(context.getIntWidth(underlying)),
+                         underlying->isSignedIntegerType()};
+    }
+    const auto negative = definition->getNumNegativeBits();
+    const auto positive = definition->getNumPositiveBits();
+    return std::pair{negative > 0 ? std::max(negative, positive + 1) : positive, negative > 0};
+}
+
 }
 
 class binder final : public RecursiveASTVisitor<binder> {
@@ -905,6 +923,8 @@ private:
     // floating-point value converted to an integer, or an integer to a type
     // that cannot hold all of `from`'s values, unless `value` is a constant
     // that `to` holds. These are the conversions a braced initialization rejects.
+    // An unscoped enumeration without a fixed underlying type holds the values
+    // of its enumerators' range, not all of its underlying type's.
     auto narrows(QualType from, QualType to, const Expr* value) const -> bool {
         if (from->isDependentType() || to->isDependentType() || !to->isIntegralOrEnumerationType() ||
             to->isBooleanType()) {
@@ -912,10 +932,16 @@ private:
         }
         if (from->isRealFloatingType()) return true;
         if (!from->isIntegralOrEnumerationType()) return false;
-        const auto from_signed = from->isSignedIntegerOrEnumerationType();
+        auto from_signed = from->isSignedIntegerOrEnumerationType();
+        auto from_bits = static_cast<std::uint32_t>(context_.getIntWidth(from));
+        if (const auto* enumeration = from->getAs<EnumType>()) {
+            if (const auto range = enumeration_range(*enumeration, context_)) {
+                std::tie(from_bits, from_signed) = *range;
+            }
+        }
         const auto to_signed = to->isSignedIntegerOrEnumerationType();
         const auto to_bits = context_.getIntWidth(to);
-        if (context_.getIntWidth(from) < to_bits + (from_signed == to_signed ? 1 : 0) && (!from_signed || to_signed)) {
+        if (from_bits < to_bits + (from_signed == to_signed ? 1 : 0) && (!from_signed || to_signed)) {
             return false;
         }
         if (!value || value->isValueDependent()) return true;
@@ -1216,18 +1242,8 @@ private:
         }
         if (const auto* tag = object->getAsTagDecl()) entry.info.declaration = decl_ref_of(tag);
         if (const auto* enumeration = object->getAs<EnumType>()) {
-            const auto* definition = enumeration->getDecl()->getDefinition();
-            if (definition != nullptr && definition->isFixed()) {
-                const auto underlying = definition->getIntegerType();
-                entry.info.enumeration_bits = static_cast<std::uint32_t>(context_.getIntWidth(underlying));
-                entry.info.enumeration_signed = underlying->isSignedIntegerType();
-            }
-            else if (definition != nullptr) {
-                // As Clang's constant evaluation decides (EnumDecl::getValueRange).
-                const auto negative = definition->getNumNegativeBits();
-                const auto positive = definition->getNumPositiveBits();
-                entry.info.enumeration_bits = negative > 0 ? std::max(negative, positive + 1) : positive;
-                entry.info.enumeration_signed = negative > 0;
+            if (const auto range = enumeration_range(*enumeration, context_)) {
+                std::tie(entry.info.enumeration_bits, entry.info.enumeration_signed) = *range;
             }
         }
         entry.owns = ownership_of(value);

@@ -17,6 +17,12 @@ the source type:
 - from a signed type to an unsigned one, `std::size_t` from `int`;
 - from an unsigned type to a signed one that is not wider, `int` from `u32`.
 
+An unscoped enumeration without a fixed underlying type holds the values of
+the smallest bit-field that holds its enumerators ([dcl.enum]), not all of
+its underlying type's, so `return c` to an `int` of an
+`enum color { red, green }`, whose underlying type may be `unsigned int`,
+is not reported.
+
 A constant that the target holds, as `i = N` for `N: i64 == 5`, is not
 reported, nor is an explicit conversion, `int(n)` or
 `unchecked_narrow<int>(n)`. The code is `narrowing-assignment`, which

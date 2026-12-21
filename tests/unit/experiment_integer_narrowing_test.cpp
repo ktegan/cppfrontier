@@ -121,3 +121,29 @@ TEST_CASE("without integer-narrowing an implicit integer conversion is accepted"
         "}\n"};
     CHECK(narrowings(source, false).empty());
 }
+
+TEST_CASE("integer-narrowing judges an unfixed enumeration by its values, not its underlying type",
+          "[experiments][integer-narrowing]") {
+    const auto source = std::string{
+        "enum color { red, green };\n"
+        "enum level { low = -1, high = 200 };\n"
+        "enum big { huge = 3000000000u };\n"
+        "enum fixed : unsigned long long { one = 1 };\n"
+        "f: (c: color) -> int = { return c; }\n"
+        "g: (c: color) -> i8 = { return c; }\n"
+        "h: (l: level) -> i8 = { return l; }\n"
+        "k: (l: level) -> i16 = { return l; }\n"
+        "m: (b: big) -> int = { return b; }\n"
+        "n: (x: fixed) -> int = { return x; }\n"};
+    const auto expected = std::vector<std::string>{
+        "7:32 'l' is of type level, so converting it to integer type i8 implicitly narrows - write 'i8(l)', "
+        "which -checked-arithmetic checks, or 'unchecked_narrow<i8>(l)'",
+        "9:31 'b' is of type big, so converting it to integer type int implicitly narrows - write 'int(b)', "
+        "which -checked-arithmetic checks, or 'unchecked_narrow<int>(b)'",
+        "10:33 'x' is of type fixed, so converting it to integer type int implicitly narrows - write 'int(x)', "
+        "which -checked-arithmetic checks, or 'unchecked_narrow<int>(x)'",
+    };
+    const auto found = narrowings(source);
+    for (const auto& line : found) INFO(line);
+    CHECK(found == expected);
+}
