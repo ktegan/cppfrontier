@@ -1,7 +1,7 @@
 // Experiment delegate (docs/EXPERIMENTS.md): a chain of delegating types
 // forwards a constrained value template, a pack, a forward return and a
 // generic parameter through each link.
-// flags: -experiment=all
+// flags: -experiment=all -checked-arithmetic
 #include <iostream>
 #include <utility>
 Src: type = {

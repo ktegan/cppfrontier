@@ -382,7 +382,7 @@ auto session::dispatch(const std::string& method, const json::value& params,
             if (!names->is_array()) throw invalid_params{};
             for (const auto& name : names->as_array()) {
                 if (!name.is_string()) throw invalid_params{};
-                if (!options.enable_experiment(name.as_string())) {
+                if (!options.experiments.enable(name.as_string())) {
                     throw invalid_params{"Invalid params: unknown experiment '" +
                                          name.as_string() + "'"};
                 }

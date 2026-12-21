@@ -189,9 +189,12 @@ TEST_CASE("CLI rejects unknown and ambiguous flags as upstream", "[cli]") {
     CHECK(lone.exit_status == 1);
     CHECK(lone.output == "- - missing compiler flag name (try -help)\n");
 
-    const auto unsupported = run_cli(scratch, {"-debug", "x.cpp2"});
-    CHECK(unsupported.exit_status == 1);
-    CHECK(unsupported.output.find("-debug is not supported") != std::string::npos);
+    for (const auto* removed : {"-debug", "-_debug", "-_gen_build", "--help", "--out"}) {
+        CAPTURE(removed);
+        const auto rejected = run_cli(scratch, {removed, "x.cpp2"});
+        CHECK(rejected.exit_status == 1);
+        CHECK(rejected.output == std::string{removed} + " - unknown compiler flag name (try -help)\n");
+    }
 
     const auto missing = run_cli(scratch, {"x.cpp2", "-o"});
     CHECK(missing.exit_status == 1);
@@ -458,11 +461,10 @@ TEST_CASE("CLI checks a conversion to an unfixed enumeration against its enumera
     CHECK(out.output.find("conversion to an enumeration out of range") != std::string::npos);
 }
 
-TEST_CASE("CLI -checked-arithmetic checks arithmetic, also as -experiment=checked-arithmetic or all",
-          "[cli][checked-arithmetic]") {
+TEST_CASE("CLI -checked-arithmetic checks arithmetic, which no experiment enables", "[cli][checked-arithmetic]") {
     const auto scratch = test_support::scratch_dir("cppfrontier-cli");
     test_support::write_file(scratch / "add.cpp2", "f: (a: int, b: int) -> int = a + b;\n");
-    for (const auto* flag : {"-checked-arithmetic", "-experiment=checked-arithmetic", "-experiment=all", ""}) {
+    for (const auto* flag : {"-checked-arithmetic", "-experiment=all", ""}) {
         CAPTURE(flag);
         auto arguments = std::vector<std::string>{"-cwd", scratch.string(), "-translate-only", "add.cpp2"};
         if (*flag != '\0') arguments.insert(arguments.begin() + 2, flag);
@@ -470,7 +472,14 @@ TEST_CASE("CLI -checked-arithmetic checks arithmetic, also as -experiment=checke
         INFO(run.output);
         REQUIRE(run.exit_status == 0);
         const auto cpp1 = test_support::read_file(scratch / "add.cpp");
-        CHECK((cpp1.find("cpp2::checked_add(a, b)") != std::string::npos) == (*flag != '\0'));
+        CHECK((cpp1.find("cpp2::checked_add(a, b)") != std::string::npos) == (std::string_view{flag} == "-checked-arithmetic"));
+    }
+    for (const auto* name : {"checked-arithmetic", "invalidated-view", "escaping-store", "next-list", "unsafe"}) {
+        CAPTURE(name);
+        const auto run = run_cli(scratch, {"-cwd", scratch.string(), "-translate-only",
+                                           "-experiment=" + std::string{name}, "add.cpp2"});
+        CHECK(run.exit_status == 1);
+        CHECK(run.output.find("unknown experiment") != std::string::npos);
     }
 }
 
@@ -910,8 +919,6 @@ TEST_CASE("CLI reports an invalidated borrow unless -no-invalidated-view", "[cli
     CHECK(reported.exit_status == 1);
     CHECK(reported.output.find("grow.cpp2(5,18): error: p refers into v, which 'v.push_back(3)' on line 4 may "
                                "invalidate") != std::string::npos);
-    const auto adopted = run_cli(scratch, {"-cwd", scratch.string(), "-experiment=invalidated-view", "grow.cpp2"});
-    CHECK(adopted.exit_status == 1);
     const auto off = run_cli(scratch, {"-cwd", scratch.string(), "-no-invalidated-view", "grow.cpp2"});
     INFO(off.output);
     CHECK(off.exit_status == 0);
@@ -931,8 +938,6 @@ main: () = { }
     CHECK(reported.exit_status == 1);
     CHECK(reported.output.find("keep.cpp2(3,5): error: this stores a borrow of x in v, which outlives the function, "
                                "while x ends with it") != std::string::npos);
-    const auto adopted = run_cli(scratch, {"-cwd", scratch.string(), "-experiment=escaping-store", "keep.cpp2"});
-    CHECK(adopted.exit_status == 1);
     const auto off = run_cli(scratch, {"-cwd", scratch.string(), "-no-escaping-store", "keep.cpp2"});
     INFO(off.output);
     CHECK(off.exit_status == 0);

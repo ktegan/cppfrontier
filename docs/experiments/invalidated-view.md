@@ -1,8 +1,7 @@
 # `invalidated-view`
 
 This is the default language ([`LANGUAGE.md` "Safety checks"](../LANGUAGE.md#safety-checks)),
-off with `-no-invalidated-view`; `-experiment=invalidated-view` is
-accepted and changes nothing. It loads the standard library's guarantees
+off with `-no-invalidated-view`. It loads the standard library's guarantees
 unless `-no-default-borrow-rules`.
 Explored: a new feature.
 

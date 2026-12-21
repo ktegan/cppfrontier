@@ -52,14 +52,6 @@ struct translation_options final {
     // through `cpp2::checked_*` (runtime/cpp2checked.h), which report a result
     // the type cannot hold.
     bool checked_arithmetic = false;
-
-    // Enables experiment `name`, or every one for "all", as
-    // `experiment_set::enable` does. `checked-arithmetic`, an experiment that
-    // became `-checked-arithmetic`, names that flag, which "all" sets too.
-    auto enable_experiment(std::string_view name) -> bool {
-        if (name == "checked-arithmetic" || name == "all") checked_arithmetic = true;
-        return name == "checked-arithmetic" || experiments.enable(name);
-    }
     // The typed check `invalidated-view`, a use of a borrow after a change to
     // what it refers into; off with `-no-invalidated-view`.
     bool check_invalidated_view = true;

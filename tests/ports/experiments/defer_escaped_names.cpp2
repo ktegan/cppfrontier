@@ -1,4 +1,4 @@
-// flags: -experiment=all
+// flags: -experiment=all -checked-arithmetic
 // Source: EXPERIMENTS.md `defer`, and LANGUAGE.md "Names" and "Unsafe
 // blocks": an escaped name is no statement word, so `__identifier__defer`
 // and `__identifier__unsafe` are locals and `__identifier__assert(x)` calls a

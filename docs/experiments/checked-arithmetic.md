@@ -2,8 +2,7 @@
 
 This is a regular opt-in flag, `-checked-arithmetic`
 ([`LANGUAGE.md` "Safety checks"](../LANGUAGE.md#safety-checks)), off by
-default; `-experiment=checked-arithmetic` and `-experiment=all` are
-accepted and set it.
+default.
 Explored: a new feature.
 
 ## What it enables

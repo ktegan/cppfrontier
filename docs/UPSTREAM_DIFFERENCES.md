@@ -2652,6 +2652,7 @@ these differences.
   with the Cpp1.
 - A lone `-` is `- - missing compiler flag name`; upstream lists every
   flag as a candidate, its hidden `-_gen_build` and `-_debug` too.
+- Upstream's `-debug`, `-_debug` and `-_gen_build` are unknown flags.
 - Messages do not end with upstream's `(at 'token')`.
 - `-I directory` (also `-Idirectory`) adds a directory that included `.h2`
   headers are searched in, and `-MF file` writes a Make dependency file
@@ -2855,4 +2856,4 @@ lets a literal of a signed type compare with either signedness, so `u < 5`
 with an unsigned `u` compiles; by default it is rejected, as upstream rejects
 it. [EXPERIMENTS.md](EXPERIMENTS.md) describes each experiment.
 `-checked-arithmetic` checks integer overflow at run time (LANGUAGE.md,
-"Integer overflow"); `-experiment=checked-arithmetic` sets it too.
+"Integer overflow").

@@ -61,12 +61,6 @@ TEST_CASE("experiments are registered once with a description and a decision", "
     CHECK(all.enable("all"));
     CHECK(all.enabled("lazy"));
     CHECK(all.enabled("defer"));
-
-    for (const auto name : cppfrontier::adopted_experiments) {
-        CAPTURE(name);
-        CHECK(names.count(name) == 0);
-        CHECK(experiments.enable(name));
-    }
 }
 
 TEST_CASE("nonnegative-literal-comparisons accepts unnegated literals of a signed type",

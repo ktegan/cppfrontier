@@ -1,8 +1,7 @@
 # `escaping-store`
 
 This is the default language ([`LANGUAGE.md` "Safety checks"](../LANGUAGE.md#safety-checks)),
-part of `invalidated-view`, off with `-no-escaping-store`;
-`-experiment=escaping-store` is accepted and changes nothing.
+part of `invalidated-view`, off with `-no-escaping-store`.
 Explored: a stricter rule for an existing check.
 
 ## What it enables

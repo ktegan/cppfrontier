@@ -2,7 +2,7 @@
 // consumed exactly once on each path after a hoisted `?`, through a condition
 // binding, an inspect, a let-else, a defer, an unsafe block and a loop with
 // `continue` and a next list, and the program runs as written.
-// flags: -experiment=all
+// flags: -experiment=all -checked-arithmetic
 Conn: @linear type = {
     public id: i32;
     operator=: (out this, id_: i32) = { id = id_; }

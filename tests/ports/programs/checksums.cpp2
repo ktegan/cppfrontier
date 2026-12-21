@@ -3,7 +3,7 @@
 // function, Adler-32, FNV-1a over a Word template parameter with requires
 // and if constexpr, Luhn check digits, a sieve, static_assert on the values,
 // and an algorithm<F: _> type implementing an @interface checksum. Upstream:
-// a == function called before its definition. Under -experiment=all the FNV
+// a == function called before its definition. Under -checked-arithmetic the FNV
 // multiply is an unsigned overflow violation, as checked arithmetic intends.
 #include <iostream>
 #include <array>

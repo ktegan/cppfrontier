@@ -12,11 +12,11 @@ namespace {
 
 // The `narrowing-assignment` diagnostics of `source`'s translation with the
 // typed checks, as "line:column message".
-auto narrowings(const std::string& source, bool enabled = true, std::initializer_list<std::string_view> also = {})
+auto narrowings(const std::string& source, bool enabled = true, bool checked_arithmetic = false)
     -> std::vector<std::string> {
     auto options = cppfrontier::translation_options{};
     if (enabled) REQUIRE(options.experiments.enable("integer-narrowing"));
-    for (const auto name : also) REQUIRE(options.enable_experiment(name));
+    options.checked_arithmetic = checked_arithmetic;
     const auto result = cppfrontier::test::translate_typed(source, options);
     auto found = std::vector<std::string>{};
     for (const auto& issue : result.diagnostics) {
@@ -106,7 +106,7 @@ TEST_CASE("integer-narrowing checks a compound result unless a checked-arithmeti
         "'i8(c << 2)', which -checked-arithmetic checks, or 'unchecked_narrow<i8>(c << 2)'",
     };
     CHECK(narrowings(source) == expected);
-    CHECK(narrowings(source, true, {"checked-arithmetic"}).empty());
+    CHECK(narrowings(source, true, true).empty());
 }
 
 TEST_CASE("without integer-narrowing an implicit integer conversion is accepted",

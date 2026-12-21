@@ -809,8 +809,8 @@ The project, its namespace, include paths and targets are named
   headers are searched in) and `-MF file` (a Make dependency file of one
   input's output file, which is not stdout, on the input and the headers it
   read, written when it translates); `stdout` as the path of `-output`,
-  `-source-map` or `-MF` is the stream. `-debug`,
-  `-_debug` and `-_gen_build` are rejected as not supported. It differs from
+  `-source-map` or `-MF` is the stream. Upstream's `-debug`, `-_debug` and
+  `-_gen_build` are unknown flags. It differs from
   upstream where upstream is silent or unsafe: every flag is validated before
   any file is translated, a flag missing its argument and a nonexistent
   `-cwd` directory are errors, `--` ends the flags, `-pure-cpp2` does not

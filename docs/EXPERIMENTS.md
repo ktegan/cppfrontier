@@ -15,12 +15,6 @@ default, so the default language never changes.
   `initializationOptions: {"experiments": ["name", ...]}` applies to every
   document of the session; `"all"` enables every one. An unknown name fails
   `initialize` with `Invalid params`.
-- The name of an experiment that became the default language and is listed
-  in `adopted_experiments` (`include/cppfrontier/experiments.hpp`), as
-  `invalidated-view` or `escaping-store`, is accepted and
-  enables nothing.
-  `checked-arithmetic`, which became the flag `-checked-arithmetic`, sets
-  that flag, and so does `all`.
 - An experiment that builds on another, such as `@given` on `@trait`, enables
   it: `-experiment=given` also enables `trait`. Experiments are independent
   otherwise, and new metafunctions are experiments like any other, so without
@@ -79,9 +73,8 @@ To drop it, delete its table entry; the build then names every
 its check registry entries and its own files go. To adopt it as the default
 language, delete the entry and the queries, keeping the experimental branch
 and dropping the `.experiment` of its registry entries, and state the rule
-in `LANGUAGE.md`; listing its name in `adopted_experiments` keeps
-`-experiment=name` working in existing command lines. Either way, move or delete its
-tests. With no experiments left the table is `std::array<experiment, 0>{}`.
+in `LANGUAGE.md`; its name is then an unknown experiment. Either way, move or
+delete its tests. With no experiments left the table is `std::array<experiment, 0>{}`.
 
 ## Current experiments
 
@@ -676,10 +669,8 @@ each page records the design.
 
 ## Became flags
 
-These experiments are regular opt-in flags, off by default and not in
-`-experiment=list`; `-experiment=name` and `-experiment=all` are accepted
-and set the flag (`translation_options::enable_experiment`). Each page
-records the design.
+These are regular opt-in flags, off by default; `-experiment=all` does not
+set them. Each page records the design.
 
 - [`checked-arithmetic`](experiments/checked-arithmetic.md), now `-checked-arithmetic`: every `+`, `-`, `*`, `/`, `%`,
   unary `-`, `+=`, `-=`, `*=`, `/=`, `%=`, `++` and `--`, except in a chain of

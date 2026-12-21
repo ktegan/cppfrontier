@@ -32,7 +32,7 @@ namespace {
 // prefix that is unique among the flags, and the part of a flag's name after
 // a space names its value.
 enum class flag_id : std::uint8_t {
-    help, version, gen_build, verbose, internal_debug, colon_errors, debug, quiet, emit_info,
+    help, version, verbose, colon_errors, quiet, emit_info,
     clean_cpp1, line_paths, import_std, include_std, pure_cpp2, no_null_checks,
     no_div_zero_checks, no_subscript_checks, no_comparison_checks, output, cwd, no_exceptions,
     no_rtti, jobs, source_map, include_directory, dependency_file,
@@ -65,12 +65,9 @@ auto make_flags() -> std::vector<flag> {
     auto flags = std::vector<flag>{
         {0, "help", "Print help", flag_id::help, "?"},
         {0, "version", "Print version information", flag_id::version},
-        {0, "_gen_build", "Generate build information", flag_id::gen_build},
         {9, "verbose", "Print verbose output and statistics", flag_id::verbose},
-        {0, "_debug", "Generate internal debug data, implies -verbose", flag_id::internal_debug},
         {9, "format-colon-errors", "Emit ':line:col:' format for messages - lights up some tools",
          flag_id::colon_errors},
-        {9, "debug", "Emit compiler debug output (not supported)", flag_id::debug},
         {9, "quiet", "Print only error output", flag_id::quiet},
         {8, "emit-cppfront-info", "Emit cppfrontier version in Cpp1 file", flag_id::emit_info},
         {8, "clean-cpp1", "Emit clean Cpp1 without #line directives", flag_id::clean_cpp1},
@@ -154,7 +151,6 @@ auto print_help(std::vector<flag> flags) -> void {
                  "\nOptions: \n";
     auto group = -1;
     for (const auto& value : flags) {
-        if (value.name.front() == '_') continue;
         if (value.group != group) {
             group = value.group;
             std::cout << '\n';
@@ -257,10 +253,6 @@ auto apply(settings& values, const std::vector<flag>& flags, flag_id id, std::st
     switch (id) {
     case flag_id::help: print_help(flags); values.help = true; break;
     case flag_id::version: print_version(); values.help = true; break;
-    case flag_id::gen_build:
-    case flag_id::internal_debug:
-    case flag_id::debug:
-        return error(std::string{text} + " is not supported");
     case flag_id::verbose: values.verbose = true; break;
     case flag_id::colon_errors: values.colon_errors = true; break;
     case flag_id::quiet: values.quiet = true; break;
@@ -760,7 +752,7 @@ int main(int argc, char** argv) {
                 print_experiments();
                 values.help = true;
             }
-            else if (!values.translation.enable_experiment(name)) {
+            else if (!values.translation.experiments.enable(name)) {
                 return error("unknown experiment '" + std::string{name} +
                              "' (try -experiment=list)");
             }
@@ -819,8 +811,7 @@ int main(int argc, char** argv) {
         }
         if (argument.starts_with("-std=")) {
             values.standard = argument.substr(5);
-            if (values.standard != "c++20" && values.standard != "c++23" && values.standard != "c++26" &&
-                values.standard != "c++2c") {
+            if (values.standard != "c++20" && values.standard != "c++23" && values.standard != "c++26") {
                 return error("unsupported standard '" + values.standard + "' (-std= takes c++20, c++23 or c++26)");
             }
             continue;
@@ -830,10 +821,7 @@ int main(int argc, char** argv) {
             values.translation.include_directories.emplace_back(argument.substr(2));
             continue;
         }
-        // Spellings from earlier cppfrontier versions.
-        const auto* matched = argument == "--help" ? match_flag(flags, "-help")
-            : argument == "--out" ? match_flag(flags, "-output")
-            : match_flag(flags, argument);
+        const auto* matched = match_flag(flags, argument);
         if (matched == nullptr) {
             arguments.emplace_back(argument);
             continue;

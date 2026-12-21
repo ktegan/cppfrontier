@@ -2,7 +2,7 @@
 // integer arithmetic is checked in a lazy object's use, a next
 // list, a default argument, a delegated member function and after a hoisted
 // `?`, and not in an unsafe block.
-// flags: -experiment=all
+// flags: -experiment=all -checked-arithmetic
 #include <limits>
 big: lazy i32 = std::numeric_limits<i32>::max();
 half: (n: i32) -> std::optional<i32> = {

@@ -8,10 +8,11 @@
 
 namespace {
 
-auto translate(const std::string& source, std::vector<std::string> experiments = {"checked-arithmetic"})
+auto translate(const std::string& source, bool checked = true, std::vector<std::string> experiments = {})
     -> cppfrontier::translation_result {
     auto options = cppfrontier::translation_options{};
-    for (const auto& name : experiments) REQUIRE(options.enable_experiment(name));
+    options.checked_arithmetic = checked;
+    for (const auto& name : experiments) REQUIRE(options.experiments.enable(name));
     return cppfrontier::translator{}.translate_source(source, options);
 }
 
@@ -202,7 +203,7 @@ TEST_CASE("data members and loop elements go through the helpers",
         "    return s;\n"
         "}\n"
         "Meters: @quantity<i32> type = { }\n",
-        {"checked-arithmetic", "newtype"});
+        true, {"newtype"});
     for (const auto& issue : result.diagnostics) INFO(issue.message);
     REQUIRE_FALSE(result.has_errors());
     const auto& cpp1 = result.cpp1;
@@ -442,7 +443,7 @@ TEST_CASE("a conversion to a Cpp1 enumeration is a static_cast through the check
         CAPTURE(text);
         CHECK(checked.cpp1.find(text) != std::string::npos);
     }
-    const auto plain = translate(source, {});
+    const auto plain = translate(source, false);
     INFO(plain.cpp1);
     CHECK(plain.cpp1.find("auto c = static_cast<color>(n);") != std::string::npos);
 }
@@ -519,7 +520,7 @@ TEST_CASE("an integer converted by T(x) to an integer type that cannot hold it i
           "violation: integer conversion out of range\nu32 4294967295\n"
           "violation: integer conversion out of range\ni64 -1 u64 18446744073709551615 u16 0\n");
     // Not enabled, `int(n)` converts as `static_cast` does.
-    const auto off = translate("f: (n: i64) -> int = int(n);\n", {});
+    const auto off = translate("f: (n: i64) -> int = int(n);\n", false);
     CHECK(off.cpp1.find("checked_conversion") == std::string::npos);
 }
 
@@ -532,9 +533,9 @@ TEST_CASE("checked arithmetic changes nothing unless enabled",
         "    x -= -a;\n"
         "    return x / 3;\n"
         "}\n"};
-    const auto off = translate(source, {});
+    const auto off = translate(source, false);
     REQUIRE_FALSE(off.has_errors());
-    CHECK(off.cpp1 == translate(source, {"defer"}).cpp1);
+    CHECK(off.cpp1 == translate(source, false, {"defer"}).cpp1);
     CHECK(off.cpp1.find("checked") == std::string::npos);
     CHECK(off.cpp1.find("auto x = a + b * 2;") != std::string::npos);
     CHECK(off.cpp1.find("    ++x;\n") != std::string::npos);
@@ -553,7 +554,7 @@ TEST_CASE("an unsafe block uses the plain operators", "[experiments][checked-ari
         "    }\n"
         "    x += a;\n"
         "    return x;\n"
-        "}\n", {"checked-arithmetic"});
+        "}\n");
     for (const auto& issue : result.diagnostics) INFO(issue.message);
     REQUIRE_FALSE(result.has_errors());
     const auto& cpp1 = result.cpp1;

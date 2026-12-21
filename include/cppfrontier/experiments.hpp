@@ -1,6 +1,5 @@
 #pragma once
 
-#include <algorithm>
 #include <array>
 #include <bitset>
 #include <cstddef>
@@ -157,19 +156,15 @@ private:
     std::size_t index_;
 };
 
-// Experiments that became the default language, whose names `enable` still accepts.
-inline constexpr auto adopted_experiments = std::array<std::string_view, 2>{"invalidated-view", "escaping-store"};
-
 class experiment_set final {
 public:
     // Enables experiment `name` and those it builds on, or every one for "all";
-    // enables nothing for an adopted experiment; false if there is none.
+    // false if there is none.
     auto enable(std::string_view name) -> bool {
         if (name == "all") {
             enabled_.set();
             return true;
         }
-        if (std::ranges::find(adopted_experiments, name) != adopted_experiments.end()) return true;
         const auto found = find_experiment(name);
         if (!found) return false;
         enabled_.set(*found);
