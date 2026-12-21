@@ -1784,7 +1784,13 @@ main: () = { }
     CHECK(has(result, "escaping-borrow", 4));
     CHECK(has(result, "escaping-borrow", 10));
     CHECK(has(result, "escaping-borrow", 17));
-    CHECK(result.diagnostics.size() == 3);
+    REQUIRE(result.diagnostics.size() == 3);
+    // Only a closure is told to capture a copy.
+    const auto hint = std::string{", or capture one ('x$' rather than 'x&$')"};
+    CHECK(result.diagnostics[0].message ==
+          "the returned value refers into x, which ends with the function - return a copy of what it refers to" + hint);
+    CHECK(result.diagnostics[1].message ==
+          "the returned value refers into x, which ends with the function - return a copy of what it refers to");
 }
 
 TEST_CASE("a function expression that captures a local's address or a view of it and outlives the function is reported",

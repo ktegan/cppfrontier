@@ -518,9 +518,9 @@ it does not, mark it 'gsl::lifetime_const' or give it a borrow rule`, or
   object: a later use is `invalidated-view`, `p points to what
   'std::free(p)' on line 4 ended - give p a new value before this use`.
 - `escaping-borrow`: `the returned value refers into x, which ends with
-  the function - return a copy of what it refers to, or capture one ('x$'
-  rather than 'x&$')` for a returned value of a type that may refer, or a
-  function expression, that refers into a local or a parameter taken by
+  the function - return a copy of what it refers to` for a returned value
+  of a type that may refer, or a function expression, whose message adds
+  `, or capture one ('x$' rather than 'x&$')`, that refers into a local or a parameter taken by
   value, other than into what it owns through a smart pointer, which may
   be moved or shared out; with `-experiment=escaping-store`, `this stores
   a borrow of x in v, which outlives the function, while x ends with it

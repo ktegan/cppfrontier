@@ -53,7 +53,7 @@ main: () = {
 ```
 
 ```
-bad.cpp2:3:5: error: this stores a borrow of s in views, which outlives the function, while s ends with it - store a copy of what it refers to, or capture one ('x$' rather than 'x&$') [escaping-borrow]
+bad.cpp2:3:5: error: this stores a borrow of s in views, which outlives the function, while s ends with it - store a copy of what it refers to [escaping-borrow]
 ```
 
 Without the flag this translates, and `views[0]` refers into `s` after

@@ -1460,7 +1460,8 @@ private:
                     if (into == nullptr) continue;
                     const auto parameter = callee.parameter_types[index];
                     const auto kept = info(parameter).pointee ? *info(parameter).pointee : parameter;
-                    store(into->in, stored(kept, initialized{values[index], &text, arguments[index]}), reader);
+                    store(into->in, stored(kept, initialized{values[index], &text, arguments[index]}), reader,
+                          closure(text, *arguments[index]));
                 }
             }
         }
@@ -1555,9 +1556,9 @@ private:
     // Stores borrows that refer into `values` into the objects that `parts`
     // are in: a followed local's own, or in a summary a parameter's or the
     // object's. A local holds no borrow of itself.
-    auto store(const loans& parts, const loans& values, reading& reader) -> void {
+    auto store(const loans& parts, const loans& values, reading& reader, bool of_closure = false) -> void {
         if (values.empty()) return;
-        report_escape(parts, values, reader);
+        report_escape(parts, values, reader, of_closure);
         for (const auto& part : parts) {
             if (summary_ != nullptr && summarized(part)) {
                 auto kept = loans{};
@@ -1618,10 +1619,15 @@ private:
         return part.referent > 0 ? "what " + part.root->name + " refers to" : part.root->name;
     }
 
+    // The hint of an `escaping-borrow` of a closure, which can capture a copy.
+    static auto capture_hint(bool of_closure) -> std::string {
+        return of_closure ? ", or capture one ('x$' rather than 'x&$')" : "";
+    }
+
     // Reports a store of a borrow `values` of an object that ends with the
     // function into `parts` that outlive it (`escaping-borrow`), with
-    // experiment `escaping-store`.
-    auto report_escape(const loans& parts, const loans& values, const reading& reader) -> void {
+    // experiment `escaping-store`; `of_closure` when the value stored is a closure.
+    auto report_escape(const loans& parts, const loans& values, const reading& reader, bool of_closure) -> void {
         if (summary_ != nullptr || !escaping_store_) return;
         const auto& facts = reader.state.facts;
         const auto part = std::ranges::find_if(parts, [&](const loan& value) { return outlives_function(value, facts); });
@@ -1632,8 +1638,7 @@ private:
         }
         reader.context.diagnostics->push_back({"escaping-borrow", diagnostic_severity::error, reader.statement,
             "this stores a borrow of " + value->root->name + " in " + place_name(*part) + ", which outlives the function, "
-            "while " + value->root->name + " ends with it - store a copy of what it refers to, or capture one ('x$' "
-            "rather than 'x&$')"});
+            "while " + value->root->name + " ends with it - store a copy of what it refers to" + capture_hint(of_closure)});
     }
 
     // Reports a returned value that refers into an object that ends with
@@ -1650,7 +1655,7 @@ private:
         }
         reader.context.diagnostics->push_back({"escaping-borrow", diagnostic_severity::error, reader.statement,
             "the returned value refers into " + value->root->name + ", which ends with the function - return a copy "
-            "of what it refers to, or capture one ('x$' rather than 'x&$')"});
+            "of what it refers to" + capture_hint(closure(text, node))});
     }
 
     // Whether a summary can name `value` to its callers: a loan of a
@@ -1865,7 +1870,7 @@ private:
         const auto assigns = op == "=" && entry != nullptr;
         const auto keep = [&](const loans& parts, const referents& right) {
             const auto type = type_of(text, target);
-            if (op == "=" && type) store(parts, stored(*type, initialized{right, &text, &value}), reader);
+            if (op == "=" && type) store(parts, stored(*type, initialized{right, &text, &value}), reader, closure(text, value));
         };
         auto result = referents{};
         if (callee && !assigns) {
@@ -1883,7 +1888,7 @@ private:
                                                           typed_detail::written(text, node), spelled(text, target), false, false}));
             }
             assign(entry, text, target, initialized{right, &text, &value}, reader);
-            if (type) report_escape({loan{entry, "", 0}}, stored(*type, initialized{right, &text, &value}), reader);
+            if (type) report_escape({loan{entry, "", 0}}, stored(*type, initialized{right, &text, &value}), reader, closure(text, value));
             result.in = {loan{entry, "", 0}};
         }
         else {
