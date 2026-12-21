@@ -3783,9 +3783,20 @@ leaves open.
   file and its `.h2` headers makes, directly or through the functions it
   calls, is reported at the file's call: `v.emplace_back(new<D>())` for a
   `std::vector<std::unique_ptr<B>>`, `std::optional<std::unique_ptr<B>>`'s
-  constructor from a `std::unique_ptr<D>`. It is an error on a Cpp2 line of
-  an included `.h2` header too, and a warning on a Cpp1 line of a mixed
-  file.
+  constructor from a `std::unique_ptr<D>`. Such a call, or construction,
+  is followed when one of its arguments carries an owner: its type, also
+  by reference, is a `std::unique_ptr<D>` or a `D*` of a class `D` with a
+  base, or a class template specialization with one among its template
+  arguments or their packs, as `std::tuple<std::unique_ptr<D>&&>`. A
+  member call's object is not an argument, except an operator's. The
+  function followed is the one Clang resolves the call to (a virtual call's
+  static target), with the body Clang has of it, a template's as
+  instantiated, the standard library's included; its body converts when
+  it makes such a conversion itself or makes such a call, by the same
+  rule, of a function whose body converts, at any depth. A call through a
+  function pointer and a function whose definition is not visible are not
+  followed. It is an error on a Cpp2 line of an included `.h2` header too,
+  and a warning on a Cpp1 line of a mixed file.
 - **Unsafe blocks.** `unsafe { ... }` in a function body is a block in
   which everything lexically inside it, nested blocks, function expressions
   and their default arguments, template arguments and string
