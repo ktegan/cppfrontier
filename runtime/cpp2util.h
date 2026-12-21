@@ -1048,6 +1048,13 @@ constexpr auto move(T&& t) -> decltype(auto) {
 template <typename T>
 struct owns_data {};
 
+//  Whether a subscript `x[i]` of a `T` is left without a bounds check. It is
+//  checked when `T` has a size and is indexable by an integer, so specialize
+//  it as `std::true_type` for a Cpp1 or Cpp2 class whose `size()` is not its
+//  index range, as one whose `operator[]` takes any index.
+template <typename T>
+struct no_subscript_check : std::false_type {};
+
 namespace impl {
 
 //  The types of the data members and bases of a Cpp2 type, which the
@@ -1811,13 +1818,18 @@ CPP2_FOLD_DIVISION(%=, modulo_assign)
 //-----------------------------------------------------------------------
 // 
 //  Subscript bounds checking - cases that would result in UB.
-//  A container with a key_type, such as std::flat_map, is indexed by key,
-//  so it is not checked.
+//  A container is checked when it has a size and is indexable by an integer,
+//  as P3081 says, iterators or not. A container with a key_type, such as
+//  std::flat_map, is indexed by key, so it is not checked, nor is one that
+//  no_subscript_check marks.
 //
+template<typename X>
+concept bounds_checked = requires (X const& x) { std::size(x); std::ssize(x); x[2]; } &&
+                         !requires { typename X::key_type; } && !no_subscript_check<X>::value;
+
 #define CPP2_ASSERT_IN_BOUNDS_IMPL \
-    requires (std::is_integral_v<CPP2_TYPEOF(arg)> && \
-              requires { std::size(x); std::ssize(x); x[arg]; std::begin(x) + 2; } && \
-              !requires { typename CPP2_TYPEOF(x)::key_type; }) \
+    requires (std::is_integral_v<CPP2_TYPEOF(arg)> && requires { x[arg]; } && \
+              bounds_checked<CPP2_TYPEOF(x)>) \
 { \
     auto max = [&]() -> auto { \
         if constexpr (std::is_signed_v<CPP2_TYPEOF(arg)>) { return std::ssize(x); } \
@@ -1868,8 +1880,7 @@ constexpr auto assert_in_bounds(auto&& x, auto&& arg CPP2_SOURCE_LOCATION_PARAM_
               requires { requires std::is_integral_v<decltype(+arg)>; } &&
               !(std::is_class_v<CPP2_TYPEOF(arg)> &&
                 requires { x[converts_only_to<CPP2_TYPEOF(arg)>{}]; }) &&
-              requires { std::size(x); std::ssize(x); x[+arg]; std::begin(x) + 2; } &&
-              !requires { typename CPP2_TYPEOF(x)::key_type; })
+              requires { x[+arg]; } && bounds_checked<CPP2_TYPEOF(x)>)
 {
     return assert_in_bounds(CPP2_FORWARD(x), +arg CPP2_SOURCE_LOCATION_ARG);
 }

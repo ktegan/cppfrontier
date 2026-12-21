@@ -1,0 +1,29 @@
+// Source: cppfront options.md "-no-subscript-checks": the flag also leaves
+// unchecked a container without iterators that has a size and is indexable
+// by an integer, so `g[i]` past its size calls grid's own operator[].
+// flags: -no-subscript-checks
+#include <iostream>
+#include <stdexcept>
+#include <vector>
+
+throw_violation: (msg: * const char, copy _: std::source_location) = {
+    throw(std::runtime_error(msg));
+}
+
+grid: type = {
+    data: std::vector<int> = (1, 2, 3);
+    operator=: (out this) = { }
+    size: (this) -> std::size_t = data.size();
+    operator[]: (this, i: std::size_t) -> int = {
+        if i < data.size() { return data[i]; }
+        return -1;
+    }
+}
+
+main: () = {
+    cpp2::bounds_safety.set_handler(throw_violation&);
+    g: grid = ();
+    i: std::size_t = 7;
+    try { std::cout << g[i] << "\n"; }
+    catch (e: std::runtime_error) { std::cout << e.what() << "\n"; }
+}

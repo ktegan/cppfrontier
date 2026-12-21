@@ -115,6 +115,10 @@ json: type = {
     }
 }
 
+// json's operator[] returns a null json for any index past the end, and its
+// size() counts an object's members, so its size() is not its index range.
+template <> struct cpp2::no_subscript_check<json> : std::true_type {};
+
 quote: (s: std::string_view) -> std::string = {
     r: std::string = "\"";
     for s do (c) {

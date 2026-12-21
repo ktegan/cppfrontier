@@ -2466,8 +2466,13 @@ these differences.
 - Generated code includes the headers in `runtime/`, which are upstream's
   `include/` headers with patches to `cpp2util.h`, among them: a bounds-checked
   subscript builds its message only on failure, so it works in a constant
-  expression, and a container with a `key_type`, such as `std::flat_map`, is
-  indexed by key and not bounds-checked (`keyed_subscripts` port); `unchecked_cast` falls back to `reinterpret_cast` when
+  expression; a subscript is bounds-checked when the container has a size and
+  is indexable by an integer, as P3081's `std::as_const(x)[2]`, so
+  `std::bitset` and a class without iterators are checked too, where
+  upstream's check needs random-access iterators (`sized_subscripts` port);
+  a container with a `key_type`, such as `std::flat_map`, is indexed by key
+  and not bounds-checked (`keyed_subscripts` port), nor is a class that
+  `cpp2::no_subscript_check` marks; `unchecked_cast` falls back to `reinterpret_cast` when
   `static_cast` does not apply; `deferred_init` and `out` have
   `construct_from`; `finally_presuccess` is constexpr, so a `==`
   function's postconditions are checked in a constant evaluation; and

@@ -1621,6 +1621,51 @@ TEST_CASE("a bounds-checked subscript by a bool compiles without warnings with e
     }
 }
 
+TEST_CASE("a sized container indexable by an integer is bounds-checked, iterators or not",
+          "[runtime][bounds]") {
+    // Not a container with a key_type, nor one that no_subscript_check marks.
+    const auto scratch = test_support::scratch_dir("cppfrontier-bounds-sized");
+    const auto cpp1_path = scratch / "bounds_sized.cpp";
+    test_support::write_file(cpp1_path,
+        "#include \"cpp2util.h\"\n"
+        "#include <bitset>\n"
+        "struct grid { auto size() const -> int { return 3; }\n"
+        "              auto operator[](int i) const -> int { return i < 3 ? i : -1; } };\n"
+        "struct sparse { auto size() const -> int { return 1; }\n"
+        "                auto operator[](int i) const -> int { return i == 5 ? 50 : 0; } };\n"
+        "template <> struct cpp2::no_subscript_check<sparse> : std::true_type {};\n"
+        "struct keyed { using key_type = int; auto size() const -> int { return 0; }\n"
+        "               auto operator[](int k) const -> int { return k * 2; } };\n"
+        "void report(CPP2_MESSAGE_PARAM msg CPP2_SOURCE_LOCATION_PARAM) { throw std::out_of_range(msg); }\n"
+        "auto traps(auto f) -> bool { try { f(); return false; } catch (std::out_of_range const&) { return true; } }\n"
+        "int main(int argc, char**) {\n"
+        "    cpp2::bounds_safety.set_handler(report);\n"
+        "    std::bitset<8> b; grid g; sparse s; keyed m;\n"
+        "    int i = argc + 8;\n"
+        "    static_assert(cpp2::impl::bounds_checked<std::bitset<8>> && cpp2::impl::bounds_checked<grid>);\n"
+        "    static_assert(!cpp2::impl::bounds_checked<sparse> && !cpp2::impl::bounds_checked<keyed>);\n"
+        "    return traps([&] { (void)CPP2_ASSERT_IN_BOUNDS(b, i); })\n"
+        "        && traps([&] { (void)CPP2_ASSERT_IN_BOUNDS_LITERAL(g, 3); })\n"
+        "        && CPP2_ASSERT_IN_BOUNDS(g, argc) == 1\n"
+        "        && CPP2_ASSERT_IN_BOUNDS_LITERAL(s, 5) == 50 && CPP2_ASSERT_IN_BOUNDS(m, i) == 18 ? 0 : 1;\n"
+        "}\n");
+    for (const auto* compiler : {CPPFRONTIER_GXX, "clang++"}) {
+        if (std::string_view{compiler}.empty()) continue;
+        const auto binary = scratch / (std::string{"bounds_sized_"} +
+                                       (std::string_view{compiler} == "clang++" ? "clang" : "gcc"));
+        const auto compiled = test_support::run_process({compiler, "-std=c++20", "-Wall", "-Wextra",
+            "-Werror", "-I", CPPFRONTIER_RUNTIME_INCLUDE, cpp1_path.string(), "-o", binary.string()},
+            scratch, std::chrono::seconds{120});
+        INFO(compiler << " output: " << compiled.output);
+        REQUIRE_FALSE(compiled.timed_out);
+        // 127: the compiler is not installed
+        if (compiled.exit_status == 127) continue;
+        REQUIRE(compiled.exit_status == 0);
+        const auto ran = test_support::run_process({binary.string()}, scratch, std::chrono::seconds{10});
+        CHECK(ran.exit_status == 0);
+    }
+}
+
 TEST_CASE("a reference that a UFCS call returns binds without warnings with each compiler",
           "[runtime][ufcs][hunt]") {
     // GCC 14 warns of a dangling reference into the ufcs_function temporary

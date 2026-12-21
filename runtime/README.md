@@ -505,6 +505,13 @@ Differences from upstream in `cpp2util.h`. The first fifty are collected in
   `indirection_not_null`, so an observer pointer is checked as a raw one is.
   The `bool` test leaves out a value wrapper such as `std::indirect`, whose
   `==` compares the values.
+- `CPP2_ASSERT_IN_BOUNDS_IMPL` checks a container that has a size and is
+  indexable by an integer (`impl::bounds_checked`), as P3081's
+  `std::as_const(x)[2]`, where upstream's requires `std::begin(x) + 2`, so a
+  `std::bitset` or a class with `size()` and `operator[]` but no iterators
+  is checked. `cpp2::no_subscript_check<T>`, specialized as
+  `std::true_type`, leaves out a class whose `size()` is not its index
+  range. Upstream has no such trait.
 
 Differences in `cpp2regex.h`, collected in `regex.patch`, which follow Perl's
 matching rules and go with the matchers that

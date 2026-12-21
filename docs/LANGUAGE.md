@@ -3625,8 +3625,14 @@ leaves open.
   `int x`, is `division-by-zero` at translation (a typed check,
   TYPE_INFORMATION.md).
 - **Subscripts.** `x[i]` with one integer index is bounds-checked when `x`
-  has a size and random-access iterators, unless it has a `key_type`, as
-  `std::flat_map` does, which is indexed by key. An index that expands a
+  has a size (`std::size(x)` and `std::ssize(x)`) and is indexable by an
+  integer (P3081's `std::as_const(x)[2]`), iterators or not, as a
+  `std::vector`, a `std::bitset` or a class with `size()` and `operator[]`;
+  not when it has a `key_type`, as `std::flat_map` does, which is indexed by
+  key. A class whose `size()` is not its index range, as one whose
+  `operator[]` takes any index, opts out with
+  `template <> struct cpp2::no_subscript_check<C> : std::true_type {};`.
+  `-no-subscript-checks` turns the check off. An index that expands a
   pack, `x[xs...]`, may be several indexes and is not checked.
 - **Constant expressions.** A bounds-checked subscript works in a constant
   expression: the runtime builds the failure message only on failure.
