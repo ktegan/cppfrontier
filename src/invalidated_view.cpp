@@ -242,8 +242,21 @@ struct view_local final {
 
 using view_map = flow::local_map<view_local>;
 
+// A store at `at` of a borrow of `value`, an object that ends with the
+// function, into `part`, which outlives it (experiment `escaping-store`).
+struct escape final {
+    loan part;
+    const scope_entry* value = nullptr;
+    source_span at;
+    bool of_closure = false;
+
+    auto operator==(const escape&) const -> bool = default;
+};
+
 struct view_facts final {
     view_map locals;
+    // The stores of a path that nothing has taken away since.
+    std::vector<escape> escapes;
 };
 
 struct view_function_data final {};
@@ -303,6 +316,15 @@ public:
     auto join(const facts& before, const std::vector<const path*>& paths) const -> facts {
         auto locals = std::vector<flow::path_locals<view_local>>{};
         for (const auto* path : paths) locals.push_back({&path->facts.locals, path->leaves});
+        // A store that some path reaching the join keeps.
+        auto escapes = std::vector<escape>{};
+        const auto all_leave = std::ranges::all_of(paths, [](const path* each) { return each->leaves; });
+        for (const auto* path : paths) {
+            if (path->leaves && !all_leave) continue;
+            for (const auto& each : path->facts.escapes) {
+                if (std::ranges::find(escapes, each) == escapes.end()) escapes.push_back(each);
+            }
+        }
         return {flow::join_locals(before.locals, locals, [](view_local& local, const view_local& found, flow::join_run run) {
             if (!run.reaches) return;
             if (run.first) {
@@ -322,7 +344,7 @@ public:
             if (!local.carried) local.carried = found.carried;
             local.range_state = merged(local.range_state, found.range_state);
             if (!local.range_ended) local.range_ended = found.range_ended;
-        }).locals};
+        }).locals, std::move(escapes)};
     }
 
     // Declares `entry`: a borrow or a reference is followed, from what its
@@ -472,7 +494,16 @@ public:
 
     static auto jump(const facts&, int, const view_context&) -> void {}
     static auto leaving(facts&, source_span, bool, const view_context&) -> void {}
-    static auto left(facts&, source_span, bool, const scope_entry*, const view_context&) -> void {}
+    // A borrow stored into what outlives the function and still there when it returns escapes.
+    auto left(facts& facts, source_span, bool, const scope_entry*, const view_context& context) -> void {
+        for (const auto& each : facts.escapes) {
+            if (!first_report(each.value, each.at, "escaping-borrow", context)) continue;
+            context.diagnostics->push_back({"escaping-borrow", diagnostic_severity::error, each.at,
+                "this stores a borrow of " + each.value->name + " in " + place_name(each.part) +
+                    ", which outlives the function, while " + each.value->name +
+                    " ends with it - store a copy of what it refers to" + capture_hint(each.of_closure)});
+        }
+    }
 
     auto stops(const parsed_expression& text, scope_point point) const -> bool {
         static const auto declared = std::set<std::string, std::less<>>{};
@@ -773,6 +804,7 @@ private:
     auto end(facts& facts, const loans& objects, std::uint8_t depth, bool positions, bool conditional,
              const std::shared_ptr<const ending>& why, const scope_entry* through = nullptr, bool lifetimes = true) -> void {
         if (objects.empty()) return;
+        if (!conditional && !facts.escapes.empty()) take_escapes(facts, objects, depth, false);
         if (summary_ != nullptr && depth > 0) {
             for (const auto& object : objects) {
                 if (!summarized(object)) continue;
@@ -1674,21 +1706,35 @@ private:
         return of_closure ? ", or capture one ('x$' rather than 'x&$')" : "";
     }
 
-    // Reports a store of a borrow `values` of an object that ends with the
-    // function into `parts` that outlive it (`escaping-borrow`), with
-    // experiment `escaping-store`; `of_closure` when the value stored is a closure.
+    // Records a store of a borrow `values` of an object that ends with the
+    // function into `parts` that outlive it, with experiment
+    // `escaping-store`: one still there when the function returns is
+    // reported (`escaping-borrow`); `of_closure` when the value stored is a closure.
     auto report_escape(const loans& parts, const loans& values, const reading& reader, bool of_closure) -> void {
         if (summary_ != nullptr || !escaping_store_) return;
-        const auto& facts = reader.state.facts;
+        auto& facts = reader.state.facts;
         const auto part = std::ranges::find_if(parts, [&](const loan& value) { return outlives_function(value, facts); });
         const auto value = std::ranges::find_if(values, [&](const loan& found) { return ends_with_function(found, facts); });
-        if (part == parts.end() || value == values.end() ||
-            !first_report(value->root, reader.statement, "escaping-borrow", reader.context)) {
-            return;
-        }
-        reader.context.diagnostics->push_back({"escaping-borrow", diagnostic_severity::error, reader.statement,
-            "this stores a borrow of " + value->root->name + " in " + place_name(*part) + ", which outlives the function, "
-            "while " + value->root->name + " ends with it - store a copy of what it refers to" + capture_hint(of_closure)});
+        if (part == parts.end() || value == values.end()) return;
+        auto stored = escape{*part, value->root, reader.statement, of_closure};
+        if (std::ranges::find(facts.escapes, stored) == facts.escapes.end()) facts.escapes.push_back(std::move(stored));
+    }
+
+    // A store into `parts` that outlive the function, or into what they
+    // own `depth` owners deep, may be taken away by a change there on every
+    // path; `assigned`: by an assignment of `parts` whole, which replaces
+    // what is stored in them.
+    static auto take_escapes(facts& facts, const loans& objects, std::uint8_t depth, bool assigned) -> void {
+        std::erase_if(facts.escapes, [&](const escape& each) {
+            return std::ranges::any_of(objects, [&](const loan& object) {
+                const auto& part = each.part;
+                if (object.root != part.root || object.referent != part.referent || !overlaps(object.path, part.path)) {
+                    return false;
+                }
+                return assigned ? object.level == part.level && object.path.size() <= part.path.size()
+                                : depth > 0 && object.level + depth <= part.level + 1;
+            });
+        });
     }
 
     // Reports a returned value that refers into an object that ends with
@@ -1921,6 +1967,7 @@ private:
         const auto assigns = op == "=" && entry != nullptr;
         const auto keep = [&](const loans& parts, const referents& right) {
             const auto type = type_of(text, target);
+            if (op == "=" && !reader.conditional) take_escapes(reader.state.facts, parts, 0, true);
             if (op == "=" && type) store(parts, stored(*type, initialized{right, &text, &value}), reader, closure(text, value));
         };
         auto result = referents{};
@@ -1939,6 +1986,7 @@ private:
                                                           typed_detail::written(text, node), spelled(text, target), false, false}));
             }
             assign(entry, text, target, initialized{right, &text, &value}, reader);
+            if (!reader.conditional) take_escapes(reader.state.facts, {loan{entry, "", 0}}, 0, true);
             if (type) report_escape({loan{entry, "", 0}}, stored(*type, initialized{right, &text, &value}), reader, closure(text, value));
             result.in = {loan{entry, "", 0}};
         }

@@ -8,8 +8,8 @@ Explores: a stricter rule for an existing check
 
 `invalidated-view` reports a returned value that refers into an object
 that ends with the function (`escaping-borrow`). With this experiment it
-also reports a store of such a borrow into an object that outlives the
-function: the function's object, a namespace-scope, `static` or named
+also reports a store of such a borrow, still there when the function
+returns, into an object that outlives the function: the function's object, a namespace-scope, `static` or named
 return object, or what an `out` or reference parameter of the function
 names. The borrow is any the check follows: an address `x&`, a view of a
 local string, a function expression that captures one, and a holder of
@@ -24,11 +24,9 @@ pushed into a container that outlives the function, nor an address or view
 stored there. Each of those leaves the caller an object that refers into
 one that has ended.
 
-The cost: the store is reported wherever it is in the function, so a
-borrow stored and taken away again before the function returns,
-`views.push_back(s); ...; views.pop_back();`, is reported too. On the
-corpus, every report is of that kind (`parameter_holder_last_use` port),
-which is why this is an experiment.
+The cost: a change that may take a store away is taken to, so a store
+that a later change keeps, as a `push_back` or a `pop_back` that removes
+another element, is not reported.
 
 ## Prior art
 
@@ -70,3 +68,9 @@ Without the flag this translates, and `views[0]` refers into `s` after
   shared out of it, so it is not taken to end with the function.
 - A statement or `for` loop parameter is not one of the function's
   parameters: a store through it is into what it names.
+- A store is reported when some path from it returns from the function
+  without taking it away: assigning the place stored into whole, `last =
+  "";`, or a change to what holds it that the check takes to invalidate
+  borrows of its elements, `views.pop_back();` or `views.clear();`, takes
+  it away, also a `push_back` after it. A store taken away on some path
+  only, as in an `if` branch, is reported.

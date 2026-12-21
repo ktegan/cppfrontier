@@ -551,7 +551,8 @@ it does not, mark it 'gsl::lifetime_const' or give it a borrow rule`, or
   value, other than into what it owns through a smart pointer, which may
   be moved or shared out; with `-experiment=escaping-store`, `this stores
   a borrow of x in v, which outlives the function, while x ends with it
-  - ...` for such a borrow stored into what outlives the function: the
+  - ...` for such a borrow stored into what outlives the function, and
+  still there when it returns: the
   object, a namespace-scope, `static` or named return object, or what an
   `out` or reference parameter of the function names
   ([escaping-store.md](escaping-store.md)). A returned closure or a store

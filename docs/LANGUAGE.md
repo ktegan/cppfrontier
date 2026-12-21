@@ -3686,8 +3686,8 @@ leaves open.
   so is a store of such a borrow into an object that outlives the
   function: a member, a namespace-scope or `static` object, a named return
   value, or what an `out` or reference parameter names, as
-  `v.push_back(x&)` for an `inout v`, wherever in the function it is
-  ([experiments/escaping-store.md](experiments/escaping-store.md)).
+  `v.push_back(x&)` for an `inout v`, still there when the function
+  returns ([experiments/escaping-store.md](experiments/escaping-store.md)).
   `-no-invalidated-view` turns the check off.
   [experiments/invalidated-view.md](experiments/invalidated-view.md) gives
   the rules, the markings, borrow rules files, the assumptions and the

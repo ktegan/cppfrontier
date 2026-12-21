@@ -703,9 +703,9 @@ entry here is the reference for its exact rules and implementation.
   object that ends with the function (`escaping-borrow`), also reports a
   store of such a borrow into an object that outlives the function: the
   object, a namespace-scope, `static` or named return object, or what an
-  `out` or reference parameter of the function names, wherever in the
-  function the store is. Touches `src/invalidated_view.cpp`
-  (`report_escape`).
+  `out` or reference parameter of the function names, when it is still
+  there as the function returns. Touches `src/invalidated_view.cpp`
+  (`report_escape`, `take_escapes`).
 
 ## Part of the default language
 

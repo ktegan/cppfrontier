@@ -96,3 +96,42 @@ moved: () = {
 main: () = { }
 )").empty());
 }
+
+TEST_CASE("a borrow stored where it outlives the function escapes only if it is still there when the function returns",
+          "[experiments][escaping-store]") {
+    const auto source = std::string{R"(last: std::string_view = "";
+replaced: (copy s: std::string) = {
+    last = s;
+    std::cout << last;
+    last = "";
+}
+popped: (inout views: std::vector<std::string_view>, copy s: std::string) = {
+    views.push_back(s);
+    std::cout << views.back();
+    views.pop_back();
+}
+kept_on_a_path: (copy s: std::string, keep: bool) = {
+    last = s;
+    if keep { return; }
+    last = "";
+}
+grown: (inout views: std::vector<std::string_view>, copy s: std::string) = {
+    views.push_back("a literal");
+    views.push_back(s);
+}
+replaced_conditionally: (copy s: std::string, keep: bool) = {
+    last = s;
+    if keep { last = ""; }
+}
+member: type = {
+    public cur: std::string_view = ();
+    feed: (inout this, copy line: std::string) = {
+        cur = line;
+        std::cout << cur;
+        cur = "";
+    }
+}
+main: () = { }
+)"};
+    CHECK(escapes(source) == std::vector<std::uint32_t>{13, 19, 22});
+}
