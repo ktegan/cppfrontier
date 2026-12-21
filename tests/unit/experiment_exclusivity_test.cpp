@@ -244,16 +244,19 @@ TEST_CASE("a call's result that refers into what a raw pointer operand points to
         "inline int& first(std::vector<int>* p) { return (*p)[0]; }\n"
         "f: (in v: std::vector<int>, inout e: int) = { e = v.ssize(); }\n"
         "fp: (in p: *std::vector<int>, inout e: int) = { e = p*.ssize(); }\n"
+        "pointed: (in p: *std::vector<int>) -> forward int = p*[0];\n"
         "main: () = {\n"
         "    items: std::vector<int> = (1, 2, 3);\n"
         "    p := items&;\n"
         "    f(p*, first(p));\n"
         "    fp(p, first(p));\n"
+        "    f(p*, pointed(p));\n"
         "}\n");
     // `fp` takes the pointer, which does not overlap what it points to.
     const auto found = violations(result);
-    REQUIRE(found.size() == 1);
-    CHECK(found[0].span.begin.line == 7);
+    REQUIRE(found.size() == 2);
+    CHECK(found[0].span.begin.line == 8);
+    CHECK(found[1].span.begin.line == 10);
     CHECK(found[0].message == "'first(p)', which refers into 'p*', is passed inout and also used by another argument of the same call");
 }
 

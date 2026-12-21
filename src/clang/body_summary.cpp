@@ -649,6 +649,17 @@ private:
             call && call->getDirectCallee() && call->getDirectCallee()->getReturnType()->isPointerType()) {
             return returned(*call);
         }
+        // A call that returns the pointer its argument binds, as `assert_not_null(p)`, points where it does.
+        if (const auto* call = dyn_cast<CallExpr>(node); call && call->getDirectCallee() && !isa<CXXMemberCallExpr>(call)) {
+            const auto& returns = summaries_.of(call->getDirectCallee()).returns_parameters;
+            const auto operands = operands_of(*call);
+            for (std::size_t index = 0; index < returns.size() && index < operands.arguments.size(); ++index) {
+                if (returns[index] && returns[index]->depth == 0 && returns[index]->path.empty() &&
+                    operands.arguments[index]->getType()->isPointerType()) {
+                    return pointee_operand(operands.arguments[index], steps + 1);
+                }
+            }
+        }
         if (const auto* name = dyn_cast<DeclRefExpr>(node)) {
             if (const auto* parameter = dyn_cast<ParmVarDecl>(name->getDecl());
                 parameter && parameter->getDeclContext() == &function_ && parameter->getType()->isPointerType()) {

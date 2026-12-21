@@ -134,10 +134,9 @@ vector it is iterating over.
   and a result in what a raw pointer operand points to, by the same
   callee facts, is in that pointee: `f(p*, first(p))` conflicts for an
   inline Cpp1 `int& first(std::vector<int>* p) { return (*p)[0]; }`, and
-  `fp(p, first(p))` does not. A result in what a view operand points to
-  is in no operand, nor is one in what a Cpp2 function's pointer parameter
-  points to, `pointed: (p: *std::vector<int>) -> forward int = p*[0];`,
-  which dereferences it through `assert_not_null`. A
+  `fp(p, first(p))` does not, and so for `pointed: (p: *std::vector<int>)
+  -> forward int = p*[0];`. A result in what a view operand points to is
+  in no operand. A
   result that may refer into several operands, as `std::max(a, b)` or a
   function that returns into either of two parameters, is in each of them.
   The diagnostic names such an argument and its operands: `'v.front()',
