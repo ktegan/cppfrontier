@@ -77,6 +77,10 @@ struct type_info final {
     // with such a type argument, or another class with such a member or
     // base. A smart pointer, `std::function` and `std::any` own what they hold.
     bool refers = false;
+    // Refers, or holds a copy of a value whose type it does not name, which
+    // may refer: `std::function`, `std::move_only_function`,
+    // `std::copyable_function` or `std::any`, also as a part.
+    bool may_refer = false;
     // A class with data of its own that a view of it refers into: a
     // `gsl::Owner` (a standard string or container), a standard class other
     // than a view or iterator, or another class with such a member or base.

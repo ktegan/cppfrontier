@@ -281,7 +281,8 @@ public:
     using path = flow::path_state<view_facts>;
 
     view_analysis(view_inputs& inputs, context_id context, summary* summarizing)
-        : in_{inputs}, scopes_{inputs.input.scopes}, context_{context}, summary_{summarizing} {}
+        : in_{inputs}, scopes_{inputs.input.scopes}, context_{context}, summary_{summarizing},
+          escaping_store_{inputs.input.options.experiments.enabled("escaping-store")} {}
 
     auto join(const facts& before, const std::vector<const path*>& paths) const -> facts {
         auto locals = std::vector<flow::path_locals<view_local>>{};
@@ -319,8 +320,8 @@ public:
         if (!type || info(*type).dependent) return;
         local.reference = info(*type).reference;
         local.borrow = !local.reference && borrow(*type);
-        local.holder = !local.reference && !local.borrow && info(*type).refers;
-        const auto bound_refers = local.reference && info(*type).pointee && info(*info(*type).pointee).refers;
+        local.holder = !local.reference && !local.borrow && info(*type).may_refer;
+        const auto bound_refers = local.reference && info(*type).pointee && info(*info(*type).pointee).may_refer;
         const auto initialized = std::exchange(initializer_, std::nullopt);
         if (const auto* range = range_of(entry)) {
             local.range = owned(range->contents, true);
@@ -375,6 +376,7 @@ public:
         if (statement.kind == statement_kind::for_statement && loop != nullptr && &text == &loop->condition) {
             ranges_[&statement] = {contents(tree, *whole, value), spelled(tree, *whole), elements_refer(tree, *whole, value)};
         }
+        if (statement.kind == statement_kind::return_statement) report_returned(tree, *whole, value, reader);
         if (kind == flow::text_kind::initializer || kind == flow::text_kind::binding) {
             initializer_ = initialized{std::move(value), &tree, whole, std::move(items), &context, point, statement.span};
         }
@@ -478,6 +480,7 @@ public:
             const auto value = read(tree, *whole, reader);
             report_unsequenced(reader);
             if (summary_ != nullptr) returned(tree, *whole, value);
+            report_returned(tree, *whole, value, reader);
         }
         walk.leave_function(state, declaration.span, context, true, nullptr);
     }
@@ -487,6 +490,7 @@ private:
     const scope_model& scopes_;
     context_id context_;
     summary* summary_;
+    bool escaping_store_ = false;
     // The function analyzed, for its result's form in a summary.
     const ir_declaration* function_ = nullptr;
     std::set<std::tuple<const scope_entry*, std::uint32_t, std::uint32_t, std::string_view>> reported_;
@@ -529,7 +533,8 @@ private:
     // The state of reading one text.
     // How an operand is read: wholly, or only for a part of it that is not
     // a borrow, `h.count`, or for a call whose result borrows nothing,
-    // `views.size()`, which uses no borrow that a holder holds.
+    // `views.size()`, which uses no borrow that a holder holds, unless it
+    // calls the holder, `f()`.
     enum class use : std::uint8_t { whole, field, call };
 
     struct reading final {
@@ -606,7 +611,7 @@ private:
         const auto kind = category(type);
         if (kind == gsl_category::pointer) return true;
         if (kind != gsl_category::none) return false;
-        return info(type).refers && !info(type).holds;
+        return info(type).may_refer && !info(type).holds;
     }
 
     // An owner of data that borrows refer into, whose non-const use ends them.
@@ -1049,7 +1054,8 @@ private:
     }
 
     // The objects a constructor `callee` may keep, as it may keep a pointer
-    // argument: each argument it takes by non-const reference, of `items`.
+    // argument: each argument it takes by non-const reference other than a
+    // forwarding one, which passes on a value, of `items`.
     [[nodiscard]] auto kept(const std::optional<callee_info>& callee, const std::vector<referents>& items) const
         -> loans {
         auto result = loans{};
@@ -1057,7 +1063,8 @@ private:
         for (std::size_t index = 0; index < items.size() && index < callee->parameter_types.size(); ++index) {
             const auto& type = info(callee->parameter_types[index]);
             const auto how = index < callee->parameters.size() ? callee->parameters[index] : passing::in;
-            if (type.reference && type.pointee && !info(*type.pointee).is_const && how != passing::move) {
+            if (type.reference && type.pointee && !info(*type.pointee).is_const && how != passing::move &&
+                how != passing::forward) {
                 add(result, items[index].in);
             }
         }
@@ -1070,18 +1077,20 @@ private:
     [[nodiscard]] auto holds(const facts& facts, type_ref target, const initialized& value,
                              const std::optional<callee_info>& callee) const -> loans {
         if (callee) {
-            if (auto exact = constructed(facts, *callee, value.items)) return *exact;
+            if (auto exact = constructed(facts, target, *callee, value.items)) return *exact;
         }
         auto result = stored(target, value);
-        if (info(target).refers) add(result, kept(callee, value.items));
+        if (info(target).may_refer) add(result, kept(callee, value.items));
         return result;
     }
 
-    // What a constructor `callee` stores into its object from its arguments,
-    // whose values are `items`, when its body says all it stores there.
-    [[nodiscard]] auto constructed(const facts& facts, const callee_info& callee, const std::vector<referents>& items) const
-        -> std::optional<loans> {
-        if (!callee.constructor) return std::nullopt;
+    // What a constructor `callee` of `made` stores into its object from its
+    // arguments, whose values are `items`, when its body says all it stores
+    // there. A type that holds a copy of a value of a type it does not name,
+    // as `std::function`, keeps what the body does not show.
+    [[nodiscard]] auto constructed(const facts& facts, type_ref made, const callee_info& callee,
+                                   const std::vector<referents>& items) const -> std::optional<loans> {
+        if (!callee.constructor || (info(made).may_refer && !info(made).refers)) return std::nullopt;
         const auto held = held_arguments(in_.known.effect(callee.function, false));
         if (!held) return std::nullopt;
         auto result = loans{};
@@ -1103,7 +1112,7 @@ private:
     [[nodiscard]] auto stored(type_ref target, const initialized& value) const -> loans {
         const auto& kind = info(target);
         if (kind.reference) return value.value.in;
-        if (!borrow(target) && !kind.refers) return {};
+        if (!borrow(target) && !kind.may_refer) return {};
         if (!value.value.to.empty()) return value.value.to;
         const auto type = type_of(*value.text, *value.node);
         if (!type || !owner(*type) || in_.known.same(target, *type)) return {};
@@ -1143,7 +1152,7 @@ private:
             const auto value_kind = category_of(text, node);
             if (value_kind && *value_kind != value_category::prvalue) add(summary_->result.in, value.in);
         }
-        if (type && (info(*type).refers || borrow(*type))) {
+        if (type && (info(*type).may_refer || borrow(*type))) {
             add(summary_->result.to, value.to.empty() && type && !info(*type).reference
                                          ? loans{} : value.to);
         }
@@ -1274,6 +1283,13 @@ private:
         return !(type && info(*type).declaration);
     }
 
+    // Whether `node` is a function expression, whose type the facts do not give.
+    [[nodiscard]] static auto closure(const expression_text& text, const expression& node) -> bool {
+        const auto& written = ungrouped(text.tokens, node);
+        return written.kind == expression_kind::name && written.last == written.first + 1 &&
+            is_function_expression_name(text.tokens[written.first].text);
+    }
+
     // The local `p` of an operand `p*`.
     auto pointed_by(const expression_text& text, const expression& operand, reading& reader) -> const scope_entry* {
         if (operand.kind != expression_kind::postfix || text.tokens[operand.op].text != "*") return nullptr;
@@ -1294,13 +1310,15 @@ private:
         const auto value_kind = category_of(text, node);
         const auto glvalue = value_kind && *value_kind != value_category::prvalue;
         const auto type = type_of(text, node);
-        const auto viewing = glvalue || (type && (info(*type).refers || borrow(*type)));
+        const auto viewing = glvalue || (type && (info(*type).may_refer || borrow(*type)));
         // The operands, in order.
         auto object_value = referents{};
         const auto implicit = implicit_object(text, node, object);
         if (implicit) object_value = this_value();
         else if (object != nullptr) {
-            reader.part = viewing ? use::whole : use::call;
+            // A call of `operator()` runs what the object holds, as a `std::function`'s closure.
+            const auto runs = name_of(callee.function).ends_with("::operator()");
+            reader.part = viewing || runs ? use::whole : use::call;
             reader.naming = true;
             object_value = read(text, *object, reader);
         }
@@ -1410,17 +1428,28 @@ private:
             }
         }
         if (!known && !callee.dispatched) {
-            // The borrows a Cpp1 callee's body stores into one operand of another's objects.
-            const auto at = [&](body_effect::place place) -> loans {
+            // The borrows a Cpp1 callee's body stores into one operand of
+            // another's objects. What an owner passed `move` or `forward`
+            // owns moves with it, as `v.push_back(move s)` does, which keeps
+            // no borrow. A function expression's closure owns nothing.
+            const auto at = [&](body_effect::place place, bool from) -> loans {
                 const auto index = static_cast<std::size_t>(place.operand);
                 const auto* operand = place.operand == body_effect::object_operand ? object
                     : index < arguments.size()                                     ? arguments[index] : nullptr;
                 const auto* value = place.operand == body_effect::object_operand ? object_values
                     : index < values.size()                                        ? &values[index] : nullptr;
-                const auto type = operand != nullptr ? type_of(text, *operand) : std::nullopt;
-                return value != nullptr && type ? objects_at(reader.state.facts, *type, *value, place.depth) : loans{};
+                if (operand == nullptr || value == nullptr) return {};
+                const auto type = type_of(text, *operand);
+                if (!type) return place.depth > 0 && closure(text, *operand)
+                    ? values_of(reader.state.facts, value->to, static_cast<std::uint8_t>(place.depth - 1)) : loans{};
+                const auto how = index < callee.parameters.size() && place.operand != body_effect::object_operand
+                    ? std::optional{callee.parameters[index]} : std::nullopt;
+                if (from && place.depth > 0 && owner(*type) && (how == passing::move || how == passing::forward)) return {};
+                return objects_at(reader.state.facts, *type, *value, place.depth);
             };
-            for (const auto& [into, from] : in_.known.effect(callee.function, false).stores) store(at(into), at(from), reader);
+            for (const auto& [into, from] : in_.known.effect(callee.function, false).stores) {
+                store(at(into, false), at(from, true), reader);
+            }
         }
         if (!known) {
             for (std::size_t index = 0; index < arguments.size() && index < callee.captured_by.size(); ++index) {
@@ -1449,6 +1478,9 @@ private:
             }
             return result;
         }
+        // A Cpp1 callee's result that only erases a type that may refer, as
+        // a `std::function` or `std::any`, holds no borrow of its operands.
+        if (!glvalue && type && !info(*type).refers && !borrow(*type)) return result;
         const auto address = callee.result == result_borrow::addresses ||
             (callee.result == result_borrow::derived && (glvalue || (type && info(*type).pointer)));
         const auto name = name_of(callee.function);
@@ -1474,7 +1506,7 @@ private:
             const auto pointer = operand_type && info(*operand_type).pointer;
             const auto through = pointer && pointee && owner(*pointee);
             const auto refers = !through && operand_type &&
-                (borrow(*operand_type) || (!owner(*operand_type) && info(*operand_type).refers));
+                (borrow(*operand_type) || (!owner(*operand_type) && info(*operand_type).may_refer));
             auto from = through || refers ? value.to : value.in;
             if (!through && !refers && at && !at->path.empty()) from = member_of(from, at->path);
             if (!refers) {
@@ -1483,7 +1515,7 @@ private:
             }
             if (glvalue) {
                 add(result.in, from);
-                if (operand_type && !borrow(*operand_type) && type && info(*type).refers) add(result.to, value.to);
+                if (operand_type && !borrow(*operand_type) && type && info(*type).may_refer) add(result.to, value.to);
             }
             else add(result.to, from);
         };
@@ -1498,7 +1530,7 @@ private:
             const auto bound = index < callee.lifetimebound.size() && callee.lifetimebound[index];
             const auto by_reference = index < callee.parameters.size() &&
                 (callee.parameters[index] != passing::copy ||
-                 (index < callee.parameter_types.size() && info(callee.parameter_types[index]).refers));
+                 (index < callee.parameter_types.size() && info(callee.parameter_types[index]).may_refer));
             // P1179's default, with `-strict-borrows`: a free function whose body,
             // rules and attributes say nothing returns a borrow of its arguments.
             const auto strict = in_.input.options.strict_borrows && !callee.object && !described && !effect.known;
@@ -1525,6 +1557,7 @@ private:
     // object's. A local holds no borrow of itself.
     auto store(const loans& parts, const loans& values, reading& reader) -> void {
         if (values.empty()) return;
+        report_escape(parts, values, reader);
         for (const auto& part : parts) {
             if (summary_ != nullptr && summarized(part)) {
                 auto kept = loans{};
@@ -1539,6 +1572,85 @@ private:
             std::erase_if(own, [&](const loan& value) { return value.root == part.root; });
             if (!own.empty()) add(reader.state.facts.locals.edit(part.root).held, own);
         }
+    }
+
+    // Whether `entry` is a named return value.
+    static auto named_return(const scope_entry& entry) -> bool {
+        const auto* form = entry.declaring_statement != nullptr
+            ? std::get_if<statement::declaration_form>(&entry.declaring_statement->form) : nullptr;
+        return form != nullptr && form->declaration && form->declaration->is_named_return;
+    }
+
+    // Whether `value` is in an object that ends when the function returns:
+    // a local other than a `static` one or a named return value, or a
+    // parameter that is not a reference, which the function takes by value;
+    // or in what one owns, other than through a smart pointer, which may
+    // move or share what it owns out of the function.
+    [[nodiscard]] auto ends_with_function(const loan& value, const facts& facts) const -> bool {
+        if (value.root == &this_object || value.referent > 0 || !facts.locals.contains(value.root)) return false;
+        const auto& entry = *value.root;
+        if (entry.is_static_or_alias || entry.declared_capture != nullptr || named_return(entry)) return false;
+        const auto type = declared_type(entry);
+        return type && !info(*type).reference && !(value.level > 0 && info(*type).handle);
+    }
+
+    // Whether a borrow stored into `part` outlives the function: in its
+    // object, in what a parameter's or capture's value refers into, in a
+    // caller's object that an `out` or reference parameter of the function
+    // names, in a named return value, or in a `static` or namespace-scope
+    // object.
+    [[nodiscard]] auto outlives_function(const loan& part, const facts& facts) const -> bool {
+        if (part.root == &this_object || part.referent > 0) return true;
+        const auto& entry = *part.root;
+        if (!facts.locals.contains(part.root)) return entry.kind == scope_model::entry_kind::object;
+        if (entry.is_static_or_alias || named_return(entry)) return true;
+        if (function_ == nullptr || entry.declared_parameter == nullptr ||
+            std::ranges::none_of(function_->parameters, [&](const parameter& value) { return &value == entry.declared_parameter; })) {
+            return false;
+        }
+        const auto type = declared_type(entry);
+        return entry.declared_parameter->passing == passing_style::out || (type && info(*type).reference);
+    }
+
+    // The name of what `part` is in, for a message.
+    static auto place_name(const loan& part) -> std::string {
+        if (part.root == &this_object) return "this";
+        return part.referent > 0 ? "what " + part.root->name + " refers to" : part.root->name;
+    }
+
+    // Reports a store of a borrow `values` of an object that ends with the
+    // function into `parts` that outlive it (`escaping-borrow`), with
+    // experiment `escaping-store`.
+    auto report_escape(const loans& parts, const loans& values, const reading& reader) -> void {
+        if (summary_ != nullptr || !escaping_store_) return;
+        const auto& facts = reader.state.facts;
+        const auto part = std::ranges::find_if(parts, [&](const loan& value) { return outlives_function(value, facts); });
+        const auto value = std::ranges::find_if(values, [&](const loan& found) { return ends_with_function(found, facts); });
+        if (part == parts.end() || value == values.end() ||
+            !first_report(value->root, reader.statement, "escaping-borrow", reader.context)) {
+            return;
+        }
+        reader.context.diagnostics->push_back({"escaping-borrow", diagnostic_severity::error, reader.statement,
+            "this stores a borrow of " + value->root->name + " in " + place_name(*part) + ", which outlives the function, "
+            "while " + value->root->name + " ends with it - store a copy of what it refers to, or capture one ('x$' "
+            "rather than 'x&$')"});
+    }
+
+    // Reports a returned value that refers into an object that ends with
+    // the function (`escaping-borrow`).
+    auto report_returned(const expression_text& text, const expression& node, const referents& returned,
+                         const reading& reader) -> void {
+        if (summary_ != nullptr) return;
+        const auto type = type_of(text, node);
+        if (type ? !info(*type).may_refer : !closure(text, node)) return;
+        const auto& facts = reader.state.facts;
+        const auto value = std::ranges::find_if(returned.to, [&](const loan& found) { return ends_with_function(found, facts); });
+        if (value == returned.to.end() || !first_report(value->root, reader.statement, "escaping-borrow", reader.context)) {
+            return;
+        }
+        reader.context.diagnostics->push_back({"escaping-borrow", diagnostic_severity::error, reader.statement,
+            "the returned value refers into " + value->root->name + ", which ends with the function - return a copy "
+            "of what it refers to, or capture one ('x$' rather than 'x&$')"});
     }
 
     // Whether a summary can name `value` to its callers: a loan of a
@@ -1664,7 +1776,7 @@ private:
                            reader.point, reader.statement, reader.conditional);
             const auto made = type_of(text, node);
             if (!made) return result;
-            if (auto exact = constructed(reader.state.facts, *callee, values)) {
+            if (auto exact = constructed(reader.state.facts, *made, *callee, values)) {
                 result.to = std::move(*exact);
                 return result;
             }
@@ -1672,7 +1784,7 @@ private:
             else if (borrow(*made)) {
                 for (const auto& value : values) add(result.to, value.to);
             }
-            if (info(*made).refers) add(result.to, kept(callee, values));
+            if (info(*made).may_refer) add(result.to, kept(callee, values));
             return result;
         }
         if (node.kind == expression_kind::assignment && node.children.size() == 2) {
@@ -1687,7 +1799,7 @@ private:
         case expression_kind::member: {
             if (node.children.size() != 2 || text.tokens[node.op].text != ".") break;
             const auto type = type_of(text, node);
-            const auto refers = type && (info(*type).refers || borrow(*type));
+            const auto refers = type && (info(*type).may_refer || borrow(*type));
             reader.part = refers ? use::whole : use::field;
             reader.naming = true;
             const auto object = read(text, node.children.front(), reader, writes);
@@ -1709,7 +1821,7 @@ private:
             else if (op == "*") {
                 result.in = operand.to;
                 const auto type = type_of(text, node);
-                if (type && (info(*type).refers || borrow(*type))) result.to = values_of(reader.state.facts, result.in);
+                if (type && (info(*type).may_refer || borrow(*type))) result.to = values_of(reader.state.facts, result.in);
                 return accessed(result);
             }
             return result;
@@ -1771,6 +1883,7 @@ private:
                                                           typed_detail::written(text, node), spelled(text, target), false, false}));
             }
             assign(entry, text, target, initialized{right, &text, &value}, reader);
+            if (type) report_escape({loan{entry, "", 0}}, stored(*type, initialized{right, &text, &value}), reader);
             result.in = {loan{entry, "", 0}};
         }
         else {
@@ -1842,7 +1955,7 @@ private:
         if (declaration && in_.known.decl(*declaration).field) {
             result.in = {loan{&this_object, token, 0}};
             const auto type = type_of(text, node);
-            if (type && (info(*type).refers || borrow(*type))) result.to = this_value().to;
+            if (type && (info(*type).may_refer || borrow(*type))) result.to = this_value().to;
             return result;
         }
         if (entry->kind == scope_model::entry_kind::object) result.in = {loan{entry, "", 0}};
@@ -1873,7 +1986,7 @@ private:
 
 auto is_view_code(std::string_view code) -> bool {
     return code == "invalidated-view" || code == "maybe-invalidated-view" || code == "range-invalidated" ||
-        code == "owned-borrow" || code == "unsequenced-increment";
+        code == "owned-borrow" || code == "unsequenced-increment" || code == "escaping-borrow";
 }
 
 auto analyze_function(const ir_declaration& declaration, view_inputs& inputs, context_id context)

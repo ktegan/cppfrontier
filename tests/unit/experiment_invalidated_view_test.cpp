@@ -1758,3 +1758,86 @@ main: () -> int = {
     INFO(Catch::rangeToString(all(result)));
     CHECK(std::ranges::none_of(result.diagnostics, [](const auto& issue) { return issue.code == "unsequenced-increment"; }));
 }
+
+TEST_CASE("a returned function expression or holder that refers into a local escapes", "[invalidated-view][clang-diag]") {
+    const auto result = translate(R"(nested: () -> _ = {
+    x: int = 1;
+    g := :() -> int = x&$*;
+    return :() -> int = g$();
+}
+held: () -> std::vector<*int> = {
+    x: int = 1;
+    v: std::vector<*int> = ();
+    v.push_back(x&);
+    return v;
+}
+erased: () -> std::vector<std::function<std::size_t()>> = {
+    s: std::string = "a string long enough to live on the heap";
+    sv: std::string_view = s;
+    fs: std::vector<std::function<std::size_t()>> = ();
+    fs.push_back(:() -> std::size_t = sv$.size(););
+    return fs;
+}
+main: () = { }
+)");
+    INFO(Catch::rangeToString(all(result)));
+    CHECK(has(result, "escaping-borrow", 4));
+    CHECK(has(result, "escaping-borrow", 10));
+    CHECK(has(result, "escaping-borrow", 17));
+    CHECK(result.diagnostics.size() == 3);
+}
+
+TEST_CASE("a function expression that captures a local's address or a view of it and outlives the function is reported",
+          "[invalidated-view][clang-diag]") {
+    const auto result = translate(R"(direct: () -> std::function<int()> = {
+    x: int = 1;
+    return :() -> int = x&$*;
+}
+viewed: () -> std::function<std::size_t()> = {
+    s: std::string = "a string long enough to live on the heap";
+    sv: std::string_view = s;
+    return :() -> std::size_t = sv$.size();
+}
+box: type = {
+    public f: std::function<int()> = ();
+    set: (inout this) = {
+        x: int = 1;
+        f = :() -> int = x&$*;
+    }
+}
+main: () = { }
+)");
+    INFO(Catch::rangeToString(all(result)));
+    CHECK(has(result, "dangling-capture", 3));
+    CHECK(has(result, "dangling-capture", 8));
+    CHECK(has(result, "dangling-capture", 14));
+}
+
+TEST_CASE("a returned value that refers into no local of the function does not escape", "[invalidated-view][clang-diag]") {
+    const auto result = translate(R"(by_value: () -> std::function<std::size_t()> = {
+    s: std::string = "a string long enough to live on the heap";
+    return :() -> std::size_t = s$.size();
+}
+local: () -> int = {
+    x: int = 1;
+    f := :() -> int = x&$*;
+    return f();
+}
+param: (sv: std::string_view) -> std::function<std::size_t()> = {
+    return :() -> std::size_t = sv$.size();
+}
+param_ref: (inout x: int) -> std::function<int()> = {
+    return :() -> int = x&$*;
+}
+kept: std::vector<std::unique_ptr<int>> = ();
+moved_owner: () -> *int = {
+    p := new<int>(1);
+    raw := p.get();
+    kept.push_back(move p);
+    return raw;
+}
+main: () = { }
+)");
+    INFO(Catch::rangeToString(all(result)));
+    CHECK(result.diagnostics.empty());
+}

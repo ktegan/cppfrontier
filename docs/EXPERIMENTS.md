@@ -694,6 +694,14 @@ entry here is the reference for its exact rules and implementation.
   not reported.
   Touches `src/clang/binder.cpp`, `src/clang/clang_facts.cpp`,
   `src/facts.hpp` and `src/check/operand_types.cpp`.
+- [`escaping-store`](experiments/escaping-store.md) ([`LANGUAGE.md` "Safety checks"](LANGUAGE.md#safety-checks)):
+  `invalidated-view`, which reports a returned value that refers into an
+  object that ends with the function (`escaping-borrow`), also reports a
+  store of such a borrow into an object that outlives the function: the
+  object, a namespace-scope, `static` or named return object, or what an
+  `out` or reference parameter of the function names, wherever in the
+  function the store is. Touches `src/invalidated_view.cpp`
+  (`report_escape`).
 
 ## Part of the default language
 

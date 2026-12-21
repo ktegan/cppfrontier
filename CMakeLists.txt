@@ -280,6 +280,7 @@ add_executable(cppfrontier-tests
   tests/unit/operand_types_test.cpp
   tests/unit/dangling_view_test.cpp
   tests/unit/experiment_defer_test.cpp
+  tests/unit/experiment_escaping_store_test.cpp
   tests/unit/experiment_exclusivity_test.cpp
   tests/unit/experiment_unsafe_test.cpp
   tests/unit/experiment_destructuring_test.cpp

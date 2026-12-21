@@ -1244,6 +1244,7 @@ private:
         entry.owns = ownership_of(value);
         entry.unqualified = canonical.getUnqualifiedType().getAsString(policy);
         entry.info.refers = refers_of(canonical);
+        entry.info.may_refer = refers_of(canonical, true);
         entry.info.holds = holds_of(object);
         if (const auto* record = object->getAsCXXRecordDecl()) {
             entry.info.attribute = attribute_of(record);
@@ -1498,15 +1499,15 @@ private:
         return result;
     }
 
-    // `type_info::refers`.
-    auto refers_of(QualType value, int depth = 0) -> bool {
+    // `type_info::refers`, and with `erased`, `type_info::may_refer`.
+    auto refers_of(QualType value, bool erased = false, int depth = 0) -> bool {
         if (value.isNull() || value->isDependentType() || depth > 8) return false;
         value = value.getCanonicalType();
         if (value->isReferenceType()) return true;
         value = held_type(value);
         if (value->isFunctionPointerType() || value->isMemberPointerType()) return false;
         if (value->isPointerType()) return true;
-        if (const auto* array = context_.getAsArrayType(value)) return refers_of(array->getElementType(), depth + 1);
+        if (const auto* array = context_.getAsArrayType(value)) return refers_of(array->getElementType(), erased, depth + 1);
         const auto* record = value->getAsCXXRecordDecl();
         if (!record || !record->hasDefinition()) return false;
         record = record->getDefinition();
@@ -1514,22 +1515,24 @@ private:
         if (attribute == gsl_category::pointer) return true;
         if (attribute == gsl_category::value) return false;
         const auto fields = [&] {
-            const auto refers = [&](QualType part) { return refers_of(part, depth + 1); };
+            const auto refers = [&](QualType part) { return refers_of(part, erased, depth + 1); };
             return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return refers(base.getType()); }) ||
                 std::ranges::any_of(record->fields(), [&](const FieldDecl* field) { return refers(field->getType()); });
         };
         if (in_library(record)) {
             const auto name = record->getName();
             if (library_view(record)) return true;
-            if (name == "unique_ptr" || name == "shared_ptr" || name == "function" || name == "move_only_function" ||
-                name == "copyable_function" || name == "any") {
-                return false;
+            if (name == "unique_ptr" || name == "shared_ptr") return false;
+            if (name == "function" || name == "move_only_function" || name == "copyable_function" || name == "any") {
+                return erased;
             }
             if (range_view(record)) return fields();
-            return std::ranges::any_of(type_arguments(value), [&](QualType argument) { return refers_of(argument, depth + 1); });
+            return std::ranges::any_of(type_arguments(value),
+                                       [&](QualType argument) { return refers_of(argument, erased, depth + 1); });
         }
         if (attribute == gsl_category::owner) {
-            return std::ranges::any_of(type_arguments(value), [&](QualType argument) { return refers_of(argument, depth + 1); });
+            return std::ranges::any_of(type_arguments(value),
+                                       [&](QualType argument) { return refers_of(argument, erased, depth + 1); });
         }
         return fields();
     }

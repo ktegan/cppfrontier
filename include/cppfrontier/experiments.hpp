@@ -131,6 +131,11 @@ inline constexpr auto all_experiments = std::array{
                "rejects an implicit integer conversion that can lose a value in an assignment, a compound "
                "assignment, an argument or a return (narrowing-assignment), as braced initialization does",
                "LANGUAGE.md Safety checks"},
+    experiment{"escaping-store",
+               "rejects a store of a borrow of an object that ends with the function into an object that "
+               "outlives it, a member, a global or what an out or reference parameter names "
+               "(escaping-borrow), wherever in the function the store is",
+               "LANGUAGE.md Safety checks"},
 };
 
 [[nodiscard]] constexpr auto find_experiment(std::string_view name) -> std::optional<std::size_t> {

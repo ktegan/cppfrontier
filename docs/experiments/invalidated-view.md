@@ -78,7 +78,9 @@ is an object of its own, and `(move w := (move v))` moves from `v`.
 ### Borrows held by other objects
 
 A *holder* is an object with borrows among its parts: a Cpp2 type or
-aggregate with a pointer or view member, a closure, a container of views.
+aggregate with a pointer or view member, a closure, a container of views,
+or a `std::function`, `std::move_only_function`, `std::copyable_function`
+or `std::any`, which holds a copy of a value whose type it does not name.
 The check follows what each local holder's borrows refer into:
 
 - storing into a part of it, `h.target = v&` or `views[0] = s`;
@@ -102,14 +104,16 @@ The check follows what each local holder's borrows refer into:
   values do: `x&$`, or a view captured as `sv$`. A call of the closure in
   the function that made it maps each capture to what its own expression
   referred into, so a closure that pushes through `out&$*` while iterating
-  `items&$*` changes `out`, not `items`.
+  `items&$*` changes `out`, not `items`. A `std::function` made from it
+  holds what it does; one that a Cpp1 call returns holds nothing of its
+  operands.
 
 A use of a holder after what its borrows refer into is invalidated is
 reported as a use of a borrow is, except where it uses none of them: a
 member that is not a borrow, `h.count`, or a member function call whose
-result borrows nothing, `views.size()` or `views.clear()`. Reading an
+result borrows nothing other than `operator()`, `views.size()` or `views.clear()`. Reading an
 element, `views[0]`, iterating it, copying it, passing it and calling a
-closure are uses. An element read from it, `sv := views[0]`, refers into
+closure, also through a `std::function`, `g()`, are uses. An element read from it, `sv := views[0]`, refers into
 what the holder's borrows do. A holder's part is stored into without
 forgetting what its other parts hold, so `h.target = v&; h.target = w&;`
 still holds `v`.
@@ -513,4 +517,17 @@ it does not, mark it 'gsl::lifetime_const' or give it a borrow rule`, or
   given to a function that makes no owner, as `std::free(p)`, points to no
   object: a later use is `invalidated-view`, `p points to what
   'std::free(p)' on line 4 ended - give p a new value before this use`.
+- `escaping-borrow`: `the returned value refers into x, which ends with
+  the function - return a copy of what it refers to, or capture one ('x$'
+  rather than 'x&$')` for a returned value of a type that may refer, or a
+  function expression, that refers into a local or a parameter taken by
+  value, other than into what it owns through a smart pointer, which may
+  be moved or shared out; with `-experiment=escaping-store`, `this stores
+  a borrow of x in v, which outlives the function, while x ends with it
+  - ...` for such a borrow stored into what outlives the function: the
+  object, a namespace-scope, `static` or named return object, or what an
+  `out` or reference parameter of the function names
+  ([escaping-store.md](escaping-store.md)). A returned closure or a store
+  that the syntactic `dangling-capture` reports stops the typed checks
+  first.
 - `invalid-borrow-rules`: `file:line: message` for a rules file.

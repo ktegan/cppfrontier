@@ -164,6 +164,7 @@ Clang gives the Cpp2 code.
 | `enum-requires-underlying-type` | a non-literal enumerator value without an underlying type |  |
 | `enum-reserved-name` | an enumeration with a user-defined `operator=` or `operator<=>` |  |
 | `enum-underlying-type` | an underlying type that is not an integer type | [LANGUAGE.md, Metafunctions](LANGUAGE.md#metafunctions): `@enum` |
+| `escaping-borrow` | (Clang) a returned value that refers into an object that ends with the function, as a function expression capturing its address, or a view or holder of one (with -experiment=escaping-store, also one stored where it outlives the function) | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Escaping captures |
 | `exclusivity-violation` | (Clang) an object passed `inout` or `out` that another argument of the call mentions | [experiments/exclusivity.md, Rules and diagnostics](experiments/exclusivity.md#rules-and-diagnostics) |
 | `expansion-operand` | an operator, call or member access after a pack expansion `...` | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): An expansion ends its list item |
 | `expansion-statement` | a pack expansion as a statement | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): An expansion ends its list item |

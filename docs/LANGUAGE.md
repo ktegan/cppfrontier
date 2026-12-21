@@ -1615,7 +1615,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `w: std::string_view = s;` (`dangling-capture`): its call would read the
   object after it ends. A capture of a copy, `s$`, or of the address of an
   `inout` parameter or a reference `in` one, is accepted
-  (`dangling_capture_error` port).
+  (`dangling_capture_error` port). The typed check follows what a function
+  expression holds through others and through holders, as a returned
+  closure that calls another, `return :() -> int = g$();`, which is
+  `escaping-borrow` (Safety checks, Invalidated borrows).
 
 ## Expressions
 
@@ -3643,6 +3646,19 @@ leaves open.
   so its use after the owner's scope ends or after `u.reset()` is
   `invalidated-view`, and one given to `std::free` or `std::destroy_at`
   points to no object, so `std::free(p); std::free(p);` is too.
+  A returned value that refers into an object that ends with the function,
+  a local or a parameter taken by value, is `escaping-borrow`: a function
+  expression refers into what its captures do, so
+  `return :() -> int = g$();` for `g := :() -> int = x&$*;` is, and a
+  holder into what its parts do, a `std::vector<*int>` given `x&` or a
+  `std::function` or `std::any` given such a function expression. What a
+  local owns through a smart pointer may be moved or shared out of it, so
+  `p.get()` is not taken to end with `p`. With `-experiment=escaping-store`,
+  so is a store of such a borrow into an object that outlives the
+  function: a member, a namespace-scope or `static` object, a named return
+  value, or what an `out` or reference parameter names, as
+  `v.push_back(x&)` for an `inout v`, wherever in the function it is
+  ([experiments/escaping-store.md](experiments/escaping-store.md)).
   `-no-invalidated-view` turns the check off.
   [experiments/invalidated-view.md](experiments/invalidated-view.md) gives
   the rules, the markings, borrow rules files, the assumptions and the
