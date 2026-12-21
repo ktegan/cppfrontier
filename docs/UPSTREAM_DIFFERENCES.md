@@ -876,6 +876,13 @@ the Cpp1 compiler reports remains.
   an inactive one (`union_set_arguments` port). Upstream assigns `T{args...}`,
   so `set_name(3u, 'x')` is `"xxx"` only when the union holds no name, and a
   narrowing error otherwise.
+- A `@union`'s `set_x` that replaces another alternative makes the new value
+  first, into a local that it then moves into the storage, so arguments that
+  refer into the old alternative stay valid (`union_set_arguments` port);
+  with no alternative held it constructs in place. Upstream destroys the old
+  alternative first. The accessors, the assignment of an active alternative
+  and the destruction use `std::launder` on the storage's address, which
+  upstream reinterprets alone.
 - A `@union`'s copy or move assignment from a union that holds no
   alternative leaves the target empty, destroying the alternative it held
   (`union_empty_assignment` port). Upstream's sets only an alternative the

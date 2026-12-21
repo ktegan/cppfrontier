@@ -3824,7 +3824,10 @@ leaves open.
   (`union-alternative-type`). `set_x(args...)` initializes the alternative
   from `args` with parentheses, as `std::construct_at` does, whether it
   constructs one or assigns the active one, so `set_name(3u, 'x')` is always
-  `"xxx"`.
+  `"xxx"`. Setting another alternative than the one held makes the new value
+  before it destroys the old one, so the arguments may refer into it, as in
+  `u.set_v(u.s().begin(), u.s().end())`; that costs a move of the new value.
+  The accessors reach the alternative through `std::launder`.
   Any Cpp2 type can be an alternative, a pointer or function pointer
   included. A move-only alternative keeps the generated copy members, since
   constraining them without types would work only in

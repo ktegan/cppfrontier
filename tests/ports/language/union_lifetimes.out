@@ -6,6 +6,8 @@ move Acm
 moved Acm
 -- assign across alternatives
 copy Acmc
+move Acmcm
+destroy moved
 Acm
 -- assign within one
 assign A=c
@@ -15,8 +17,10 @@ destroy A=c
 4 1
 -- move assign
 move Acmm
+move Acmmm
+destroy moved
 -- end
-destroy Acmm
+destroy Acmmm
 destroy moved
 destroy moved
 destroy A

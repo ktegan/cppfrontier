@@ -1796,21 +1796,27 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
         const auto& [name, type, dependent, type_operator, span] = alternative;
         const auto value = std::to_string(index);
         const auto member = code_name(name);
+        // `storage` points to the storage, where `construct_at` places a value;
+        // `object` and `constant` to the alternative's object that it holds.
         const auto storage = "reinterpret_cast<*" + grouped(alternative) + ">(_storage&)";
+        const auto object = "std::launder(" + storage + ")";
+        const auto constant = "std::launder(reinterpret_cast<* const " + grouped(alternative) + ">(_storage&))";
+        // Setting another alternative than the one held makes the new value
+        // before it ends the old one, which the arguments may refer into.
+        const auto set = [&](const std::string& parameter, const std::string& arguments,
+                             const std::string& assigned) {
+            return "set_" + name + ": (inout this, " + parameter + ") = {\nif is_" + name + "() { " + object +
+                "* = " + assigned + "; }\nelse if _discriminator == -1 { std::construct_at(" + storage + ", " +
+                arguments + "); }\nelse { _new := " + identity_type(alternative) + "(" + arguments +
+                "); _destroy(); std::construct_at(" + storage + ", move _new); }\n_discriminator = " + value +
+                ";\n}\n";
+        };
         text += "is_" + name + ": (this) -> bool = _discriminator == " + value + ";\n" +
-            member + ": (this) -> forward " + type + " pre(is_" + name + "()) = "
-            "reinterpret_cast<* const " + grouped(alternative) + ">(_storage&)*;\n" +
-            member + ": (inout this) -> forward " + type + " pre(is_" + name + "()) = " +
-            storage + "*;\n" +
-            "set_" + name + ": (inout this, _value: " + type + ") = { if !is_" + name +
-            "() { _destroy(); std::construct_at(" + storage + ", _value); } else { " + storage +
-            "* = _value; } _discriminator = " + value + "; }\n" +
-            "set_" + name + ": (inout this, forward _args...: _) = { if !is_" + name +
-            "() { _destroy(); std::construct_at(" + storage + ", forward _args...); } else { " +
-            storage + "* = " + identity_type(alternative) +
-            "(forward _args...); } _discriminator = " + value +
-            "; }\n";
-        destroy += "if _discriminator == " + value + " { std::destroy_at(" + storage + "); }\n";
+            member + ": (this) -> forward " + type + " pre(is_" + name + "()) = " + constant + "*;\n" +
+            member + ": (inout this) -> forward " + type + " pre(is_" + name + "()) = " + object + "*;\n" +
+            set("_value: " + type, "_value", "_value") +
+            set("forward _args...: _", "forward _args...", identity_type(alternative) + "(forward _args...)");
+        destroy += "if _discriminator == " + value + " { std::destroy_at(" + object + "); }\n";
         value_set += "if that.is_" + name + "() { set_" + name + "(that." + member + "()); }\n";
         take += "if source.is_" + name + "() { set_" + name + "(move source." + member + "()); }\n";
     }

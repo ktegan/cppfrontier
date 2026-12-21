@@ -888,6 +888,31 @@ TEST_CASE("@union moves move the alternative", "[reflection][union]") {
     CHECK(compile_and_run(result.cpp1, "union-move") == "003700");
 }
 
+TEST_CASE("@union makes a new alternative before it destroys the old one", "[reflection][union]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "U: @union type = { s: std::string; v: std::vector<char>; t: std::string; }\n"
+        "M: @union <T: type> type = { p: std::unique_ptr<T>; n: int; }\n"
+        "main: () = {\n"
+        "    u: U = ();\n"
+        "    u.set_s(\"a string longer than the small buffer\");\n"
+        "    u.set_v(u.s().begin(), u.s().end());\n"
+        "    std::cout << u.v().size() << \" \";\n"
+        "    u.set_s(\"another string longer than the small buffer\");\n"
+        "    u.set_t(u.s());\n"
+        "    std::cout << u.t().size() << \" \";\n"
+        "    m: M<int> = ();\n"
+        "    m.set_n(1);\n"
+        "    m.set_p(new<int>(m.n() + 1));\n"
+        "    std::cout << m.p()*;\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    // The accessors reach the alternative through `std::launder`.
+    CHECK(result.cpp1.find("std::launder(reinterpret_cast<std::string const*>(&(_storage)))") != std::string::npos);
+    CHECK(compile_and_run(result.cpp1, "union-replace") == "37 43 2");
+}
+
 TEST_CASE("base types are initialized, copied, and assigned", "[reflection][bases][upstream-422]") {
     const auto source = std::string{
         "base: type = {\n"

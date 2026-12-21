@@ -3,7 +3,8 @@
 // Exercises: the special members `@union` generates, traced by an alternative
 // that prints its constructions, assignments and destructions: copy and move
 // construction, assignment within one alternative and across alternatives,
-// which destroys the old one, and destruction of the active alternative.
+// which makes the new value before it destroys the old one, and destruction
+// of the active alternative.
 // Upstream copies the alternative where this moves it (UPSTREAM_DIFFERENCES.md).
 #include <iostream>
 #include <string>
