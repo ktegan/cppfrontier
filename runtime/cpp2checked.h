@@ -16,7 +16,8 @@
 //  a count `n` that is negative or not less than the width of `a`'s promoted
 //  type, and `T(x)` to `static_cast<T>(cpp2::checked_conversion<T>(x))`,
 //  which reports a floating-point `x` whose truncated value, or an integer
-//  `x` whose value, an integer `T` cannot hold. `cpp2::wrapping_add(a, b)` and the
+//  `x` whose value, an integer `T` cannot hold, or an integer `x` that is not
+//  a value of an enumeration `T`. `cpp2::wrapping_add(a, b)` and the
 //  other `wrapping_*` helpers compute the same type's result modulo 2^N, for
 //  arithmetic that is meant to wrap.
 
@@ -471,10 +472,60 @@ constexpr auto checked_conversion(X x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -
     return static_cast<R>(x);
 }
 
+namespace impl {
+//  Whether `static_cast<E>(V)` is a constant expression, which it is not for
+//  a value outside an enumeration's values, whose conversion is undefined.
+template<typename E, auto V>
+concept enumeration_holds = requires { typename std::integral_constant<E, static_cast<E>(V)>; };
+
+//  Whether the integer `x` is in [low, high], for `low <= 0 <= high`.
+template<std::integral X>
+constexpr auto in_range_of(X x, long long low, unsigned long long high) -> bool
+{
+    if constexpr (std::is_signed_v<X>) {
+        if (x < 0) return x >= low;
+    }
+    return static_cast<unsigned long long>(x) <= high;
+}
+}
+
+//  An integer `x` converted to an enumeration `T` is reported when it is not
+//  a value of `T` ([dcl.enum]): one of its fixed underlying type, or else of
+//  the smallest bit-field that holds its enumerators, found from the values
+//  whose conversion is a constant (a compiler that does not diagnose such a
+//  conversion, as GCC, checks only the underlying type). After a handler that
+//  returns, the result is `T`'s value 0.
+template<typename T, std::integral X>
+    requires (std::is_enum_v<std::remove_cv_t<T>> && !std::same_as<X, bool>)
+constexpr auto checked_conversion(X x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> std::remove_cv_t<T>
+{
+    using E = std::remove_cv_t<T>;
+    using U = std::numeric_limits<std::underlying_type_t<E>>;
+    //  The values are [-2^M, 2^M - 1] or [0, 2^M - 1]: M counts the 2^K - 1
+    //  that E holds, up to the underlying type's greatest value, beyond which
+    //  the conversion wraps.
+    constexpr auto bits = []<std::size_t... K>(std::index_sequence<K...>) {
+        return (0 + ... + int{impl::enumeration_holds<E, (~0ull >> (63 - K))>});
+    }(std::make_index_sequence<U::digits>{});
+    constexpr auto greatest = bits == 0 ? 0ull : ~0ull >> (64 - bits);
+    constexpr auto least = !impl::enumeration_holds<E, -1ll> ? 0ll
+        : bits >= 63 ? std::numeric_limits<long long>::min() : -(1ll << bits);
+    constexpr auto high = greatest < static_cast<unsigned long long>(U::max()) ? greatest
+        : static_cast<unsigned long long>(U::max());
+    constexpr auto low = least > static_cast<long long>(U::min()) ? least : static_cast<long long>(U::min());
+    if (!impl::in_range_of(x, low, high)) {
+        arithmetic_safety.report_violation("conversion to an enumeration out of range" CPP2_SOURCE_LOCATION_ARG);
+        return E{};
+    }
+    return static_cast<E>(x);
+}
+
 template<typename T, typename X>
     requires (!(std::floating_point<std::remove_cvref_t<X>> ||
                 (std::integral<std::remove_cvref_t<X>> && !std::same_as<std::remove_cvref_t<X>, bool>)) ||
-              !std::integral<std::remove_cv_t<T>> || std::same_as<std::remove_cv_t<T>, bool>)
+              !(std::integral<std::remove_cv_t<T>> || std::is_enum_v<std::remove_cv_t<T>>) ||
+              std::same_as<std::remove_cv_t<T>, bool> ||
+              (std::is_enum_v<std::remove_cv_t<T>> && std::floating_point<std::remove_cvref_t<X>>))
 constexpr auto checked_conversion(X&& x) -> X&& { return std::forward<X>(x); }
 
 //  The result of `a op b` in R, modulo 2^N: computed in R's unsigned

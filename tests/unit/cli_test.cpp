@@ -414,6 +414,29 @@ TEST_CASE("CLI -library-hardening defines the standard library's hardening macro
     CHECK(mode({"-library-hardening"}) == "1\n");
 }
 
+TEST_CASE("CLI checks a conversion to an unfixed enumeration against its enumerators' range",
+          "[cli][backend][checked-arithmetic]") {
+    const auto scratch = test_support::scratch_dir("cppfrontier-cli");
+    test_support::write_file(scratch / "color.cpp2",
+                             "enum color { red, green, blue };\n"
+                             "main: (args) -> int = {\n"
+                             "    c := color(args.ssize() + 2);\n"
+                             "    std::cout << c;\n"
+                             "    return 0;\n"
+                             "}\n");
+    const auto built = run_cli(scratch, {"-cwd", scratch.string(), "-experiment=checked-arithmetic", "-exe", "color",
+                                         "color.cpp2"});
+    INFO(built.output);
+    REQUIRE(built.exit_status == 0);
+    // 3 is a value of `color`, as of a 2-bit bit-field; 4 is not.
+    const auto in_range = test_support::run_process({(scratch / "color").string()}, scratch, std::chrono::seconds{10});
+    CHECK(in_range.exit_status == 0);
+    CHECK(in_range.output == "3");
+    const auto out = test_support::run_process({(scratch / "color").string(), "-"}, scratch, std::chrono::seconds{10});
+    CHECK(out.exit_status != 0);
+    CHECK(out.output.find("conversion to an enumeration out of range") != std::string::npos);
+}
+
 TEST_CASE("CLI prints warnings after the status line and succeeds", "[cli]") {
     const auto scratch = test_support::scratch_dir("cppfrontier-cli");
     const auto input = scratch / "warn.cpp2";

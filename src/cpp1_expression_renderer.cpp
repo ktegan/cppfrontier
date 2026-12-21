@@ -3076,7 +3076,7 @@ private:
         if (texts.front() == "CPP2_TYPEOF" && texts.size() == 2) {
             texts[1] = macro_argument(texts[1], lines);
         }
-        // `T(x)` of a fundamental type is `static_cast<T>(x)`, an explicit
+        // `T(x)` of a fundamental or enumeration type is `static_cast<T>(x)`, an explicit
         // conversion that, unlike Cpp1's functional cast, never reinterprets
         // a pointer or casts away const.
         if (fundamental_conversion(node)) {
@@ -3111,7 +3111,7 @@ private:
 
     // Whether the call `node` is `T(x)` for a fundamental or pointer type `T`,
     // also a standard integer alias such as `std::size_t`, a type alias
-    // declared here for any of these, or a Cpp1 alias, and one argument that is no
+    // declared here for any of these, a Cpp1 enumeration or alias, and one argument that is no
     // pack expansion or type; in a template argument, `int(bool)` may be a
     // function type. `T{x}` does not narrow, so it stays a braced value.
     [[nodiscard]] auto fundamental_conversion(const expression& node) const -> bool {
@@ -3128,10 +3128,10 @@ private:
         return conversion_type(callee);
     }
 
-    // Whether the name `type` is a fundamental or pointer type, or a type
-    // template parameter or Cpp1 alias, which may be one, that `T(x)`
-    // converts to by `static_cast` (`fundamental_conversion`); for a class
-    // type the two are the same.
+    // Whether the name `type` is a fundamental or pointer type, a Cpp1
+    // enumeration, or a type template parameter or Cpp1 alias, which may be
+    // one, that `T(x)` converts to by `static_cast` (`fundamental_conversion`);
+    // for a class type the two are the same.
     [[nodiscard]] auto conversion_type(const expression& type) const -> bool {
         if (type.kind != expression_kind::name) return false;
         if (type.last == type.first + 1 && is_fundamental_type_name(token(type.first))) {
@@ -3146,8 +3146,8 @@ private:
         if (found == nullptr) {
             const auto cpp1 = options_.scopes->lookup_cpp1(raw(type), options_.point);
             return !cpp1.empty() && std::ranges::all_of(cpp1, [](const auto* entry) {
-                return entry->cpp1->kind == cpp1_model::declaration_kind::alias &&
-                    !entry->cpp1->alias_template;
+                return (entry->cpp1->kind == cpp1_model::declaration_kind::alias && !entry->cpp1->alias_template) ||
+                    entry->cpp1->enumeration;
             });
         }
         if (found->kind == scope_model::entry_kind::template_parameter) return found->type.empty();

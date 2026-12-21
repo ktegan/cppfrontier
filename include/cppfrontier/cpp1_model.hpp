@@ -63,6 +63,8 @@ struct cpp1_model final {
         std::string space;
         // An alias template, `template <class T> using V = std::vector<T>;`.
         bool alias_template = false;
+        // A type declared `enum X` or `enum class X`.
+        bool enumeration = false;
         // Declared on a Cpp1 line of a `.h2` header that the file includes;
         // `line` is that `#include` line.
         bool included = false;

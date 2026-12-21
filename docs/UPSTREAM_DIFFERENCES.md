@@ -1087,7 +1087,8 @@ the Cpp1 compiler reports remains.
 - A call of a fundamental type with one argument, `int(d)`, `123.u8()`, of
   a standard integer alias, `std::uintptr_t(p)`, or of a type alias declared
   here for any of these or a pointer type, also by a Cpp1 line, `using P =
-  int*;`, or of a type template parameter, and also as UFCS, `p.P()`, is
+  int*;`, of an enumeration a Cpp1 line declares, or of a type template
+  parameter, and also as UFCS, `p.P()`, is
   `static_cast<T>(x)`, so `i64(p)` for a pointer and `P(cp)` for a
   `*const int` that `P` makes a `*int` do not compile
   (`fundamental_conversions` port); upstream emits Cpp1's functional cast,

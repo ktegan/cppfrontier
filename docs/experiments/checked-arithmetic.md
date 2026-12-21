@@ -168,8 +168,18 @@ p2.cpp2(8) unsigned int fnv1a(cpp2::impl::in<std::basic_string_view<char> >): Ar
   reports a value whose truncation `T` cannot hold, a NaN or an infinity;
   when `x` is an integer other than a `bool`, it reports a value `T` cannot
   hold, as `std::in_range<T>(x)` decides, so `int(n)` of an `i64 n` is
-  checked, and then converts as `static_cast` does; otherwise it returns `x`
-  unchanged. A literal argument, `int(2.5)`, is a
+  checked, and then converts as `static_cast` does. When `T` is an
+  enumeration and `x` an integer, it reports a value that is not one of
+  `T`'s: one its fixed underlying type cannot hold, or for an unfixed one a
+  value outside the smallest bit-field that holds its enumerators
+  ([dcl.enum]), whose conversion is undefined; after a handler that
+  returns, the result is `T`'s value 0. It finds that range from the values
+  whose conversion is a constant, so a compiler that does not diagnose an
+  out-of-range one in a constant expression, as GCC, checks only the
+  underlying type. Only an enumeration a Cpp1 line of the translation
+  declares converts by `static_cast`; one a header declares keeps the
+  functional cast, which converts the same way, unchecked. Otherwise it
+  returns `x` unchanged. A literal argument, `int(2.5)`, is a
   constant, which the conversion check reports at compile time, and keeps
   the plain `static_cast`. An implicit floating-to-integer conversion, in
   an assignment `i = d`, an argument or a return, is not checked:

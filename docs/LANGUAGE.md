@@ -2043,10 +2043,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `u8(123)`, of a standard integer alias such as
   `std::size_t`, `std::int32_t` or `std::uintptr_t`, and of a type alias
   declared here for any of these or a pointer type (also a Cpp1 line's
-  `using P = int*;` or `typedef long L;` of one name), or of a type template
+  `using P = int*;` or `typedef long L;` of one name), of an enumeration a
+  Cpp1 line declares, `enum color { red, green };`, or of a type template
   parameter, which may be any of these, also as UFCS, `123.u8()`
   or `p.P()`, is `static_cast<T>(x)`: an explicit
-  conversion between numbers, from an enumeration or to `bool`, which, unlike
+  conversion between numbers, to or from an enumeration or to `bool`, which, unlike
   Cpp1's functional cast, never converts a pointer to an integer or casts
   away const, so `i64(p)` for a pointer `p` does not compile. In a template
   argument, where `int(bool)` may be a function type, as in
@@ -3557,6 +3558,11 @@ leaves open.
   `xs...: u8`, takes the argument's own type. So is a literal converted by a
   call of a type with one argument, `u8(300)`, `int(2.7)`, `(300).u8()` or
   `float(1e40)`: `T(x)` converts between numbers, and `unchecked_narrow<T>(x)` truncates.
+  An integer literal converted to an enumeration, `color(4)`, any
+  enumeration a header declares included, is checked against its values:
+  those of its fixed underlying type, or else of the smallest bit-field that
+  holds its enumerators ([dcl.enum]), outside which the conversion is
+  undefined, so `color(2)` is rejected for `enum color { red, green };`.
 - **Floating-point to integer conversions.** A floating-point value that an
   assignment, a compound assignment, `i += d` for an `int i`, an argument
   or a return converts to an integer type implicitly is

@@ -456,7 +456,9 @@ private:
             name = skip_attributes(name);
             if (name < tokens_.size() && (name + 1 == tokens_.size() || !tokens_[name + 1].is("::")) &&
                 (name == 0 || !tokens_[name - 1].is("::"))) {
+                const auto count = model_.declarations.size();
                 add(name, kind::type);
+                if (model_.declarations.size() > count) model_.declarations.back().enumeration = word.is("enum");
             }
         }
     }

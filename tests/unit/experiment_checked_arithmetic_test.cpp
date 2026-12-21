@@ -424,6 +424,29 @@ TEST_CASE("shifts by a variable count and conversions to an integer type go thro
     }
 }
 
+TEST_CASE("a conversion to a Cpp1 enumeration is a static_cast through the checked helper",
+          "[experiments][checked-arithmetic]") {
+    const auto source = std::string{
+        "enum color { red, green };\n"
+        "f: (n: int) -> int = {\n"
+        "    c := color(n);\n"
+        "    d := n.color();\n"
+        "    return c + d + color(1);\n"
+        "}\n"};
+    const auto checked = translate(source);
+    INFO(checked.cpp1);
+    REQUIRE_FALSE(checked.has_errors());
+    for (const auto* text : {"auto c = static_cast<color>(cpp2::checked_conversion<color>(n));",
+                             "auto d = static_cast<color>(cpp2::checked_conversion<color>(n));",
+                             "static_cast<color>(1)"}) {
+        CAPTURE(text);
+        CHECK(checked.cpp1.find(text) != std::string::npos);
+    }
+    const auto plain = translate(source, {});
+    INFO(plain.cpp1);
+    CHECK(plain.cpp1.find("auto c = static_cast<color>(n);") != std::string::npos);
+}
+
 TEST_CASE("a shift count out of range and an out-of-range conversion to an integer are violations",
           "[experiments][checked-arithmetic]") {
     const auto ran = compile_and_run(

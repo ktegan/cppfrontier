@@ -1215,6 +1215,21 @@ private:
             entry.info.bits = entry.info.boolean ? 1 : static_cast<std::uint32_t>(context_.getTypeSize(object));
         }
         if (const auto* tag = object->getAsTagDecl()) entry.info.declaration = decl_ref_of(tag);
+        if (const auto* enumeration = object->getAs<EnumType>()) {
+            const auto* definition = enumeration->getDecl()->getDefinition();
+            if (definition != nullptr && definition->isFixed()) {
+                const auto underlying = definition->getIntegerType();
+                entry.info.enumeration_bits = static_cast<std::uint32_t>(context_.getIntWidth(underlying));
+                entry.info.enumeration_signed = underlying->isSignedIntegerType();
+            }
+            else if (definition != nullptr) {
+                // As Clang's constant evaluation decides (EnumDecl::getValueRange).
+                const auto negative = definition->getNumNegativeBits();
+                const auto positive = definition->getNumPositiveBits();
+                entry.info.enumeration_bits = negative > 0 ? std::max(negative, positive + 1) : positive;
+                entry.info.enumeration_signed = negative > 0;
+            }
+        }
         entry.owns = ownership_of(value);
         entry.unqualified = canonical.getUnqualifiedType().getAsString(policy);
         entry.info.refers = shapes_.refers(canonical);

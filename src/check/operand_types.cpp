@@ -399,7 +399,20 @@ private:
         if (texts_.callee_at(node)) return;
         const auto* converted = texts_.type_at(node);
         if (converted == nullptr) return;
-        check_literal(text, *value, *converted, spelled(text, *type), "", "converting it", "convert", span);
+        if (converted->enumeration_bits == 0) {
+            check_literal(text, *value, *converted, spelled(text, *type), "", "converting it", "convert", span);
+            return;
+        }
+        // An enumeration holds the values of an integer type, and no
+        // truncated value: converting another integer is undefined, or for a
+        // fixed underlying type changes the value.
+        auto values = type_info{};
+        values.integral = true;
+        values.bits = converted->enumeration_bits;
+        values.is_signed = converted->enumeration_signed;
+        if (!detail::is_floating_literal(text.tokens[ungrouped(text.tokens, *value).first].text)) {
+            check_literal(text, *value, values, spelled(text, *type), "", "converting it", "", span);
+        }
     }
 
     // The values returned from a function with a declared result type, and
@@ -475,8 +488,10 @@ private:
         if (!type.integral) return;
         const auto is_signed = type.plain_char || (type.is_signed && !type.boolean);
         const auto bits = type.plain_char ? 8u : type.bits;
-        const auto suggestion = " - write 'unchecked_narrow<" + spelling + ">(" + spelled_value + ")' to " +
-            std::string{verb} + " the truncated value";
+        // No `verb` for an enumeration, whose values have no truncated value.
+        const auto suggestion = verb.empty() ? std::string{}
+            : " - write 'unchecked_narrow<" + spelling + ">(" + spelled_value + ")' to " + std::string{verb} +
+                " the truncated value";
         // A negative value of a 64-bit unsigned type has no range to show.
         if (floating || (negated && !is_signed && *number != 0 && bits >= 64)) {
             report("narrowing-assignment", at,

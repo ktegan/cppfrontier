@@ -70,6 +70,11 @@ struct type_info final {
     bool plain_char = false;
     // The width in bits of a fundamental arithmetic type, `bool`'s 1; else 0.
     std::uint32_t bits = 0;
+    // An enumeration's values ([dcl.enum]) are those of an integer of
+    // `enumeration_bits` bits, signed or not: its fixed underlying type, or
+    // else the smallest bit-field that holds its enumerators. 0 for another type.
+    std::uint32_t enumeration_bits = 0;
+    bool enumeration_signed = false;
     // The class or enumeration the type names, below references and cv-qualifiers.
     std::optional<decl_ref> declaration;
     // May refer to an object it does not own: a reference, a pointer to an
