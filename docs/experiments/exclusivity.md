@@ -131,8 +131,13 @@ vector it is iterating over.
   object or else an argument it takes by reference. So with
   `f: (v: std::vector<int>, inout e: int)`, `f(v, v.front())` conflicts,
   and so does `f(v, first(v))` for `first: (inout v) -> forward int = v[0]`,
-  while a result in what a pointer or view operand points to, as
-  `pointed(p)`'s through `p: *std::vector<int>`, is in no operand. A
+  and a result in what a raw pointer operand points to, by the same
+  callee facts, is in that pointee: `f(p*, first(p))` conflicts for an
+  inline Cpp1 `int& first(std::vector<int>* p) { return (*p)[0]; }`, and
+  `fp(p, first(p))` does not. A result in what a view operand points to
+  is in no operand, nor is one in what a Cpp2 function's pointer parameter
+  points to, `pointed: (p: *std::vector<int>) -> forward int = p*[0];`,
+  which dereferences it through `assert_not_null`. A
   result that may refer into several operands, as `std::max(a, b)` or a
   function that returns into either of two parameters, is in each of them.
   The diagnostic names such an argument and its operands: `'v.front()',

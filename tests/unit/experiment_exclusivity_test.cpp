@@ -238,6 +238,25 @@ TEST_CASE("a call's result that may refer into several operands is within each o
                               "used by another argument of the same call");
 }
 
+TEST_CASE("a call's result that refers into what a raw pointer operand points to is within its pointee",
+          "[experiments][exclusivity]") {
+    const auto result = translate(
+        "inline int& first(std::vector<int>* p) { return (*p)[0]; }\n"
+        "f: (in v: std::vector<int>, inout e: int) = { e = v.ssize(); }\n"
+        "fp: (in p: *std::vector<int>, inout e: int) = { e = p*.ssize(); }\n"
+        "main: () = {\n"
+        "    items: std::vector<int> = (1, 2, 3);\n"
+        "    p := items&;\n"
+        "    f(p*, first(p));\n"
+        "    fp(p, first(p));\n"
+        "}\n");
+    // `fp` takes the pointer, which does not overlap what it points to.
+    const auto found = violations(result);
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].span.begin.line == 7);
+    CHECK(found[0].message == "'first(p)', which refers into 'p*', is passed inout and also used by another argument of the same call");
+}
+
 TEST_CASE("a call in a capture is checked where its function expression appears",
           "[experiments][exclusivity][hunt]") {
     const auto result = translate(std::string{callees} +

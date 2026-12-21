@@ -823,9 +823,10 @@ private:
         if (const auto operands = result_operands(text, *root); !operands.empty()) {
             if (exact != nullptr) *exact = false;
             auto result = access_path{};
-            for (const auto* operand : operands) {
+            for (const auto& [operand, pointee] : operands) {
                 auto access = bound_object(text, *operand, point, paths);
                 if (access.object == nullptr) continue;
+                if (pointee) access.parts.emplace_back(raw_pointee);
                 if (result.object == nullptr) result = std::move(access);
                 else result.alternatives.push_back(std::move(access));
             }
@@ -836,14 +837,21 @@ private:
         return name.empty() ? access_path{} : access_of(name, point, {});
     }
 
-    // The operand of a call whose result refers into what the operand owns,
-    // as `items.front()` does into `items`, by the callee's
+    // An operand of a call whose result refers into what the operand owns,
+    // as `items.front()` does into `items`, or with `pointee`, into what a
+    // raw pointer operand points to, as `p*[0]` returned from `p`.
+    struct result_operand final {
+        const expression* operand = nullptr;
+        bool pointee = false;
+    };
+
+    // Each operand that a call's result refers into, by the callee's
     // `[[clang::lifetimebound]]`, its body, or for one of the standard library
-    // or the runtime its object or an argument it binds by reference; null for
-    // a result that refers to no object, or into an operand that refers, as
-    // a view, rather than owns. Each of several such operands.
+    // or the runtime its object or an argument it binds by reference; none for
+    // a result that refers to no object, or into a view operand other than a
+    // raw pointer, which refers rather than owns.
     [[nodiscard]] auto result_operands(const expression_text& text, const expression& call) const
-        -> std::vector<const expression*> {
+        -> std::vector<result_operand> {
         if (call.kind != expression_kind::call) return {};
         const auto callee = callee_at(text, call);
         if (!callee || callee->constructor || callee->result == result_borrow::nothing) return {};
@@ -856,10 +864,12 @@ private:
         const auto [object, arguments] = typed_detail::operands(text, call, *callee);
         const auto library = typed_detail::library(facts_.decl(callee->function).qualified_name);
         const auto effect = callee->dispatched ? body_effect{} : facts_.effect(callee->function, false);
-        auto result = std::vector<const expression*>{};
+        auto result = std::vector<result_operand>{};
         const auto owns = [&](const expression* operand) {
             const auto* operand_type = operand != nullptr ? type_at(expression_node(text, *operand)) : nullptr;
-            if (operand_type != nullptr && !operand_type->pointer && !operand_type->refers) result.push_back(operand);
+            if (operand_type == nullptr) return;
+            if (operand_type->pointer) result.push_back({operand, true});
+            else if (!operand_type->refers) result.push_back({operand, false});
         };
         if (object != nullptr &&
             (callee->object_lifetimebound || effect.returns_object || library || callee->result != result_borrow::derived)) {
