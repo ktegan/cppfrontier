@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "brackets.hpp"
+#include "chain.hpp"
 #include "cpp1_text.hpp"
 #include "cpp1_expression_renderer.hpp"
 #include "cpp1_type_renderer.hpp"
@@ -139,7 +140,7 @@ auto spells_own_type(const ir_declaration& type, const type_id& value) -> bool {
 }
 
 auto find_type_declaration(const ir_program& program, const ir_declaration& type_scope,
-                           const ir_declaration* parent, const type_id& type, int depth = 0,
+                           const ir_declaration* parent, const type_id& type,
                            bool keep_alias = false) -> const ir_declaration*;
 
 // Whether `value` names `type`, whose enclosing declaration is `parent`: as
@@ -530,19 +531,20 @@ auto declares_from_that(const ir_declaration& type, ir_declaration::special_memb
 // move constructors does; `(out this, that)` alone gives the assignments. A
 // `@struct` or `@cpp1_rule_of_zero` type whose copies Cpp1 writes has none
 // when it has a `const` or reference data member, or a base or data member of
-// a Cpp2 type without one.
+// a Cpp2 type without one. `followed` holds the types being decided, of
+// which one that has itself among its members or bases adds nothing.
 auto has_no_assignment(const ir_program& program, const alias_names& aliases,
-                       const ir_declaration& base, int depth = 0) -> bool {
+                       const ir_declaration& base, chain<const ir_declaration*>& followed) -> bool {
+    const auto step = chain<const ir_declaration*>::step{followed, &base};
+    if (!step.entered()) return false;
     if ((has_metaclass(base, "struct") || has_metaclass(base, "cpp1_rule_of_zero")) &&
         !has_constructor_with_that(base) && !is_value_type(base) &&
         !has_metaclass(base, "copyable")) {
         const auto path = declaration_path(program, base);
         const auto* base_parent = path.size() < 2 ? nullptr : path[path.size() - 2];
         const auto unassignable_type = [&](const type_id& named) {
-            const auto* found = depth < 16
-                ? find_type_declaration(program, base, base_parent, named) : nullptr;
-            return found != nullptr && found != &base &&
-                has_no_assignment(program, aliases, *found, depth + 1);
+            const auto* found = find_type_declaration(program, base, base_parent, named);
+            return found != nullptr && has_no_assignment(program, aliases, *found, followed);
         };
         if (std::ranges::any_of(base.members, [&](const ir_declaration& other) {
                 return (is_data_member(other) &&
@@ -572,6 +574,12 @@ auto has_no_assignment(const ir_program& program, const alias_names& aliases,
         declares(kind::move_assignment, passing_style::inout, passing_style::move) ||
         (has_metaclass(base, "copy_constructible") &&
          !declares(kind::copy_constructor, passing_style::out, passing_style::in));
+}
+
+auto has_no_assignment(const ir_program& program, const alias_names& aliases,
+                       const ir_declaration& base) -> bool {
+    auto followed = chain<const ir_declaration*>{};
+    return has_no_assignment(program, aliases, base, followed);
 }
 
 // The spelling of the base of `type`, whose enclosing declaration is `parent`,
@@ -1949,15 +1957,16 @@ auto without_aliases(const ir_program& program, const alias_names& aliases,
                      const ir_declaration& type, type_id named) -> type_id {
     const auto* scope = &type;
     auto path = std::vector<const ir_declaration*>{};
-    for (auto depth = 0; depth < 8; ++depth) {
+    auto followed = chain<const ir_declaration*>{};
+    while (true) {
         if (!unassignable_kind(named).empty() || named.kind != type_kind::name ||
             named.components.empty() || !aliases.contains(named.components.back().identifier)) {
             break;
         }
         if (path.empty()) path = declaration_path(program, *scope);
         const auto* parent = path.size() < 2 ? nullptr : path[path.size() - 2];
-        const auto* alias = find_type_declaration(program, *scope, parent, named, 0, true);
-        if (alias == nullptr || alias->alias.empty()) break;
+        const auto* alias = find_type_declaration(program, *scope, parent, named, true);
+        if (alias == nullptr || alias->alias.empty() || !followed.add(alias)) break;
         named = parse_type(alias->alias);
         path = declaration_path(program, *alias);
         scope = path.size() >= 2 && path[path.size() - 2]->kind == declaration_kind::type
@@ -2858,7 +2867,7 @@ auto is_partially_ordered(const ir_program& program, const ir_declaration& scope
                 });
         }
     }
-    const auto* declared = find_type_declaration(program, scope, parent, type, 0, true);
+    const auto* declared = find_type_declaration(program, scope, parent, type, true);
     if (declared == nullptr) return false;
     const auto path = declaration_path(program.declarations, *declared);
     const auto* declared_parent = path.size() < 2 ? nullptr : path[path.size() - 2];
@@ -3845,9 +3854,12 @@ auto declaration_path(const ir_program& program, const ir_declaration& target)
 // alias the namespace it names, and a using-directive brings the names of the
 // namespace it names into the scope it is in, as an anonymous namespace brings
 // its own. Null when no such type is declared in this translation unit.
+//
+// `followed`: the aliases and using-declarations being followed; one that
+// leads back to itself names no type.
 auto find_type_declaration(const ir_program& program, const ir_declaration& type_scope,
-                           const ir_declaration* parent, const type_id& type, int depth,
-                           bool keep_alias) -> const ir_declaration* {
+                           const ir_declaration* parent, const type_id& type, bool keep_alias,
+                           chain<const ir_declaration*>& followed) -> const ir_declaration* {
     if (type.kind != type_kind::name || type.components.empty()) return nullptr;
     // A type, or every declaration of a namespace, since a namespace may be reopened.
     using scope = std::vector<const ir_declaration*>;
@@ -3883,18 +3895,21 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
     // The qualified name of the namespace that `value` names as read in the
     // namespace `prefix`: its first component found there, then in each
     // enclosing namespace outward, and each namespace alias on the way
-    // followed. Empty when not found.
-    const auto namespace_named = [&](const auto& self, std::string_view value, std::string prefix,
-                                     int hops) -> std::string {
+    // followed. Empty when not found, or when the aliases lead back to one
+    // being followed.
+    auto aliases_followed = chain<const ir_declaration*>{};
+    const auto namespace_named = [&](const auto& self, std::string_view value, std::string prefix)
+        -> std::string {
         if (namespaces.empty()) collect_all();
-        if (hops >= 8) return {};
         // `name` itself, or what it names when it is an alias.
         const auto canonical = [&](const std::string& name) -> std::optional<std::string> {
             for (const auto& [qualified, declaration] : namespaces) {
                 if (qualified != name) continue;
                 if (declaration->alias.empty()) return name;
+                const auto step = chain<const ir_declaration*>::step{aliases_followed, declaration};
+                if (!step.entered()) return std::string{};
                 return self(self, declaration->alias,
-                            name.substr(0, name.size() - declaration->name.size() - 2), hops + 1);
+                            name.substr(0, name.size() - declaration->name.size() - 2));
             }
             return std::nullopt;
         };
@@ -3928,10 +3943,12 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
     };
     // `name` as declared in the members of the namespace `prefix` (or of a
     // type), or else as a using-directive among them brings it from the
-    // namespace it names.
+    // namespace it names, unless the directives lead back to a namespace
+    // being searched.
+    auto nominated_followed = chain<std::string>{};
     const auto find_among = [&](const auto& self,
         const std::vector<std::pair<const std::vector<ir_declaration>*, std::string>>& blocks,
-        std::string_view name, int hops) -> scope {
+        std::string_view name) -> scope {
         auto result = scope{};
         for (const auto& [members, prefix] : blocks) {
             for (const auto& candidate : *members) {
@@ -3943,7 +3960,7 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
                 if (candidate.kind == declaration_kind::namespace_node) result.push_back(&candidate);
             }
         }
-        if (!result.empty() || hops >= 8) return result;
+        if (!result.empty()) return result;
         // An anonymous namespace among them, in every block, is nominated.
         auto anonymous = std::vector<std::pair<const std::vector<ir_declaration>*, std::string>>{};
         for (const auto& [members, prefix] : blocks) {
@@ -3955,7 +3972,7 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
             }
         }
         if (!anonymous.empty()) {
-            result = self(self, anonymous, name, hops + 1);
+            result = self(self, anonymous, name);
             if (!result.empty()) return result;
         }
         for (const auto& [members, prefix] : blocks) {
@@ -3966,12 +3983,14 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
                 }
                 const auto nominated = namespace_named(namespace_named,
                     std::string_view{candidate.using_name}.substr(0, candidate.using_name.size() - 3),
-                    prefix, 0);
+                    prefix);
+                const auto step = chain<std::string>::step{nominated_followed, nominated};
+                if (!step.entered()) continue;
                 auto inner = std::vector<std::pair<const std::vector<ir_declaration>*, std::string>>{};
                 for (const auto* declaration : declarations_named(nominated)) {
                     inner.emplace_back(&declaration->members, nominated);
                 }
-                result = self(self, inner, name, hops + 1);
+                result = self(self, inner, name);
                 if (!result.empty()) return result;
             }
         }
@@ -3984,7 +4003,7 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
                 declaration->kind == declaration_kind::namespace_node ? qualified_name_of(*declaration)
                                                                       : std::string{});
         }
-        return find_among(find_among, blocks, name, 0);
+        return find_among(find_among, blocks, name);
     };
     // The scopes enclosing `parent`, outermost first, and `parent`'s.
     auto path = std::vector<const ir_declaration*>{};
@@ -4003,7 +4022,7 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
     }
     const auto at_file_scope = [&](std::string_view name) {
         return find_among(find_among,
-            {{&program.declarations, std::string{}}, {&program.included, std::string{}}}, name, 0);
+            {{&program.declarations, std::string{}}, {&program.included, std::string{}}}, name);
     };
     auto enclosing = std::vector<scope>{};
     for (const auto* step : path) {
@@ -4014,7 +4033,8 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
     // The type that an alias's value or a using-declaration's target names,
     // seen from where it is declared.
     const auto named = [&](const ir_declaration& value) -> const ir_declaration* {
-        if (depth >= 8) return nullptr;
+        const auto step = chain<const ir_declaration*>::step{followed, &value};
+        if (!step.entered()) return nullptr;
         const auto value_path = declaration_path(program, value);
         const auto* value_parent = value_path.size() < 2 ? nullptr : value_path[value_path.size() - 2];
         return find_type_declaration(program,
@@ -4023,7 +4043,7 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
             value_parent,
             parse_type(value.kind == declaration_kind::using_declaration ? value.using_name
                                                                          : value.alias),
-            depth + 1);
+            false, followed);
     };
     const auto through_using = [&](scope value) {
         if (value.size() != 1) return value;
@@ -4032,7 +4052,7 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
             const auto* alias = value.front();
             const auto name = qualified_name_of(*alias);
             return declarations_named(namespace_named(namespace_named, alias->alias,
-                name.substr(0, name.size() - std::min(name.size(), alias->name.size() + 2)), 0));
+                name.substr(0, name.size() - std::min(name.size(), alias->name.size() + 2))));
         }
         if (value.front()->kind != declaration_kind::using_declaration) return value;
         const auto* target = named(*value.front());
@@ -4053,6 +4073,13 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
     if (found.size() != 1 || found.front()->kind != declaration_kind::type) return nullptr;
     const auto& alias = *found.front();
     return alias.alias.empty() || keep_alias ? &alias : named(alias);
+}
+
+auto find_type_declaration(const ir_program& program, const ir_declaration& type_scope,
+                           const ir_declaration* parent, const type_id& type, bool keep_alias)
+    -> const ir_declaration* {
+    auto followed = chain<const ir_declaration*>{};
+    return find_type_declaration(program, type_scope, parent, type, keep_alias, followed);
 }
 
 // Likewise a non-member `++` or `--` whose operand is a type declared here
@@ -4271,9 +4298,10 @@ auto qualify_names(const std::string& text, const std::vector<const ir_declarati
         // that does, as qualified lookup in the scope finds each of these. A
         // constructor, named like its type, does not declare the type's name,
         // which the enclosing scope declares.
+        // Through the namespaces `nominating` not yet searched.
+        auto nominating = chain<const ir_declaration*>{};
         const auto declares = [&](const auto& self, const members& block,
-                                  const std::vector<const members*>& siblings,
-                                  int depth) -> bool {
+                                  const std::vector<const members*>& siblings) -> bool {
             return std::any_of(block.begin(), block.end(), [&](const ir_declaration& member) {
                 if (member.kind != declaration_kind::using_declaration) {
                     return member.name == token.text && !is_constructor(member);
@@ -4281,13 +4309,16 @@ auto qualify_names(const std::string& text, const std::vector<const ir_declarati
                 if (member.using_name.ends_with("::" + token.text)) return true;
                 const auto nominated = member.using_name.substr(
                     0, member.using_name.size() - std::min<std::size_t>(3, member.using_name.size()));
-                if (!member.using_name.ends_with("::_") || depth > 8) return false;
+                if (!member.using_name.ends_with("::_")) return false;
                 return std::any_of(siblings.begin(), siblings.end(), [&](const members* sibling) {
                     return std::any_of(sibling->begin(), sibling->end(),
                                        [&](const ir_declaration& value) {
-                        return value.kind == declaration_kind::namespace_node &&
-                            value.alias.empty() && value.name == nominated &&
-                            self(self, value.members, {&value.members}, depth + 1);
+                        if (value.kind != declaration_kind::namespace_node || !value.alias.empty() ||
+                            value.name != nominated) {
+                            return false;
+                        }
+                        const auto step = chain<const ir_declaration*>::step{nominating, &value};
+                        return step.entered() && self(self, value.members, {&value.members});
                     });
                 });
             });
@@ -4300,13 +4331,13 @@ auto qualify_names(const std::string& text, const std::vector<const ir_declarati
             auto siblings = std::vector<const members*>{};
             for (const auto* block : blocks[scope]) siblings.push_back(&block->members);
             if (std::any_of(siblings.begin(), siblings.end(), [&](const members* block) {
-                    return declares(declares, *block, siblings, 0);
+                    return declares(declares, *block, siblings);
                 })) {
                 result += qualified_name(std::span{path}.first(scope + 1)) + "::";
                 found = true;
             }
         }
-        if (!found && declares(declares, file_scope, {&file_scope}, 0)) result += "::";
+        if (!found && declares(declares, file_scope, {&file_scope})) result += "::";
         result += token.text;
         previous = token.text;
     }
@@ -4504,7 +4535,7 @@ auto apply_delegate(metafunction_context& context) -> void {
     // each with its path, derived before base; a function of a derived type
     // hides a base's of its name.
     auto forwarded_types = std::vector<std::vector<const ir_declaration*>>{path};
-    for (std::size_t index = 0; index < forwarded_types.size() && index < 64; ++index) {
+    for (std::size_t index = 0; index < forwarded_types.size(); ++index) {
         const auto at = forwarded_types[index];
         for (const auto& base : at.back()->members) {
             if (!is_base_member(base)) continue;
@@ -4513,7 +4544,10 @@ auto apply_delegate(metafunction_context& context) -> void {
                 base.type);
             if (found == nullptr || !found->template_parameters.empty()) continue;
             auto base_path = declaration_path(context.program.declarations, *found);
-            if (base_path.empty() || !foreign_template(base_path).empty()) continue;
+            if (base_path.empty() || !foreign_template(base_path).empty() ||
+                std::ranges::any_of(forwarded_types, [&](const auto& at) { return at.back() == found; })) {
+                continue;
+            }
             reflect(base_path);
             forwarded_types.push_back(std::move(base_path));
         }
@@ -4916,7 +4950,7 @@ auto check_overrides(const ir_program& program, const alias_names& aliases,
     auto bases = std::vector<std::pair<const ir_declaration*, const ir_declaration*>>{};
     const auto add_bases = [&](const ir_declaration& derived, const ir_declaration* scope) {
         for (const auto& member : derived.members) {
-            if (!is_base_member(member) || bases.size() >= 64) continue;
+            if (!is_base_member(member)) continue;
             const auto* base = find_type_declaration(program, derived, scope, member.type);
             if (base != nullptr && base != &type &&
                 std::ranges::find(bases, base, &decltype(bases)::value_type::first) ==

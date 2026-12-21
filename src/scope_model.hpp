@@ -2,6 +2,8 @@
 
 #include <cppfrontier/ir.hpp>
 
+#include "chain.hpp"
+
 #include <cstddef>
 #include <deque>
 #include <functional>
@@ -151,8 +153,7 @@ public:
     // What an alias's target names, where the alias is declared but past
     // the alias itself, as the outer `N` in `N: namespace == N;` inside `N`;
     // the alias when nothing else is found.
-    // `depth` counts the lookups that lead here, as in `resolve`.
-    [[nodiscard]] auto alias_target(const entry& alias, int depth = 0) const -> const entry*;
+    [[nodiscard]] auto alias_target(const entry& alias) const -> const entry*;
     // The entries of the overload set that `lookup` finds `name` in: those
     // declared with its name in its scope and, for an unqualified name found
     // at namespace scope, the members of the namespaces nominated there.
@@ -397,6 +398,13 @@ private:
     bool including_ = false;
     // The Cpp1 declarations of the entries of included headers.
     std::deque<cpp1_model::declaration> included_cpp1_;
+    // The lookups in progress, which `qualified`, `resolve` and
+    // `find_in_bases` follow until one repeats.
+    using qualified_lookup = std::tuple<std::string_view, std::size_t, std::size_t, finds>;
+    using base_search = std::tuple<std::size_t, std::string_view, finds>;
+    mutable chain<qualified_lookup> lookups_;
+    mutable chain<const entry*> resolving_;
+    mutable chain<base_search> base_searches_;
 
     // Whether a declaration of `kind`, `type` and `initializer` is an object
     // that holds a generic function expression, see `entry::holds_generic_function`.
@@ -434,7 +442,7 @@ private:
 
     [[nodiscard]] auto ordered(std::size_t scope) const -> bool;
     [[nodiscard]] auto find_in(std::size_t scope, std::size_t ordinal, std::string_view name,
-                               finds kind = finds::any, int depth = 0) const -> const entry*;
+                               finds kind = finds::any) const -> const entry*;
     // Whether the scope `scope` is in a type template, its own or an enclosing type's.
     [[nodiscard]] auto in_type_template(std::size_t scope) const -> bool;
     // The type declared here that the base `base` names at `point`, through
@@ -446,27 +454,26 @@ private:
     [[nodiscard]] auto base_declaration(const type_id& base, std::string_view name,
                                         scope_point point) const -> const entry*;
     [[nodiscard]] auto base_type(const type_id& base, scope_point point, scope_point arguments_at,
-                                 bool& dependent, int depth) const -> const entry*;
+                                 bool& dependent) const -> const entry*;
     // A member of a base of the type whose scope is `scope`; `dependent`, if
     // given, is set when that base is dependent.
     [[nodiscard]] auto find_in_bases(std::size_t scope, std::string_view name, finds kind,
-                                     int depth, bool* dependent = nullptr) const -> const entry*;
+                                     bool* dependent = nullptr) const -> const entry*;
     // Whether the type whose scope is `scope`, or a base of it declared here,
     // has a base that is neither declared here nor dependent.
     [[nodiscard]] auto has_unseen_base(std::size_t scope) const -> bool;
     // A member of `scope`, or of a namespace a using-directive in it names.
     [[nodiscard]] auto find_member(std::size_t scope, std::string_view name,
-                                   finds kind = finds::any, int depth = 0) const -> const entry*;
+                                   finds kind = finds::any) const -> const entry*;
     // `kind` is what the last part finds; each part before `::` finds a
     // namespace or a type.
-    [[nodiscard]] auto qualified(std::string_view name, scope_point point, int depth,
+    [[nodiscard]] auto qualified(std::string_view name, scope_point point,
                                  finds kind = finds::any) const -> const entry*;
     // With `set`, also adds the entries of the overload set the name is found in.
     [[nodiscard]] auto unqualified(std::string_view name, scope_point point,
-                                   finds kind = finds::any, int depth = 0,
+                                   finds kind = finds::any,
                                    std::vector<const entry*>* set = nullptr) const
         -> const entry*;
-    [[nodiscard]] auto resolve(const entry& value, int depth) const -> const entry*;
     // Whether the kind of `name` in the namespace `scope` is unknown: a Cpp1
     // line there declares it as what `kind` finds, or its declarations there
     // disagree in kind across `#if` branches.
@@ -495,7 +502,7 @@ private:
 // `cpp1_rvalue_ref<T>`, `const` of one, or an alias of this translation unit
 // for one.
 [[nodiscard]] auto is_reference_type(const type_id& type, const scope_model& scopes,
-                                     scope_point point, int depth = 0) -> bool;
+                                     scope_point point) -> bool;
 
 // Whether `entry` is a type nested in a template, as for a data member's type.
 [[nodiscard]] auto is_nested_in_template(const scope_model::entry* entry,

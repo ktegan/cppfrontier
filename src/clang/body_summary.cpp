@@ -76,29 +76,29 @@ auto owner_type(type_shape& shapes, QualType type) -> bool {
 }
 
 // An owner, or a class with one among its members and bases.
-auto holds(type_shape& shapes, QualType type, int depth = 0) -> bool {
-    if (type.isNull() || depth > 8 || type->isReferenceType() || type->isPointerType()) return false;
+auto holds(type_shape& shapes, QualType type) -> bool {
+    if (type.isNull() || type->isReferenceType() || type->isPointerType()) return false;
     if (const auto* array = type.getCanonicalType()->getAsArrayTypeUnsafe()) {
-        return holds(shapes, array->getElementType(), depth + 1);
+        return holds(shapes, array->getElementType());
     }
     if (owner_type(shapes, type)) return true;
     const auto* record = record_of(type);
     if (!record) return false;
-    return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return holds(shapes, base.getType(), depth + 1); }) ||
-        std::ranges::any_of(record->fields(), [&](const FieldDecl* field) { return holds(shapes, field->getType(), depth + 1); });
+    return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return holds(shapes, base.getType()); }) ||
+        std::ranges::any_of(record->fields(), [&](const FieldDecl* field) { return holds(shapes, field->getType()); });
 }
 
 // The paths of the members of `record` that a const member function may
 // change: its mutable members that hold an owner, its members' and bases'.
 auto mutable_owners(type_shape& shapes, const CXXRecordDecl* record, const std::string& prefix,
-                    std::vector<std::string>& into, int depth = 0) -> void {
-    if (record == nullptr || depth > 8) return;
-    for (const auto& base : record->bases()) mutable_owners(shapes, record_of(base.getType()), prefix, into, depth + 1);
+                    std::vector<std::string>& into) -> void {
+    if (record == nullptr) return;
+    for (const auto& base : record->bases()) mutable_owners(shapes, record_of(base.getType()), prefix, into);
     for (const auto* field : record->fields()) {
         const auto path = join(prefix, field->getName());
         if (field->isMutable() && holds(shapes, field->getType())) into.push_back(path);
         else if (!field->isMutable() && !field->getType()->isReferenceType()) {
-            mutable_owners(shapes, record_of(field->getType()), path, into, depth + 1);
+            mutable_owners(shapes, record_of(field->getType()), path, into);
         }
     }
 }
@@ -560,10 +560,12 @@ private:
     // The operands' places that `found` is: itself, or for a place of a
     // local holder, the places past each pointer it holds, as a callee's
     // place is in its caller's.
-    auto operands(const std::optional<reach>& found, int steps = 0) -> std::vector<reach> {
-        if (!found || steps > 8) return {};
+    auto operands(const std::optional<reach>& found) -> std::vector<reach> {
+        if (!found) return {};
         if (!found->holder) return {*found};
         const auto& construct = *found->holder;
+        const auto step = chain<const CXXConstructExpr*>::step{holders_followed_, &construct};
+        if (!step.entered()) return {};
         const auto arguments = call_operands{std::nullopt, {construct.arg_begin(), construct.arg_end()}, false};
         auto result = std::vector<reach>{};
         auto assumed = found->assumed;
@@ -571,7 +573,7 @@ private:
             const auto past = found->depth - into.depth;
             if (past < 0) continue;
             const auto inner = place{0, static_cast<std::uint8_t>(past), into.depth == 0 ? found->path : std::string{}, found->known};
-            for (auto each : operands(within(mapped(from, *construct.getConstructor(), arguments), inner), steps + 1)) {
+            for (auto each : operands(within(mapped(from, *construct.getConstructor(), arguments), inner))) {
                 each.sealed = found->sealed;
                 each.assumed = each.assumed || assumed;
                 result.push_back(std::move(each));
@@ -581,22 +583,23 @@ private:
     }
 
     // The place of the object that `node` designates.
-    auto operand_of(const Expr* node, int steps = 0) -> std::optional<reach> {
+    auto operand_of(const Expr* node) -> std::optional<reach> {
         node = designated(node);
-        if (steps > 8) return std::nullopt;
+        const auto step = chain<std::pair<const Expr*, bool>>::step{designating_, {node, false}};
+        if (!step.entered()) return std::nullopt;
         if (const auto* member = dyn_cast<MemberExpr>(node)) {
             const auto* field = dyn_cast<FieldDecl>(member->getMemberDecl());
             if (!field) return std::nullopt;
-            const auto object = member->isArrow() ? pointee_operand(member->getBase(), steps + 1)
-                                                  : operand_of(member->getBase(), steps + 1);
+            const auto object = member->isArrow() ? pointee_operand(member->getBase())
+                                                  : operand_of(member->getBase());
             // A reference member is a pointer that is never null.
             return field->getType()->isReferenceType() ? follow(object, *field) : field_of(object, *field);
         }
         if (const auto* unary = dyn_cast<UnaryOperator>(node)) {
-            return unary->getOpcode() == UO_Deref ? pointee_operand(unary->getSubExpr(), steps + 1) : std::nullopt;
+            return unary->getOpcode() == UO_Deref ? pointee_operand(unary->getSubExpr()) : std::nullopt;
         }
         if (const auto* subscript = dyn_cast<ArraySubscriptExpr>(node)) {
-            return pointee_operand(subscript->getBase(), steps + 1);
+            return pointee_operand(subscript->getBase());
         }
         if (const auto* name = dyn_cast<DeclRefExpr>(node)) {
             if (const auto* parameter = dyn_cast<ParmVarDecl>(name->getDecl())) {
@@ -608,7 +611,7 @@ private:
             }
             const auto* init = alias_of(node);
             if (!init) return std::nullopt;
-            if (name->getDecl()->getType()->isReferenceType()) return operand_of(init, steps + 1);
+            if (name->getDecl()->getType()->isReferenceType()) return operand_of(init);
             // A local constructed with operands holds what its constructor
             // keeps of them; its own members are not theirs.
             const auto* construct = dyn_cast<CXXConstructExpr>(init->IgnoreImplicit());
@@ -624,17 +627,18 @@ private:
     // The place of the object that the pointer `node` points to: `this`,
     // `&x`, a pointer parameter's object, a local pointer, or one deeper, a
     // pointer one reaches or an element of an array one reaches.
-    auto pointee_operand(const Expr* node, int steps = 0) -> std::optional<reach> {
+    auto pointee_operand(const Expr* node) -> std::optional<reach> {
         node = designated(node);
-        if (steps > 8) return std::nullopt;
+        const auto step = chain<std::pair<const Expr*, bool>>::step{designating_, {node, true}};
+        if (!step.entered()) return std::nullopt;
         // A `void*` points to what the pointer it converts does.
         if (const auto* cast = dyn_cast<CastExpr>(node); cast && cast->getCastKind() == CK_BitCast && cast->getType()->isVoidPointerType()) {
-            return pointee_operand(cast->getSubExpr(), steps + 1);
+            return pointee_operand(cast->getSubExpr());
         }
         if (const auto* cast = dyn_cast<ImplicitCastExpr>(node)) {
             // An array's elements are in its member.
             if (cast->getCastKind() == CK_ArrayToPointerDecay) {
-                auto found = operand_of(cast->getSubExpr(), steps + 1);
+                auto found = operand_of(cast->getSubExpr());
                 if (found) {
                     found->depth = std::clamp(found->depth + 1, std::min(found->depth, 0), deepest);
                     found->sealed = owner_class(node->getType()->getPointeeType());
@@ -645,11 +649,11 @@ private:
         }
         if (isa<CXXThisExpr>(node)) return this_reach();
         if (const auto* unary = dyn_cast<UnaryOperator>(node); unary && unary->getOpcode() == UO_AddrOf) {
-            return operand_of(unary->getSubExpr(), steps + 1);
+            return operand_of(unary->getSubExpr());
         }
         if (const auto* binary = dyn_cast<BinaryOperator>(node); binary && binary->isAdditiveOp()) {
             const auto* pointer = binary->getLHS()->getType()->isPointerType() ? binary->getLHS() : binary->getRHS();
-            return pointer->getType()->isPointerType() ? pointee_operand(pointer, steps + 1) : std::nullopt;
+            return pointer->getType()->isPointerType() ? pointee_operand(pointer) : std::nullopt;
         }
         if (const auto* call = dyn_cast<CallExpr>(node);
             call && call->getDirectCallee() && call->getDirectCallee()->getReturnType()->isPointerType()) {
@@ -662,7 +666,7 @@ private:
             for (std::size_t index = 0; index < returns.size() && index < operands.arguments.size(); ++index) {
                 if (returns[index] && returns[index]->depth == 0 && returns[index]->path.empty() &&
                     operands.arguments[index]->getType()->isPointerType()) {
-                    return pointee_operand(operands.arguments[index], steps + 1);
+                    return pointee_operand(operands.arguments[index]);
                 }
             }
         }
@@ -673,18 +677,18 @@ private:
                              owner_class(parameter->getType()->getPointeeType())};
             }
             if (const auto* init = alias_of(node); init && node->getType()->isPointerType()) {
-                return pointee_operand(init, steps + 1);
+                return pointee_operand(init);
             }
         }
         if (const auto* member = dyn_cast<MemberExpr>(node)) {
             if (const auto* field = dyn_cast<FieldDecl>(member->getMemberDecl()); field && field->getType()->isPointerType()) {
-                return follow(member->isArrow() ? pointee_operand(member->getBase(), steps + 1)
-                                                : operand_of(member->getBase(), steps + 1),
+                return follow(member->isArrow() ? pointee_operand(member->getBase())
+                                                : operand_of(member->getBase()),
                               *field);
             }
         }
         return node->isGLValue() && node->getType()->isPointerType()
-            ? deeper(operand_of(node, steps + 1), 1, owner_class(node->getType()->getPointeeType()))
+            ? deeper(operand_of(node), 1, owner_class(node->getType()->getPointeeType()))
             : std::nullopt;
     }
 
@@ -699,6 +703,11 @@ private:
     std::map<const CXXConstructExpr*, std::optional<reach>> constructed_;
     // The local holders whose holds are being found.
     std::set<const CXXConstructExpr*> holding_;
+    // The expressions whose places are being found, with whether as a
+    // pointer's pointee, and the local holders whose operands are: a local
+    // initialized from itself, `int* p = p;`, designates none.
+    chain<std::pair<const Expr*, bool>> designating_;
+    chain<const CXXConstructExpr*> holders_followed_;
     // The places of the objects this body has moved from.
     std::vector<place> moved_;
 };

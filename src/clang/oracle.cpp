@@ -105,10 +105,10 @@ auto call_oracle::parameter(const FunctionDecl* function, unsigned index) -> arg
     const auto described = name + " [" + type.getAsString() + "]";
     // A runtime helper that forwards its parameter: what its body does with it.
     const auto through = [&]() -> std::optional<argument_fate> {
-        if (!in_runtime(function) || depth_ >= 4) return std::nullopt;
-        ++depth_;
+        if (!in_runtime(function)) return std::nullopt;
+        const auto step = chain<std::pair<const FunctionDecl*, unsigned>>::step{seeing_, {function->getCanonicalDecl(), index}};
+        if (!step.entered()) return std::nullopt;
         auto inner = see_through(function, index);
-        --depth_;
         if (inner.reason.empty()) return std::nullopt;
         inner.reason = name + " via " + inner.reason;
         return inner;
@@ -292,7 +292,7 @@ private:
 // `value` as the call wrote it: an argument without the construction of a
 // by-value parameter from it and without implicit conversions.
 auto as_written(const Expr* value) -> const Expr* {
-    for (auto depth = 0; depth < 8; ++depth) {
+    while (true) {
         value = value->IgnoreImplicit();
         const auto* construct = dyn_cast<CXXConstructExpr>(value);
         if (!construct || isa<CXXTemporaryObjectExpr>(construct) || construct->getNumArgs() != 1) break;

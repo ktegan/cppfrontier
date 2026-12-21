@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "chain.hpp"
 #include "declaration_bindings.hpp"
 #include "declaration_order.hpp"
 #include "ir_walk.hpp"
@@ -783,7 +784,7 @@ private:
         -> std::vector<candidate_group>;
     // Whether the type alias `alias` names a type declared here, directly or
     // through other aliases, whose members it then needs complete.
-    [[nodiscard]] auto aliases_type_here(const ir_declaration& alias, int depth) const -> bool;
+    [[nodiscard]] auto aliases_type_here(const ir_declaration& alias) const -> bool;
     // Whether `declaration` is defined early; one being decided is not.
     auto decide_early(const ir_declaration& declaration) -> nested_call<bool>;
     // Whether one of `groups` has no candidate defined early.
@@ -809,6 +810,8 @@ private:
     std::unordered_set<symbol_id> types_declared_late_;
     // Each candidate decided, with whether it is defined early.
     std::map<const ir_declaration*, bool> early_;
+    // The aliases `aliases_type_here` is following.
+    mutable chain<const ir_declaration*> aliasing_;
     // The namespace members that the early phase declares or defines, and
     // those of them defined with the type declarations, before every member.
     std::set<const ir_declaration*> moved_;

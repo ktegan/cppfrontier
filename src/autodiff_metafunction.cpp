@@ -1,4 +1,5 @@
 #include "autodiff_metafunction.hpp"
+#include "chain.hpp"
 
 #include <cppfrontier/pipeline.hpp>
 
@@ -533,9 +534,9 @@ public:
     };
 
     // The namespace or type that the first `count` components of a qualified name
-    // name, through namespace aliases.
-    auto qualified_scope(const type_id& type, std::size_t count, int depth = 0)
-        -> ir_declaration* {
+    // name, through namespace aliases; none through one that leads back to
+    // an alias being followed.
+    auto qualified_scope(const type_id& type, std::size_t count) -> ir_declaration* {
         ir_declaration* scope = nullptr;
         for (std::size_t index = 0; index < count; ++index) {
             const auto& component = type.components[index];
@@ -558,9 +559,11 @@ public:
             if (found.empty()) return nullptr;
             scope = found.front();
             if (!scope->alias.empty()) {
-                if (scope->kind != declaration_kind::namespace_node || depth == 8) return nullptr;
+                if (scope->kind != declaration_kind::namespace_node) return nullptr;
+                const auto step = chain<const ir_declaration*>::step{namespace_aliases_, scope};
+                if (!step.entered()) return nullptr;
                 const auto aliased = parse_type(scope->alias);
-                scope = qualified_scope(aliased, aliased.components.size(), depth + 1);
+                scope = qualified_scope(aliased, aliased.components.size());
                 if (scope == nullptr) return nullptr;
             }
         }
@@ -569,7 +572,9 @@ public:
 
     auto resolve(const std::string& written) -> named_type {
         auto result = named_type{written};
-        for (auto depth = 0; depth < 8; ++depth) {
+        // The aliases followed: one that leads back to itself is not resolved.
+        auto followed = chain<const ir_declaration*>{};
+        while (true) {
             const auto type = parse_type(result.text);
             if (type.components.empty()) break;
             const auto& component = type.components.back();
@@ -608,7 +613,7 @@ public:
             // An alias template names its type with the arguments, or the defaults, in place
             // of its parameters; a qualified alias names it from its own scope.
             const auto& parameters = declaration.template_parameters;
-            if (parameters.size() < arguments.size() ||
+            if (!followed.add(&declaration) || parameters.size() < arguments.size() ||
                 std::ranges::any_of(parameters, &template_parameter::is_variadic) ||
                 !std::all_of(parameters.begin() + static_cast<std::ptrdiff_t>(arguments.size()),
                              parameters.end(), [](const template_parameter& parameter) {
@@ -1148,6 +1153,8 @@ private:
             (reverse_ ? " reverse" : "");
     }
     std::list<parsed_expression> parsed_;
+    // The namespace aliases `qualified_scope` is following.
+    chain<const ir_declaration*> namespace_aliases_;
 
     auto ad_type(const std::string& type, const std::string& suffix, const std::string& ad,
                  bool is_argument = false) -> std::string {

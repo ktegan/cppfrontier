@@ -1,4 +1,5 @@
 #include "check/safety_detail.hpp"
+#include "chain.hpp"
 
 namespace cppfrontier::safety_detail {
 
@@ -365,8 +366,9 @@ auto comparison_return_error(const ir_declaration& function, const scope_model& 
     if (form != return_form::declared) return message;
     auto type = function.type;
     auto point = scopes.inside(function.symbol);
-    for (auto depth = 0; depth < 8 && type.kind == type_kind::name && !type.components.empty();
-         ++depth) {
+    // The aliases followed: one that leads back to itself is checked by its spelling.
+    auto followed = chain<const scope_model::entry*>{};
+    while (type.kind == type_kind::name && !type.components.empty()) {
         auto name = std::string{type.is_global ? "::" : ""};
         auto has_arguments = false;
         for (const auto& component : type.components) {
@@ -380,6 +382,7 @@ auto comparison_return_error(const ir_declaration& function, const scope_model& 
             !found->alias.empty()) {
             // An alias template's arguments are not substituted.
             if (has_arguments) return {};
+            if (!followed.add(found)) break;
             point = found->point();
             type = parse_type(found->alias);
             continue;
@@ -405,14 +408,14 @@ auto comparison_return_error(const ir_declaration& function, const scope_model& 
 
 // Whether `type`, written at `point`, is visibly not `void`: a fundamental
 // type other than `void`, a pointer, or a type this translation unit
-// declares, named plainly or qualified, also through its aliases.
-auto visibly_not_void(const type_id& type, const scope_model& scopes, scope_point point, int depth = 0) -> bool {
-    if (depth > 8) return false;
+// declares, named plainly or qualified, also through its aliases not in `followed`.
+auto visibly_not_void(const type_id& type, const scope_model& scopes, scope_point point,
+                      chain<const scope_model::entry*>& followed) -> bool {
     switch (type.kind) {
     case type_kind::fundamental: return type.text != "void";
     case type_kind::pointer: return true;
     case type_kind::constant:
-        return !type.children.empty() && visibly_not_void(type.children.front(), scopes, point, depth + 1);
+        return !type.children.empty() && visibly_not_void(type.children.front(), scopes, point, followed);
     case type_kind::name: break;
     default: return false;
     }
@@ -426,7 +429,13 @@ auto visibly_not_void(const type_id& type, const scope_model& scopes, scope_poin
     const auto* entry = scopes.lookup(name, point);
     if (entry != nullptr) entry = scopes.resolve(*entry);
     if (entry == nullptr || entry->kind != scope_model::entry_kind::type) return false;
-    return entry->alias.empty() || visibly_not_void(parse_type(entry->alias), scopes, entry->point(), depth + 1);
+    return entry->alias.empty() ||
+        (followed.add(entry) && visibly_not_void(parse_type(entry->alias), scopes, entry->point(), followed));
+}
+
+auto visibly_not_void(const type_id& type, const scope_model& scopes, scope_point point) -> bool {
+    auto followed = chain<const scope_model::entry*>{};
+    return visibly_not_void(type, scopes, point, followed);
 }
 
 // Whether every path through a function's block body must return a value:

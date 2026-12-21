@@ -215,7 +215,9 @@ auto tags_of(std::string_view text, const cpp2_ref* node, piece_role role,
     else {
         // The records are placed in the order made. A record whose text holds
         // a copy of text made before it, as an assertion on a value does, is
-        // placed before the records that took that copy, and placing begins again.
+        // placed before the records that took that copy, and placing begins
+        // again, at most 8 times: the source positions of generated text, not
+        // what it means, depend on it.
         auto order = std::vector<std::size_t>(made.size());
         std::iota(order.begin(), order.end(), std::size_t{0});
         const auto before = result.size();

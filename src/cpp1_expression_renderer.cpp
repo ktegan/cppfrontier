@@ -1,4 +1,5 @@
 #include "cpp1_expression_renderer.hpp"
+#include "chain.hpp"
 #include "declaration_bindings.hpp"
 #include "known_types.hpp"
 #include "brackets.hpp"
@@ -1939,10 +1940,11 @@ private:
         if (type == nullptr || type->bases.empty()) return false;
         // `::B` names the base `B` too, as does an alias of it.
         const auto spelling = [&](type_id type) {
-            for (auto step = 0; step < 8; ++step) {
+            auto followed = chain<const scope_model::entry*>{};
+            while (true) {
                 const auto* found = declaration_of(type);
                 if (found == nullptr || found->kind != scope_model::entry_kind::type ||
-                    found->alias.empty() || found->is_template) {
+                    found->alias.empty() || found->is_template || !followed.add(found)) {
                     break;
                 }
                 type = parse_type(found->alias);
@@ -3684,7 +3686,8 @@ private:
         const auto& scopes = *options_.scopes;
         auto type = declared;
         auto point = at;
-        for (auto depth = 0; depth < 8; ++depth) {
+        auto followed = chain<const scope_model::entry*>{};
+        while (true) {
             if (type.kind != type_kind::name || type.components.empty()) return nullptr;
             auto name = std::string{type.is_global ? "::" : ""};
             for (auto index = std::size_t{0}; index < type.components.size(); ++index) {
@@ -3698,10 +3701,10 @@ private:
             if (named != nullptr) named = scopes.resolve(*named);
             if (named == nullptr || named->kind != scope_model::entry_kind::type) return nullptr;
             if (named->alias.empty()) return named;
+            if (!followed.add(named)) return nullptr;
             type = parse_type(named->alias);
             point = named->point();
         }
-        return nullptr;
     }
 
     // Whether the Cpp2 type `type` has an assignment from itself: an
@@ -3954,10 +3957,12 @@ auto dependent_base_declaring(const scope_model& scopes, scope_point point,
     return nullptr;
 }
 
+// `followed`: the locals whose types are being rendered, as `x` in
+// `decltype(x)`; one that leads back to itself keeps its `decltype`.
 auto declared_types(type_id type,
                     const wrapped_parameter_list& wrapped,
                     const scope_model* scopes, scope_point point,
-                    const lowering_context* context, int depth) -> type_id {
+                    const lowering_context* context, chain<const scope_model::entry*>& followed) -> type_id {
     const auto operand = type.kind == type_kind::decltype_of || type.kind == type_kind::cpp1
         ? decltype_operand(type.text) : std::nullopt;
     if (operand) {
@@ -3966,11 +3971,11 @@ auto declared_types(type_id type,
         if (scopes != nullptr && point.valid()) {
             // A name `x` finds where the type is written.
             const auto* found = scopes->lookup(name, point);
-            const auto* declared_type = found == nullptr || depth > 8 ? nullptr : wrapped_type(*found);
+            const auto step = chain<const scope_model::entry*>::step{followed, found};
+            const auto* declared_type = found == nullptr || !step.entered() ? nullptr : wrapped_type(*found);
             if (declared_type != nullptr) {
                 declared = render_cpp1_type(declared_types(*declared_type, {}, scopes,
-                                                           found->point(), context,
-                                                           depth + 1),
+                                                           found->point(), context, followed),
                                             context);
             }
         }
@@ -3986,11 +3991,11 @@ auto declared_types(type_id type,
         return result;
     }
     for (auto& child : type.children) {
-        child = declared_types(std::move(child), wrapped, scopes, point, context, depth);
+        child = declared_types(std::move(child), wrapped, scopes, point, context, followed);
     }
     for (auto& component : type.components) {
         for (auto& argument : component.arguments) {
-            argument = declared_types(std::move(argument), wrapped, scopes, point, context, depth);
+            argument = declared_types(std::move(argument), wrapped, scopes, point, context, followed);
         }
     }
     return type;
@@ -4003,8 +4008,9 @@ auto with_declared_types(type_id type, const cpp1_expression_options& options) -
         qualify_dependent_base_types(type, *options.scopes, options.point, options.context,
                                      !options.qualifying);
     }
+    auto followed = chain<const scope_model::entry*>{};
     return declared_types(std::move(type), options.wrapped_parameters, options.scopes,
-                          options.point, options.context, 0);
+                          options.point, options.context, followed);
 }
 
 auto type_expression_options(const type_id& type, const lowering_context* context)
@@ -4392,8 +4398,9 @@ auto is_literal_value(const std::vector<expression_token>& tokens, const express
 // arguments the initializer deduces, or an arithmetic type that a constant
 // initializer narrows to. Another type of this translation unit keeps `T{x}`,
 // which may call its private constructor where `braced` could not.
+// `followed`: the aliases followed, of which one that leads back to itself names none.
 auto names_braced_type(const type_id& type, const scope_model* scopes, scope_point point,
-                       int depth) -> bool {
+                       chain<const scope_model::entry*>& followed) -> bool {
     const auto* core = &type;
     while (core->kind == type_kind::constant && !core->children.empty()) {
         core = &core->children.front();
@@ -4403,7 +4410,7 @@ auto names_braced_type(const type_id& type, const scope_model* scopes, scope_poi
     // no expression that a context would render.
     const auto has_arguments = std::ranges::any_of(
         core->components, [](const auto& component) { return component.has_arguments; });
-    if (core->kind != type_kind::name || core->components.empty() || depth > 8 ||
+    if (core->kind != type_kind::name || core->components.empty() ||
         (!has_arguments && is_arithmetic_type(render_cpp1_type(*core, nullptr)))) {
         return false;
     }
@@ -4423,9 +4430,8 @@ auto names_braced_type(const type_id& type, const scope_model* scopes, scope_poi
         return !last.has_arguments && !scopes->forward_deduces(*entry);
     }
     if (entry->kind != scope_model::entry_kind::type) return last.has_arguments;
-    return entry->alias.empty() ? scopes->declares_list_constructor(*entry)
-        : names_braced_type(parse_type(entry->alias), scopes, entry->point(),
-                            depth + 1);
+    if (entry->alias.empty()) return scopes->declares_list_constructor(*entry);
+    return followed.add(entry) && names_braced_type(parse_type(entry->alias), scopes, entry->point(), followed);
 }
 
 }
@@ -4442,8 +4448,8 @@ auto initializes_through_braced(const type_id& type, const std::vector<expressio
     if (node->kind == expression_kind::group) return false;
     // So is a pack expansion `(xs...)`.
     if (node->last > node->first && tokens[node->last - 1].text == "...") return false;
-    return !is_literal_value(tokens, value, scopes, point) &&
-        names_braced_type(type, scopes, point, 0);
+    auto followed = chain<const scope_model::entry*>{};
+    return !is_literal_value(tokens, value, scopes, point) && names_braced_type(type, scopes, point, followed);
 }
 
 auto is_constant_value(const std::vector<expression_token>& tokens, const expression& value,

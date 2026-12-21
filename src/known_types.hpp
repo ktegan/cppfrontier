@@ -290,13 +290,15 @@ private:
     // The captures `_N` of the function expressions, each with what it copies.
     std::unordered_map<const scope_model::entry*, initializer> captures_;
 
-    [[nodiscard]] auto type_of(const scope_model::entry& value, int depth) const
+    // The type of `value`, which `type_of` reads while `value` is not
+    // among `typing_`, the objects whose types are being found.
+    [[nodiscard]] auto entry_type(const scope_model::entry& value) const
         -> std::optional<known_type>;
-    [[nodiscard]] auto type_of(const expression_text& text, const expression& node,
-                               scope_point point, int depth) const -> std::optional<known_type>;
     [[nodiscard]] auto compute_type_of(const expression_text& text, const expression& node,
-                                       scope_point point, int depth) const
-        -> std::optional<known_type>;
+                                       scope_point point) const -> std::optional<known_type>;
+    mutable chain<const scope_model::entry*> typing_;
+    // How many times `type_of` found an object among `typing_`.
+    mutable std::size_t cuts_ = 0;
     // The object that the name `node` of `text` at `point` finds whose type
     // it has, or null: a capture's copy, an object or a value template parameter.
     [[nodiscard]] auto named_value(const expression_text& text, const expression& node,
@@ -311,7 +313,7 @@ private:
     // The types `type_of` found for expressions during its outermost call,
     // which a call chain `a.f().g()` asks for many times at each depth.
     using memo_key = std::tuple<const expression_text*, const expression*, std::size_t,
-                                std::size_t, int>;
+                                std::size_t>;
     mutable std::map<memo_key, std::optional<known_type>> memo_;
     mutable int open_calls_ = 0;
     // The binding of the name `name` at token `index` of `text`, when the
@@ -330,7 +332,7 @@ private:
     // The namespaces that argument-dependent lookup searches for the
     // arguments of `call`, or none when an argument's type may be of any.
     [[nodiscard]] auto associated_namespaces(const expression_text& text, const expression& call,
-                                             scope_point point, int depth) const
+                                             scope_point point) const
         -> std::optional<std::vector<std::size_t>>;
     // Whether the overload set `set` holds a using-declaration of a name not
     // declared here, which may name functions of Cpp1 code.
@@ -338,8 +340,7 @@ private:
         -> bool;
     // The functions an unqualified call `call` of `name` at `point` may call.
     [[nodiscard]] auto unqualified_functions(const expression_text& text, const expression& call,
-                                             const std::string& name, scope_point point,
-                                             int depth) const -> call_candidates;
+                                             const std::string& name, scope_point point) const -> call_candidates;
     // The functions an operator of `node` may call, viable for its operands:
     // the members of its operand's type, `operator()` of an object `f(x)`
     // and `operator[]` of `a[i]`, and the non-member operators that lookup
@@ -348,7 +349,7 @@ private:
                                           scope_point point) const -> call_candidates;
     // The overloads a call's callee names, of any number of parameters.
     [[nodiscard]] auto callee_functions(const expression_text& text, const expression& call,
-                                        scope_point point, int depth) const -> call_candidates;
+                                        scope_point point) const -> call_candidates;
 };
 
 }

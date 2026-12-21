@@ -351,7 +351,7 @@ private:
             if (value.taken_over) return std::nullopt;
             auto parts = std::vector<QualType>{};
             auto path = std::vector<const CXXRecordDecl*>{};
-            defaulted_parts(value.type, parts, path, 0);
+            defaulted_parts(value.type, parts, path);
             const auto refers = std::ranges::find_if(parts, [&](QualType part) { return shapes_.refers(part); });
             if (refers == parts.end()) return std::nullopt;
             if (!result) result = finding{value, *refers, holders.back().name};
@@ -424,12 +424,12 @@ private:
     }
 
     // A member `name` of `record` or of a base, as `U::name` finds it.
-    auto member(const CXXRecordDecl* record, StringRef name, int depth = 0) const -> const NamedDecl* {
-        if (record == nullptr || !record->hasDefinition() || depth > 8) return nullptr;
+    auto member(const CXXRecordDecl* record, StringRef name) const -> const NamedDecl* {
+        if (record == nullptr || !record->hasDefinition()) return nullptr;
         record = record->getDefinition();
         if (const auto found = record->lookup(&context_.Idents.get(name)); !found.empty()) return found.front();
         for (const auto& base : record->bases()) {
-            if (const auto* found = member(base.getType()->getAsCXXRecordDecl(), name, depth + 1)) return found;
+            if (const auto* found = member(base.getType()->getAsCXXRecordDecl(), name)) return found;
         }
         return nullptr;
     }
@@ -476,29 +476,35 @@ private:
     // not know (`owns<true, T, Seen>` in runtime/cpp2util.h): a class with
     // no `owns_data` specialization and no `__cpp2_data`, or a class template
     // specialization so, whose type arguments own theirs. `path` holds the
-    // listed Cpp2 types being decided.
-    auto defaulted_parts(QualType type, std::vector<QualType>& parts, std::vector<const CXXRecordDecl*>& path,
-                         int depth) -> void {
+    // classes whose listed data is being decided; one listed again within its
+    // own data adds nothing more.
+    auto defaulted_parts(QualType type, std::vector<QualType>& parts, std::vector<const CXXRecordDecl*>& path)
+        -> void {
         type = type.getCanonicalType();
-        if (depth > 16 || type->isReferenceType()) return;
+        if (type->isReferenceType()) return;
         type = type.getUnqualifiedType();
         const auto walk = [&](const std::vector<QualType>& types) {
-            for (const auto part : types) defaulted_parts(part, parts, path, depth + 1);
+            for (const auto part : types) defaulted_parts(part, parts, path);
         };
         if (const auto* specialization = owns_data(type)) {
             if (member(specialization, "value") != nullptr) return;
             if (const auto data = listed(specialization, "data")) {
+                const auto* listing = specialization->getCanonicalDecl();
+                if (std::ranges::find(path, listing) != path.end()) return;
                 // A smart pointer's `pointee<T>` of a class with a virtual function lists
                 // `unknown`, which stands for the class it points to, decided as `T` is.
                 if (const auto pointed = pointee(type); pointed && data->size() == 1 && runtime_class((*data)[0], "unknown")) {
                     return parts.push_back(*pointed);
                 }
-                return walk(*data);
+                path.push_back(listing);
+                walk(*data);
+                path.pop_back();
+                return;
             }
         }
         if (type->isPointerType()) return;
         if (const auto* array = context_.getAsArrayType(type)) {
-            return defaulted_parts(array->getElementType(), parts, path, depth + 1);
+            return defaulted_parts(array->getElementType(), parts, path);
         }
         if (type->isVoidType()) return parts.push_back(type);
         const auto* record = type->getAsCXXRecordDecl();

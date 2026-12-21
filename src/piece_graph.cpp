@@ -1,4 +1,5 @@
 #include "piece_graph.hpp"
+#include "chain.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1956,8 +1957,10 @@ auto piece_graph::add_bound_edges(std::size_t from, const ir_declaration& value,
     // Whether it is of a call in a default argument of a declaration, which
     // needs the function declared there.
     auto default_call = false;
+    // The concepts and aliases being followed: one that leads back to itself adds nothing more.
+    auto followed = chain<symbol_id>{};
     const auto add = [&](const auto& self, const scope_model::entry& entry, binding_need need,
-                         std::size_t depth, bool possible = false) -> void {
+                         bool possible = false) -> void {
         const auto found = declaration_of_.find(entry.symbol);
         if (found == declaration_of_.end()) return;
         const auto& target = *found->second;
@@ -1997,12 +2000,13 @@ auto piece_graph::add_bound_edges(std::size_t from, const ir_declaration& value,
                 }
             }
         }
-        if (depth > 8) return;
+        const auto step = chain<symbol_id>::step{followed, entry.symbol};
+        if (!step.entered()) return;
         // Checking a constraint evaluates what its concept names.
         if (is_concept(target)) {
             for (const auto& binding : bindings_.of(target.symbol)) {
                 if (binding.kind == binding_kind::declaration && binding.target != nullptr) {
-                    self(self, *binding.target, binding.need, depth + 1);
+                    self(self, *binding.target, binding.need);
                 }
             }
             return;
@@ -2013,7 +2017,7 @@ auto piece_graph::add_bound_edges(std::size_t from, const ir_declaration& value,
         }
         // What it holds only softly is a need a cycle loses first.
         for (const auto* held : layout_.alias_held(target)) {
-            self(self, *held, need, depth + 1, possible ||
+            self(self, *held, need, possible ||
                  std::ranges::all_of(bindings_.of(target.symbol), [&](const declaration_binding& binding) {
                      return binding.target != held || binding.held_softly;
                  }));
@@ -2077,7 +2081,7 @@ auto piece_graph::add_bound_edges(std::size_t from, const ir_declaration& value,
             // A using-declaration or namespace alias here of what an included
             // header declares.
             if (binding.name->found != nullptr && binding.name->found != binding.target) {
-                add(add, *binding.name->found, binding_need::declared, 0, binding.held_softly);
+                add(add, *binding.name->found, binding_need::declared, binding.held_softly);
             }
             continue;
         }
@@ -2105,22 +2109,22 @@ auto piece_graph::add_bound_edges(std::size_t from, const ir_declaration& value,
                     value.scope == declaration_scope::type_scope && value.alias.empty() && !value.is_lazy;
             default_call = evaluated && binding.piece == binding_piece::signature;
             for (const auto* overload : overloads) {
-                add(add, *overload, need, 0, overloads.size() > 1);
+                add(add, *overload, need, overloads.size() > 1);
                 if (!evaluated) continue;
                 for (const auto& used : bindings_.of(overload->symbol)) {
                     if (used.piece == binding_piece::signature && used.kind == binding_kind::declaration &&
                         used.need == binding_need::complete && used.target != nullptr &&
                         used.target->kind == scope_model::entry_kind::type) {
-                        add(add, *used.target, binding_need::complete, 0, overloads.size() > 1);
+                        add(add, *used.target, binding_need::complete, overloads.size() > 1);
                     }
                 }
             }
         }
         else {
-            add(add, target, need, 0, binding.held_softly);
+            add(add, target, need, binding.held_softly);
         }
         if (binding.name->found != nullptr && binding.name->found != binding.target) {
-            add(add, *binding.name->found, need, 0, binding.held_softly);
+            add(add, *binding.name->found, need, binding.held_softly);
         }
     }
 }

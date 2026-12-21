@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../chain.hpp"
+
 #include <clang/AST/ASTContext.h>
 #include <clang/AST/Expr.h>
 #include <clang/AST/ExprCXX.h>
@@ -7,6 +9,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 
 // What a call does with an argument, for the decision round: the parameter
 // the callee binds it to, read from Clang's AST through the runtime's UFCS
@@ -123,7 +126,8 @@ private:
     clang::ASTContext& context_;
     clang::Sema& sema_;
     std::function<bool(const clang::Expr*)> last_use_;
-    int depth_ = 0;
+    // The runtime helpers' parameters whose bodies `see_through` is reading.
+    chain<std::pair<const clang::FunctionDecl*, unsigned>> seeing_;
 };
 
 // Whether `function` is a member of the runtime's UFCS class `name`

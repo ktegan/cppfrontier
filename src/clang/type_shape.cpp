@@ -241,8 +241,8 @@ auto type_shape::iterator(const CXXRecordDecl* record) -> bool {
          has_method(record, names.getCXXOperatorName(OO_PlusPlus), -1));
 }
 
-auto type_shape::has_method(const CXXRecordDecl* record, DeclarationName name, int arity, int depth) -> bool {
-    if (!record || !record->hasDefinition() || depth > 8) return false;
+auto type_shape::has_method(const CXXRecordDecl* record, DeclarationName name, int arity) -> bool {
+    if (!record || !record->hasDefinition()) return false;
     record = record->getDefinition();
     for (const auto* found : record->lookup(name)) {
         if (const auto* shadow = dyn_cast<UsingShadowDecl>(found)) found = shadow->getTargetDecl();
@@ -252,7 +252,7 @@ auto type_shape::has_method(const CXXRecordDecl* record, DeclarationName name, i
     }
     return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) {
         return base.getAccessSpecifier() == AS_public && !base.getType()->isDependentType() &&
-            has_method(base.getType()->getAsCXXRecordDecl(), name, arity, depth + 1);
+            has_method(base.getType()->getAsCXXRecordDecl(), name, arity);
     });
 }
 
@@ -272,14 +272,18 @@ auto type_shape::type_arguments(QualType value) -> std::vector<QualType> {
     return result;
 }
 
-auto type_shape::refers(QualType value, bool erased, int depth) -> bool {
-    if (value.isNull() || value->isDependentType() || depth > 8) return false;
+auto type_shape::refers(QualType value, bool erased) -> bool {
+    if (value.isNull() || value->isDependentType()) return false;
     value = value.getCanonicalType();
+    // A type reached again through its own parts, as `Node` through its
+    // `std::vector<Node>`, refers to nothing more than it does already.
+    const auto step = chain<const Type*>::step{refers_, value.getTypePtr()};
+    if (!step.entered()) return false;
     if (value->isReferenceType()) return true;
     value = held_type(value);
     if (value->isFunctionPointerType() || value->isMemberPointerType()) return false;
     if (value->isPointerType()) return true;
-    if (const auto* array = context_.getAsArrayType(value)) return refers(array->getElementType(), erased, depth + 1);
+    if (const auto* array = context_.getAsArrayType(value)) return refers(array->getElementType(), erased);
     const auto* record = value->getAsCXXRecordDecl();
     if (!record || !record->hasDefinition()) return false;
     record = record->getDefinition();
@@ -287,7 +291,7 @@ auto type_shape::refers(QualType value, bool erased, int depth) -> bool {
     if (attribute == gsl_category::pointer) return true;
     if (attribute == gsl_category::value) return false;
     const auto fields = [&] {
-        const auto refers = [&](QualType part) { return this->refers(part, erased, depth + 1); };
+        const auto refers = [&](QualType part) { return this->refers(part, erased); };
         return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return refers(base.getType()); }) ||
             std::ranges::any_of(record->fields(), [&](const FieldDecl* field) { return refers(field->getType()); });
     };
@@ -300,11 +304,11 @@ auto type_shape::refers(QualType value, bool erased, int depth) -> bool {
         }
         if (range_view(record)) return fields();
         return std::ranges::any_of(type_arguments(value),
-                                   [&](QualType argument) { return refers(argument, erased, depth + 1); });
+                                   [&](QualType argument) { return refers(argument, erased); });
     }
     if (attribute == gsl_category::owner) {
         return std::ranges::any_of(type_arguments(value),
-                                   [&](QualType argument) { return refers(argument, erased, depth + 1); });
+                                   [&](QualType argument) { return refers(argument, erased); });
     }
     return fields();
 }

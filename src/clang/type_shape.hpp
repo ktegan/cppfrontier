@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../borrow_rules.hpp"
+#include "../chain.hpp"
 #include "../facts.hpp"
 
 #include <clang/AST/ASTContext.h>
@@ -28,7 +29,7 @@ public:
     // `type_info::attribute`.
     auto attribute(const clang::CXXRecordDecl* record) -> gsl_category;
     // `type_info::refers`, and with `erased`, `type_info::may_refer`.
-    auto refers(clang::QualType value, bool erased = false, int depth = 0) -> bool;
+    auto refers(clang::QualType value, bool erased = false) -> bool;
 
     // The type that `cpp2::impl::deferred_init<T>` or `cpp2::impl::out<T>`
     // holds, which its Cpp2 spelling names and whose properties it reports.
@@ -46,8 +47,8 @@ public:
     [[nodiscard]] auto iterator(const clang::CXXRecordDecl* record) -> bool;
     // Whether `record` or a public base has a member function `name` taking
     // `arity` arguments, or any number when `arity` is negative.
-    [[nodiscard]] static auto has_method(const clang::CXXRecordDecl* record, clang::DeclarationName name, int arity,
-                                         int depth = 0) -> bool;
+    [[nodiscard]] static auto has_method(const clang::CXXRecordDecl* record, clang::DeclarationName name, int arity)
+        -> bool;
     // The type arguments of a class template specialization, a pack's expanded.
     [[nodiscard]] static auto type_arguments(clang::QualType value) -> std::vector<clang::QualType>;
 
@@ -61,6 +62,8 @@ private:
     std::unordered_map<const clang::NamedDecl*, borrow_marks> marks_;
     // The classes that rules of member types name, found at first use.
     std::optional<std::unordered_map<const clang::CXXRecordDecl*, const borrow_rule*>> member_types_;
+    // The types `refers` is deciding.
+    chain<const clang::Type*> refers_;
 };
 
 }

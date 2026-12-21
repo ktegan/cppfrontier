@@ -379,3 +379,55 @@ TEST_CASE("a template argument is held where the program's template holds its pa
     CHECK_FALSE(held("s"));
     CHECK(program.one("opt", "std::optional").held);
 }
+
+TEST_CASE("lookup follows a chain of aliases of any length", "[bindings][scope]") {
+    auto text = std::string{"N0: namespace = { f: () -> int = 1; }\nT0: type = { public v: int = 0; }\n"};
+    for (auto index = 1; index <= 12; ++index) {
+        const auto at = std::to_string(index);
+        const auto before = std::to_string(index - 1);
+        text += "N" + at + ": namespace == N" + before + ";\nT" + at + ": type == T" + before + ";\n";
+    }
+    text += "main: () -> int = { t: T12 = (); return N12::f() + t.v; }\n";
+    const auto result = translator{}.translate_source(text);
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    const auto scopes = scope_model{result.program};
+    const auto point = scopes.inside(result.program.declarations.back().symbol);
+    const auto* alias = scopes.lookup("T12", point);
+    REQUIRE(alias != nullptr);
+    const auto* type = scopes.aliased(*alias);
+    REQUIRE(type != nullptr);
+    CHECK(type->name == "T0");
+    const auto* function = scopes.lookup("N12::f", point);
+    REQUIRE(function != nullptr);
+    CHECK(function->name == "f");
+}
+
+TEST_CASE("lookup through a cycle of aliases or using-directives ends", "[bindings][scope]") {
+    const auto codes = [](const std::string& text) {
+        auto result = std::vector<std::string>{};
+        for (const auto& diagnostic : translator{}.translate_source(text).diagnostics) {
+            result.push_back(diagnostic.code);
+        }
+        return result;
+    };
+    CHECK(codes("A: type == B;\nB: type == A;\nmain: () = { x: A = (); }\n") ==
+          std::vector<std::string>{"no-declaration-order"});
+    CHECK(codes("A: namespace == B;\nB: namespace == A;\nmain: () -> int = A::f();\n") ==
+          std::vector<std::string>{"invalid-namespace-alias", "invalid-namespace-alias"});
+    const auto text = std::string{
+        "N: namespace = { b: int = 2; }\n"
+        "M: namespace = { using N::_; a: int = 1; }\n"
+        "N: namespace = { using M::_; }\n"
+        "main: () -> int = { return N::a + M::b; }\n"};
+    const auto result = translator{}.translate_source(text);
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    const auto scopes = scope_model{result.program};
+    const auto point = scopes.inside(result.program.declarations.back().symbol);
+    const auto* found = scopes.lookup("N::a", point);
+    REQUIRE(found != nullptr);
+    CHECK(found->name == "a");
+    CHECK(scopes.lookup("M::b", point) != nullptr);
+    CHECK(scopes.lookup("N::c", point) == nullptr);
+}

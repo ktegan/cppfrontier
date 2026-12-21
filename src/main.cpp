@@ -74,7 +74,13 @@ auto write_in_place(const std::filesystem::path& path, const std::string& data) 
 auto write_atomic(const std::filesystem::path& path, const std::string& data) -> bool {
     auto target = path;
     auto error = std::error_code{};
-    for (auto depth = 0; depth < 40 && std::filesystem::is_symlink(target, error); ++depth) {
+    // The links followed, each by its directory's canonical path: one that
+    // leads back to one of them is written as it is.
+    auto followed = std::vector<std::filesystem::path>{};
+    while (std::filesystem::is_symlink(target, error)) {
+        auto directory = std::filesystem::weakly_canonical(std::filesystem::absolute(target, error).parent_path(), error);
+        if (error || std::ranges::find(followed, directory / target.filename()) != followed.end()) break;
+        followed.push_back(directory / target.filename());
         const auto link = std::filesystem::read_symlink(target, error);
         if (error) break;
         target = link.is_absolute() ? link : target.parent_path() / link;

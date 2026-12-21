@@ -18,8 +18,6 @@ namespace {
 
 using entry_kind = scope_model::entry_kind;
 
-constexpr auto max_depth = 16;
-
 // Whether `type` is a fundamental arithmetic type, also through an alias,
 // for which no operator function is called.
 auto arithmetic(const known_type& type, const scope_model& scopes) -> bool {
@@ -236,17 +234,42 @@ auto known_types::specialized(const known_type& member,
 }
 
 auto known_types::type_of(const scope_model::entry& value) const -> std::optional<known_type> {
-    return type_of(value, 0);
+    // An object whose initializer needs its own type, `x: = y; y: = x;`, has none.
+    const auto step = chain<const scope_model::entry*>::step{typing_, &value};
+    if (!step.entered()) {
+        ++cuts_;
+        return std::nullopt;
+    }
+    return entry_type(value);
 }
 
 auto known_types::type_of(const expression_text& text, const expression& node,
                           scope_point point) const -> std::optional<known_type> {
-    return type_of(text, node, point, 0);
+    if (!point.valid()) return std::nullopt;
+    // Only a nested call or member, whose object several steps of the call
+    // that contains it type again, is remembered; not one whose type
+    // depended on an object's type not found for being already sought.
+    const auto remembered = open_calls_ > 0 &&
+        (node.kind == expression_kind::call || node.kind == expression_kind::member);
+    const auto key = memo_key{&text, &node, point.scope, point.ordinal};
+    if (remembered) {
+        if (const auto found = memo_.find(key); found != memo_.end()) return found->second;
+    }
+    struct open_call final {
+        const known_types& types;
+        explicit open_call(const known_types& owner) : types(owner) { ++types.open_calls_; }
+        ~open_call() { if (--types.open_calls_ == 0) types.memo_.clear(); }
+        open_call(const open_call&) = delete;
+        auto operator=(const open_call&) -> open_call& = delete;
+    } const open{*this};
+    const auto cuts = cuts_;
+    auto result = compute_type_of(text, node, point);
+    if (remembered && cuts == cuts_) memo_.emplace(key, result);
+    return result;
 }
 
-auto known_types::type_of(const scope_model::entry& value, int depth) const
+auto known_types::entry_type(const scope_model::entry& value) const
     -> std::optional<known_type> {
-    if (depth > max_depth) return std::nullopt;
     if (!value.type.is_wildcard()) {
         return known_type{value.type, value.point()};
     }
@@ -255,9 +278,9 @@ auto known_types::type_of(const scope_model::entry& value, int depth) const
         // whatever its length.
         const auto* source = copied_root(value);
         if (source == nullptr) return std::nullopt;
-        if (source != &value) return type_of(*source, depth);
+        if (source != &value) return type_of(*source);
         const auto* whole = from->text != nullptr ? whole_expression(from->text->tree()) : nullptr;
-        return whole != nullptr ? type_of(from->text->tree(), *whole, from->point, depth + 1)
+        return whole != nullptr ? type_of(from->text->tree(), *whole, from->point)
                                 : std::nullopt;
     }
     if (value.declared_parameter != nullptr) {
@@ -352,38 +375,15 @@ auto known_types::copied_root(const scope_model::entry& value) const
     return root;
 }
 
-auto known_types::type_of(const expression_text& text, const expression& node, scope_point point,
-                          int depth) const -> std::optional<known_type> {
-    if (depth > max_depth || !point.valid()) return std::nullopt;
-    // Only a nested call or member, whose object several steps of the call
-    // that contains it type again, is remembered.
-    const auto remembered = open_calls_ > 0 &&
-        (node.kind == expression_kind::call || node.kind == expression_kind::member);
-    const auto key = memo_key{&text, &node, point.scope, point.ordinal, depth};
-    if (remembered) {
-        if (const auto found = memo_.find(key); found != memo_.end()) return found->second;
-    }
-    struct open_call final {
-        const known_types& types;
-        explicit open_call(const known_types& owner) : types(owner) { ++types.open_calls_; }
-        ~open_call() { if (--types.open_calls_ == 0) types.memo_.clear(); }
-        open_call(const open_call&) = delete;
-        auto operator=(const open_call&) -> open_call& = delete;
-    } const open{*this};
-    auto result = compute_type_of(text, node, point, depth);
-    if (remembered) memo_.emplace(key, result);
-    return result;
-}
-
 auto known_types::compute_type_of(const expression_text& text, const expression& node,
-                                  scope_point point, int depth) const
+                                  scope_point point) const
     -> std::optional<known_type> {
     const auto& tokens = text.tokens;
     switch (node.kind) {
     case expression_kind::group:
     case expression_kind::argument:
         return node.children.size() == 1
-            ? type_of(text, node.children.front(), point, depth + 1) : std::nullopt;
+            ? type_of(text, node.children.front(), point) : std::nullopt;
     case expression_kind::literal: {
         // A user-defined literal, `"abc"s` or `10_km`, may be of any type.
         for (auto at = node.first; at < node.last; ++at) {
@@ -426,7 +426,7 @@ auto known_types::compute_type_of(const expression_text& text, const expression&
         if (node.children.size() != 1 || (op != "-" && op != "+" && op != "~" && op != "!")) {
             return std::nullopt;
         }
-        auto operand = type_of(text, node.children.front(), point, depth + 1);
+        auto operand = type_of(text, node.children.front(), point);
         if (!operand || !arithmetic(*operand, scopes_)) return std::nullopt;
         if (op == "!") return known_type{parse_type("bool"), point};
         const auto literal =
@@ -440,7 +440,7 @@ auto known_types::compute_type_of(const expression_text& text, const expression&
         // the usual arithmetic conversions choose, which is not named.
         if (node.children.size() < 2) return std::nullopt;
         for (const auto& operand : node.children) {
-            const auto type = type_of(text, operand, point, depth + 1);
+            const auto type = type_of(text, operand, point);
             if (!type || !arithmetic(*type, scopes_)) return std::nullopt;
         }
         static const auto boolean = std::set<std::string_view>{
@@ -473,7 +473,7 @@ auto known_types::compute_type_of(const expression_text& text, const expression&
             const auto* found = name == written ? this->found(text, node.first, name, point)
                                                 : nullptr;
             return found != nullptr && found->kind == entry_kind::object
-                ? type_of(*found, depth + 1) : std::nullopt;
+                ? type_of(*found) : std::nullopt;
         }
         if (tokens[node.first].text == "this") {
             const auto* type = scopes_.enclosing_type(point);
@@ -483,14 +483,14 @@ auto known_types::compute_type_of(const expression_text& text, const expression&
         const auto& name = tokens[node.first].text;
         if (name == "true" || name == "false") return known_type{parse_type("bool"), point};
         const auto* value = named_value(text, node, point);
-        return value != nullptr ? type_of(*value, depth + 1) : std::nullopt;
+        return value != nullptr ? type_of(*value) : std::nullopt;
     }
     case expression_kind::member: {
         if (tokens[node.op].text != "." || node.children.size() != 2 ||
             !is_single_name(node.children[1])) {
             return std::nullopt;
         }
-        const auto object = type_of(text, node.children[0], point, depth + 1);
+        const auto object = type_of(text, node.children[0], point);
         // A named return value of a function's result struct `f_ret`.
         if (object && object->returned_by != nullptr) {
             const auto& name = tokens[node.children[1].first].text;
@@ -521,7 +521,7 @@ auto known_types::compute_type_of(const expression_text& text, const expression&
                 return known_type{written.arguments[index], object->point};
             }
         }
-        auto result = type_of(*member, depth + 1);
+        auto result = type_of(*member);
         return result ? specialized(*result, parameters, written, object->point) : result;
     }
     case expression_kind::postfix: {
@@ -530,11 +530,11 @@ auto known_types::compute_type_of(const expression_text& text, const expression&
         if (node.children.size() != 1) return std::nullopt;
         // `n++` and `n--` of a number are the number's type.
         if (tokens[node.op].text == "++" || tokens[node.op].text == "--") {
-            auto object = type_of(text, node.children.front(), point, depth + 1);
+            auto object = type_of(text, node.children.front(), point);
             return object && object->type.kind == type_kind::fundamental ? object : std::nullopt;
         }
         if (tokens[node.op].text == "&") {
-            auto object = type_of(text, node.children.front(), point, depth + 1);
+            auto object = type_of(text, node.children.front(), point);
             if (!object || object->type.text.empty()) return std::nullopt;
             auto address = type_id{};
             address.kind = type_kind::pointer;
@@ -543,7 +543,7 @@ auto known_types::compute_type_of(const expression_text& text, const expression&
             return known_type{std::move(address), object->point};
         }
         if (tokens[node.op].text != "*") return std::nullopt;
-        auto pointer = type_of(text, node.children.front(), point, depth + 1);
+        auto pointer = type_of(text, node.children.front(), point);
         if (!pointer) return std::nullopt;
         const auto* type = &pointer->type;
         if (type->kind == type_kind::constant && !type->children.empty()) {
@@ -553,7 +553,7 @@ auto known_types::compute_type_of(const expression_text& text, const expression&
         return known_type{type->children.front(), pointer->point};
     }
     case expression_kind::subscript: {
-        const auto object = type_of(text, node.children.front(), point, depth + 1);
+        const auto object = type_of(text, node.children.front(), point);
         if (!object) return std::nullopt;
         // A type of this program's `operator[]`, whose overloads all return one type.
         const auto* type = declared_type(*object);
@@ -579,9 +579,9 @@ auto known_types::compute_type_of(const expression_text& text, const expression&
             }
         }
         // A call of a pointer to a function returns that function type's result.
-        if (auto result = wrapped_result(type_of(text, callee, point, depth + 1))) return result;
+        if (auto result = wrapped_result(type_of(text, callee, point))) return result;
         const auto found =
-            viable(callee_functions(text, node, point, depth + 1), node.children.size() - 1);
+            viable(callee_functions(text, node, point), node.children.size() - 1);
         const auto& functions = found.functions;
         if (found.unseen_function || functions.empty() || functions.front()->type.is_wildcard()) {
             return std::nullopt;
@@ -597,7 +597,7 @@ auto known_types::compute_type_of(const expression_text& text, const expression&
             (cpp1_.holds(functions.front()->name) ||
              (callee.kind == expression_kind::name &&
               name_spelling(text, callee).find("::") == std::string::npos &&
-              !associated_namespaces(text, node, point, depth + 1)))) {
+              !associated_namespaces(text, node, point)))) {
             return std::nullopt;
         }
         // Overloads that return different types leave the call's type unknown.
@@ -920,7 +920,7 @@ auto known_types::unseen_overloads(const std::vector<const scope_model::entry*>&
 }
 
 auto known_types::associated_namespaces(const expression_text& text, const expression& call,
-                                        scope_point point, int depth) const
+                                        scope_point point) const
     -> std::optional<std::vector<std::size_t>> {
     auto arguments = std::vector<const expression*>{};
     // The operands of an operator, `a + b`, `-a` or `a*`.
@@ -975,15 +975,14 @@ auto known_types::associated_namespaces(const expression_text& text, const expre
         return true;
     };
     for (const auto* argument : arguments) {
-        const auto type = type_of(text, *argument, point, depth + 1);
+        const auto type = type_of(text, *argument, point);
         if (!type || !add(add, type->type, type->point)) return std::nullopt;
     }
     return result;
 }
 
 auto known_types::unqualified_functions(const expression_text& text, const expression& call,
-                                        const std::string& name, scope_point point,
-                                        int depth) const -> call_candidates {
+                                        const std::string& name, scope_point point) const -> call_candidates {
     const auto set = scopes_.lookup_overloads(name, point);
     auto candidates = call_candidates{functions_of(set)};
     // A using-declaration or using-directive of Cpp1 code's names, or a
@@ -1017,7 +1016,7 @@ auto known_types::unqualified_functions(const expression_text& text, const expre
     };
     // The functions declared in an associated namespace, also by a
     // using-declaration.
-    if (const auto namespaces = associated_namespaces(text, call, point, depth)) {
+    if (const auto namespaces = associated_namespaces(text, call, point)) {
         for (const auto scope : *namespaces) {
             auto declared = scopes_.declared(scope, name);
             std::erase_if(declared, [](const scope_model::entry* entry) {
@@ -1080,7 +1079,7 @@ auto known_types::allocation(const expression_text& text, const expression& call
 }
 
 auto known_types::callee_functions(const expression_text& text, const expression& call,
-                                   scope_point point, int depth) const -> call_candidates {
+                                   scope_point point) const -> call_candidates {
     const auto& tokens = text.tokens;
     const auto& callee = call.children.front();
     if (callee.kind == expression_kind::name) {
@@ -1090,7 +1089,7 @@ auto known_types::callee_functions(const expression_text& text, const expression
             found != function_expressions_.end()) {
             return {{found->second}};
         }
-        return unqualified_functions(text, call, name, point, depth);
+        return unqualified_functions(text, call, name, point);
     }
     if (callee.kind != expression_kind::member || tokens[callee.op].text != "." ||
         callee.children.size() != 2) {
@@ -1104,7 +1103,7 @@ auto known_types::callee_functions(const expression_text& text, const expression
         const auto set = scopes_.lookup_overloads(name, point);
         return {functions_of(set), true, unseen_overloads(set)};
     }
-    const auto object = type_of(text, callee.children[0], point, depth);
+    const auto object = type_of(text, callee.children[0], point);
     const auto* type = object ? declared_type(*object) : nullptr;
     // A member of the type takes the call; a data member, such as a
     // `std::function`, may call any function.
@@ -1136,15 +1135,14 @@ auto known_types::callee_functions(const expression_text& text, const expression
         unseen = type == nullptr;
     }
     auto types = std::vector<const scope_model::entry*>{type};
-    for (auto index = std::size_t{0}; type != nullptr && !unseen && index < types.size() &&
-         index < 16; ++index) {
+    for (auto index = std::size_t{0}; type != nullptr && !unseen && index < types.size(); ++index) {
         for (const auto& base : types[index]->bases) {
             const auto* found = declared_type({base, {types[index]->scope, types[index]->ordinal}});
             if (found == nullptr) unseen = true;
-            else types.push_back(found);
+            else if (std::ranges::find(types, found) == types.end()) types.push_back(found);
         }
     }
-    auto result = unqualified_functions(text, call, name, point, depth);
+    auto result = unqualified_functions(text, call, name, point);
     result.receiver = true;
     result.unseen_function = result.unseen_function || unseen;
     return result;
@@ -1172,7 +1170,7 @@ auto known_types::operator_functions(const expression_text& text, const expressi
     const auto arguments = node.kind == expression_kind::prefix ||
             node.kind == expression_kind::postfix ? std::size_t{0}
         : node.kind == expression_kind::binary ? std::size_t{1} : node.children.size() - 1;
-    const auto object = type_of(text, operand, point, 0);
+    const auto object = type_of(text, operand, point);
     const auto* type = object && pointer_depth(object->type) == 0 ? declared_type(*object) : nullptr;
     if (type != nullptr) type = scopes_.aliased(*type);
     // A type of Cpp1 code, or a base of one, may declare the operator, and a
@@ -1189,22 +1187,21 @@ auto known_types::operator_functions(const expression_text& text, const expressi
         (relation && cpp1_declares("operator<=>"));
     auto result = call_candidates{{}, true, type == nullptr || cpp1_operator};
     auto types = std::vector<const scope_model::entry*>{type};
-    for (auto index = std::size_t{0}; !result.unseen_function && index < types.size() &&
-         index < 16; ++index) {
+    for (auto index = std::size_t{0}; !result.unseen_function && index < types.size(); ++index) {
         if (const auto* member = scopes_.member(*types[index], name)) {
             for (const auto* function : overloads(member)) result.functions.push_back(function);
         }
         for (const auto& base : types[index]->bases) {
             const auto* found = declared_type({base, {types[index]->scope, types[index]->ordinal}});
             if (found == nullptr) result.unseen_function = true;
-            else types.push_back(found);
+            else if (std::ranges::find(types, found) == types.end()) types.push_back(found);
         }
     }
     if (result.unseen_function) return result;
     // `()` and `[]` are members; another operator may also be a non-member.
     if (node.kind == expression_kind::binary || node.kind == expression_kind::prefix ||
         node.kind == expression_kind::postfix || node.kind == expression_kind::assignment) {
-        auto others = unqualified_functions(text, node, name, point, 0);
+        auto others = unqualified_functions(text, node, name, point);
         std::erase_if(others.functions, [](const ir_declaration* function) {
             return function->scope == declaration_scope::type_scope;
         });
@@ -1311,7 +1308,7 @@ auto known_types::callees(const expression_text& text, const expression& call,
             if (type && declared_type(*type) != nullptr) return operator_functions(text, call, point);
         }
     }
-    auto found = callee_functions(text, call, point, 0);
+    auto found = callee_functions(text, call, point);
     found.cpp1_named = !found.functions.empty() &&
         found.functions.front()->scope != declaration_scope::type_scope &&
         cpp1_.holds(found.functions.front()->name);

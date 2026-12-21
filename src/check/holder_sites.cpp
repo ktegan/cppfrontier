@@ -2,6 +2,7 @@
 // and the holders of each mention make of it.
 
 #include "safety_detail.hpp"
+#include "../chain.hpp"
 
 namespace cppfrontier::safety_detail {
 
@@ -18,8 +19,18 @@ auto holds_comprehension(const expression& node) -> bool {
 }
 
 
-auto may_be_reference(const type_id& type, const scope_model& scopes, scope_point point,
-                      int depth = 0) -> bool;
+auto may_be_reference(const type_id& type, const scope_model& scopes, scope_point point) -> bool;
+
+// The number of types `type` is written with: itself and those it names.
+auto type_nodes(const type_id& type) -> std::size_t {
+    auto result = std::size_t{1};
+    for (const auto& child : type.children) result += type_nodes(child);
+    for (const auto& component : type.components) {
+        for (const auto& argument : component.arguments) result += type_nodes(argument);
+    }
+    return result;
+}
+
 auto local_type(const known_types& types, const scope_model::entry& entry)
     -> std::optional<type_id>;
 
@@ -1252,7 +1263,9 @@ private:
 
     // `type`, or of a type `decltype(p)` the type of the local `p`.
     [[nodiscard]] auto undecltyped(known_type type) const -> known_type {
-        for (auto depth = 0; depth < 8; ++depth) {
+        // The locals followed: `decltype(p)` of a `p` that leads back to itself stays.
+        auto followed = chain<const scope_entry*>{};
+        while (true) {
             const auto named = unaliased(type.type, scopes_, type.point);
             const auto& core = named.core();
             auto operand = std::string_view{core.text};
@@ -1264,7 +1277,7 @@ private:
             while (operand.starts_with(' ')) operand.remove_prefix(1);
             while (operand.ends_with(' ')) operand.remove_suffix(1);
             const auto* source = scopes_.lookup(operand, type.point);
-            if (source == nullptr || source->cpp1 != nullptr) break;
+            if (source == nullptr || source->cpp1 != nullptr || !followed.add(source)) break;
             const auto next = callees_.types().type_of(*source);
             if (!next || next->type.text == type.type.text) break;
             type = *next;
@@ -2596,7 +2609,8 @@ private:
     // whole initializer names it, `q := p;` or `q: P = p;`; else null.
     [[nodiscard]] auto copied_local(const scope_entry& entry) const -> const scope_entry* {
         const auto* source = &entry;
-        for (auto depth = 0; depth < 64; ++depth) {
+        auto followed = chain<const scope_entry*>{};
+        while (followed.add(source)) {
             const auto* form = source->declaring_statement != nullptr
                 ? std::get_if<statement::declaration_form>(&source->declaring_statement->form)
                 : nullptr;
@@ -2643,12 +2657,19 @@ private:
     // also through a namespace alias of `std` (`in_std`), or it is declared
     // `r: std::reference_wrapper<T> = v;`, or a copy of such a local,
     // `r2 := r;`; else null.
-    [[nodiscard]] auto wrapped_local(const scope_entry& entry, int depth = 0) const
+    [[nodiscard]] auto wrapped_local(const scope_entry& entry) const -> const scope_entry* {
+        auto followed = chain<const scope_entry*>{};
+        return wrapped_local(entry, followed);
+    }
+    // `followed`: the copies being followed, of which one that copies itself
+    // through others is null.
+    [[nodiscard]] auto wrapped_local(const scope_entry& entry, chain<const scope_entry*>& followed) const
         -> const scope_entry* {
+        const auto step = chain<const scope_entry*>::step{followed, &entry};
         const auto* form = entry.declaring_statement != nullptr
             ? std::get_if<statement::declaration_form>(&entry.declaring_statement->form)
             : nullptr;
-        if (depth > 16 || form == nullptr || !form->declaration ||
+        if (!step.entered() || form == nullptr || !form->declaration ||
             form->declaration->kind != declaration_kind::object ||
             form->declaration->initializer.empty()) {
             return nullptr;
@@ -2672,7 +2693,7 @@ private:
         }
         const auto* owner = part_owner(tree, *object, point);
         if (owner == nullptr || owner == &entry) return nullptr;
-        const auto* wrapped = is_single_name(*object) ? wrapped_local(*owner, depth + 1) : nullptr;
+        const auto* wrapped = is_single_name(*object) ? wrapped_local(*owner, followed) : nullptr;
         return wrapped != nullptr ? wrapped : owner;
     }
 
@@ -3130,12 +3151,19 @@ private:
     // pointer points to (`pointed_local`), `p$` for `p := v&;`, and the
     // bound arguments of a binder (`bound_captures`). A local initialized by
     // a whole local, `h := g;`, has that local's.
-    [[nodiscard]] auto captured_locals(const scope_entry& entry, int depth = 0) const
+    [[nodiscard]] auto captured_locals(const scope_entry& entry) const -> std::vector<closure_capture> {
+        auto followed = chain<const scope_entry*>{};
+        return captured_locals(entry, followed);
+    }
+    // `followed`: the whole locals being followed, of which one that leads
+    // back to itself has none.
+    [[nodiscard]] auto captured_locals(const scope_entry& entry, chain<const scope_entry*>& followed) const
         -> std::vector<closure_capture> {
+        const auto step = chain<const scope_entry*>::step{followed, &entry};
         const auto* form = entry.declaring_statement != nullptr
             ? std::get_if<statement::declaration_form>(&entry.declaring_statement->form)
             : nullptr;
-        if (form == nullptr || !form->declaration ||
+        if (!step.entered() || form == nullptr || !form->declaration ||
             form->declaration->kind != declaration_kind::object ||
             form->declaration->initializer.empty()) {
             return {};
@@ -3147,8 +3175,7 @@ private:
             ? scopes_.lookup(initializer.tokens[whole->first].text, point) : nullptr;
         if (source != nullptr && source != &entry && source->cpp1 == nullptr &&
             source->kind == scope_model::entry_kind::object) {
-            return depth < 16 ? captured_locals(*source, depth + 1)
-                              : std::vector<closure_capture>{};
+            return captured_locals(*source, followed);
         }
         auto result = closure_captures(initializer, {0, initializer.tokens.size()}, point,
                                        &entry);
@@ -3300,7 +3327,8 @@ private:
         }
         for (auto [target, owner] : aliases) {
             const auto values = assignments_[target];
-            for (auto depth = 0; owner != nullptr && owner != target && depth < 16; ++depth) {
+            auto followed = chain<const scope_entry*>{};
+            while (owner != nullptr && owner != target && followed.add(owner)) {
                 auto& assigned = assignments_[owner];
                 for (auto value : values) {
                     value.part = true;
@@ -3979,9 +4007,19 @@ private:
     // `std::vector<hbox<std::weak_ptr<T>>>`.
     // A `decltype` of a local that observes does, `std::vector<decltype(g)>`
     // for `g := std::get<1>(t);`.
-    [[nodiscard]] auto observes(const std::optional<known_type>& type, int depth = 0) const
-        -> bool {
-        if (!type || depth > 8) return false;
+    // A type of this program reached again inside itself is followed only
+    // with fewer types in its template arguments, as `hbox<std::weak_ptr<T>>`
+    // inside `hbox<hbox<std::weak_ptr<T>>>`: neither a type that holds itself
+    // nor one whose arguments grow, `A<std::vector<T>>` inside `A<T>`, is
+    // followed again.
+    [[nodiscard]] auto observes(const std::optional<known_type>& type) const -> bool {
+        auto path = std::vector<std::pair<const scope_entry*, std::size_t>>{};
+        return observes(type, path);
+    }
+
+    [[nodiscard]] auto observes(const std::optional<known_type>& type,
+                                std::vector<std::pair<const scope_entry*, std::size_t>>& path) const -> bool {
+        if (!type) return false;
         const auto resolved = undecltyped(*type);
         if (observing_decltype(resolved)) return true;
         const auto named = unaliased(resolved.type, scopes_, resolved.point);
@@ -3992,7 +4030,7 @@ private:
         if (is_weak_pointer(named) ||
             ((standard || (declared == nullptr && cpp1_class(named.core(), resolved.point))) &&
              std::ranges::any_of(components.back().arguments, [&](const type_id& argument) {
-                 return observes(known_type{argument, resolved.point}, depth + 1);
+                 return observes(known_type{argument, resolved.point}, path);
              }))) {
             return true;
         }
@@ -4003,17 +4041,25 @@ private:
         // is substituted as the type it stands for, or as a `std::weak_ptr`
         // for a local of unknown type that observes.
         auto written = components.back();
+        auto size = std::size_t{0};
         for (auto& argument : written.arguments) {
             const auto held = undecltyped({argument, resolved.point});
             argument = observing_decltype(held) ? parse_type("std::weak_ptr<void>") : held.type;
+            size += type_nodes(argument);
         }
+        if (std::ranges::any_of(path, [&](const auto& reached) {
+                return reached.first == declared && reached.second <= size;
+            })) {
+            return false;
+        }
+        path.emplace_back(declared, size);
         const auto held = [&](const type_id& member, scope_point point) {
             return observes(callees_.types().specialized({member, point},
                                                          declared->template_parameters,
                                                          written, resolved.point),
-                            depth + 1);
+                            path);
         };
-        return std::ranges::any_of(value.members, [&](const ir_declaration& member) {
+        const auto result = std::ranges::any_of(value.members, [&](const ir_declaration& member) {
                    return member.kind == declaration_kind::object && member.alias.empty() &&
                        held(member.type, scopes_.inside(member.symbol));
                }) ||
@@ -4023,6 +4069,8 @@ private:
             std::ranges::any_of(declared->bases, [&](const type_id& base) {
                 return held(base, declared->point());
             });
+        path.pop_back();
+        return result;
     }
 
     // Whether `type`, at `point`, refers to objects it does not own, so a
@@ -4334,37 +4382,39 @@ private:
 // reference, or a type depending on one, a type this translation unit does
 // not declare, such as the Cpp1 alias `std::vector<T>::reference` or one a
 // using-declaration names, or an alias of these.
-auto may_be_reference(const type_id& type, const scope_model& scopes, scope_point point,
-                      int depth) -> bool {
-    if (depth > 8) return false;
-    if (type.kind == type_kind::reference || type.kind == type_kind::decltype_of ||
-        type.kind == type_kind::cpp1) {
-        return true;
-    }
-    if (type.kind == type_kind::constant) {
-        return !type.children.empty() &&
-            may_be_reference(type.children.front(), scopes, point, depth);
-    }
-    if (type.kind != type_kind::name || type.components.empty()) return false;
-    const auto& last = type.components.back().identifier;
-    if (type.is_dependent || last == "cpp1_ref" || last == "cpp1_rvalue_ref") return true;
-    // A qualified name is looked up through this translation unit's scopes;
-    // a member of a template specialization, such as `Box<int>::Inner`, is not.
-    auto name = std::string{type.is_global ? "::" : ""};
-    for (auto index = std::size_t{0}; index < type.components.size(); ++index) {
-        const auto& component = type.components[index];
-        if (index + 1 < type.components.size() && component.has_arguments) return true;
-        if (index != 0) name += "::";
-        name += component.identifier;
-    }
-    const auto* entry = scopes.lookup(name, point);
-    if (entry != nullptr) entry = scopes.resolve(*entry);
-    // An unresolved using-declaration names a Cpp1 declaration.
-    if (entry == nullptr || entry->kind == scope_model::entry_kind::using_name) return true;
-    if (entry->kind == scope_model::entry_kind::template_parameter) return true;
-    return entry->kind == scope_model::entry_kind::type && !entry->alias.empty() &&
-        may_be_reference(parse_type(entry->alias), scopes, entry->point(),
-                         depth + 1);
+auto may_be_reference(const type_id& written, const scope_model& scopes, scope_point at) -> bool {
+    // The aliases followed: one that leads back to itself names no reference.
+    auto followed = chain<const scope_model::entry*>{};
+    const auto may_be = [&](const auto& self, const type_id& type, scope_point point) -> bool {
+        if (type.kind == type_kind::reference || type.kind == type_kind::decltype_of ||
+            type.kind == type_kind::cpp1) {
+            return true;
+        }
+        if (type.kind == type_kind::constant) {
+            return !type.children.empty() &&
+                self(self, type.children.front(), point);
+        }
+        if (type.kind != type_kind::name || type.components.empty()) return false;
+        const auto& last = type.components.back().identifier;
+        if (type.is_dependent || last == "cpp1_ref" || last == "cpp1_rvalue_ref") return true;
+        // A qualified name is looked up through this translation unit's scopes;
+        // a member of a template specialization, such as `Box<int>::Inner`, is not.
+        auto name = std::string{type.is_global ? "::" : ""};
+        for (auto index = std::size_t{0}; index < type.components.size(); ++index) {
+            const auto& component = type.components[index];
+            if (index + 1 < type.components.size() && component.has_arguments) return true;
+            if (index != 0) name += "::";
+            name += component.identifier;
+        }
+        const auto* entry = scopes.lookup(name, point);
+        if (entry != nullptr) entry = scopes.resolve(*entry);
+        // An unresolved using-declaration names a Cpp1 declaration.
+        if (entry == nullptr || entry->kind == scope_model::entry_kind::using_name) return true;
+        if (entry->kind == scope_model::entry_kind::template_parameter) return true;
+        return entry->kind == scope_model::entry_kind::type && !entry->alias.empty() && followed.add(entry) &&
+            self(self, parse_type(entry->alias), entry->point());
+    };
+    return may_be(may_be, written, at);
 }
 
 

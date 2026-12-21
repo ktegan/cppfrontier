@@ -2,6 +2,7 @@
 // refer into the function, and temporaries that a view or pointer outlives.
 
 #include "safety_detail.hpp"
+#include "../chain.hpp"
 #include "typed_detail.hpp"
 
 namespace cppfrontier::safety_detail {
@@ -1030,7 +1031,8 @@ auto is_interpolated_literal(const expression_text& tree, const expression* node
 // `std::string_view` or `std::span<T>`, also through a type alias declared here.
 auto is_view_type(const type_id& type, const scope_model& scopes, scope_point point) -> bool {
     auto current = type;
-    for (auto depth = 0; depth < 8; ++depth) {
+    auto followed = chain<const scope_model::entry*>{};
+    while (true) {
         const auto* core = &current;
         while (core->kind == type_kind::constant && !core->children.empty()) {
             core = &core->children.front();
@@ -1046,13 +1048,12 @@ auto is_view_type(const type_id& type, const scope_model& scopes, scope_point po
         const auto* found = scopes.lookup(spelling, point);
         if (found != nullptr) found = scopes.resolve(*found);
         if (found == nullptr || found->kind != scope_model::entry_kind::type ||
-            found->alias.empty()) {
+            found->alias.empty() || !followed.add(found)) {
             return false;
         }
         point = found->point();
         current = parse_type(found->alias);
     }
-    return false;
 }
 
 namespace {

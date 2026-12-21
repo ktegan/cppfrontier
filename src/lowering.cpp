@@ -151,8 +151,12 @@ auto qualify_outside(type_id& type, const enclosing_type* outside, const scope_m
         return nested.kind == declaration_kind::type && !nested.alias.empty() &&
             nested.template_parameters.empty();
     };
-    // An alias's value may name another alias.
-    for (auto depth = 0; depth < 8; ++depth) {
+    // An alias's value may name another alias. Each round substitutes one
+    // alias deeper, so without a cycle, `A: type == B; B: type == A;`, a
+    // round past the number of aliases substitutes nothing.
+    auto aliases = std::size_t{0};
+    for (const auto* scope : chain) aliases += static_cast<std::size_t>(std::ranges::count_if(scope->members, is_alias));
+    for (auto round = std::size_t{0}; round <= aliases; ++round) {
         auto substituted = false;
         for (auto index = chain.size(); index-- != 0;) {
             for (const auto& nested : chain[index]->members) {
@@ -6013,7 +6017,6 @@ auto function_expressions::in_member_with_this(const ir_declaration& lambda) con
 auto function_expressions::bases_known(const scope_model::entry& type) const -> bool {
     auto pending = std::vector<const scope_model::entry*>{&type};
     for (auto index = std::size_t{0}; index < pending.size(); ++index) {
-        if (index == 16) return false;
         for (const auto& base : pending[index]->bases) {
             auto name = std::string{base.is_global ? "::" : ""};
             for (const auto& component : base.components) {
@@ -6023,7 +6026,7 @@ auto function_expressions::bases_known(const scope_model::entry& type) const -> 
                 : scopes_.lookup(name, {pending[index]->scope, pending[index]->ordinal});
             if (found != nullptr) found = scopes_.resolve(*found);
             if (found == nullptr || found->kind != scope_model::entry_kind::type) return false;
-            pending.push_back(found);
+            if (std::ranges::find(pending, found) == pending.end()) pending.push_back(found);
         }
     }
     return true;

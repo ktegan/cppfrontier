@@ -721,13 +721,17 @@ auto program_layout::find_complete_types() -> void {
     ir_detail::visit_declarations(declarations_, [&](const ir_declaration& holder) {
         if (holder.kind != declaration_kind::type && !is_concept(holder)) return;
         auto held = std::vector<symbol_id>{};
-        // A type alias needs complete the types it holds.
-        const auto add = [&](const auto& self, const scope_model::entry& target, int depth) -> void {
+        // A type alias needs complete the types it holds, through the aliases
+        // `followed` not yet followed.
+        auto followed = chain<symbol_id>{};
+        const auto add = [&](const auto& self, const scope_model::entry& target) -> void {
             if (target.kind != kind::type && target.kind != kind::concept_declaration) return;
             held.push_back(target.symbol);
             const auto found = declaration_of_.find(target.symbol);
-            if (depth > 8 || found == declaration_of_.end() || found->second->alias.empty()) return;
-            for (const auto* inner : alias_held(*found->second)) self(self, *inner, depth + 1);
+            if (found == declaration_of_.end() || found->second->alias.empty()) return;
+            const auto step = chain<symbol_id>::step{followed, target.symbol};
+            if (!step.entered()) return;
+            for (const auto* inner : alias_held(*found->second)) self(self, *inner);
         };
         for (const auto& binding : bindings_.of(holder.symbol)) {
             if (binding.kind != binding_kind::declaration || binding.target == nullptr ||
@@ -737,7 +741,7 @@ auto program_layout::find_complete_types() -> void {
             if (binding.need == binding_need::complete ||
                 (binding.piece == binding_piece::template_head &&
                  binding.target->kind == kind::concept_declaration)) {
-                add(add, *binding.target, 0);
+                add(add, *binding.target);
             }
         }
         // The types its data members, and its nested types', hold whole, and
@@ -752,7 +756,7 @@ auto program_layout::find_complete_types() -> void {
                          !member.is_lazy) ||
                         (direct && binding.piece == binding_piece::value &&
                          binding.name->use == name_use::qualifier)) {
-                        add(add, *binding.target, 0);
+                        add(add, *binding.target);
                     }
                 }
             }
@@ -1501,17 +1505,20 @@ auto program_layout::names_late(const ir_declaration& declaration,
         constants_end = next == neighbors_.lines().end() ? std::pair{UINT32_MAX, UINT32_MAX}
                                                  : std::pair{*next, 0u};
     }
-    const auto late_type = [&](const auto& self, const ir_declaration& type, int depth) -> bool {
+    // Through the aliases `followed` not yet followed.
+    auto followed = chain<symbol_id>{};
+    const auto late_type = [&](const auto& self, const ir_declaration& type) -> bool {
         if (!complete.contains(type.symbol) &&
             (before == nullptr || late_type_of.contains(type.symbol) ||
              line_column(type.span.end) >= line_column(before->span.begin) ||
              (is_type(*before) && needs_complete(*before, type.symbol)))) {
             return true;
         }
-        if (depth > 8 || type.alias.empty()) return false;
-        return std::ranges::any_of(alias_held(type), [&](const scope_model::entry* held) {
+        if (type.alias.empty()) return false;
+        const auto step = chain<symbol_id>::step{followed, type.symbol};
+        return step.entered() && std::ranges::any_of(alias_held(type), [&](const scope_model::entry* held) {
             const auto found = declaration_of_.find(held->symbol);
-            return found != declaration_of_.end() && self(self, *found->second, depth + 1);
+            return found != declaration_of_.end() && self(self, *found->second);
         });
     };
     const auto named_late = [&](std::string_view name, const scope_model::entry* target) {
@@ -1554,7 +1561,7 @@ auto program_layout::names_late(const ir_declaration& declaration,
         if (found == declaration_of_.end()) return false;
         const auto& other = *found->second;
         if (target.kind == kind::type || target.kind == kind::concept_declaration) {
-            return late_type(late_type, other, 0);
+            return late_type(late_type, other);
         }
         const auto at_namespace_scope = other.scope == declaration_scope::file ||
             other.scope == declaration_scope::namespace_scope;
@@ -2232,15 +2239,18 @@ auto early_definitions::named_candidates(const ir_declaration& declaration, bool
     return groups;
 }
 
-auto early_definitions::aliases_type_here(const ir_declaration& alias, int depth) const -> bool {
-    if (depth > 16) return true;
+auto early_definitions::aliases_type_here(const ir_declaration& alias) const -> bool {
+    // Candidates that name each other, back to one being followed, are taken
+    // to alias a type declared here.
+    const auto step = chain<const ir_declaration*>::step{aliasing_, &alias};
+    if (!step.entered()) return true;
     using kind = scope_model::entry_kind;
     for (const auto& binding : bindings_.of(alias.symbol)) {
         if (binding.kind != binding_kind::declaration || binding.target == nullptr) continue;
         const auto& target = *binding.target;
         if (const auto found = candidate_of_.find(target.symbol); found != candidate_of_.end()) {
             const auto& named = *found->second->declaration;
-            if (named.kind == declaration_kind::type && aliases_type_here(named, depth + 1)) return true;
+            if (named.kind == declaration_kind::type && aliases_type_here(named)) return true;
         }
         else if (target.kind == kind::type || target.kind == kind::concept_declaration) {
             return true;
@@ -2307,7 +2317,7 @@ auto early_definitions::decide_early(const ir_declaration& declaration) -> neste
             }) &&
             std::ranges::any_of(group, [&](const namespace_member* item) {
                 return item->declaration->kind == declaration_kind::type &&
-                    aliases_type_here(*item->declaration, 0);
+                    aliases_type_here(*item->declaration);
             })) {
             co_return false;
         }

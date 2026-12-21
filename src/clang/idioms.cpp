@@ -265,8 +265,11 @@ auto subscript_step(const FunctionDecl* function) -> bool {
 
 auto checked_subscript(const CallExpr* call) -> const FunctionDecl* {
     const auto* function = call->getDirectCallee();
-    // Each step returns the next one's call, last the subscript.
-    for (auto depth = 0; depth < 4 && subscript_step(function); ++depth) {
+    // Each step returns the next one's call, last the subscript; a step
+    // called again ends none.
+    auto followed = std::vector<const FunctionDecl*>{};
+    while (subscript_step(function) && std::ranges::find(followed, function) == followed.end()) {
+        followed.push_back(function);
         const auto* body = dyn_cast_or_null<CompoundStmt>(function->getBody());
         const auto* last = body && !body->body_empty() ? dyn_cast<ReturnStmt>(body->body_back()) : nullptr;
         const auto* next = last ? dyn_cast_or_null<CallExpr>(strip(last->getRetValue())) : nullptr;

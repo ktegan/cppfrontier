@@ -265,14 +265,13 @@ private:
     // The function whose body holds `value`: a lambda's call operator inside a lambda.
     auto enclosing_function(const Stmt* value) -> const FunctionDecl* {
         auto node = DynTypedNode::create(*value);
-        for (auto depth = 0; depth < 256; ++depth) {
+        while (true) {
             const auto parents = context_.getParents(node);
             if (parents.empty()) return nullptr;
             if (const auto* function = parents[0].get<FunctionDecl>()) return function;
             if (const auto* lambda = parents[0].get<LambdaExpr>()) return lambda->getCallOperator();
             node = parents[0];
         }
-        return nullptr;
     }
 
     // What the use `reference` of a last use's name tells, or none when it is
@@ -282,7 +281,7 @@ private:
         const auto other = [](std::string reason) {
             return argument_fate{.binding = argument_binding::other, .reason = std::move(reason)};
         };
-        for (auto depth = 0; depth < 64; ++depth) {
+        while (true) {
             const Decl* declaration = nullptr;
             const auto* above = parent(current, &declaration);
             if (!above) {
@@ -375,7 +374,6 @@ private:
             }
             return other(std::string{"in "} + above->getStmtClassName());
         }
-        return other("deep");
     }
 
     // Whether `value` ends within the text of the site being classified.
@@ -390,7 +388,7 @@ private:
     // fate the receiver's call gives it.
     auto ufcs_object(const CallExpr* inner) -> argument_fate {
         const Expr* current = inner;
-        for (auto depth = 0; depth < 16; ++depth) {
+        while (true) {
             const auto* above = parent(current);
             if (!above) break;
             if (const auto* outer = dyn_cast<CallExpr>(above);
@@ -410,7 +408,7 @@ private:
     auto explicit_construction(const CXXConstructExpr* construct) -> bool {
         if (isa<CXXTemporaryObjectExpr>(construct)) return true;
         const Stmt* value = construct;
-        for (auto depth = 0; depth < 8; ++depth) {
+        while (true) {
             const auto* above = parent(value);
             if (!above) return false;
             if (!isa<ImplicitCastExpr, MaterializeTemporaryExpr, CXXBindTemporaryExpr>(above)) {
@@ -418,14 +416,13 @@ private:
             }
             value = above;
         }
-        return false;
     }
 
     // Whether `construct` initializes a parameter from an argument of the call above it.
     auto initializes_argument(const CXXConstructExpr* construct) -> bool {
         if (isa<CXXTemporaryObjectExpr>(construct)) return false;
         const Stmt* value = construct;
-        for (auto depth = 0; depth < 8; ++depth) {
+        while (true) {
             const auto* above = parent(value);
             if (!above) return false;
             if (!isa<ImplicitCastExpr, MaterializeTemporaryExpr, CXXBindTemporaryExpr>(above)) {
@@ -433,7 +430,6 @@ private:
             }
             value = above;
         }
-        return false;
     }
 
     // `fate`, of argument `index` of the call `call` (-1 for a UFCS call's

@@ -4316,3 +4316,9 @@ leaves open.
   operators nest nothing, so `a.f() + b.g()` nests each operand two links.
   Statements are likewise nested at most 256 levels deep, braced or not, as
   in `for r do (x) for s do (y) f(x, y);` (`statement-depth-limit-exceeded`).
+- **Chains.** The translator and the typed checks follow aliases, namespace
+  aliases, using-declarations, using-directives, bases and whole copies
+  (`y := x`) to any length. A chain that leads back to a link being followed
+  ends there: `A: type == B; B: type == A;` is `no-declaration-order`, two
+  namespace aliases that name each other are `invalid-namespace-alias`, and
+  namespaces whose using-directives name each other are searched once each.

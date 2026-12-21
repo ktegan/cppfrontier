@@ -843,14 +843,18 @@ auto spelled(std::string text, int levels) -> std::string {
 // How many ordinary strings' interpolations a string literal token is in,
 // as its source spelling is wider than its text, or 0.
 auto escape_levels(const token& value) -> int {
-    if (value.kind != token_kind::string_literal || value.span.begin.line != value.span.end.line) {
+    if (value.kind != token_kind::string_literal || value.span.begin.line != value.span.end.line ||
+        value.span.end.column < value.span.begin.column) {
         return 0;
     }
     const auto width = value.span.end.column - value.span.begin.column;
     auto spelling = value.text;
-    for (auto levels = 0; levels < 8 && spelling.size() <= width; ++levels) {
+    for (auto levels = 0; spelling.size() <= width; ++levels) {
         if (spelling.size() == width) return levels;
-        spelling = spelled(std::move(spelling), 1);
+        auto next = spelled(spelling, 1);
+        // Text without a quote or backslash is spelled alike at every level.
+        if (next.size() == spelling.size()) return 0;
+        spelling = std::move(next);
     }
     return 0;
 }

@@ -1210,12 +1210,12 @@ private:
         return false;
     }
 
-    auto ownership_of(QualType value, int depth = 0) -> ownership {
-        if (value.isNull() || value->isDependentType() || depth > 8) return ownership::unknown;
+    auto ownership_of(QualType value) -> ownership {
+        if (value.isNull() || value->isDependentType()) return ownership::unknown;
         value = value.getCanonicalType().getNonReferenceType();
         if (value->isPointerType() || value->isMemberPointerType() || value->isNullPtrType()) return ownership::pointer;
         if (value->isScalarType()) return ownership::value;
-        if (const auto* array = context_.getAsArrayType(value)) return ownership_of(array->getElementType(), depth + 1);
+        if (const auto* array = context_.getAsArrayType(value)) return ownership_of(array->getElementType());
         const auto* record = value->getAsCXXRecordDecl();
         if (!record || !record->hasDefinition() || record->isLambda()) return ownership::unknown;
         const auto attribute = shapes_.attribute(record);
@@ -1226,9 +1226,9 @@ private:
             if (part == ownership::pointer || part == ownership::unknown) result = ownership::unknown;
             else if (part == ownership::owner && result == ownership::value) result = ownership::owner;
         };
-        for (const auto& base : record->getDefinition()->bases()) join(ownership_of(base.getType(), depth + 1));
+        for (const auto& base : record->getDefinition()->bases()) join(ownership_of(base.getType()));
         for (const auto* field : record->getDefinition()->fields()) {
-            join(field->getType()->isReferenceType() ? ownership::pointer : ownership_of(field->getType(), depth + 1));
+            join(field->getType()->isReferenceType() ? ownership::pointer : ownership_of(field->getType()));
         }
         return result;
     }
@@ -1314,23 +1314,23 @@ private:
     // The category of a member or base of type `value`: its class's
     // attribute or inferred category; a pointer to an object or a reference
     // is a pointer.
-    auto part_category(QualType value, int depth) -> gsl_category {
+    auto part_category(QualType value) -> gsl_category {
         if (value.isNull() || value->isDependentType()) return gsl_category::none;
         value = value.getCanonicalType();
         if (value->isReferenceType()) return gsl_category::pointer;
         if (value->isFunctionPointerType() || value->isMemberPointerType()) return gsl_category::none;
         if (value->isPointerType()) return gsl_category::pointer;
-        if (const auto* array = context_.getAsArrayType(value)) return part_category(array->getElementType(), depth);
+        if (const auto* array = context_.getAsArrayType(value)) return part_category(array->getElementType());
         const auto* record = value->getAsCXXRecordDecl();
         if (!record) return gsl_category::none;
         const auto attribute = shapes_.attribute(record);
-        return attribute != gsl_category::none ? attribute : inferred_of(record, depth + 1);
+        return attribute != gsl_category::none ? attribute : inferred_of(record);
     }
 
     // The type that `record`'s unary `*`, or else its one-argument `[]`,
     // refers to, as a smart pointer's to one object or an array's element.
-    static auto dereferenced(const CXXRecordDecl* record, DeclarationName name, int arity, int depth = 0) -> QualType {
-        if (!record || !record->hasDefinition() || depth > 8) return {};
+    static auto dereferenced(const CXXRecordDecl* record, DeclarationName name, int arity) -> QualType {
+        if (!record || !record->hasDefinition()) return {};
         record = record->getDefinition();
         for (const auto* found : record->lookup(name)) {
             if (const auto* shadow = dyn_cast<UsingShadowDecl>(found)) found = shadow->getTargetDecl();
@@ -1342,7 +1342,7 @@ private:
         }
         for (const auto& base : record->bases()) {
             if (base.getAccessSpecifier() != AS_public || base.getType()->isDependentType()) continue;
-            if (const auto found = dereferenced(base.getType()->getAsCXXRecordDecl(), name, arity, depth + 1); !found.isNull()) {
+            if (const auto found = dereferenced(base.getType()->getAsCXXRecordDecl(), name, arity); !found.isNull()) {
                 return found;
             }
         }
@@ -1351,16 +1351,16 @@ private:
 
     // Whether an object of `type`, or a member or base of it, is or holds
     // `held` in place: not through a pointer or a reference.
-    static auto in_place(QualType type, QualType held, int depth = 0) -> bool {
-        if (type.isNull() || depth > 8 || type->isReferenceType() || type->isPointerType()) return false;
+    static auto in_place(QualType type, QualType held) -> bool {
+        if (type.isNull() || type->isReferenceType() || type->isPointerType()) return false;
         type = type.getCanonicalType().getUnqualifiedType();
         if (type == held) return true;
-        if (const auto* array = type->getAsArrayTypeUnsafe()) return in_place(array->getElementType(), held, depth + 1);
+        if (const auto* array = type->getAsArrayTypeUnsafe()) return in_place(array->getElementType(), held);
         const auto* record = type->getAsCXXRecordDecl();
         if (!record || !record->hasDefinition()) return false;
         record = record->getDefinition();
-        return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return in_place(base.getType(), held, depth + 1); }) ||
-            std::ranges::any_of(record->fields(), [&](const FieldDecl* field) { return in_place(field->getType(), held, depth + 1); });
+        return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return in_place(base.getType(), held); }) ||
+            std::ranges::any_of(record->fields(), [&](const FieldDecl* field) { return in_place(field->getType(), held); });
     }
 
     // `type_info::handle`: a class with a unary `*`, or else a one-argument
@@ -1376,8 +1376,8 @@ private:
     }
 
     // `type_info::inferred`.
-    auto inferred_of(const CXXRecordDecl* record, int depth = 0) -> gsl_category {
-        if (!record || !record->hasDefinition() || depth > 8) return gsl_category::none;
+    auto inferred_of(const CXXRecordDecl* record) -> gsl_category {
+        if (!record || !record->hasDefinition()) return gsl_category::none;
         record = record->getDefinition();
         if (shapes_.attribute(record) != gsl_category::none) return gsl_category::none;
         if (const auto found = inferred_.find(record); found != inferred_.end()) return found->second;
@@ -1397,10 +1397,10 @@ private:
         const auto parts = [&](gsl_category wanted) {
             return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) {
                        return (wanted == gsl_category::pointer || base.getAccessSpecifier() == AS_public) &&
-                           part_category(base.getType(), depth) == wanted;
+                           part_category(base.getType()) == wanted;
                    }) ||
                 std::ranges::any_of(record->fields(), [&](const FieldDecl* field) {
-                    return part_category(field->getType(), depth) == wanted;
+                    return part_category(field->getType()) == wanted;
                 });
         };
         auto result = gsl_category::none;
@@ -1443,12 +1443,12 @@ private:
     }
 
     // `type_info::holds`.
-    auto holds_of(QualType value, int depth = 0) -> bool {
-        if (value.isNull() || value->isDependentType() || depth > 8) return false;
+    auto holds_of(QualType value) -> bool {
+        if (value.isNull() || value->isDependentType()) return false;
         value = type_shape::held_type(value.getCanonicalType());
         if (const auto* array = context_.getAsArrayType(value)) {
             const auto element = array->getElementType();
-            return element->isScalarType() ? !element->isPointerType() : holds_of(element, depth + 1);
+            return element->isScalarType() ? !element->isPointerType() : holds_of(element);
         }
         const auto* record = value->getAsCXXRecordDecl();
         if (!record || !record->hasDefinition() || record->isLambda()) return false;
@@ -1457,9 +1457,9 @@ private:
         if (attribute == gsl_category::owner || attribute == gsl_category::value) return true;
         if (attribute == gsl_category::pointer) return false;
         if (type_shape::in_library(record) && !type_shape::range_view(record)) return !shapes_.library_view(record);
-        return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return holds_of(base.getType(), depth + 1); }) ||
+        return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return holds_of(base.getType()); }) ||
             std::ranges::any_of(record->fields(), [&](const FieldDecl* field) {
-                return !field->getType()->isReferenceType() && holds_of(field->getType(), depth + 1);
+                return !field->getType()->isReferenceType() && holds_of(field->getType());
             });
     }
 
