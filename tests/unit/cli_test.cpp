@@ -324,15 +324,14 @@ TEST_CASE("CLI reports Clang's errors in Cpp1 lines that name a token or bind no
     CHECK(binding.output.find("binding.cpp2(2,31): error: cannot decompose") != std::string::npos);
 }
 
-TEST_CASE("CLI warns on the pointer arithmetic of args.argv and of a Cpp1 call's result", "[cli][clang][pointers]") {
+TEST_CASE("CLI rejects the pointer arithmetic of args.argv and of a Cpp1 call's result", "[cli][clang][pointers]") {
     const auto scratch = test_support::scratch_dir("cppfrontier-cli");
     test_support::write_file(scratch / "argv.cpp2",
                              "main: (args) = {\n    name: std::string = args.argv[0];\n    std::cout << name;\n}\n");
     const auto argv = run_cli(scratch, {"-cwd", scratch.string(), "argv.cpp2"});
     INFO(argv.output);
-    CHECK(argv.exit_status == 0);
-    CHECK(argv.output.find("argv.cpp2(2,34): warning: [ - 'args.argv' is a pointer") != std::string::npos);
-    CHECK(std::filesystem::exists(scratch / "argv.cpp"));
+    CHECK(argv.exit_status == 1);
+    CHECK(argv.output.find("argv.cpp2(2,34): error: [ - 'args.argv' is a pointer") != std::string::npos);
 
     test_support::write_file(scratch / "other.cpp2",
                              "main: (args) = {\n    p := args.argv;\n    std::cout << p[0];\n}\n");
@@ -347,9 +346,31 @@ TEST_CASE("CLI warns on the pointer arithmetic of args.argv and of a Cpp1 call's
     const auto call = run_cli(scratch, {"-cwd", scratch.string(), "call.cpp2"});
     INFO(call.output);
     CHECK(call.exit_status == 1);
-    CHECK(call.output.find("call.cpp2(5,18): warning: + - offsetting the pointer that a function declared in Cpp1") !=
+    CHECK(call.output.find("call.cpp2(5,18): error: + - offsetting the pointer that a function declared in Cpp1") !=
           std::string::npos);
+    CHECK(call.output.find("std::span(s).subspan(n)") != std::string::npos);
     CHECK(call.output.find("call.cpp2(6,15): error: + - pointer arithmetic is illegal") != std::string::npos);
+}
+
+TEST_CASE("CLI accepts arithmetic on a class's iterator that the library makes a pointer", "[cli][clang][pointers]") {
+    const auto scratch = test_support::scratch_dir("cppfrontier-cli");
+    test_support::write_file(scratch / "iterator.cpp2",
+                             "#include <array>\n"
+                             "main: () -> int = {\n"
+                             "    a: std::array<int, 3> = (1, 2, 3);\n"
+                             "    it := a.begin();\n"
+                             "    it++;\n"
+                             "    c: std::array<int, 3>::const_iterator = a.cbegin() + 1;\n"
+                             "    c += 1;\n"
+                             "    p := a.data();\n"
+                             "    p++;\n"
+                             "    return it* + c* + p*;\n"
+                             "}\n");
+    const auto run = run_cli(scratch, {"-cwd", scratch.string(), "iterator.cpp2"});
+    INFO(run.output);
+    CHECK(run.exit_status == 1);
+    CHECK(run.output.find("iterator.cpp2(9,6): error: ++ - pointer arithmetic is illegal") != std::string::npos);
+    CHECK(run.output.find("error", run.output.find("error") + 1) == std::string::npos);
 }
 
 TEST_CASE("CLI compares a constant declared as a non-negative literal for equality with either signedness",

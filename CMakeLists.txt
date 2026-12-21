@@ -447,8 +447,10 @@ set(CPPFRONTIER_CORPUS_ENVIRONMENT
   "PCH=${CPPFRONTIER_PCH_DIR}"
   "REWRITTEN=pure2-last-use pure2-types-order-independence-and-nesting")
 # pure2-forward-return-diagnostics-error's `return i;` of a local `int` is a
-# by-value `-> forward _` return here (docs/UPSTREAM_DIFFERENCES.md).
-set(CPPFRONTIER_CORPUS_ALLOW "pure2-forward-return-diagnostics-error")
+# by-value `-> forward _` return here (docs/UPSTREAM_DIFFERENCES.md), and
+# pure2-main-args's `args.argv[0]` is pointer arithmetic, an error of the typed
+# checks (with INPROC=1), where `args[0]` is the checked form.
+set(CPPFRONTIER_CORPUS_ALLOW "pure2-forward-return-diagnostics-error pure2-main-args")
 if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
   list(APPEND CPPFRONTIER_CORPUS_ENVIRONMENT "RESULTS=clang-19-c++23-libcpp")
   string(APPEND CPPFRONTIER_CORPUS_ALLOW

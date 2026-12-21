@@ -4,9 +4,9 @@
 // its shape: `begin`, `end` and a destructor. `span_of` is a borrow by its
 // shape: a range without a destructor.
 // errors-from: clang
-// expect-error: p refers into b, which 'b.push(2)' on line 40 may invalidate
-// expect-error: q refers into b, which 'b.shrink()' on line 43 may invalidate
-// expect-error: view refers into w, which 'w.push_back(3)' on line 47 may invalidate
+// expect-error: p refers into b, which 'b.push(2)' on line 41 may invalidate
+// expect-error: q refers into b, which 'b.shrink()' on line 44 may invalidate
+// expect-error: view refers into w, which 'w.push_back(3)' on line 48 may invalidate
 #include "cpp2borrow.h"
 #include <iostream>
 #include <vector>
@@ -27,6 +27,7 @@ struct buffer {
 struct span_of {
     const int* first;
     const int* last;
+    explicit span_of(const std::vector<int>& v) : first{v.data()}, last{v.data() + v.size()} {}
     const int* begin() const { return first; }
     const int* end() const { return last; }
 };
@@ -43,7 +44,7 @@ main: () = {
     b.shrink();
     std::cout << q* << "\n";
     w: std::vector<int> = (1, 2);
-    view: span_of = (w.data(), w.data() + 2);
+    view: span_of = (w);
     w.push_back(3);
     std::cout << view.begin()* << "\n";
 }

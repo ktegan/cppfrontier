@@ -60,6 +60,10 @@ struct type_info final {
     bool integral = false;
     bool is_signed = false;
     bool pointer = false;
+    // A pointer that its type, as written, names as a class's iterator: a
+    // member type that the class's `begin()` returns, as
+    // `std::array<int, 3>::iterator`, which a library may make an `int*`.
+    bool iterator = false;
     bool reference = false;
     bool is_const = false;
     // An array, which decays to a pointer, as a string literal's `const char[4]`.

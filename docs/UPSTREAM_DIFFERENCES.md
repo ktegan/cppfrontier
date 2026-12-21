@@ -1314,8 +1314,11 @@ the Cpp1 compiler reports remains.
   `p -= 1` on a pointer are `pointer-arithmetic` too, where upstream says
   "pointer assignment from null or integer". `args.argv[i]` in `main`, and
   `+` or `-` of an integer and the pointer a call of a function declared in
-  Cpp1 returns, as `s.data() + n`, are `pointer-arithmetic` warnings;
-  upstream accepts them.
+  Cpp1 returns, as `s.data() + n`, are `pointer-arithmetic`; upstream
+  accepts them, and its regression test `pure2-main-args.cpp2` writes
+  `args.argv[0]`, so it is rejected here. A class's iterator that the library makes a pointer, as
+  `std::array<int, 3>::iterator` in libstdc++, is not one, so `it++` for
+  `it := a.begin()` is accepted, as upstream does.
 - A `+` or `-` of a string literal or an array and an integer, as
   `"abc" + 1` or `"xyz" + 'c'`, is `pointer-arithmetic`; upstream accepts it.
   So are `p + 1`, `p[1]` and `p++` for a local deduced from a string

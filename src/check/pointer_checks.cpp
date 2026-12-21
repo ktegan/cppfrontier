@@ -13,7 +13,8 @@ constexpr auto arithmetic_message = std::string_view{" - pointer arithmetic is i
 // A pointer cannot be initialized or assigned null or an integer, and takes
 // no arithmetic `+`, `-`, `+=`, `-=`, `++`, `--` or `[]` and no `~`. An
 // operator that calls an operator function, as `std::string + p` does, is
-// not the pointer's.
+// not the pointer's, and a class's iterator is not a pointer, whatever the
+// library makes it.
 class pointer_checker final {
 public:
     explicit pointer_checker(const check_input& input) : input_{input}, texts_{input} {}
@@ -58,12 +59,12 @@ private:
 
     [[nodiscard]] auto is_pointer(const expression_text& text, const expression& node) const -> bool {
         const auto* type = texts_.type_at(text, node);
-        return type != nullptr && type->pointer;
+        return type != nullptr && type->pointer && !type->iterator;
     }
 
     // A pointer, or an array, which decays to one.
     [[nodiscard]] static auto decays(const type_info* type) -> bool {
-        return type != nullptr && (type->pointer || type->array);
+        return type != nullptr && ((type->pointer && !type->iterator) || type->array);
     }
 
     // Whether the operator token `op` of `text` calls an operator function.
@@ -117,9 +118,8 @@ private:
             if (!node.children.empty() && is_pointer(text, node.children[0])) {
                 if (is_args_argv(text, node.children[0])) {
                     report("pointer-arithmetic", token_at(text, node.op, span),
-                           "[ - 'args.argv' is a pointer, so this is pointer arithmetic - use 'args[i]', a "
-                           "std::string_view, instead",
-                           diagnostic_severity::warning);
+                           "[ - 'args.argv' is a pointer, so this is pointer arithmetic, which is illegal - use "
+                           "'args[i]', a std::string_view, instead");
                 }
                 else report("pointer-arithmetic", token_at(text, node.op, span), "[" + std::string{arithmetic_message});
             }
@@ -170,8 +170,8 @@ private:
                  (index == 1 && left == operand::pointer && external_call(text, node.children[0])))) {
                 report("pointer-arithmetic", token_at(text, at, span),
                        op + " - offsetting the pointer that a function declared in Cpp1 returns is pointer "
-                            "arithmetic - use std::span or gsl::span instead",
-                       diagnostic_severity::warning);
+                            "arithmetic, which is illegal - use std::span, as std::span(s).subspan(n) for "
+                            "s.data() + n");
             }
             else if (arithmetic) {
                 report("pointer-arithmetic", token_at(text, at, span),
@@ -189,8 +189,8 @@ private:
     // A call of a function declared outside the unit's files, the translated
     // file and its `.h2` headers, and the runtime, as `s.data()`, whose
     // pointer result, as for `std::from_chars(s.data(), s.data() + n, x)`,
-    // programs written for upstream offset. A cast, as
-    // `unchecked_cast<*int>(p)`, writes the pointer type.
+    // programs written for upstream offset; its error suggests `std::span`.
+    // A cast, as `unchecked_cast<*int>(p)`, writes the pointer type.
     [[nodiscard]] auto external_call(const expression_text& text, const expression& node) const -> bool {
         const auto& value = ungrouped(text.tokens, node);
         if (value.kind != expression_kind::call) return false;

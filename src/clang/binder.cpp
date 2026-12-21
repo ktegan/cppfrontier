@@ -1189,6 +1189,26 @@ private:
         return name;
     }
 
+    // Whether `value` names, through its aliases, a member type of a class
+    // that one of the class's `begin()` overloads returns.
+    auto names_iterator(QualType value) -> bool {
+        for (auto type = value.getNonReferenceType(); !type.isNull();) {
+            if (const auto* alias = type->getAs<TypedefType>()) {
+                const auto* named = alias->getDecl()->getCanonicalDecl();
+                if (const auto* record = dyn_cast<CXXRecordDecl>(named->getDeclContext())) {
+                    for (const auto* found : record->lookup(DeclarationName{&context_.Idents.get("begin")})) {
+                        const auto* method = dyn_cast<CXXMethodDecl>(found);
+                        const auto* returned = method ? method->getReturnType()->getAs<TypedefType>() : nullptr;
+                        if (returned && returned->getDecl()->getCanonicalDecl() == named) return true;
+                    }
+                }
+                type = alias->desugar();
+            }
+            else return false;
+        }
+        return false;
+    }
+
     auto ownership_of(QualType value, int depth = 0) -> ownership {
         if (value.isNull() || value->isDependentType() || depth > 8) return ownership::unknown;
         value = value.getCanonicalType().getNonReferenceType();
@@ -1230,6 +1250,7 @@ private:
         entry.info.integral = object->isIntegralOrEnumerationType() && !object->isEnumeralType();
         entry.info.is_signed = object->isSignedIntegerOrEnumerationType();
         entry.info.pointer = object->isAnyPointerType();
+        entry.info.iterator = entry.info.pointer && names_iterator(value);
         entry.info.is_const = object.isConstQualified();
         entry.info.array = object->isArrayType();
         entry.info.floating = object->isRealFloatingType();

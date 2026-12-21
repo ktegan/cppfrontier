@@ -1769,12 +1769,16 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   function is not the pointer's. A postfix `~` of a pointer, `p~`, is
   `pointer-bitwise`. Arithmetic on an address `x&`, `(x&) - 1`, is reported
   without types too, with `-translate-only`; the rest is a typed check
-  (TYPE_INFORMATION.md). `args.argv[i]`, `[]` on the `char**` member of
-  `main`'s `args`, is a `pointer-arithmetic` warning, not an error, since
-  programs written for upstream use it; `args[i]` is the checked form. So
-  is `+` or `-` of an integer and the pointer a call of a function declared
-  in Cpp1 returns, as `s.data() + n` in `std::from_chars(s.data(), s.data()
-  + n, x)`.
+  (TYPE_INFORMATION.md). So are `args.argv[i]`, `[]` on the `char**` member
+  of `main`'s `args`, whose checked form is `args[i]`, and `+` or `-` of an
+  integer and the pointer a call of a function declared in Cpp1 returns, as
+  `s.data() + n`, `s.c_str() + 1` or `u.get() + 1`; for `std::from_chars(s.data(),
+  s.data() + n, x)`, `std::span(s).subspan(n)` or `s.substr(n)` names the
+  part. A class's iterator is not a pointer, even where the library makes it
+  one: arithmetic on a value whose type is written as a member type that the
+  class's `begin()` returns, as `a.begin() + 1` or `it++` for `it :=
+  a.begin()` of a `std::array<int, 3> a`, whose `iterator` libstdc++ makes
+  an `int*`, is iterator arithmetic.
 - **Arithmetic on a string literal.** A string literal is an array, which
   decays to a pointer, so `"abc" + 1`, `1 + "abc"`, `"xyz" + 'c'` and
   `"abc" - n` for an integer `n` are `pointer-arithmetic`, and so is
