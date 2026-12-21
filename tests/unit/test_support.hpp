@@ -231,7 +231,7 @@ inline auto wait_for_process(::pid_t child, std::chrono::milliseconds timeout) -
     auto status = 0;
     for (;;) {
         const auto waited = ::waitpid(child, &status, WNOHANG);
-        REQUIRE(waited != -1);
+        if (waited == -1) FAIL("waitpid failed");
         if (waited == child) return {status, false};
         if (std::chrono::steady_clock::now() >= deadline) {
             ::kill(child, SIGKILL);
