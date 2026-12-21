@@ -398,11 +398,14 @@ scope_model::scope_model(const ir_program& program) {
         value.is_constant = false;
     }
     unseen_bases_.assign(scopes_.size(), false);
+    auto known = std::vector<std::uint8_t>(scopes_.size(), 0);
     for (auto scope = std::size_t{0}; scope < scopes_.size(); ++scope) {
         if (scopes_[scope].kind == scope_kind::type && scopes_[scope].owner != none) {
-            unseen_bases_[scope] = has_unseen_base(scope);
+            auto cut = false;
+            unseen_bases_[scope] = has_unseen_base(scope, known, cut);
         }
     }
+    built_ = true;
 }
 
 auto scope_model::add_scope(scope_kind kind, std::size_t parent, std::size_t anchor,
@@ -1034,7 +1037,7 @@ auto scope_model::in_type_template(std::size_t scope) const -> bool {
 }
 
 auto scope_model::base_type(const type_id& base, scope_point point, scope_point arguments_at,
-                            bool& dependent) const -> const entry* {
+                            bool& dependent, bool memoized) const -> const entry* {
     // Whether the name `name` is, at `arguments_at`, a template parameter or a
     // member of a type template.
     const auto dependent_name = [&](std::string_view name) {
@@ -1073,8 +1076,15 @@ auto scope_model::base_type(const type_id& base, scope_point point, scope_point 
     const auto* type = &base;
     // The aliases followed: one that leads back to itself names no type.
     auto followed = chain<const entry*>{};
+    // Each alias followed names what the chain names.
+    const auto named = [&](const entry* result) {
+        if (memoized) {
+            for (const auto* link : followed.links()) aliased_.emplace(link, result);
+        }
+        return result;
+    };
     while (true) {
-        if (type->kind != type_kind::name || type->components.empty()) return nullptr;
+        if (type->kind != type_kind::name || type->components.empty()) return named(nullptr);
         dependent = dependent ||
             (arguments_at.valid() &&
              std::ranges::any_of(type->components, [&](const type_name_component& component) {
@@ -1088,9 +1098,12 @@ auto scope_model::base_type(const type_id& base, scope_point point, scope_point 
         }
         const auto* found = qualified(name, point);
         if (found != nullptr) found = resolve(*found);
-        if (found == nullptr || found->kind != entry_kind::type) return nullptr;
-        if (found->alias.empty()) return found->inner == none ? nullptr : found;
-        if (!followed.add(found)) return nullptr;
+        if (found == nullptr || found->kind != entry_kind::type) return named(nullptr);
+        if (found->alias.empty()) return named(found->inner == none ? nullptr : found);
+        if (memoized) {
+            if (const auto known = aliased_.find(found); known != aliased_.end()) return named(known->second);
+        }
+        if (!followed.add(found)) return named(nullptr);
         alias = parse_type(found->alias);
         type = &alias;
         point = found->point();
@@ -1250,19 +1263,23 @@ auto scope_model::in_dependent_base(std::string_view name, scope_point point) co
     return false;
 }
 
-auto scope_model::has_unseen_base(std::size_t scope) const -> bool {
-    auto searched = std::vector<std::size_t>{scope};
-    for (auto index = std::size_t{0}; index < searched.size(); ++index) {
-        const auto& owner = entries_[scopes_[searched[index]].owner];
-        const auto at = scope_point{searched[index], 0};
+auto scope_model::has_unseen_base(std::size_t scope, std::vector<std::uint8_t>& known, bool& cut) const
+    -> bool {
+    enum : std::uint8_t { unknown, deciding, without, with };
+    known[scope] = deciding;
+    auto reached = false;
+    const auto unseen = [&] {
+        const auto& owner = entries_[scopes_[scope].owner];
+        const auto at = scope_point{scope, 0};
         for (const auto& base : owner.bases) {
             auto dependent = false;
             const auto* found = base_type(base, owner.point(), at, dependent);
             if (dependent) continue;
             if (found != nullptr) {
-                if (std::ranges::find(searched, found->inner) == searched.end()) {
-                    searched.push_back(found->inner);
-                }
+                const auto state = known[found->inner];
+                if (state == with) return true;
+                if (state == deciding) reached = true;
+                else if (state == unknown && has_unseen_base(found->inner, known, reached)) return true;
                 continue;
             }
             // A base named by a template parameter, or by a name of a type
@@ -1275,8 +1292,13 @@ auto scope_model::has_unseen_base(std::size_t scope) const -> bool {
                 return true;
             }
         }
-    }
-    return false;
+        return false;
+    }();
+    // An answer without an unseen base that rests on a scope being decided
+    // is decided again when asked again.
+    known[scope] = unseen ? with : reached ? unknown : without;
+    cut = cut || (reached && !unseen);
+    return unseen;
 }
 
 auto scope_model::in_unseen_base(std::string_view name, scope_point point) const -> bool {
@@ -1396,8 +1418,17 @@ auto scope_model::lookup_qualifier(std::string_view name, scope_point point) con
 
 auto scope_model::aliased(const entry& value) const -> const entry* {
     if (value.kind != entry_kind::type || value.alias.empty()) return &value;
+    if (const auto known = aliased_.find(&value); known != aliased_.end()) return known->second;
+    const auto memoized = memoizes();
     auto dependent = false;
-    return base_type(parse_type(value.alias), value.point(), {}, dependent);
+    const auto* found = base_type(parse_type(value.alias), value.point(), {}, dependent, memoized);
+    if (memoized) aliased_.emplace(&value, found);
+    return found;
+}
+
+auto scope_model::memoizes() const -> bool {
+    return built_ && lookups_.links().empty() && resolving_.links().empty() &&
+        base_searches_.links().empty();
 }
 
 auto scope_model::member(const entry& owner, std::string_view name) const -> const entry* {
@@ -2047,19 +2078,34 @@ auto is_reference_type(const type_id& type, const scope_model& scopes, scope_poi
 namespace {
 
 // Whether `entry` is a template parameter or an alias of a type that names one
-// or a `decltype`, through the aliases `followed` not yet followed.
+// or a `decltype`, with `known` the aliases decided and `deciding` those being
+// decided; `cut` is set when the answer rests on one being decided.
 auto is_dependent_scope(const scope_model::entry* entry, const scope_model& scopes,
-                        chain<const scope_model::entry*>& followed) -> bool {
+                        std::unordered_map<const scope_model::entry*, bool>& known,
+                        chain<const scope_model::entry*>& deciding, bool& cut) -> bool {
     if (entry == nullptr) return false;
     if (entry->kind == scope_model::entry_kind::template_parameter) return true;
-    if (entry->kind != scope_model::entry_kind::type || entry->alias.empty() || !followed.add(entry)) return false;
-    if (mentions_decltype(parse_type(entry->alias))) return true;
-    const auto parsed = parse_expression_text(entry->alias);
-    const auto point = entry->point();
-    return std::any_of(parsed.tokens.begin(), parsed.tokens.end(), [&](const auto& value) {
-        return value.kind == expression_token_kind::identifier &&
-            is_dependent_scope(scopes.lookup(value.text, point), scopes, followed);
-    });
+    if (entry->kind != scope_model::entry_kind::type || entry->alias.empty()) return false;
+    if (const auto found = known.find(entry); found != known.end()) return found->second;
+    const auto step = chain<const scope_model::entry*>::step{deciding, entry};
+    if (!step.entered()) {
+        cut = true;
+        return false;
+    }
+    auto reached = false;
+    const auto dependent = [&] {
+        if (mentions_decltype(parse_type(entry->alias))) return true;
+        const auto parsed = parse_expression_text(entry->alias);
+        const auto point = entry->point();
+        return std::any_of(parsed.tokens.begin(), parsed.tokens.end(), [&](const auto& value) {
+            return value.kind == expression_token_kind::identifier &&
+                is_dependent_scope(scopes.lookup(value.text, point), scopes, known, deciding, reached);
+        });
+    }();
+    // An answer that rests on an alias being decided is decided again when asked again.
+    if (dependent || !reached) known.emplace(entry, dependent);
+    cut = cut || (reached && !dependent);
+    return dependent;
 }
 
 }
@@ -2077,8 +2123,12 @@ auto is_nested_in_template(const scope_model::entry* entry, const scope_model& s
 }
 
 auto is_dependent_entry(const scope_model::entry* entry, const scope_model& scopes) -> bool {
-    auto followed = chain<const scope_model::entry*>{};
-    return is_dependent_scope(entry, scopes, followed) || is_nested_in_template(entry, scopes);
+    auto deciding = chain<const scope_model::entry*>{};
+    auto cut = false;
+    auto inner = std::unordered_map<const scope_model::entry*, bool>{};
+    return is_dependent_scope(entry, scopes, scopes.memoizes() ? scopes.dependent_aliases_ : inner,
+                              deciding, cut) ||
+        is_nested_in_template(entry, scopes);
 }
 
 }

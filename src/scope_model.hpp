@@ -117,6 +117,11 @@ public:
     };
 
     explicit scope_model(const ir_program& program);
+    // The memoized lookups hold pointers to entries.
+    scope_model(const scope_model&) = delete;
+    auto operator=(const scope_model&) -> scope_model& = delete;
+    scope_model(scope_model&&) = default;
+    auto operator=(scope_model&&) -> scope_model& = default;
 
     // The point of a statement in a function body, or of a statement parameter.
     [[nodiscard]] auto at(const statement& value) const -> scope_point;
@@ -405,6 +410,16 @@ private:
     mutable chain<qualified_lookup> lookups_;
     mutable chain<const entry*> resolving_;
     mutable chain<base_search> base_searches_;
+    // The type each alias names (`aliased`), found for every alias of the
+    // chains followed, so that each is followed once.
+    mutable std::unordered_map<const entry*, const entry*> aliased_;
+    // Whether each alias decided is dependent (`is_dependent_entry`).
+    mutable std::unordered_map<const entry*, bool> dependent_aliases_;
+    // Whether the model is built, when the lookups above are kept: only an
+    // outermost lookup of a built model, which no lookup in progress cuts short.
+    [[nodiscard]] auto memoizes() const -> bool;
+    bool built_ = false;
+    friend auto is_dependent_entry(const entry* entry, const scope_model& scopes) -> bool;
 
     // Whether a declaration of `kind`, `type` and `initializer` is an object
     // that holds a generic function expression, see `entry::holds_generic_function`.
@@ -453,15 +468,19 @@ private:
     // The first member `name` of `base` or of its bases, of any kind.
     [[nodiscard]] auto base_declaration(const type_id& base, std::string_view name,
                                         scope_point point) const -> const entry*;
+    // With `memoized`, the aliases followed take the type found in `aliased_`.
     [[nodiscard]] auto base_type(const type_id& base, scope_point point, scope_point arguments_at,
-                                 bool& dependent) const -> const entry*;
+                                 bool& dependent, bool memoized = false) const -> const entry*;
     // A member of a base of the type whose scope is `scope`; `dependent`, if
     // given, is set when that base is dependent.
     [[nodiscard]] auto find_in_bases(std::size_t scope, std::string_view name, finds kind,
                                      bool* dependent = nullptr) const -> const entry*;
     // Whether the type whose scope is `scope`, or a base of it declared here,
-    // has a base that is neither declared here nor dependent.
-    [[nodiscard]] auto has_unseen_base(std::size_t scope) const -> bool;
+    // has a base that is neither declared here nor dependent. `known` holds
+    // the answers of the scopes decided, each decided once, and marks those
+    // being decided; `cut` is set when the answer rests on one of those.
+    [[nodiscard]] auto has_unseen_base(std::size_t scope, std::vector<std::uint8_t>& known, bool& cut) const
+        -> bool;
     // A member of `scope`, or of a namespace a using-directive in it names.
     [[nodiscard]] auto find_member(std::size_t scope, std::string_view name,
                                    finds kind = finds::any) const -> const entry*;

@@ -19,6 +19,8 @@ public:
         return true;
     }
 
+    [[nodiscard]] auto links() const -> const std::vector<T>& { return links_; }
+
     // `link` added for a scope, as a recursive step: `entered` is false when
     // the chain already had it.
     class step final {
