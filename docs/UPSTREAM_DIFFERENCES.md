@@ -2275,6 +2275,9 @@ these differences.
   failed attempt; PCRE and Python leave it unset), and a backreference inside
   the group it names matches that group's previous repetition, as in PCRE, so
   `^(\1??.{2}){2}$` does not match `accycb` (Perl matches, with `$1` = `cycb`).
+- `@autodiff` is experimental and incomplete, as upstream's is: what it
+  does not differentiate is an `autodiff` error (`AD: ...`), as upstream
+  reports it, and is not translated (LANGUAGE.md, Metafunctions).
 - `@autodiff` reverse mode handles `if` (the primal pass records the branch
   taken and the backprop pass replays it) and member functions, and diagnoses `for` loops, member
   access such as `t.a`, `break`, `continue`, prefix operators and a `return`

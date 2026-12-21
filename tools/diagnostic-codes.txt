@@ -23,7 +23,7 @@ as-unsafe-pointer (Clang) `as` an unrelated pointer type
 as-variant-alternative (Clang) `as` a type that is no alternative of the `std::variant`
 assign-to-const (Clang) an assignment to a `const` object
 assignment-condition an assignment used as a condition
-autodiff an @autodiff metafunction error, or generated code that is not valid Cpp2
+autodiff an @autodiff (experimental, incomplete) error: a form or argument it does not support, or generated code that is not valid Cpp2
 bare-type-marker the `type` marker with no dependent type-id after it
 base-after-function a base declared after a member function
 base-initialization-order a base or member set out of declaration order at the start of an `operator=`

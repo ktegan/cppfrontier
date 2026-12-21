@@ -133,6 +133,11 @@ TEST_CASE("@autodiff diagnoses unsupported arguments and statements", "[autodiff
     const auto order = cppfrontier::translator{}.translate_source(
         "t: @autodiff<\"order=x\"> type = { f: (x: double) -> (r: double) = { r = x; } }\n");
     CHECK(has_message(order, "AD: Could not parse derivative order: x"));
+    const auto suffix = cppfrontier::translator{}.translate_source(
+        "t: @autodiff<\"suffix=_d x\"> type = { f: (x: double) -> (r: double) = { r = x; } }\n");
+    CHECK(has_message(suffix, "AD: A suffix ends the names of derivatives, so it has only letters, "
+                              "digits and '_': \"suffix=_d x\""));
+    REQUIRE(suffix.diagnostics.size() == 1);
     const auto loop = cppfrontier::translator{}.translate_source(
         "t: @autodiff<\"reverse\"> type = {\n"
         "    f: (x: double) -> (r: double) = { r = x; while r < 10.0 { r = r * x; } }\n"
@@ -288,13 +293,6 @@ TEST_CASE("@autodiff reports a token's diagnostic once, in the function",
     }
     // `y` before its initialization and `z` passed twice, not again for `y_d` and `z_d`.
     CHECK(generated == 0);
-}
-
-TEST_CASE("@autodiff rejects derivatives that are not valid Cpp2", "[autodiff][review]") {
-    const auto result = cppfrontier::translator{}.translate_source(
-        "ad: @autodiff<\"suffix=-d\"> type = {\n    f: (x: double) -> (r: double) = { r = x; }\n}\n");
-    CHECK(result.has_errors());
-    CHECK(has_message(result, "AD: Generated code is not valid Cpp2"));
 }
 
 TEST_CASE("@autodiff diagnoses a for loop over an active range that is not a variable",

@@ -113,6 +113,14 @@ auto parse_autodiff_options(const std::vector<std::string>& arguments) -> autodi
             result.error = "AD: Empty suffix: \"" + std::string{argument} + "\"";
             return result;
         }
+        if ((argument.starts_with("suffix=") || argument.starts_with("rws_suffix=")) &&
+            !std::ranges::all_of(argument.substr(argument.find('=') + 1), [](char value) {
+                return std::isalnum(static_cast<unsigned char>(value)) != 0 || value == '_';
+            })) {
+            result.error = "AD: A suffix ends the names of derivatives, so it has only letters, "
+                "digits and '_': \"" + std::string{argument} + "\"";
+            return result;
+        }
         if (argument.starts_with("suffix=")) {
             result.fwd_suffix = argument.substr(7);
         }

@@ -35,7 +35,7 @@ that caused it.
 | `as-variant-alternative` | (Clang) `as` a type that is no alternative of the `std::variant` |  |
 | `assign-to-const` | (Clang) an assignment to a `const` object |  |
 | `assignment-condition` | an assignment used as a condition | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Assignment is a statement |
-| `autodiff` | an @autodiff metafunction error, or generated code that is not valid Cpp2 |  |
+| `autodiff` | an @autodiff (experimental, incomplete) error: a form or argument it does not support, or generated code that is not valid Cpp2 | [LANGUAGE.md, Metafunctions](LANGUAGE.md#metafunctions): `@autodiff` is experimental |
 | `bare-type-marker` | the `type` marker with no dependent type-id after it | [LANGUAGE.md, Types](LANGUAGE.md#types): Dependent names |
 | `base-after-function` | a base declared after a member function |  |
 | `base-initialization-order` | a base or member set out of declaration order at the start of an `operator=` | [UPSTREAM_DIFFERENCES.md, Rejected where upstream accepts](UPSTREAM_DIFFERENCES.md#rejected-where-upstream-accepts) |

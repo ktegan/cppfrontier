@@ -3858,6 +3858,15 @@ leaves open.
   metafunction that generates copy members, such as `@value`, can follow
   it. `@hashable` before `@enum` or `@regex` cannot hash the member they give
   a type (`hashable-untyped-member`).
+- **`@autodiff` is experimental.** `@autodiff`, upstream's automatic
+  differentiation (forward, Taylor `order=N` and `reverse` modes), is
+  experimental and incomplete. A form it does not differentiate, as a
+  `while` loop in reverse mode, a function template or an operator function,
+  is an `autodiff` error whose message begins `AD:` and names the form;
+  `Alpha limitation` or `not yet handled` in it marks a form that is not
+  supported yet. A suffix (`suffix=`, `rws_suffix=`) has only letters,
+  digits and `_`. [UPSTREAM_DIFFERENCES.md](UPSTREAM_DIFFERENCES.md#metafunctions)
+  lists what it differentiates beyond upstream.
 - **Diagnostics in generated members.** The safety checks do not report
   inside a member a metafunction generates from text, such as an `@autodiff`
   derivative or an `@enum`'s `from_string`: what it copies from a function
