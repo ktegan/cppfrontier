@@ -132,9 +132,11 @@ vector it is iterating over.
   `f: (v: std::vector<int>, inout e: int)`, `f(v, v.front())` conflicts,
   and so does `f(v, first(v))` for `first: (inout v) -> forward int = v[0]`,
   while a result in what a pointer or view operand points to, as
-  `pointed(p)`'s through `p: *std::vector<int>`, is in no operand. The
-  diagnostic names such an argument and its operand: `'v.front()', which
-  refers into 'v', is passed inout ...`.
+  `pointed(p)`'s through `p: *std::vector<int>`, is in no operand. A
+  result that may refer into several operands, as `std::max(a, b)` or a
+  function that returns into either of two parameters, is in each of them.
+  The diagnostic names such an argument and its operands: `'v.front()',
+  which refers into 'v', is passed inout ...`.
 - Distinct parts of an object are disjoint: `add(p.a, p.b)`,
   `add(p.a.x, p.a.y)`, `addb(p.b, p.a < 3)` and, inside a member function,
   `add(m, n)` are accepted. A part is the member path `p.a.x` of the

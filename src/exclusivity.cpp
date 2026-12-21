@@ -51,6 +51,9 @@ struct access_path final {
     // For a name that refers to some element of a range or subscript path,
     // the access of that whole path.
     std::vector<access_path> within;
+    // The other objects that the access may be in instead, as a call's
+    // result that may refer into any of several operands.
+    std::vector<access_path> alternatives;
 
     // Whether one access is the other or contains it. Distinct members of one
     // element are disjoint, and an element overlaps any part of its container.
@@ -59,6 +62,12 @@ struct access_path final {
     // `p`, which may own it, except the pointee of a raw pointer, which does
     // not overlap the pointer itself.
     [[nodiscard]] auto overlaps(const access_path& other) const -> bool {
+        return overlaps_one(other) ||
+            std::ranges::any_of(alternatives, [&](const access_path& each) { return each.overlaps(other); }) ||
+            std::ranges::any_of(other.alternatives, [&](const access_path& each) { return overlaps(each); });
+    }
+
+    [[nodiscard]] auto overlaps_one(const access_path& other) const -> bool {
         if (object == nullptr || other.object == nullptr) return false;
         if (object == other.object) {
             const auto common = std::min(parts.size(), other.parts.size());
@@ -792,7 +801,7 @@ private:
     // `node` as written when it binds a call's result within an operand (`call_argument::element`).
     [[nodiscard]] auto element_of(const expression_text& text, const expression& node) const -> std::string {
         const auto* root = path_root(text, node);
-        return root != nullptr && result_operand(text, *root) != nullptr ? typed_detail::written(text, node) : std::string{};
+        return root != nullptr && !result_operands(text, *root).empty() ? typed_detail::written(text, node) : std::string{};
     }
 
     // The object a name, member path or subscript path binds as a whole.
@@ -811,9 +820,16 @@ private:
                 *exact = false;
             }
         }
-        if (const auto* operand = result_operand(text, *root)) {
+        if (const auto operands = result_operands(text, *root); !operands.empty()) {
             if (exact != nullptr) *exact = false;
-            return bound_object(text, *operand, point, paths);
+            auto result = access_path{};
+            for (const auto* operand : operands) {
+                auto access = bound_object(text, *operand, point, paths);
+                if (access.object == nullptr) continue;
+                if (result.object == nullptr) result = std::move(access);
+                else result.alternatives.push_back(std::move(access));
+            }
+            return result;
         }
         if (single_name(text, *root)) return access_at(text, root->first, point, paths);
         const auto name = qualified_name(text, *root);
@@ -825,37 +841,39 @@ private:
     // `[[clang::lifetimebound]]`, its body, or for one of the standard library
     // or the runtime its object or an argument it binds by reference; null for
     // a result that refers to no object, or into an operand that refers, as
-    // a view, rather than owns. Of several such operands, the first.
-    [[nodiscard]] auto result_operand(const expression_text& text, const expression& call) const
-        -> const expression* {
-        if (call.kind != expression_kind::call) return nullptr;
+    // a view, rather than owns. Each of several such operands.
+    [[nodiscard]] auto result_operands(const expression_text& text, const expression& call) const
+        -> std::vector<const expression*> {
+        if (call.kind != expression_kind::call) return {};
         const auto callee = callee_at(text, call);
-        if (!callee || callee->constructor || callee->result == result_borrow::nothing) return nullptr;
+        if (!callee || callee->constructor || callee->result == result_borrow::nothing) return {};
         const auto node = expression_node(text, call);
         const auto category = node ? facts_.category(*node, context_) : std::nullopt;
         const auto* type = type_at(node);
         if ((!category || *category == value_category::prvalue) && (type == nullptr || !(type->pointer || type->refers))) {
-            return nullptr;
+            return {};
         }
         const auto [object, arguments] = typed_detail::operands(text, call, *callee);
         const auto library = typed_detail::library(facts_.decl(callee->function).qualified_name);
         const auto effect = callee->dispatched ? body_effect{} : facts_.effect(callee->function, false);
-        const auto owns = [&](const expression* operand) -> const expression* {
+        auto result = std::vector<const expression*>{};
+        const auto owns = [&](const expression* operand) {
             const auto* operand_type = operand != nullptr ? type_at(expression_node(text, *operand)) : nullptr;
-            return operand_type != nullptr && !operand_type->pointer && !operand_type->refers ? operand : nullptr;
+            if (operand_type != nullptr && !operand_type->pointer && !operand_type->refers) result.push_back(operand);
         };
         if (object != nullptr &&
             (callee->object_lifetimebound || effect.returns_object || library || callee->result != result_borrow::derived)) {
-            return owns(object);
+            owns(object);
+            return result;
         }
         for (auto index = std::size_t{0}; index < arguments.size(); ++index) {
             const auto bound = index < callee->lifetimebound.size() && callee->lifetimebound[index];
             const auto returned = index < effect.returns_parameters.size() && effect.returns_parameters[index];
             const auto by_reference = !callee->object && library && index < callee->parameters.size() &&
                 callee->parameters[index] != passing::copy;
-            if (bound || returned || by_reference) return owns(arguments[index]);
+            if (bound || returned || by_reference) owns(arguments[index]);
         }
-        return nullptr;
+        return result;
     }
 
     // The mentions of `mentions` in `node`.
@@ -1000,6 +1018,13 @@ private:
         return result.empty() ? "this" : result;
     }
 
+    // `access` and its alternatives, as `a' or 'b`.
+    [[nodiscard]] static auto spell_all(const access_path& access) -> std::string {
+        auto result = spell(access);
+        for (const auto& each : access.alternatives) result += "' or '" + spell(each);
+        return result;
+    }
+
     // Reports `argument` passed `passing` while the token `token` of another argument uses its object.
     auto report(const parsed_expression& source, const call_argument& argument,
                 std::string_view passing, std::size_t token, source_span span) -> void {
@@ -1010,7 +1035,7 @@ private:
             : locate(source.tree(), token, span);
         diagnostics_.push_back({"exclusivity-violation", diagnostic_severity::error, at,
             "'" + (argument.element.empty() ? spell(argument.binds) + "'"
-                                            : argument.element + "', which refers into '" + spell(argument.binds) + "',") +
+                                            : argument.element + "', which refers into '" + spell_all(argument.binds) + "',") +
                 " is passed " + std::string{passing} + " and also used by another argument of the same call"});
     }
 

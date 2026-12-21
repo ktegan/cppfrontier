@@ -216,6 +216,28 @@ TEST_CASE("a call's result that refers into an operand is within that operand", 
           "'items.front()', which refers into 'items', is passed inout and also used by another argument of the same call");
 }
 
+TEST_CASE("a call's result that may refer into several operands is within each of them", "[experiments][exclusivity]") {
+    const auto result = translate(
+        "f: (in v: std::vector<int>, inout e: int) = { e = v.ssize(); }\n"
+        "pick: (inout a: std::vector<int>, inout b: std::vector<int>, left: bool) -> forward int = {\n"
+        "    if left { return a[0]; }\n"
+        "    return b[0];\n"
+        "}\n"
+        "main: () = {\n"
+        "    items: std::vector<int> = (1, 2, 3);\n"
+        "    other: std::vector<int> = (4);\n"
+        "    third: std::vector<int> = (5);\n"
+        "    f(other, pick(items, other, true));\n"
+        "    f(third, pick(items, other, true));\n"
+        "    _ = items.ssize() + other.ssize();\n"
+        "}\n");
+    const auto found = violations(result);
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].span.begin.line == 10);
+    CHECK(found[0].message == "'pick(items, other, true)', which refers into 'items' or 'other', is passed inout and also "
+                              "used by another argument of the same call");
+}
+
 TEST_CASE("a call in a capture is checked where its function expression appears",
           "[experiments][exclusivity][hunt]") {
     const auto result = translate(std::string{callees} +
