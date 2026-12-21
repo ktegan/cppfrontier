@@ -4,6 +4,7 @@
 #include "binder.hpp"
 #include "decide.hpp"
 #include "delete_through_base.hpp"
+#include "unknown_holder.hpp"
 #include "type_printer.hpp"
 
 #include <clang/AST/ASTDiagnostic.h>
@@ -595,6 +596,19 @@ auto diag_translator::translate_at
     auto& output = header ? result_.headers[*header] : result_.diagnostics;
     auto place = offset ? places.at(*offset) : std::nullopt;
     auto phrasing = phrase(group, place ? place->range->node.kind : node_kind::generated);
+    // `, on line N`: the first use of one of `holders` after `end`, the end
+    // of the trait call at `offset`, in its function's body.
+    const auto later_line = [&](std::size_t end, const std::vector<std::string>& holders) -> std::string {
+        if (context == nullptr) return {};
+        auto finder = function_finder{context->getSourceManager(), *offset};
+        finder.TraverseDecl(context->getTranslationUnitDecl());
+        const auto body = finder.found() != nullptr
+            ? main_offset(context->getSourceManager(), finder.found()->getBody()->getEndLoc())
+            : std::nullopt;
+        const auto used = body ? first_use(main_.text, end, *body, holders) : std::nullopt;
+        const auto at = used ? places.at(*used) : std::nullopt;
+        return at ? ", on line " + std::to_string(at->position.line) : std::string{};
+    };
     // A held last use, which the runtime's assertion reports, named as the
     // translator does (flow/last_use.cpp `report_pinned`), by the holders
     // the call names.
@@ -603,19 +617,7 @@ auto diag_translator::translate_at
         const auto [name, holders, end] = trait_holders(main_.text, *offset,
                                                         argument ? "last_use_argument<" : "last_use_move_only<");
         if (!holders.empty()) {
-            // The holders' first use after the call in its function's body.
-            auto line = std::string{};
-            if (context != nullptr) {
-                auto finder = function_finder{context->getSourceManager(), *offset};
-                finder.TraverseDecl(context->getTranslationUnitDecl());
-                const auto body = finder.found() != nullptr
-                    ? main_offset(context->getSourceManager(), finder.found()->getBody()->getEndLoc())
-                    : std::nullopt;
-                const auto used = body ? first_use(main_.text, end, *body, holders) : std::nullopt;
-                if (const auto at = used ? places.at(*used) : std::nullopt) {
-                    line = ", on line " + std::to_string(at->position.line);
-                }
-            }
+            const auto line = later_line(end, holders);
             const auto names = quoted_names(holders);
             const auto before = "use " + names + " before this call";
             phrasing.message = argument
@@ -624,6 +626,17 @@ auto diag_translator::translate_at
                 : "'" + name + "' is not moved at its last use, since " + names + ", which may refer to it, is used "
                   "later" + line + ", and its type cannot be copied - " + before + ", or write 'move " + name + "'";
         }
+    }
+    // A last use moved from under a holder that may refer
+    // (`report_unknown_holders`), with the line of the holder's later use.
+    if (phrasing.code == unknown_holder_code) {
+        auto line = std::string{};
+        if (offset && !header && primary.arguments.size() > 1) {
+            if (const auto end = trait_holders(main_.text, *offset, "last_use").end; end != 0) {
+                line = later_line(end, {primary.arguments[1]});
+            }
+        }
+        if (const auto at = phrasing.message.find("$LATER"); at != std::string::npos) phrasing.message.replace(at, 6, line);
     }
     // A tuple pattern, or a destructuring `is T(a, b)`, whose value a
     // structured binding cannot take apart; outside a template the binding
@@ -816,6 +829,8 @@ auto compile_lowered(const clang_session& session, const lowered_unit& lowered, 
                     return;
                 }
             }
+            report_unknown_holders(context, lowered);
+            translator.translate(context);
             report_delete_through_base(context, lowered);
             if (options.analyze) options.analyze(*bind_facts(lowered, context));
         }};

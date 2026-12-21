@@ -1,0 +1,25 @@
+// Source: LANGUAGE.md "Moves and last use" with experiment owning-last-use:
+// a local of a Cpp1 class that `cpp2::owns_data` does not describe, as
+// `holder`, may refer to what it was made from, so the last use of `s`
+// copies, and `unknown-holder-last-use` is not reported. Without the flag,
+// unknown_holder_last_use_error.cpp2 in language/ is that error.
+// flags: -experiment=owning-last-use
+#include <iostream>
+#include <string>
+struct holder { const char* p; };
+take: (copy s: std::string) = std::cout << s.size() << "\n";
+wrap: type = {
+    h: holder;
+    operator=: (out this, x: holder) = { h = x; }
+    text: (this) -> *const char = h.p;
+}
+main: () = {
+    s: std::string = "a string long enough to live on the heap s";
+    h: holder = (s.c_str());
+    take(s);
+    std::cout << h.p << "\n";
+    t: std::string = "a string long enough to live on the heap t";
+    w: wrap = (holder(t.c_str()));
+    take(t);
+    std::cout << w.text() << "\n";
+}

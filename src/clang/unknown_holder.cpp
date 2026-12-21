@@ -1,0 +1,465 @@
+#include "unknown_holder.hpp"
+
+#include "idioms.hpp"
+#include "type_shape.hpp"
+
+#include <clang/AST/DeclTemplate.h>
+#include <clang/AST/RecursiveASTVisitor.h>
+#include <clang/Basic/SourceManager.h>
+#include <clang/Lex/Lexer.h>
+
+#include <algorithm>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace cppfrontier {
+
+using namespace clang;
+
+namespace {
+
+// A holder that a last use's trait names: `decltype(h)`, also as
+// `std::remove_reference_t<decltype(h)>`, or `taken_over<decltype(p)>`.
+struct holder final {
+    std::string name;
+    // The type the trait decides, and the holder's declared type.
+    QualType type;
+    QualType declared;
+    bool taken_over = false;
+};
+
+// A holder of a last use whose type owns its data only by the trait's default,
+// the class of its data that the default was applied to and that refers,
+// and the holder of its set used later, which may be made from it.
+struct finding final {
+    holder held;
+    QualType part;
+    std::string later;
+};
+
+// The expressions that may be moved from: bound to an rvalue reference
+// parameter, or the object of a `&&` member function. A parameter is moved
+// from where it is so used, also through `std::move` or `std::forward`; a
+// `CPP2_UFCS` call's object and arguments are its lambda's parameters.
+class moves final {
+public:
+    auto call(const CallExpr* value) -> void {
+        if (const auto* member = dyn_cast<CXXMemberCallExpr>(value)) {
+            if (const auto* method = member->getMethodDecl(); method && method->getRefQualifier() == RQ_RValue) {
+                consume(member->getImplicitObjectArgument());
+            }
+        }
+        const auto* function = value->getDirectCallee();
+        if (function == nullptr) return;
+        const auto* method = dyn_cast<CXXMethodDecl>(function);
+        // A member operator's first argument is its object.
+        const auto object = isa<CXXOperatorCallExpr>(value) && method && method->isInstance() ? 1u : 0u;
+        if (object > value->getNumArgs()) return;
+        if (const auto* lambda = ufcs_lambda(method)) {
+            // `ufcs_function`'s argument is the lambda's object, parameter 0;
+            // `ufcs_receiver`'s arguments are the lambda's next parameters.
+            const auto first = method->getParent()->getName() == "ufcs_function" ? 0u : 1u;
+            for (auto index = object; index < value->getNumArgs(); ++index) {
+                links_.push_back({strip(value->getArg(index)), lambda, first + index - object});
+            }
+            return;
+        }
+        if (object == 1 && method->getRefQualifier() == RQ_RValue) consume(value->getArg(0));
+        bind(function, value->getArgs() + object, value->getNumArgs() - object);
+    }
+
+    auto construct(const CXXConstructExpr* value) -> void {
+        bind(value->getConstructor(), value->getArgs(), value->getNumArgs());
+    }
+
+    // Whether `value` may be moved from.
+    auto moved(const Expr* value) -> bool {
+        value = strip(value);
+        if (expressions_.contains(value)) return true;
+        // Scanning a lambda's body may add links.
+        for (std::size_t index = 0; index < links_.size(); ++index) {
+            const auto found = links_[index];
+            if (found.argument == value && lambda_moves(found.lambda, found.parameter)) return true;
+        }
+        return false;
+    }
+
+private:
+    struct link final {
+        const Expr* argument;
+        const CXXRecordDecl* lambda;
+        unsigned parameter;
+    };
+    std::set<const Expr*> expressions_;
+    std::set<const ParmVarDecl*> parameters_;
+    std::vector<link> links_;
+    std::set<const FunctionDecl*> scanned_;
+
+    // The body of a lambda's call operator, whose moves this records.
+    class body final : public RecursiveASTVisitor<body> {
+    public:
+        explicit body(moves& found) : found_{found} {}
+        auto VisitCallExpr(CallExpr* value) -> bool {
+            found_.call(value);
+            return true;
+        }
+        auto VisitCXXConstructExpr(CXXConstructExpr* value) -> bool {
+            found_.construct(value);
+            return true;
+        }
+
+    private:
+        moves& found_;
+    };
+
+    // `value` without parentheses, implicit conversions and `std::move` or
+    // `std::forward`.
+    static auto strip(const Expr* value) -> const Expr* {
+        for (;;) {
+            value = value->IgnoreParenImpCasts();
+            const auto* call = dyn_cast<CallExpr>(value);
+            const auto* function = call ? call->getDirectCallee() : nullptr;
+            if (function == nullptr || call->getNumArgs() != 1 || !function->isInStdNamespace() ||
+                !function->getIdentifier() || (function->getName() != "move" && function->getName() != "forward")) {
+                return value;
+            }
+            value = call->getArg(0);
+        }
+    }
+
+    auto consume(const Expr* value) -> void {
+        if (value == nullptr) return;
+        value = strip(value);
+        expressions_.insert(value);
+        if (const auto* reference = dyn_cast<DeclRefExpr>(value)) {
+            if (const auto* parameter = dyn_cast<ParmVarDecl>(reference->getDecl())) parameters_.insert(parameter);
+        }
+    }
+
+    // The arguments of `function` that bind its rvalue reference parameters.
+    auto bind(const FunctionDecl* function, const Expr* const* arguments, unsigned count) -> void {
+        for (unsigned index = 0; index < count && index < function->getNumParams(); ++index) {
+            if (function->getParamDecl(index)->getType()->isRValueReferenceType()) consume(arguments[index]);
+        }
+    }
+
+    // The lambda of `cpp2::impl::ufcs_function` or `ufcs_receiver` whose call
+    // operator is `method`.
+    static auto ufcs_lambda(const CXXMethodDecl* method) -> const CXXRecordDecl* {
+        if (method == nullptr || method->getOverloadedOperator() != OO_Call) return nullptr;
+        const auto* runtime = dyn_cast<ClassTemplateSpecializationDecl>(method->getParent());
+        if (runtime == nullptr || !runtime->getIdentifier() ||
+            (runtime->getName() != "ufcs_function" && runtime->getName() != "ufcs_receiver")) {
+            return nullptr;
+        }
+        const auto& arguments = runtime->getTemplateArgs();
+        if (arguments.size() == 0 || arguments[0].getKind() != TemplateArgument::Type) return nullptr;
+        const auto* lambda = arguments[0].getAsType()->getAsCXXRecordDecl();
+        return lambda != nullptr && lambda->isLambda() ? lambda : nullptr;
+    }
+
+    // Whether a call operator of `lambda` moves from its parameter `index`.
+    auto lambda_moves(const CXXRecordDecl* lambda, unsigned index) -> bool {
+        const auto* pattern = lambda->getLambdaCallOperator();
+        const auto* generic = pattern != nullptr ? pattern->getDescribedFunctionTemplate() : nullptr;
+        auto operators = std::vector<const FunctionDecl*>{};
+        if (generic == nullptr) operators.push_back(pattern);
+        else for (const auto* specialization : generic->specializations()) operators.push_back(specialization);
+        return std::ranges::any_of(operators, [&](const FunctionDecl* function) {
+            if (function == nullptr || !function->hasBody() || index >= function->getNumParams()) return false;
+            if (scanned_.insert(function).second) body{*this}.TraverseStmt(function->getBody());
+            return parameters_.contains(function->getParamDecl(index));
+        });
+    }
+};
+
+class finder final : public RecursiveASTVisitor<finder> {
+public:
+    finder(ASTContext& context, const lowered_unit& lowered)
+        : context_{context}, translated_{context.getSourceManager(), lowered}, shapes_{context, lowered.rules.get()} {}
+
+    [[nodiscard]] auto shouldVisitTemplateInstantiations() const -> bool { return true; }
+    [[nodiscard]] auto shouldVisitImplicitCode() const -> bool { return true; }
+
+    auto TraverseDecl(Decl* declaration) -> bool {
+        if (declaration && !isa<TranslationUnitDecl>(declaration) && declaration->getLocation().isValid() &&
+            !translated_.contains(declaration->getLocation())) {
+            return true;
+        }
+        return RecursiveASTVisitor::TraverseDecl(declaration);
+    }
+
+    // `cpp2::impl::last_use<H...>(s)`, `last_use_forward<D, H...>(s)`,
+    // `last_use_argument<H...>(s)` or `last_use_move_only<H...>(s)`: each
+    // set of holders `H` must own its data for `s` to move.
+    auto VisitCallExpr(CallExpr* call) -> bool {
+        moves_.call(call);
+        const auto* function = call->getDirectCallee();
+        if (function == nullptr || !function->getIdentifier() || !function->getName().starts_with("last_use") ||
+            call->getNumArgs() != 1 || call->isInstantiationDependent()) {
+            return true;
+        }
+        const auto name = function->getName();
+        const auto forward = name == "last_use_forward";
+        const auto* space = dyn_cast<NamespaceDecl>(function->getDeclContext());
+        if ((name != "last_use" && !forward && name != "last_use_argument" && name != "last_use_move_only") ||
+            space == nullptr || !space->getIdentifier() || space->getName() != "impl") {
+            return true;
+        }
+        const auto* reference = dyn_cast<DeclRefExpr>(call->getCallee()->IgnoreImpCasts());
+        if (reference == nullptr) return true;
+        space_ = space;
+        // A trivially copyable `s` is the same after a move.
+        if (call->getArg(0)->getType().isTriviallyCopyableType(context_)) return true;
+        const auto arguments = reference->template_arguments();
+        for (std::size_t index = forward ? 1 : 0; index < arguments.size(); ++index) {
+            const auto& written = arguments[index].getArgument();
+            if (written.getKind() != TemplateArgument::Type) continue;
+            if (const auto found = referring(written.getAsType())) {
+                found_.push_back({call, reference, *found});
+                break;
+            }
+        }
+        return true;
+    }
+
+    auto VisitCXXConstructExpr(CXXConstructExpr* construct) -> bool {
+        moves_.construct(construct);
+        return true;
+    }
+
+    // Reports the last uses found whose `s` a call or constructor may move
+    // from, each place once over a template's instantiations.
+    auto report_moved() -> void {
+        for (const auto& [call, reference, found] : found_) {
+            if (moves_.moved(call) && reported_.insert(reference->getLocation().getRawEncoding()).second) {
+                report(reference, call->getArg(0), found);
+            }
+        }
+    }
+
+private:
+    ASTContext& context_;
+    idioms::translated_files translated_;
+    type_shape shapes_;
+    // The runtime's `cpp2::impl`, and its `owner` and `cpp2::owns_data`.
+    const NamespaceDecl* space_ = nullptr;
+    VarTemplateDecl* owner_ = nullptr;
+    ClassTemplateDecl* owns_data_ = nullptr;
+    std::set<SourceLocation::UIntTy> reported_;
+    // The last uses whose holders refer.
+    struct candidate final {
+        const CallExpr* call;
+        const DeclRefExpr* reference;
+        finding found;
+    };
+    std::vector<candidate> found_;
+    moves moves_;
+
+    // The holder of the set `written` whose type owns its data only by the
+    // default and refers, when no holder of the set owns its data otherwise
+    // and the set's `owner` holds, so that the last use moves.
+    auto referring(QualType written) -> std::optional<finding> {
+        auto holders = std::vector<holder>{};
+        if (const auto* set = runtime_template(written); set && template_name(set) == "known_owner") return std::nullopt;
+        else if (set && template_name(set) == "any_owner") {
+            for (const auto& argument : set->template_arguments()) {
+                if (argument.getKind() == TemplateArgument::Type) holders.push_back(holder_of(argument.getAsType()));
+            }
+        }
+        else holders.push_back(holder_of(written));
+        if (owner(written.getCanonicalType()) != true) return std::nullopt;
+        auto result = std::optional<finding>{};
+        for (const auto& value : holders) {
+            // A holder whose own answer is unknown may own its data.
+            const auto owns = holders.size() == 1 ? std::optional{true} : owner(value.type);
+            if (!owns) return std::nullopt;
+            if (!*owns) continue;
+            if (value.taken_over) return std::nullopt;
+            auto parts = std::vector<QualType>{};
+            auto path = std::vector<const CXXRecordDecl*>{};
+            defaulted_parts(value.type, parts, path, 0);
+            const auto refers = std::ranges::find_if(parts, [&](QualType part) { return shapes_.refers(part); });
+            if (refers == parts.end()) return std::nullopt;
+            if (!result) result = finding{value, *refers, holders.back().name};
+        }
+        return result;
+    }
+
+    // The runtime's class or alias template that `written` names before a
+    // `decltype`: `any_owner`, `known_owner`, `taken_over` or
+    // `std::remove_reference_t`.
+    auto runtime_template(QualType written) const -> const TemplateSpecializationType* {
+        for (auto type = written; !type.isNull();) {
+            if (isa<DecltypeType>(type.getTypePtr())) return nullptr;
+            if (const auto* specialization = dyn_cast<TemplateSpecializationType>(type.getTypePtr())) {
+                const auto name = template_name(specialization);
+                return name == "any_owner" || name == "known_owner" || name == "taken_over" ||
+                        name == "remove_reference_t"
+                    ? specialization
+                    : nullptr;
+            }
+            const auto next = type.getSingleStepDesugaredType(context_);
+            if (next == type) return nullptr;
+            type = next;
+        }
+        return nullptr;
+    }
+
+    static auto template_name(const TemplateSpecializationType* type) -> StringRef {
+        const auto* declaration = type->getTemplateName().getAsTemplateDecl();
+        return declaration != nullptr && declaration->getIdentifier() ? declaration->getName() : StringRef{};
+    }
+
+    auto holder_of(QualType written) const -> holder {
+        auto result = holder{.type = written.getCanonicalType()};
+        auto type = written;
+        while (const auto* wrapper = runtime_template(type)) {
+            if (template_name(wrapper) == "taken_over") result.taken_over = true;
+            const auto arguments = wrapper->template_arguments();
+            if (arguments.size() != 1 || arguments[0].getKind() != TemplateArgument::Type) break;
+            type = arguments[0].getAsType();
+        }
+        for (; !type.isNull(); type = type.getSingleStepDesugaredType(context_)) {
+            if (const auto* named = dyn_cast<DecltypeType>(type.getTypePtr())) {
+                if (const auto* name = dyn_cast<DeclRefExpr>(named->getUnderlyingExpr()->IgnoreParens())) {
+                    result.name = name->getDecl()->getName().str();
+                    result.declared = name->getDecl()->getType().getNonReferenceType();
+                }
+                break;
+            }
+            if (type.getSingleStepDesugaredType(context_) == type) break;
+        }
+        if (result.declared.isNull()) result.declared = result.type;
+        return result;
+    }
+
+    // The value of `cpp2::impl::owner<type>` where the translation instantiated it.
+    auto owner(QualType type) -> std::optional<bool> {
+        if (owner_ == nullptr) {
+            for (auto* found : space_->getPrimaryContext()->lookup(&context_.Idents.get("owner"))) {
+                if ((owner_ = dyn_cast<VarTemplateDecl>(found)) != nullptr) break;
+            }
+            if (owner_ == nullptr) return std::nullopt;
+        }
+        void* position = nullptr;
+        const auto argument = TemplateArgument{type};
+        auto* specialization = owner_->findSpecialization(ArrayRef{argument}, position);
+        const auto* value = specialization != nullptr ? specialization->evaluateValue() : nullptr;
+        if (value == nullptr || !value->isInt()) return std::nullopt;
+        return value->getInt().getBoolValue();
+    }
+
+    // A member `name` of `record` or of a base, as `U::name` finds it.
+    auto member(const CXXRecordDecl* record, StringRef name, int depth = 0) const -> const NamedDecl* {
+        if (record == nullptr || !record->hasDefinition() || depth > 8) return nullptr;
+        record = record->getDefinition();
+        if (const auto found = record->lookup(&context_.Idents.get(name)); !found.empty()) return found.front();
+        for (const auto& base : record->bases()) {
+            if (const auto* found = member(base.getType()->getAsCXXRecordDecl(), name, depth + 1)) return found;
+        }
+        return nullptr;
+    }
+
+    // The types that a member type alias `name` of `record`, as
+    // `data_of<M...>`, lists; none when it has none.
+    auto listed(const CXXRecordDecl* record, StringRef name) const -> std::optional<std::vector<QualType>> {
+        const auto* alias = dyn_cast_or_null<TypedefNameDecl>(member(record, name));
+        if (alias == nullptr) return std::nullopt;
+        return type_shape::type_arguments(alias->getUnderlyingType().getCanonicalType());
+    }
+
+    // The specialization `cpp2::owns_data<type>` that the trait read, if any.
+    auto owns_data(QualType type) -> const CXXRecordDecl* {
+        if (owns_data_ == nullptr) {
+            const auto* outer = dyn_cast<NamespaceDecl>(space_->getParent());
+            if (outer == nullptr) return nullptr;
+            for (auto* found : outer->getPrimaryContext()->lookup(&context_.Idents.get("owns_data"))) {
+                if ((owns_data_ = dyn_cast<ClassTemplateDecl>(found)) != nullptr) break;
+            }
+            if (owns_data_ == nullptr) return nullptr;
+        }
+        void* position = nullptr;
+        const auto argument = TemplateArgument{type};
+        return owns_data_->findSpecialization(ArrayRef{argument}, position);
+    }
+
+    // The classes of `type`'s data that `cpp2::impl::owner`, holding for
+    // `type`, takes to own their data by its default for a class it does
+    // not know (`owns<true, T, Seen>` in runtime/cpp2util.h): a class with
+    // no `owns_data` specialization and no `__cpp2_data`, or a class template
+    // specialization so, whose type arguments own theirs. `path` holds the
+    // listed Cpp2 types being decided.
+    auto defaulted_parts(QualType type, std::vector<QualType>& parts, std::vector<const CXXRecordDecl*>& path,
+                         int depth) -> void {
+        type = type.getCanonicalType();
+        if (depth > 16 || type->isReferenceType()) return;
+        type = type.getUnqualifiedType();
+        const auto walk = [&](const std::vector<QualType>& types) {
+            for (const auto part : types) defaulted_parts(part, parts, path, depth + 1);
+        };
+        if (const auto* specialization = owns_data(type)) {
+            if (member(specialization, "value") != nullptr) return;
+            if (const auto data = listed(specialization, "data")) return walk(*data);
+        }
+        if (type->isPointerType()) return;
+        if (const auto* array = context_.getAsArrayType(type)) {
+            return defaulted_parts(array->getElementType(), parts, path, depth + 1);
+        }
+        if (type->isVoidType()) return parts.push_back(type);
+        const auto* record = type->getAsCXXRecordDecl();
+        if (record == nullptr) return;
+        if (const auto data = listed(record, "__cpp2_data")) {
+            if (std::ranges::find(path, record->getCanonicalDecl()) != path.end()) return;
+            path.push_back(record->getCanonicalDecl());
+            walk(*data);
+            path.pop_back();
+            return;
+        }
+        parts.push_back(type);
+        const auto* specialization = dyn_cast<ClassTemplateSpecializationDecl>(record);
+        if (specialization == nullptr) return;
+        const auto all_types = [](const TemplateArgument& argument) {
+            return argument.getKind() == TemplateArgument::Type ||
+                (argument.getKind() == TemplateArgument::Pack &&
+                 std::ranges::all_of(argument.pack_elements(), [](const TemplateArgument& element) {
+                     return element.getKind() == TemplateArgument::Type;
+                 }));
+        };
+        if (std::ranges::all_of(specialization->getTemplateArgs().asArray(), all_types)) {
+            walk(type_shape::type_arguments(type));
+        }
+    }
+
+    auto report(const DeclRefExpr* at, const Expr* moved, const finding& value) -> void {
+        static constexpr char message[] =
+            "cpp2:unknown-holder-last-use: '%0' is moved at its last use while '%1'%select{|, made from '%2',}7 is "
+            "used later$LATER, and %select{the type of '%2', %3,|%4, a part of the type of '%2', %3,}5 is a Cpp1 "
+            "class that may point into '%0' and that 'cpp2::owns_data' does not describe, so moving '%0' would "
+            "leave '%1' pointing into a moved-from object - copy '%0' at this use, as 'std::as_const(%0)', or "
+            "specialize 'cpp2::owns_data<%6>' as 'std::false_type', which copies '%0' at such last uses, or as "
+            "'std::true_type' if the class owns what it points to";
+        const auto& sources = context_.getSourceManager();
+        const auto name = Lexer::getSourceText(CharSourceRange::getTokenRange(moved->getSourceRange()), sources,
+                                               context_.getLangOpts());
+        auto policy = PrintingPolicy{context_.getLangOpts()};
+        policy.SuppressTagKeyword = true;
+        const auto whole = value.part == value.held.type.getUnqualifiedType();
+        auto& diagnostics = context_.getDiagnostics();
+        diagnostics.Report(at->getLocation(), diagnostics.getCustomDiagID(DiagnosticsEngine::Error, message))
+            << name << value.later << value.held.name << value.held.declared << value.part << (whole ? 0 : 1)
+            << value.part.getAsString(policy) << (value.later == value.held.name ? 0 : 1);
+    }
+};
+
+}
+
+auto report_unknown_holders(ASTContext& context, const lowered_unit& lowered) -> void {
+    auto files = finder{context, lowered};
+    files.TraverseAST(context);
+    files.report_moved();
+}
+
+}

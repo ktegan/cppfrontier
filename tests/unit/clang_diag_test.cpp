@@ -49,6 +49,164 @@ main: () = {
           "use 'p' before this call, or pass a copy");
 }
 
+namespace {
+
+// The diagnostics of a program with `prelude` before it whose holder `h`,
+// declared as `declaration`, is used after the last use of `s`, with
+// `experiment` enabled unless it is empty.
+auto holder_diagnostics(const std::string& prelude, const std::string& declaration,
+                        std::string_view experiment = {}) -> std::vector<diagnostic> {
+    auto options = cppfrontier::translation_options{};
+    if (!experiment.empty()) REQUIRE(options.experiments.enable(experiment));
+    return cppfrontier::test::compile_phrased(prelude + R"(
+take: (copy s: std::string) = std::cout << s.size() << "\n";
+main: () = {
+    s: std::string = "a string long enough to live on the heap";
+    )" + declaration + R"(
+    take(s);
+    std::cout << h& << "\n";
+}
+)", options).diagnostics;
+}
+
+auto codes(const std::vector<diagnostic>& diagnostics) -> std::vector<std::string> {
+    auto result = std::vector<std::string>{};
+    for (const auto& value : diagnostics) result.push_back(value.code);
+    return result;
+}
+
+}
+
+TEST_CASE("a last use moved past a holder whose unknown Cpp1 class may point into it is an error",
+          "[clang-diag][last-use]") {
+    const auto diagnostics = holder_diagnostics("struct holder { const char* p; };", "h: holder = (s.c_str());");
+    REQUIRE(diagnostics.size() == 1);
+    CHECK(diagnostics.front().code == "unknown-holder-last-use");
+    CHECK(diagnostics.front().span.begin.line == 6);
+    CHECK(diagnostics.front().message ==
+          "'s' is moved at its last use while 'h' is used later, on line 7, and the type of 'h', 'holder', is a "
+          "Cpp1 class that may point into 's' and that 'cpp2::owns_data' does not describe, so moving 's' would "
+          "leave 'h' pointing into a moved-from object - copy 's' at this use, as 'std::as_const(s)', or "
+          "specialize 'cpp2::owns_data<holder>' as 'std::false_type', which copies 's' at such last uses, or as "
+          "'std::true_type' if the class owns what it points to");
+}
+
+TEST_CASE("an unknown Cpp1 class that may point is found as a part of a holder's type", "[clang-diag][last-use]") {
+    const auto wrapped = holder_diagnostics("struct holder { const char* p; };\n"
+                                            "wrap: @struct type = { h: holder; }",
+                                            "h: wrap = (holder(s.c_str()));");
+    REQUIRE(wrapped.size() == 1);
+    CHECK(wrapped.front().code == "unknown-holder-last-use");
+    CHECK(wrapped.front().message.find("and 'holder', a part of the type of 'h', 'wrap', is a Cpp1 class") !=
+          std::string::npos);
+    const auto pair = holder_diagnostics("struct holder { const char* p; };",
+                                         "h: std::pair<int, holder> = (1, holder(s.c_str()));");
+    CHECK(codes(pair) == std::vector<std::string>{"unknown-holder-last-use"});
+    const auto view_member = holder_diagnostics("struct holder { std::string_view v; };", "h: holder = (s);");
+    CHECK(codes(view_member) == std::vector<std::string>{"unknown-holder-last-use"});
+    const auto base = holder_diagnostics("struct pointing { const char* p; };\nstruct holder : pointing {};",
+                                         "h: holder = (); h.p = s.c_str();");
+    CHECK(codes(base) == std::vector<std::string>{"unknown-holder-last-use"});
+}
+
+TEST_CASE("a last use moved past a holder that owns its data, or that cpp2::owns_data describes, is no error",
+          "[clang-diag][last-use]") {
+    CHECK(holder_diagnostics("struct holder { int n; };", "h: holder = (unchecked_narrow<int>(s.ssize()));").empty());
+    CHECK(holder_diagnostics("struct holder { std::string text; };", "h: holder = (s);").empty());
+    CHECK(holder_diagnostics("struct holder { const char* p; };\n"
+                             "template <> struct cpp2::owns_data<holder> : std::true_type {};",
+                             "h: holder = (s.c_str());")
+              .empty());
+    CHECK(holder_diagnostics("struct holder { const char* p; };\n"
+                             "template <> struct cpp2::owns_data<holder> : std::false_type {};",
+                             "h: holder = (s.c_str());")
+              .empty());
+    // The translator knows that a view refers: the last use copies.
+    CHECK(holder_diagnostics("", "h: std::string_view = s;").empty());
+}
+
+TEST_CASE("an unknown Cpp1 holder's last use is reported only where the use may move from it",
+          "[clang-diag][last-use]") {
+    const auto program = [](const std::string& local, const std::string& use) {
+        return cppfrontier::test::compile_phrased(R"(struct holder { const char* p; };
+main: () = {
+    )" + local + R"(
+    h: holder = (s.data());
+    )" + use + R"(
+    std::cout << h.p << "\n";
+}
+)", {}).diagnostics;
+    };
+    // `value() &&` moves the string out, through the UFCS call's lambda.
+    CHECK(codes(cppfrontier::test::compile_phrased(R"(struct holder { const char* p; };
+main: () = {
+    s: std::optional<std::string> = ("a string long enough to live on the heap");
+    h: holder = (s*.c_str());
+    t := s.value();
+    std::cout << t << h.p << "\n";
+}
+)", {}).diagnostics) == std::vector<std::string>{"unknown-holder-last-use"});
+    const auto string = std::string{"s: std::string = \"a string long enough to live on the heap\";"};
+    CHECK(codes(program(string + " v: std::vector<std::string> = ();", "v.push_back(s); _ = v;")) ==
+          std::vector<std::string>{"unknown-holder-last-use"});
+    // A member function that is not `&&`, and a `const&` parameter, do not move.
+    CHECK(program(string, "_ = s.size();").empty());
+    CHECK(program(string + " m: std::set<std::string> = ();", "_ = m.contains(s);").empty());
+    // A trivially copyable object is the same after a move.
+    CHECK(program("s: std::array<char, 8> = ();", "t := s; _ = t;").empty());
+}
+
+TEST_CASE("-translate-only moves a last use past an unknown Cpp1 holder without an error", "[clang-diag][last-use]") {
+    const auto result = cppfrontier::translator{}.translate_source(R"(struct holder { const char* p; };
+take: (copy s: std::string) = std::cout << s.size() << "\n";
+main: () = {
+    s: std::string = "a string long enough to live on the heap";
+    h: holder = (s.c_str());
+    take(s);
+    std::cout << h.p << "\n";
+}
+)", {});
+    CHECK(result.diagnostics.empty());
+    CHECK(result.cpp1.find("take(cpp2::impl::last_use_forward<decltype(s), decltype(h)>(s));") != std::string::npos);
+}
+
+TEST_CASE("owning-last-use copies at a last use that an unknown Cpp1 holder may refer to, which is no error",
+          "[clang-diag][last-use][experiments]") {
+    CHECK(holder_diagnostics("struct holder { const char* p; };", "h: holder = (s.c_str());", "owning-last-use")
+              .empty());
+}
+
+TEST_CASE("a holder made from a holder of an unknown Cpp1 class that may point is named with it",
+          "[clang-diag][last-use]") {
+    const auto diagnostics = cppfrontier::test::compile_phrased(R"(struct holder { const char* p; };
+take: (copy s: std::string) = std::cout << s.size() << "\n";
+main: () = {
+    s: std::string = "a string long enough to live on the heap";
+    h: holder = (s.c_str());
+    o: std::optional<holder> = (h);
+    take(s);
+    std::cout << o*.p << "\n";
+}
+)", {}).diagnostics;
+    REQUIRE(diagnostics.size() == 1);
+    CHECK(diagnostics.front().code == "unknown-holder-last-use");
+    CHECK(diagnostics.front().message.starts_with(
+        "'s' is moved at its last use while 'o', made from 'h', is used later, on line 8, and the type of 'h', "
+        "'holder', is a Cpp1 class"));
+    // One holder that owns its data otherwise lets the last use move.
+    const auto owned = cppfrontier::test::compile_phrased(R"(struct holder { const char* p; };
+take: (copy s: std::string) = std::cout << s.size() << "\n";
+main: () = {
+    s: std::string = "a string long enough to live on the heap";
+    h: holder = (s.c_str());
+    o: std::string = (h.p);
+    take(s);
+    std::cout << o << "\n";
+}
+)", {}).diagnostics;
+    CHECK(owned.empty());
+}
+
 TEST_CASE("each failing 'as' of one type pair is reported at its own line", "[clang-diag]") {
     const auto diagnostics = cppfrontier::test::compile_phrased(R"(main: () = {
     s: std::string = "a";

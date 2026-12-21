@@ -25,8 +25,12 @@ unmoved.
 ## Why it is useful
 
 A Cpp1 class with a pointer or view member that its author did not
-specialize moves `s` from under it by default. The experiment needs no
-specialization: an unknown type counts as possibly holding.
+specialize moves `s` from under it by default. With Clang, the default
+translation, that last use is the error `unknown-holder-last-use`, so the
+author copies at that use or specializes `cpp2::owns_data`; with
+`-translate-only` it moves silently. The experiment needs no
+specialization: an unknown type counts as possibly holding, so the last use
+copies, with `-translate-only` too, and no error is reported.
 
 The cost is fewer implicit moves where a Cpp1 class owns its data but is
 not specialized. A move-only object stays unmoved too, and
@@ -68,7 +72,9 @@ Both with and without the flag, `b` may refer to `s`:
     take(cpp2::impl::last_use_forward<decltype(s), decltype(b)>(s));
 ```
 
-By default `owner<box>` holds, so `s` moves. With the flag the holder is
+By default `owner<box>` holds, so `s` moves, and no error is reported,
+since a `box` owns its `std::string`; a `box` holding a `const char*` would
+be `unknown-holder-last-use`. With the flag the holder is
 `cpp2::impl::known_owner<decltype(b)>`, which does not hold for `box`, an
 unknown Cpp1 class, so `take(s)` copies.
 
@@ -77,12 +83,15 @@ unknown Cpp1 class, so `take(s)` copies.
 The rules are those of
 [`LANGUAGE.md` "Moves and last use"](../LANGUAGE.md#moves-and-last-use),
 with `cpp2::impl::owner` deciding a class it does not know not to own its
-data. The experiment adds no diagnostics. Keeping `s` instead of moving it
-can change which overload a call takes.
+data. The experiment adds no diagnostics, and `unknown-holder-last-use`
+is never reported under it, since `known_owner` makes `owner` false for
+every class it does not know. Keeping `s` instead of moving it can change
+which overload a call takes.
 
 Full entry: [`EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 
 Tests:
 [`owning_last_use.cpp2`](../../tests/ports/experiments/owning_last_use.cpp2),
 [`owning_last_use_default.cpp2`](../../tests/ports/experiments/owning_last_use_default.cpp2),
+[`owning_last_use_unknown_holder.cpp2`](../../tests/ports/experiments/owning_last_use_unknown_holder.cpp2),
 [`experiments_test.cpp`](../../tests/unit/experiments_test.cpp).

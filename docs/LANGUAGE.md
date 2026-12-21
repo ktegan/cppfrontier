@@ -2470,7 +2470,27 @@ leaves open.
   lists in them, `using __cpp2_data = cpp2::impl::data_of<...>;`, do. A
   Cpp1 class not otherwise known owns its data, even with a pointer or view
   member, unless `template <> struct cpp2::owns_data<C> : std::false_type {};`
-  says otherwise (`cpp1_holder_type_last_use` port). A holder that the last
+  says otherwise (`cpp1_holder_type_last_use` port). With Clang (not
+  `-translate-only`), a last use that moves only by that default, where
+  Clang sees that a class it was applied to may refer to an object it does
+  not own (a pointer, reference or view member or base, at any depth), is
+  the error `unknown-holder-last-use`: the holder would point into a
+  moved-from object. So is one whose holder is a Cpp2 type or a standard
+  class template holding such a class, and, through holders through
+  others, one where none of them owns its data otherwise
+  (`unknown_holder_last_use_error` port). It is reported only where the
+  use may move `s`: Clang binds it to an rvalue reference parameter, as a
+  by-value parameter's move constructor does, or calls a `&&` member
+  function on it, also through a UFCS call, and its type is not trivially
+  copyable; `v.size()` or `m.contains(s)` at the last use is not reported.
+  The generated code is the same. The fix is a copy at that use,
+  `take(std::as_const(s))`, which Clang's decision round keeps unmoved
+  (`unknown_holder_copy_last_use` port), or a specialization of
+  `cpp2::owns_data<C>`, also with `-translate-only`: `std::false_type`,
+  which copies at such last uses, or `std::true_type` if `C` owns what it
+  points to (`unknown_holder_last_use` port). With
+  `-experiment=owning-last-use` such a last use copies, and no error is
+  reported. A holder that the last
   use's own statement declares, `h := f(s);`, leaves its set out, so
   `s` moves into its initializer; a set with no holder in scope at the use
   keeps `s` unmoved. The same output is produced with `-translate-only` and

@@ -504,6 +504,7 @@ Clang gives the Cpp2 code.
 | `unit-dimension` | a @unit with arguments other than a type and integer exponents | [experiments/newtype.md, Accepted form](experiments/newtype.md#accepted-form) |
 | `unit-duplicate` | two @unit types with the same underlying type and exponents | [experiments/newtype.md, Accepted form](experiments/newtype.md#accepted-form) |
 | `unit-with-members` | a @unit type with members | [experiments/newtype.md, Accepted form](experiments/newtype.md#accepted-form) |
+| `unknown-holder-last-use` | (Clang) a definite last use moved while a holder used later may point into it: the holder's type owns its data only by the runtime's default for a Cpp1 class that `cpp2::owns_data` does not describe, and that class may refer to an object it does not own | [LANGUAGE.md, Moves and last use](LANGUAGE.md#moves-and-last-use): Holders decided by type |
 | `unknown-loop-label` | a `break` or `continue` with a name that is no enclosing loop's | [LANGUAGE.md, Statements](LANGUAGE.md#statements): Jumps |
 | `unmatched-close-brace` | a `}` without a matching `{` |  |
 | `unmatched-close-bracket` | a `]` without a matching `[` |  |

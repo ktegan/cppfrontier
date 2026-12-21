@@ -970,7 +970,21 @@ translator and Clang, and none of them includes Clang's:
   main file and the lowered headers when the parse ends (in
   `compile_lowered`, after the decision round), and from the functions
   defined elsewhere that they call, directly or not, each read once and
-  reported at the main file's or header's call. A diagnostic in a lowered `.h2` header
+  reported at the main file's or header's call. `src/clang/unknown_holder.*`
+  reports, as a Clang error with such a message, each call of the
+  runtime's `last_use`, `last_use_forward`, `last_use_argument` or
+  `last_use_move_only` in those files whose holder set moves only by
+  `cpp2::impl::owner`'s default for a class the trait does not know: it
+  reads the instantiated `owner<H>`, follows the trait's walk of `H`
+  through the `owns_data` specializations and `__cpp2_data` lists Clang
+  instantiated to the classes the default was applied to, and reports
+  when one of them refers (`type_shape::refers`), no holder of the set
+  owns its data otherwise, and the call's result may be moved from: bound
+  to an rvalue reference parameter or the object of a `&&` member
+  function, through `std::move`, `std::forward` and a `CPP2_UFCS` call's
+  lambda, whose instantiated body it reads for its parameters; the
+  translator adds the line of the holder's later use. `src/clang/type_shape.*` holds what the binder and that check
+  read of a class: its borrow markings and whether it refers. A diagnostic in a lowered `.h2` header
   (`lowered_unit::headers`, which the command line fills, its nodes in file
   n for header n - 1) that no location in the main file places is placed in
   the header's map, without notes, and returned under the header. A

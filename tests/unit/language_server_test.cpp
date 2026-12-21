@@ -1393,3 +1393,20 @@ TEST_CASE("language server reports a conversion to std::unique_ptr of a base wit
     CHECK(issues[0].span.begin.line == 4);
     CHECK(issues[0].span.begin.column == 29);
 }
+
+TEST_CASE("language server reports a last use moved past a holder whose Cpp1 class may point into it",
+          "[language-server]") {
+    cppfrontier::language_server server;
+    server.open_document({"file:///holder.cpp2", 1,
+                          "struct holder { const char* p; };\n"
+                          "take: (copy s: std::string) = { _ = s; }\n"
+                          "main: () = {\n    s: std::string = \"text\";\n    h: holder = (s.c_str());\n"
+                          "    take(s);\n    _ = h;\n}\n"});
+    server.check_document("file:///holder.cpp2");
+    const auto issues = server.diagnostics("file:///holder.cpp2", 1);
+    REQUIRE(issues.size() == 1);
+    CHECK(issues[0].code == "unknown-holder-last-use");
+    CHECK(issues[0].severity == cppfrontier::diagnostic_severity::error);
+    CHECK(issues[0].span.begin.line == 6);
+    CHECK(issues[0].message.starts_with("'s' is moved at its last use while 'h' is used later, on line 7,"));
+}

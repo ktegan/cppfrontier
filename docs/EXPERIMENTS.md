@@ -124,7 +124,9 @@ entry here is the reference for its exact rules and implementation.
   decides for a type the translator does not know; by default a class that
   `owner` does not know, as an unspecialized Cpp1 class, owns its data.
   The experiment wraps each holder as `cpp2::impl::known_owner<...>`, so
-  such a class may refer and the name stays unmoved. A move-only value kept
+  such a class may refer and the name stays unmoved; with Clang, where
+  such a class may refer, the default reports `unknown-holder-last-use`
+  instead, which the experiment never does. A move-only value kept
   unmoved then fails `last_use_argument`'s static assertion until it is
   written `move x`. Touches `src/cpp1_expression_renderer.cpp`
   (`last_use_text`), `src/lowering.cpp` (`owned_data_list`, which lists
