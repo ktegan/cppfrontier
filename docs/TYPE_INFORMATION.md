@@ -276,6 +276,12 @@ not with `-translate-only` and not on a translation with other errors.
   everything before the operator, so `x / i / 0` with a `double x` is not
   checked. A divisor that is the literal 0 is `division-by-zero` when the
   division's operands are integers.
+- **Shift counts and pure virtual calls.** A shift by an integer literal
+  that is negative or not less than the width of the left operand's
+  promoted type is `shift-count`, and a call of a pure virtual function on
+  `this` in a constructor or destructor is `pure-virtual-call` (LANGUAGE.md,
+  Safety checks); each reads the operand's integer type or the callee
+  Clang resolves.
 - **Pointers.** Null initialization and assignment, arithmetic and `~` are
   checked on every operand whose type is a pointer, and arithmetic also on
   an array or string literal, which decays to one; an operator that calls

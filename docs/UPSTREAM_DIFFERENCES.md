@@ -1791,10 +1791,11 @@ these differences.
   call joins.
 - A path that ends in `throw` needs nothing initialized, so
   `f: (out x: int) = { throw(1); }` is accepted; upstream rejects it.
-- A function whose result type is written and whose body returns a value
-  must return on every path (`missing-return`, "not every path returns a
-  value"); upstream emits a function that falls off its end. A body with no
-  `return` of a value and a deduced function are not checked.
+- A function whose result type is written and whose body returns a value,
+  or whose result type is visibly not `void` (LANGUAGE.md, Returns), must
+  return on every path (`missing-return`, "not every path returns a
+  value"); upstream emits a function that falls off its end. Another body
+  with no `return` of a value and a deduced function are not checked.
 - An assignment to a name in grouping parentheses, `(x) = v`, initializes
   or assigns it as `x = v` does (`deferred_grouped_target` port); upstream
   rejects the statement.
