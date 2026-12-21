@@ -49,6 +49,25 @@ main: () = {
           "use 'p' before this call, or pass a copy");
 }
 
+TEST_CASE("a rephrased message quotes each name once, and a namespace as Clang names it", "[clang-diag]") {
+    const auto diagnostics = cppfrontier::test::compile_phrased(R"(N: namespace = { a: int = 1; }
+point: @struct type = { x: int; y: int; }
+main: () = {
+    _ = N::c;
+    _ = ::zz;
+    p: point = (1, 2);
+    _ = p.xx;
+    _ = std::strng();
+}
+)", {}).diagnostics;
+    auto messages = std::vector<std::string>{};
+    for (const auto& value : diagnostics) messages.push_back(value.message);
+    CHECK(messages == std::vector<std::string>{"namespace 'N' has no member 'c'",
+                                               "the global namespace has no member 'zz'",
+                                               "'point' has no member 'xx'",
+                                               "namespace 'std' has no member 'strng'; did you mean 'string'?"});
+}
+
 namespace {
 
 // The diagnostics of a program with `prelude` before it whose holder `h`,

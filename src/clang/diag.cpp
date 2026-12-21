@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cctype>
 #include <map>
+#include <optional>
 #include <regex>
 #include <set>
 #include <span>
@@ -291,6 +292,7 @@ void diag_translator::HandleDiagnostic(DiagnosticsEngine::Level level, const Dia
     report.message = message.str().str();
     for (unsigned index = 0; index < info.getNumArgs(); ++index) {
         auto text = std::string{};
+        auto spelled = std::optional<std::string>{};
         switch (const auto kind = info.getArgKind(index)) {
         case DiagnosticsEngine::ak_std_string: text = info.getArgStdStr(index); break;
         case DiagnosticsEngine::ak_c_string: text = info.getArgCStr(index); break;
@@ -298,6 +300,7 @@ void diag_translator::HandleDiagnostic(DiagnosticsEngine::Level level, const Dia
         case DiagnosticsEngine::ak_uint: text = std::to_string(info.getArgUInt(index)); break;
         case DiagnosticsEngine::ak_identifierinfo:
             if (const auto* identifier = info.getArgIdentifier(index)) text = identifier->getName().str();
+            spelled = "'" + text + "'";
             break;
         // Not an AST node, which ConvertArgToString formats.
         case DiagnosticsEngine::ak_tokenkind: {
@@ -312,10 +315,12 @@ void diag_translator::HandleDiagnostic(DiagnosticsEngine::Level level, const Dia
             auto output = SmallString<64>{};
             engine->ConvertArgToString(kind, info.getRawArg(index), {}, {}, {}, output, {});
             text = output.str().str();
+            spelled = text;
             if (text.size() >= 2 && text.front() == '\'' && text.back() == '\'') text = text.substr(1, text.size() - 2);
             break;
         }
         }
+        report.spelled.push_back(spelled ? std::move(*spelled) : text);
         report.arguments.push_back(std::move(text));
     }
     if (info.hasSourceManager()) {

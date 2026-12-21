@@ -23,6 +23,11 @@ auto argument(const clang_report& report, std::size_t index) -> std::string {
     return index < report.arguments.size() ? report.arguments[index] : std::string{};
 }
 
+// The `index`th argument as Clang's message shows it: `'N'`, `namespace 'N'`.
+auto shown(const clang_report& report, std::size_t index) -> std::string {
+    return index < report.spelled.size() ? report.spelled[index] : std::string{};
+}
+
 auto note_with(const clang_report_group& group, std::string_view text) -> const clang_report* {
     for (const auto& note : group.notes) {
         if (note.message.find(text) != std::string::npos) return &note;
@@ -226,18 +231,18 @@ auto table() -> const std::map<unsigned, phrase_function>& {
             auto count = 0;
             for (const auto& note : group.notes) count += candidate_note(note.id) ? 1 : 0;
             return {.code = "ambiguous-call",
-                    .message = "call to '" + argument(group.primary, 0) + "' is ambiguous: " +
+                    .message = "call to " + shown(group.primary, 0) + " is ambiguous: " +
                         std::to_string(count) + " overloads match equally well"};
         }},
         {diag::err_ovl_deleted_init, [](const clang_report_group& group, node_kind) -> phrased {
             return {.code = "deleted-copy",
-                    .message = "'" + argument(group.primary, 0) +
-                        "' cannot be copied: its copy constructor is deleted; is this the last use, or should it "
+                    .message = shown(group.primary, 0) +
+                        " cannot be copied: its copy constructor is deleted; is this the last use, or should it "
                         "be 'move'd?",
                     .at = phrased::place::range};
         }},
         {diag::err_ovl_deleted_call, [](const clang_report_group& group, node_kind) -> phrased {
-            return {.code = "deleted-function", .message = "'" + argument(group.primary, 1) + "' is deleted"};
+            return {.code = "deleted-function", .message = shown(group.primary, 1) + " is deleted"};
         }},
         {diag::err_ovl_deleted_oper, [](const clang_report_group& group, node_kind) -> phrased {
             const auto operation = argument(group.primary, 0);
@@ -249,20 +254,20 @@ auto table() -> const std::map<unsigned, phrase_function>& {
         }},
         {diag::err_no_member, [](const clang_report_group& group, node_kind) -> phrased {
             return {.code = "no-member",
-                    .message = "'" + argument(group.primary, 1) + "' has no member '" + argument(group.primary, 0) + "'"};
+                    .message = shown(group.primary, 1) + " has no member " + shown(group.primary, 0)};
         }},
         {diag::err_no_member_suggest, [](const clang_report_group& group, node_kind) -> phrased {
             return {.code = "no-member",
-                    .message = "'" + argument(group.primary, 1) + "' has no member '" + argument(group.primary, 0) +
-                        "'; did you mean '" + argument(group.primary, 3) + "'?"};
+                    .message = shown(group.primary, 1) + " has no member " + shown(group.primary, 0) +
+                        "; did you mean " + shown(group.primary, 3) + "?"};
         }},
         {diag::err_undeclared_var_use, [](const clang_report_group& group, node_kind) -> phrased {
-            return {.code = "undeclared-name", .message = "'" + argument(group.primary, 0) + "' is not declared"};
+            return {.code = "undeclared-name", .message = shown(group.primary, 0) + " is not declared"};
         }},
         {diag::err_undeclared_use_suggest, [](const clang_report_group& group, node_kind) -> phrased {
             return {.code = "undeclared-name",
-                    .message = "'" + argument(group.primary, 0) + "' is not declared; did you mean '" +
-                        argument(group.primary, 1) + "'?"};
+                    .message = shown(group.primary, 0) + " is not declared; did you mean " +
+                        shown(group.primary, 1) + "?"};
         }},
         {diag::err_init_conversion_failed, [](const clang_report_group& group, node_kind) -> phrased {
             return {.code = "no-conversion", .message = group.primary.message, .clang_text = true, .notes_explain = true};
@@ -270,20 +275,20 @@ auto table() -> const std::map<unsigned, phrase_function>& {
         {diag::err_typecheck_nonviable_condition, [](const clang_report_group& group, node_kind) -> phrased {
             if (argument(group.primary, 0) == "1") {
                 return {.code = "return-conversion",
-                        .message = "cannot return '" + argument(group.primary, 1) +
-                            "' from a function whose return type is '" + argument(group.primary, 2) + "'"};
+                        .message = "cannot return " + shown(group.primary, 1) +
+                            " from a function whose return type is " + shown(group.primary, 2)};
             }
             return {.code = "no-conversion",
-                    .message = "no conversion from '" + argument(group.primary, 1) + "' to '" +
-                        argument(group.primary, 2) + "'"};
+                    .message = "no conversion from " + shown(group.primary, 1) + " to " +
+                        shown(group.primary, 2)};
         }},
         {diag::err_ovl_no_viable_member_function_in_call, [](const clang_report_group& group, node_kind) -> phrased {
             if (const auto* note = note_with(group, "no known conversion from")) {
                 return {.code = "argument-conversion",
-                        .message = "no '" + argument(group.primary, 0) + "' takes '" + quoted(note->message, 0) + "'"};
+                        .message = "no " + shown(group.primary, 0) + " takes '" + quoted(note->message, 0) + "'"};
             }
             return {.code = "no-viable-call",
-                    .message = "no member '" + argument(group.primary, 0) + "' can be called with these arguments"};
+                    .message = "no member " + shown(group.primary, 0) + " can be called with these arguments"};
         }},
         {diag::err_ovl_no_viable_function_in_init, [](const clang_report_group& group, node_kind) -> phrased {
             static const auto counts =
@@ -301,16 +306,16 @@ auto table() -> const std::map<unsigned, phrase_function>& {
                 auto list = std::string{};
                 for (const auto& value : takes) list += (list.empty() ? "" : " or ") + value;
                 return {.code = "constructor-arguments",
-                        .message = "'" + argument(group.primary, 0) + "' cannot be constructed from " +
+                        .message = shown(group.primary, 0) + " cannot be constructed from " +
                             plural(given, "argument") + "; its constructors take " + list};
             }
             return {.code = "constructor-arguments",
-                    .message = "no constructor of '" + argument(group.primary, 0) + "' accepts these arguments"};
+                    .message = "no constructor of " + shown(group.primary, 0) + " accepts these arguments"};
         }},
         {diag::err_typecheck_invalid_operands, [](const clang_report_group& group, node_kind) -> phrased {
             return {.code = "invalid-operands",
-                    .message = "no operator takes operands of types '" + argument(group.primary, 0) + "' and '" +
-                        argument(group.primary, 1) + "'"};
+                    .message = "no operator takes operands of types " + shown(group.primary, 0) + " and " +
+                        shown(group.primary, 1)};
         }},
         {diag::err_typecheck_assign_const, [](const clang_report_group& group, node_kind) -> phrased {
             return {.code = "assign-to-const",

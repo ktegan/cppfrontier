@@ -27,6 +27,10 @@ struct clang_report final {
     std::string message;
     // Each argument's text, with Cpp2 types and without quotes.
     std::vector<std::string> arguments;
+    // Each argument as Clang's message shows it, with Cpp2 types: a name or
+    // type in quotes, a declaration context as `namespace 'N'` or `the
+    // global namespace`, a text as given.
+    std::vector<std::string> spelled;
     // The offsets in the translated file of the location and of the first
     // range's beginning; a macro argument's is where it is spelled.
     std::optional<std::uint32_t> offset;
