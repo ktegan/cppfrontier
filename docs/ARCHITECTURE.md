@@ -982,9 +982,17 @@ translator and Clang, and none of them includes Clang's:
   when one of them refers (`type_shape::refers`), no holder of the set
   owns its data otherwise, and the call's result may be moved from: bound
   to an rvalue reference parameter or the object of a `&&` member
-  function, through `std::move`, `std::forward` and a `CPP2_UFCS` call's
-  lambda, whose instantiated body it reads for its parameters; the
-  translator adds the line of the holder's later use. `src/clang/type_shape.*` holds what the binder and that check
+  function, through `std::move` and `std::forward`. A forwarding reference
+  parameter of a function template moves it only where the instantiated
+  body moves that parameter, and an argument that a function's braced
+  result binds to a reference member, `return {f, std::forward<T>(p)};`,
+  only where a member function called on that result moves the member.
+  These two general rules follow a `CPP2_UFCS` call's object and arguments
+  through the runtime's `ufcs_function`, `ufcs_receiver` and the lambda into
+  the call the lambda makes, without naming them; the unit tests of UFCS
+  calls that move and that do not (`[clang-diag]`) check that the runtime
+  still has that shape. The translator adds the line of the holder's later
+  use. `src/clang/type_shape.*` holds what the binder and that check
   read of a class: its borrow markings and whether it refers. A diagnostic in a lowered `.h2` header
   (`lowered_unit::headers`, which the command line fills, its nodes in file
   n for header n - 1) that no location in the main file places is placed in

@@ -9,6 +9,7 @@
 #include <clang/Lex/Lexer.h>
 
 #include <algorithm>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -40,33 +41,30 @@ struct finding final {
 };
 
 // The expressions that may be moved from: bound to an rvalue reference
-// parameter, or the object of a `&&` member function. A parameter is moved
-// from where it is so used, also through `std::move` or `std::forward`; a
-// `CPP2_UFCS` call's object and arguments are its lambda's parameters.
+// parameter, or the object of a `&&` member function, also through
+// `std::move` and `std::forward`. A forwarding reference `T&&` of a function
+// template moves its argument where the instantiated body moves the parameter,
+// and a function's result made braced, `return {a, std::forward<T>(p)};`, the
+// argument of `p` where a member function of it moves the reference member
+// that `p` initializes. So a `CPP2_UFCS` call's object and arguments are
+// followed into its lambda's body.
 class moves final {
 public:
     auto call(const CallExpr* value) -> void {
-        if (const auto* member = dyn_cast<CXXMemberCallExpr>(value)) {
-            if (const auto* method = member->getMethodDecl(); method && method->getRefQualifier() == RQ_RValue) {
-                consume(member->getImplicitObjectArgument());
-            }
-        }
+        // `std::move(x)` and `std::forward<T>(x)` are seen through.
+        if (strip(value) != value) return;
         const auto* function = value->getDirectCallee();
-        if (function == nullptr) return;
-        const auto* method = dyn_cast<CXXMethodDecl>(function);
+        const auto* method = dyn_cast_or_null<CXXMethodDecl>(function);
         // A member operator's first argument is its object.
         const auto object = isa<CXXOperatorCallExpr>(value) && method && method->isInstance() ? 1u : 0u;
-        if (object > value->getNumArgs()) return;
-        if (const auto* lambda = ufcs_lambda(method)) {
-            // `ufcs_function`'s argument is the lambda's object, parameter 0;
-            // `ufcs_receiver`'s arguments are the lambda's next parameters.
-            const auto first = method->getParent()->getName() == "ufcs_function" ? 0u : 1u;
-            for (auto index = object; index < value->getNumArgs(); ++index) {
-                links_.push_back({strip(value->getArg(index)), lambda, first + index - object});
-            }
-            return;
+        const auto* member = dyn_cast<CXXMemberCallExpr>(value);
+        const auto* receiver = member ? member->getImplicitObjectArgument()
+            : object == 1 && value->getNumArgs() > 0 ? value->getArg(0) : nullptr;
+        if (receiver != nullptr && method != nullptr) {
+            if (method->getRefQualifier() == RQ_RValue) consume(receiver);
+            hand_over(receiver, method);
         }
-        if (object == 1 && method->getRefQualifier() == RQ_RValue) consume(value->getArg(0));
+        if (function == nullptr || object > value->getNumArgs()) return;
         bind(function, value->getArgs() + object, value->getNumArgs() - object);
     }
 
@@ -75,29 +73,25 @@ public:
     }
 
     // Whether `value` may be moved from.
-    auto moved(const Expr* value) -> bool {
-        value = strip(value);
-        if (expressions_.contains(value)) return true;
-        // Scanning a lambda's body may add links.
-        for (std::size_t index = 0; index < links_.size(); ++index) {
-            const auto found = links_[index];
-            if (found.argument == value && lambda_moves(found.lambda, found.parameter)) return true;
-        }
-        return false;
-    }
+    auto moved(const Expr* value) -> bool { return moved_key(key(value)); }
 
 private:
-    struct link final {
-        const Expr* argument;
-        const CXXRecordDecl* lambda;
-        unsigned parameter;
+    // A parameter of a function's definition, or a member of the object of a
+    // member function, that the function may move from.
+    struct target final {
+        const FunctionDecl* function;
+        const ValueDecl* moved;
+        auto operator<=>(const target&) const = default;
     };
-    std::set<const Expr*> expressions_;
-    std::set<const ParmVarDecl*> parameters_;
-    std::vector<link> links_;
+    // The keys of what is moved: a parameter, a member of `this`, or another expression.
+    std::set<const void*> consumed_;
+    std::multimap<const void*, target> links_;
     std::set<const FunctionDecl*> scanned_;
+    std::map<target, bool> results_;
+    // Each function's braced result's reference members that its parameters initialize.
+    std::map<const FunctionDecl*, std::vector<std::pair<unsigned, const FieldDecl*>>> braced_;
 
-    // The body of a lambda's call operator, whose moves this records.
+    // A body, whose moves this records; an unevaluated operand moves nothing.
     class body final : public RecursiveASTVisitor<body> {
     public:
         explicit body(moves& found) : found_{found} {}
@@ -109,6 +103,9 @@ private:
             found_.construct(value);
             return true;
         }
+        auto TraverseRequiresExpr(RequiresExpr*) -> bool { return true; }
+        auto TraverseUnaryExprOrTypeTraitExpr(UnaryExprOrTypeTraitExpr*) -> bool { return true; }
+        auto TraverseCXXNoexceptExpr(CXXNoexceptExpr*) -> bool { return true; }
 
     private:
         moves& found_;
@@ -129,49 +126,123 @@ private:
         }
     }
 
-    auto consume(const Expr* value) -> void {
-        if (value == nullptr) return;
+    // What moving `value` moves: the parameter or member of `this` it names, else `value` itself.
+    static auto key(const Expr* value) -> const void* {
         value = strip(value);
-        expressions_.insert(value);
-        if (const auto* reference = dyn_cast<DeclRefExpr>(value)) {
-            if (const auto* parameter = dyn_cast<ParmVarDecl>(reference->getDecl())) parameters_.insert(parameter);
+        if (const auto* reference = dyn_cast<DeclRefExpr>(value); reference && isa<ParmVarDecl>(reference->getDecl())) {
+            return reference->getDecl();
         }
+        if (const auto* member = dyn_cast<MemberExpr>(value); member && isa<CXXThisExpr>(member->getBase()->IgnoreParenImpCasts())) {
+            return member->getMemberDecl();
+        }
+        return value;
     }
 
-    // The arguments of `function` that bind its rvalue reference parameters.
+    auto consume(const Expr* value) -> void {
+        if (value != nullptr) consumed_.insert(key(value));
+    }
+
+    auto link(const Expr* value, const FunctionDecl* function, const ValueDecl* moved) -> void {
+        links_.emplace(key(value), target{function, moved});
+    }
+
+    auto moved_key(const void* found) -> bool {
+        if (consumed_.contains(found)) return true;
+        auto targets = std::vector<target>{};
+        for (auto [at, end] = links_.equal_range(found); at != end; ++at) targets.push_back(at->second);
+        return std::ranges::any_of(targets, [&](const target& value) { return moves_through(value); });
+    }
+
+    // Whether the body of `value.function` moves from `value.moved`. A
+    // function that reaches itself again is taken not to.
+    auto moves_through(const target& value) -> bool {
+        if (const auto found = results_.find(value); found != results_.end()) return found->second;
+        results_.emplace(value, false);
+        if (scanned_.insert(value.function).second) {
+            auto visitor = body{*this};
+            if (const auto* constructor = dyn_cast<CXXConstructorDecl>(value.function)) {
+                for (const auto* initializer : constructor->inits()) visitor.TraverseStmt(initializer->getInit());
+            }
+            visitor.TraverseStmt(value.function->getBody());
+        }
+        return results_[value] = moved_key(value.moved);
+    }
+
+    // The arguments of `function` that bind its rvalue reference parameters;
+    // a forwarding reference's, where the body that Clang has moves it.
     auto bind(const FunctionDecl* function, const Expr* const* arguments, unsigned count) -> void {
+        const FunctionDecl* definition = nullptr;
+        const auto body = function->hasBody(definition) && definition->getNumParams() == function->getNumParams();
         for (unsigned index = 0; index < count && index < function->getNumParams(); ++index) {
-            if (function->getParamDecl(index)->getType()->isRValueReferenceType()) consume(arguments[index]);
+            if (!function->getParamDecl(index)->getType()->isRValueReferenceType()) continue;
+            if (body && forwarding(function, index)) link(arguments[index], definition, definition->getParamDecl(index));
+            else consume(arguments[index]);
         }
     }
 
-    // The lambda of `cpp2::impl::ufcs_function` or `ufcs_receiver` whose call
-    // operator is `method`.
-    static auto ufcs_lambda(const CXXMethodDecl* method) -> const CXXRecordDecl* {
-        if (method == nullptr || method->getOverloadedOperator() != OO_Call) return nullptr;
-        const auto* runtime = dyn_cast<ClassTemplateSpecializationDecl>(method->getParent());
-        if (runtime == nullptr || !runtime->getIdentifier() ||
-            (runtime->getName() != "ufcs_function" && runtime->getName() != "ufcs_receiver")) {
-            return nullptr;
+    // Whether parameter `index` of `function` is a forwarding reference of
+    // the function template it is a specialization of.
+    static auto forwarding(const FunctionDecl* function, unsigned index) -> bool {
+        const auto* primary = function->getPrimaryTemplate();
+        if (primary == nullptr) return false;
+        const auto* pattern = primary->getTemplatedDecl();
+        const auto depth = primary->getTemplateParameters()->getDepth();
+        auto at = 0u;
+        for (const auto* written : pattern->parameters()) {
+            const auto count = written->isParameterPack() ? function->getNumParams() + 1 - pattern->getNumParams() : 1u;
+            if (index < at + count) {
+                auto type = written->getType();
+                if (const auto* pack = type->getAs<PackExpansionType>()) type = pack->getPattern();
+                const auto* reference = type->getAs<RValueReferenceType>();
+                if (reference == nullptr || reference->getPointeeType().hasQualifiers()) return false;
+                const auto* parameter = reference->getPointeeType()->getAs<TemplateTypeParmType>();
+                return parameter != nullptr && parameter->getDepth() == depth;
+            }
+            at += count;
         }
-        const auto& arguments = runtime->getTemplateArgs();
-        if (arguments.size() == 0 || arguments[0].getKind() != TemplateArgument::Type) return nullptr;
-        const auto* lambda = arguments[0].getAsType()->getAsCXXRecordDecl();
-        return lambda != nullptr && lambda->isLambda() ? lambda : nullptr;
+        return false;
     }
 
-    // Whether a call operator of `lambda` moves from its parameter `index`.
-    auto lambda_moves(const CXXRecordDecl* lambda, unsigned index) -> bool {
-        const auto* pattern = lambda->getLambdaCallOperator();
-        const auto* generic = pattern != nullptr ? pattern->getDescribedFunctionTemplate() : nullptr;
-        auto operators = std::vector<const FunctionDecl*>{};
-        if (generic == nullptr) operators.push_back(pattern);
-        else for (const auto* specialization : generic->specializations()) operators.push_back(specialization);
-        return std::ranges::any_of(operators, [&](const FunctionDecl* function) {
-            if (function == nullptr || !function->hasBody() || index >= function->getNumParams()) return false;
-            if (scanned_.insert(function).second) body{*this}.TraverseStmt(function->getBody());
-            return parameters_.contains(function->getParamDecl(index));
-        });
+    // An object `made` by a call whose function returns it braced: each
+    // argument that initializes a reference member is moved where `method`,
+    // called on the object, moves that member.
+    auto hand_over(const Expr* made, const CXXMethodDecl* method) -> void {
+        const auto* call = dyn_cast<CallExpr>(idioms::strip(made));
+        const auto* function = call ? call->getDirectCallee() : nullptr;
+        if (function == nullptr) return;
+        const auto* maker = dyn_cast<CXXMethodDecl>(function);
+        const auto object = isa<CXXOperatorCallExpr>(call) && maker && maker->isInstance() ? 1u : 0u;
+        for (const auto& [index, field] : braced(function)) {
+            if (index + object < call->getNumArgs() && field->getParent() == method->getParent()) {
+                link(call->getArg(index + object), method, field);
+            }
+        }
+    }
+
+    // The parameters of `function` that its braced result's reference
+    // members bind, `return {a, std::forward<T>(p)};`, with those members.
+    auto braced(const FunctionDecl* function) -> const std::vector<std::pair<unsigned, const FieldDecl*>>& {
+        if (const auto found = braced_.find(function); found != braced_.end()) return found->second;
+        auto& result = braced_[function];
+        const auto* record = function->getReturnType()->getAsCXXRecordDecl();
+        if (record == nullptr || !record->hasDefinition() ||
+            std::ranges::none_of(record->fields(), [](const FieldDecl* field) { return field->getType()->isReferenceType(); })) {
+            return result;
+        }
+        const auto* body = dyn_cast_or_null<CompoundStmt>(function->getBody());
+        const auto* last = body != nullptr && !body->body_empty() ? dyn_cast<ReturnStmt>(body->body_back()) : nullptr;
+        const auto* list = last != nullptr && last->getRetValue() ? dyn_cast<InitListExpr>(idioms::strip(last->getRetValue())) : nullptr;
+        if (list == nullptr) return result;
+        auto index = 0u;
+        for (const auto* field : record->getDefinition()->fields()) {
+            if (index >= list->getNumInits()) break;
+            const auto* reference = dyn_cast<DeclRefExpr>(strip(list->getInit(index++)));
+            const auto* parameter = reference ? dyn_cast<ParmVarDecl>(reference->getDecl()) : nullptr;
+            if (field->getType()->isReferenceType() && parameter && parameter->getDeclContext() == function) {
+                result.emplace_back(parameter->getFunctionScopeIndex(), field);
+            }
+        }
+        return result;
     }
 };
 

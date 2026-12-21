@@ -2484,7 +2484,11 @@ leaves open.
   use may move `s`: Clang binds it to an rvalue reference parameter, as a
   by-value parameter's move constructor does, or calls a `&&` member
   function on it, also through a UFCS call, and its type is not trivially
-  copyable; `v.size()` or `m.contains(s)` at the last use is not reported.
+  copyable; a forwarding reference parameter, as a `forward` parameter's,
+  moves it only where the instantiated body moves that parameter, so
+  `v.size()`, `m.contains(s)` or `look(s)` for
+  `look: (forward x) = std::cout << x.size();` at the last use is not
+  reported.
   The generated code is the same. The fix is a specialization of
   `cpp2::owns_data<C>`: `std::false_type`, which copies at such last uses,
   or `std::true_type` if `C` owns what it points to

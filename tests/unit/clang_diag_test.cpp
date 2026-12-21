@@ -175,6 +175,33 @@ main: () = {
     CHECK(program("s: std::array<char, 8> = ();", "t := s; _ = t;").empty());
 }
 
+TEST_CASE("a forwarding reference parameter moves an unknown Cpp1 holder's last use where its body moves it",
+          "[clang-diag][last-use]") {
+    const auto program = [](const std::string& functions, const std::string& use) {
+        return codes(cppfrontier::test::compile_phrased("struct holder { const char* p; };\n" + functions + R"(
+main: () = {
+    s: std::string = "a string long enough to live on the heap";
+    h: holder = (s.data());
+    )" + use + R"(
+    std::cout << h.p << "\n";
+}
+)", {}).diagnostics);
+    };
+    const auto reported = std::vector<std::string>{"unknown-holder-last-use"};
+    const auto peek = std::string{"template <typename T> void peek(T&& x) { std::cout << x.size(); }\n"};
+    const auto keep = std::string{"template <typename T> void keep(T&& x) { static std::vector<std::string> all; "
+                                  "all.push_back(std::forward<T>(x)); }\n"};
+    CHECK(program(peek, "peek(s);").empty());
+    CHECK(program(peek, "s.peek();").empty());
+    CHECK(program("look: (forward x) = std::cout << x.size();", "look(s);").empty());
+    CHECK(program(keep, "keep(s);") == reported);
+    CHECK(program(keep, "s.keep();") == reported);
+    CHECK(program("store: (forward x) = { v: std::vector<std::string> = (); v.push_back(x); }", "store(s);") ==
+          reported);
+    // A by-value parameter that the UFCS call's lambda passes the object to.
+    CHECK(program("take: (copy t: std::string) = { _ = t.size(); }", "s.take();") == reported);
+}
+
 TEST_CASE("translation without Clang moves a last use past an unknown Cpp1 holder without an error", "[clang-diag][last-use]") {
     const auto result = cppfrontier::translator{}.translate_source(R"(struct holder { const char* p; };
 take: (copy s: std::string) = std::cout << s.size() << "\n";
