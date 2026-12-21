@@ -371,7 +371,7 @@ parameter-hides-default a default initializer that names something a parameter o
 parameter-initializer-not-expression a parameter default that is not an expression
 parameter-pack-position a parameter pack that is not last
 parameter-pack-type a malformed parameter pack type
-pointer-arithmetic arithmetic on an address `x&`, and (Clang) on any other pointer
+pointer-arithmetic arithmetic on an address `x&`, and (Clang) on any other pointer, outside an `unsafe` block
 pointer-bitwise (Clang) a bitwise operation on a pointer
 pointer-null-assignment (Clang) a pointer assigned null or an integer
 pointer-null-initialization (Clang) a pointer initialized with null or an integer

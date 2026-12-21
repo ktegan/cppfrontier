@@ -11,7 +11,9 @@ Explores: a new feature.
 bounds-checked, `p*` is not null-checked, `/` and `%` do not check for a
 zero divisor, and comparisons are plain Cpp1 comparisons, so a mixed-sign
 comparison is accepted. With [`-checked-arithmetic`](checked-arithmetic.md),
-its arithmetic is unchecked too. This covers everything
+its arithmetic is unchecked too. Pointer arithmetic, `p + n`, `p - n`,
+`p - q`, `p[i]`, `p++`, `p--`, `p += n`, `p -= n` and `x& + 1`, which is
+`pointer-arithmetic` elsewhere, is permitted on any pointer. This covers everything
 lexically inside the block, including function expressions, their default
 arguments and string interpolations. The checks resume after the closing `}`.
 
@@ -35,21 +37,24 @@ out-of-range subscript or a null dereference is undefined behavior again.
 
 ## Prior art
 
-- **Rust's `unsafe` blocks** use the same keyword and block form, but mean
-  something else. A Rust `unsafe` block permits extra operations, such as
-  dereferencing a raw pointer; it does not remove checks, and slice indexing
-  is still bounds-checked inside it. Here nothing new is permitted; existing
-  checks are dropped.
+- **Rust's `unsafe` blocks** use the same keyword and block form. A Rust
+  `unsafe` block permits extra operations, such as dereferencing a raw
+  pointer and `ptr.add(n)`; it does not remove checks, and slice indexing
+  is still bounds-checked inside it. Here pointer arithmetic is permitted
+  too, and the run-time checks are also dropped.
 - **C#'s `unchecked` block** turns off integer overflow checking for the
   statements inside it, a scoped opt-out like this one but for arithmetic
-  only. C#'s `unsafe` context, like Rust's, permits pointer operations.
+  only. C#'s `unsafe` context, like Rust's, permits pointer operations,
+  pointer arithmetic included, as this block does.
 - **Ada's `pragma Suppress`** (for example `Index_Check` or
   `Division_Check`) removes named runtime checks for a declarative region.
   It is closer in meaning and finer-grained: it names the checks to drop,
   where `unsafe` drops all of them.
 - **cppfront** has the file-wide `-no-*-checks` flags and per-expression
-  functions such as `cpp2::unchecked_cmp_less` and `unchecked_narrow`. The
-  block form is new to this project.
+  functions such as `cpp2::unchecked_cmp_less`, `unchecked_narrow` and
+  `unchecked_subscript`, to which this project adds `unchecked_offset` and
+  `unchecked_difference` for pointer arithmetic. The block form is new to
+  this project.
 
 ## Example
 
@@ -132,8 +137,11 @@ The line classifier (`src/source.cpp`) treats a file-scope line beginning
   `unsafe` blocks are allowed.
 - That includes the translator's mixed-sign comparison check: `i < u` with
   `i: int` and `u: u32` is an error outside the block and a plain Cpp1 `<`
-  inside it. Other diagnostics, such as definite initialization and the
-  rejection of null and arithmetic on pointers, still apply.
+  inside it. Pointer arithmetic (`pointer-arithmetic`) is permitted, on
+  any pointer, both the typed check and the check of an address `x& + 1`
+  that runs without types. Other diagnostics, such as definite
+  initialization, the rejection of a null pointer and `p~`
+  (`pointer-bitwise`), still apply.
 - The block is a scope like `{ ... }`: names declared in it end at its `}`,
   and last-use moves and definite initialization treat it as a block.
 

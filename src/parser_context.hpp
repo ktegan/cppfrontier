@@ -533,6 +533,11 @@ public:
         return std::exchange(deduced_return_, value);
     }
     [[nodiscard]] auto deduced_return() const noexcept -> bool { return deduced_return_; }
+    // The `unsafe` blocks parsed so far, inside which pointer arithmetic on
+    // an address is permitted, also in a function expression, which is
+    // parsed after the block that holds it.
+    auto add_unsafe_block(source_span span) -> void { unsafe_blocks_.push_back(span); }
+    [[nodiscard]] auto in_unsafe_block(source_position at) const -> bool;
 
 private:
     const source_text* source_;
@@ -544,6 +549,7 @@ private:
     const experiment_set* experiments_;
     std::vector<source_span> binding_operators_;
     bool deduced_return_ = false;
+    std::vector<source_span> unsafe_blocks_;
 
     auto check_pattern_tests(const parsed_expression& value, std::size_t begin, std::size_t end,
                              std::vector<statement::binding>* bindings) -> void;

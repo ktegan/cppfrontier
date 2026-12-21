@@ -2193,3 +2193,26 @@ TEST_CASE("'this&' escaping before every member is initialized is use-before-ini
         CHECK(codes(body) == std::vector<std::string>{});
     }
 }
+
+TEST_CASE("pointer arithmetic is written with the runtime's opt-outs", "[safety][pointers]") {
+    const auto result = test_support::translate_checked(
+        "f: (pp: **char, a: std::array<int, 3>) -> int = {\n"
+        "    first := unchecked_subscript(pp, 0)&;\n"
+        "    p: *const int = a.data();\n"
+        "    q := unchecked_offset(p, 2);\n"
+        "    _ = first;\n"
+        "    return unchecked_subscript(p, 1) + unchecked_difference(q, p);\n"
+        "}\n"
+        "g: (p: *int) -> *int = p + 1;\n");
+    INFO(result.cpp1);
+    // A reference result is no view of a scalar argument of another type, as
+    // `unchecked_subscript(pp, 0)`'s `char*&` is not of its index.
+    CHECK(std::ranges::none_of(result.diagnostics, [](const auto& issue) { return issue.code != "pointer-arithmetic"; }));
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().span.begin.line == 8);
+    CHECK(result.diagnostics.front().message.find("opt out with 'unchecked_subscript(p, i)', "
+                                                  "'unchecked_offset(p, n)' or 'unchecked_difference(p, q)'") !=
+          std::string::npos);
+    CHECK(result.cpp1.find("cpp2::unchecked_offset(p, 2)") != std::string::npos);
+    CHECK(result.cpp1.find("cpp2::unchecked_difference(q, p)") != std::string::npos);
+}

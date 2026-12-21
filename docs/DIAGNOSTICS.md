@@ -381,7 +381,7 @@ Clang gives the Cpp2 code.
 | `parameter-initializer-not-expression` | a parameter default that is not an expression |  |
 | `parameter-pack-position` | a parameter pack that is not last | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Parameter packs |
 | `parameter-pack-type` | a malformed parameter pack type | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Templates |
-| `pointer-arithmetic` | arithmetic on an address `x&`, and (Clang) on any other pointer | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Arithmetic on an address |
+| `pointer-arithmetic` | arithmetic on an address `x&`, and (Clang) on any other pointer, outside an `unsafe` block | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Arithmetic on an address |
 | `pointer-bitwise` | (Clang) a bitwise operation on a pointer | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Arithmetic on an address |
 | `pointer-null-assignment` | (Clang) a pointer assigned null or an integer | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Null pointers |
 | `pointer-null-initialization` | (Clang) a pointer initialized with null or an integer | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Null pointers |

@@ -118,6 +118,7 @@ constexpr std::array support_names{
     std::string_view{"unchecked_cmp_greater"},
     std::string_view{"unchecked_cmp_greater_eq"}, std::string_view{"unchecked_div"},
     std::string_view{"unchecked_dereference"}, std::string_view{"unchecked_subscript"},
+    std::string_view{"unchecked_offset"}, std::string_view{"unchecked_difference"},
     std::string_view{"finally"}, std::string_view{"cpp1_ref"},
     std::string_view{"cpp1_rvalue_ref"},
 };

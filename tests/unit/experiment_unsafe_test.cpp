@@ -216,3 +216,33 @@ TEST_CASE("an unsafe block in one function leaves the checks of the others on",
     CHECK(ok.cpp1.find("return CPP2_ASSERT_IN_BOUNDS(v, n);") != std::string::npos);
     CHECK(ok.cpp1.find("return v[n];") != std::string::npos);
 }
+
+TEST_CASE("an unsafe block permits pointer arithmetic inside it only", "[experiments][unsafe][pointers]") {
+    const auto source = std::string{
+        "f: (a: std::array<int, 3>) -> int = {\n"
+        "    p: *const int = a.data();\n"
+        "    unsafe {\n"
+        "        x := 0;\n"
+        "        q := p + 1;\n"
+        "        q++;\n"
+        "        y := (x&) + 0;\n"
+        "        at := :(s: *const int) -> int = s[1];\n"
+        "        _ = (q - p) + y* + at(p) + p[0];\n"
+        "    }\n"
+        "    z := 0;\n"
+        "    _ = (z&) + 1;\n"
+        "    return p[1];\n"
+        "}\n"};
+    const auto result = translate(source);
+    INFO(result.cpp1);
+    const auto arithmetic = std::ranges::count(result.diagnostics, std::string{"pointer-arithmetic"},
+                                               &cppfrontier::diagnostic::code);
+    CHECK(has_diagnostic(result, "pointer-arithmetic", 12));
+    CHECK(arithmetic == 1);
+    auto checked = source;
+    checked.replace(checked.find("    _ = (z&) + 1;\n"), 18, "");
+    const auto typed = translate(checked);
+    CHECK(has_diagnostic(typed, "pointer-arithmetic", 12));
+    CHECK(std::ranges::count(typed.diagnostics, std::string{"pointer-arithmetic"}, &cppfrontier::diagnostic::code) ==
+          1);
+}

@@ -1490,7 +1490,8 @@ auto source_text(const expression_text& tree, std::size_t begin, std::size_t end
 using pack_test = std::function<bool(std::string_view)>;
 
 auto find_expression_problem(const expression_text& tree, bool statement, bool list,
-                             bool try_operator, bool comprehension, const pack_test& is_pack)
+                             bool try_operator, bool comprehension, bool address_arithmetic,
+                             const pack_test& is_pack)
     -> std::optional<expression_problem>;
 
 // Why the inspect expression at `tree.tokens[start]` does not parse: the first
@@ -1503,7 +1504,7 @@ struct inspect_fault final {
 };
 
 auto find_inspect_fault(const expression_text& tree, std::size_t start, bool try_operator,
-                        bool comprehension, const pack_test& is_pack) -> inspect_fault {
+                        bool comprehension, bool address_arithmetic, const pack_test& is_pack) -> inspect_fault {
     const auto& tokens = tree.tokens;
     const auto text = [&](std::size_t at) -> std::string_view {
         return at < tokens.size() ? std::string_view{tokens[at].text} : "";
@@ -1528,7 +1529,7 @@ auto find_inspect_fault(const expression_text& tree, std::size_t start, bool try
                                                   comprehension);
         if (parsed.tokens.size() != end - begin) return {};
         auto found = find_expression_problem(parsed, false, true, try_operator, comprehension,
-                                             is_pack);
+                                             address_arithmetic, is_pack);
         if (!found) return {.validated = !find_unparsed_tokens(parsed).empty()};
         found->token += begin;
         return {found};
@@ -1566,7 +1567,8 @@ auto find_inspect_fault(const expression_text& tree, std::size_t start, bool try
 // The first problem in `tree`, then in the interpolations of its string
 // literals, whose `token` is the literal's.
 auto find_expression_problem(const expression_text& tree, bool statement, bool list,
-                             bool try_operator, bool comprehension, const pack_test& is_pack)
+                             bool try_operator, bool comprehension, bool address_arithmetic,
+                             const pack_test& is_pack)
     -> std::optional<expression_problem> {
     const auto problem = [&](std::string_view code, std::size_t token) {
         auto found = expression_problem{code, token, tree.tokens[token].text};
@@ -1679,7 +1681,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
     // patterns, not operands, may be in.
     if (!unparsed.empty() && tree.tokens[unparsed.front()].text == "inspect") {
         auto fault = find_inspect_fault(tree, unparsed.front(), try_operator, comprehension,
-                                        is_pack);
+                                        address_arithmetic, is_pack);
         if (fault.validated) return std::nullopt;
         if (fault.problem) return fault.problem;
     }
@@ -1733,7 +1735,10 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         }
         return found;
     }
-    if (const auto step = find_address_arithmetic(tree)) return problem("pointer-arithmetic", *step);
+    // Inside an `unsafe` block pointer arithmetic is permitted.
+    if (const auto step = address_arithmetic ? find_address_arithmetic(tree) : std::nullopt) {
+        return problem("pointer-arithmetic", *step);
+    }
     // `1 ..< 3 ..< 5`: a range's last bound holds another range.
     {
         const auto bound_range = [&](const auto& self, const expression& node)
@@ -2051,7 +2056,8 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         }
         // An inspect expression that does not parse holds the problem.
         if (keyword_text(tree.tokens[*first]) == "inspect") {
-            auto fault = find_inspect_fault(tree, *first, try_operator, comprehension, is_pack);
+            auto fault = find_inspect_fault(tree, *first, try_operator, comprehension, address_arithmetic,
+                                            is_pack);
             if (fault.validated) return std::nullopt;
             if (fault.problem) return fault.problem;
         }
@@ -2214,7 +2220,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                 return found;
             }
             auto inner = find_expression_problem(parsed, false, false, try_operator,
-                                                 comprehension, is_pack);
+                                                 comprehension, address_arithmetic, is_pack);
             // An interpolation is an expression, which no `;` ends.
             if (!inner && !parsed.root.children.empty() &&
                 parsed.root.children.back().last < parsed.tokens.size()) {
@@ -2509,6 +2515,13 @@ auto token_cursor::check_template_arguments(const parsed_expression& value, std:
     return diagnostic_count() != reported;
 }
 
+auto token_cursor::in_unsafe_block(source_position at) const -> bool {
+    const auto key = [](source_position value) { return std::pair{value.line, value.column}; };
+    return std::ranges::any_of(unsafe_blocks_, [&](const source_span& block) {
+        return key(block.begin) <= key(at) && key(at) < key(block.end);
+    });
+}
+
 auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::size_t begin,
                                           std::size_t end, bool statement, bool list,
                                           std::vector<statement::binding>* bindings) -> bool {
@@ -2528,7 +2541,8 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
     };
     auto problem = find_expression_problem(tree, statement, list,
                                            experiment_enabled("try-operator"),
-                                           experiment_enabled("comprehension"), is_pack);
+                                           experiment_enabled("comprehension"),
+                                           !in_unsafe_block(token_at(begin).span.begin), is_pack);
     // Validation reports each `@`, and each `?` without the `try-operator` experiment.
     if (!problem) return check_template_arguments(value, begin, end);
     if (problem->word == "@" || (problem->word == "?" && !experiment_enabled("try-operator"))) {
@@ -2676,8 +2690,7 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                        ? "'" + word + "' is a type, not a value - 'v is T' tests one type; to "
                          "test several, write 'v is A || v is B'"
                    : code == "pointer-arithmetic"
-                       ? word + " - pointer arithmetic is illegal - use std::span or gsl::span "
-                         "instead"
+                       ? word + pointer_arithmetic_message(experiment_enabled("unsafe"))
                    : code == "misleading-postfix-spacing"
                        ? "this '" + word + "' is a postfix " +
                          (word == "*" ? "dereference" : "address-of") + " of the operand " +

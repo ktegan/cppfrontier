@@ -1,0 +1,16 @@
+// The runtime's opt-outs of the pointer arithmetic rule (docs/LANGUAGE.md,
+// "Arithmetic on an address"): `unchecked_subscript(p, i)` is `p[i]`,
+// `unchecked_offset(p, n)` is `p + n` and `unchecked_difference(p, q)` is
+// `p - q`; a reference or pointer into an element is no view of the index.
+#include <iostream>
+main: (args) -> int = {
+    first := unchecked_subscript(args.argv, 0)&;
+    a: std::array<int, 4> = (10, 20, 30, 40);
+    p: *int = a.data();
+    q := unchecked_offset(p, 3);
+    r := unchecked_offset(q, -2);
+    q = unchecked_offset(q, 1);
+    std::cout << (first* != nullptr) << " " << r* << " " << unchecked_subscript(p, 2) << " "
+              << unchecked_difference(q, p) << "\n";
+    return 0;
+}

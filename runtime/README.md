@@ -512,6 +512,10 @@ Differences from upstream in `cpp2util.h`. The first fifty are collected in
   is checked. `cpp2::no_subscript_check<T>`, specialized as
   `std::true_type`, leaves out a class whose `size()` is not its index
   range. Upstream has no such trait.
+- `unchecked_offset(p, n)` and `unchecked_difference(p, q)` are `p + n` and
+  `p - q` of raw pointers, beside `unchecked_subscript(a, i)`, the support
+  names that write the pointer arithmetic Cpp2 rejects. Upstream has
+  neither.
 
 Differences in `cpp2regex.h`, collected in `regex.patch`, which follow Perl's
 matching rules and go with the matchers that

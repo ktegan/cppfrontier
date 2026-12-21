@@ -2339,6 +2339,10 @@ auto error_lines(const std::string& source) -> std::vector<std::string> {
     return lines;
 }
 
+// The end of a pointer arithmetic error, which names the runtime's opt-outs.
+const auto opt_outs = std::string{
+    ", or opt out with 'unchecked_subscript(p, i)', 'unchecked_offset(p, n)' or 'unchecked_difference(p, q)'"};
+
 auto has_error(const std::vector<std::string>& lines, const std::string& expected) -> bool {
     for (const auto& line : lines) INFO(line);
     return std::find(lines.begin(), lines.end(), expected) != lines.end();
@@ -2365,14 +2369,14 @@ TEST_CASE("pointer safety rejects null assignment and arithmetic", "[diagnostics
         "}\n");
     CHECK(has_error(lines, "6:8: = - pointer assignment from null or integer is illegal"));
     CHECK(has_error(lines,
-        "8:9: += - pointer arithmetic is illegal - use std::span or gsl::span instead"));
+        "8:9: += - pointer arithmetic is illegal - use std::span or gsl::span instead" + opt_outs));
     CHECK(has_error(lines, "10:9: = - pointer assignment from null or integer is illegal"));
     CHECK(has_error(lines,
-        "11:11: ++ - pointer arithmetic is illegal - use std::span or gsl::span instead"));
+        "11:11: ++ - pointer arithmetic is illegal - use std::span or gsl::span instead" + opt_outs));
     CHECK(has_error(lines,
-        "12:12: + - pointer arithmetic is illegal - use std::span or gsl::span instead"));
+        "12:12: + - pointer arithmetic is illegal - use std::span or gsl::span instead" + opt_outs));
     CHECK(has_error(lines,
-        "13:11: [ - pointer arithmetic is illegal - use std::span or gsl::span instead"));
+        "13:11: [ - pointer arithmetic is illegal - use std::span or gsl::span instead" + opt_outs));
     CHECK(lines.size() == 6);
 }
 
@@ -5186,11 +5190,11 @@ TEST_CASE("pointer safety checks statement and range parameters", "[review][diag
         "    (copy n: *int = nullptr) { }\n"
         "}\n");
     CHECK(has_error(lines,
-        "5:27: ++ - pointer arithmetic is illegal - use std::span or gsl::span instead"));
+        "5:27: ++ - pointer arithmetic is illegal - use std::span or gsl::span instead" + opt_outs));
     CHECK(has_error(lines,
-        "6:22: -- - pointer arithmetic is illegal - use std::span or gsl::span instead"));
+        "6:22: -- - pointer arithmetic is illegal - use std::span or gsl::span instead" + opt_outs));
     CHECK(has_error(lines,
-        "8:27: ++ - pointer arithmetic is illegal - use std::span or gsl::span instead"));
+        "8:27: ++ - pointer arithmetic is illegal - use std::span or gsl::span instead" + opt_outs));
     CHECK(has_error(lines,
         "9:21: pointer cannot be initialized to null or int - leave it uninitialized and then "
         "set it to a non-null value when you have one"));
@@ -5212,9 +5216,9 @@ TEST_CASE("pointer safety follows resolved names", "[diagnostics-parity]") {
         "    f();\n"
         "}\n");
     CHECK(has_error(lines,
-        "4:42: ++ - pointer arithmetic is illegal - use std::span or gsl::span instead"));
+        "4:42: ++ - pointer arithmetic is illegal - use std::span or gsl::span instead" + opt_outs));
     CHECK(has_error(lines,
-        "9:28: ++ - pointer arithmetic is illegal - use std::span or gsl::span instead"));
+        "9:28: ++ - pointer arithmetic is illegal - use std::span or gsl::span instead" + opt_outs));
     CHECK(lines.size() == 2);
 }
 

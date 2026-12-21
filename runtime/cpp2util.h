@@ -4376,6 +4376,21 @@ CPP2_FORCE_INLINE constexpr auto unchecked_subscript(auto&& a, auto&& b)
     return CPP2_FORWARD(a)[b];
 }
 
+//  `p + n` and `p - q` of raw pointers, which are pointer arithmetic in Cpp2
+CPP2_FORCE_INLINE constexpr auto unchecked_offset(auto p, auto n) 
+    -> decltype(p)
+    requires (std::is_pointer_v<decltype(p)> && std::is_integral_v<decltype(n)>)
+{
+    return p + n;
+}
+
+CPP2_FORCE_INLINE constexpr auto unchecked_difference(auto p, auto q) 
+    -> std::ptrdiff_t
+    requires (std::is_pointer_v<decltype(p)> && std::is_pointer_v<decltype(q)> && requires {p - q;})
+{
+    return p - q;
+}
+
 
 namespace impl {
 

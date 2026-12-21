@@ -170,7 +170,8 @@ entry here is the reference for its exact rules and implementation.
   translated as with `-no-null-checks`, `-no-div-zero-checks`,
   `-no-subscript-checks` and `-no-comparison-checks` (so a mixed-sign
   comparison is accepted too), and without checked arithmetic
-  (`lowering_context::unchecked`); it lowers to a plain block marked `// unsafe`,
+  (`lowering_context::unchecked`), and pointer arithmetic (`p + n`, `p[i]`,
+  `p++`, `p - q`, `x& + 1`) is permitted in it; it lowers to a plain block marked `// unsafe`,
   and the checks resume after it. Outside a function body it is
   `unsafe-scope`; `unsafe` not followed by `{` stays an identifier. Without
   the experiment, a statement `unsafe { ... }` is `experiment-statement`,
@@ -178,7 +179,8 @@ entry here is the reference for its exact rules and implementation.
   the line classifier (`src/source.cpp`), the parser (`parse_unsafe`,
   `skip_misplaced_statement`), `ast.hpp` (`unsafe_block`),
   `src/ir_builder.cpp`, `src/flow/last_use.cpp` (last uses, as a block),
-  `src/check/operand_types.cpp` (`check_operand_types`), `src/lowering.cpp` and `src/emitter.cpp`.
+  `src/check/operand_types.cpp` (`check_operand_types`), `src/check/pointer_checks.cpp`,
+  `src/parser_context.cpp` (`in_unsafe_block`), `src/lowering.cpp` and `src/emitter.cpp`.
 - [`destructuring`](experiments/destructuring.md) (none): `(a, b) := value;` binds the elements of a
   tuple-like value to deduced locals, lowering to `auto [a, b] = value;`; `_`
   binds a `[[maybe_unused]]` generated name. It is its own statement form,

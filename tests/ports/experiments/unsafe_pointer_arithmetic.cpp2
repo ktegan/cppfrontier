@@ -1,0 +1,21 @@
+// Experiment unsafe (docs/experiments/unsafe.md): pointer arithmetic is
+// permitted lexically inside an `unsafe` block, function expressions and an
+// address `x& + 1` included.
+// flags: -experiment=unsafe
+#include <iostream>
+main: (args) -> int = {
+    a: std::array<int, 4> = (10, 20, 30, 40);
+    p: *int = a.data();
+    total := 0;
+    unsafe {
+        q := p + 3;
+        q--;
+        q -= 1;
+        q += 2;
+        r := (a[0]&) + 1;
+        at := :(s: *int, i: int) -> int = s[i];
+        total = q* + r* + at(p, 2) + (q - p) + (args.argv[0] != nullptr);
+    }
+    std::cout << total << "\n";
+    return 0;
+}

@@ -1778,7 +1778,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   one: arithmetic on a value whose type is written as a member type that the
   class's `begin()` returns, as `a.begin() + 1` or `it++` for `it :=
   a.begin()` of a `std::array<int, 3> a`, whose `iterator` libstdc++ makes
-  an `int*`, is iterator arithmetic.
+  an `int*`, is iterator arithmetic. Pointer arithmetic that is meant is
+  written with the runtime's opt-outs, support names like `unchecked_div`:
+  `unchecked_subscript(p, i)` is `p[i]`, `unchecked_offset(p, n)` is
+  `p + n` (`p - n` as a negative `n`, `p++` as `p = unchecked_offset(p, 1)`)
+  and `unchecked_difference(p, q)` is `p - q`, for raw pointers; with
+  experiment `unsafe` every pointer arithmetic lexically inside an
+  `unsafe { }` block is permitted
+  ([experiments/unsafe.md](experiments/unsafe.md)). The error names them.
 - **Arithmetic on a string literal.** A string literal is an array, which
   decays to a pointer, so `"abc" + 1`, `1 + "abc"`, `"xyz" + 'c'` and
   `"abc" - n` for an integer `n` are `pointer-arithmetic`, and so is
@@ -2233,7 +2240,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
     `.begin()`, `.value()`, `t[i]`, `t*`, `std::min(a, b)` and `x as
     std::string_view` but not `m.find(std::string(k))`, except the object of a `std::shared_ptr` other than
     one that `std::make_shared`, `std::allocate_shared` or `shared.new`
-    makes, whose pointee others may share; and, for a function declared in
+    makes, whose pointee others may share, and a scalar argument of a type
+    other than the reference result's or the pointer result's pointee, as
+    the index `0` of `unchecked_subscript(pp, 0)&` for a `pp: **char`; and, for a function declared in
     Cpp2 in the file or in an included `.h2` header, into what its
     returned values refer into among its object and its parameters'
     arguments, in the callee's instantiation,

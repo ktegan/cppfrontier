@@ -256,6 +256,15 @@ struct inspect_alternative final {
 [[nodiscard]] auto find_address_arithmetic(const expression_text& text)
     -> std::optional<std::size_t>;
 
+// The end of a `pointer-arithmetic` error after its operator: the rule and
+// the ways to write the access, the opt-outs included; an `unsafe` block
+// with experiment `unsafe`.
+[[nodiscard]] inline auto pointer_arithmetic_message(bool unsafe) -> std::string {
+    return std::string{" - pointer arithmetic is illegal - use std::span or gsl::span instead, or opt out with "
+                       "'unchecked_subscript(p, i)', 'unchecked_offset(p, n)'"} +
+        (unsafe ? ", 'unchecked_difference(p, q)' or an 'unsafe' block" : " or 'unchecked_difference(p, q)'");
+}
+
 // The `...` of the first pack expansion `xs...` in `text` that an operator,
 // call or member access follows, as in `xs... + 1`: an expansion ends the
 // list item it expands. Pack indexing `xs...[i]` and `sizeof...` are not

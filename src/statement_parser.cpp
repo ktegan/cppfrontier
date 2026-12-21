@@ -2012,6 +2012,9 @@ auto block_parser::parse_unsafe(const token& current) -> step {
     flush();
     ++index;
     statement_begin = index;
+    if (const auto close = bracket_close(tokens, index, tokens.size() - 1)) {
+        context.add_unsafe_block({current.span.begin, context.token_at(*close).span.end});
+    }
     const auto result = parse_compound(context.token_at(index), statement_kind::unsafe_block);
     if (result == step::next) statements.back()->span.begin = current.span.begin;
     return result;

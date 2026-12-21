@@ -1316,7 +1316,10 @@ the Cpp1 compiler reports remains.
   `+` or `-` of an integer and the pointer a call of a function declared in
   Cpp1 returns, as `s.data() + n`, are `pointer-arithmetic`; upstream
   accepts them, and its regression test `pure2-main-args.cpp2` writes
-  `args.argv[0]`, so it is rejected here. A class's iterator that the library makes a pointer, as
+  `args.argv[0]`, so it is rejected here. `unchecked_offset(p, n)` and
+  `unchecked_difference(p, q)` write `p + n` and `p - q` of raw pointers, as
+  upstream's `unchecked_subscript(p, i)` writes `p[i]`; upstream has
+  neither. A class's iterator that the library makes a pointer, as
   `std::array<int, 3>::iterator` in libstdc++, is not one, so `it++` for
   `it := a.begin()` is accepted, as upstream does.
 - A `+` or `-` of a string literal or an array and an integer, as

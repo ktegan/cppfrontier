@@ -216,12 +216,22 @@ private:
                                   (known_set && (name.find("shared_ptr") == std::string::npos || fresh(text, *object))))) {
             found.push_back(object);
         }
+        // A reference result is an object of its type, and a pointer result
+        // points to one of its pointee type, which is no part of a scalar
+        // of another type, as `unchecked_subscript(p, 0)` is no part of its `0`.
+        const auto referred = !result ? std::nullopt : reference ? result : info(*result).pointee;
+        const auto apart = [&](const expression& argument) {
+            const auto type = type_of(text, argument);
+            return referred && type && info(*type).scalar && !known().same(*type, *referred);
+        };
         for (std::size_t index = 0; index < arguments.size(); ++index) {
             const auto bound = index < callee.lifetimebound.size() && callee.lifetimebound[index];
             const auto by_reference = index < callee.parameters.size() &&
                 (callee.parameters[index] != passing::copy ||
                  (index < callee.parameter_types.size() && info(callee.parameter_types[index]).refers));
-            if (bound || (known_arguments && by_reference)) found.push_back(arguments[index]);
+            if ((bound || (known_arguments && by_reference)) && !apart(*arguments[index])) {
+                found.push_back(arguments[index]);
+            }
         }
         return found;
     }
