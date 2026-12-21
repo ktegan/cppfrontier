@@ -30,7 +30,6 @@ struct translation_options final {
     // The text of the file at a path, such as an editor's unsaved text, or
     // none to read the file.
     std::function<std::optional<std::string>(const std::string&)> read_file;
-    bool include_standard_headers = true;
     standard_library_mode standard_library = standard_library_mode::inferred;
     bool check_division_by_zero = true;
     bool check_subscripts = true;

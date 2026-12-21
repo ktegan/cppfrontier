@@ -1121,9 +1121,6 @@ the example to copy.
   headers; `-include-std` wins.
 - `pure_cpp2` (CLI `-pure-cpp2`) rejects Cpp1 lines and implies `-import-std`.
 - `line_directives` (default `true`, CLI `-clean-cpp1`) emits `#line`.
-- `include_standard_headers` (default `true`) infers standard headers from
-  the library names used; a caller that supplies them disables it. The
-  `"cpp2util.h"` include does not depend on it.
 - `source_path` is the path in `#line` directives (absolute with
   `-line-paths`); `emit_version_info` and `header_guard` add a generator
   comment and an `#ifndef` guard.

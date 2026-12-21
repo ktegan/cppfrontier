@@ -1037,7 +1037,7 @@ auto generated_includes_of(const ir_program& program, const source_text& source,
         ir_detail::visit_declarations(program.included, add);
     }
     if (!all_std) {
-        for (const auto& include : standard_include_directives(source, tokens, options)) {
+        for (const auto& include : standard_include_directives(source, tokens)) {
             add_include(include);
         }
     }

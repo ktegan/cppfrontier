@@ -9,11 +9,9 @@
 
 namespace cppfrontier {
 
-struct translation_options;
-
+// The standard headers that the library names in `tokens` need.
 [[nodiscard]] auto standard_include_directives(const source_text& source,
-                                               const token_list& tokens,
-                                               const translation_options& options)
+                                               const token_list& tokens)
     -> std::vector<std::string>;
 
 // The `<header>` or `"header"` that an `#include` line names, else empty.

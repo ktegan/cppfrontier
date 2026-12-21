@@ -1,5 +1,4 @@
 #include <cppfrontier/include_policy.hpp>
-#include <cppfrontier/options.hpp>
 
 #include <algorithm>
 #include <array>
@@ -89,11 +88,8 @@ auto explicit_headers(const source_text& source) -> std::set<std::string> {
 }
 
 auto standard_include_directives(const source_text& source,
-                                 const token_list& tokens,
-                                 const translation_options& options)
+                                 const token_list& tokens)
     -> std::vector<std::string> {
-    if (!options.include_standard_headers) return {};
-
     const std::array rules{
         include_rule{"<string>", "std::string"},
         include_rule{"<vector>", "std::vector"},
