@@ -58,6 +58,39 @@ auto attributes_of(std::string_view text) -> std::vector<std::string_view> {
 
 auto defaults_path() -> std::filesystem::path { return CPPFRONTIER_BORROW_RULES; }
 
+auto name_character(char value) -> bool { return std::isalnum(static_cast<unsigned char>(value)) != 0 || value == '_'; }
+
+// In a rule's parameter type, a `_` that is not part of a name: any text.
+constexpr auto any_text = '\x01';
+
+// A parameter type as a rule writes it, as `rule_type` spells a type, with
+// each `_` that is not part of a name as `any_text`.
+auto pattern_of(std::string_view written) -> std::string {
+    auto result = std::string{};
+    for (auto at = std::size_t{0}; at < written.size(); ++at) {
+        if (space(written[at])) continue;
+        const auto alone = written[at] == '_' && (at == 0 || !name_character(written[at - 1])) &&
+            (at + 1 == written.size() || !name_character(written[at + 1]));
+        result += alone ? any_text : written[at];
+    }
+    return result;
+}
+
+// Whether the parameter type `type`, as `rule_type` spells it, matches `pattern`.
+auto matches(std::string_view pattern, std::string_view type) -> bool {
+    for (auto at = std::size_t{0}; at < pattern.size(); ++at) {
+        if (pattern[at] == any_text) {
+            for (auto from = std::size_t{0}; from <= type.size(); ++from) {
+                if (matches(pattern.substr(at + 1), type.substr(from))) return true;
+            }
+            return false;
+        }
+        if (type.empty() || type.front() != pattern[at]) return false;
+        type.remove_prefix(1);
+    }
+    return type.empty();
+}
+
 }
 
 auto add_borrow_marking(std::string_view attribute, borrow_marks& marks) -> std::optional<std::string> {
@@ -84,6 +117,10 @@ auto add_borrow_marking(std::string_view attribute, borrow_marks& marks) -> std:
         else if (name == "gsl::lifetime_const") marks.effect = borrow_effect::lifetime_const;
         else if (name == "cpp2::invalidates") marks.effect = borrow_effect::invalidates;
         else marks.this_bound = true;
+    }
+    else if (name == "clang::lifetime_capture_by") {
+        if (argument != "this") return "'clang::lifetime_capture_by' takes only this in a rule";
+        marks.captures = true;
     }
     else if (name == "cpp2::lifetime_const") {
         if (argument != "addresses") return "'cpp2::lifetime_const' takes \"addresses\"";
@@ -146,7 +183,7 @@ auto borrow_rules::find(std::string_view name, const std::vector<std::string>& p
         auto all = true;
         for (auto index = std::size_t{0}; index < parameters.size() && all; ++index) {
             const auto& written = (*rule.parameters)[index];
-            all = written == "_" || written == rule_type(parameters[index]);
+            all = matches(written, rule_type(parameters[index]));
         }
         if (all) return &rule;
     }
@@ -185,23 +222,32 @@ auto parse_borrow_rules(std::string_view text, std::string_view file, borrow_rul
             if (close == line.size()) return error("unbalanced parameter list");
             rule.parameters.emplace();
             for (auto parameter : items(line.substr(at + 1, close - at - 1))) {
-                // `[[clang::lifetimebound]] T`, `[[cpp2::takes_ownership]] T`.
+                // `[[clang::lifetimebound]] T`, `[[cpp2::takes_ownership]] T`,
+                // `[[clang::lifetime_capture_by(this)]] T`.
                 if (parameter.starts_with("[[")) {
                     const auto attributes_end = parameter.find("]]");
                     if (attributes_end == std::string_view::npos) return error("unbalanced '[['");
                     for (const auto attribute : items(parameter.substr(2, attributes_end - 2))) {
-                        if (attribute == "clang::lifetimebound") rule.marks.bound.push_back(rule.parameters->size());
-                        else if (attribute == "cpp2::takes_ownership") rule.marks.owning.push_back(rule.parameters->size());
-                        else return error("a parameter takes only 'clang::lifetimebound' or 'cpp2::takes_ownership'");
+                        const auto index = rule.parameters->size();
+                        if (attribute == "clang::lifetimebound") rule.marks.bound.push_back(index);
+                        else if (attribute == "cpp2::takes_ownership") rule.marks.owning.push_back(index);
+                        else if (rule_type(attribute) == "clang::lifetime_capture_by(this)") {
+                            rule.marks.captured.push_back(index);
+                        }
+                        else {
+                            return error("a parameter takes only 'clang::lifetimebound', "
+                                         "'clang::lifetime_capture_by(this)' or 'cpp2::takes_ownership'");
+                        }
                     }
                     parameter = trimmed(parameter.substr(attributes_end + 2));
                 }
-                rule.parameters->push_back(rule_type(parameter));
+                rule.parameters->push_back(pattern_of(parameter));
             }
             at = close + 1;
         }
         const auto attributes = attributes_of(line.substr(at));
-        if (attributes.empty() && rule.marks.bound.empty() && rule.marks.owning.empty()) {
+        if (attributes.empty() && rule.marks.bound.empty() && rule.marks.owning.empty() &&
+            rule.marks.captured.empty()) {
             return error("a rule needs an attribute");
         }
         for (const auto attribute : attributes) {

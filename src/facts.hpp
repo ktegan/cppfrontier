@@ -156,8 +156,8 @@ struct callee_info final {
     // owner it makes.
     std::vector<bool> takes_ownership;
     // For each parameter, the operands that keep a borrow of its argument
-    // (`[[clang::lifetime_capture_by]]`, which Clang infers for a standard
-    // container's insertion of a borrow): `captured_by_object` for the
+    // (`[[clang::lifetime_capture_by]]`, which the default borrow rules write
+    // for a standard container's insertion of a borrow): `captured_by_object` for the
     // object, else a parameter's index.
     std::vector<std::vector<std::int32_t>> captured_by;
     static constexpr std::int32_t captured_by_object = -1;

@@ -160,7 +160,8 @@ private:
     std::pair<std::size_t, std::size_t> ufcs_{};
     // The Clang declaration of each function a call resolves to.
     std::map<decl_ref, const clang::FunctionDecl*> functions_;
-    mutable std::shared_ptr<body_summaries> effects_;
+    // Made by the binder, read lazily.
+    std::shared_ptr<body_summaries> effects_;
 };
 
 // The facts of `lowered`, whose main file `context` parsed as its main

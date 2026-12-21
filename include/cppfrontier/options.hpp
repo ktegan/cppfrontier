@@ -60,8 +60,8 @@ struct translation_options final {
     // with the function into one that outlives it is `escaping-borrow`; off
     // with `-no-escaping-store`.
     bool check_escaping_store = true;
-    // With `check_invalidated_view`, reads the standard library's borrow
-    // rules (runtime/borrow-rules.txt); off with `-no-default-borrow-rules`.
+    // Reads the standard library's borrow rules (runtime/borrow-rules.txt),
+    // which every typed check reads; off with `-no-default-borrow-rules`.
     bool default_borrow_rules = true;
     // With `check_invalidated_view`, a Cpp1 free function with no body,
     // borrow rule or attribute returns a borrow of its arguments

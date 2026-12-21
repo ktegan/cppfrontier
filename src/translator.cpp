@@ -670,8 +670,7 @@ auto translate(const std::string& source_data, translation_options options,
         result.diagnostics.insert(result.diagnostics.end(), emitted.diagnostics.begin(),
                                   emitted.diagnostics.end());
         // The borrow rules mark declarations for every check that reads Clang's facts.
-        const auto defaults =
-            result.options.default_borrow_rules && result.options.check_invalidated_view;
+        const auto defaults = result.options.default_borrow_rules;
         if (defaults || !result.options.borrow_rules.empty()) {
             auto loaded = load_borrow_rules(defaults, result.options.borrow_rules);
             if (!loaded.error.empty()) {

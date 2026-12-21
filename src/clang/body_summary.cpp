@@ -69,36 +69,36 @@ auto record_of(QualType type) -> const CXXRecordDecl* {
     return record ? record->getDefinition() : nullptr;
 }
 
-// A class marked `gsl::Owner`, as Clang marks the standard containers and strings.
-auto owner_type(QualType type) -> bool {
+// A class marked `gsl::Owner`, by attribute or borrow rule, as the standard containers and strings.
+auto owner_type(type_shape& shapes, QualType type) -> bool {
     const auto* record = record_of(type);
-    if (!record) return false;
-    const auto* pattern = record->getTemplateInstantiationPattern();
-    return record->hasAttr<OwnerAttr>() || (pattern && pattern->hasAttr<OwnerAttr>());
+    return record && shapes.attribute(record) == gsl_category::owner;
 }
 
 // An owner, or a class with one among its members and bases.
-auto holds(QualType type, int depth = 0) -> bool {
+auto holds(type_shape& shapes, QualType type, int depth = 0) -> bool {
     if (type.isNull() || depth > 8 || type->isReferenceType() || type->isPointerType()) return false;
-    if (const auto* array = type.getCanonicalType()->getAsArrayTypeUnsafe()) return holds(array->getElementType(), depth + 1);
-    if (owner_type(type)) return true;
+    if (const auto* array = type.getCanonicalType()->getAsArrayTypeUnsafe()) {
+        return holds(shapes, array->getElementType(), depth + 1);
+    }
+    if (owner_type(shapes, type)) return true;
     const auto* record = record_of(type);
     if (!record) return false;
-    return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return holds(base.getType(), depth + 1); }) ||
-        std::ranges::any_of(record->fields(), [&](const FieldDecl* field) { return holds(field->getType(), depth + 1); });
+    return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return holds(shapes, base.getType(), depth + 1); }) ||
+        std::ranges::any_of(record->fields(), [&](const FieldDecl* field) { return holds(shapes, field->getType(), depth + 1); });
 }
 
 // The paths of the members of `record` that a const member function may
 // change: its mutable members that hold an owner, its members' and bases'.
-auto mutable_owners(const CXXRecordDecl* record, const std::string& prefix, std::vector<std::string>& into, int depth = 0)
-    -> void {
+auto mutable_owners(type_shape& shapes, const CXXRecordDecl* record, const std::string& prefix,
+                    std::vector<std::string>& into, int depth = 0) -> void {
     if (record == nullptr || depth > 8) return;
-    for (const auto& base : record->bases()) mutable_owners(record_of(base.getType()), prefix, into, depth + 1);
+    for (const auto& base : record->bases()) mutable_owners(shapes, record_of(base.getType()), prefix, into, depth + 1);
     for (const auto* field : record->fields()) {
         const auto path = join(prefix, field->getName());
-        if (field->isMutable() && holds(field->getType())) into.push_back(path);
+        if (field->isMutable() && holds(shapes, field->getType())) into.push_back(path);
         else if (!field->isMutable() && !field->getType()->isReferenceType()) {
-            mutable_owners(record_of(field->getType()), path, into, depth + 1);
+            mutable_owners(shapes, record_of(field->getType()), path, into, depth + 1);
         }
     }
 }
@@ -226,7 +226,7 @@ public:
                 else if (type->isPointerType()) keep(part, pointee_operand(value), *value);
             }
             else if (const auto* base = init->getBaseClass()) {
-                part->sealed = part->sealed || owner_type(QualType{base, 0});
+                part->sealed = part->sealed || owner_class(QualType{base, 0});
             }
             if (const auto* construct = dyn_cast<CXXConstructExpr>(designated(value))) constructed_[construct] = part;
         }
@@ -236,7 +236,7 @@ public:
     auto VisitBinaryOperator(BinaryOperator* node) -> bool {
         if (!node->isAssignmentOp()) return true;
         const auto target = operand_of(node->getLHS());
-        change(target, holds(node->getLHS()->getType()), false, false);
+        change(target, holds_owner(node->getLHS()->getType()), false, false);
         if (node->getOpcode() == BO_Assign && node->getLHS()->getType()->isPointerType()) {
             keep(target, pointee_operand(node->getRHS()), *node->getRHS());
         }
@@ -245,7 +245,7 @@ public:
 
     auto VisitUnaryOperator(UnaryOperator* node) -> bool {
         if (node->isIncrementDecrementOp()) {
-            change(operand_of(node->getSubExpr()), holds(node->getSubExpr()->getType()), false, false);
+            change(operand_of(node->getSubExpr()), holds_owner(node->getSubExpr()->getType()), false, false);
         }
         return true;
     }
@@ -328,21 +328,21 @@ private:
     // The object of a member function: an owner's members are one place.
     [[nodiscard]] auto this_reach() const -> reach {
         const auto* method = dyn_cast<CXXMethodDecl>(&function_);
-        return {object_operand, 0, "", true, method && owner_type(method->getThisType()->getPointeeType())};
+        return {object_operand, 0, "", true, method && owner_class(method->getThisType()->getPointeeType())};
     }
 
     // `field` of the object at `object`.
-    static auto field_of(std::optional<reach> object, const FieldDecl& field) -> std::optional<reach> {
+    auto field_of(std::optional<reach> object, const FieldDecl& field) -> std::optional<reach> {
         if (!object) return object;
         if (object->depth == 0 && !object->sealed) object->path = join(object->path, field.getName());
-        object->sealed = object->sealed || (!field.getType()->isReferenceType() && owner_type(field.getType()));
+        object->sealed = object->sealed || (!field.getType()->isReferenceType() && owner_class(field.getType()));
         return object;
     }
 
     // What the pointer or reference member `field` of the object at `holder`
     // refers to, one pointer further.
-    static auto follow(std::optional<reach> holder, const FieldDecl& field) -> std::optional<reach> {
-        return deeper(field_of(holder, field), 1, owner_type(field.getType()->getPointeeType()));
+    auto follow(std::optional<reach> holder, const FieldDecl& field) -> std::optional<reach> {
+        return deeper(field_of(holder, field), 1, owner_class(field.getType()->getPointeeType()));
     }
 
     auto operands_of(const CallExpr& call) -> call_operands {
@@ -522,7 +522,7 @@ private:
         const auto& summary = summaries_.of(callee);
         const auto operands = operands_of(call);
         const auto type = call.getType();
-        const auto owner = owner_type(type->isPointerType() ? type->getPointeeType() : type);
+        const auto owner = owner_class(type->isPointerType() ? type->getPointeeType() : type);
         if (summary.returns_object) {
             if (const auto found = within(operands.object, *summary.returns_object, owner)) return found;
         }
@@ -604,7 +604,7 @@ private:
                     return std::nullopt;
                 }
                 return reach{static_cast<std::int32_t>(parameter->getFunctionScopeIndex()), 0, "", true,
-                             owner_type(parameter->getType())};
+                             owner_class(parameter->getType())};
             }
             const auto* init = alias_of(node);
             if (!init) return std::nullopt;
@@ -637,7 +637,7 @@ private:
                 auto found = operand_of(cast->getSubExpr(), steps + 1);
                 if (found) {
                     found->depth = std::clamp(found->depth + 1, std::min(found->depth, 0), deepest);
-                    found->sealed = owner_type(node->getType()->getPointeeType());
+                    found->sealed = owner_class(node->getType()->getPointeeType());
                 }
                 return found;
             }
@@ -670,7 +670,7 @@ private:
             if (const auto* parameter = dyn_cast<ParmVarDecl>(name->getDecl());
                 parameter && parameter->getDeclContext() == &function_ && parameter->getType()->isPointerType()) {
                 return reach{static_cast<std::int32_t>(parameter->getFunctionScopeIndex()), 1, "", true,
-                             owner_type(parameter->getType()->getPointeeType())};
+                             owner_class(parameter->getType()->getPointeeType())};
             }
             if (const auto* init = alias_of(node); init && node->getType()->isPointerType()) {
                 return pointee_operand(init, steps + 1);
@@ -684,9 +684,12 @@ private:
             }
         }
         return node->isGLValue() && node->getType()->isPointerType()
-            ? deeper(operand_of(node, steps + 1), 1, owner_type(node->getType()->getPointeeType()))
+            ? deeper(operand_of(node, steps + 1), 1, owner_class(node->getType()->getPointeeType()))
             : std::nullopt;
     }
+
+    [[nodiscard]] auto owner_class(QualType type) const -> bool { return owner_type(summaries_.shapes(), type); }
+    [[nodiscard]] auto holds_owner(QualType type) const -> bool { return holds(summaries_.shapes(), type); }
 
     body_summaries& summaries_;
     const FunctionDecl& function_;
@@ -718,7 +721,7 @@ auto body_summaries::without_body(const FunctionDecl* function) -> const body_ef
     auto result = body_effect{};
     result.known = true;
     auto paths = std::vector<std::string>{};
-    mutable_owners(method->getParent()->getDefinition(), "", paths);
+    mutable_owners(shapes_, method->getParent()->getDefinition(), "", paths);
     for (auto& path : paths) result.changes.push_back({object_operand, 0, std::move(path), true, true, true});
     for (unsigned index = 0; index < function->getNumParams(); ++index) {
         if (writable(function->getParamDecl(index)->getType())) {

@@ -299,6 +299,7 @@ public:
         : context_{context}, sources_{context.getSourceManager()}, main_file_{sources_.getMainFileID()},
           unit_{unit}, combined_{concatenated(unit)}, lowered_{combined_ ? *combined_ : unit.main}, tree_{lowered_},
           result_{result}, ufcs_{context}, shapes_{context, unit.rules.get()} {
+        result_.effects_ = std::make_shared<body_summaries>(context, unit.rules);
         auto base = static_cast<std::uint32_t>(unit.main.text.size());
         for (const auto& header : unit.headers) {
             bases_.push_back(base);
@@ -1326,23 +1327,6 @@ private:
         return attribute != gsl_category::none ? attribute : inferred_of(record, depth + 1);
     }
 
-    // Whether `record` or a public base has a member function `name` taking
-    // `arity` arguments, or any number when `arity` is negative.
-    static auto has_method(const CXXRecordDecl* record, DeclarationName name, int arity, int depth = 0) -> bool {
-        if (!record || !record->hasDefinition() || depth > 8) return false;
-        record = record->getDefinition();
-        for (const auto* found : record->lookup(name)) {
-            if (const auto* shadow = dyn_cast<UsingShadowDecl>(found)) found = shadow->getTargetDecl();
-            const auto* function = dyn_cast<FunctionDecl>(found);
-            if (const auto* pattern = dyn_cast<FunctionTemplateDecl>(found)) function = pattern->getTemplatedDecl();
-            if (function && (arity < 0 || function->getNumParams() == static_cast<unsigned>(arity))) return true;
-        }
-        return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) {
-            return base.getAccessSpecifier() == AS_public && !base.getType()->isDependentType() &&
-                has_method(base.getType()->getAsCXXRecordDecl(), name, arity, depth + 1);
-        });
-    }
-
     // The type that `record`'s unary `*`, or else its one-argument `[]`,
     // refers to, as a smart pointer's to one object or an array's element.
     static auto dereferenced(const CXXRecordDecl* record, DeclarationName name, int arity, int depth = 0) -> QualType {
@@ -1384,7 +1368,7 @@ private:
     // itself, as a smart pointer does and `std::optional` does not.
     auto handle_of(const CXXRecordDecl* record) -> bool {
         auto& names = context_.DeclarationNames;
-        if (has_method(record, DeclarationName{&context_.Idents.get("begin")}, 0)) return false;
+        if (type_shape::has_method(record, DeclarationName{&context_.Idents.get("begin")}, 0)) return false;
         auto owned = dereferenced(record, names.getCXXOperatorName(OO_Star), 0);
         if (owned.isNull()) owned = dereferenced(record, names.getCXXOperatorName(OO_Subscript), 1);
         if (owned.isNull() || owned->isDependentType() || owned->isIncompleteType()) return false;
@@ -1401,10 +1385,10 @@ private:
         inferred_.emplace(record, gsl_category::none);
         auto& names = context_.DeclarationNames;
         const auto method = [&](std::string_view name, int arity) {
-            return has_method(record, DeclarationName{&context_.Idents.get(name)}, arity);
+            return type_shape::has_method(record, DeclarationName{&context_.Idents.get(name)}, arity);
         };
         const auto operator_method = [&](OverloadedOperatorKind kind) {
-            return has_method(record, names.getCXXOperatorName(kind), kind == OO_Star ? 0 : -1);
+            return type_shape::has_method(record, names.getCXXOperatorName(kind), kind == OO_Star ? 0 : -1);
         };
         const auto* destructor = record->getDestructor();
         const auto user_destructor = destructor && destructor->isUserProvided();
@@ -1420,8 +1404,7 @@ private:
                 });
         };
         auto result = gsl_category::none;
-        const auto iterator = !record->lookup(DeclarationName{&context_.Idents.get("iterator_category")}).empty() ||
-            (dereferences && operator_method(OO_PlusPlus));
+        const auto iterator = shapes_.iterator(record);
         if (((range || dereferences) && !iterator && record->hasNonTrivialDestructor()) ||
             parts(gsl_category::owner)) {
             result = gsl_category::owner;
@@ -1473,7 +1456,7 @@ private:
         const auto attribute = shapes_.attribute(record);
         if (attribute == gsl_category::owner || attribute == gsl_category::value) return true;
         if (attribute == gsl_category::pointer) return false;
-        if (type_shape::in_library(record) && !type_shape::range_view(record)) return !type_shape::library_view(record);
+        if (type_shape::in_library(record) && !type_shape::range_view(record)) return !shapes_.library_view(record);
         return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return holds_of(base.getType(), depth + 1); }) ||
             std::ranges::any_of(record->fields(), [&](const FieldDecl* field) {
                 return !field->getType()->isReferenceType() && holds_of(field->getType(), depth + 1);
@@ -1560,14 +1543,20 @@ private:
         const auto implicit_object = method && method->isImplicitObjectMemberFunction();
         value.captured_by.resize(value.parameters.size());
         for (unsigned index = 0; index < value.parameters.size(); ++index) {
+            auto& captures = value.captured_by[index];
+            const auto by_object = [&] {
+                if (std::ranges::find(captures, callee_info::captured_by_object) == captures.end()) {
+                    captures.push_back(callee_info::captured_by_object);
+                }
+            };
+            if (implicit_object && std::ranges::find(marks.captured, index) != marks.captured.end()) by_object();
+            // Clang's own markings are not read: the default borrow rules write them.
             const auto* capture = function->getParamDecl(index)->getAttr<LifetimeCaptureByAttr>();
-            if (!capture) continue;
+            if (!capture || capture->isImplicit()) continue;
             // In a member function, 0 is the object and n the parameter n - 1.
             for (const auto by : capture->params()) {
-                if (implicit_object && by == LifetimeCaptureByAttr::This) {
-                    value.captured_by[index].push_back(callee_info::captured_by_object);
-                }
-                else if (by >= (implicit_object ? 1 : 0)) value.captured_by[index].push_back(by - (implicit_object ? 1 : 0));
+                if (implicit_object && by == LifetimeCaptureByAttr::This) by_object();
+                else if (by >= (implicit_object ? 1 : 0)) captures.push_back(by - (implicit_object ? 1 : 0));
             }
         }
         value.invalidates = marks.effect == borrow_effect::lifetime_const ? invalidation::none

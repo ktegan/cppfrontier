@@ -1,7 +1,9 @@
 #pragma once
 
 #include "../facts.hpp"
+#include "type_shape.hpp"
 
+#include <memory>
 #include <set>
 #include <unordered_map>
 
@@ -62,11 +64,19 @@ class body_summaries final {
 public:
     static constexpr std::size_t depth_limit = 24;
 
+    // `rules`: the borrow rules, which mark the owners.
+    body_summaries(clang::ASTContext& context, std::shared_ptr<const borrow_rules> rules)
+        : rules_{std::move(rules)}, shapes_{context, rules_.get()} {}
+
     [[nodiscard]] auto of(const clang::FunctionDecl* function) -> const body_effect&;
     // The effect of a call of `function` that runs no body known here.
     [[nodiscard]] auto without_body(const clang::FunctionDecl* function) -> const body_effect&;
 
+    [[nodiscard]] auto shapes() -> type_shape& { return shapes_; }
+
 private:
+    std::shared_ptr<const borrow_rules> rules_;
+    type_shape shapes_;
     std::unordered_map<const clang::FunctionDecl*, body_effect> made_;
     std::unordered_map<const clang::FunctionDecl*, body_effect> fallbacks_;
     std::set<const clang::FunctionDecl*> active_;

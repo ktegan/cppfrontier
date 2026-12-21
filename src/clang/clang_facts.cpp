@@ -122,7 +122,7 @@ auto clang_facts::callee(const cpp2_ref& call, context_id context) const -> std:
 auto clang_facts::effect(decl_ref function, bool dispatched) const -> body_effect {
     const auto found = functions_.find(function);
     if (found == functions_.end()) return {};
-    if (!effects_) effects_ = std::make_shared<body_summaries>();
+    if (!effects_) return {};
     return dispatched ? effects_->without_body(found->second) : effects_->of(found->second);
 }
 

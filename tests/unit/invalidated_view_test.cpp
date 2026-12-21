@@ -314,6 +314,55 @@ TEST_CASE("a user's borrow rules attach attributes", "[invalidated-view]") {
     CHECK(has(result, "invalidated-view", 22));
 }
 
+TEST_CASE("a rule of a member type marks the class it names", "[invalidated-view]") {
+    const auto source = std::string{R"(namespace lib {
+template <typename T> struct ring {
+    struct cursor_type { int index; };
+    using cursor = cursor_type;
+    T items[4]{};
+    int size = 0;
+    cursor first() { return cursor{0}; }
+    void add(T value) { items[size++] = value; }
+    T& at(cursor c) { return items[c.index]; }
+};
+}
+main: () -> int = {
+    r: lib::ring<int> = ();
+    c := r.first();
+    r.add(1);
+    return r.at(c);
+}
+)"};
+    const auto path = std::filesystem::temp_directory_path() / "cppfrontier-member-type-test.rules";
+    const auto with = [&](std::string_view rules) {
+        {
+            auto file = std::ofstream{path};
+            file << rules;
+        }
+        auto result = translate(source, {}, {path.string()});
+        std::filesystem::remove(path);
+        return result;
+    };
+    CHECK(has(with("lib::ring gsl::Owner\nlib::ring::cursor gsl::Pointer\n"), "invalidated-view", 16));
+    CHECK_FALSE(has(with("lib::ring gsl::Owner\n"), "invalidated-view", 16));
+}
+
+TEST_CASE("without the default rules the standard library is not marked", "[invalidated-view]") {
+    // Clang infers std::optional a gsl::Owner, which only the default rules
+    // say here: the attribute Clang infers is not read.
+    const auto source = std::string{R"(main: () -> int = {
+    o: std::optional<int> = 1;
+    p := o.value()&;
+    o.reset();
+    return p*;
+}
+)"};
+    CHECK(has(translate(source), "invalidated-view", 5));
+    const auto without = translate(source, {}, {}, false);
+    INFO(Catch::rangeToString(views(without)));
+    CHECK_FALSE(has(without, "invalidated-view", 5));
+}
+
 TEST_CASE("borrow rules files parse attributes onto declarations", "[invalidated-view]") {
     auto rules = cppfrontier::borrow_rules{};
     CHECK_FALSE(cppfrontier::parse_borrow_rules(R"(# a comment
@@ -344,6 +393,25 @@ lib::release        cpp2::result("none") cpp2::invalidates
     CHECK(rules.find("lib::adopt", {"int", "int *"})->marks.owning == std::vector<std::size_t>{1});
     CHECK(cppfrontier::parse_borrow_rules("lib::adopt cpp2::takes_ownership\n", "f.rules", rules));
     CHECK(cppfrontier::rule_name("std::__cxx11::list<int, std::allocator<int>>::insert") == "std::list::insert");
+    CHECK_FALSE(cppfrontier::parse_borrow_rules(R"(std::vector::push_back clang::lifetime_capture_by(this)
+lib::keep(_, [[clang::lifetime_capture_by(this)]] _)
+std::basic_string_view::basic_string_view([[clang::lifetimebound]] _*, _)
+std::span::span([[clang::lifetimebound]] _(&)[_])
+lib::named([[clang::lifetimebound]] _Tp)
+)", "g.rules", rules));
+    CHECK(rules.find("std::vector::push_back")->marks.captures);
+    CHECK(rules.find("lib::keep", {"int", "const int *&"})->marks.captured == std::vector<std::size_t>{1});
+    // A `_` that is not part of a name matches any text.
+    const auto* view = rules.find("std::basic_string_view::basic_string_view", {"const _CharT *", "size_type"});
+    REQUIRE(view != nullptr);
+    CHECK(view->marks.bound == std::vector<std::size_t>{0});
+    CHECK(rules.find("std::basic_string_view::basic_string_view", {"const basic_string_view &", "size_type"}) ==
+          nullptr);
+    CHECK(rules.find("std::span::span", {"type_identity_t<element_type> (&)[_ArrayExtent]"}) != nullptr);
+    CHECK(rules.find("std::span::span", {"array<_Tp, _ArrayExtent> &"}) == nullptr);
+    CHECK(rules.find("lib::named", {"_Tp"}) != nullptr);
+    CHECK(rules.find("lib::named", {"int"}) == nullptr);
+    CHECK(cppfrontier::parse_borrow_rules("lib::keep clang::lifetime_capture_by(other)\n", "h.rules", rules));
 }
 
 TEST_CASE("smart and weak pointers and borrows reached through a pointer stay valid", "[invalidated-view]") {

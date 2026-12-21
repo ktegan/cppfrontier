@@ -39,6 +39,13 @@ struct borrow_marks final {
     bool this_bound = false;
     // The parameters, counted from 0, marked `clang::lifetimebound`.
     std::vector<std::size_t> bound;
+    // The parameters, counted from 0, marked `clang::lifetime_capture_by(this)`:
+    // the object keeps a borrow of the argument.
+    std::vector<std::size_t> captured;
+    // `clang::lifetime_capture_by(this)` on the function, which only a rule
+    // writes: each reference parameter to a pointer or a `gsl::Pointer`
+    // class is so marked, unless the source marks a parameter.
+    bool captures = false;
     // `cpp2::takes_ownership` on a parameter: the function ends the lifetime
     // of what its pointer argument points to, now or through the owner it
     // makes. `owning`: the parameters, counted from 0, so marked.
@@ -56,7 +63,8 @@ struct borrow_marks final {
 struct borrow_rule final {
     // The declaration, qualified, without template arguments.
     std::string name;
-    // The parameter types as written, `_` for any; none matches any list.
+    // The parameter types as written, where a `_` that is not part of a
+    // name stands for any text; none matches any list.
     std::optional<std::vector<std::string>> parameters;
     borrow_marks marks;
 };
@@ -71,6 +79,8 @@ public:
     // list matches before one without.
     [[nodiscard]] auto find(std::string_view name, const std::vector<std::string>& parameters = {}) const
         -> const borrow_rule*;
+
+    [[nodiscard]] auto all() const -> const std::vector<borrow_rule>& { return rules_; }
 
 private:
     std::vector<borrow_rule> rules_;

@@ -1112,14 +1112,14 @@ the example to copy.
 - `check_comparisons` (default `true`, CLI `-no-comparison-checks`) lowers
   `<`, `<=`, `>` and `>=`, alone or chained, through `cpp2::impl::cmp_*`.
 - `check_invalidated_view` (default `true`, CLI `-no-invalidated-view`)
-  runs the typed check `invalidated-view` and with `default_borrow_rules`
-  (default `true`, CLI `-no-default-borrow-rules`) loads
-  `runtime/borrow-rules.txt`; with it `check_escaping_store` (default
-  `true`, CLI `-no-escaping-store`) reports a borrow of a local stored where
-  it outlives the function. `borrow_rules` (CLI `-borrow-rules=path`)
-  adds rules files, whose markings every typed check reads, and
-  `strict_borrows` (CLI `-strict-borrows`) takes a Cpp1 function that
-  nothing describes to return a borrow of its arguments.
+  runs the typed check `invalidated-view`; with it `check_escaping_store`
+  (default `true`, CLI `-no-escaping-store`) reports a borrow of a local
+  stored where it outlives the function. `default_borrow_rules` (default
+  `true`, CLI `-no-default-borrow-rules`) loads `runtime/borrow-rules.txt`,
+  the standard library's markings, and `borrow_rules` (CLI
+  `-borrow-rules=path`) adds rules files; every typed check reads their
+  markings. `strict_borrows` (CLI `-strict-borrows`) takes a Cpp1 function
+  that nothing describes to return a borrow of its arguments.
 - `standard_library` (CLI `-include-std`, `-import-std`) defines
   `CPP2_INCLUDE_STD` or `CPP2_IMPORT_STD` instead of inferring standard
   headers; `-include-std` wins.

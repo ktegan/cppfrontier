@@ -58,7 +58,7 @@ after `remember` returns.
 ## Rules and diagnostics
 
 - A store is one the check follows into a holder: an assignment, an
-  insertion that Clang infers or a body stores, and a Cpp2 function's
+  insertion marked `clang::lifetime_capture_by` or that a body stores, and a Cpp2 function's
   summary of what it stores into its parameters.
 - An object ends with the function when it is a local, other than a
   `static` one, a capture or a named return value, or a parameter taken by

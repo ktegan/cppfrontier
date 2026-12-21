@@ -2208,8 +2208,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `push_front`, `push`, `insert`, `emplace`, `emplace_back`,
   `emplace_front`, `emplace_hint`, `try_emplace`, `insert_or_assign` or a
   map's `m[k]` stores. A type refers when it is a reference, a pointer to
-  an object, a view or iterator (a `gsl::Pointer` class, as
-  `std::string_view`, `std::span`, the standard iterators and range views),
+  an object, a view or iterator (a `gsl::Pointer` class, by attribute or
+  borrow rule, as `std::string_view`, `std::span` and the iterators of the
+  standard containers; a standard range view; or a standard class with a
+  member `iterator_category`, or with a unary `*` and a `++`),
   a standard class template with such a type argument other than a smart
   pointer, `std::function` or `std::any`, which own what they hold, or
   another class with such a data member or base, as `span_ref: @struct type

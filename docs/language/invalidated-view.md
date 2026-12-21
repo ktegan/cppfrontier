@@ -1,7 +1,7 @@
 # `invalidated-view`
 
 Part of the default language ([`LANGUAGE.md` "Safety checks"](../LANGUAGE.md#safety-checks)),
-off with `-no-invalidated-view`. It loads the standard library's guarantees
+off with `-no-invalidated-view`. It reads the standard library's markings
 unless `-no-default-borrow-rules`.
 
 ## What it enables
@@ -97,8 +97,8 @@ The check follows what each local holder's borrows refer into:
   class not marked `gsl::Pointer` these are assumed (Severity);
 - a call that keeps an argument, as `views.push_back(s)` or `m[s] = 1` on
   a container of views: a parameter marked
-  `[[clang::lifetime_capture_by(this)]]` or another parameter, which Clang
-  infers for the insertions of the standard containers;
+  `[[clang::lifetime_capture_by(this)]]` or another parameter, which the
+  default borrow rules write for the insertions of the standard containers;
 - a Cpp2 function that stores a borrow of its parameter into its object or
   another parameter, as `set: (inout this, p: *T) = { target = p; }`, from
   its summary;
@@ -327,11 +327,30 @@ pointer argument to an owner is borrowed as a reference to it is: what
 ## Borrow rules files
 
 A borrow rules file attaches markings to declarations by name, one per
-line: the qualified name of a class, class template or function, for a
-function optionally its parameter types in parentheses, then the
-attributes, bare or in `[[ ]]`. A parameter type `_` matches any type, and
-a parameter may carry `[[clang::lifetimebound]]` or
-`[[cpp2::takes_ownership]]`. `#` starts a comment.
+line: the qualified name of a class, class template, member type or
+function, for a function optionally its parameter types in parentheses,
+then the attributes, bare or in `[[ ]]`. `#` starts a comment.
+
+```
+rule       := name [ "(" [ parameter { "," parameter } ] ")" ] { attribute }
+parameter  := [ "[[" parameter-attribute { "," parameter-attribute } "]]" ] type
+parameter-attribute := "clang::lifetimebound" | "clang::lifetime_capture_by(this)"
+                     | "cpp2::takes_ownership"
+```
+
+A name is written without template arguments and without the library's
+inline namespaces (`__cxx11`, `__1`, `__debug`, `_V2`). A rule needs an
+attribute or a parameter attribute. In a parameter type, written as Clang
+spells the declaration's (`const _CharT *`) with spaces ignored, a `_`
+that is not part of a name matches any text: `_` any type, `_*` any
+pointer type, `_(&)[_]` a reference to any array. A rule for a member
+type, as `std::vector::iterator gsl::Pointer`, marks the class the type
+names; when it names a specialization of a class template, as libstdc++'s
+`__normal_iterator<T*, vector<T>>`, it marks the template, and a member
+type that depends on the class template's arguments marks the class it
+names in each specialization. `clang::lifetime_capture_by(this)` on a
+function marks each of its reference parameters to a pointer or a
+`gsl::Pointer` class, unless the source marks one of its parameters.
 
 ```
 # my_lib's arena keeps its elements in place
@@ -347,32 +366,41 @@ declaration replaces an earlier one, and a rule's attributes replace the
 ones in the source of the same kind. A file that cannot be read or parsed
 is `invalid-borrow-rules`, naming the file and line.
 
-The markings, in the source or from a rules file, are facts of the
-declarations for every check that reads Clang's, with or without this
+The markings, written in the source or from a rules file, are facts of
+the declarations for every check that reads Clang's, with or without this
 check: a class marked `gsl::Pointer` is a view to `dangling-view`
 too, a `clang::lifetimebound` parameter is one that a result borrows, and
 a function marked `cpp2::result("none")` returns no borrow of a
 temporary.
 
-The check first loads
+The typed checks first load
 [`runtime/borrow-rules.txt`](../../runtime/borrow-rules.txt), unless
-`-no-default-borrow-rules`, the standard
-library's guarantees that its declarations do not show, each group citing
-its subclause: insertion into a `list`, `forward_list` or associative
+`-no-default-borrow-rules`: the markings of the standard library (next
+section), and its guarantees that its declarations do not show, each
+group citing its subclause: insertion into a `list`, `forward_list` or associative
 container and `swap` keep everything; insertion into an unordered
 container, `rehash` and `reserve`, and insertion at either end of a
 `deque` keep addresses; `std::min`, `std::max` and `std::clamp` return a
 borrow of their arguments; `unique_ptr::release` keeps everything and
 returns no borrow; the constructors and `reset` of `unique_ptr` and
 `shared_ptr` from a pointer, `free`, `realloc`, `destroy_at`, `destroy`
-and `destroy_n` take ownership of what their pointer argument points to. A user's rule for the same declaration replaces the
-default one; a user's files load with or without the defaults.
+and `destroy_n` take ownership of what their pointer argument points to.
+A user's rule for the same declaration replaces the default one; a user's
+files load with or without the defaults. Without the defaults, a standard
+class or function has only the markings a rules file gives it: a standard
+iterator is still a borrow by its shape (Inference), and
+`basic_string_view`, `span`, `reference_wrapper`, `initializer_list` and
+`subrange` still refer to what they view.
 
-## Markings Clang attaches
+## The standard library's markings
 
-Clang 21, which cppfrontier uses, attaches markings to the standard
-library itself, which this check, `dangling-view` and the other typed
-checks read as written ones:
+Clang infers markings for the standard library itself, which it marks as
+implicit attributes; the typed checks do not read them, so that what they
+report does not change with Clang's version. The default rules write the
+same markings, those of Clang 21 (`Sema::inferGslOwnerPointerAttribute`,
+`inferGslPointerAttribute`, `inferLifetimeBoundAttribute` and
+`inferLifetimeCaptureByAttribute`); an attribute written in the source,
+in a standard header or the program's, is read:
 
 - `gsl::Owner` on the class templates `std::any`, `array`, `basic_regex`,
   `basic_string`, `deque`, `forward_list`, `list`, `map`, `multimap`,
@@ -389,17 +417,19 @@ checks read as written ones:
   `_Rb_tree_iterator`, `_Deque_iterator` and `std::reverse_iterator`;
 - `clang::lifetimebound` on the first parameter of `std::move`,
   `std::forward`, `std::forward_like`, `std::move_if_noexcept`,
-  `std::as_const` and `std::addressof`, on the pointer parameter of a
+  `std::as_const`, `std::addressof`, `std::__addressof` and
+  `__builtin_addressof`, on the pointer parameter of a
   `std::basic_string_view` constructor and on the array reference
   parameter of a `std::span` constructor;
 - `clang::lifetime_capture_by(this)` on each reference parameter to a
-  pointer or a `gsl::Pointer` class of a standard class's member functions
-  `insert`, `insert_or_assign`, `push`, `push_front` and `push_back`, and
-  of the `operator[]` of `std::map`, `multimap`, `unordered_map` and
-  `unordered_multimap`, unless one of its parameters has the attribute
-  written.
-
-A borrow rule or a written attribute of the same kind replaces them.
+  pointer or a `gsl::Pointer` class of the member functions `insert`,
+  `insert_or_assign`, `push`, `push_front` and `push_back` of the standard
+  containers, container adaptors and `basic_string`, and of the
+  `operator[]` of `std::map` and `unordered_map`, unless one of its
+  parameters has the attribute written. Clang marks these members of
+  every class in `std`; the rules name the standard classes, so a member
+  that a container inherits from a base of the library's, as libstdc++'s
+  `flat_map` does its `insert`, is not marked.
 
 ## Inference
 
@@ -566,8 +596,8 @@ The check trusts that:
   known here, or that stores elsewhere than into its members and what
   they own, is taken to view the owner's elements, as `std::span` does.
 - A container of iterators, a parameter that keeps a borrow without
-  `lifetime_capture_by`, and `emplace_back`, which Clang does not mark,
-  are not followed.
+  `lifetime_capture_by`, and `emplace_back`, which the default rules do
+  not mark, are not followed.
 - A borrow returned from a function borrows what the function's summary
   says on any path, not per path.
 
