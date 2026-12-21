@@ -211,6 +211,9 @@ TEST_CASE("a call's result that refers into an operand is within that operand", 
     REQUIRE(found.size() == 2);
     CHECK(found[0].span.begin.line == 8);
     CHECK(found[1].span.begin.line == 9);
+    // The message names the element expression passed, and the operand it refers into.
+    CHECK(found[0].message ==
+          "'items.front()', which refers into 'items', is passed inout and also used by another argument of the same call");
 }
 
 TEST_CASE("a call in a capture is checked where its function expression appears",

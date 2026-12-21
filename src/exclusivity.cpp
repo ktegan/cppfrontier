@@ -101,6 +101,9 @@ struct call_argument final {
     access_path binds;
     // Every object a name mentioned anywhere in the argument accesses.
     std::vector<argument_mention> mentions;
+    // The argument as written, when it binds a call's result within the
+    // object, as `items.front()` does `items`.
+    std::string element;
 };
 
 // Rejects a call that passes an object `inout`, `out` or `move` to a function
@@ -769,21 +772,37 @@ private:
         return owns == ownership::pointer || owns == ownership::unknown ? range : nullptr;
     }
 
+    // The innermost operand of a member, subscript or dereference path,
+    // which names its object or is a call; with `subscripts`, the number of
+    // subscripts on the way.
+    [[nodiscard]] static auto path_root(const expression_text& text, const expression& node,
+                                        std::ptrdiff_t* subscripts = nullptr) -> const expression* {
+        const auto* root = &node;
+        while (root->kind == expression_kind::member || root->kind == expression_kind::subscript ||
+               root->kind == expression_kind::group ||
+               (root->kind == expression_kind::postfix && text.tokens[root->op].text == "*")) {
+            if (root->children.empty()) return nullptr;
+            if (root->kind == expression_kind::subscript && subscripts != nullptr) ++*subscripts;
+            const auto* same = address_dereferenced(text.tokens, *root);
+            root = same != nullptr ? same : &root->children.front();
+        }
+        return root;
+    }
+
+    // `node` as written when it binds a call's result within an operand (`call_argument::element`).
+    [[nodiscard]] auto element_of(const expression_text& text, const expression& node) const -> std::string {
+        const auto* root = path_root(text, node);
+        return root != nullptr && result_operand(text, *root) != nullptr ? typed_detail::written(text, node) : std::string{};
+    }
+
     // The object a name, member path or subscript path binds as a whole.
     // `exact` is cleared when the path holds a subscript other than a part `[0]`.
     [[nodiscard]] auto bound_object(const expression_text& text, const expression& node,
                                     scope_point point, const member_paths& paths,
                                     bool* exact = nullptr) const -> access_path {
-        const auto* root = &node;
         auto subscripts = std::ptrdiff_t{0};
-        while (root->kind == expression_kind::member || root->kind == expression_kind::subscript ||
-               root->kind == expression_kind::group ||
-               (root->kind == expression_kind::postfix && text.tokens[root->op].text == "*")) {
-            if (root->children.empty()) return {};
-            if (root->kind == expression_kind::subscript) ++subscripts;
-            const auto* same = address_dereferenced(text.tokens, *root);
-            root = same != nullptr ? same : &root->children.front();
-        }
+        const auto* root = path_root(text, node, &subscripts);
+        if (root == nullptr) return {};
         if (exact != nullptr && subscripts > 0) {
             const auto path = paths.find(root->first);
             if (path == paths.end() || std::ranges::count_if(path->second, [](const auto& part) {
@@ -885,7 +904,7 @@ private:
             }
             auto bound = bound_object(text, *object, point, paths);
             if (member) {
-                arguments[0] = {object, std::move(bound), mentions_in(mentions, *object)};
+                arguments[0] = {object, std::move(bound), mentions_in(mentions, *object), element_of(text, *object)};
             }
             else if (callee->object && bound.object != nullptr) {
                 // The callee's name, an object's or a member function's on `this`, uses that object.
@@ -919,7 +938,7 @@ private:
         if (node->kind == expression_kind::argument && !node->children.empty()) {
             node = &node->children.front();
         }
-        return {node, bound_object(text, *node, point, paths), mentions_in(mentions, *node)};
+        return {node, bound_object(text, *node, point, paths), mentions_in(mentions, *node), element_of(text, *node)};
     }
 
     // The constructor call of the list `(a, b)`, or of the single value `value`.
@@ -960,12 +979,11 @@ private:
                     return how == passing::out ? "out" : how == passing::move ? "move" : "inout";
                 };
                 if (const auto token = conflict(earlier, later)) {
-                    report(source, arguments[earlier].binds, word(earlier), *token, span);
+                    report(source, arguments[earlier], word(earlier), *token, span);
                     break;
                 }
                 if (conflict(later, earlier)) {
-                    report(source, arguments[later].binds, word(later),
-                           arguments[later].mentions.front().second, span);
+                    report(source, arguments[later], word(later), arguments[later].mentions.front().second, span);
                     break;
                 }
             }
@@ -982,7 +1000,8 @@ private:
         return result.empty() ? "this" : result;
     }
 
-    auto report(const parsed_expression& source, const access_path& object,
+    // Reports `argument` passed `passing` while the token `token` of another argument uses its object.
+    auto report(const parsed_expression& source, const call_argument& argument,
                 std::string_view passing, std::size_t token, source_span span) -> void {
         const auto begin = source.position_of(token);
         const auto at = begin
@@ -990,8 +1009,9 @@ private:
                                                      source.tree().tokens[token].text.size())}}
             : locate(source.tree(), token, span);
         diagnostics_.push_back({"exclusivity-violation", diagnostic_severity::error, at,
-            "'" + spell(object) + "' is passed " + std::string{passing} +
-                " and also used by another argument of the same call"});
+            "'" + (argument.element.empty() ? spell(argument.binds) + "'"
+                                            : argument.element + "', which refers into '" + spell(argument.binds) + "',") +
+                " is passed " + std::string{passing} + " and also used by another argument of the same call"});
     }
 
     // The span of the expression token `index` of a text that does not know
