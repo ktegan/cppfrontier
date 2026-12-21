@@ -457,6 +457,9 @@ private:
 }
 
 auto report_unknown_holders(ASTContext& context, const lowered_unit& lowered) -> void {
+    // Only a lowered file that calls the runtime's `last_use` can report.
+    const auto calls = [](const lowered_file& file) { return file.text.find("cpp2::impl::last_use") != std::string::npos; };
+    if (!calls(lowered.main) && std::ranges::none_of(lowered.headers, calls)) return;
     auto files = finder{context, lowered};
     files.TraverseAST(context);
     files.report_moved();
