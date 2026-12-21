@@ -674,10 +674,11 @@ private:
     // Cpp1 class of a UFCS call's receiver (`cpp1_call_writes`); the
     // first argument of `std::exchange`, either of `std::swap`, any of
     // `std::tie` or `std::make_format_args` (also `make_wformat_args`), the
-    // string of `std::getline`, that of `std::ref` or `std::cref`, whose
-    // rvalue overloads are deleted, or of a `std::atomic_ref` constructor,
-    // also a typed value `:std::atomic_ref<int> = n`; the argument of a
-    // member `swap`, the expected value of a member
+    // string of `std::getline`, that of `std::ref`, `std::cref` or
+    // `std::as_const`, whose rvalue overloads are deleted, or of a
+    // `std::atomic_ref` constructor, also a typed value
+    // `:std::atomic_ref<int> = n`; the argument of a member `swap`, the
+    // expected value of a member
     // `compare_exchange_strong` or `compare_exchange_weak`, and the
     // generator of `std::generate_canonical` or of a call `d(gen)` of a
     // standard random number distribution `d`.
@@ -718,7 +719,7 @@ private:
         return (name == "swap" && value.argument <= 2) ||
             (name == "getline" && value.argument == 2) ||
             (value.argument == 1 &&
-             (name == "exchange" || name == "ref" || name == "cref" || name == "atomic_ref" ||
+             (name == "exchange" || name == "ref" || name == "cref" || name == "as_const" || name == "atomic_ref" ||
               name == "generate_canonical"));
     }
 

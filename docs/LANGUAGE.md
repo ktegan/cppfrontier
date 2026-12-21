@@ -2493,9 +2493,9 @@ leaves open.
   `cpp2::owns_data<C>`: `std::false_type`, which copies at such last uses,
   or `std::true_type` if `C` owns what it points to
   (`unknown_holder_last_use` port). A copy at that use,
-  `take(std::as_const(s))`, also works, but only with Clang, whose decision
-  round keeps it unmoved (`unknown_holder_copy_last_use` port); with
-  `-translate-only` it calls the deleted `std::as_const` of an rvalue. With
+  `take(std::as_const(s))`, also works: `std::as_const` of an rvalue is
+  deleted, so the use is never moved (see "Reference parameters")
+  (`unknown_holder_copy_last_use` port). With
   `-experiment=owning-last-use` such a last use copies, and no error is
   reported. A holder that the last
   use's own statement declares, `h := f(s);`, leaves its set out, so
@@ -3131,8 +3131,8 @@ leaves open.
   `std::uniform_int_distribution<int>`; the first argument of
   `std::exchange`; either of `std::swap`; any of `std::tie`,
   `std::make_format_args` or `std::make_wformat_args`; the string of
-  `std::getline`; that of `std::ref` or `std::cref`, whose rvalue overloads
-  are deleted, or of a `std::atomic_ref` constructor,
+  `std::getline`; that of `std::ref`, `std::cref` or `std::as_const`,
+  whose rvalue overloads are deleted, or of a `std::atomic_ref` constructor,
   `std::atomic_ref<int>(n)`, `:std::atomic_ref<int> = n` or
   `r: std::atomic_ref<int> = (n);`; the argument of a member `swap`; and the
   expected value of a member `compare_exchange_strong` or

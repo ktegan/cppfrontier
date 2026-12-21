@@ -1,9 +1,10 @@
 // Source: LANGUAGE.md "Moves and last use": the fix that
 // `unknown-holder-last-use` names, a copy at the last use: `std::as_const(s)`
-// passes `s` to a parameter that only reads it, which Clang's decision round
-// keeps unmoved, so `take` copies it and `h` still points into it.
+// passes `s` to a parameter that only reads it, whose rvalue overload is
+// deleted, so the last use is kept unmoved (by Clang's decision round, and
+// with `-translate-only` by the translator's list of such standard
+// functions), `take` copies it and `h` still points into it.
 // unknown_holder_last_use_error.cpp2 is the program without the copy.
-// decided-by: clang
 #include <iostream>
 #include <string>
 #include <utility>

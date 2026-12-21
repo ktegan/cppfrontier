@@ -216,6 +216,22 @@ main: () = {
     CHECK(result.cpp1.find("take(cpp2::impl::last_use_forward<decltype(s), decltype(h)>(s));") != std::string::npos);
 }
 
+TEST_CASE("a copy std::as_const(s) at a last use is unmoved with and without Clang", "[clang-diag][last-use]") {
+    const auto source = std::string{R"(struct holder { const char* p; };
+take: (copy s: std::string) = std::cout << s.size() << "\n";
+main: () = {
+    s: std::string = "a string long enough to live on the heap";
+    h: holder = (s.c_str());
+    take(std::as_const(s));
+    std::cout << h.p << "\n";
+}
+)"};
+    const auto translated = cppfrontier::translator{}.translate_source(source, {});
+    CHECK(translated.diagnostics.empty());
+    CHECK(translated.cpp1.find("take(std::as_const(s));") != std::string::npos);
+    CHECK(cppfrontier::test::compile_phrased(source, {}).diagnostics.empty());
+}
+
 TEST_CASE("owning-last-use copies at a last use that an unknown Cpp1 holder may refer to, which is no error",
           "[clang-diag][last-use][experiments]") {
     CHECK(holder_diagnostics("struct holder { const char* p; };", "h: holder = (s.c_str());", "owning-last-use")
