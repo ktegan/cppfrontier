@@ -349,9 +349,6 @@ private:
     // headers, that return a reference (`forwarded_object`).
     std::set<std::string, std::less<>> reference_returns_;
     mutable std::unordered_map<const scope_entry*, bool> holder_types_;
-    // Whether each type of this program holds a container iterator; see
-    // `holds_container_iterator`.
-    mutable std::unordered_map<const scope_entry*, bool> iterator_types_;
     // Whether each type of this program owns its data; see `owning_members`.
     mutable std::unordered_map<const scope_entry*, bool> owning_types_;
     // Whether each function of a deduced return type returns a holder; see `returns_held`.
@@ -1801,46 +1798,10 @@ private:
     }
 
     // Whether a value of `type`, at `point`, may refer to objects, also
-    // through a type alias: a pointer, a holder type (`is_holder_type`) or a
-    // type that holds an iterator into a container (`holds_container_iterator`).
+    // through a type alias: a pointer or a holder type (`is_holder_type`).
     [[nodiscard]] auto holder_result(const type_id& type, scope_point point) const -> bool {
         const auto named = unaliased(type, scopes_, point);
-        return pointer_depth(named) > 0 || is_holder_type(named, point) ||
-            holds_container_iterator(named, point);
-    }
-
-    // Whether a value of `type`, at `point`, holds an iterator into a
-    // container, which refers to it, also through a type alias: a
-    // container's iterator type (`container_iterator`), a class template
-    // with one among its arguments at any depth, `std::pair<C::iterator,
-    // bool>`, or a type of this program with a data member of such a type.
-    // Unlike a holder type's, a local of such a type does not refer to what
-    // is assigned or inserted into it.
-    [[nodiscard]] auto holds_container_iterator(const type_id& type, scope_point point) const
-        -> bool {
-        const auto named = unaliased(type, scopes_, point);
-        const auto& core = named.core();
-        if (core.kind != type_kind::name || pointer_depth(named) != 0) return false;
-        if (container_iterator(named)) return true;
-        for (const auto& component : core.components) {
-            for (const auto& argument : component.arguments) {
-                if (holds_container_iterator(argument, point)) return true;
-            }
-        }
-        const auto* declared = callees_.types().declared_type({named, point});
-        if (declared == nullptr) return false;
-        if (const auto known = iterator_types_.find(declared); known != iterator_types_.end()) {
-            return known->second;
-        }
-        iterator_types_[declared] = false;
-        const auto declaration = types_.find(declared->symbol);
-        const auto result = declaration != types_.end() &&
-            std::ranges::any_of(declaration->second->members, [&](const ir_declaration& member) {
-                return member.kind == declaration_kind::object && member.alias.empty() &&
-                    holds_container_iterator(member.type, scopes_.inside(member.symbol));
-            });
-        iterator_types_[declared] = result;
-        return result;
+        return pointer_depth(named) > 0 || is_holder_type(named, point);
     }
 
     // Whether the function `function`, whose return type is deduced, returns
@@ -1875,14 +1836,6 @@ private:
         }
         held_returns_[&function] = result;
         return result;
-    }
-
-    [[nodiscard]] static auto container_iterator(const type_id& type) -> bool {
-        const auto& core = type.core();
-        return core.kind == type_kind::name && core.components.size() > 1 &&
-            std::set<std::string_view>{"iterator", "const_iterator", "reverse_iterator",
-                                       "const_reverse_iterator"}
-                .contains(core.components.back().identifier);
     }
 
     // The elements of a list `(a, b)`, or the arguments of a call `f(a, b)`,

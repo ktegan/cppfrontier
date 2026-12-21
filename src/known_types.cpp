@@ -948,16 +948,13 @@ auto known_types::associated_namespaces(const expression_text& text, const expre
     const auto add = [&](const auto& self, const type_id& written, scope_point at) -> bool {
         const auto& core = written.core();
         if (core.kind == type_kind::fundamental || core.kind == type_kind::expression) return true;
-        // A standard type's namespace `std` holds no function of this
-        // program, and its template arguments add theirs. A container's
-        // iterator, `std::vector<int>::iterator`, may be any type, and lookup
-        // finds `std`'s algorithms for it, `distance(v.begin(), v.end())`.
+        // A standard type `std::T<args>`: its namespace `std` holds no
+        // function of this program, and its template arguments add theirs.
+        // A longer name of `std` may name a type of any namespace, as
+        // `std::pointer_traits<P>::element_type` names `P`'s `element_type`.
         if (core.kind == type_kind::name && core.components.size() >= 2 &&
             core.components.front().identifier == "std" && scopes_.lookup("std", at) == nullptr) {
-            if (core.components.size() > 2 &&
-                core.components.back().identifier.ends_with("iterator")) {
-                return false;
-            }
+            if (core.components.size() > 2) return false;
             return std::ranges::all_of(core.components, [&](const type_name_component& part) {
                 return std::ranges::all_of(part.arguments,
                     [&](const type_id& argument) { return self(self, argument, at); });

@@ -1,12 +1,12 @@
 // Source: LANGUAGE.md "Moves and last use": a value that holds an iterator
 // into a container refers to it: the result of `emplace`, `try_emplace`,
 // `insert` or `insert_or_assign` of a standard container, a
-// `std::pair<C::iterator, bool>`, also its `first`, and the result of a
-// function whose type holds such an iterator among its template arguments,
-// `std::pair<std::vector<int>::iterator, int>`, or in a data member of a
-// type of this program, so each container is not moved while the iterator
-// is used later: each `take` copies. Upstream moves each container, so the
-// iterator reads freed memory.
+// `std::pair<C::iterator, bool>`, also its `first`, and, as its type
+// decides, the result of a function that takes the container `inout`, of
+// type `std::pair<std::vector<int>::iterator, int>` or of a type of this
+// program with an iterator member, so each container is not moved while
+// the iterator is used later: each `take` copies. Upstream moves each
+// container, so the iterator reads freed memory.
 spot: @struct type = { it: std::vector<int>::iterator; n: int; }
 first_of: (inout v: std::vector<int>) -> std::pair<std::vector<int>::iterator, int> = (v.begin(), 1);
 spot_of: (inout v: std::vector<int>) -> spot = (v.begin(), 2);

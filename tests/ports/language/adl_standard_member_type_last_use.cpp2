@@ -1,0 +1,34 @@
+// Source: LANGUAGE.md "Moves and last use": a longer name of `std` than
+// `std::T<args>` may name a type of any namespace, so argument-dependent
+// lookup for an argument of such a type may search every namespace.
+// `std::pointer_traits<P::ptr>::element_type` is `M::V`, so `M::f` is a
+// candidate of `f(u, w)` beside the `N::f` that `using N::f;` names, and
+// the last use of `u` is not `inout-last-use`: the moved `u` calls `M::f`,
+// which takes it by `copy`.
+#include <iostream>
+#include <memory>
+
+Q: namespace = {
+    U: type = {
+        public n: int = 2;
+        operator=: (out this) = { }
+        operator=: (out this, that) = { n = that.n; }
+    }
+}
+M: namespace = {
+    V: @value type = { }
+    f: (copy u: Q::U, w: V) = { std::cout << "M::f " << u.n << "\n"; }
+}
+N: namespace = {
+    f: (inout u: Q::U, w: M::V) = { u.n = 1; std::cout << "N::f\n"; }
+}
+P: namespace = {
+    ptr: type = { element_type: type == M::V; }
+}
+main: () = {
+    using N::f;
+    w: std::pointer_traits<P::ptr>::element_type = ();
+    u: Q::U = ();
+    f(u, w);
+    _ = w;
+}

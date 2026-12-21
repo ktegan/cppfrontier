@@ -2495,7 +2495,9 @@ leaves open.
   a;`, are followed path by path when there are at most 6 of them; in a
   larger such group each holds what any of them holds directly, decided
   by the holder of its last step. `owner` is false for a reference, a pointer other than a
-  function pointer, an iterator, a standard view, a function object (a
+  function pointer, an iterator (`std::input_or_output_iterator`), so
+  also a `std::pair<std::vector<int>::iterator, int>` or a type of this
+  program with an iterator member (`iterator_carrier_last_use` port), a standard view, a function object (a
   closure may capture addresses), `std::any`, `std::function` and
   `std::weak_ptr`; a smart pointer to a class with a virtual function,
   which may point to an object that refers to more, owns as an unknown
@@ -2670,13 +2672,8 @@ leaves open.
   value of unknown type, `head := a[std::slice(0, 2, 1)];`
   (`standard_owner_parts_last_use` port). So does one whose
   initializer is a call of a function of this program that returns a
-  reference or a holder (a pointer, a holder type or a type that holds a
-  container's iterator, `C::iterator`, `C::const_iterator`,
-  `C::reverse_iterator` or `C::const_reverse_iterator`, itself, among its
-  template arguments, `std::pair<C::iterator, int>`, or in a data member of
-  a type of this program, also through a type alias; unlike a holder
-  type's, a local of such a type does not refer to what is assigned or
-  inserted into it; `iterator_carrier_last_use` port; or a `decltype`,
+  reference or a holder (a pointer or a holder type, also through a type
+  alias, or a `decltype`,
   which may be one, `-> decltype(x)`, also of a function expression,
   `:() -> decltype(w) = w$;`, `decltype_return_holder_last_use` port), also as one
   of its named return values, `-> (word: std::string_view, n: int)`, and
@@ -3210,7 +3207,10 @@ leaves open.
   also those a using-declaration there names:
   of a fundamental type none, of a type declared here without bases or
   template arguments its namespace, of a standard type `std::T<args>` those
-  of its template arguments, and of any other type every namespace,
+  of its template arguments, and of any other type, also a longer name of
+  `std`, which may name a type of any namespace, as
+  `std::pointer_traits<P>::element_type` or `std::vector<int>::iterator`,
+  every namespace (`adl_standard_member_type_last_use` port),
   or, where ordinary lookup finds none, functions the translator cannot see. A UFCS call `x.f()` or `x.f<T>()` is diagnosed only for `x` of a
   fundamental or pointer type or a type this translation unit declares
   with bases it declares: another type, such as `std::string`, may have a
