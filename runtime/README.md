@@ -499,6 +499,11 @@ Differences from upstream in `cpp2util.h`. The first fifty are collected in
   `CPP2_UFCS_NONLOCAL` lambda constrained, and a failed
   call is its static assertion followed by the errors of the member and
   non-member calls that the asserting branch repeats.
+- `assert_not_null` also checks any other class `P` with a unary `*`, a test
+  for `bool` and `p == P{}` that is not an iterator (`Nullable`), as P3081's
+  `indirection_not_null`, so an observer pointer is checked as a raw one is.
+  The `bool` test leaves out a value wrapper such as `std::indirect`, whose
+  `==` compares the values.
 
 Differences in `cpp2regex.h`, collected in `regex.patch`, which follow Perl's
 matching rules and go with the matchers that

@@ -1000,13 +1000,14 @@ TEST_CASE("function types compile and run in documented forms",
     CHECK(run.output == "--> 123 <--\n--> 456 <--\n");
 }
 
-TEST_CASE("a dereference of a class with a unary * is checked against its value-initialized state",
+TEST_CASE("a dereference of a class with a unary * and a bool test is checked against its value-initialized state",
           "[runtime][safety][null]") {
     const auto source = std::string{
         "template<class T> struct observer { T* p = nullptr; T& operator*() const { return *p; }\n"
-        "    bool operator==(const observer&) const = default; };\n"
+        "    explicit operator bool() const { return p; } bool operator==(const observer&) const = default; };\n"
+        "struct boxed { int v = 0; int operator*() const { return v; } bool operator==(const boxed&) const = default; };\n"
         "static_assert(cpp2::impl::Nullable<observer<int>>);\n"
-        "static_assert(!cpp2::impl::Nullable<std::vector<int>::iterator>);\n"
+        "static_assert(!cpp2::impl::Nullable<boxed> && !cpp2::impl::Nullable<std::vector<int>::iterator>);\n"
         "main: (args) -> int = {\n"
         "    x := 7;\n"
         "    h: observer<int> = ();\n"

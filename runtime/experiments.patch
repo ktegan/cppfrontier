@@ -483,7 +483,52 @@
  
  //-----------------------------------------------------------------------
  // 
-@@ -1391,7 +1805,12 @@
+@@ -1161,6 +1575,10 @@
+ //     - std::shared_ptr with no managed object
+ //     - std::optional with no value
+ //     - std::expected containing an unexpected value
++//     - any other class P with a unary *, a test for bool, and a value equal to
++//       P{}, as P3081's indirection_not_null; the bool test leaves out value
++//       wrappers such as std::indirect, whose == compares the values; an
++//       iterator is left out too, since comparing a singular one is undefined
+ //
+ //  Note: For naming simplicity we consider all the above cases to be "null" states so that
+ //        we can write: `*assert_not_null(object)`.
+@@ -1181,11 +1599,18 @@
+ 
+ #endif
+ 
++template<typename T>
++concept Nullable = std::is_class_v<T> && !std::input_or_output_iterator<T> && requires (const T& p) {
++    *p;
++    static_cast<bool>(p);
++    { p == T{} } -> std::convertible_to<bool>;
++};
++
+ constexpr auto assert_not_null(auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
+ {
+-    //  NOTE: This "!= T{}" test may or may not work for STL iterators. The standard
+-    //        doesn't guarantee that using == and != will reliably report whether an
+-    //        STL iterator has the default-constructed value. So use it only for raw *...
++    //  NOTE: The "== T{}" test is not used for STL iterators: the standard doesn't
++    //        guarantee that == reports whether an iterator has the default-constructed
++    //        value, and comparing a singular one is undefined.
+     if constexpr (std::is_pointer_v<CPP2_TYPEOF(arg)>) {
+         if (arg == CPP2_TYPEOF(arg){}) {
+             null_safety.report_violation("dynamic null dereference attempt detected" CPP2_SOURCE_LOCATION_ARG);
+@@ -1213,6 +1638,11 @@
+         }
+     }
+ #endif
++    else if constexpr (Nullable<CPP2_TYPEOF(arg)>) {
++        if (arg == CPP2_TYPEOF(arg){}) {
++            null_safety.report_violation("dynamic null dereference attempt detected" CPP2_SOURCE_LOCATION_ARG);
++        }
++    }
+ 
+     return CPP2_FORWARD(arg);
+ }
+@@ -1391,7 +1821,12 @@
          if constexpr (std::is_signed_v<CPP2_TYPEOF(arg)>) { return std::ssize(x); } \
          else { return std::size(x); } \
      }; \
@@ -497,7 +542,7 @@
          if (std::is_constant_evaluated()) { contract_violation_in_constant_evaluation(); } \
          auto msg = "out of bounds access attempt detected - attempted access at index " + std::to_string(arg) + ", "; \
          if (max() > 0 ) { \
-@@ -1442,7 +1861,23 @@
+@@ -1442,7 +1877,23 @@
      return CPP2_FORWARD(x) [ CPP2_FORWARD(arg) ];
  }
  
@@ -522,7 +567,7 @@
  #define CPP2_ASSERT_IN_BOUNDS_LITERAL(x,arg) (cpp2::impl::assert_in_bounds<(arg)>(x))
  
  #ifdef CPP2_NO_RTTI
-@@ -1653,13 +2088,18 @@
+@@ -1653,13 +2104,18 @@
      requires std::is_class_v<T> || std::is_union_v<T> || std::is_array_v<T> || std::is_function_v<T>
  constexpr bool prefer_pass_by_value<T> = false;
  
@@ -544,7 +589,7 @@
      >;
  
  
-@@ -1675,6 +2115,8 @@
+@@ -1675,6 +2131,8 @@
  //
  template<typename T>
  class deferred_init {
@@ -553,7 +598,7 @@
      //  A union member, which a constant evaluation can construct
      union { std::remove_cv_t<T> obj; };
      bool init = false;
-@@ -1806,6 +2248,14 @@
+@@ -1806,6 +2264,14 @@
      }
  };
  
@@ -568,7 +613,7 @@
  
  //  `T{x}` for one value `x`, except that an `x` that is already a `T`, or of
  //  a class derived from `T`, is copied or moved: `T{x}` would take it as the
-@@ -1819,7 +2269,7 @@
+@@ -1819,7 +2285,7 @@
  {
      if constexpr (std::is_reference_v<T>) {
          static_assert(std::is_lvalue_reference_v<X> || std::is_rvalue_reference_v<T>,
@@ -577,7 +622,7 @@
          return CPP2_FORWARD(x);
      }
      else if constexpr (std::is_same_v<std::remove_cvref_t<X>, std::remove_cv_t<T>> ||
-@@ -1851,21 +2301,67 @@
+@@ -1851,21 +2317,67 @@
  using braced_constant = std::conditional_t<std::is_reference_v<T>, braced_reference<T>, T>;
  
  //  Assigns one value `m = (x)`: `m = x` when `x` is an `M` or of a class
@@ -649,7 +694,7 @@
  //  Sets a member from the one value `x` of its default initializer `m: M = (x)`:
  //  `m = x` when `M` is assignable from `x`, else `m = M{x}`
  //
-@@ -1880,6 +2376,26 @@
+@@ -1880,6 +2392,26 @@
      }
  }
  
@@ -676,7 +721,7 @@
  
  } // impl
  
-@@ -1924,6 +2440,12 @@
+@@ -1924,6 +2456,12 @@
  concept bit_reference = std::is_class_v<X> && std::is_convertible_v<X, bool>
      && requires (X& x) { x.flip(); };
  
@@ -689,7 +734,7 @@
  //  A free to_string(x) that argument-dependent lookup finds, which UFCS
  //  x.to_string() calls: the deleted template hides cpp2::to_string, and loses
  //  to a function that takes an X and is not a template
-@@ -1934,6 +2456,21 @@
+@@ -1934,6 +2472,21 @@
      inline auto call_to_string(auto const& x) -> std::string { return to_string(x); }
  }
  
@@ -711,7 +756,7 @@
  //  A character type other than char, as its character encoded in UTF-8; a
  //  value that is no Unicode scalar value is U+FFFD
  inline auto char_to_utf8(char32_t c) -> std::string
-@@ -1954,12 +2491,21 @@
+@@ -1954,12 +2507,21 @@
          return x;
      }
  
@@ -736,7 +781,7 @@
      //  Else a std::integral_constant by its value
      else if constexpr (integral_constant_like<X>) {
          return cpp2::to_string(X::value);
-@@ -1980,6 +2526,16 @@
+@@ -1980,6 +2542,16 @@
          return std::string{ x };
      }
  
@@ -753,7 +798,7 @@
      //  Else prefer a member to_string() if available
      else if constexpr( requires { { x.to_string() } -> std::convertible_to<std::string>; } ) {
          return x.to_string();
-@@ -1990,12 +2546,10 @@
+@@ -1990,12 +2562,10 @@
          return adl_text::call_to_string(x);
      }
  
@@ -769,7 +814,7 @@
  
      //  Else prefer std::to_string if available
      else if constexpr( requires { std::to_string(x); } ) {
-@@ -2012,13 +2566,6 @@
+@@ -2012,13 +2582,6 @@
          return "(invalid type)";
      }
  
@@ -783,7 +828,7 @@
      //  Else prompt to customize
      else {
          return no_text_conversion<X>();
-@@ -2057,23 +2604,39 @@
+@@ -2057,23 +2620,39 @@
  inline auto to_string(std::variant<Ts...> const& v) -> std::string
  {
      if (v.valueless_by_exception()) return "(empty)";
@@ -826,7 +871,7 @@
      if constexpr (sizeof...(Ts) == 0) {
          return "()";
      } else {
-@@ -2110,15 +2673,21 @@
+@@ -2110,15 +2689,21 @@
      else if constexpr (is_reference_wrapper<CPP2_TYPEOF(value)>) {
          return to_string(value.get(), fmt);
      }
@@ -852,7 +897,7 @@
      else {
          auto text = cpp2::to_string(value);
          return std::vformat(fmt, std::make_format_args(text));
-@@ -2229,7 +2798,7 @@
+@@ -2229,7 +2814,7 @@
      {
          static_assert(
              dependent_false<C>::value,
@@ -861,7 +906,7 @@
              );
          return false;
      }
-@@ -2241,7 +2810,7 @@
+@@ -2241,7 +2826,7 @@
  #ifdef CPP2_NO_RTTI
          static_assert(
              dependent_false<C>::value,
@@ -870,7 +915,7 @@
              );
  #endif
          return Dynamic_cast<C const*>(&x) != nullptr;
-@@ -2408,10 +2977,15 @@
+@@ -2408,10 +2993,15 @@
      using X = CPP2_TYPEOF(x);
      if constexpr (std::is_floating_point_v<C> && std::is_integral_v<X> && !std::is_same_v<X, bool>) {
          using U = std::make_unsigned_t<X>;
@@ -890,7 +935,7 @@
      }
      else {
          return false;
-@@ -2439,6 +3013,15 @@
+@@ -2439,6 +3029,15 @@
      return cpp2::to_string(CPP2_FORWARD(x));
  }
  
@@ -906,7 +951,7 @@
  //  Work around MSVC modules bugs: source_location doesn't work correctly if imported via a module
  #if defined(_MSC_VER) && defined(CPP2_IMPORT_STD)
      #define CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS
-@@ -2447,6 +3030,14 @@
+@@ -2447,6 +3046,14 @@
      #define CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS    CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT
      #define CPP2_SOURCE_LOCATION_ARG_AS                   CPP2_SOURCE_LOCATION_ARG
  #endif
@@ -921,7 +966,7 @@
  //  Whether `as<C>` of a `std::any`, `std::optional`, `std::expected` or
  //  `std::variant` `x` can return a `C` it holds: any `C` of a `std::any`, the
  //  value type or a base of it of a `std::optional` or `std::expected`, and an
-@@ -2675,9 +3266,9 @@
+@@ -2675,9 +3282,9 @@
      if constexpr (!can_hold_as<C, std::remove_cvref_t<X>> && requires { C{CPP2_FORWARD(x)}; }) {
          static_assert(
              dependent_false<C>::value,
@@ -933,7 +978,7 @@
      }
      else {
          //  Found separately from `ptr`, since GCC cannot compare the address of a
-@@ -2694,6 +3285,73 @@
+@@ -2694,6 +3301,73 @@
      }
  }
  
@@ -1007,7 +1052,7 @@
  //-------------------------------------------------------------------------------------------------------------
  //  std::any is and as
  //
-@@ -2810,9 +3468,9 @@
+@@ -2810,9 +3484,9 @@
      if constexpr (!can_hold_as<T, std::remove_cvref_t<X>> && !optional_pointer_upcast<T, std::remove_cvref_t<X>>) {
          static_assert(
              dependent_false<T>::value,
@@ -1019,7 +1064,7 @@
      }
      else if constexpr (optional_pointer_upcast<T, std::remove_cvref_t<X>>) {
          if (!x.has_value()) { Throw( std::bad_optional_access(), "'as' cast failed for 'std::optional'" CPP2_SOURCE_LOCATION_ARG_AS); }
-@@ -2912,17 +3570,22 @@
+@@ -2912,17 +3586,22 @@
          is_expected_v<std::remove_cvref_t<X>> && !std::is_same_v<T, std::remove_cvref_t<X>>
          && !std::is_same_v<T, std::unexpected<typename std::remove_cvref_t<X>::error_type>>
      )
@@ -1046,7 +1091,7 @@
      }
  }
  
-@@ -2933,13 +3596,13 @@
+@@ -2933,13 +3612,13 @@
          std::is_same_v<T, std::unexpected<typename X::error_type>>
          && std::is_same_v<X, std::expected<typename X::value_type, typename X::error_type>>
      )
@@ -1062,7 +1107,7 @@
      }
  
      return std::unexpected<typename X::error_type>(x.error());
-@@ -3004,7 +3667,7 @@
+@@ -3004,7 +3683,7 @@
  constexpr auto is_value( auto const& x, auto&& value ) -> bool
  {
      static_assert(!std::is_same_v<decltype(is(x, CPP2_FORWARD(value))), std::false_type>,
@@ -1071,7 +1116,7 @@
      return is(x, CPP2_FORWARD(value));
  }
  
-@@ -3112,19 +3775,38 @@
+@@ -3112,19 +3791,38 @@
      }
  
      //  In compiled Cpp2 code, this function will be called
@@ -1119,7 +1164,7 @@
      }
  
      finally_presuccess(finally_presuccess const&) = delete;
-@@ -3132,7 +3814,19 @@
+@@ -3132,7 +3830,19 @@
      void operator=    (finally_presuccess &&)     = delete;
  
  private:
@@ -1139,7 +1184,7 @@
      int  ecount = 0;
      bool invoke = true;
  };
-@@ -3279,6 +3973,17 @@
+@@ -3279,6 +3989,17 @@
          if constexpr (std::is_arithmetic_v<T>) {
              if (last < first) { last = first; }
          }
@@ -1157,7 +1202,7 @@
      }
  
      //  The value of an iterator or subscript out of the range
-@@ -3470,12 +4175,18 @@
+@@ -3470,12 +4191,18 @@
  ) -> range<std::common_type_t<T, U>>;
  
  //  Whether t is in the half-open [first, last), which needs only `<` and
@@ -1178,7 +1223,7 @@
  }
  
  template<typename T>
-@@ -3655,7 +4366,7 @@
+@@ -3655,7 +4382,7 @@
      {
          static_assert(
              program_violates_type_safety_guarantee<T, U>,
@@ -1187,7 +1232,7 @@
              );
      }
      else if constexpr (
-@@ -3678,7 +4389,7 @@
+@@ -3678,7 +4405,7 @@
              //  static_assert to reject the comparison is the right way to go.
              static_assert(
                  program_violates_type_safety_guarantee<T, U>,
@@ -1196,7 +1241,7 @@
                  );
          }
      }
-@@ -3698,9 +4409,9 @@
+@@ -3698,9 +4425,9 @@
  {
      static_assert(
          program_violates_type_safety_guarantee<decltype(t), decltype(u)>,
@@ -1208,7 +1253,7 @@
  }
  
  
-@@ -3717,9 +4428,9 @@
+@@ -3717,9 +4444,9 @@
  {
      static_assert(
          program_violates_type_safety_guarantee<decltype(t), decltype(u)>,
@@ -1220,7 +1265,7 @@
  }
  
  
-@@ -3736,9 +4447,9 @@
+@@ -3736,9 +4463,9 @@
  {
      static_assert(
          program_violates_type_safety_guarantee<decltype(t), decltype(u)>,
@@ -1232,7 +1277,7 @@
  }
  
  
-@@ -3755,12 +4466,34 @@
+@@ -3755,12 +4482,34 @@
  {
      static_assert(
          program_violates_type_safety_guarantee<decltype(t), decltype(u)>,
@@ -1269,7 +1314,7 @@
  
  //  The literal 0 as an operand of a checked comparison, which a comparison
  //  category, such as the result of <=>, compares with only as a literal; any
-@@ -3791,6 +4524,10 @@
+@@ -3791,6 +4540,10 @@
  CPP2_CMP_ZERO(cmp_less_eq, <=)
  CPP2_CMP_ZERO(cmp_greater, >)
  CPP2_CMP_ZERO(cmp_greater_eq, >=)
@@ -1280,7 +1325,7 @@
  #undef CPP2_CMP_ZERO
  
  
-@@ -3800,6 +4537,7 @@
+@@ -3800,6 +4553,7 @@
          !std::is_arithmetic_v<C> && !std::is_same_v<C, std::string>
          && requires { as<C>(x); }
          && !std::is_same_v<CPP2_TYPEOF(as<C>(x)), nonesuch_>
@@ -1288,7 +1333,7 @@
      )
  constexpr auto as() -> auto
  {
-@@ -3826,17 +4564,35 @@
+@@ -3826,17 +4580,35 @@
  template< typename C >
  constexpr auto as_( auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltype(auto)
  {
@@ -1310,7 +1355,7 @@
              program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
 -            "'as bool' of a pointer is not a test - write p != nullptr"
 +            "cpp2:as-bool-pointer: 'as bool' of a pointer is not a test - write p != nullptr"
-         );
++        );
 +        return failed_value<C>();
 +    }
 +    else if constexpr (
@@ -1322,12 +1367,12 @@
 +        static_assert(
 +            program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
 +            "cpp2:as-raw-pointer-ownership: 'as' does not take ownership of a raw pointer - taking ownership is not a conversion; write std::unique_ptr<T>(p) or std::shared_ptr<T>(p)"
-+        );
+         );
 +        return failed_value<C>();
      }
      //  An `@enum` or `@flag_enum` value converts to an integer type as its
      //  underlying value does, so `c as int` of an `@enum<u8>` widens
-@@ -3853,15 +4609,17 @@
+@@ -3853,15 +4625,17 @@
      else if constexpr (is_narrowing_v<C, CPP2_TYPEOF(x)>) {
          static_assert(
              program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
@@ -1347,7 +1392,7 @@
      }
  #endif
      else if constexpr (
-@@ -3871,20 +4629,39 @@
+@@ -3871,20 +4645,39 @@
      {
          static_assert(
              program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
@@ -1390,7 +1435,7 @@
      }
      //  else, with the caller's location for an 'as' that checks at run time
      else if constexpr (requires { as<C>(CPP2_FORWARD(x) CPP2_SOURCE_LOCATION_ARG_AS); }) {
-@@ -3905,16 +4682,146 @@
+@@ -3905,16 +4698,146 @@
          if constexpr( std::is_same_v< CPP2_TYPEOF((as<C, x>())), nonesuch_ > ) {
              static_assert(
                  program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
@@ -1539,7 +1584,7 @@
  } // impl
  
  
-@@ -3934,7 +4841,6 @@
+@@ -3934,7 +4857,6 @@
  //-----------------------------------------------------------------------
  //
  
@@ -1547,7 +1592,7 @@
  #define CPP2_UFCS_IDENTITY(...)  __VA_ARGS__
  #define CPP2_UFCS_REMPARENS(...) __VA_ARGS__
  
-@@ -3964,68 +4870,42 @@
+@@ -3964,68 +4886,42 @@
      #endif
  #endif
  
@@ -1639,7 +1684,7 @@
  
  
  //  GCC 10 doesn't support 'requires' in forward declarations in some cases
-@@ -4033,7 +4913,7 @@
+@@ -4033,7 +4929,7 @@
  //  Diagnostic: static_assert the other cases that can't be worked around
  #if !defined(__clang__) && defined(__GNUC__) && __GNUC__ == 10
      #define CPP2_REQUIRES(...) /* empty */
