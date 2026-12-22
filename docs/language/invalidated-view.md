@@ -634,6 +634,13 @@ The check trusts that:
   `cpp2::aliasing_index`, and an element reached otherwise, as by
   `front()` or iteration, may be any element, so `grid[i].push_back(x)`
   invalidates it, as does a change to `grid` itself.
+- A change that removes elements, as `erase`, `pop_back` or `resize` to
+  fewer, invalidates the borrows of every element of the owner, also of
+  those the standard keeps valid, as a `std::vector`'s elements before the
+  position erased: a borrow records no position for a call to compare
+  with, and the rules file has no marking for "keeps the elements before
+  this position". So `p := v[0]&; _ = v.erase(v.end() - 1); p*` is
+  reported; take the borrow again after the change.
 - A borrow stored into an object that is not a local (a namespace-scope
   object, an object reached through a pointer the function was not
   given) is not followed. A holder's borrows are one set for all its
