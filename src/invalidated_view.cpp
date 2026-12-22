@@ -218,8 +218,8 @@ struct ending final {
 // Why a borrow is only assumed kept (`loan::kept`), and how to make it shown.
 constexpr auto kept_reason = std::string_view{
     ": the constructor that made it is not known here, stores elsewhere than into its object, or makes a class "
-    "not marked 'gsl::Pointer' - define the constructor where it is seen, take that parameter by const reference "
-    "if it does not keep it, or mark the class 'gsl::Pointer' if it does"};
+    "not marked 'gsl::Pointer' - define the constructor where it is seen, take that parameter by value if it "
+    "does not keep it, or mark the class 'gsl::Pointer' if it does"};
 
 // Why a borrow is only assumed stored (`loan::stored`), and how to make it shown.
 constexpr auto stored_reason = std::string_view{
@@ -1292,17 +1292,19 @@ private:
         }
     }
 
-    // The objects a constructor `callee` may keep, as it may keep a pointer
-    // argument: each argument it takes by non-const reference other than a
-    // forwarding one, which passes on a value, of `items`.
-    [[nodiscard]] auto kept(const std::optional<callee_info>& callee, const std::vector<referents>& items) const
-        -> loans {
+    // The objects a constructor `callee` of `target` may keep, as it may
+    // keep a pointer argument: each argument of `items` it takes by
+    // reference other than a forwarding one, which passes on a value, a
+    // non-const one, or for a `target` that refers, any.
+    [[nodiscard]] auto kept(type_ref target, const std::optional<callee_info>& callee,
+                            const std::vector<referents>& items) const -> loans {
         auto result = loans{};
         if (!callee || !callee->constructor) return result;
+        const auto refers = info(target).refers;
         for (std::size_t index = 0; index < items.size() && index < callee->parameter_types.size(); ++index) {
             const auto& type = info(callee->parameter_types[index]);
             const auto how = index < callee->parameters.size() ? callee->parameters[index] : passing::in;
-            if (type.reference && type.pointee && !info(*type.pointee).is_const && how != passing::move &&
+            if (type.reference && type.pointee && (refers || !info(*type.pointee).is_const) && how != passing::move &&
                 how != passing::forward) {
                 for (auto value : items[index].in) {
                     value.kept = true;
@@ -1357,7 +1359,7 @@ private:
             if (auto exact = aggregated(target, *value.text, nodes, value.items)) return *exact;
         }
         auto result = stored_by(target, value, callee);
-        if (info(target).may_refer) add(result, kept(callee, value.items));
+        if (info(target).may_refer) add(result, kept(target, callee, value.items));
         return result;
     }
 
@@ -2216,7 +2218,7 @@ private:
             else if (borrow(*made)) {
                 for (const auto& value : values) add(result.to, value.to);
             }
-            if (info(*made).may_refer) add(result.to, kept(callee, values));
+            if (info(*made).may_refer) add(result.to, kept(*made, callee, values));
             return result;
         }
         if (node.kind == expression_kind::assignment && node.children.size() == 2) {

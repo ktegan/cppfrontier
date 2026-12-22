@@ -198,8 +198,9 @@ from its arguments into it, by the same rule as a holder in Cpp2 code
 the local's own members is not a change of an operand. So `pair_ref h(x,
 y)`, whose constructor stores both references, holds both, and a change
 through it changes both. A constructor whose body is not known here, or
-that stores elsewhere, may keep the first argument it takes by non-const
-reference or pointer, so the local holds that one. A body changes the
+that stores elsewhere, may keep each argument it takes by non-const
+reference or pointer, and for a class that refers each one it takes by
+reference, so the local holds those, assumed. A body changes the
 structure of a place when:
 
 - it assigns to the place, as `_M_impl._M_finish`, or increments it;
@@ -655,8 +656,9 @@ assumption about code the check cannot read:
   `cpp2::stores("none")` or with a parameter marked
   `clang::lifetime_capture_by`, whose markings say what it stores; or
 - every borrow it ends was only assumed kept by a constructor whose body
-  is not known here, or stores elsewhere than into its object: an argument
-  it takes by non-const reference or pointer, or, for a class not marked
+  is not known here, or stores elsewhere than into its object: each
+  argument it takes by non-const reference or pointer, and for a class
+  that refers each one it takes by reference, or, for a class not marked
   `gsl::Pointer`, what the one value it is made from refers into or, for an
   owner, the owner's elements, other than a `std::function`,
   `std::move_only_function`, `std::copyable_function` or `std::any`, which
@@ -674,7 +676,7 @@ the callee `gsl::lifetime_const` or give it a borrow rule; define the
 function where it is seen, or mark it `cpp2::result("none")` or what it
 returns into `clang::lifetimebound`, or `cpp2::stores("none")` or what it
 stores `clang::lifetime_capture_by`; or define the constructor where it is
-seen, take its parameter by const reference, or mark the class
+seen, take its parameter by value, or mark the class
 `gsl::Pointer`.
 
 ## Assumptions
@@ -705,10 +707,10 @@ The check trusts that:
   P1179 takes;
 - an object constructed by a constructor whose body is known holds what
   that body stores into it, in Cpp2 code and in a Cpp1 body alike; one
-  whose body is not known may keep an argument it takes by non-const
-  reference or by pointer (in a Cpp1 body, the first such one; a report
-  resting on it is a warning, Severity), and one it takes by value or
-  const reference is not changed through the object;
+  whose body is not known may keep each argument it takes by non-const
+  reference or by pointer, and, for a class that refers, by reference (a
+  report resting on it is a warning, Severity), and one it takes by value
+  is not changed through the object;
 - different decimal integer literal indexes, `v[0]` and `v[1]`, name
   different elements, unless the `operator[]` is marked
   `cpp2::aliasing_index`; `exclusivity` takes the same rule.

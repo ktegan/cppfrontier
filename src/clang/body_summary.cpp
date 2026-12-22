@@ -808,8 +808,9 @@ private:
 
     // What the local that `construct` initializes holds: what its
     // constructor stores from its arguments into the object, or when that is
-    // not known, the first argument it takes by non-const reference or
-    // pointer that has a place here, which it may keep (`assumed`).
+    // not known, each argument with a place here that it may keep
+    // (`assumed`): one it takes by non-const reference or pointer, and, for
+    // a class that refers, one it takes by reference.
     auto held_by(const CXXConstructExpr& construct, bool& assumed) -> std::vector<body_effect::store> {
         const auto* constructor = construct.getConstructor();
         if (auto held = held_arguments(summaries_.of(constructor))) return *held;
@@ -818,12 +819,12 @@ private:
         if (!holding_.insert(&construct).second) return {};
         auto result = std::vector<body_effect::store>{};
         const auto operands = call_operands{std::nullopt, {construct.arg_begin(), construct.arg_end()}, false};
+        const auto refers = summaries_.shapes().refers(construct.getType());
         for (auto index = 0u; index < construct.getNumArgs() && index < constructor->getNumParams(); ++index) {
             const auto type = constructor->getParamDecl(index)->getType();
             const auto from = place{static_cast<std::int32_t>(index), type->isPointerType() ? std::uint8_t{1} : std::uint8_t{0}};
-            if (writable(type) && mapped(from, *constructor, operands)) {
+            if ((writable(type) || (refers && type->isLValueReferenceType())) && mapped(from, *constructor, operands)) {
                 result.push_back({place{}, from});
-                break;
             }
         }
         holding_.erase(&construct);

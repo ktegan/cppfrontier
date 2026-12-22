@@ -974,9 +974,35 @@ main: () -> int = {
                       "again after the change, or copy what it refers to before it; o is only assumed to keep v: the "
                       "constructor that made it is not known here, stores elsewhere than into its object, or makes a "
                       "class not marked 'gsl::Pointer' - define the constructor where it is seen, take that parameter "
-                      "by const reference if it does not keep it, or mark the class 'gsl::Pointer' if it does");
+                      "by value if it does not keep it, or mark the class 'gsl::Pointer' if it does");
     CHECK(found[3].ends_with("take h again after the change, or copy what it refers to before it"));
     CHECK(warned(result) == std::vector<std::uint32_t>{23, 23, 23});
+}
+
+TEST_CASE("a constructor whose body is not known may keep each reference argument of a class that refers",
+          "[invalidated-view]") {
+    const auto result = translate(R"(struct two { int* a; int* b; two(int& x, int& y); };
+struct pair_view { const int* a; const int* b; pair_view(const int& x, const int& y); };
+struct count { int n; count(const int& x); };
+inline pair_view make(const int& x, std::vector<int>& y) { return pair_view(x, y[1]); }
+main: () = {
+    x := 1;
+    y: std::vector<int> = (1, 2);
+    t: two = (x, y[1]);
+    p: pair_view = (x, y[1]);
+    c: count = (y[0]);
+    m := make(x, y);
+    y.push_back(3);
+    std::cout << t.a* << p.a* << c.n << m.a* << x;
+}
+)");
+    const auto found = views(result);
+    INFO(Catch::rangeToString(found));
+    REQUIRE(found.size() == 3);
+    CHECK(found[0].starts_with("maybe-invalidated-view 13: t may refer into y"));
+    CHECK(found[1].starts_with("maybe-invalidated-view 13: p may refer into y"));
+    CHECK(found[2].starts_with("maybe-invalidated-view 13: m may refer into y"));
+    CHECK(warned(result) == std::vector<std::uint32_t>{13, 13, 13});
 }
 
 TEST_CASE("std::get_if borrows the alternative of what its pointer points to", "[invalidated-view]") {
