@@ -233,7 +233,12 @@ another, as `target = &v` in a member function, keeps it: the caller's
 object then holds a borrow of the argument, and a later change through
 it, `c.add(x)` with `target->push_back(x)`, changes the argument. A
 constructor's stores into its object's members say what the object it
-constructs holds (above).
+constructs holds (above). A pointer that a callee's body stores, as
+`c.push_back(&x)`, is one from what the pointer points to, also when it is
+a temporary bound to a reference parameter. A body that stores one into a
+namespace-scope or `static` object, as `registry.push_back(&x)`, stores
+a borrow of the argument where it outlives the caller (`escaping-store`);
+the check follows no other use of that object.
 
 A call is decided by its rule in a borrow rules file, then the markings
 on its declaration (`gsl::lifetime_const`, `cpp2::invalidates`), then its
@@ -252,9 +257,7 @@ runs constructs that object.
 Limits of the rule: depth counts pointers followed, while an owner's
 levels count owners, so a value held inline, as in an `std::optional` or
 a `std::array` member, is one level shallower than its depth says, and a
-change to it invalidates a level more than it must. A borrow that a body
-stores into a global, rather than into a place of another operand, is
-not followed. A const member function without a body here
+change to it invalidates a level more than it must. A const member function without a body here
 that changes a member that is not an owner, as a reference count through
 a pointer, keeps borrows; mark it `cpp2::invalidates`, in the source or a
 rules file.

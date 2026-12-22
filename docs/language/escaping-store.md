@@ -62,6 +62,12 @@ after `remember` returns.
   summary of what it stores into its parameters, as
   `reg: (inout fs: std::vector<std::function<int()>>, f: std::function<int()>) = { fs.push_back(f); }`
   does for `reg(fs, :() -> int = x&$*;)`: `f` holds a copy of the closure.
+  A Cpp1 callee's body that stores a pointer to what an argument reaches
+  into another argument's object or what it owns, as
+  `void keep(std::vector<int*>& c, int& x) { c.push_back(&x); }` does, or
+  into a namespace-scope or `static` object, as `registry.push_back(&x)`
+  or `last = &x`, stores a borrow of that argument there (invalidated-view.md,
+  Cpp1 calls: body summaries); the message names the object, `in registry`.
 - An object ends with the function when it is a local, other than a
   `static` one, a capture or a named return value, or a parameter taken by
   value. What it owns through a smart pointer, `p.get()`, may be moved or

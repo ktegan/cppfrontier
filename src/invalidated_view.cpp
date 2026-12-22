@@ -23,6 +23,9 @@ using typed_detail::token_at;
 
 // The object that `this` names, as a loan's root.
 const auto this_object = scope_entry{};
+// A namespace-scope or static object that a Cpp1 body stores into, as a
+// loan's root; its path begins with the object's name.
+const auto global_object = scope_entry{};
 
 // What a borrow depends on: the object `root` names, itself at `level` 0,
 // or what it owns `level` owners deep, as an element of a container. `path`
@@ -1600,6 +1603,11 @@ private:
             // owns moves with it, as `v.push_back(move s)` does, which keeps
             // no borrow. A function expression's closure owns nothing.
             const auto at = [&](body_effect::place place, bool from) -> loans {
+                if (place.operand == body_effect::global_operand) {
+                    auto global = loans{};
+                    if (!from) global.push_back({&global_object, std::move(place.path), place.depth});
+                    return global;
+                }
                 const auto index = static_cast<std::size_t>(place.operand);
                 const auto* operand = place.operand == body_effect::object_operand ? object
                     : index < arguments.size()                                     ? arguments[index] : nullptr;
@@ -1783,7 +1791,7 @@ private:
     // names, in a named return value, or in a `static` or namespace-scope
     // object.
     [[nodiscard]] auto outlives_function(const loan& part, const facts& facts) const -> bool {
-        if (part.root == &this_object || part.referent > 0) return true;
+        if (part.root == &this_object || part.root == &global_object || part.referent > 0) return true;
         const auto& entry = *part.root;
         if (!facts.locals.contains(part.root)) return entry.kind == scope_model::entry_kind::object;
         if (entry.is_static_or_alias || named_return(entry)) return true;
@@ -1798,6 +1806,10 @@ private:
     // The name of what `part` is in, for a message.
     static auto place_name(const loan& part) -> std::string {
         if (part.root == &this_object) return "this";
+        if (part.root == &global_object) {
+            const auto name = part.path.substr(0, part.path.find_first_of("./"));
+            return name.empty() ? "a namespace-scope or static object" : name;
+        }
         return part.referent > 0 ? "what " + part.root->name + " refers to" : part.root->name;
     }
 

@@ -22,6 +22,7 @@ namespace {
 using place = body_effect::place;
 
 constexpr auto object_operand = body_effect::object_operand;
+constexpr auto global_operand = body_effect::global_operand;
 // The deepest depth told apart, as invalidated-view's deepest owner level.
 constexpr auto deepest = 3;
 
@@ -308,7 +309,7 @@ public:
             : type->isPointerType()                 ? pointee_operand(node->getRetValue())
                                                     : std::nullopt;
         for (const auto& each : operands(found)) {
-            if (each.depth < 0) continue;
+            if (each.depth < 0 || each.operand == global_operand) continue;
             merge(each.operand == object_operand ? result_.returns_object
                                                  : result_.returns_parameters[static_cast<std::size_t>(each.operand)],
                   place_of(each));
@@ -364,6 +365,7 @@ private:
     auto mapped(const place& value, const FunctionDecl& callee, const call_operands& operands, bool owner = false)
         -> std::optional<reach> {
         if (value.operand == object_operand) return within(operands.object, value, owner);
+        if (value.operand == global_operand) return reach{global_operand, value.depth, value.path, value.known};
         const auto index = static_cast<std::size_t>(value.operand);
         if (index >= operands.arguments.size() || index >= callee.getNumParams()) return std::nullopt;
         const auto type = callee.getParamDecl(static_cast<unsigned>(index))->getType();
@@ -391,7 +393,7 @@ private:
     // owns, rather than only move it or point elsewhere.
     auto change(const std::optional<reach>& found, bool owns = true, bool assumed = false, bool ends = true) -> void {
         for (const auto& each : operands(found)) {
-            if (each.depth < 0) continue;
+            if (each.depth < 0 || each.operand == global_operand) continue;
             auto value = place_of(each);
             value.owns = owns || each.sealed;
             value.assumed = assumed || each.assumed;
@@ -428,7 +430,10 @@ private:
         const auto sources = operands(from);
         for (const auto& target : operands(into)) {
             for (const auto& source : sources) {
-                if (target.depth < 0 || source.depth < 0 || target.operand == source.operand) continue;
+                if (target.depth < 0 || source.depth < 0 || target.operand == source.operand ||
+                    source.operand == global_operand) {
+                    continue;
+                }
                 auto value = body_effect::store{place_of(target), place_of(source)};
                 const auto same = [&](const body_effect::store& other) { return other.into == value.into && other.from == value.from; };
                 if (std::ranges::none_of(result_.stores, same)) result_.stores.push_back(std::move(value));
@@ -609,6 +614,10 @@ private:
                 return reach{static_cast<std::int32_t>(parameter->getFunctionScopeIndex()), 0, "", true,
                              owner_class(parameter->getType())};
             }
+            if (const auto* variable = dyn_cast<VarDecl>(name->getDecl());
+                variable && variable->hasGlobalStorage() && !variable->getType()->isReferenceType()) {
+                return reach{global_operand, 0, variable->getName().str(), true, owner_class(variable->getType())};
+            }
             const auto* init = alias_of(node);
             if (!init) return std::nullopt;
             if (name->getDecl()->getType()->isReferenceType()) return operand_of(init);
@@ -648,6 +657,8 @@ private:
             if (cast->getCastKind() == CK_LValueToRValue) node = designated(cast->getSubExpr());
         }
         if (isa<CXXThisExpr>(node)) return this_reach();
+        // A temporary pointer, as `&x` bound to a reference parameter, points where its value does.
+        if (const auto* temporary = dyn_cast<MaterializeTemporaryExpr>(node)) return pointee_operand(temporary->getSubExpr());
         if (const auto* unary = dyn_cast<UnaryOperator>(node); unary && unary->getOpcode() == UO_AddrOf) {
             return operand_of(unary->getSubExpr());
         }

@@ -218,6 +218,42 @@ main: () = { }
 )") == std::vector<std::uint32_t>{4, 8, 12});
 }
 
+TEST_CASE("a Cpp1 body that stores a borrow into a container or a global stores it there", "[escaping-store]") {
+    CHECK(escapes(R"(#include <vector>
+std::vector<int*> registry;
+int* last = nullptr;
+int counter = 0;
+inline void keep(std::vector<int*>& c, int& x) { c.push_back(&x); }
+inline void enroll(int& x) { registry.push_back(&x); }
+inline void mark(int& x) { last = &x; }
+inline void count(std::vector<int*>& c) { c.push_back(&counter); }
+inline void forward_enroll(int& x) { enroll(x); }
+contained: (inout c: std::vector<*int>) = {
+    x: int = 1;
+    keep(c, x);
+}
+enrolled: () = {
+    x: int = 1;
+    enroll(x);
+}
+marked: () = {
+    x: int = 1;
+    mark(x);
+}
+counted: (inout c: std::vector<*int>) = {
+    count(c);
+}
+given: (inout x: int) = {
+    enroll(x);
+}
+forwarded: () = {
+    x: int = 1;
+    forward_enroll(x);
+}
+main: () = { }
+)") == std::vector<std::uint32_t>{12, 16, 20, 30});
+}
+
 TEST_CASE("an emplacing member keeps the element made from each argument", "[escaping-store]") {
     // Each argument of a pack `Args&&...` is a forwarding parameter.
     CHECK(escapes(R"(#include <set>

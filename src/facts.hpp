@@ -233,6 +233,9 @@ inline auto element_index(const expression_text& text, const expression& node, c
 // without a body Clang has.
 struct body_effect final {
     static constexpr std::int32_t object_operand = -1;
+    // A namespace-scope or static object, whose name begins the place's path:
+    // only the `into` of a store.
+    static constexpr std::int32_t global_operand = -2;
     struct place final {
         std::int32_t operand = object_operand;
         std::uint8_t depth = 0;
