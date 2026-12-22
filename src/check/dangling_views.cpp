@@ -738,10 +738,13 @@ private:
         if (last == "operator[]" && !keyed) return;
         auto values = std::vector<std::pair<const expression*, type_ref>>{};
         if (keyed) {
-            // A key, then a mapped value, after the position of `emplace_hint`.
+            // A key, then a mapped value, after the position of `emplace_hint`;
+            // `emplace` of other than two values constructs the pair from them
+            // another way, as `std::piecewise_construct` and two tuples do.
             const auto first = last == "emplace_hint" ? std::size_t{1} : std::size_t{0};
-            if (last == "insert" || last == "emplace" || last == "try_emplace" || last == "insert_or_assign" ||
-                last == "emplace_hint" || last == "operator[]") {
+            const auto pair = !last.starts_with("emplace") || arguments.size() == first + 2;
+            if (pair && (last == "insert" || last == "emplace" || last == "try_emplace" ||
+                         last == "insert_or_assign" || last == "emplace_hint" || last == "operator[]")) {
                 if (first < arguments.size()) values.emplace_back(arguments[first], elements[0]);
                 if (first + 1 < arguments.size() && elements.size() > 1 && last != "insert") {
                     values.emplace_back(arguments[first + 1], elements[1]);

@@ -2207,7 +2207,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   element, key or mapped value that a standard container's `push_back`,
   `push_front`, `push`, `insert`, `emplace`, `emplace_back`,
   `emplace_front`, `emplace_hint`, `try_emplace`, `insert_or_assign` or a
-  map's `m[k]` stores. A type refers when it is a reference, a pointer to
+  map's `m[k]` stores (a map's `emplace` of a key and a mapped value; one
+  of other arguments, as `std::piecewise_construct` and two tuples, is not
+  checked). A type refers when it is a reference, a pointer to
   an object, a view or iterator (a `gsl::Pointer` class, by attribute or
   borrow rule, as `std::string_view`, `std::span` and the iterators of the
   standard containers; a standard range view; or a standard class with a
