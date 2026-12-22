@@ -5,6 +5,7 @@
 #include <clang/Basic/DiagnosticIDs.h>
 #include <clang/Basic/DiagnosticSema.h>
 
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <map>
@@ -171,16 +172,49 @@ auto static_assertion(const clang_report_group& group, node_kind) -> phrased {
     return {.code = "static-assertion", .message = message, .clang_text = true, .notes_explain = true};
 }
 
-auto no_viable_call(const clang_report_group& group, node_kind) -> phrased {
+// `group` with the notes only on the candidates that the translated file or a
+// lowered header declares, if any: argument-dependent lookup may also find
+// others, as `std::apply` for the program's own `apply`.
+auto own_candidates(const clang_report_group& group) -> clang_report_group {
+    const auto own = [](const clang_report& note) { return note.offset || note.header; };
+    if (std::ranges::none_of(group.notes, [&](const auto& note) { return candidate_note(note.id) && own(note); })) {
+        return group;
+    }
+    auto result = clang_report_group{group.primary, {}};
+    // The notes after a candidate's say why it does not apply.
+    auto kept = true;
+    for (const auto& note : group.notes) {
+        if (candidate_note(note.id)) kept = own(note);
+        if (kept) result.notes.push_back(note);
+    }
+    return result;
+}
+
+auto no_viable_call(const clang_report_group& all, node_kind) -> phrased {
+    const auto group = own_candidates(all);
     const auto name = argument(group.primary, 0);
-    static const auto arity = std::regex{R"(requires (at least |at most |)(\d+) arguments?, but (\d+))"};
+    static const auto arity = std::regex{
+        R"((?:requires|allows) (at least |at most |)(?:(\d+|single) )?arguments?(?: '[^']*')?, but (\d+|no) )"};
+    // The count is wrong when no candidate takes this many arguments.
+    auto counts = std::vector<std::string>{};
+    auto passed = std::string{};
+    auto counted = true;
     for (const auto& note : group.notes) {
         auto match = std::smatch{};
         if (std::regex_search(note.message, match, arity)) {
-            return {.code = "argument-count",
-                    .message = "'" + name + "' takes " + match[1].str() + plural(match[2].str(), "argument") +
-                        ", but this call passes " + match[3].str()};
+            const auto count = match[1].str() + (!match[2].matched || match[2] == "single" ? "1" : match[2].str());
+            if (std::ranges::find(counts, count) == counts.end()) counts.push_back(count);
+            passed = match[3] == "no" ? "0" : match[3].str();
         }
+        else if (candidate_note(note.id)) counted = false;
+    }
+    if (counted && !counts.empty()) {
+        std::ranges::sort(counts);
+        auto takes = std::string{};
+        for (const auto& count : counts) takes += (takes.empty() ? "" : " or ") + count;
+        return {.code = "argument-count",
+                .message = "'" + name + "' takes " + takes + (counts.back().ends_with(" 1") || counts.back() == "1"
+                        ? " argument" : " arguments") + ", but this call passes " + passed};
     }
     if (const auto* note = note_with(group, "expects an lvalue for")) {
         const auto index = argument_index(note->message);

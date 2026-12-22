@@ -1,0 +1,26 @@
+// A call that no overload takes: the arguments' count is the reason only when
+// no overload of the program takes that many. `apply(p)` also finds
+// `std::apply`, by argument-dependent lookup, which is not the one meant.
+// errors-from: clang
+// expect-error: (20,15): error: argument 1 of 'apply' has type 'std::function<(int) -> int>', which does not convert to '*(int) -> int'
+// expect-error: (21,9): error: 'apply' takes 1 argument, but this call passes 2
+// expect-error: (22,11): error: argument 1 of 'g' has type 'const char[2]', which does not convert to 'int'
+// expect-error: (23,9): error: 'h' takes 1 or 2 arguments, but this call passes 3
+// expect-error: (24,9): error: 'k' takes at least 1 argument, but this call passes 0
+// expect-error: (25,9): error: 'k' takes at most 2 arguments, but this call passes 3
+apply: (f: *(a: int) -> int) -> int = f(3);
+g: (x: int) -> int = x;
+g: (x: int, y: std::string) -> int = x;
+h: (x: int) -> int = x;
+h: (x: int, y: int) -> int = x + y;
+k: (x: int, y: int = 2) -> int = x + y;
+
+main: () = {
+    p: std::function<(a: int) -> int> = :(a: int) -> int = a;
+    _ = apply(p);
+    _ = apply(p, 3);
+    _ = g("x");
+    _ = h(1, 2, 3);
+    _ = k();
+    _ = k(1, 2, 3);
+}
