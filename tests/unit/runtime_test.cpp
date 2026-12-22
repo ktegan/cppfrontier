@@ -1000,20 +1000,23 @@ TEST_CASE("function types compile and run in documented forms",
     CHECK(run.output == "--> 123 <--\n--> 456 <--\n");
 }
 
-TEST_CASE("a dereference of a class with a unary * and a bool test is checked against its value-initialized state",
+TEST_CASE("a dereference of a class with a unary * and a bool test is checked to test true",
           "[runtime][safety][null]") {
     const auto source = std::string{
         "template<class T> struct observer { T* p = nullptr; T& operator*() const { return *p; }\n"
         "    explicit operator bool() const { return p; } bool operator==(const observer&) const = default; };\n"
         "struct boxed { int v = 0; int operator*() const { return v; } bool operator==(const boxed&) const = default; };\n"
-        "static_assert(cpp2::impl::Nullable<observer<int>>);\n"
+        "struct valued { int v = 0; int operator*() const { return v; } explicit operator bool() const { return true; }\n"
+        "    bool operator==(const valued&) const = default; };\n"
+        "static_assert(cpp2::impl::Nullable<observer<int>> && cpp2::impl::Nullable<valued>);\n"
         "static_assert(!cpp2::impl::Nullable<boxed> && !cpp2::impl::Nullable<std::vector<int>::iterator>);\n"
         "main: (args) -> int = {\n"
         "    x := 7;\n"
         "    h: observer<int> = ();\n"
         "    if args.ssize() == 1 { h.p = x&; }\n"
         "    v: std::vector<int> = (5);\n"
-        "    return h* + v.begin()*;\n"
+        "    zero: valued = ();\n"
+        "    return h* + v.begin()* + zero*;\n"
         "}\n"};
     const auto translated = cppfrontier::translator{}.translate_source(source);
     INFO(translated.cpp1);

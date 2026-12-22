@@ -502,7 +502,8 @@ Differences from upstream in `cpp2util.h`. The first fifty are collected in
   non-member calls that the asserting branch repeats.
 - `assert_not_null` also checks any other class `P` with a unary `*`, a test
   for `bool` and `p == P{}` that is not an iterator (`Nullable`), as P3081's
-  `indirection_not_null`, so an observer pointer is checked as a raw one is.
+  `indirection_not_null`, so an observer pointer is checked as a raw one is:
+  it must test true.
   The `bool` test leaves out a value wrapper such as `std::indirect`, whose
   `==` compares the values.
 - `CPP2_ASSERT_IN_BOUNDS_IMPL` checks a container that has a size and is

@@ -2446,9 +2446,9 @@ these differences.
 
 - A dereference `p*` of a class other than `std::unique_ptr`,
   `std::shared_ptr`, `std::optional` and `std::expected` that has a unary
-  `*`, compares with its value-initialized state and is not an iterator,
-  as an `observer_ptr`, is checked not to equal `P{}`; upstream checks
-  raw pointers and those four only.
+  `*` and a test for `bool`, compares with its value-initialized state and
+  is not an iterator, as an `observer_ptr`, is checked to test true;
+  upstream checks raw pointers and those four only.
 - In declarations, the Cpp2 fixed-width types lower to Cpp1 types: the
   fundamental type for `i8` to `i32` and `u8` to `u32` (`signed char` for
   `i8`), and `std::int64_t`/`std::uint64_t` for `i64`/`u64`, also in a type

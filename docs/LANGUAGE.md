@@ -3574,13 +3574,11 @@ leaves open.
   A dereference `p*` is checked at run time, unless `-no-null-checks`: a
   raw pointer, `std::unique_ptr` or `std::shared_ptr` must not be null, a
   `std::optional` must hold a value and a `std::expected` must not hold
-  an error. Any other class with a unary `*` that compares with its
-  value-initialized state, `p == P{}`, as an `observer_ptr` does, must not
-  equal it, after P3081; an iterator is not checked, since comparing a
-  singular iterator is itself undefined behavior. A class whose
-  value-initialized state may be dereferenced, as one whose `==` compares
-  what it points to, fails the check there; `p.operator*()` is not
-  checked.
+  an error. Any other class with a unary `*` and a test for `bool` that
+  compares with its value-initialized state, `p == P{}`, as an
+  `observer_ptr` does, after P3081, must test true; an iterator is not
+  checked, since using a singular iterator is itself undefined behavior.
+  `p.operator*()` is not checked.
 - **Literal assignments.** `x = 300` for an `x` of an integer type
   whose range does not hold the integer literal, possibly parenthesized or
   negated, is `narrowing-assignment`, as a narrowing initialization

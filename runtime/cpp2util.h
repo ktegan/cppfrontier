@@ -1584,10 +1584,10 @@ struct ufcs_failure {
 //     - std::shared_ptr with no managed object
 //     - std::optional with no value
 //     - std::expected containing an unexpected value
-//     - any other class P with a unary *, a test for bool, and a value equal to
-//       P{}, as P3081's indirection_not_null; the bool test leaves out value
+//     - any other class P with a unary * that compares with P{}, as P3081's
+//       indirection_not_null, and tests false; the bool test leaves out value
 //       wrappers such as std::indirect, whose == compares the values; an
-//       iterator is left out too, since comparing a singular one is undefined
+//       iterator is left out too, since using a singular one is undefined
 //
 //  Note: For naming simplicity we consider all the above cases to be "null" states so that
 //        we can write: `*assert_not_null(object)`.
@@ -1617,9 +1617,9 @@ concept Nullable = std::is_class_v<T> && !std::input_or_output_iterator<T> && re
 
 constexpr auto assert_not_null(auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
 {
-    //  NOTE: The "== T{}" test is not used for STL iterators: the standard doesn't
-    //        guarantee that == reports whether an iterator has the default-constructed
-    //        value, and comparing a singular one is undefined.
+    //  NOTE: STL iterators are not checked: the standard doesn't guarantee that ==
+    //        reports whether one has the default-constructed value, and comparing a
+    //        singular one is undefined.
     if constexpr (std::is_pointer_v<CPP2_TYPEOF(arg)>) {
         if (arg == CPP2_TYPEOF(arg){}) {
             null_safety.report_violation("dynamic null dereference attempt detected" CPP2_SOURCE_LOCATION_ARG);
@@ -1648,7 +1648,7 @@ constexpr auto assert_not_null(auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAUL
     }
 #endif
     else if constexpr (Nullable<CPP2_TYPEOF(arg)>) {
-        if (arg == CPP2_TYPEOF(arg){}) {
+        if (!static_cast<bool>(std::as_const(arg))) {
             null_safety.report_violation("dynamic null dereference attempt detected" CPP2_SOURCE_LOCATION_ARG);
         }
     }
