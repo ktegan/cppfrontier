@@ -565,8 +565,9 @@ main: () = {
 ## Severity
 
 A report is an error when it rests on the rules above: a scope's end, a
-move, a marking, a borrow rule, or a change or a store that a body shows
-by the rules of body summaries. It is a warning when it rests on an
+move, a marking, a borrow rule, a change or a store that a body shows
+by the rules of body summaries, as one into a namespace-scope object, a
+throw out of the function, or what a coroutine's frame keeps. It is a warning when it rests on an
 assumption about code the check cannot read:
 
 - the change is assumed of a call that runs no body known here: a callee
