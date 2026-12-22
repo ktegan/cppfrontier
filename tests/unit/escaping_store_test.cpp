@@ -217,3 +217,27 @@ copied: (inout m: std::map<int, std::string>) = {
 main: () = { }
 )") == std::vector<std::uint32_t>{4, 8, 12});
 }
+
+TEST_CASE("a std::function that a callee stores holds what its closure refers into", "[escaping-store]") {
+    CHECK(escapes(R"(reg: (inout fs: std::vector<std::function<int()>>, f: std::function<int()>) = { fs.push_back(f); }
+converted: (inout fs: std::vector<std::function<int()>>) = {
+    x: int = 1;
+    reg(fs, :() -> int = x&$*;);
+}
+held: (inout fs: std::vector<std::function<int()>>) = {
+    x: int = 1;
+    f := :() -> int = x&$*;
+    reg(fs, f);
+}
+moved: (inout fs: std::vector<std::function<int()>>) = {
+    x: int = 1;
+    g: std::function<int()> = :() -> int = x&$*;
+    fs.push_back(move g);
+}
+copied: (inout fs: std::vector<std::function<int()>>) = {
+    x: int = 1;
+    reg(fs, :() -> int = x$;);
+}
+main: () = { }
+)") == std::vector<std::uint32_t>{4, 9, 14});
+}

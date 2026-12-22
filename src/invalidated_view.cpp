@@ -1222,12 +1222,13 @@ private:
 
     // What `stored` says an object of `target` made by `callee` refers into.
     // For a class not marked `gsl::Pointer`, made by a constructor whose body
-    // does not say what it stores from a value of another type, that is assumed.
+    // does not say what it stores from a value of another type, that is
+    // assumed; a `std::function` or `std::any` holds a copy of that value.
     [[nodiscard]] auto stored_by(type_ref target, const initialized& value, const std::optional<callee_info>& callee) const
         -> loans {
         auto result = stored(target, value);
-        if (!callee || !callee->constructor || info(target).attribute == gsl_category::pointer || value.text == nullptr ||
-            value.node == nullptr) {
+        if (!callee || !callee->constructor || info(target).attribute == gsl_category::pointer || info(target).erases ||
+            value.text == nullptr || value.node == nullptr) {
             return result;
         }
         const auto type = type_of(*value.text, *value.node);
@@ -1604,6 +1605,11 @@ private:
                     ? values_of(reader.state.facts, value->to, static_cast<std::uint8_t>(place.depth - 1)) : loans{};
                 const auto how = index < callee.parameters.size() && place.operand != body_effect::object_operand
                     ? std::optional{callee.parameters[index]} : std::nullopt;
+                // What a `std::function` or `std::any` owns is a copy of a value
+                // of a type it does not name, which refers into what its borrows do.
+                if (from && place.depth > 0 && info(*type).erases) {
+                    return values_of(reader.state.facts, value->to, static_cast<std::uint8_t>(place.depth - 1));
+                }
                 if (from && place.depth > 0 && owner(*type) && (how == passing::move || how == passing::forward)) return {};
                 return objects_at(reader.state.facts, *type, *value, place.depth);
             };

@@ -2152,6 +2152,20 @@ TEST_CASE("a view converted from a string refers into the string's data", "[inva
     CHECK(views(result).size() == 2);
 }
 
+TEST_CASE("a std::function holds a copy of the closure it is made from", "[invalidated-view][clang-diag]") {
+    const auto result = translate(R"(main: () -> int = {
+    v: std::vector<int> = (1, 2);
+    p := v[0]&;
+    g: std::function<int()> = :() -> int = p$*;
+    v.push_back(3);
+    return g();
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 6));
+    CHECK(warned(result).empty());
+}
+
 TEST_CASE("a Cpp2 function's returned value refers into what its return statements return",
           "[invalidated-view][clang-diag]") {
     const auto result = translate(R"(first: (inout v: std::vector<int>) -> *int = {

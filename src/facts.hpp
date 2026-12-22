@@ -91,6 +91,9 @@ struct type_info final {
     // may refer: `std::function`, `std::move_only_function`,
     // `std::copyable_function` or `std::any`, also as a part.
     bool may_refer = false;
+    // `std::function`, `std::move_only_function`, `std::copyable_function`
+    // or `std::any` itself, which holds a copy of the value it is made from.
+    bool erases = false;
     // A class with data of its own that a view of it refers into: a
     // `gsl::Owner` (a standard string or container), a standard class other
     // than a view or iterator, or another class with such a member or base.

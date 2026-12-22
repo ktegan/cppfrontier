@@ -115,9 +115,13 @@ The check follows what each local holder's borrows refer into:
   values do: `x&$`, or a view captured as `sv$`. A call of the closure in
   the function that made it maps each capture to what its own expression
   referred into, so a closure that pushes through `out&$*` while iterating
-  `items&$*` changes `out`, not `items`. A `std::function` made from it
-  holds what it does; one that a Cpp1 call returns holds nothing of its
-  operands.
+  `items&$*` changes `out`, not `items`. A `std::function`,
+  `std::move_only_function`, `std::copyable_function` or `std::any` made
+  from a value holds a copy of it, and so what it refers into; one that a
+  Cpp1 call returns holds nothing of its operands. A copy of one that a
+  callee stores, as `fs.push_back(f)` for an `in std::function` parameter
+  `f`, holds what `f`'s value does, so `reg(fs, :() = x&$*;)` stores a
+  borrow of `x`.
 
 A use of a holder after what its borrows refer into is invalidated is
 reported as a use of a borrow is, except where it uses none of them: a
@@ -554,8 +558,10 @@ assumption about code the check cannot read:
   is not known here, or stores elsewhere than into its object: an argument
   it takes by non-const reference or pointer, or, for a class not marked
   `gsl::Pointer`, what the one value it is made from refers into or, for an
-  owner, the owner's elements. A copy of such an object keeps the
-  assumption.
+  owner, the owner's elements, other than a `std::function`,
+  `std::move_only_function`, `std::copyable_function` or `std::any`, which
+  holds a copy of that value (Borrows held by other objects). A copy of
+  such an object keeps the assumption.
 
 Of the changes that reach a use, one shown by a rule or a body is reported
 over an assumed one, whichever comes first on a path and on whichever path

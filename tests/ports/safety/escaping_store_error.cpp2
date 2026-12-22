@@ -2,12 +2,14 @@
 // object that outlives the function, a container an `inout` parameter names
 // or a member, is rejected (escaping-borrow), as is a function expression
 // capturing a local's address pushed into one, also when a later insertion
-// that removes no element follows.
+// that removes no element follows, and a closure given to a function that
+// stores the std::function it converts to.
 // errors-from: clang
-// expect-error: (18,5): error: this stores a borrow of s in views, which outlives the function, while s ends with it
-// expect-error: (23,5): error: this stores a borrow of x in calls, which outlives the function, while x ends with it
-// expect-error: (29,9): error: this stores a borrow of x in this, which outlives the function, while x ends with it
-// expect-error: (34,5): error: this stores a borrow of s in views, which outlives the function, while s ends with it
+// expect-error: (20,5): error: this stores a borrow of s in views, which outlives the function, while s ends with it
+// expect-error: (25,5): error: this stores a borrow of x in calls, which outlives the function, while x ends with it
+// expect-error: (31,9): error: this stores a borrow of x in this, which outlives the function, while x ends with it
+// expect-error: (36,5): error: this stores a borrow of s in views, which outlives the function, while s ends with it
+// expect-error: (42,5): error: this stores a borrow of x in calls, which outlives the function, while x ends with it
 #include <functional>
 #include <string>
 #include <string_view>
@@ -33,5 +35,10 @@ remember_first: (inout views: std::vector<std::string_view>) = {
     s: std::string = "a string long enough to live on the heap";
     views.push_back(s);
     views.push_back("a literal");
+}
+keep: (inout calls: std::vector<std::function<int()>>, f: std::function<int()>) = { calls.push_back(f); }
+handed: (inout calls: std::vector<std::function<int()>>) = {
+    x: int = 1;
+    keep(calls, :() -> int = x&$*;);
 }
 main: () = { }

@@ -59,7 +59,9 @@ after `remember` returns.
 
 - A store is one the check follows into a holder: an assignment, an
   insertion marked `clang::lifetime_capture_by` or that a body stores, and a Cpp2 function's
-  summary of what it stores into its parameters.
+  summary of what it stores into its parameters, as
+  `reg: (inout fs: std::vector<std::function<int()>>, f: std::function<int()>) = { fs.push_back(f); }`
+  does for `reg(fs, :() -> int = x&$*;)`: `f` holds a copy of the closure.
 - An object ends with the function when it is a local, other than a
   `static` one, a capture or a named return value, or a parameter taken by
   value. What it owns through a smart pointer, `p.get()`, may be moved or

@@ -1275,6 +1275,9 @@ private:
         entry.info.holds = holds_of(object);
         if (const auto* record = object->getAsCXXRecordDecl()) {
             entry.info.attribute = shapes_.attribute(record);
+            const auto name = record->getIdentifier() != nullptr ? record->getName() : StringRef{};
+            entry.info.erases = type_shape::in_library(record) &&
+                (name == "function" || name == "move_only_function" || name == "copyable_function" || name == "any");
             entry.info.owner = entry.info.attribute == gsl_category::owner;
             entry.info.inferred = inferred_of(record);
             entry.info.handle = (entry.info.owner || entry.info.inferred == gsl_category::owner) && handle_of(record);
