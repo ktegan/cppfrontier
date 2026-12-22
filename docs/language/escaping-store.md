@@ -24,7 +24,8 @@ one that has ended.
 
 The cost: a change that may take a store away is taken to, so a store
 that a later change keeps, as a `pop_back` that removes another element,
-is not reported.
+is not reported. invalidated-view takes such a change the other way, as
+ending every borrow into the owner; its Limits say why each direction.
 
 ## Prior art
 

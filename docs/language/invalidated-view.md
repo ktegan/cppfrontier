@@ -744,6 +744,13 @@ The check trusts that:
   with, and the rules file has no marking for "keeps the elements before
   this position". So `p := v[0]&; _ = v.erase(v.end() - 1); p*` is
   reported; take the borrow again after the change.
+  [escaping-store](escaping-store.md) takes the same change the other way,
+  as taking away every store into the owner, so `views.push_back(s);
+  views.pop_back();` with another element removed is not reported. Each
+  check takes the direction whose wrong answer has a cheap way out: a
+  borrow wrongly reported here is fixed by taking it again after the
+  change, whereas a store wrongly reported there, as by code that pushes a
+  view onto a stack and pops it before returning, would have no fix.
 - A borrow stored into an object that is not a local (a namespace-scope
   object, an object reached through a pointer the function was not
   given) is not followed. A holder's borrows are one set for all its
