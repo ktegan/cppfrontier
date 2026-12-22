@@ -733,7 +733,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 These programs are rejected during translation. In most cases upstream emits
 Cpp1 that the Cpp1 compiler rejects, and the item says so. The typed checks
 among them (`mixed-sign-comparison`, `narrowing-assignment`,
-`division-by-zero`, `nullopt-test`, `pointer-string-comparison` and the
+`division-by-zero`, `shift-count`, `pure-virtual-call`, `nullopt-test`,
+`pointer-string-comparison`, the lifetime checks `invalidated-view` and
+its family, `escaping-borrow`, `escaping-store` and
+`owned-borrow`, `delete-through-base`, `unknown-holder-last-use` and the
 pointer checks other than arithmetic on an address `x&`) run with the
 in-process Clang check; with `-translate-only` they do not run, and what
 the Cpp1 compiler reports remains.
@@ -1159,6 +1162,14 @@ the Cpp1 compiler reports remains.
   unless an `operator[]` takes that class itself; upstream checks only
   integer operands (`division_class_operands`, `division_declared_operators`
   and `subscript_declared_operator` ports).
+- A shift by an integer literal that is negative or not less than the
+  width of the left operand's promoted type, as `x << 32` for an `int x`,
+  is `shift-count`, and a call of a pure virtual function on `this` in a
+  constructor or destructor is `pure-virtual-call`; upstream emits both,
+  which are undefined behavior. Clang's other warnings of undefined
+  behavior that happens whenever the code runs, on a Cpp2 line, are
+  `undefined-behavior` warnings (LANGUAGE.md, Safety checks); upstream
+  leaves them to the Cpp1 compiler's warnings.
 - An operand of a division, a subscript or `type_of` that holds a comma
   outside parentheses, such as `f<a, b>()`, is parenthesized in its checking
   macro; upstream passes it as two macro arguments, which does not compile.
@@ -1217,6 +1228,43 @@ the Cpp1 compiler reports remains.
   a temporary that a call returns by value, `val().name`
   (`view_part_return_error` port). Upstream emits the dangling pointer or
   view.
+- A use of a pointer, reference, view or iterator after a change that may
+  invalidate what it refers into, as `std::cout << p*;` after
+  `p := v[0]&; v.push_back(1);`, is `invalidated-view` when every path to
+  the use made the change, `maybe-invalidated-view` when some path did,
+  and `range-invalidated` for a change to the range of an enclosing `for`
+  loop in its body, also in each instantiation of a template; upstream
+  emits the use, which is undefined behavior. A change is decided by the
+  default borrow rules for the standard library, markings, and the bodies
+  Clang has of the callees; a report that rests only on assuming that a
+  callee whose body is not seen changes what it takes by non-const
+  reference is a warning that says so
+  ([language/invalidated-view.md](language/invalidated-view.md)).
+  `-no-invalidated-view` turns the family off.
+- A returned value that refers into an object that ends with the
+  function, a local or a parameter taken by value, through a holder, as a
+  returned `std::vector<*int>` given `x&` or a function expression calling
+  one that captures `x&$`, is `escaping-borrow` (a direct `return x&;` is
+  `owned-address-return`), and a store of such a borrow into an object that
+  outlives the function, as `v.push_back(x&)` for an `inout v`, or a
+  member, still there at the return, is `escaping-store`
+  ([language/escaping-store.md](language/escaping-store.md));
+  `-no-escaping-store` turns the latter off. Upstream emits both, and the
+  borrow dangles.
+- A pointer known to refer into an object of the program, as `x&`,
+  `v.data()` or `o.get()`, given to a function that takes ownership of
+  what it points to, as `a: std::unique_ptr<int> = (x&);`,
+  `std::shared_ptr<int>(o.get())` or `std::free(x&)`, is `owned-borrow`;
+  upstream emits it, and the object is freed twice or by the wrong owner.
+- Converting an owner of a `D` to `std::unique_ptr<B>` with the default
+  deleter, where the base `B` has no virtual destructor, as
+  `b: std::unique_ptr<B> = new<D>();`, is `delete-through-base`; upstream
+  emits it, and deleting the `D` as a `B` is undefined behavior.
+- A definite last use of a local of a Cpp1 class that the runtime takes to
+  own its data, but whose members Clang sees may refer, moved while a
+  holder used later may point into it, is `unknown-holder-last-use`
+  (LANGUAGE.md, Moves and last use); upstream moves it, and the holder
+  dangles.
 - A function expression returned, or assigned where it outlives the
   function (`this.x`, an `out` or `inout` parameter, a named return value,
   a namespace object or a `static` local), also as the argument of a
@@ -1348,6 +1396,12 @@ the Cpp1 compiler reports remains.
   or a parameter's default argument, `x: u8 = 300`, or converted by a call of
   the type, `u8(300)`, `int(2.7)`, `(300).u8()` or `float(1e40)`; upstream emits Cpp1's
   assignment, return, call or functional cast, which stores the truncated value.
+  An implicit conversion of any floating-point value to an integer type by
+  an assignment, a compound assignment, an argument or a return, as
+  `i = d`, `i += d` or `v.push_back(d)` for a `std::vector<int>`, is
+  `narrowing-assignment` too, as `i: int = d` is rejected in both; upstream
+  emits the conversion, which drops the fraction and is undefined behavior
+  for a value out of range.
 - A pointer in grouping parentheses, `(p) = nullptr`, is checked as the
   pointer name is; upstream does not check it.
 - A fundamental type name as an operand, as `double` in `v is int | double`,
