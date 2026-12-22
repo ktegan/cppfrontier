@@ -111,6 +111,15 @@ The check follows what each local holder's borrows refer into:
 - a Cpp2 function that stores a borrow of its parameter into its object or
   another parameter, as `set: (inout this, p: *T) = { target = p; }`, from
   its summary;
+- a call of a Cpp1 coroutine, a function whose body Clang has and uses
+  `co_await`, `co_yield` or `co_return`: its frame keeps the object that
+  each reference parameter binds, and what a parameter taken by value
+  refers into, so the result, as a `std::generator`, holds them.
+  `g := chars(s)` for `chars(const std::string& s)` holds `s` itself, which
+  `s = "y"` keeps, since the body reads `s` when it runs; `view_chars(s)`
+  for a `std::string_view` parameter holds `s`'s data, which `s = "y"`
+  invalidates; returning either from the function that declares `s` is
+  `escaping-borrow`;
 - a function expression, whose closure refers into what its captures'
   values do: `x&$`, or a view captured as `sv$`. A call of the closure in
   the function that made it maps each capture to what its own expression

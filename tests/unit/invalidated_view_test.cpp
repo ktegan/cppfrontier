@@ -1992,6 +1992,41 @@ main: () = { }
           "the thrown value refers into x, which ends with the function - throw a copy of what it refers to");
 }
 
+TEST_CASE("a Cpp1 coroutine's result keeps its reference and borrow arguments", "[invalidated-view][escaping-borrow]") {
+    const auto result = translate(R"(#include <generator>
+inline std::generator<char> chars(const std::string& s) { for (char c : s) co_yield c; }
+inline std::generator<char> view_chars(std::string_view s) { for (char c : s) co_yield c; }
+inline std::generator<char> copy_chars(std::string s) { for (char c : s) co_yield c; }
+made: () -> std::generator<char> = {
+    s: std::string = "a string long enough to live on the heap";
+    return chars(s);
+}
+viewed: () -> std::generator<char> = {
+    s: std::string = "a string long enough to live on the heap";
+    return view_chars(s);
+}
+copied: () -> std::generator<char> = {
+    s: std::string = "a string long enough to live on the heap";
+    return copy_chars(s);
+}
+main: () = {
+    s: std::string = "a string long enough to live on the heap";
+    h := view_chars(s);
+    s = "x";
+    for h do (c) { std::cout << c; }
+    k := chars(s);
+    s = "y";
+    for k do (c) { std::cout << c; }
+}
+)");
+    INFO(Catch::rangeToString(all(result)));
+    CHECK(has(result, "escaping-borrow", 7));
+    CHECK(has(result, "escaping-borrow", 11));
+    // `h` views the string's data; `k` refers to `s` itself, which its body reads when it runs.
+    CHECK(has(result, "invalidated-view", 21));
+    CHECK(result.diagnostics.size() == 3);
+}
+
 TEST_CASE("a returned function expression or holder that refers into a local escapes", "[invalidated-view][clang-diag]") {
     const auto result = translate(R"(nested: () -> _ = {
     x: int = 1;

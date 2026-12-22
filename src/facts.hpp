@@ -172,6 +172,10 @@ struct callee_info final {
     // `std::string` does.
     std::vector<std::optional<type_ref>> captured_as;
     bool constructor = false;
+    // A function whose body Clang has is a coroutine: its result keeps the
+    // objects its reference parameters bind, and what its pointer and borrow
+    // parameters refer into, in its frame.
+    bool coroutine = false;
     // A pure virtual function, `= 0`.
     bool pure = false;
     // A call of a virtual member function that may run an override: not a

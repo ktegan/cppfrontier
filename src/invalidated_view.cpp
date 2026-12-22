@@ -439,6 +439,15 @@ public:
             return;
         }
         const auto callee = initialized ? in_.known.callee(declared_node(entry), context_) : std::nullopt;
+        // The result of a coroutine holds what it keeps in its frame.
+        if (initialized && !local.reference && !local.borrow && initialized->node != nullptr) {
+            const auto made_by = callee_of(*initialized->text, ungrouped(initialized->text->tokens, *initialized->node));
+            if (made_by && made_by->coroutine) {
+                local.holder = true;
+                local.held = initialized->value.to;
+                return;
+            }
+        }
         if (initialized && (local.borrow || local.reference || local.holder)) {
             local.held = local.reference ? initialized->value.in : holds(facts, *type, *initialized, callee);
             if (bound_refers) local.to = initialized->value.to;
@@ -1650,7 +1659,17 @@ private:
                        reader.context, reader.point, reader.statement, reader.conditional,
                        object_values == nullptr && !callee.constructor ? &node : nullptr);
         if (read_values != nullptr) *read_values = {object_value, values};
-        // What the result refers into.
+        // What the result refers into. A coroutine's keeps in its frame the
+        // objects its reference parameters bind, and what the others refer into.
+        if (callee.coroutine) {
+            if (object_values != nullptr) add(result.to, object_value.in);
+            for (std::size_t index = 0; index < arguments.size() && index < callee.parameter_types.size(); ++index) {
+                const auto parameter = callee.parameter_types[index];
+                if (info(parameter).reference) add(result.to, values[index].in);
+                else add(result.to, stored(parameter, initialized{values[index], &text, arguments[index]}));
+            }
+            return result;
+        }
         if (callee.result == result_borrow::nothing || !viewing) return result;
         if (known) {
             for (const auto* summarized : summaries) {
@@ -1854,7 +1873,8 @@ private:
                          const reading& reader, std::string_view how = "returned") -> void {
         if (summary_ != nullptr) return;
         const auto type = type_of(text, node);
-        if (type ? !info(*type).may_refer : !closure(text, node)) return;
+        const auto made_by = callee_of(text, ungrouped(text.tokens, node));
+        if (type ? !info(*type).may_refer && !(made_by && made_by->coroutine) : !closure(text, node)) return;
         const auto& facts = reader.state.facts;
         const auto value = first_shown(returned.to, [&](const loan& found) { return ends_with_function(found, facts); });
         if (value == returned.to.end() || !first_report(value->root, reader.statement, "escaping-borrow", reader.context)) {

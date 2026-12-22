@@ -12,6 +12,7 @@
 #include <clang/AST/ExprConcepts.h>
 #include <clang/AST/ExprCXX.h>
 #include <clang/AST/RecursiveASTVisitor.h>
+#include <clang/AST/StmtCXX.h>
 #include <clang/Frontend/ASTUnit.h>
 #include <clang/Lex/Lexer.h>
 #include <clang/Sema/ParsedAttr.h>
@@ -1607,6 +1608,8 @@ private:
                                                                 : result_borrow::derived;
         value.aliasing_index = marks.aliasing_index;
         value.constructor = isa<CXXConstructorDecl>(function);
+        const FunctionDecl* definition = nullptr;
+        value.coroutine = function->hasBody(definition) && isa_and_nonnull<CoroutineBodyStmt>(definition->getBody());
         value.pure = function->isPureVirtual();
         if (implicit_object && !value.constructor) {
             value.object = method->isConst() ? passing::in
