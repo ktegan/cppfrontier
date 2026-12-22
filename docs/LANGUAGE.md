@@ -2236,20 +2236,22 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
     std::optional<std::string>` is checked but `std::tie(a, b) =
     std::pair(v, 1)` and `return std::unexpected(e)` of an error type `E`
     from a function `-> std::expected<std::vector<token>, E>` are not;
-  - a call's result that refers into an argument of a parameter, or the
-    object of a member function, that Clang's `[[clang::lifetimebound]]`
-    marks, as `first_word(mk())` and `mk().first_word()` for a Cpp1
-    `first_word(const std::string& s [[clang::lifetimebound]])`; into the
-    object of a member function, or the arguments that a free function
-    takes by reference or of a referring type, of the standard library or
-    of the Cpp2 runtime that returns a reference or a referring type, other
-    than a range adaptor's (in `std::ranges`) that returns a view, as `.data()`, `.c_str()`,
-    `.begin()`, `.value()`, `t[i]`, `t*`, `std::min(a, b)` and `x as
-    std::string_view` but not `m.find(std::string(k))`, except the object of a `std::shared_ptr` other than
-    one that `std::make_shared`, `std::allocate_shared` or `shared.new`
-    makes, whose pointee others may share, and a scalar argument of a type
-    other than the reference result's or the pointer result's pointee, as
-    the index `0` of `unchecked_subscript(pp, 0)&` for a `pp: **char`; and, for a function declared in
+  - a call's result that refers into an operand, by the rule of
+    [What a call's result refers into](language/invalidated-view.md#what-a-calls-result-refers-into):
+    an argument of a parameter, or the object of a member function, that
+    Clang's `[[clang::lifetimebound]]` marks, as `first_word(mk())` and
+    `mk().first_word()` for a Cpp1 `first_word(const std::string& s
+    [[clang::lifetimebound]])`; else what a Cpp1 callee's body returns, as
+    `.data()`, `.c_str()`, `.begin()`, `.value()`, `t[i]`, `t*`,
+    `std::min(a, b)` and `x as std::string_view` do but
+    `m.find(std::string(k))` does not; with no body known here, its object
+    and each argument it takes by reference or pointer or of a referring
+    type whose type can reach what the result refers to, so not the index
+    `0` of `unchecked_subscript(pp, 0)&` for a `pp: **char`, as a warning;
+    except the object of a
+    `std::shared_ptr` other than one that `std::make_shared`,
+    `std::allocate_shared` or `shared.new` makes, whose pointee others may
+    share; and, for a function declared in
     Cpp2 in the file or in an included `.h2` header, into what its
     returned values refer into among its object and its parameters'
     arguments, in the callee's instantiation,
@@ -3743,15 +3745,18 @@ leaves open.
   after a change that may invalidate what it refers into is an error, also
   in each instantiation of a template (a typed check, TYPE_INFORMATION.md):
   `invalidated-view` when every path to the use made the change,
-  `maybe-invalidated-view` when some path did, and `range-invalidated` for
+  `maybe-invalidated-view` when some path did or the borrow may refer into
+  another object instead, and `range-invalidated` for
   a change to the range of an enclosing `for` loop in its body. A change
   is a non-const use of the owner whose data the borrow refers into, as
   `v.push_back(x)` for `p := v[0]&`, an explicit `move` of the owner, or
   the end of its scope. A call is decided by its borrow rule, then its markings,
   then the body Clang has of it, so `v[i] = x`, which changes an element,
   keeps `p`; a call whose body is not visible is assumed to change what it
-  takes by non-const reference or pointer, and a report that rests only on
-  such an assumption is a warning that says so
+  takes by non-const reference or pointer, and to return a borrow of its
+  object and of what it takes by reference or pointer
+  ([invalidated-view.md, What a call's result refers into](language/invalidated-view.md#what-a-calls-result-refers-into)),
+  and a report that rests only on such an assumption is a warning that says so
   ([invalidated-view.md, Severity](language/invalidated-view.md#severity)).
   A pointer given to a function that takes ownership of what it points to,
   a constructor or `reset` of `std::unique_ptr` or `std::shared_ptr`,

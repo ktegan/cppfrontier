@@ -1,5 +1,8 @@
 #include "facts.hpp"
 
+#include <algorithm>
+#include <functional>
+
 namespace cppfrontier {
 
 auto held_arguments(const body_effect& effect) -> std::optional<std::vector<body_effect::store>> {
@@ -9,6 +12,27 @@ auto held_arguments(const body_effect& effect) -> std::optional<std::vector<body
         if (value.into.operand != body_effect::object_operand) continue;
         if ((value.into.depth != 0 && !value.into.known) || value.from.operand < 0) return std::nullopt;
         result.push_back(value);
+    }
+    return result;
+}
+
+auto origin_of(const facts& known, const callee_info& callee) -> result_origin {
+    auto result = result_origin{};
+    result.parameters.resize(callee.parameters.size());
+    if (callee.result == result_borrow::nothing || callee.constructor) return result;
+    const auto marked = [](std::int32_t operand) { return body_effect::place{operand, 0, "", false}; };
+    const auto bound = std::ranges::any_of(callee.lifetimebound, std::identity{});
+    if (callee.object && (callee.object_lifetimebound || callee.result != result_borrow::derived)) {
+        result.object = marked(body_effect::object_operand);
+    }
+    for (std::size_t index = 0; index < callee.lifetimebound.size() && index < result.parameters.size(); ++index) {
+        if (callee.lifetimebound[index]) result.parameters[index] = marked(static_cast<std::int32_t>(index));
+    }
+    if (result.object || bound) return result;
+    const auto effect = known.effect(callee.function, callee.dispatched);
+    if (callee.object) result.object = effect.returns_object;
+    for (std::size_t index = 0; index < effect.returns_parameters.size() && index < result.parameters.size(); ++index) {
+        result.parameters[index] = effect.returns_parameters[index];
     }
     return result;
 }

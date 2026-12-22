@@ -1,11 +1,10 @@
 // Source: LANGUAGE.md "Lifetimes" (dangling-view): a call of a Cpp1
 // function whose parameter or object is `[[clang::lifetimebound]]` refers
 // into that argument, also through UFCS, as does a standard function's
-// reference result, `std::max(a, b)`, so a view or pointer that it
-// returns from a temporary dangles once stored, as does one into a
-// temporary of a Cpp1 class that refers. A stored argument, a parameter
-// without the attribute and a copy of the result are fine. Upstream emits
-// each, and the views dangle.
+// reference result, `std::max(a, b)`, and a function whose body returns a
+// view of its parameter, so a view or pointer it returns from a temporary
+// dangles once stored, as does one into a temporary of a Cpp1 class that
+// refers. A stored argument and a copy of the result are fine.
 // errors-from: clang
 // expect-error: (33,43): error: this expression makes a temporary std::string, which this view or pointer would outlive - store it in a local first
 // expect-error: (34,30): error: this expression makes a temporary std::string
@@ -14,6 +13,7 @@
 // expect-error: (37,27): error: this expression makes a temporary std::vector<int>
 // expect-error: (38,22): error: this expression makes a temporary std::vector<int>
 // expect-error: (39,24): error: this expression makes a temporary std::string
+// expect-error: (42,42): error: this expression makes a temporary std::string
 // expect-error: (44,42): error: this expression makes a temporary std::string
 // expect-error: (45,27): error: this expression makes a temporary std::string
 // expect-error: (49,56): error: this expression makes a temporary std::string

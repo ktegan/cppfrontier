@@ -270,6 +270,28 @@ struct body_effect final {
     std::vector<std::optional<place>> returns_parameters;
 };
 
+// What a call's result refers into (`origin_of`): its object and the
+// argument of each parameter, each at the place in it that the result's
+// reference binds, its pointer points to or its borrows refer to, as a body
+// returns one (`body_effect::returns_object`). A place `assumed` is P1179's
+// default for a call that runs no body known here.
+struct result_origin final {
+    std::optional<body_effect::place> object;
+    std::vector<std::optional<body_effect::place>> parameters;
+};
+
+// The origin of the result of a call of `callee`: none with
+// `cpp2::result("none")`; the operands its markings, by attribute or borrow
+// rule, name (`clang::lifetimebound`, or the object of a member marked
+// `cpp2::result`); else what the body Clang has returns; else, with no body
+// known here, the object and each parameter that is a reference, a pointer or
+// a borrow whose type can hold what the result refers to, assumed.
+auto origin_of(const facts& known, const callee_info& callee) -> result_origin;
+// Why a report that rests on an assumed origin is a warning, and how to make it shown.
+constexpr auto assumed_origin = std::string_view{
+    "no body of the function that returned it is known here - define the function where it is seen, or mark it "
+    "'cpp2::result(\"none\")' or what it returns into 'clang::lifetimebound', or give it a borrow rule"};
+
 // What an object a constructor whose body has `effect` constructs holds:
 // its stores into the object, or into what the object's members own, from
 // its arguments. Unknown when the body may store what its stores do not say.

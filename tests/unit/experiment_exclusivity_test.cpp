@@ -238,6 +238,21 @@ TEST_CASE("a call's result that may refer into several operands is within each o
                               "used by another argument of the same call - copy what the other argument reads into a local before the call");
 }
 
+TEST_CASE("a call's result only assumed to refer into an operand makes a warning", "[experiments][exclusivity]") {
+    const auto result = translate(
+        "int& slot(std::vector<int>& v);\n"
+        "take: (inout a: int, b: std::vector<int>) = { a = b.ssize(); }\n"
+        "main: () = {\n"
+        "    v: std::vector<int> = (1, 2, 3);\n"
+        "    take(slot(v), v);\n"
+        "}\n");
+    const auto found = violations(result);
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].severity == cppfrontier::diagnostic_severity::warning);
+    CHECK(found[0].message.find("; a call's result is only assumed to refer into it: no body of the function") !=
+          std::string::npos);
+}
+
 TEST_CASE("a call's result that refers into what a raw pointer operand points to is within its pointee",
           "[experiments][exclusivity]") {
     const auto result = translate(

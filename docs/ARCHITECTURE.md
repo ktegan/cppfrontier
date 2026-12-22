@@ -1182,8 +1182,7 @@ the example to copy.
   `true`, CLI `-no-default-borrow-rules`) loads `runtime/borrow-rules.txt`,
   the standard library's markings, and `borrow_rules` (CLI
   `-borrow-rules=path`) adds rules files; every typed check reads their
-  markings. `strict_borrows` (CLI `-strict-borrows`) takes a Cpp1 function
-  that nothing describes to return a borrow of its arguments.
+  markings.
 - `standard_library` (CLI `-include-std`, `-import-std`) defines
   `CPP2_INCLUDE_STD` or `CPP2_IMPORT_STD` instead of inferring standard
   headers; `-include-std` wins.

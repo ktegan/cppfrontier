@@ -33,6 +33,9 @@ struct temporary final {
     const expression* node = nullptr;
     type_ref type{};
     std::optional<root> argument;
+    // Only assumed referred into by a call's result, of a call that runs no
+    // body known here (`result_origin`).
+    bool assumed = false;
 };
 using temporaries = std::vector<temporary>;
 
@@ -192,46 +195,22 @@ private:
         return made && named_type && info(*made).declaration && info(*named_type).declaration == info(*made).declaration;
     }
 
-    // The operands that a call's result refers into: none for a callee
-    // marked `cpp2::result("none")`; those its callee marks
-    // `[[clang::lifetimebound]]`, and, for a function of the standard library
-    // or the Cpp2 runtime whose result is a reference or refers, its object,
-    // or for a free function the arguments it binds by reference or that
-    // refer, other than a range adaptor's that returns a view. Others may
-    // share the pointee of a `std::shared_ptr` that is not `fresh`, so it is
-    // not one.
-    [[nodiscard]] auto borrowed(const expression_text& text, const expression& node, const callee_info& callee,
-                                bool reference) const -> std::vector<const expression*> {
-        if (callee.result == result_borrow::nothing) return {};
+    // The operands that the result of a call of `callee`, other than one
+    // declared in Cpp2 (`lent`), refers into (`origin_of`), each with whether
+    // that is only assumed. Others may share the pointee of a
+    // `std::shared_ptr` that is not `fresh`, so it is not one.
+    [[nodiscard]] auto borrowed(const expression_text& text, const expression& node, const callee_info& callee) const
+        -> std::vector<std::pair<const expression*, bool>> {
+        if (declaration_of(callee)) return {};
+        const auto origin = origin_of(known(), callee);
         const auto [object, arguments] = operands(text, node, callee);
-        const auto name = name_of(callee.function);
-        const auto result = type_of(text, node);
-        const auto viewing = reference || (result && info(*result).refers);
-        const auto known_set = library(name) && viewing;
-        // A member function's result refers into its object, not into its
-        // arguments, as `m.find(k)`; a range adaptor's view owns a temporary range.
-        const auto known_arguments = known_set && !callee.object && (reference || !name.starts_with("std::ranges::"));
-        auto found = std::vector<const expression*>{};
-        if (object != nullptr && (callee.object_lifetimebound ||
-                                  (known_set && (name.find("shared_ptr") == std::string::npos || fresh(text, *object))))) {
-            found.push_back(object);
+        auto found = std::vector<std::pair<const expression*, bool>>{};
+        if (object != nullptr && origin.object &&
+            (name_of(callee.function).find("shared_ptr") == std::string::npos || fresh(text, *object))) {
+            found.emplace_back(object, origin.object->assumed);
         }
-        // A reference result is an object of its type, and a pointer result
-        // points to one of its pointee type, which is no part of a scalar
-        // of another type, as `unchecked_subscript(p, 0)` is no part of its `0`.
-        const auto referred = !result ? std::nullopt : reference ? result : info(*result).pointee;
-        const auto apart = [&](const expression& argument) {
-            const auto type = type_of(text, argument);
-            return referred && type && info(*type).scalar && !known().same(*type, *referred);
-        };
-        for (std::size_t index = 0; index < arguments.size(); ++index) {
-            const auto bound = index < callee.lifetimebound.size() && callee.lifetimebound[index];
-            const auto by_reference = index < callee.parameters.size() &&
-                (callee.parameters[index] != passing::copy ||
-                 (index < callee.parameter_types.size() && info(callee.parameter_types[index]).refers));
-            if ((bound || (known_arguments && by_reference)) && !apart(*arguments[index])) {
-                found.push_back(arguments[index]);
-            }
+        for (std::size_t index = 0; index < arguments.size() && index < origin.parameters.size(); ++index) {
+            if (origin.parameters[index]) found.emplace_back(arguments[index], origin.parameters[index]->assumed);
         }
         return found;
     }
@@ -500,8 +479,12 @@ private:
                 if (glvalue) add(lent.in, result.in);
                 add(lent.to, result.to);
             }
-            for (const auto* operand : borrowed(text, node, *callee, glvalue)) {
-                const auto found = refer(text, *operand);
+            for (const auto& [operand, assumed] : borrowed(text, node, *callee)) {
+                auto found = refer(text, *operand);
+                if (assumed) {
+                    for (auto& each : found.in) each.assumed = true;
+                    for (auto& each : found.to) each.assumed = true;
+                }
                 const auto type = type_of(text, *operand);
                 // A reference into an object that is not a view, or a view or
                 // pointer into one that holds data; else into what a view refers to.
@@ -627,9 +610,10 @@ private:
         const auto& text = *value.text;
         const auto span = source_span{token_at(text, value.node->first, fallback_).begin,
                                       token_at(text, value.node->last - 1, fallback_).end};
-        diagnostics_->push_back({"dangling-view", diagnostic_severity::error, span,
+        diagnostics_->push_back({"dangling-view", value.assumed ? diagnostic_severity::warning : diagnostic_severity::error, span,
             "this expression makes a temporary " + info(value.type).cpp2 +
-                ", which this view or pointer would outlive - store it in a local first"});
+                ", which this view or pointer would outlive - store it in a local first" +
+                (value.assumed ? "; a call's result is only assumed to refer into it: " + std::string{assumed_origin} : "")});
     }
 
     auto check_stored(const parsed_expression& text, type_ref target, const std::optional<callee_info>& constructor)

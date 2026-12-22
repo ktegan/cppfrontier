@@ -63,10 +63,6 @@ struct translation_options final {
     // Reads the standard library's borrow rules (runtime/borrow-rules.txt),
     // which every typed check reads; off with `-no-default-borrow-rules`.
     bool default_borrow_rules = true;
-    // With `check_invalidated_view`, a Cpp1 free function with no body,
-    // borrow rule or attribute returns a borrow of its arguments
-    // (`-strict-borrows`, P1179's default).
-    bool strict_borrows = false;
     // The borrow rules files (`-borrow-rules=path`), read after the defaults.
     std::vector<std::string> borrow_rules;
     // The decision round's choices, when Clang compiles the translation: a

@@ -293,7 +293,7 @@ that caused it.
 | `local-template` | a template declared in a function body | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Templates |
 | `local-type` | a type declared in a function body | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Local declarations |
 | `macro-changed-after-use` | a directive that changes a macro after a conditional directive tests it, which a reordered declaration is compiled in a copy of | [LANGUAGE.md, Mixed files](LANGUAGE.md#mixed-files): Conditional regions |
-| `maybe-invalidated-view` | a use of a pointer, reference, view or iterator after its object's data may have changed on some path | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Invalidated borrows |
+| `maybe-invalidated-view` | a use of a pointer, reference, view or iterator after its object's data may have changed on some path, or after a change to one of the objects it may refer into | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Invalidated borrows |
 | `member-copied-not-moved` | (warning) a member of a local's last use that is copied, not moved | [LANGUAGE.md, Moves and last use](LANGUAGE.md#moves-and-last-use): Member copies |
 | `member-named-type` | a member with the name of its type | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Member names |
 | `member-not-initialized` | an `operator=` that leaves a member without a default initializer uninitialized | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Access specifiers |

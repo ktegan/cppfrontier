@@ -30,7 +30,7 @@ move-only-to-known-callees owning-last-use nonnegative-literal-comparisons try-o
 type-operators
 clean-cpp1 emit-cppfront-info fno-exceptions fno-rtti format-colon-errors import-std
 include-std line-paths no-comparison-checks no-div-zero-checks no-null-checks
-no-subscript-checks translate-only no-default-borrow-rules strict-borrows no-invalidated-view
+no-subscript-checks translate-only no-default-borrow-rules no-invalidated-view
 no-escaping-store library-hardening
 content-length cppfrontier-watch-headers utf-16
 consumed-capture linear-overwritten moved-use same-statement

@@ -175,9 +175,10 @@ struct forward_first final {
         program.known.declarations[{name, context}] = parameter;
         const auto element = program.node(2, 53, 57, node_kind::expression);
         program.fact(element, number, value_category::lvalue, context);
+        // Its result refers into its object, as its body would say.
         program.known.callees[{element, context}] = cppfrontier::callee_info{
             .function = subscript, .parameters = {cppfrontier::passing::copy}, .parameter_types = {number},
-            .object = cppfrontier::passing::in};
+            .object = cppfrontier::passing::in, .object_lifetimebound = true};
     }
 
     auto call(std::uint32_t line, std::uint32_t column, std::uint32_t end, cppfrontier::context_id callee_context,

@@ -53,8 +53,10 @@ struct loan final {
     // A borrow that a function expression's capture of an address, `x&$`, holds.
     bool captured = false;
     // A borrow only assumed kept, by a constructor whose body says nothing of
-    // what it stores (`kept`); not part of what the loan is.
+    // what it stores (`kept`), or, `returned`, by a call's result, of a call
+    // that runs no body known here; not part of what the loan is.
     bool kept = false;
+    bool returned = false;
     // The object a coroutine's frame keeps by reference and reads when it
     // runs: any change to it or within it ends the loan.
     bool frame = false;
@@ -75,7 +77,10 @@ auto add(loans& to, const loans& from) -> void {
     for (const auto& value : from) {
         const auto found = std::ranges::find(to, value);
         if (found == to.end()) to.push_back(value);
-        else found->kept = found->kept && value.kept;
+        else {
+            found->kept = found->kept && value.kept;
+            found->returned = found->kept && (found->returned || value.returned);
+        }
     }
 }
 
@@ -140,6 +145,7 @@ auto within_loan(loan base, const loan& value) -> loan {
     base.placed = base.placed || value.placed;
     base.captured = base.captured || value.captured;
     base.kept = base.kept || value.kept;
+    base.returned = base.returned || value.returned;
     base.frame = base.frame || value.frame;
     return base;
 }
@@ -189,10 +195,13 @@ struct ending final {
     std::string assumed;
     // A call that took ownership of what the pointer `owner` points to and ended its lifetime.
     bool freed = false;
-    // Every loan it ended was only assumed kept (`loan::kept`).
+    // Every loan it ended was only assumed kept (`loan::kept`), one by a call's result (`loan::returned`).
     bool kept = false;
+    bool returned = false;
     // Every loan it ended is one of what a coroutine's frame reads (`loan::frame`).
     bool frame = false;
+    // It ended some of the loans of a borrow that may refer into others, which it may refer into instead.
+    bool partly = false;
 
     // Assumed rather than shown by a rule or a body, which makes a report a warning.
     [[nodiscard]] auto severity() const -> diagnostic_severity {
@@ -219,6 +228,10 @@ auto hint(const ending& ended, std::string_view name) -> std::string {
     if (ended.kept) {
         auto shown = ended;
         shown.kept = false;
+        if (ended.returned) {
+            return hint(shown, name) + "; " + std::string{name} + " is only assumed to refer into " + ended.owner + ": " +
+                std::string{assumed_origin};
+        }
         return hint(shown, name) + "; " + std::string{name} + " is only assumed to keep " + ended.owner +
             std::string{kept_reason};
     }
@@ -247,6 +260,7 @@ auto first_shown(const loans& values, Matches matches) -> loans::const_iterator 
 // What a report of the loan `value` adds when it is only assumed kept, and its severity.
 auto kept_hint(const loan& value) -> std::string {
     if (!value.kept) return "";
+    if (value.returned) return "; it is only assumed to refer into it: " + std::string{assumed_origin};
     return std::string{"; it is only assumed to keep what it was made from"} + std::string{kept_reason};
 }
 auto severity_of(const loan& value) -> diagnostic_severity {
@@ -869,13 +883,14 @@ private:
         if (summary_ != nullptr) return;
         const auto report = [&](const ending& ended, bool maybe, std::vector<diagnostic>& into) {
             const auto line = std::to_string(ended.at.begin.line);
-            auto message = local.name + " refers into " + ended.owner;
+            const auto partly = maybe && ended.partly;
+            auto message = local.name + (partly ? " may refer into " : " refers into ") + ended.owner;
             if (ended.freed) message = local.name + " points to what '" + ended.site + "' on line " + line + " ended";
             else if (ended.scope) message += ", declared on line " + line + ", whose scope has ended";
             else if (ended.moved) message += ", which '" + ended.site + "' on line " + line + " moves from";
             else if (ended.frame) message += ", which '" + ended.site + "' on line " + line + " changes";
             else message += ", which '" + ended.site + "' on line " + line + " may invalidate";
-            if (maybe) message += ", on some path to here";
+            if (maybe && !partly) message += ", on some path to here";
             message += hint(ended, local.name);
             into.push_back({maybe ? "maybe-invalidated-view" : "invalidated-view", ended.severity(), at,
                             std::move(message)});
@@ -927,27 +942,30 @@ private:
             });
         };
         const auto ends = [&](const loan& value) { return ending_object(value) != objects.end(); };
+        // A loan that ends, or of an object whose parts' loans among `held` end,
+        // as a holder's of a string whose characters a change moves.
+        const auto covered = [&](const loans& held, const loan& value) {
+            return std::ranges::any_of(held, [&](const loan& other) {
+                return ends(other) && other.root == value.root && other.referent == value.referent &&
+                    overlaps(other.path, value.path);
+            });
+        };
         const auto named = [&](const loans& held) {
-            const auto kept = std::ranges::all_of(held, [&](const loan& value) { return value.kept || !ends(value); });
-            const auto frame = std::ranges::all_of(held, [&](const loan& value) { return value.frame || !ends(value); });
+            auto found = *why;
+            found.kept = std::ranges::all_of(held, [&](const loan& value) { return value.kept || !ends(value); });
+            found.returned = found.kept && std::ranges::any_of(held, [&](const loan& value) { return value.returned && ends(value); });
+            found.frame = std::ranges::all_of(held, [&](const loan& value) { return value.frame || !ends(value); });
+            found.partly = !std::ranges::all_of(held, [&](const loan& value) { return covered(held, value); });
+            const auto same = found.kept == why->kept && found.returned == why->returned && found.frame == why->frame &&
+                found.partly == why->partly;
             for (const auto& value : held) {
                 const auto object = ending_object(value);
                 if (object == objects.end() || object->root == &this_object || object->referent) continue;
-                if (!why->referred && leading_name(why->owner) == object->root->name && kept == why->kept &&
-                    frame == why->frame) {
-                    return why;
-                }
-                auto found = *why;
+                if (!why->referred && leading_name(why->owner) == object->root->name && same) return why;
                 found.owner = object->root->name;
-                found.kept = kept;
-                found.frame = frame;
                 return std::make_shared<const ending>(std::move(found));
             }
-            if (kept == why->kept && frame == why->frame) return why;
-            auto found = *why;
-            found.kept = kept;
-            found.frame = frame;
-            return std::make_shared<const ending>(std::move(found));
+            return same ? why : std::make_shared<const ending>(std::move(found));
         };
         // An ending shown replaces an assumed one of the same state.
         const auto replaces = [&](const std::shared_ptr<const ending>& old, const loans& held) {
@@ -956,10 +974,10 @@ private:
         };
         // A coroutine's frame reads all it keeps, so ending one of them ends its result.
         const auto state_after = [&](const loans& held, validity state) {
-            const auto ended = std::ranges::count_if(held, ends);
-            if (ended == 0) return state;
+            if (std::ranges::none_of(held, ends)) return state;
             const auto frame = std::ranges::any_of(held, [&](const loan& value) { return value.frame && ends(value); });
-            return !conditional && (frame || ended == static_cast<std::ptrdiff_t>(held.size())) ? validity::invalid
+            const auto all = std::ranges::all_of(held, [&](const loan& value) { return covered(held, value); });
+            return !conditional && (frame || all) ? validity::invalid
                 : state == validity::invalid ? validity::invalid : validity::maybe;
         };
         for (const auto* entry : facts.locals.marked(view_local::tracked | view_local::ranged)) {
@@ -1816,76 +1834,66 @@ private:
         if (!glvalue && type && !info(*type).refers && !borrow(*type)) return result;
         const auto address = callee.result == result_borrow::addresses ||
             (callee.result == result_borrow::derived && (glvalue || (type && info(*type).pointer)));
-        const auto name = name_of(callee.function);
-        const auto described = library(name);
-        // What a Cpp1 callee's body says its reference or pointer result is in.
-        const auto effect = callee.result == result_borrow::derived && !callee.dispatched
-            ? in_.known.effect(callee.function, false) : body_effect{};
+        const auto origin = origin_of(in_.known, callee);
         // A borrowed operand: what its contents are, an owner's or what a
         // borrow refers into; an element of a holder refers into what it holds.
         // A result that the callee's body reaches `depth` pointers past the
         // operand's object (past its pointer argument's), in its member
         // `path`, is in what that owns as many owners deep, the first of
-        // them element `index`.
+        // them element `index`; one in an owner or in a place not known
+        // exactly, at least one owner deep.
         const auto borrowed = [&](const expression* operand, const referents& value, bool same,
-                                  const std::optional<body_effect::place>& at, std::string_view index = {}) {
+                                  const body_effect::place& at, std::string_view index = {}) {
             const auto operand_type = operand != nullptr ? type_of(text, *operand) : std::nullopt;
+            auto from = loans{};
+            auto also = loans{};
             if (same) {
-                if (glvalue) add(result.in, value.in);
-                add(result.to, value.to);
-                return;
+                from = glvalue ? value.in : value.to;
+                if (glvalue) also = value.to;
             }
-            const auto pointee = operand_type ? info(*operand_type).pointee : std::nullopt;
-            const auto pointer = operand_type && info(*operand_type).pointer;
-            const auto through = pointer && pointee && owner(*pointee);
-            const auto refers = !through && operand_type &&
-                (borrow(*operand_type) || (!owner(*operand_type) && info(*operand_type).may_refer));
-            auto from = through || refers ? value.to : value.in;
-            // A pointer converted to point to another type points to an object placed in that storage.
-            const auto result_pointee = type && info(*type).pointer ? info(*type).pointee : std::nullopt;
-            if (refers && pointer && pointee && result_pointee && !in_.known.same(*pointee, *result_pointee)) {
-                for (auto& each : from) each.placed = true;
-            }
-            if (!through && !refers && at && !at->path.empty()) from = member_of(from, at->path);
-            if (!refers) {
-                const auto levels = at ? std::max(1, at->depth - (through ? 1 : 0)) : 1;
-                // The first level is what the operand, or what it points to, owns: a handle's object.
-                const auto* holder = through ? &info(*pointee) : operand_type ? &info(*operand_type) : nullptr;
-                const auto handle = holder != nullptr && holder->handle;
-                for (auto count = 0; count < levels; ++count) {
-                    from = owned(from, !address, count == 0 ? index : "", count == 0 && handle);
+            else {
+                const auto pointee = operand_type ? info(*operand_type).pointee : std::nullopt;
+                const auto pointer = operand_type && info(*operand_type).pointer;
+                const auto through = pointer && pointee && owner(*pointee);
+                const auto refers = !through && operand_type &&
+                    (borrow(*operand_type) || (!owner(*operand_type) && info(*operand_type).may_refer));
+                from = through || refers ? value.to : value.in;
+                // A pointer converted to point to another type points to an object placed in that storage.
+                const auto result_pointee = type && info(*type).pointer ? info(*type).pointee : std::nullopt;
+                if (refers && pointer && pointee && result_pointee && !in_.known.same(*pointee, *result_pointee)) {
+                    for (auto& each : from) each.placed = true;
                 }
+                if (!through && !refers && !at.path.empty()) from = member_of(from, at.path);
+                if (!refers) {
+                    // The first level is what the operand, or what it points to, owns: a handle's object.
+                    const auto* holder = through ? &info(*pointee) : operand_type ? &info(*operand_type) : nullptr;
+                    const auto depth = at.depth - (through ? 1 : 0);
+                    const auto levels = through || !at.known || (operand_type && owner(*operand_type)) ? std::max(1, depth)
+                                                                                                       : depth;
+                    const auto handle = holder != nullptr && holder->handle;
+                    for (auto count = 0; count < levels; ++count) {
+                        from = owned(from, !address, count == 0 ? index : "", count == 0 && handle);
+                    }
+                }
+                if (glvalue && operand_type && !borrow(*operand_type) && type && info(*type).may_refer) also = value.to;
             }
-            if (glvalue) {
-                add(result.in, from);
-                if (operand_type && !borrow(*operand_type) && type && info(*type).may_refer) add(result.to, value.to);
+            if (at.assumed) {
+                for (auto& each : from) each.kept = each.returned = true;
+                for (auto& each : also) each.kept = each.returned = true;
             }
-            else add(result.to, from);
+            add(glvalue ? result.in : result.to, from);
+            add(result.to, also);
         };
-        if (object != nullptr || implicit) {
-            const auto object_type = implicit ? std::nullopt : type_of(text, *object);
-            const auto categorized = object_type && category(*object_type) != gsl_category::none;
-            if (callee.object_lifetimebound || described || categorized || callee.result != result_borrow::derived) {
-                borrowed(object, object_value, false, effect.returns_object, element_index(text, node, &callee));
-            }
+        if ((object != nullptr || implicit) && origin.object) {
+            borrowed(object, object_value, false, *origin.object, element_index(text, node, &callee));
         }
-        for (std::size_t index = 0; index < arguments.size(); ++index) {
+        for (std::size_t index = 0; index < arguments.size() && index < origin.parameters.size(); ++index) {
+            if (!origin.parameters[index]) continue;
             const auto bound = index < callee.lifetimebound.size() && callee.lifetimebound[index];
-            const auto by_reference = index < callee.parameters.size() &&
-                (callee.parameters[index] != passing::copy ||
-                 (index < callee.parameter_types.size() && info(callee.parameter_types[index]).may_refer));
-            // P1179's default, with `-strict-borrows`: a function whose body,
-            // rules and attributes say nothing returns a borrow of its arguments.
-            const auto strict = in_.input.options.strict_borrows && !described && (!effect.known || effect.bodiless);
-            if (!bound && !(((described && !callee.object) || strict) && by_reference &&
-                            !name.starts_with("std::ranges::"))) {
-                continue;
-            }
             const auto operand_type = type_of(text, *arguments[index]);
             // A free function returning one of its arguments, as `std::max`.
             const auto same = !callee.object && type && operand_type && in_.known.same(*type, *operand_type);
-            const auto depth = index < effect.returns_parameters.size() ? effect.returns_parameters[index] : std::nullopt;
-            borrowed(arguments[index], values[index], same || (bound && glvalue), depth);
+            borrowed(arguments[index], values[index], same || (bound && glvalue), *origin.parameters[index]);
         }
         return result;
     }

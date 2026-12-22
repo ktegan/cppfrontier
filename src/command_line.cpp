@@ -240,9 +240,6 @@ auto parse_command_line(std::span<const std::string> arguments) -> command_line 
         else if (argument == "-checked-arithmetic") {
             result.translation.checked_arithmetic = true;
         }
-        else if (argument == "-strict-borrows") {
-            result.translation.strict_borrows = true;
-        }
         else if (argument == "-c" || argument == "-g") {
             (argument == "-c" ? result.compile_objects : result.debug_info) = true;
             driver();
@@ -361,9 +358,7 @@ auto print_help(std::ostream& out) -> void {
         << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "borrow-rules=path"
         << "Read borrow rules, markings of declarations, from 'path' too (repeatable)\n"
         << "  -no-default-borrow-rules\n  " << std::setw(static_cast<int>(width + 4)) << ""
-        << "Do not read the standard library's borrow rules (runtime/borrow-rules.txt)\n"
-        << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "strict-borrows"
-        << "Take a Cpp1 function that nothing describes to return a borrow of its arguments\n";
+        << "Do not read the standard library's borrow rules (runtime/borrow-rules.txt)\n";
     out << "\nCompilation by Clang in process (not in cppfront): Clang checks each translation,\n"
            "the typed checks read the types and callees it finds, and the Cpp1 is written\n"
            "only without errors\n";

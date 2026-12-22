@@ -1245,10 +1245,76 @@ main: () = {
     CHECK(views(result).size() == 2);
 }
 
-TEST_CASE("strict borrows take a function nothing describes to return a borrow of its arguments",
+TEST_CASE("a Cpp1 body's returned values say what its result refers into", "[invalidated-view]") {
+    const auto result = translate(R"(#include <span>
+inline int g = 0;
+inline int& first(std::vector<int>& v) { return v[0]; }
+inline int* data_of(std::vector<int>& v) { return v.data(); }
+inline int& rec(std::vector<int>& v, int n) { return n > 0 ? rec(v, n - 1) : v[0]; }
+inline int* global_ptr(std::vector<int>& v) { (void)v; return &g; }
+inline int* fresh(std::vector<int>& v) { (void)v; return new int(1); }
+inline std::span<int> all(std::vector<int>& v) { return v; }
+inline std::span<int> none(std::vector<int>& v) { static int a[3]; (void)v; return a; }
+struct pr { int* p; int n; };
+inline pr make_pr(std::vector<int>& v) { return {v.data(), 1}; }
+inline std::vector<int>::iterator first_it(std::vector<int>& v) { auto it = v.begin(); return it; }
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    a := first(v)&;
+    b := data_of(v);
+    c := rec(v, 3)&;
+    d := global_ptr(v);
+    e := fresh(v);
+    f := all(v);
+    h := none(v);
+    i := make_pr(v);
+    j := first_it(v);
+    v.push_back(4);
+    std::cout << a* << b* << c* << d* << e* << f[0] << h[0] << i.p* << j*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    const auto found = views(result);
+    for (const auto* name : {"a", "b", "c", "f", "i", "j"}) {
+        INFO(name);
+        CHECK(std::ranges::any_of(found, [&](const std::string& each) {
+            return each.starts_with("invalidated-view 25: " + std::string{name} + " refers into v");
+        }));
+    }
+    CHECK(found.size() == 6);
+    CHECK(warned(result).empty());
+}
+
+TEST_CASE("a call that runs no body known here returns a borrow of its operands, assumed", "[invalidated-view]") {
+    const auto result = translate(R"(#include <functional>
+const int& pick(const std::vector<int>& v);
+inline const int& via_bodiless(const std::vector<int>& v) { return pick(v); }
+struct base { virtual const int& at(const std::vector<int>& v) const { return v[0]; } virtual ~base() = default; };
+using fn_t = std::function<const int&(const std::vector<int>&)>;
+f: (b: base, call: fn_t) = {
+    v: std::vector<int> = (1, 2, 3);
+    r := via_bodiless(v)&;
+    s := b.at(v)&;
+    t := call(v)&;
+    v.push_back(4);
+    std::cout << r* << s* << t*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    const auto found = views(result);
+    REQUIRE(found.size() == 3);
+    CHECK(found[0].starts_with("invalidated-view 12: r refers into v"));
+    // A virtual call may run an override, and a `std::function` calls through a pointer.
+    CHECK(found[1].starts_with("maybe-invalidated-view 12: s may refer into v"));
+    CHECK(found[2].starts_with("maybe-invalidated-view 12: t may refer into v"));
+    CHECK(warned(result) == std::vector<std::uint32_t>{12, 12, 12});
+}
+
+TEST_CASE("a function with no body here returns a borrow of its object and its reference and pointer arguments",
           "[invalidated-view]") {
-    const auto source = std::string{R"(const int& pick(const std::vector<int>& v);
+    const auto result = translate(R"(const int& pick(const std::vector<int>& v);
 const int* find_in(const std::vector<int>* v);
+const int& at(const std::vector<int>& v, std::size_t i);
 struct finder { const int* first(const std::vector<int>& v) const; };
 main: () = {
     v: std::vector<int> = (1, 2);
@@ -1262,17 +1328,25 @@ main: () = {
     s := f.first(v);
     v.push_back(5);
     std::cout << s*;
+    i: std::size_t = 0;
+    a := at(v, i)&;
+    i = 1;
+    std::cout << a*;
 }
-)"};
-    CHECK(views(translate(source)).empty());
-    auto options = cppfrontier::translation_options{};
-    options.strict_borrows = true;
-    const auto result = cppfrontier::test::translate_typed(source, options);
+)");
     INFO(Catch::rangeToString(views(result)));
-    CHECK(has(result, "invalidated-view", 8));
-    CHECK(has(result, "invalidated-view", 11));
-    CHECK(has(result, "invalidated-view", 15));
-    CHECK(views(result).size() == 3);
+    const auto found = views(result);
+    REQUIRE(found.size() == 3);
+    // Each is a warning that says what it assumed.
+    for (const auto& each : found) CHECK(each.find("is only assumed to refer into v: no body of the function") != std::string::npos);
+    CHECK(has(result, "invalidated-view", 9));
+    CHECK(has(result, "invalidated-view", 12));
+    // `s` may refer into `f` instead.
+    CHECK(has(result, "maybe-invalidated-view", 16));
+    CHECK(found[2].find("s may refer into v, which 'v.push_back(5)' on line 15 may invalidate - ") != std::string::npos);
+    CHECK(std::ranges::all_of(result.diagnostics, [](const cppfrontier::diagnostic& value) {
+        return value.code.find("invalidated-view") == std::string::npos || value.severity == cppfrontier::diagnostic_severity::warning;
+    }));
 }
 
 TEST_CASE("a reference member is a pointer member that is never null", "[invalidated-view]") {
@@ -2385,7 +2459,7 @@ main: () -> int = {
 )");
     INFO(Catch::rangeToString(views(result)));
     CHECK(std::ranges::any_of(views(result), [](const std::string& found) { return found.find("20: p refers into v") != std::string::npos; }));
-    CHECK(std::ranges::any_of(views(result), [](const std::string& found) { return found.find("20: s refers into b") != std::string::npos; }));
+    CHECK(std::ranges::any_of(views(result), [](const std::string& found) { return found.find("20: s may refer into b") != std::string::npos; }));
     CHECK(std::ranges::any_of(views(result), [](const std::string& found) { return found.find("20: t refers into a") != std::string::npos; }));
     CHECK(views(result).size() == 3);
 }

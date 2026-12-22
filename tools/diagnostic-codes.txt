@@ -281,7 +281,7 @@ local-namespace a namespace declared in a function body
 local-template a template declared in a function body
 local-type a type declared in a function body
 macro-changed-after-use a directive that changes a macro after a conditional directive tests it, which a reordered declaration is compiled in a copy of
-maybe-invalidated-view a use of a pointer, reference, view or iterator after its object's data may have changed on some path
+maybe-invalidated-view a use of a pointer, reference, view or iterator after its object's data may have changed on some path, or after a change to one of the objects it may refer into
 member-copied-not-moved (warning) a member of a local's last use that is copied, not moved
 member-named-type a member with the name of its type
 member-not-initialized an `operator=` that leaves a member without a default initializer uninitialized

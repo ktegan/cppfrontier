@@ -14,7 +14,8 @@ elements of a container, the string of a `std::string`). A use of a borrow
 after something may have invalidated what it refers into is an error:
 
 - `invalidated-view` when every path to the use invalidated it,
-  `maybe-invalidated-view` when some path did;
+  `maybe-invalidated-view` when some path did, or when it changed one of
+  several objects the borrow may refer into;
 - `range-invalidated` for a change to the range of an enclosing `for` loop
   in its body, which invalidates the loop's own iterator, or to what the
   coroutine it iterates reads.
@@ -249,9 +250,7 @@ at depth 0 changes only the pointer. So `operator[]`, `at`, `front`,
 `optional::reset` invalidate them, and so does a const getter that fills
 a `mutable` cache, which invalidates the borrows of the cache. A
 copy-on-write container's non-const `begin()`, which may copy shared
-storage first, assigns its storage member, so it invalidates. A result
-the body returns at depth *d* of an operand, in its member `m`, is in
-what that member owns *d* owners deep, at least one. A summary keeps every
+storage first, assigns its storage member, so it invalidates. A summary keeps every
 place it changes, so `v.push_back(n); ++count;` through a reference
 member `v` changes what the object holds as well as the object.
 
@@ -296,6 +295,52 @@ rules file.
 
 The generated Cpp1 is unchanged; the check only adds diagnostics, and
 with `-translate-only`, which does not ask Clang, it adds none.
+
+### What a call's result refers into
+
+One rule says what a call's result refers into, its *origin*, for
+`invalidated-view`, `dangling-view` and `exclusivity` alike: the places of
+the call's object and arguments that its reference binds, its pointer
+points to or its borrows refer to. The first that applies decides:
+
+1. its rule in a borrow rules file, then the markings on its declaration:
+   `cpp2::result("none")` refers into nothing, `clang::lifetimebound`
+   into the operands it marks, and a member marked `cpp2::result` into its
+   object;
+2. the body of the function: Clang's for a Cpp1 function, the check's
+   own summary for a Cpp2 one;
+3. with no body known here, P1179's default: the object of a member
+   function, and each argument of a parameter that is a reference, a
+   pointer to an object or a class that refers, whose type can reach an
+   object of a type the result refers to: has one as a part, or as a part
+   of what it points to, through its members and template arguments. So
+   `i` of `int& at(std::vector<int>& v, std::size_t i)` and a
+   `std::string` key of a function returning a map's iterator are not in
+   it; a pointer to `void` or to a polymorphic class may reach anything,
+   and a byte view's result, `char*` or `std::byte*`, any class. A report
+   that rests on it is a warning (Severity).
+
+Only a result that is a reference, a pointer to an object or a class that
+refers has an origin. A body's is what each `return` statement's value
+refers to among the operands' places, by the rule of body summaries
+(above), through the callees' bodies to the same depth: `return v[0];`
+and `return items_;` refer into the object, `return v.data();` into what
+`v` owns, `return first(v);` into what `first`'s result does. A returned
+class that refers, as a `std::string_view` or an iterator, refers to what
+its constructor's body stores into it, to what the call that makes it
+refers to, or, for an aggregate, to what its members do. A local or
+by-value parameter refers to what its initial value and each plain
+assignment `x = v` to it do; `p += n` of a pointer stays in what `p`
+points into. A value that is none of the operands', as `&global`,
+`new int(1)`, a string literal or a local's member, refers into none of
+them. A value the rule does not follow, as a call through a function
+pointer or a local that a non-const reference argument may change,
+refers into what the default says, assumed when a call that runs no body
+known here made it.
+
+A result at depth *d* of an operand, in its member `m`, is in what that
+member owns *d* owners deep; in an owner, or in a place not known
+exactly, at least one.
 
 ## Why it is useful
 
@@ -363,13 +408,11 @@ public:
 };
 ```
 
-Without a marking, a function's result borrows what its type says: a
-reference or a pointer borrows an address of what its object or its
-`lifetimebound` arguments own, a class that is a borrow a position. With
-`-strict-borrows`, a Cpp1 function with no body, borrow rule or
-attribute, a member function as a free one, also returns a borrow of every
-argument it takes by reference or pointer, P1179's default; otherwise its
-result borrows none of them. A
+Without a marking, a function's result refers into what its body
+returns, or with no body known here into its object and its reference,
+pointer and borrow arguments (What a call's result refers into): a
+reference or a pointer result borrows an address of what they own, a
+class that is a borrow a position. A
 pointer argument to an owner is borrowed as a reference to it is: what
 `std::get_if<0>(v&)` returns borrows the alternative inside `v`, which
 `v = x` invalidates.
@@ -597,6 +640,8 @@ assumption about code the check cannot read:
   without a body, a call through a function pointer, a recursive call, a
   virtual call that may run an override, or a call deeper than 24 bodies,
   also inside the bodies of the callees it does read (body summaries); or
+- every borrow it ends was only assumed of a call's result, of a call
+  that runs no body known here (What a call's result refers into); or
 - every borrow it ends was only assumed kept by a constructor whose body
   is not known here, or stores elsewhere than into its object: an argument
   it takes by non-const reference or pointer, or, for a class not marked
@@ -610,10 +655,14 @@ Of the changes that reach a use, one shown by a rule or a body is reported
 over an assumed one, whichever comes first on a path and on whichever path
 into a join, so a use that some path reaches after a shown change is an
 error. `escaping-borrow` and `owned-borrow` are warnings when the borrow
-they name was only assumed kept. Each warning says what it assumed and
-the fix: mark the callee `gsl::lifetime_const` or give it a borrow rule;
-or define the constructor where it is seen, take its parameter by const
-reference, or mark the class `gsl::Pointer`.
+they name was only assumed kept, and so are `dangling-view` and
+`exclusivity-violation` when the result they follow was only assumed to
+refer into an operand. Each warning says what it assumed and the fix: mark
+the callee `gsl::lifetime_const` or give it a borrow rule; define the
+function where it is seen, or mark it `cpp2::result("none")` or what it
+returns into `clang::lifetimebound`; or define the constructor where it is
+seen, take its parameter by const reference, or mark the class
+`gsl::Pointer`.
 
 ## Assumptions
 
@@ -628,8 +677,9 @@ The check trusts that:
   neighbouring element or field;
 - markings and borrow rules files are true;
 - a function with no visible body changes everything it is given by
-  non-const reference or pointer (a report resting on it is a warning,
-  Severity);
+  non-const reference or pointer, and its result refers into its object
+  and every reference, pointer and borrow argument (a report resting on
+  either is a warning, Severity);
 - `const` is trusted only where there is no body to read: a const member
   function with no visible body changes nothing but its object's
   `mutable` members that are or hold an owner, and one with a body changes
@@ -705,7 +755,9 @@ The check trusts that:
   `k refers into s, which 's = "y"' on line 8 changes - the coroutine that
   made k reads s when it runs: take that parameter by value, or do not
   change s while k lives`.
-- `maybe-invalidated-view`: the same, `on some path to here`.
+- `maybe-invalidated-view`: the same, `on some path to here`; or `s may
+  refer into v, which ...` when the borrow may refer into another object
+  that did not change.
 - `range-invalidated`: `'v.push_back(e)' changes v, the range of the
   enclosing for loop over v, which invalidates its iteration`; with a
   callee that only may change it, `may change`. For a coroutine,

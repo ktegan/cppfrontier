@@ -54,17 +54,24 @@ struct access_path final {
     // The other objects that the access may be in instead, as a call's
     // result that may refer into any of several operands.
     std::vector<access_path> alternatives;
+    // Only assumed of a call's result, of a call that runs no body known here (`result_origin`).
+    bool assumed = false;
 
     // Whether one access is the other or contains it. Distinct members of one
     // element are disjoint, and an element overlaps any part of its container.
     // A literal subscript `[0]` is a part (`element_index`): the same one is
     // the same element, another is another. A dereference `p*` is a part of
     // `p`, which may own it, except the pointee of a raw pointer, which does
-    // not overlap the pointer itself.
-    [[nodiscard]] auto overlaps(const access_path& other) const -> bool {
-        return overlaps_one(other) ||
-            std::ranges::any_of(alternatives, [&](const access_path& each) { return each.overlaps(other); }) ||
-            std::ranges::any_of(other.alternatives, [&](const access_path& each) { return overlaps(each); });
+    // not overlap the pointer itself. `shown`: other than by assumed accesses.
+    [[nodiscard]] auto overlaps(const access_path& other, bool shown = false) const -> bool {
+        return (!(shown && (assumed || other.assumed)) && overlaps_one(other)) ||
+            std::ranges::any_of(alternatives, [&](const access_path& each) { return each.overlaps(other, shown); }) ||
+            std::ranges::any_of(other.alternatives, [&](const access_path& each) { return overlaps(each, shown); });
+    }
+
+    auto assume() -> void {
+        assumed = true;
+        for (auto& each : alternatives) each.assume();
     }
 
     [[nodiscard]] auto overlaps_one(const access_path& other) const -> bool {
@@ -823,10 +830,11 @@ private:
         if (const auto operands = result_operands(text, *root); !operands.empty()) {
             if (exact != nullptr) *exact = false;
             auto result = access_path{};
-            for (const auto& [operand, pointee] : operands) {
+            for (const auto& [operand, pointee, assumed] : operands) {
                 auto access = bound_object(text, *operand, point, paths);
                 if (access.object == nullptr) continue;
                 if (pointee) access.parts.emplace_back(raw_pointee);
+                if (assumed) access.assume();
                 if (result.object == nullptr) result = std::move(access);
                 else result.alternatives.push_back(std::move(access));
             }
@@ -843,18 +851,17 @@ private:
     struct result_operand final {
         const expression* operand = nullptr;
         bool pointee = false;
+        bool assumed = false;
     };
 
-    // Each operand that a call's result refers into, by the callee's
-    // `[[clang::lifetimebound]]`, its body, or for one of the standard library
-    // or the runtime its object or an argument it binds by reference; none for
+    // Each operand that a call's result refers into (`origin_of`); none for
     // a result that refers to no object, or into a view operand other than a
     // raw pointer, which refers rather than owns.
     [[nodiscard]] auto result_operands(const expression_text& text, const expression& call) const
         -> std::vector<result_operand> {
         if (call.kind != expression_kind::call) return {};
         const auto callee = callee_at(text, call);
-        if (!callee || callee->constructor || callee->result == result_borrow::nothing) return {};
+        if (!callee || callee->constructor) return {};
         const auto node = expression_node(text, call);
         const auto category = node ? facts_.category(*node, context_) : std::nullopt;
         const auto* type = type_at(node);
@@ -862,26 +869,17 @@ private:
             return {};
         }
         const auto [object, arguments] = typed_detail::operands(text, call, *callee);
-        const auto library = typed_detail::library(facts_.decl(callee->function).qualified_name);
-        const auto effect = callee->dispatched ? body_effect{} : facts_.effect(callee->function, false);
+        const auto origin = origin_of(facts_, *callee);
         auto result = std::vector<result_operand>{};
-        const auto owns = [&](const expression* operand) {
+        const auto owns = [&](const expression* operand, const body_effect::place& at) {
             const auto* operand_type = operand != nullptr ? type_at(expression_node(text, *operand)) : nullptr;
             if (operand_type == nullptr) return;
-            if (operand_type->pointer) result.push_back({operand, true});
-            else if (!operand_type->refers) result.push_back({operand, false});
+            if (operand_type->pointer) result.push_back({operand, true, at.assumed});
+            else if (!operand_type->refers) result.push_back({operand, false, at.assumed});
         };
-        if (object != nullptr &&
-            (callee->object_lifetimebound || effect.returns_object || library || callee->result != result_borrow::derived)) {
-            owns(object);
-            return result;
-        }
-        for (auto index = std::size_t{0}; index < arguments.size(); ++index) {
-            const auto bound = index < callee->lifetimebound.size() && callee->lifetimebound[index];
-            const auto returned = index < effect.returns_parameters.size() && effect.returns_parameters[index];
-            const auto by_reference = !callee->object && library && index < callee->parameters.size() &&
-                callee->parameters[index] != passing::copy;
-            if (bound || returned || by_reference) owns(arguments[index]);
+        if (object != nullptr && origin.object) owns(object, *origin.object);
+        for (auto index = std::size_t{0}; index < arguments.size() && index < origin.parameters.size(); ++index) {
+            if (origin.parameters[index]) owns(arguments[index], *origin.parameters[index]);
         }
         return result;
     }
@@ -991,14 +989,17 @@ private:
         };
         for (auto later = std::size_t{1}; later < arguments.size(); ++later) {
             for (auto earlier = std::size_t{0}; earlier < later; ++earlier) {
-                // The token of `other` that overlaps the object `index` passes exclusively.
+                // The token of `other` that overlaps the object `index` passes
+                // exclusively, one shown other than by assumed accesses if there is one.
                 const auto conflict = [&](std::size_t index, std::size_t other)
-                    -> std::optional<std::size_t> {
+                    -> std::optional<std::pair<std::size_t, bool>> {
                     const auto& bound = arguments[index].binds;
                     const auto how = passing_of(index);
                     if (bound.object == nullptr || !how || !exclusive(*how)) return std::nullopt;
-                    for (const auto& [access, token] : arguments[other].mentions) {
-                        if (bound.overlaps(access)) return token;
+                    for (const auto shown : {true, false}) {
+                        for (const auto& [access, token] : arguments[other].mentions) {
+                            if (bound.overlaps(access, shown)) return std::pair{token, shown};
+                        }
                     }
                     return std::nullopt;
                 };
@@ -1006,12 +1007,13 @@ private:
                     const auto how = *passing_of(index);
                     return how == passing::out ? "out" : how == passing::move ? "move" : "inout";
                 };
-                if (const auto token = conflict(earlier, later)) {
-                    report(source, arguments[earlier], word(earlier), *token, span);
+                if (const auto found = conflict(earlier, later)) {
+                    report(source, arguments[earlier], word(earlier), found->first, span, found->second);
                     break;
                 }
-                if (conflict(later, earlier)) {
-                    report(source, arguments[later], word(later), arguments[later].mentions.front().second, span);
+                if (const auto found = conflict(later, earlier)) {
+                    report(source, arguments[later], word(later), arguments[later].mentions.front().second, span,
+                           found->second);
                     break;
                 }
             }
@@ -1035,18 +1037,21 @@ private:
         return result;
     }
 
-    // Reports `argument` passed `passing` while the token `token` of another argument uses its object.
+    // Reports `argument` passed `passing` while the token `token` of another
+    // argument uses its object; a warning unless `shown` other than by an
+    // assumed call's result.
     auto report(const parsed_expression& source, const call_argument& argument,
-                std::string_view passing, std::size_t token, source_span span) -> void {
+                std::string_view passing, std::size_t token, source_span span, bool shown) -> void {
         const auto begin = source.position_of(token);
         const auto at = begin
             ? source_span{*begin, {begin->line, begin->column + static_cast<std::uint32_t>(
                                                      source.tree().tokens[token].text.size())}}
             : locate(source.tree(), token, span);
-        diagnostics_.push_back({"exclusivity-violation", diagnostic_severity::error, at,
+        diagnostics_.push_back({"exclusivity-violation", shown ? diagnostic_severity::error : diagnostic_severity::warning, at,
             "'" + (argument.element.empty() ? spell(argument.binds) + "'"
                                             : argument.element + "', which refers into '" + spell_all(argument.binds) + "',") +
-                " is passed " + std::string{passing} + " and also used by another argument of the same call - copy what the other argument reads into a local before the call"});
+                " is passed " + std::string{passing} + " and also used by another argument of the same call - copy what the other argument reads into a local before the call" +
+                (shown ? "" : "; a call's result is only assumed to refer into it: " + std::string{assumed_origin})});
     }
 
     // The span of the expression token `index` of a text that does not know
