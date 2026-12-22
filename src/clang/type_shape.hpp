@@ -9,6 +9,7 @@
 
 #include <map>
 #include <optional>
+#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -56,6 +57,17 @@ public:
     // `arity` arguments, or any number when `arity` is negative.
     [[nodiscard]] static auto has_method(const clang::CXXRecordDecl* record, clang::DeclarationName name, int arity)
         -> bool;
+    // What a user-provided destructor's body reads of its object, itself or
+    // through the member functions it calls on it: a member it only assigns
+    // is not read. `all` when it hands on its object, or a body is not known.
+    struct destructor_reads final {
+        bool all = false;
+        std::set<const clang::FieldDecl*> members;
+    };
+    auto reads(const clang::CXXRecordDecl* record) -> const destructor_reads&;
+    // Whether destroying a `record` may release what it holds elsewhere: its
+    // destructor, or a member's or base's, reads a member.
+    auto manages(const clang::CXXRecordDecl* record) -> bool;
     // The type arguments of a class template specialization, a pack's expanded.
     [[nodiscard]] static auto type_arguments(clang::QualType value) -> std::vector<clang::QualType>;
 
@@ -87,6 +99,7 @@ private:
     // The types `refers` is deciding.
     chain<const clang::Type*> refers_;
     std::unordered_map<const clang::CXXRecordDecl*, gsl_category> inferred_;
+    std::unordered_map<const clang::CXXRecordDecl*, destructor_reads> reads_;
 };
 
 }

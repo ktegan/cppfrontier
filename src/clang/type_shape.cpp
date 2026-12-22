@@ -2,6 +2,7 @@
 
 #include <clang/AST/Attr.h>
 #include <clang/AST/DeclTemplate.h>
+#include <clang/AST/RecursiveASTVisitor.h>
 #include <clang/AST/TypeLoc.h>
 
 #include <algorithm>
@@ -343,6 +344,69 @@ auto type_shape::handle(const CXXRecordDecl* record) -> bool {
     return !in_place(QualType{record->getTypeForDecl(), 0}, owned.getCanonicalType().getUnqualifiedType());
 }
 
+namespace {
+
+class destructor_reader final : public RecursiveASTVisitor<destructor_reader> {
+public:
+    explicit destructor_reader(type_shape::destructor_reads& result) : result_{result} {}
+
+    auto read(const FunctionDecl* function) -> void {
+        const FunctionDecl* definition = nullptr;
+        if (!function->hasBody(definition) || definition->isDependentContext()) result_.all = true;
+        else if (read_.insert(definition).second) TraverseStmt(definition->getBody());
+    }
+
+    auto TraverseBinaryOperator(BinaryOperator* node) -> bool {
+        if (node->getOpcode() == BO_Assign && own(node->getLHS())) return TraverseStmt(node->getRHS());
+        return RecursiveASTVisitor::TraverseBinaryOperator(node);
+    }
+
+    auto TraverseMemberExpr(MemberExpr* node) -> bool {
+        const auto* method = dyn_cast<CXXMethodDecl>(node->getMemberDecl());
+        if (const auto* member = own(node)) result_.members.insert(member);
+        else if (method && isa<CXXThisExpr>(node->getBase()->IgnoreParenImpCasts())) read(method);
+        else return RecursiveASTVisitor::TraverseMemberExpr(node);
+        return true;
+    }
+
+    auto VisitCXXThisExpr(CXXThisExpr*) -> bool {
+        result_.all = true;
+        return true;
+    }
+
+private:
+    // The member of the object that `node` names.
+    static auto own(const Expr* node) -> const FieldDecl* {
+        const auto* name = dyn_cast<MemberExpr>(node->IgnoreParens());
+        if (!name || !isa<CXXThisExpr>(name->getBase()->IgnoreParenImpCasts())) return nullptr;
+        return dyn_cast<FieldDecl>(name->getMemberDecl());
+    }
+
+    type_shape::destructor_reads& result_;
+    std::set<const FunctionDecl*> read_;
+};
+
+}
+
+auto type_shape::reads(const CXXRecordDecl* record) -> const destructor_reads& {
+    const auto [found, added] = reads_.try_emplace(record->getDefinition());
+    const auto* destructor = record->getDefinition()->getDestructor();
+    if (added && destructor && destructor->isUserProvided()) destructor_reader{found->second}.read(destructor);
+    return found->second;
+}
+
+auto type_shape::manages(const CXXRecordDecl* record) -> bool {
+    if (!record || !record->hasDefinition() || !record->getDefinition()->hasNonTrivialDestructor()) return false;
+    record = record->getDefinition();
+    if (in_library(record)) return true;
+    const auto& own = reads(record);
+    return own.all || !own.members.empty() ||
+        std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return manages(base.getType()->getAsCXXRecordDecl()); }) ||
+        std::ranges::any_of(record->fields(), [&](const FieldDecl* field) {
+            return manages(context_.getBaseElementType(field->getType())->getAsCXXRecordDecl());
+        });
+}
+
 // `type_info::inferred`.
 auto type_shape::inferred(const CXXRecordDecl* record) -> gsl_category {
     if (!record || !record->hasDefinition()) return gsl_category::none;
@@ -358,8 +422,6 @@ auto type_shape::inferred(const CXXRecordDecl* record) -> gsl_category {
     const auto operator_method = [&](OverloadedOperatorKind kind) {
         return has_method(record, names.getCXXOperatorName(kind), kind == OO_Star ? 0 : -1);
     };
-    const auto* destructor = record->getDestructor();
-    const auto user_destructor = destructor && destructor->isUserProvided();
     const auto range = method("begin", 0) && method("end", 0);
     const auto dereferences = operator_method(OO_Star);
     const auto parts = [&](gsl_category wanted) {
@@ -373,17 +435,17 @@ auto type_shape::inferred(const CXXRecordDecl* record) -> gsl_category {
     };
     auto result = gsl_category::none;
     const auto is_iterator = iterator(record);
-    if (((range || dereferences) && !is_iterator && record->hasNonTrivialDestructor()) ||
+    const auto managing = manages(record);
+    if (((range || dereferences) && !is_iterator && managing) ||
         parts(gsl_category::owner)) {
         result = gsl_category::owner;
     }
     else {
         const auto trivially_dereferenced = record->isTriviallyCopyable() && (dereferences || operator_method(OO_Arrow));
-        // A class with a non-trivial destructor, other than a closure, manages what its
-        // pointer members point to, as `std::weak_ptr`.
-        const auto managed = record->hasNonTrivialDestructor() && !record->isLambda();
-        if (is_iterator || (range && !user_destructor) || trivially_dereferenced ||
-            (!managed && parts(gsl_category::pointer))) {
+        // A class whose destructor releases something, other than a closure, manages
+        // what its pointer members point to, as `std::weak_ptr`.
+        if (is_iterator || range || trivially_dereferenced ||
+            ((!managing || record->isLambda()) && parts(gsl_category::pointer))) {
             result = gsl_category::pointer;
         }
     }
@@ -422,10 +484,12 @@ auto type_shape::refers(QualType value, bool erased) -> bool {
             if (owned.isNull()) owned = dereferenced(record, names.getCXXOperatorName(OO_Subscript), 1);
             if (refers(owned)) return true;
         }
-        // A user-provided destructor manages the pointers.
-        const auto* destructor = record->getDestructor();
-        return marked == gsl_category::none && !in_library(record) &&
-            parts_refer(record, destructor && destructor->isUserProvided(), false, erased);
+        if (marked != gsl_category::none || in_library(record)) return false;
+        // A destructor that reads a member that refers manages the pointers.
+        const auto& read = reads(record);
+        const auto managed = read.all ||
+            std::ranges::any_of(read.members, [&](const FieldDecl* field) { return refers(field->getType()); });
+        return parts_refer(record, managed, false, erased);
     }
     // A standard class other than an iterator or a range refers through its
     // type arguments; the standard bases of one that is are its own parts.

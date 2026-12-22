@@ -2550,3 +2550,40 @@ main: () -> int = {
     CHECK(std::ranges::any_of(views(result), [](const std::string& found) { return found.find("20: t refers into a") != std::string::npos; }));
     CHECK(views(result).size() == 3);
 }
+
+TEST_CASE("a class whose destructor releases nothing refers into what it was made from",
+          "[invalidated-view][clang-diag]") {
+    const auto result = translate(R"(struct view {
+    int* p;
+    explicit view(std::vector<int>& v): p(v.data()) {}
+    int& operator*() const { return *p; }
+    ~view() {}
+};
+struct owner {
+    int* p;
+    explicit owner(int* q): p(q) {}
+    owner(owner&& o): p(o.p) { o.p = nullptr; }
+    int& operator*() const { return *p; }
+    ~owner() { delete p; }
+};
+inline int* fresh() { return new int(1); }
+make: () -> view = {
+    v: std::vector<int> = (1, 2);
+    w: view = (v);
+    _ = v.size();
+    return w;
+}
+main: () -> int = {
+    v: std::vector<int> = (1, 2);
+    w: view = (v);
+    v.push_back(3);
+    a: owner = (fresh());
+    b: owner = (move a);
+    return w* + b* + make()*;
+}
+)");
+    INFO(Catch::rangeToString(all(result)));
+    CHECK(has(result, "invalidated-view", 27));
+    CHECK(views(result).size() == 1);
+    CHECK(has(result, "escaping-borrow", 19));
+}

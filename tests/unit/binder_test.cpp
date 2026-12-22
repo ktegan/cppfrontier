@@ -313,6 +313,49 @@ TEST_CASE("whether a type refers follows its marked or inferred category", "[bin
     CHECK(type(16, "i").refers);
 }
 
+TEST_CASE("a class owns what it points to by what its destructor reads", "[binder]") {
+    const auto program = bound{
+        "void release(int* p);\n"
+        "struct frees { int* p; int& operator*() const; ~frees() { delete p; } };\n"
+        "struct resets { int* p; int& operator*() const; void reset() { release(p); p = nullptr; } ~resets() { reset(); } };\n"
+        "struct hands_on { int* p; int& operator*() const; static void drop(hands_on& h); ~hands_on() { drop(*this); } };\n"
+        "struct unseen { int* p; int& operator*() const; ~unseen(); };\n"
+        "struct buffer { int* b; int* e; int* cap; int* begin() const; int* end() const; ~buffer() { delete[] b; } };\n"
+        "struct empty { int* p; int& operator*() const; ~empty() {} };\n"
+        "struct nulls { int* p; int& operator*() const; ~nulls() { p = nullptr; } };\n"
+        "struct logs { std::string name; int* p; int& operator*() const; ~logs() { std::cout << name; } };\n"
+        "struct range { int* b; int* e; int* begin() const; int* end() const; ~range() {} };\n"
+        "main: () = {\n"
+        "    a: frees = ();\n"
+        "    b: resets = ();\n"
+        "    c: hands_on = ();\n"
+        "    d: unseen = ();\n"
+        "    e: buffer = ();\n"
+        "    f: empty = ();\n"
+        "    g: nulls = ();\n"
+        "    h: logs = ();\n"
+        "    i: range = ();\n"
+        "    std::cout << a.p << b.p << c.p << d.p << e.b << f.p << g.p << h.p << i.b;\n"
+        "}\n"};
+    const auto type = [&](std::uint32_t line, std::string_view name) -> const type_info& {
+        const auto found = program.facts().type_of(program.node(line, name, node_kind::local), pattern_context);
+        REQUIRE(found.has_value());
+        return program.facts().type(*found);
+    };
+    auto line = std::uint32_t{12};
+    for (const auto* owner : {"a", "b", "c", "d", "e"}) {
+        INFO(owner);
+        CHECK(type(line, owner).inferred == gsl_category::owner);
+        CHECK_FALSE(type(line++, owner).refers);
+    }
+    for (const auto* view : {"f", "g", "h", "i"}) {
+        INFO(view);
+        CHECK(type(line++, view).refers);
+    }
+    CHECK(type(17, "f").inferred == gsl_category::pointer);
+    CHECK(type(20, "i").inferred == gsl_category::pointer);
+}
+
 TEST_CASE("a call knows the lifetimebound parameters and constructor it resolves to", "[binder]") {
     const auto program = bound{
         "auto first(const std::string& s [[clang::lifetimebound]], int n) -> std::string_view { return s; }\n"

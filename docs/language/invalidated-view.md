@@ -553,22 +553,30 @@ A class with no rule and no attribute is classified by its shape, after
 P1179:
 
 - an *owner*: it has `begin` and `end`, or a unary `*`, is not an iterator,
-  and has a non-trivial destructor, as `std::shared_ptr`; or it has a public
-  base or member that is an owner;
+  and its destructor releases something, as `std::shared_ptr`; or it has a
+  public base or member that is an owner;
 - a *borrow*: it has an `iterator_category`, or both `*` and `++`; it has
-  `begin` and `end` and no user-provided destructor; it is trivially
-  copyable and has `*` or `->`; or it is a closure, or has a trivial
-  destructor, and has a member that is a pointer, a reference or a borrow,
-  or a base that is a borrow. So a closure that captures by reference is a
-  borrow, and `std::weak_ptr`, whose destructor manages what it observes,
-  is not;
+  `begin` and `end`; it is trivially copyable and has `*` or `->`; or it is
+  a closure, or has a destructor that releases nothing, and has a member
+  that is a pointer, a reference or a borrow, or a base that is a borrow.
+  So a closure that captures by reference is a borrow, and `std::weak_ptr`,
+  whose destructor manages what it observes, is not;
 - otherwise a value.
+
+A destructor *releases something* when it is a standard class's non-trivial
+one, or its body, or that of a member function it calls on its object,
+reads a member of the object, other than to assign it, or hands on the
+object itself, as `registry.remove(this)` does; or when a member's or
+base's destructor does. One with no body known here is taken to. So
+`~view() {}`, `~view() { p = nullptr; }` and one that only logs a message
+release nothing, and a class does not become an owner by declaring one.
 
 A type *refers*, may borrow an object it does not own, when it is a
 reference, a pointer to an object or a borrow class; an owner refers when
 a type argument does or, for a handle, what its `*` refers to does, and an
-inferred owner also when a member or base other than a pointer that its
-user-provided destructor manages does; a standard class other than an
+inferred owner also when a member or base does, other than a pointer when
+its user-provided destructor reads a member that refers, or may, as above:
+that destructor manages the class's pointers; a standard class other than an
 iterator or a range refers when a type argument does; another class
 refers when a member or base does (LANGUAGE.md Lifetimes). So a smart
 pointer to an `int` does not refer and `std::unique_ptr<std::string_view>`
