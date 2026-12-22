@@ -69,6 +69,9 @@ after `remember` returns.
   or `last = &x`, stores a borrow of that argument there unless a later
   statement of the body takes it away, as below (invalidated-view.md,
   Cpp1 calls: body summaries); the message names the object, `in registry`.
+  A callee with no body known here may store a borrow of each reference,
+  pointer or borrow argument into each other argument it may change, a
+  report resting on which is a warning (invalidated-view.md, Severity).
 - An object ends with the function when it is a local, other than a
   `static` one, a capture or a named return value, or a parameter taken by
   value. What it owns through a smart pointer, `p.get()`, may be moved or

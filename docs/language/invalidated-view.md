@@ -385,6 +385,7 @@ borrow rules file (below) to a declaration whose header cannot change.
 | `cpp2::result("positions")` | the result borrows a position, as an iterator does | function | `CPP2_RESULT_POSITIONS` |
 | `cpp2::result("addresses")` | the result borrows an element's address, as a reference does | function | `CPP2_RESULT_ADDRESSES` |
 | `cpp2::result("none")` | the result borrows nothing | function | `CPP2_RESULT_NONE` |
+| `cpp2::stores("none")` | the function stores no borrow of an argument into another or its object | function | `CPP2_STORES_NONE` |
 | `cpp2::aliasing_index` | different indexes may name the same element, as in a ring buffer that indexes modulo its size | `operator[]` | `CPP2_ALIASING_INDEX` |
 | `cpp2::takes_ownership` | the function ends the lifetime of what this pointer parameter points to, now or through the owner it makes or changes | parameter | `CPP2_TAKES_OWNERSHIP` |
 
@@ -642,6 +643,17 @@ assumption about code the check cannot read:
   also inside the bodies of the callees it does read (body summaries); or
 - every borrow it ends was only assumed of a call's result, of a call
   that runs no body known here (What a call's result refers into); or
+- every borrow it ends was only assumed stored by a call that runs no
+  body known here: a borrow of what each argument of a reference, pointer
+  or referring class parameter binds or refers to, into what each other
+  argument it may change (a non-const lvalue reference or pointer to a
+  type that refers) or its non-const object holds, when the first's type
+  can reach an object of a type the second may refer to, so
+  `link(a, c)` of a `void link(node& a, node& b)` keeps a borrow of `c`
+  in `a`, but `count(v, x)` of a `void count(std::vector<int>& v, int& x)`
+  keeps none; not for a constructor, or a function marked
+  `cpp2::stores("none")` or with a parameter marked
+  `clang::lifetime_capture_by`, whose markings say what it stores; or
 - every borrow it ends was only assumed kept by a constructor whose body
   is not known here, or stores elsewhere than into its object: an argument
   it takes by non-const reference or pointer, or, for a class not marked
@@ -660,7 +672,8 @@ they name was only assumed kept, and so are `dangling-view` and
 refer into an operand. Each warning says what it assumed and the fix: mark
 the callee `gsl::lifetime_const` or give it a borrow rule; define the
 function where it is seen, or mark it `cpp2::result("none")` or what it
-returns into `clang::lifetimebound`; or define the constructor where it is
+returns into `clang::lifetimebound`, or `cpp2::stores("none")` or what it
+stores `clang::lifetime_capture_by`; or define the constructor where it is
 seen, take its parameter by const reference, or mark the class
 `gsl::Pointer`.
 
@@ -677,9 +690,10 @@ The check trusts that:
   neighbouring element or field;
 - markings and borrow rules files are true;
 - a function with no visible body changes everything it is given by
-  non-const reference or pointer, and its result refers into its object
-  and every reference, pointer and borrow argument (a report resting on
-  either is a warning, Severity);
+  non-const reference or pointer, its result refers into its object and
+  every reference, pointer and borrow argument, and it stores a borrow of
+  each such argument into each other one it may change (a report resting
+  on any of these is a warning, Severity);
 - `const` is trusted only where there is no body to read: a const member
   function with no visible body changes nothing but its object's
   `mutable` members that are or hold an owner, and one with a body changes

@@ -53,10 +53,12 @@ struct loan final {
     // A borrow that a function expression's capture of an address, `x&$`, holds.
     bool captured = false;
     // A borrow only assumed kept, by a constructor whose body says nothing of
-    // what it stores (`kept`), or, `returned`, by a call's result, of a call
-    // that runs no body known here; not part of what the loan is.
+    // what it stores (`kept`), or, `returned`, by a call's result, or,
+    // `stored`, by what a call may store into, of a call that runs no body
+    // known here; not part of what the loan is.
     bool kept = false;
     bool returned = false;
+    bool stored = false;
     // The object a coroutine's frame keeps by reference and reads when it
     // runs: any change to it or within it ends the loan.
     bool frame = false;
@@ -80,6 +82,7 @@ auto add(loans& to, const loans& from) -> void {
         else {
             found->kept = found->kept && value.kept;
             found->returned = found->kept && (found->returned || value.returned);
+            found->stored = found->kept && (found->stored || value.stored);
         }
     }
 }
@@ -146,6 +149,7 @@ auto within_loan(loan base, const loan& value) -> loan {
     base.captured = base.captured || value.captured;
     base.kept = base.kept || value.kept;
     base.returned = base.returned || value.returned;
+    base.stored = base.stored || value.stored;
     base.frame = base.frame || value.frame;
     return base;
 }
@@ -195,9 +199,11 @@ struct ending final {
     std::string assumed;
     // A call that took ownership of what the pointer `owner` points to and ended its lifetime.
     bool freed = false;
-    // Every loan it ended was only assumed kept (`loan::kept`), one by a call's result (`loan::returned`).
+    // Every loan it ended was only assumed kept (`loan::kept`), one by a
+    // call's result (`loan::returned`) or by what a call may store (`loan::stored`).
     bool kept = false;
     bool returned = false;
+    bool stored = false;
     // Every loan it ended is one of what a coroutine's frame reads (`loan::frame`).
     bool frame = false;
     // It ended some of the loans of a borrow that may refer into others, which it may refer into instead.
@@ -215,6 +221,12 @@ constexpr auto kept_reason = std::string_view{
     "not marked 'gsl::Pointer' - define the constructor where it is seen, take that parameter by const reference "
     "if it does not keep it, or mark the class 'gsl::Pointer' if it does"};
 
+// Why a borrow is only assumed stored (`loan::stored`), and how to make it shown.
+constexpr auto stored_reason = std::string_view{
+    ": a call that runs no body known here may store a borrow of what it takes by reference or pointer into "
+    "what it may change - define the function where it is seen, or mark it 'cpp2::stores(\"none\")' or what "
+    "it stores 'clang::lifetime_capture_by', or give it a borrow rule"};
+
 // `why`, assumed for `reason`.
 auto assumed(const std::shared_ptr<const ending>& why, std::string_view reason) -> std::shared_ptr<const ending> {
     auto found = *why;
@@ -231,6 +243,10 @@ auto hint(const ending& ended, std::string_view name) -> std::string {
         if (ended.returned) {
             return hint(shown, name) + "; " + std::string{name} + " is only assumed to refer into " + ended.owner + ": " +
                 std::string{assumed_origin};
+        }
+        if (ended.stored) {
+            return hint(shown, name) + "; " + std::string{name} + " is only assumed to hold a borrow of " + ended.owner +
+                std::string{stored_reason};
         }
         return hint(shown, name) + "; " + std::string{name} + " is only assumed to keep " + ended.owner +
             std::string{kept_reason};
@@ -261,6 +277,7 @@ auto first_shown(const loans& values, Matches matches) -> loans::const_iterator 
 auto kept_hint(const loan& value) -> std::string {
     if (!value.kept) return "";
     if (value.returned) return "; it is only assumed to refer into it: " + std::string{assumed_origin};
+    if (value.stored) return "; it is only assumed to hold this borrow" + std::string{stored_reason};
     return std::string{"; it is only assumed to keep what it was made from"} + std::string{kept_reason};
 }
 auto severity_of(const loan& value) -> diagnostic_severity {
@@ -954,10 +971,11 @@ private:
             auto found = *why;
             found.kept = std::ranges::all_of(held, [&](const loan& value) { return value.kept || !ends(value); });
             found.returned = found.kept && std::ranges::any_of(held, [&](const loan& value) { return value.returned && ends(value); });
+            found.stored = found.kept && std::ranges::any_of(held, [&](const loan& value) { return value.stored && ends(value); });
             found.frame = std::ranges::all_of(held, [&](const loan& value) { return value.frame || !ends(value); });
             found.partly = !std::ranges::all_of(held, [&](const loan& value) { return covered(held, value); });
-            const auto same = found.kept == why->kept && found.returned == why->returned && found.frame == why->frame &&
-                found.partly == why->partly;
+            const auto same = found.kept == why->kept && found.returned == why->returned && found.stored == why->stored &&
+                found.frame == why->frame && found.partly == why->partly;
             for (const auto& value : held) {
                 const auto object = ending_object(value);
                 if (object == objects.end() || object->root == &this_object || object->referent) continue;
@@ -1748,9 +1766,10 @@ private:
                       mapped(reader.state.facts, stored_values, *summarized, object_values, values), reader);
             }
         }
-        if (!known && !callee.dispatched) {
+        if (!known) {
             // The borrows a Cpp1 callee's body stores into one operand of
-            // another's objects. What an owner passed `move` or `forward`
+            // another's objects, or with no body known here may store
+            // (`loan::stored`). What an owner passed `move` or `forward`
             // owns moves with it, as `v.push_back(move s)` does, which keeps
             // no borrow. A function expression's closure owns nothing.
             const auto at = [&](body_effect::place place, bool from) -> loans {
@@ -1778,8 +1797,12 @@ private:
                 if (from && place.depth > 0 && owner(*type) && (how == passing::move || how == passing::forward)) return {};
                 return objects_at(reader.state.facts, *type, *value, place.depth);
             };
-            for (const auto& [into, from] : in_.known.effect(callee.function, false).stores) {
-                store(at(into, false), at(from, true), reader);
+            for (const auto& [into, from] : in_.known.effect(callee.function, callee.dispatched).stores) {
+                auto values = at(from, true);
+                if (from.assumed) {
+                    for (auto& each : values) each.kept = each.stored = true;
+                }
+                store(at(into, false), values, reader);
             }
         }
         if (!known) {

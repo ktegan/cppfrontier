@@ -394,6 +394,9 @@ lib::release        cpp2::result("none") cpp2::invalidates
     CHECK_FALSE(cppfrontier::parse_borrow_rules("lib::adopt(_, [[cpp2::takes_ownership]] _)\n", "e.rules", rules));
     CHECK(rules.find("lib::adopt", {"int", "int *"})->marks.owning == std::vector<std::size_t>{1});
     CHECK(cppfrontier::parse_borrow_rules("lib::adopt cpp2::takes_ownership\n", "f.rules", rules));
+    CHECK_FALSE(cppfrontier::parse_borrow_rules("lib::watch cpp2::stores(\"none\")\n", "s.rules", rules));
+    CHECK(rules.find("lib::watch")->marks.stores_nothing);
+    CHECK(cppfrontier::parse_borrow_rules("lib::watch cpp2::stores(\"some\")\n", "t.rules", rules));
     CHECK(cppfrontier::rule_name("std::__cxx11::list<int, std::allocator<int>>::insert") == "std::list::insert");
     CHECK_FALSE(cppfrontier::parse_borrow_rules(R"(std::vector::push_back clang::lifetime_capture_by(this)
 lib::keep(_, [[clang::lifetime_capture_by(this)]] _)
@@ -1243,6 +1246,60 @@ main: () = {
     CHECK(has(result, "invalidated-view", 8));
     CHECK(has(result, "invalidated-view", 11));
     CHECK(views(result).size() == 2);
+}
+
+TEST_CASE("a call that runs no body known here may store a borrow of an argument into another, assumed",
+          "[invalidated-view][escaping-store]") {
+    const auto source = std::string{R"(#include "cpp2borrow.h"
+struct node { node* next = nullptr; int v = 0; };
+void link(node& a, node& b);
+void count(std::vector<int>& v, int& x);
+CPP2_STORES_NONE void watch(std::vector<int*>& v, int& x);
+void keep(std::vector<int*>& v, int& x);
+s_link: () = {
+    a: node = ();
+    {
+        c: node = ();
+        link(a, c);
+    }
+    std::cout << a.next*.v;
+}
+s_count: () = {
+    v: std::vector<int> = ();
+    x := 1;
+    count(v, x);
+    x = 2;
+    std::cout << v.size();
+}
+s_keep: () = {
+    v: std::vector<*int> = ();
+    w: std::vector<*int> = ();
+    x: std::vector<int> = (1, 2);
+    keep(v, x[0]);
+    watch(w, x[0]);
+    x.push_back(3);
+    std::cout << v.ssize() << w.ssize();
+}
+)"};
+    const auto result = translate(source);
+    INFO(Catch::rangeToString(views(result)));
+    const auto found = views(result);
+    REQUIRE(found.size() == 2);
+    CHECK(found[0].starts_with("invalidated-view 13: a refers into c, declared on line 10, whose scope has ended"));
+    CHECK(found[0].find("; a is only assumed to hold a borrow of c: a call that runs no body known here may store") !=
+          std::string::npos);
+    CHECK(found[1].starts_with("invalidated-view 29: v refers into x"));
+    CHECK(warned(result) == std::vector<std::uint32_t>{13, 29});
+    // A rule says what it stores.
+    const auto path = std::filesystem::temp_directory_path() / "cppfrontier-stores-none-test.rules";
+    {
+        auto file = std::ofstream{path};
+        file << "link cpp2::stores(\"none\")\nkeep cpp2::stores(none)\n";
+    }
+    const auto ruled = translate(source, {}, {path.string()});
+    std::filesystem::remove(path);
+    INFO(Catch::rangeToString(views(ruled)));
+    CHECK(views(ruled).empty());
 }
 
 TEST_CASE("a Cpp1 body's returned values say what its result refers into", "[invalidated-view]") {

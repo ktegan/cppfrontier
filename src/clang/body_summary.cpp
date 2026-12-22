@@ -277,6 +277,70 @@ auto default_returns(type_shape& shapes, const FunctionDecl& function, bool assu
     }
 }
 
+// What a call of `function`, which runs no body known here, may store
+// (assumed): a borrow of what each argument of a reference, pointer or
+// referring class parameter binds or refers to, into what each other
+// argument it may change, a non-const lvalue reference or pointer to a type
+// that refers, or its non-const object of such a class holds, when the
+// first's type can reach an object the second may refer to. None for a
+// constructor, whose object `held_by` assumes, or a function marked
+// `cpp2::stores("none")` or with parameters marked
+// `clang::lifetime_capture_by`, whose markings say what it stores.
+auto assumed_stores(type_shape& shapes, const FunctionDecl& function, body_effect& into) -> void {
+    if (isa<CXXConstructorDecl>(function)) return;
+    const auto marks = shapes.marks(&function);
+    if (marks.stores_nothing || marks.captures || !marks.captured.empty() ||
+        std::ranges::any_of(function.parameters(), [](const ParmVarDecl* parameter) {
+            const auto* capture = parameter->getAttr<LifetimeCaptureByAttr>();
+            return capture != nullptr && !capture->isImplicit();
+        })) {
+        return;
+    }
+    // Each place a borrow may be stored into, with the types of what it may refer to.
+    auto targets = std::vector<std::pair<place, reached_types>>{};
+    const auto target = [&](std::int32_t operand, std::uint8_t depth, QualType type) {
+        if (type.isConstQualified() || !shapes.refers(type)) return;
+        auto reached = reached_types{};
+        reached.add(type);
+        targets.emplace_back(place{operand, depth, "", false}, std::move(reached));
+    };
+    const auto* method = dyn_cast<CXXMethodDecl>(&function);
+    if (method && method->isImplicitObjectMemberFunction() && !method->isConst()) {
+        target(object_operand, 0, QualType{method->getParent()->getTypeForDecl(), 0});
+    }
+    for (unsigned index = 0; index < function.getNumParams(); ++index) {
+        const auto type = function.getParamDecl(index)->getType();
+        if (type->isLValueReferenceType() || (type->isPointerType() && !type->isFunctionPointerType())) {
+            target(static_cast<std::int32_t>(index), type->isPointerType() ? 1 : 0, type->getPointeeType());
+        }
+    }
+    for (unsigned index = 0; index < function.getNumParams() && !targets.empty(); ++index) {
+        const auto type = function.getParamDecl(index)->getType();
+        const auto operand = static_cast<std::int32_t>(index);
+        auto depths = std::vector<std::uint8_t>{};
+        auto pointee = type;
+        if (type->isReferenceType() || (type->isPointerType() && !type->isFunctionPointerType())) {
+            depths.push_back(type->isPointerType() ? 1 : 0);
+            pointee = type->getPointeeType();
+        }
+        if (pointee->isRecordType() && shapes.refers(pointee)) depths.push_back(depths.empty() ? 1 : depths.back() + 1);
+        if (depths.empty()) continue;
+        auto reached = reached_types{};
+        reached.add(type);
+        for (const auto& [at, kinds] : targets) {
+            if (at.operand == operand) continue;
+            const auto reaches = reached.unknown || kinds.unknown ||
+                std::ranges::any_of(reached.types, [&](const Type* each) { return kinds.types.contains(each); });
+            if (!reaches) continue;
+            for (const auto depth : depths) {
+                auto from = place{operand, depth, "", false};
+                from.assumed = true;
+                into.stores.push_back({at, from});
+            }
+        }
+    }
+}
+
 // `node` below parentheses and the casts that keep the object it designates.
 auto designated(const Expr* node) -> const Expr* {
     while (true) {
@@ -618,7 +682,7 @@ private:
         });
     }
 
-    auto store(const std::optional<reach>& into, const std::optional<reach>& from) -> void {
+    auto store(const std::optional<reach>& into, const std::optional<reach>& from, bool assumed = false) -> void {
         const auto sources = operands(from);
         for (const auto& target : operands(into)) {
             for (const auto& source : sources) {
@@ -627,6 +691,7 @@ private:
                     continue;
                 }
                 auto value = body_effect::store{place_of(target), place_of(source)};
+                value.from.assumed = assumed || source.assumed;
                 const auto same = [&](const body_effect::store& other) { return other.into == value.into && other.from == value.from; };
                 if (std::ranges::none_of(result_.stores, same)) result_.stores.push_back(std::move(value));
             }
@@ -704,7 +769,7 @@ private:
         // A borrow of what is not an operand here, as a by-value argument, is not one the effect can say.
         for (const auto& [into, from] : effect.stores) {
             const auto target = mapped(into, *callee, operands);
-            if (const auto source = mapped(from, *callee, operands)) store(target, source);
+            if (const auto source = mapped(from, *callee, operands)) store(target, source, from.assumed);
             else unknown_store(target);
         }
     }
@@ -1302,6 +1367,7 @@ auto body_summaries::without_body(const FunctionDecl* function) -> const body_ef
     }
     // Its result refers into what P1179's default says.
     default_returns(shapes_, *function, true, result);
+    assumed_stores(shapes_, *function, result);
     return fallbacks_[function] = std::move(result);
 }
 

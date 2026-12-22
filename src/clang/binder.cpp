@@ -33,10 +33,10 @@ namespace {
 // The borrow attributes that Clang does not define (`borrow_marks`), and
 // whether each takes a string argument. Each is kept as an annotation
 // spelled as written, which `[[clang::annotate("...")]]` also makes.
-constexpr auto borrow_attributes = std::array<std::pair<const char*, bool>, 7>{{
+constexpr auto borrow_attributes = std::array<std::pair<const char*, bool>, 8>{{
     {"gsl::lifetime_const", false}, {"cpp2::lifetime_const", true}, {"cpp2::invalidates", false},
     {"cpp2::result", true}, {"cpp2::value", false}, {"cpp2::aliasing_index", false},
-    {"cpp2::takes_ownership", false}}};
+    {"cpp2::takes_ownership", false}, {"cpp2::stores", true}}};
 
 template<std::size_t Index>
 struct borrow_attribute final : ParsedAttrInfo {
@@ -74,6 +74,7 @@ const ParsedAttrInfoRegistry::Add<borrow_attribute<3>> cpp2_result{"cpp2::result
 const ParsedAttrInfoRegistry::Add<borrow_attribute<4>> cpp2_value{"cpp2::value", ""};
 const ParsedAttrInfoRegistry::Add<borrow_attribute<5>> cpp2_aliasing_index{"cpp2::aliasing_index", ""};
 const ParsedAttrInfoRegistry::Add<borrow_attribute<6>> cpp2_takes_ownership{"cpp2::takes_ownership", ""};
+const ParsedAttrInfoRegistry::Add<borrow_attribute<7>> cpp2_stores{"cpp2::stores", ""};
 
 // The lowered files one after another, the main file first, each range at
 // its file's offset in the whole. An empty `headers` is `main` alone.

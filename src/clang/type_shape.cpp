@@ -146,6 +146,7 @@ auto type_shape::marks(const NamedDecl* declaration, const CXXRecordDecl* object
             if (marks.effect != borrow_effect::unset) result.effect = marks.effect;
             if (marks.result != borrow_result::unset) result.result = marks.result;
             result.aliasing_index = result.aliasing_index || marks.aliasing_index;
+            result.stores_nothing = result.stores_nothing || marks.stores_nothing;
             result.this_bound = result.this_bound || marks.this_bound;
             result.captures = result.captures || marks.captures;
             result.bound.insert(result.bound.end(), marks.bound.begin(), marks.bound.end());
