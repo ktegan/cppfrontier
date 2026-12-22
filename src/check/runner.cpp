@@ -91,6 +91,10 @@ auto check_dangling_views(const check_input& input, std::vector<diagnostic>& dia
 // type of the part is the compiler's. (check/dangling.cpp)
 auto check_returned_views(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
 
+// An ignored `std::expected`, and one returned where a function declared
+// `throws(E)` returns a value. (typed_throws.cpp)
+auto check_typed_throws(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
+
 namespace {
 
 constexpr auto checks = std::array{
@@ -111,6 +115,8 @@ constexpr auto checks = std::array{
           .experiment = experiment_id{"patterns"}, .run = check_inspect_exhaustiveness},
     check{.name = "try-return-type", .phase = check_phase::typed,
           .experiment = experiment_id{"try-operator"}, .run = check_try_return_type},
+    check{.name = "typed-throws", .phase = check_phase::typed,
+          .experiment = experiment_id{"typed-throws"}, .run = check_typed_throws},
     check{.name = "exclusivity", .phase = check_phase::typed,
           .experiment = experiment_id{"exclusivity"}, .run = check_exclusivity},
     check{.name = "use-after-move", .phase = check_phase::typed, .run = check_use_after_move},
@@ -163,6 +169,12 @@ auto drop_restated(std::vector<diagnostic>& compiled, std::vector<diagnostic>& t
             (value.message.starts_with("cannot return 'std::nullopt_t'") ||
              value.message.starts_with("cannot return 'std::unexpected<"));
     };
+    // Clang's -Wunused-result.
+    const auto restates_ignored = [](const diagnostic& error, const diagnostic& value) {
+        return error.code == "typed-throws-ignored" && value.code == "compiler-warning" &&
+            value.span.begin.line == error.span.begin.line &&
+            value.message.starts_with("ignoring return value");
+    };
     // Clang's -Wshift-count-*, also of a compound shift, -Wdivision-by-zero
     // and -Wcall-to-pure-virtual-from-ctor-dtor, placed at the operator or
     // the call, on the line of the translator's rule.
@@ -178,7 +190,7 @@ auto drop_restated(std::vector<diagnostic>& compiled, std::vector<diagnostic>& t
             return error.severity == diagnostic_severity::error &&
                 ((restates(error.code, value.code) && error.span.begin <= value.span.begin &&
                   value.span.begin <= error.span.end) ||
-                 restates_try(error, value) || restates_undefined(error, value));
+                 restates_try(error, value) || restates_ignored(error, value) || restates_undefined(error, value));
         });
     });
     // Clang's -Wreturn-stack-address of a return that a typed check reports.

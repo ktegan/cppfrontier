@@ -415,7 +415,7 @@ that caused it.
 | `reserved-name` | a declaration of the Cpp1 spelling of a name | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Reserved names |
 | `reserved-namespace-name` | a declaration of a name the translated code uses as a namespace | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Reserved names |
 | `reserved-support-name` | a declaration of a Cpp2 support name | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Reserved names |
-| `return-conversion` | (Clang) a returned value that does not convert to the return type |  |
+| `return-conversion` | (Clang) a returned value that does not convert to the return type | [experiments/typed-throws.md, Rules and diagnostics](experiments/typed-throws.md#rules-and-diagnostics) |
 | `return-value-mismatch` | a `return` with or without a value against the function's return type |  |
 | `rule-of-zero-base-initializer` | a @cpp1_rule_of_zero member before a base whose initializer cannot be held | [UPSTREAM_DIFFERENCES.md, Rejected where upstream accepts](UPSTREAM_DIFFERENCES.md#rejected-where-upstream-accepts) |
 | `rule-of-zero-special-member` | a @cpp1_rule_of_zero type with a copy, move or destructor |  |
@@ -485,6 +485,10 @@ that caused it.
 | `type-operator-single` | a type operator with one operand | [experiments/type-operators.md, Rules and diagnostics](experiments/type-operators.md#rules-and-diagnostics) |
 | `type-scope-object-requires-type` | a type-scope object without a declared type |  |
 | `type-subject-value` | a type tested against a value | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Types on the left of `is` |
+| `typed-throws-ignored` | an ignored std::expected | [experiments/typed-throws.md, Rules and diagnostics](experiments/typed-throws.md#rules-and-diagnostics) |
+| `typed-throws-return` | a returned std::expected or std::unexpected that is not the value | [experiments/typed-throws.md, Rules and diagnostics](experiments/typed-throws.md#rules-and-diagnostics) |
+| `typed-throws-signature` | a function that cannot be declared `throws(E)` | [experiments/typed-throws.md, Rules and diagnostics](experiments/typed-throws.md#rules-and-diagnostics) |
+| `typed-throws-try` | a `throw` in a `try` block that returns an error | [experiments/typed-throws.md, Rules and diagnostics](experiments/typed-throws.md#rules-and-diagnostics) |
 | `typed-value-initializer` | an unnamed object without an initializer |  |
 | `ufcs-no-viable` | (Clang) `obj.f(args)` that compiles neither as a member call nor as `f(obj, args)` |  |
 | `unbraced-body` | a body not enclosed in `{ }` |  |

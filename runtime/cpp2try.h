@@ -35,6 +35,13 @@ template<typename T, typename E>
 [[nodiscard]] constexpr auto try_failure(std::expected<T, E> const& r) -> std::unexpected<E> {
     return std::unexpected<E>(r.error());
 }
+
+// The error `e` of `throw(e);` in a function declared `throws(E)`
+// (experiment `typed-throws`), which converts to `E` as it is returned.
+template<typename T>
+[[nodiscard]] constexpr auto try_error(T&& e) {
+    return std::unexpected(std::forward<T>(e));
+}
 #endif
 
 template<typename T>

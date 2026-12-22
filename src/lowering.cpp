@@ -2423,6 +2423,10 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             return value_return_check(expression_options, statement_key(statement), text, value) +
                 "return " + value + ";\n";
         };
+        if (statement.is_failure) {
+            output += "return cpp2::try_error" + render_cpp1_expression(text, options) + ";\n";
+            break;
+        }
         auto deferred_read = false;
         for (const auto* list = expression_options.deferred_names.get();
              list != nullptr && !name.empty() && !deferred_read; list = list->rest.get()) {

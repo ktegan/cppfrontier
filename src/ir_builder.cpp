@@ -56,6 +56,7 @@ auto build_statement(const statement& input, ir_program& program, symbol_id pare
     -> std::unique_ptr<statement> {
     auto output = std::make_unique<statement>(input.kind);
     output->span = input.span;
+    output->is_failure = input.is_failure;
     auto scope = parent;
     if (input.kind == statement_kind::block || input.kind == statement_kind::try_statement ||
         input.kind == statement_kind::defer_statement ||

@@ -62,6 +62,11 @@ inline constexpr auto all_experiments = std::array{
                "adds the postfix '?' operator, which unwraps a std::expected or std::optional or "
                "returns its failure from the function",
                "none"},
+    experiment{"typed-throws",
+               "adds 'throws(E)', which declares the one error type of a function that returns "
+               "a std::expected: 'throw(e);' returns the error, and an ignored one is an error",
+               "none",
+               {"try-operator"}},
     experiment{"newtype",
                "adds the @newtype, @quantity and @unit metafunctions: distinct value types over "
                "an underlying type that do not convert implicitly",

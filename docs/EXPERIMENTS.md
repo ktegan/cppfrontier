@@ -317,6 +317,22 @@ entry here is the reference for its exact rules and implementation.
   (`render_try`), `src/lowering.cpp` (hoisting), `src/include_policy.cpp`,
   `src/safety.cpp` (the early returns), `src/try_operator.cpp` and
   `src/check/runner.cpp`.
+- [`typed-throws`](experiments/typed-throws.md) (none; builds on `try-operator`):
+  `f: () throws(E) -> T` returns a `std::expected<T, E>`, `throw(e);` in its
+  body returns the error, and `f()?` passes it on. The parser gives the
+  function that return type (`apply_error_type`), so every later stage reads
+  the type the function has, makes `throw(e);` a `return_statement` with
+  `is_failure`, and ends a body without a value with `return ();`. It lowers
+  to `return cpp2::try_error(e);`, a `std::unexpected` of the error, from
+  `runtime/cpp2try.h`. `throw(e);` in a `try` block is `typed-throws-try`, and
+  a signature that cannot return a `std::expected` is
+  `typed-throws-signature`. A typed check reports a statement whose value is
+  a `std::expected` (`typed-throws-ignored`) and a returned `std::expected` or
+  `std::unexpected` that is not the function's value (`typed-throws-return`).
+  Without the experiment, `throws(E)` is `experiment-form`. Touches
+  `src/parser.cpp`, `src/statement_parser.cpp`, `src/lowering.cpp`,
+  `src/emitter.cpp`, `src/pretty_print.cpp`, `src/typed_throws.cpp` and
+  `src/check/runner.cpp`.
 - [`newtype`](experiments/newtype.md) (none): `@newtype<U>` makes a distinct value type holding one `U`
   in the private member `value`, with an explicit constructor from `U` and no
   assignment from it, copy, `<=>` and an explicit conversion to `U` (the

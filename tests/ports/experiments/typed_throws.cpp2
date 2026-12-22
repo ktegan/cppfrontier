@@ -1,0 +1,60 @@
+// Experiment typed-throws (docs/EXPERIMENTS.md): `throws(E)` declares the one
+// error type of a function, which returns a std::expected; `throw(e)` returns
+// the error, and `f()?` passes it on.
+// flags: -experiment=typed-throws
+// cxx-std: c++23
+#include <expected>
+#include <iostream>
+#include <memory>
+#include <string>
+
+parse_error: type = {
+    public what: std::string;
+    operator=: (out this, w: std::string) = { what = w; }
+    operator=: (out this, that) = { }
+}
+app_error: type = {
+    public code: int;
+    operator=: (implicit out this, e: parse_error) = { code = cpp2::unchecked_narrow<int>(e.what.ssize()); }
+    operator=: (out this, that) = { }
+}
+parse: (s: std::string) throws(parse_error) -> int = {
+    if s.empty() { throw(parse_error("empty")); }
+    if s == "x" { e := parse_error("bad"); throw(e); }
+    return cpp2::unchecked_narrow<int>(s.ssize());
+}
+sum: (a: std::string, b: std::string) throws(app_error) -> int = parse(a)? + parse(b)?;
+check: (s: std::string) throws(app_error) = {
+    if s == "skip" { return; }
+    _ = parse(s)?;
+    std::cout << "checked (s)$\n";
+}
+check_expr: (s: std::string) throws(app_error) = check(s)?;
+never: () throws(std::string) -> int = throw(std::string("never"));
+make: (n: int) throws(std::string) -> std::unique_ptr<int> = {
+    if n < 0 { throw("negative"); }
+    p := std::make_unique<int>(n);
+    return p;
+}
+convert: (s: std::string) throws(parse_error) -> int = {
+    try { return std::stoi(s); }
+    catch (e: std::exception) { throw(parse_error("not a number")); }
+}
+shape: @interface type = { area: (this) throws(std::string) -> int; }
+square: type = {
+    this: shape = ();
+    n: int;
+    operator=: (out this, x: int) = { n = x; }
+    area: (override this) throws(std::string) -> int = { if n < 0 { throw("no area"); } return n * n; }
+}
+show: (r) = { if r.has_value() { std::cout << "ok\n"; } else { std::cout << "failed\n"; } }
+main: () = {
+    show(sum("ab", "cde")); show(sum("ab", "")); show(sum("x", "b"));
+    show(check("skip")); show(check("abc")); show(check_expr(""));
+    show(never()); show(make(1)); show(make(-1));
+    show(convert("12")); show(convert("zz"));
+    show(square(3).area()); show(square(-3).area());
+    f := :(x: int) throws(std::string) -> int = { if x == 0 { throw("zero"); } return 10 / x; };
+    show(f(0)); show(f(5));
+    _ = parse("");
+}

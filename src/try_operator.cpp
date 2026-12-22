@@ -3,6 +3,7 @@
 
 #include <cppfrontier/pipeline.hpp>
 #include "check/check.hpp"
+#include "check/typed_detail.hpp"
 #include "check/typed_entities.hpp"
 #include "facts.hpp"
 
@@ -356,17 +357,12 @@ auto check_try_return_type(const check_input& input, std::vector<diagnostic>& di
     for (const auto& [function, span] : check.returning) by_function[function].push_back(span);
     for (const auto& [function, spans] : by_function) {
         const auto entity = entities.entity_of(*function);
-        if (!entity || !function->type.written()) continue;
+        if (!entity || !function->type.written() || !function->error_type.empty()) continue;
         const auto returned = cpp2_ref{0, function->type.span, node_kind::type};
-        // A class template's specialization names its template, `std::optional<int>`
-        // a declaration `std::optional`.
         const auto propagable = [&](context_id context) -> std::optional<bool> {
             const auto type = known.type_of(returned, context);
             if (!type) return std::nullopt;
-            const auto& declaration = known.type(*type).declaration;
-            if (!declaration) return false;
-            auto name = known.decl(*declaration).qualified_name;
-            if (const auto open = name.find('<'); open != std::string::npos) name.resize(open);
+            const auto name = typed_detail::template_name(known, known.type(*type));
             return name == "std::expected" || name == "std::optional";
         };
         const auto found = for_each_instantiation(known, *entity, [&](context_id context) {

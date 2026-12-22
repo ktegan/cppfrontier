@@ -375,6 +375,16 @@ void diag_translator::HandleDiagnostic(DiagnosticsEngine::Level level, const Dia
         return;
     }
     ++result_.counts.clang_reports;
+    // Clang explains a note "because 'is_constructible_v<T, X>' evaluated to
+    // false" by an error at the same place, which is part of the group.
+    if (!groups_.empty() && !groups_.back().notes.empty()) {
+        const auto& note = groups_.back().notes.back();
+        if (!report.offset && note.line == report.line && note.column == report.column && note.file == report.file &&
+            note.message.ends_with("evaluated to false")) {
+            groups_.back().notes.push_back(std::move(report));
+            return;
+        }
+    }
     groups_.push_back({std::move(report), {}});
 }
 

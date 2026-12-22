@@ -1267,7 +1267,12 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
         })) {
         add_runtime_header("cpp2comprehension.h");
     }
-    if (try_hoists.count > 0) add_runtime_header("cpp2try.h");
+    if (try_hoists.count > 0 || (options.experiments.enabled("typed-throws") &&
+                                 std::any_of(text.pieces().begin(), text.pieces().end(), [](const auto& piece) {
+                                     return piece.text.find("cpp2::try_error") != std::string::npos;
+                                 }))) {
+        add_runtime_header("cpp2try.h");
+    }
     auto lowered = output.finish(text, options.line_directives);
     for (const auto* lambda : lambda_declarations) {
         const auto node = plan.assumed_const.contains(lambda->symbol) ? declaration_node(*lambda)

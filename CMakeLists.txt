@@ -58,6 +58,7 @@ add_library(cppfrontier
   src/lexy_lexer.cpp
   src/cpp2_validation.cpp
   src/try_operator.cpp
+  src/typed_throws.cpp
   src/function_expressions.cpp
   src/parser.cpp
   src/parser_context.cpp
@@ -294,6 +295,7 @@ add_executable(cppfrontier-tests
   tests/unit/experiment_let_else_test.cpp
   tests/unit/next_list_test.cpp
   tests/unit/experiment_try_operator_test.cpp
+  tests/unit/experiment_typed_throws_test.cpp
   tests/unit/experiment_newtype_test.cpp
   tests/unit/experiment_delegate_test.cpp
   tests/unit/experiment_linear_test.cpp

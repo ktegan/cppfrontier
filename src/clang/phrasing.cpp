@@ -56,6 +56,25 @@ auto quoted(const std::string& message, std::size_t n = 0) -> std::string {
     }
 }
 
+// The message for a returned `std::unexpected<X>`, `from`, that does not
+// convert to the `std::expected<T, E>` `to`; empty for other types.
+auto returned_error(std::string_view from, std::string_view to) -> std::string {
+    constexpr auto unexpected = std::string_view{"std::unexpected<"};
+    if (!from.starts_with(unexpected) || !to.starts_with("std::expected<")) return {};
+    auto depth = 0;
+    auto comma = std::string_view::npos;
+    for (auto at = std::size_t{0}; at < to.size(); ++at) {
+        if (to[at] == '<' || to[at] == '(') ++depth;
+        else if (to[at] == '>' || to[at] == ')') --depth;
+        else if (to[at] == ',' && depth == 1) comma = at;
+    }
+    if (comma == std::string_view::npos) return {};
+    from = from.substr(unexpected.size(), from.size() - unexpected.size() - 1);
+    to = to.substr(comma + 2, to.size() - comma - 3);
+    return "the error type '" + std::string{from} + "' does not convert to '" + std::string{to} +
+        "', the error type of this function";
+}
+
 auto plural(const std::string& count, std::string_view noun) -> std::string {
     return count + " " + std::string{noun} + (count == "1" ? "" : "s");
 }
@@ -310,6 +329,8 @@ auto table() -> const std::map<unsigned, phrase_function>& {
         }},
         {diag::err_typecheck_nonviable_condition, [](const clang_report_group& group, node_kind) -> phrased {
             if (argument(group.primary, 0) == "1") {
+                const auto error = returned_error(argument(group.primary, 1), argument(group.primary, 2));
+                if (!error.empty()) return {.code = "return-conversion", .message = error};
                 return {.code = "return-conversion",
                         .message = "cannot return " + shown(group.primary, 1) +
                             " from a function whose return type is " + shown(group.primary, 2)};

@@ -48,7 +48,7 @@ source bytes
      instantiation: check_pointer_safety (null, arithmetic and bitwise
      operations on pointers), check_operand_types, check_dangling_views,
      check_invalidated_view, check_use_after_move, and the experiments'
-     check_inspect_exhaustiveness, check_try_return_type and
+     check_inspect_exhaustiveness, check_try_return_type, check_typed_throws and
      check_exclusivity
 ```
 
@@ -205,6 +205,9 @@ The project, its namespace, include paths and targets are named
   experiment's `?` may appear, and the typed `check_try_return_type`, that
   the function's return type in Clang's facts is a `std::expected` or
   `std::optional`.
+- `src/typed_throws.cpp`: the typed `check_typed_throws` of the
+  `typed-throws` experiment, for an ignored `std::expected` and one returned
+  where a function declared `throws(E)` returns a value.
 - `src/known_types.*`: lowering's types, read before Clang: the types the
   declarations state for values, the results of the functions of this
   program a call may name, and which standard class templates own, view,

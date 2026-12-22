@@ -473,6 +473,10 @@ type-operator-experiment a type operator without the type-operators experiment
 type-operator-single a type operator with one operand
 type-scope-object-requires-type a type-scope object without a declared type
 type-subject-value a type tested against a value
+typed-throws-ignored an ignored std::expected
+typed-throws-return a returned std::expected or std::unexpected that is not the value
+typed-throws-signature a function that cannot be declared `throws(E)`
+typed-throws-try a `throw` in a `try` block that returns an error
 typed-value-initializer an unnamed object without an initializer
 ufcs-no-viable (Clang) `obj.f(args)` that compiles neither as a member call nor as `f(obj, args)`
 unbraced-body a body not enclosed in `{ }`

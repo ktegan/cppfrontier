@@ -59,6 +59,16 @@ inline auto written(const expression_text& text, const expression& node) -> std:
     return result;
 }
 
+// The name of the template that `type`, a class template specialization, is
+// made from, `std::expected`, or of another class; empty for no class.
+inline auto template_name(const facts& known, const type_info& type) -> std::string {
+    if (!type.declaration) return {};
+    // A specialization names its template or itself, `std::optional<int>`.
+    auto name = known.decl(*type.declaration).qualified_name;
+    if (const auto open = name.find('<'); open != std::string::npos) name.resize(open);
+    return name;
+}
+
 // Whether `node` is an integer or floating-point literal, possibly
 // parenthesized or negated, `(-1)`.
 inline auto number_literal(const expression_text& text, const expression& node) -> bool {

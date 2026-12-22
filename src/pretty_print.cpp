@@ -215,6 +215,10 @@ private:
                 for (;;) {
                     if (accept("throws")) {
                         function_type += " throws";
+                        if (accept("(")) {
+                            function_type += "(" + type_id(indent + 1) + ")";
+                            expect(")");
+                        }
                     }
                     else if (accept("->")) {
                         has_return = true;

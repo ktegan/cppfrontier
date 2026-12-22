@@ -170,6 +170,9 @@ struct declaration_signature {
     bool is_constexpr = false;
     // A function declared `throws`.
     bool throws = false;
+    // Experiment `typed-throws`: the `E` of a function declared `throws(E)`,
+    // whose `type` is then `std::expected<T, E>`.
+    type_id error_type;
     // A `final type`.
     bool is_final = false;
     // Experiment `lazy`: a `name: lazy T = init` object, initialized on first use.
@@ -410,6 +413,9 @@ struct statement final : ast_node {
     symbol_id symbol = invalid_symbol;
     // A copy of the statement keeps its id.
     statement_id id = next_statement_id();
+    // Experiment `typed-throws`: `throw(e);` in a function declared
+    // `throws(E)`, a `return_statement` that returns the error `(e)`.
+    bool is_failure = false;
     form_type form;
 
     statement() = default;
