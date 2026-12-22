@@ -2116,6 +2116,25 @@ TEST_CASE("an insertion into a sequence moves its handles and ends none of what 
     CHECK(views(result).size() == 3);
 }
 
+TEST_CASE("moving an owner of a container moves the container's elements", "[invalidated-view][clang-diag]") {
+    const auto result = translate(R"(main: () -> int = {
+    o: std::optional<std::vector<int>> = std::vector<int>(3, 7);
+    p := o*[0]&;
+    w := (move o);
+    vv: std::vector<std::vector<int>> = ();
+    vv.push_back(std::vector<int>(2, 1));
+    q := vv[0][0]&;
+    vv.push_back(std::vector<int>(2, 3));
+    s: std::vector<int> = (1, 2, 3);
+    r := s[0]&;
+    t := (move s);
+    return p* + q* + r* + w*.ssize() + t.ssize();
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(views(result).size() == 3);
+}
+
 TEST_CASE("a Cpp2 function's returned value refers into what its return statements return",
           "[invalidated-view][clang-diag]") {
     const auto result = translate(R"(first: (inout v: std::vector<int>) -> *int = {

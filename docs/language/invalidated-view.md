@@ -25,7 +25,13 @@ What invalidates a borrow:
   of a non-const member function, an assignment, or passing it `inout`,
   `out` or `move`;
 - an explicit `move x`, which moves what `x` owns away, other than what a
-  smart pointer, `x` or one it owns, owns (below). A last use that
+  smart pointer, `x` or one it owns, owns (below). The standard promises
+  that a container's elements stay where they are when it is swapped
+  ([container.reqmts]), not when it is moved (LWG 2321 asks for that and
+  is open), so `move v` of a `std::vector`, `move o` of a
+  `std::optional<std::vector<int>>` and growing a
+  `std::vector<std::vector<int>>`, which moves its elements, invalidate
+  the borrows of the inner vectors' elements too. A last use that
   Cpp2 moves implicitly is not moved while a borrow of it is used later
   (`move-argument-held` reports it), so it invalidates nothing.
 
