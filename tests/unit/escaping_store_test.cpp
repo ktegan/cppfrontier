@@ -218,6 +218,34 @@ main: () = { }
 )") == std::vector<std::uint32_t>{4, 8, 12});
 }
 
+TEST_CASE("an emplacing member keeps the element made from each argument", "[escaping-store]") {
+    // Each argument of a pack `Args&&...` is a forwarding parameter.
+    CHECK(escapes(R"(#include <set>
+appended: (inout v: std::vector<std::string_view>) = {
+    s: std::string = "a string long enough to live on the heap";
+    v.emplace_back(s);
+}
+placed: (inout v: std::set<std::string_view>) = {
+    s: std::string = "a string long enough to live on the heap";
+    _ = v.emplace(s);
+}
+paired: (inout m: std::map<int, std::string_view>) = {
+    s: std::string = "a string long enough to live on the heap";
+    _ = m.try_emplace(1, s);
+}
+copied: (inout v: std::vector<std::string>) = {
+    s: std::string = "a string long enough to live on the heap";
+    t: std::string_view = s;
+    v.emplace_back(t);
+}
+both: (inout v: std::vector<std::pair<std::string_view, std::string>>) = {
+    s: std::string = "a string long enough to live on the heap";
+    v.emplace_back("a literal", s);
+}
+main: () = { }
+)") == std::vector<std::uint32_t>{4, 8, 12});
+}
+
 TEST_CASE("a std::function that a callee stores holds what its closure refers into", "[escaping-store]") {
     CHECK(escapes(R"(reg: (inout fs: std::vector<std::function<int()>>, f: std::function<int()>) = { fs.push_back(f); }
 converted: (inout fs: std::vector<std::function<int()>>) = {

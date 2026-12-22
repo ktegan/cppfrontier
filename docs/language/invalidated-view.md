@@ -370,7 +370,8 @@ libstdc++ declares in a base, the rule `std::flat_map::insert` applies,
 before a rule naming the base's member. `clang::lifetime_capture_by(this)` on a
 member function marks each of its reference parameters to a pointer or a
 `gsl::Pointer` class, unless the source marks one of its parameters; a
-forwarding parameter, `T&&` of the function template's own `T`, is one
+forwarding parameter, `T&&` of the function template's own `T` or each
+parameter of a pack `Args&&...`, is one
 from whose argument the member makes an element of its object, so the
 object keeps what the `value_type` of its class (or of a base) made from the
 argument refers into: `insert(K&&)` of a `std::flat_set<std::string_view>`
@@ -456,7 +457,12 @@ in a standard header or the program's, is read:
   parameters has the attribute written. Clang marks these members of
   every class in `std`; the rules name the standard classes, and a rule
   applies to a member the class inherits, as libstdc++'s `flat_map` does
-  its `insert` (Borrow rules files).
+  its `insert` (Borrow rules files). Beyond Clang's inference, the rules
+  mark the emplacing members of the same classes alike, `emplace`,
+  `emplace_back`, `emplace_front`, `emplace_hint`, `emplace_after` and
+  `try_emplace`, whose element is made from each forwarding argument, so
+  `v.emplace_back(s)` into a `std::vector<std::string_view>` keeps a view
+  of `s`'s data as `v.push_back(s)` does.
 
 ## Inference
 
@@ -626,9 +632,8 @@ The check trusts that:
 - A borrow constructed from an owner by a constructor whose body is not
   known here, or that stores elsewhere than into its members and what
   they own, is taken to view the owner's elements, as `std::span` does.
-- A container of iterators, a parameter that keeps a borrow without
-  `lifetime_capture_by`, and `emplace_back`, which the default rules do
-  not mark, are not followed.
+- A container of iterators and a parameter that keeps a borrow without
+  `lifetime_capture_by` are not followed.
 - A borrow returned from a function borrows what the function's summary
   says on any path, not per path.
 

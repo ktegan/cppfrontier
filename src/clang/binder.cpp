@@ -207,6 +207,8 @@ auto type_name_location(TypeLoc value) -> SourceLocation {
 // A parameter's passing, from its type as the function's pattern declares it.
 auto passing_of(const ParmVarDecl* parameter) -> passing {
     auto written = parameter->getOriginalType();
+    // A pack's parameters are each passed as its pattern says.
+    if (const auto* pack = written->getAs<PackExpansionType>()) written = pack->getPattern();
     if (const auto* alias = written->getAs<TemplateSpecializationType>(); alias && alias->isTypeAlias()) {
         if (const auto* pattern = alias->getTemplateName().getAsTemplateDecl(); pattern && pattern->getIdentifier()) {
             const auto name = pattern->getName();
