@@ -3768,7 +3768,8 @@ leaves open.
   `invalidated-view`, and one given to `std::free` or `std::destroy_at`
   points to no object, so `std::free(p); std::free(p);` is too.
   A returned value that refers into an object that ends with the function,
-  a local or a parameter taken by value, is `escaping-borrow`: a function
+  a local or a parameter taken by value, is `escaping-borrow`, and so is
+  such a thrown value outside every `try` block of the function: a function
   expression refers into what its captures do, so
   `return :() -> int = g$();` for `g := :() -> int = x&$*;` is, and a
   holder into what its parts do, a `std::vector<*int>` given `x&` or a

@@ -1245,7 +1245,8 @@ the Cpp1 compiler reports remains.
   function, a local or a parameter taken by value, through a holder, as a
   returned `std::vector<*int>` given `x&` or a function expression calling
   one that captures `x&$`, is `escaping-borrow` (a direct `return x&;` is
-  `owned-address-return`), and a store of such a borrow into an object that
+  `owned-address-return`), as is such a value thrown outside every `try`
+  block, as `throw(x&)`, and a store of such a borrow into an object that
   outlives the function, as `v.push_back(x&)` for an `inout v`, or a
   member, still there at the return, is `escaping-store`
   ([language/escaping-store.md](language/escaping-store.md));

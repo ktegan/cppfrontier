@@ -676,7 +676,12 @@ parameter by const reference if it does not keep it, or mark the class
   the function - return a copy of what it refers to` for a returned value
   of a type that may refer, or a function expression, that refers into a
   local or a parameter taken by value, other than into what it owns
-  through a smart pointer, which may be moved or shared out. When the
+  through a smart pointer, which may be moved or shared out. A value
+  thrown outside every `try` block of the function leaves it as a returned
+  one does: `the thrown value refers into x, which ends with the function -
+  throw a copy of what it refers to`, as for `throw(x&)` or
+  `throw(std::string_view(s))`; a throw inside a `try` block is not
+  checked, since a handler of the function may catch it while `x` lives. When the
   borrow is one a function expression's capture of an address holds, as
   that of `x&$` in a closure returned or held by a returned container, the
   message adds `, or capture one ('x$' rather than 'x&$')`. Unless

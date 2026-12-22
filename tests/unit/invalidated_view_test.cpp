@@ -1964,6 +1964,34 @@ main: () -> int = {
     CHECK(std::ranges::none_of(result.diagnostics, [](const auto& issue) { return issue.code == "unsequenced-increment"; }));
 }
 
+TEST_CASE("a value thrown outside every try block that refers into a local escapes", "[invalidated-view][escaping-borrow]") {
+    const auto result = translate(R"(address: () = {
+    x := 1;
+    throw(x&);
+}
+view: () = {
+    s: std::string = "a string long enough to live on the heap";
+    throw(std::string_view(s));
+}
+given: (p: *int) = { throw(p); }
+caught: () = {
+    y := 1;
+    try { throw(y&); } catch (q: *int) { std::cout << q*; }
+}
+copied: () = {
+    s: std::string = "a string long enough to live on the heap";
+    throw(std::runtime_error(s));
+}
+main: () = { }
+)");
+    INFO(Catch::rangeToString(all(result)));
+    CHECK(has(result, "escaping-borrow", 3));
+    CHECK(has(result, "escaping-borrow", 7));
+    REQUIRE(result.diagnostics.size() == 2);
+    CHECK(result.diagnostics[0].message ==
+          "the thrown value refers into x, which ends with the function - throw a copy of what it refers to");
+}
+
 TEST_CASE("a returned function expression or holder that refers into a local escapes", "[invalidated-view][clang-diag]") {
     const auto result = translate(R"(nested: () -> _ = {
     x: int = 1;

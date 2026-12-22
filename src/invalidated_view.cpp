@@ -460,7 +460,13 @@ public:
         const auto* whole = typed_detail::whole(tree);
         auto reader = reading{state, context, point, statement.span, false};
         if (whole == nullptr) {
-            for (const auto& child : tree.root.children) read(tree, child, reader);
+            for (const auto& child : tree.root.children) {
+                const auto value = read(tree, child, reader);
+                // A throw outside every `try` block of the function leaves it, as a return does.
+                if (tree.root.children.size() == 1 && tree.tokens.front().text == "throw" && context.throws == nullptr) {
+                    report_returned(tree, child, value, reader, "thrown");
+                }
+            }
             report_unsequenced(reader);
             return;
         }
@@ -1830,10 +1836,10 @@ private:
         });
     }
 
-    // Reports a returned value that refers into an object that ends with
-    // the function (`escaping-borrow`).
+    // Reports a returned or thrown value that refers into an object that
+    // ends with the function (`escaping-borrow`).
     auto report_returned(const expression_text& text, const expression& node, const referents& returned,
-                         const reading& reader) -> void {
+                         const reading& reader, std::string_view how = "returned") -> void {
         if (summary_ != nullptr) return;
         const auto type = type_of(text, node);
         if (type ? !info(*type).may_refer : !closure(text, node)) return;
@@ -1843,8 +1849,8 @@ private:
             return;
         }
         reader.context.diagnostics->push_back({"escaping-borrow", severity_of(*value), reader.statement,
-            "the returned value refers into " + value->root->name + ", which ends with the function - return a copy "
-            "of what it refers to" + capture_hint(*value) + kept_hint(*value)});
+            "the " + std::string{how} + " value refers into " + value->root->name + ", which ends with the function - " +
+            (how == "thrown" ? "throw" : "return") + " a copy of what it refers to" + capture_hint(*value) + kept_hint(*value)});
     }
 
     // Whether a summary can name `value` to its callers: a loan of a
