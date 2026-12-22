@@ -923,3 +923,33 @@ TEST_CASE("LSP completes the members of an object's type", "[lsp][facts][complet
     CHECK(items[0].find("detail")->as_string() == "int");
     CHECK(items[0].find("sortText")->as_string() == "0x");
 }
+
+TEST_CASE("LSP gives the signatures of an open call", "[lsp][facts][signature]") {
+    auto server = lsp::session{};
+    const auto uri = std::string{"file:///work/called.cpp2"};
+    auto replies = server.handle(request(1, "initialize", json::object{}));
+    const auto capabilities = *parse(replies.at(0)).find("result")->find("capabilities");
+    CHECK(capabilities.find("signatureHelpProvider")->find("triggerCharacters")->as_array().size() == 2);
+    const auto text = std::string{"f: (x: int, rest...: _) -> int = { _ = sizeof...(rest); return x; }\n"
+                                  "main: () -> int = f(1, 2, 3);\n"};
+    server.handle(notify("textDocument/didOpen", json::object{{"textDocument",
+        json::object{{"uri", uri}, {"version", 1}, {"text", text}}}}));
+    server.check();
+    const auto help = [&](int id, int column) {
+        return *parse(server.handle(request(id, "textDocument/signatureHelp", json::object{
+            {"textDocument", json::object{{"uri", uri}}}, {"position", position(1, column)}})).back()).find("result");
+    };
+    const auto result = help(2, 27);
+    CHECK(result.find("activeSignature")->as_number() == 0);
+    CHECK(result.find("activeParameter")->as_number() == 2);
+    const auto& signatures = result.find("signatures")->as_array();
+    REQUIRE(signatures.size() == 1);
+    CHECK(signatures[0].find("label")->as_string() == "f: (in x: int, in rest...: _) -> int");
+    // The third argument is the pack's.
+    CHECK(signatures[0].find("activeParameter")->as_number() == 1);
+    const auto& parameters = signatures[0].find("parameters")->as_array();
+    REQUIRE(parameters.size() == 2);
+    CHECK(parameters[1].find("label")->as_array()[0].as_number() == 15);
+    CHECK(parameters[1].find("label")->as_array()[1].as_number() == 28);
+    CHECK(help(3, 5).is_null());
+}

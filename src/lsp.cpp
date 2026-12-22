@@ -407,7 +407,9 @@ auto session::dispatch(const std::string& method, const json::value& params,
                 {"documentSymbolProvider", true}, {"definitionProvider", true},
                 {"hoverProvider", true}, {"referencesProvider", true},
                 {"renameProvider", json::object{{"prepareProvider", true}}},
-                {"completionProvider", json::object{{"triggerCharacters", json::array{".", ":", "@"}}}}}},
+                {"completionProvider", json::object{{"triggerCharacters", json::array{".", ":", "@"}}}},
+                {"signatureHelpProvider", json::object{{"triggerCharacters", json::array{"(", ","}},
+                                                       {"retriggerCharacters", json::array{")"}}}}}},
             {"serverInfo", json::object{{"name", "cppfrontier"}, {"version", CPPFRONTIER_VERSION}}}};
     }
     if (method == "shutdown") {
@@ -449,7 +451,8 @@ auto session::dispatch(const std::string& method, const json::value& params,
     constexpr std::string_view document_methods[] = {"textDocument/didOpen",
         "textDocument/didChange", "textDocument/didClose", "textDocument/documentSymbol",
         "textDocument/definition", "textDocument/hover", "textDocument/references",
-        "textDocument/prepareRename", "textDocument/rename", "textDocument/completion"};
+        "textDocument/prepareRename", "textDocument/rename", "textDocument/completion",
+        "textDocument/signatureHelp"};
     if (std::ranges::find(document_methods, method) == std::end(document_methods)) {
         throw unknown_method{};
     }
@@ -527,6 +530,24 @@ auto session::dispatch(const std::string& method, const json::value& params,
             items.push_back(std::move(value));
         }
         return json::object{{"isIncomplete", false}, {"items", std::move(items)}};
+    }
+    if (method == "textDocument/signatureHelp") {
+        const auto help = server_.signature_help(uri, file.version, *position);
+        if (help.signatures.empty()) return {};
+        auto signatures = json::array{};
+        for (const auto& value : help.signatures) {
+            const auto offsets = utf16_offsets(value.label);
+            auto parameters = json::array{};
+            for (const auto& [begin, end] : value.parameters) {
+                parameters.push_back(json::object{{"label", json::array{offsets[begin], offsets[end]}}});
+            }
+            // The arguments of a pack are all its last parameter's.
+            const auto active = value.variadic ? std::min(help.argument, value.parameters.size() - 1) : help.argument;
+            signatures.push_back(json::object{{"label", value.label}, {"parameters", std::move(parameters)},
+                                              {"activeParameter", active}});
+        }
+        return json::object{{"signatures", std::move(signatures)}, {"activeSignature", help.active},
+                            {"activeParameter", help.argument}};
     }
     if (method == "textDocument/prepareRename" || method == "textDocument/rename") {
         const auto prepare = method == "textDocument/prepareRename";

@@ -684,8 +684,8 @@ The project, its namespace, include paths and targets are named
   optional `finish` step runs on each result in the worker that translated
   it.
 - `src/language_server.cpp`: in-process document snapshots, symbols,
-  diagnostics, go to definition, hover, references, rename and completion;
-  with `src/lsp.cpp`
+  diagnostics, go to definition, hover, references, rename, completion and
+  signature help; with `src/lsp.cpp`
   it is the `cppfrontier_lsp` library. A document's included `.h2` headers
   are searched beside its file and in the `-I` directories of
   `initializationOptions.flags`, and an open document's text is used for a header
@@ -799,6 +799,17 @@ The project, its namespace, include paths and targets are named
   prints them, its type in Cpp2 or its signature with parameter passing.
   The members of a class that Cpp2 code does not declare are kept from the
   last check; the names of the `std` namespace are not offered.
+
+  Signature help reads the tokens before the position, since the text need
+  not parse, for the innermost `(` that is open and follows a name, or that
+  follows the type of a declaration, `x: T = (`; one that only groups, or
+  the parameter list of a declaration, is passed over. The name is looked up
+  as completion does, with every overload: Cpp2 functions, and those of an
+  included `.h2` header, as declared, and a class's member functions and, for
+  a type's name, its constructors as Clang has them. The object of a UFCS
+  call is in the label but is not one of the parameters. Another function
+  that Cpp2 code does not declare, such as `std::max`, is known only where
+  the last check has the call with the same text up to its `(`.
 - `include/cppfrontier/lsp.hpp`, `src/lsp.cpp`, `src/lsp_main.cpp`: the
   `cppfrontier-lsp` executable, a JSON-RPC 2.0 adapter over `language_server`
   on standard input and output with `Content-Length` framing. It handles
@@ -827,7 +838,9 @@ The project, its namespace, include paths and targets are named
   reason, and a rename of one overload is preceded by a
   `window/showMessage` saying so), `textDocument/completion` (a
   `CompletionList` with `kind`, `detail` and `sortText`, triggered by `.`,
-  `:` and `@`); the workspace folder is the first of
+  `:` and `@`), and `textDocument/signatureHelp` (`SignatureHelp` with
+  parameter labels as offsets, triggered by `(` and `,`; the active
+  signature is the first that takes the arguments written); the workspace folder is the first of
   `workspaceFolders`, else `rootUri`. Opened and changed documents are translated
   once no further input waits or before a message that opens or changes no
   document, so a burst of changes translates the latest text of each, then

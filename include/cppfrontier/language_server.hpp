@@ -80,6 +80,25 @@ struct completion_item final {
     std::string sort;
 };
 
+// A function that a call may name.
+struct signature final {
+    // `name: (in x: int, copy y: T) -> int`.
+    std::string label;
+    // The range [begin, end) in `label` of each parameter that an argument in
+    // the call's parentheses gives: not the first of a UFCS call `x.f()`.
+    std::vector<std::pair<std::size_t, std::size_t>> parameters;
+    // Whether the last one is a pack.
+    bool variadic = false;
+};
+
+struct signature_response final {
+    std::vector<signature> signatures;
+    // The first signature that takes the arguments written, else 0.
+    std::size_t active = 0;
+    // The argument the position is in.
+    std::size_t argument = 0;
+};
+
 struct document_request final {
     std::string uri;
     std::uint64_t version = 0;
@@ -179,6 +198,11 @@ public:
     // types come from the last check, at the place of `position` in its text.
     [[nodiscard]] auto completion(const std::string& uri, std::uint64_t version,
                                   source_position position) const -> std::vector<completion_item>;
+    // The functions that the innermost call open at `position` may name: the
+    // overloads its callee names, or the constructors of `T` in `T(` and
+    // `x: T = (`. They come from the last check, as for `completion`.
+    [[nodiscard]] auto signature_help(const std::string& uri, std::uint64_t version,
+                                      source_position position) const -> signature_response;
     // The workspace folder, whose `.cpp2` and `.h2` files may include a header.
     auto set_workspace(std::string path) -> void;
     // The bytes of Clang state a document holds: its preamble, and the

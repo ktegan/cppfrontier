@@ -1806,17 +1806,23 @@ auto clang_facts::members(type_ref value) const -> std::vector<class_member> {
     auto searched = std::vector<std::pair<const CXXRecordDecl*, bool>>{{record->getDefinition(), true}};
     auto seen = std::set<const CXXRecordDecl*>{};
     const auto spelled = [&](QualType written) { return cpp2_type_name(written, *context_); };
-    const auto signature = [&](const FunctionDecl& function) {
+    const auto describe = [&](const FunctionDecl& function, class_member& member) {
         constexpr std::string_view names[] = {"in", "inout", "out", "move", "forward", "copy"};
-        auto text = std::string{"("};
+        member.detail = "(";
         for (const auto* parameter : function.parameters()) {
-            if (text.size() > 1) text += ", ";
-            text += names[static_cast<std::size_t>(passing_of(parameter))];
-            text += " " + spelled(parameter->getType());
+            const auto passing = std::string{names[static_cast<std::size_t>(passing_of(parameter))]};
+            const auto type = spelled(parameter->getType());
+            if (member.detail.size() > 1) member.detail += ", ";
+            member.detail += passing + " " + type;
+            // A library's reserved name reads without its underscores: `n` for `__n`.
+            const auto name = parameter->getName().ltrim('_');
+            member.parameters.push_back(passing + " " + (name.empty() ? "_" : name.str()) +
+                                        (parameter->isParameterPack() ? "...: " : ": ") + type);
         }
-        text += ")";
-        if (!function.getReturnType()->isVoidType()) text += " -> " + spelled(function.getReturnType());
-        return text;
+        member.detail += ")";
+        if (function.getReturnType()->isVoidType()) return;
+        member.result = spelled(function.getReturnType());
+        member.detail += " -> " + member.result;
     };
     for (auto index = std::size_t{0}; index < searched.size(); ++index) {
         const auto [current, accessible] = searched[index];
@@ -1824,7 +1830,19 @@ auto clang_facts::members(type_ref value) const -> std::vector<class_member> {
         auto names = std::set<std::string>{};
         for (const auto* declaration : current->decls()) {
             const auto* named = dyn_cast<NamedDecl>(declaration);
-            if (named == nullptr || named->isImplicit() || named->getIdentifier() == nullptr) continue;
+            if (named == nullptr || named->isImplicit()) continue;
+            const auto* function = dyn_cast<FunctionDecl>(named);
+            if (const auto* pattern = dyn_cast<FunctionTemplateDecl>(named)) function = pattern->getTemplatedDecl();
+            if (isa_and_nonnull<CXXConstructorDecl>(function)) {
+                if (index > 0 || function->isDeleted()) continue;
+                auto member = class_member{.name = record->getName().str(), .of = class_member::kind::constructor};
+                member.is_public = named->getAccess() == AS_public;
+                describe(*function, member);
+                member.result.clear();
+                result.push_back(std::move(member));
+                continue;
+            }
+            if (named->getIdentifier() == nullptr) continue;
             auto member = class_member{.name = named->getName().str()};
             if (hidden.contains(member.name)) continue;
             if (const auto* field = dyn_cast<FieldDecl>(named)) member.detail = spelled(field->getType());
@@ -1832,17 +1850,9 @@ auto clang_facts::members(type_ref value) const -> std::vector<class_member> {
                 member.detail = spelled(variable->getType());
                 member.is_static = true;
             }
-            else if (const auto* method = dyn_cast<CXXMethodDecl>(named)) {
-                if (isa<CXXConstructorDecl, CXXDestructorDecl, CXXConversionDecl>(method)) continue;
+            else if (const auto* method = dyn_cast_or_null<CXXMethodDecl>(function)) {
                 member.of = class_member::kind::function;
-                member.detail = signature(*method);
-                member.is_static = method->isStatic();
-            }
-            else if (const auto* pattern = dyn_cast<FunctionTemplateDecl>(named)) {
-                const auto* method = dyn_cast<CXXMethodDecl>(pattern->getTemplatedDecl());
-                if (method == nullptr || isa<CXXConstructorDecl, CXXConversionDecl>(method)) continue;
-                member.of = class_member::kind::function;
-                member.detail = signature(*method);
+                describe(*method, member);
                 member.is_static = method->isStatic();
             }
             else if (isa<TypeDecl, TypeAliasTemplateDecl, ClassTemplateDecl>(named)) {

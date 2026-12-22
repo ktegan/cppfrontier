@@ -88,13 +88,17 @@ struct binding_report final {
 
 class body_summaries;
 
-// A member of a class, as code completion lists it.
+// A member of a class, as code completion and signature help list it.
 struct class_member final {
-    enum class kind : std::uint8_t { object, function, type };
+    enum class kind : std::uint8_t { object, function, type, constructor };
+    // A constructor's is its class's.
     std::string name;
     kind of = kind::object;
     // A data member's type, or a function's `(passing type, ...) -> result`, in Cpp2.
     std::string detail;
+    // A function's parameters, `in x: int`, and result type.
+    std::vector<std::string> parameters;
+    std::string result;
     bool is_public = true;
     bool is_static = false;
 };

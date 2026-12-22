@@ -7,6 +7,7 @@
 #include <cctype>
 #include <filesystem>
 #include <future>
+#include <ranges>
 #include <string>
 #include <vector>
 
@@ -1676,4 +1677,121 @@ TEST_CASE("language server completes the members of `this` in a member function"
     server.translate_document({uri, 2, "t: type = {\n    v: int = 0;\n    f: (this) -> int = {\n        this.\n"
                                        "        return v;\n    }\n}\nmain: () -> int = t().f();\n"});
     CHECK(completed(server, uri, 2, {4, 14}) == std::vector<std::string>{"f: () -> int", "v: int"});
+}
+
+namespace {
+
+// The signatures of the call open at the last `@` in `text`, which is not in the text
+// itself: each label with the parameters that arguments give in brackets,
+// then the active signature and the argument.
+auto called(cppfrontier::language_server& server, const std::string& uri, std::uint64_t version, std::string text)
+    -> std::vector<std::string> {
+    const auto at = text.rfind('@');
+    text.erase(at, 1);
+    const auto line = static_cast<std::uint32_t>(std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(at), '\n') + 1);
+    const auto start = at == 0 ? std::string::npos : text.rfind('\n', at - 1);
+    const auto column = static_cast<std::uint32_t>(start == std::string::npos ? at + 1 : at - start);
+    server.translate_document({uri, version, text});
+    const auto help = server.signature_help(uri, version, {line, column});
+    auto result = std::vector<std::string>{};
+    for (const auto& value : help.signatures) {
+        auto label = value.label;
+        for (const auto& [begin, end] : std::views::reverse(value.parameters)) {
+            label.insert(end, "]").insert(begin, "[");
+        }
+        result.push_back(std::move(label));
+    }
+    if (!result.empty()) result.push_back(std::to_string(help.active) + "/" + std::to_string(help.argument));
+    return result;
+}
+
+}
+
+TEST_CASE("language server gives the signatures of the call open at a position", "[language-server][signature]") {
+    const auto before = std::string{
+        "N: namespace = {\n"
+        "widget: type = {\n"
+        "    public count: int = 0;\n"
+        "    operator=: (out this, c: int) = { count = c; }\n"
+        "    operator=: (out this, a: int, b: int) = { count = a + b; }\n"
+        "    bump: (inout this) = { count += 1; }\n"
+        "    bump: (inout this, by: int, copy times: int) -> int = { count += by * times; return count; }\n"
+        "}\n"
+        "scale: (w: widget, factor: int) -> int = w.count * factor;\n"
+        "}\n"
+        "pair_of: @value type = { public a: int = 0; operator=: (out this) = {} }\n"
+        "add: (x: int, y: int) -> int = x + y;\n"
+        "show: <T> (x: T, rest...: _) = { _ = x; _ = sizeof...(rest); }\n"
+        "main: () -> int = {\n"
+        "    w: N::widget = (1);\n"
+        "    v: std::vector<int> = (1, 2);\n"
+        "    w.bump();\n"
+        "    _ = w;\n"
+        "    n := std::max(1, 2);\n"};
+    const auto after = std::string{"    return n + v.ssize();\n}\n"};
+    const auto uri = std::string{"file:///signature.cpp2"};
+    cppfrontier::language_server server;
+    server.open_document({uri, 1, before + after});
+    CHECK(server.diagnostics(uri, 1).empty());
+    auto version = std::uint64_t{1};
+    const auto at = [&](const std::string& line) { return called(server, uri, ++version, before + line + "\n" + after); };
+    using names = std::vector<std::string>;
+    const auto add = std::string{"add: ([in x: int], [in y: int]) -> int"};
+    CHECK(at("    add(@") == names{add, "0/0"});
+    CHECK(at("    add(1, @);") == names{add, "0/1"});
+    CHECK(at("    add(1, @2);") == names{add, "0/1"});
+    // The innermost call, past groups, lists, template arguments and strings.
+    CHECK(at("    add(1, add(2, @") == names{add, "0/1"});
+    CHECK(at("    add(add(1, 2), @") == names{add, "0/1"});
+    CHECK(at("    add((1 + @") == names{add, "0/0"});
+    CHECK(at("    add(v[@") == names{add, "0/0"});
+    CHECK(at("    add(std::pair<int, int>(1, 2).first, @") == names{add, "0/1"});
+    CHECK(at("    add(1 < 2, @") == names{add, "0/1"});
+    CHECK(at("    add(\"a, (b\", @") == names{add, "0/1"});
+    CHECK(at("    add(1, 2)@;").empty());
+    CHECK(at("    add(1, 2); @").empty());
+    CHECK(at("    if (@").empty());
+    CHECK(at("    // add(@").empty());
+    CHECK(at("    f: (x: int, @").empty());
+    CHECK(at("    add(:() = { @").empty());
+    // Overloads: the first that takes the arguments written is active.
+    CHECK(at("    w.bump(@") == names{"bump: ()", "bump: ([in by: int], [copy times: int]) -> int", "1/0"});
+    CHECK(at("    w.bump(1, @") == names{"bump: ()", "bump: ([in by: int], [copy times: int]) -> int", "1/1"});
+    // The object of a UFCS call is not one of its arguments.
+    CHECK(at("    w.scale(@") == names{"scale: (in w: widget, [in factor: int]) -> int", "0/0"});
+    CHECK(at("    N::scale(w, @") == names{"scale: ([in w: widget], [in factor: int]) -> int", "0/1"});
+    CHECK(at("    show(1, 2, 3, @") == names{"show: ([in x: T], [in rest...: _])", "0/3"});
+    CHECK(at("    show<int>(@") == names{"show: ([in x: T], [in rest...: _])", "0/0"});
+    // Constructors, of a call and of a declaration's list.
+    const auto widget = names{"widget: ([in c: int])", "widget: ([in a: int], [in b: int])", "1/1"};
+    CHECK(at("    N::widget(1, @") == widget);
+    CHECK(at("    u: N::widget = (1, @") == widget);
+    CHECK(at("    u: const N::widget = (1, @") == widget);
+    CHECK(at("    n = (1 + @").empty());
+    const auto vectors = at("    u: std::vector<int> = (@");
+    CHECK(std::ranges::any_of(vectors, [](const std::string& value) { return value.starts_with("vector: ([copy n: "); }));
+    // Members of a class that Cpp2 code does not declare, by its library's
+    // names without their underscores.
+    const auto pushes = at("    v.push_back(@");
+    REQUIRE(pushes.size() == 3);
+    CHECK(pushes.front().starts_with("push_back: ([in x: "));
+    // Another function that Cpp2 code does not declare, where the last check has the call.
+    CHECK(at("    std::max(@").empty());
+    auto text = before + after;
+    text.replace(text.find("std::max(1, 2)"), 14, "std::max(1, @");
+    const auto max = called(server, uri, ++version, text);
+    REQUIRE(max.size() == 2);
+    CHECK(max.front().starts_with("std::max: ([in "));
+    CHECK(max.back() == "0/1");
+}
+
+TEST_CASE("language server gives the signatures of a header's functions", "[language-server][signature][headers]") {
+    const auto root = test_support::scratch_dir("cppfrontier-signature-header");
+    test_support::write_file(root / "h.h2", "N: namespace = { make: (count: int) -> int = count; }\n");
+    const auto uri = "file://" + (root / "main.cpp2").string();
+    cppfrontier::language_server server;
+    server.open_document({uri, 1, "#include \"h.h2\"\nmain: () -> int = {\n    return 0;\n}\n"});
+    REQUIRE(server.diagnostics(uri, 1).empty());
+    CHECK(called(server, uri, 2, "#include \"h.h2\"\nmain: () -> int = {\n    N::make(@\n    return 0;\n}\n") ==
+          std::vector<std::string>{"make: ([in count: int]) -> int", "0/0"});
 }
