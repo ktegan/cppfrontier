@@ -124,7 +124,9 @@ vector it is iterating over.
   `v[0]` or `pp*.x`. A dereferenced address `x&*` names `x`, so
   `add(x&*, x)` conflicts, but the dereference `p*` of a pointer local
   initialized with `x&` does not, as `p` may be reassigned: after
-  `p := x&;`, `add(x, p*)` is accepted. A call whose result refers into
+  `p := x&;`, `add(x, p*)` is accepted, and so is `f(v, s)` after
+  `s := std::span(v);`, while `f(v, std::span(v))` conflicts, as its
+  argument mentions `v`. A call whose result refers into
   what an operand owns is an element of that operand: one whose callee
   marks the operand `[[clang::lifetimebound]]` or whose body returns into
   it, and, for a function of the standard library or the runtime, its

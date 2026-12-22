@@ -1009,3 +1009,17 @@ TEST_CASE("a member function called on the implicit this uses it", "[experiments
     CHECK(at(result, 4, 31));
     CHECK(found.front().message == "'m' is passed inout and also used by another argument of the same call - copy what the other argument reads into a local before the call");
 }
+
+TEST_CASE("a view argument made from the object passed inout mentions it", "[exclusivity]") {
+    const auto result = translate(R"(f: (inout v: std::vector<int>, s: std::span<int>) = { v.push_back(s[0]); }
+main: () = {
+    v: std::vector<int> = (1, 2);
+    f(v, std::span(v));
+    s := std::span(v);
+    f(v, s);
+    _ = v;
+}
+)");
+    CHECK(at(result, 4, 20));
+    CHECK(violations(result).size() == 1);
+}
