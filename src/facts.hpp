@@ -163,6 +163,11 @@ struct callee_info final {
     // lifetime of what its pointer argument points to, now or through the
     // owner it makes.
     std::vector<bool> takes_ownership;
+    // `[[clang::reinitializes]]` on the member function and
+    // `[[cpp2::reinitializes]]` on each parameter: the callee gives the
+    // object or the argument a new value whatever the old one was.
+    bool reinitializes_object = false;
+    std::vector<bool> reinitializes;
     // For each parameter, the operands that keep a borrow of its argument
     // (`[[clang::lifetime_capture_by]]`, which the default borrow rules write
     // for a standard container's insertion of a borrow): `captured_by_object` for the

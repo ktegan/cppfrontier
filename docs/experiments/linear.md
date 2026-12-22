@@ -197,7 +197,7 @@ lcopy.cpp2:4:5: error: a @linear type cannot be copied: operator= must take 'mov
   (`metafunction-combination`).
 - Followed values: a local, binding or non-`in` parameter whose type Clang
   gives as a `@linear` type of this translation unit, deduced types
-  included, as in [`use-after-move`](use-after-move.md#rules-and-diagnostics):
+  included, as in [`use-after-move`](../language/use-after-move.md#rules-and-diagnostics):
   a range `for` parameter over a `std::vector<T>` has the type `T`, and a
   template is checked in each instantiation. The check is a typed check, so
   `-translate-only` reports no `linear-not-consumed` or
@@ -235,9 +235,11 @@ lcopy.cpp2:4:5: error: a @linear type cannot be copied: operator= must take 'mov
 - An `inout` or `out` parameter belongs to the caller. It must not be left
   moved from: a consumption must be followed by a new value on every path.
 - The analysis is the flow analysis of
-  [`use-after-move`](use-after-move.md), which runs for `@linear` values
-  without that experiment. A mention after consumption that does not
-  consume again is `use-after-move`.
+  [`use-after-move`](../language/use-after-move.md), which runs for
+  `@linear` values also with `-no-use-after-move`. A mention after
+  consumption that does not consume again is `use-after-move`, an error
+  for a `@linear` value. A call that gives a name a new value there, as
+  `x.clear()`, is a mention like any other.
 
 Diagnostics:
 

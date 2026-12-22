@@ -3,7 +3,7 @@
 // may follow `|`, bindings may be spelled like Cpp1 keywords and hide outer
 // names, an @enum inspect is exhaustive through `|` alternatives, and a guard
 // may hold braces, a braced initializer or an inspect.
-// flags: -experiment=patterns -experiment=use-after-move -checked-arithmetic
+// flags: -experiment=patterns -checked-arithmetic
 #include <iostream>
 #include <string>
 #include <utility>

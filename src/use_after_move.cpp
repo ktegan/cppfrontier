@@ -2,9 +2,9 @@
 #include "check/typed_entities.hpp"
 #include "facts.hpp"
 
-// The experiments `use-after-move` and `linear`: a flow analysis of each
-// function body, in each instantiation, that follows the moves of locals and
-// parameters, with the types and callees Clang found.
+// The `use-after-move` check and the experiment `linear`: a flow analysis of
+// each function body, in each instantiation, that follows the moves of locals
+// and parameters, with the types and callees Clang found.
 
 namespace cppfrontier::safety_detail {
 
@@ -32,9 +32,9 @@ struct move_local final {
     // The number of loops enclosing the declaration.
     int loop_depth = 0;
     bool named_return = false;
-    // A local or parameter whose moves are followed: under `use-after-move`
-    // one whose type is not a scalar, whose move is a copy, and one of a
-    // `@linear` type.
+    // A local or parameter whose moves are followed: unless
+    // `-no-use-after-move` one whose type is not a scalar, whose move is a
+    // copy, and one of a `@linear` type.
     bool tracks_moves = false;
     move_state moved = move_state::not_moved;
     value_state value = value_state::assigned;
@@ -287,8 +287,9 @@ struct move_inputs final {
     const std::vector<function_expression>& expressions;
     const cppfrontier::facts& known;
     context_id context = pattern_context;
-    // Experiments `use-after-move` and `try-operator`.
+    // Whether moves of values that are not linear are followed.
     bool use_after_move = false;
+    // Experiment `try-operator`.
     bool try_operator = false;
     const linear_types& linear;
 };
@@ -312,8 +313,8 @@ public:
 
     // Declares the moves of the local or parameter `entry` at loop depth
     // `loop_depth`. The moves are followed of one that owns its value or is
-    // an `inout` or `out` parameter, when its type is known: under
-    // `use-after-move` unless it is a scalar, and when it is linear.
+    // an `inout` or `out` parameter, when its type is known: when it is
+    // linear, and with `use_after_move` unless it is a scalar.
     auto declare(facts& facts, const scope_entry& entry, int loop_depth) const -> void {
         const auto* parameter = entry.declared_parameter;
         const auto* form = entry.declaring_statement != nullptr
@@ -600,15 +601,22 @@ private:
         local.tracks_moves = !local.linear_type.empty() || (in_.use_after_move && !info.scalar);
     }
 
-    // Whether the mention `value`, a whole argument, is passed to a `copy`,
-    // `move` or `forward` parameter of the function the call resolves to, or
-    // for `xs...` to such parameters from there on, or to a call Clang did
-    // not resolve. The object of `x.f()`
+    // What the function a call resolves to does with an argument.
+    struct received final {
+        std::optional<passing> how;
+        // It gives the argument a new value (`clang::reinitializes`, `cpp2::reinitializes`).
+        bool reinitializes = false;
+    };
+
+    // What the function the call resolves to does with the mention `value`, a
+    // whole argument, or for `xs...` with each argument from there on; none
+    // for a call Clang did not resolve, and empty when `value` is no
+    // argument. The object of `x.f()`
     // is argument 0, the object of a member function or the first parameter
     // of a free one; the callee `f` of `f()` passes the object `f`.
-    [[nodiscard]] auto passes_by_value(const mention& value) const -> bool {
+    [[nodiscard]] auto receives(const mention& value) const -> std::optional<std::vector<received>> {
         const auto* call = value.callee_of != nullptr ? value.callee_of : value.call;
-        if (call == nullptr) return false;
+        if (call == nullptr) return std::vector<received>{};
         const auto& text = *value.text;
         const auto operator_call = call->kind == expression_kind::binary ||
             call->kind == expression_kind::assignment;
@@ -616,29 +624,60 @@ private:
             ? expression_node(text, call->children[0].last, call->children[0].last + 1,
                               node_kind::operator_)
             : expression_node(text, *call);
-        if (!node) return false;
-        // A call Clang did not resolve is ill-formed, which it reports: the
-        // value is taken as passed on, so that the call is the only report.
+        if (!node) return std::vector<received>{};
         const auto callee = in_.known.callee(*node, in_.context);
-        if (!callee) return true;
-        auto passings = std::vector<std::optional<passing>>{};
+        if (!callee) return std::nullopt;
+        auto result = std::vector<received>{};
+        const auto object = received{callee->object, callee->reinitializes_object};
         const auto argument = value.callee_of != nullptr ? 0 : value.argument;
         if (call->kind == expression_kind::call) {
             const auto member = call->children.front().kind == expression_kind::member;
-            if (callee->object || !member) passings.push_back(callee->object);
+            if (callee->object || !member) result.push_back(object);
         }
         else if (call->kind == expression_kind::typed_value) {
-            passings.push_back(std::nullopt);
+            result.emplace_back();
         }
         else if (callee->object) {
-            passings.push_back(callee->object);
+            result.push_back(object);
         }
-        passings.insert(passings.end(), callee->parameters.begin(), callee->parameters.end());
-        if (argument >= passings.size()) return false;
-        const auto last = value.spread ? passings.size() : argument + 1;
-        return std::all_of(passings.begin() + static_cast<std::ptrdiff_t>(argument),
-                           passings.begin() + static_cast<std::ptrdiff_t>(last),
-                           [](const std::optional<passing>& how) { return how && takes_value(*how); });
+        for (auto index = std::size_t{0}; index < callee->parameters.size(); ++index) {
+            result.push_back({callee->parameters[index],
+                              index < callee->reinitializes.size() && callee->reinitializes[index]});
+        }
+        if (argument >= result.size()) return std::vector<received>{};
+        if (!value.spread) result.resize(argument + 1);
+        result.erase(result.begin(), result.begin() + static_cast<std::ptrdiff_t>(argument));
+        return result;
+    }
+
+    // Whether the mention `value` is passed to a `copy`, `move` or `forward`
+    // parameter. A call Clang did not resolve is ill-formed, which it reports:
+    // the value is taken as passed on, so that the call is the only report.
+    [[nodiscard]] auto passes_by_value(const mention& value) const -> bool {
+        const auto found = receives(value);
+        return !found || (!found->empty() && std::ranges::all_of(*found, [](const received& one) {
+            return one.how && takes_value(*one.how);
+        }));
+    }
+
+    // Whether the mention `value` is an operand of `x == nullptr` or
+    // `x != nullptr`, which asks whether a pointer was moved from.
+    static auto compared_with_null(const mention& value) -> bool {
+        if (value.call == nullptr || value.call->kind != expression_kind::binary ||
+            value.call->children.size() != 2) {
+            return false;
+        }
+        const auto& tokens = value.text->tokens;
+        const auto& op = tokens[value.call->children[0].last].text;
+        const auto& other = value.call->children[1 - value.argument];
+        return (op == "==" || op == "!=") && other.last == other.first + 1 &&
+            tokens[other.first].text == "nullptr";
+    }
+
+    // Whether the mention `value` is passed to a function that gives it a new value.
+    [[nodiscard]] auto refilled(const mention& value) const -> bool {
+        const auto found = receives(value);
+        return found && !found->empty() && std::ranges::all_of(*found, &received::reinitializes);
     }
 
     // Whether `entry` has no report `code` at `at` yet, which records it.
@@ -757,6 +796,7 @@ private:
             if (entry == nullptr || !facts.moves.contains(entry)) return;
             if (facts.moves.at(entry).undecided) decide_at(facts, *entry, value);
             const auto& local = facts.moves.at(entry);
+            if (local.linear_type.empty() && compared_with_null(value)) return;
             auto passes = false;
             if (!local.linear_type.empty()) {
                 const auto* whole = whole_expression(*value.text);
@@ -768,8 +808,11 @@ private:
                                     initialized->first == value.token);
                 if (!passes) passes = passes_by_value(value);
             }
-            auto& use = result[entry].emplace_back(
-                local_use{value.role, value.path.front(), passes});
+            // A call that refills a name assigns it; a linear value it would drop.
+            const auto role = value.role == mention_role::read && local.tracks_moves &&
+                    local.linear_type.empty() && refilled(value)
+                ? mention_role::assigned : value.role;
+            auto& use = result[entry].emplace_back(local_use{role, value.path.front(), passes});
             use.path = value.path;
             use.unmoved = passes && value.role != mention_role::moved && !local.captured &&
                 ((context.defer_entry != nullptr && context.defer_entry->moves.contains(entry)) ||
@@ -826,13 +869,19 @@ private:
                                  entry.name != "that");
     }
 
+    // A value moved from is valid to use, though unspecified; a consumed
+    // `@linear` value is not.
+    static auto severity_of(const move_local& local) -> diagnostic_severity {
+        return local.linear_type.empty() ? diagnostic_severity::warning : diagnostic_severity::error;
+    }
+
     // Reports a use in `statement` of `local`, moved on some path reaching
     // it, once per move: as `move-in-loop` when the move reached it from the
     // previous iteration of a loop.
     auto report_moved_use(const scope_entry& entry, const move_local& local, source_span at,
                           bool consumes, const move_context& context) -> void {
         if (local.carried && first_report(entry, "moved-use", *local.carried, context, true)) {
-            context.loop_diagnostics->push_back({"move-in-loop", diagnostic_severity::error,
+            context.loop_diagnostics->push_back({"move-in-loop", severity_of(local),
                 *local.carried, local.name +
                 " is moved inside a loop and is used moved-from on the next iteration"});
         }
@@ -845,13 +894,13 @@ private:
         const auto again = consumes ? " and is consumed again here" : " and is used here";
         if (local.moved == move_state::moved) {
             context.diagnostics->push_back({consumes ? "linear-consumed-twice" : "use-after-move",
-                diagnostic_severity::error, at,
+                severity_of(local), at,
                 local.name + " was " + verb + " on line " + line + again});
         }
         else {
             context.diagnostics->push_back({
                 consumes ? "linear-consumed-twice" : "use-after-maybe-move",
-                diagnostic_severity::error, at,
+                severity_of(local), at,
                 local.name + " may have been " + verb + " on line " + line + again});
         }
     }
@@ -917,7 +966,22 @@ private:
                 return std::any_of(paths.begin(), paths.end(), test);
             };
             const auto moves = any([](const move_access& path) { return path.moves > 0; });
-            if (any([](const move_access& path) { return path.moves + path.reads > 0; })) {
+            // Whether an assignment in the text after the mention `from`, if any, comes before `use`.
+            const auto assigns = any([](const move_access& path) { return path.assigned; });
+            const auto assigned_before = [&](const local_use& use, const local_use* from) {
+                if (!assigns) return false;
+                auto assigning = std::vector<const local_use*>{};
+                for (const auto& other : local_uses) {
+                    if (access_of(other).assigned &&
+                        (from == nullptr || flow::evaluated_before(text.tree(), from->token, other.token))) {
+                        assigning.push_back(&other);
+                    }
+                }
+                return flow::outs_initialize_before(text.tree(), assigning, use.token);
+            };
+            if (std::ranges::any_of(local_uses, [&](const local_use& use) {
+                    return !access_of(use).assigned && !assigned_before(use, nullptr);
+                })) {
                 report_moved_use(*entry, local, at, linear && moves, context);
             }
             const auto repeated = std::ranges::find_if(local_uses, [&](const local_use& use) {
@@ -927,19 +991,21 @@ private:
             if (repeated != local_uses.end() &&
                 first_report(*entry, "same-statement", at, context)) {
                 context.diagnostics->push_back({linear ? "linear-consumed-twice" : "move-in-loop",
-                    diagnostic_severity::error, at, local.name +
+                    severity_of(local), at, local.name +
                     (linear ? " is consumed" : " is moved") + " in a comprehension, whose guard "
                     "and value are evaluated once per element"});
             }
             // A move and another use that can both be evaluated, unless the
-            // other is read before the move; whether one such use is a move.
+            // other is read before the move or after an assignment that
+            // follows it; whether one such use is a move.
             auto conflict = std::optional<bool>{};
             for (const auto& move_use : local_uses) {
                 if (access_of(move_use).moves == 0) continue;
                 for (const auto& use : local_uses) {
                     const auto access = access_of(use);
                     if (&use == &move_use || access.assigned || flow::exclusive(use, move_use) ||
-                        flow::read_before(text.tree(), use.token, move_use.token)) {
+                        flow::read_before(text.tree(), use.token, move_use.token) ||
+                        assigned_before(use, &move_use) || assigned_before(move_use, &use)) {
                         continue;
                     }
                     conflict = conflict.value_or(false) || access.moves > 0;
@@ -948,7 +1014,7 @@ private:
             if (conflict && first_report(*entry, "same-statement", at, context)) {
                 const auto twice = linear && *conflict;
                 context.diagnostics->push_back({twice ? "linear-consumed-twice" : "use-after-move",
-                    diagnostic_severity::error, at, local.name +
+                    severity_of(local), at, local.name +
                     (twice ? " is consumed twice in the same statement"
                            : " is moved and used again in the same statement")});
             }
@@ -959,18 +1025,29 @@ private:
                     at, local.linear_type + " " + local.name +
                     " is assigned before it is consumed"});
             }
+            // Whether a move comes after every assignment on its path.
+            const auto moved_last = std::ranges::any_of(local_uses, [&](const local_use& use) {
+                return access_of(use).moves > 0 &&
+                    std::ranges::all_of(local_uses, [&](const local_use& other) {
+                        return !access_of(other).assigned || flow::exclusive(use, other) ||
+                            flow::evaluated_before(text.tree(), other.token, use.token);
+                    });
+            });
+            const auto assigned_last = [&](const move_access& path) {
+                return path.assigned && (path.moves == 0 || !moved_last);
+            };
             // The state after the statement joins its paths.
             auto after = std::optional<move_state>{};
             auto value = std::optional<value_state>{};
             for (const auto& path : paths) {
-                const auto state = path.assigned ? move_state::not_moved
+                const auto state = assigned_last(path) ? move_state::not_moved
                     : path.moves > 0             ? move_state::moved
                                                  : local.moved;
                 after = !after || *after == state ? state : move_state::maybe_moved;
                 const auto held = path.assigned ? value_state::assigned : local.value;
                 value = !value || *value == held ? held : value_state::maybe;
             }
-            if (any([](const move_access& path) { return path.moves > 0 && !path.assigned; })) {
+            if (any([&](const move_access& path) { return path.moves > 0 && !assigned_last(path); })) {
                 local.moved_at = moved_at;
             }
             if (std::all_of(paths.begin(), paths.end(), [](const move_access& path) {
@@ -1045,8 +1122,8 @@ auto analyze_function(const ir_declaration& declaration, const move_inputs& inpu
 }
 
 // Runs the analysis over every function of the program, in each context it
-// is bound in: under `use-after-move` with `use_after_move`, and for the
-// values of the `@linear` types of experiment `linear` with `linear`.
+// is bound in: for every value that is not a scalar with `use_after_move`,
+// and for those of the `@linear` types of experiment `linear` with `linear`.
 auto check_moves(const check_input& input, std::vector<diagnostic>& diagnostics,
                  bool use_after_move, bool linear) -> void {
     if (input.types == nullptr) return;
@@ -1086,14 +1163,8 @@ auto check_moves(const check_input& input, std::vector<diagnostic>& diagnostics,
 namespace cppfrontier {
 
 auto check_use_after_move(const check_input& input, std::vector<diagnostic>& diagnostics) -> void {
-    safety_detail::check_moves(input, diagnostics, true,
+    safety_detail::check_moves(input, diagnostics, input.options.check_use_after_move,
                                input.options.experiments.enabled("linear"));
-}
-
-auto check_linear(const check_input& input, std::vector<diagnostic>& diagnostics) -> void {
-    // With `use-after-move`, its check follows the linear values too.
-    if (input.options.experiments.enabled("use-after-move")) return;
-    safety_detail::check_moves(input, diagnostics, false, true);
 }
 
 }

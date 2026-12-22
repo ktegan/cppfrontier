@@ -164,13 +164,13 @@ std::unique_ptr::release              gsl::lifetime_const cpp2::result("none")
 # program must not be given to them.
 std::unique_ptr::unique_ptr([[cpp2::takes_ownership]] _)
 std::unique_ptr::unique_ptr([[cpp2::takes_ownership]] _, _)
-std::unique_ptr::reset([[cpp2::takes_ownership]] _)
+std::unique_ptr::reset([[cpp2::takes_ownership]] _) clang::reinitializes
 std::shared_ptr::shared_ptr([[cpp2::takes_ownership]] _)
 std::shared_ptr::shared_ptr([[cpp2::takes_ownership]] _, _)
 std::shared_ptr::shared_ptr([[cpp2::takes_ownership]] _, _, _)
-std::shared_ptr::reset([[cpp2::takes_ownership]] _)
-std::shared_ptr::reset([[cpp2::takes_ownership]] _, _)
-std::shared_ptr::reset([[cpp2::takes_ownership]] _, _, _)
+std::shared_ptr::reset([[cpp2::takes_ownership]] _) clang::reinitializes
+std::shared_ptr::reset([[cpp2::takes_ownership]] _, _) clang::reinitializes
+std::shared_ptr::reset([[cpp2::takes_ownership]] _, _, _) clang::reinitializes
 free([[cpp2::takes_ownership]] _)
 realloc([[cpp2::takes_ownership]] _, _)
 std::destroy_at([[cpp2::takes_ownership]] _)
@@ -320,3 +320,46 @@ std::flat_map::try_emplace            clang::lifetime_capture_by(this)
 std::flat_multimap::insert            clang::lifetime_capture_by(this)
 std::flat_multimap::emplace           clang::lifetime_capture_by(this)
 std::flat_multimap::emplace_hint      clang::lifetime_capture_by(this)
+
+# These members give their object a new value whatever it held, and so does
+# std::getline and std::operator>> its string ([string.io]): an object that
+# was moved from may be used again after them (docs/language/use-after-move.md).
+std::vector::clear                    clang::reinitializes
+std::vector::assign                   clang::reinitializes
+std::vector::assign_range             clang::reinitializes
+std::deque::clear                     clang::reinitializes
+std::deque::assign                    clang::reinitializes
+std::deque::assign_range              clang::reinitializes
+std::list::clear                      clang::reinitializes
+std::list::assign                     clang::reinitializes
+std::list::assign_range               clang::reinitializes
+std::forward_list::clear              clang::reinitializes
+std::forward_list::assign             clang::reinitializes
+std::forward_list::assign_range       clang::reinitializes
+std::basic_string::clear              clang::reinitializes
+std::basic_string::assign             clang::reinitializes
+std::basic_string::assign_range       clang::reinitializes
+std::set::clear                       clang::reinitializes
+std::multiset::clear                  clang::reinitializes
+std::map::clear                       clang::reinitializes
+std::multimap::clear                  clang::reinitializes
+std::unordered_set::clear             clang::reinitializes
+std::unordered_multiset::clear        clang::reinitializes
+std::unordered_map::clear             clang::reinitializes
+std::unordered_multimap::clear        clang::reinitializes
+std::flat_set::clear                  clang::reinitializes
+std::flat_multiset::clear             clang::reinitializes
+std::flat_map::clear                  clang::reinitializes
+std::flat_multimap::clear             clang::reinitializes
+std::filesystem::path::clear          clang::reinitializes
+std::filesystem::path::assign         clang::reinitializes
+std::optional::reset                  clang::reinitializes
+std::optional::emplace                clang::reinitializes
+std::any::reset                       clang::reinitializes
+std::any::emplace                     clang::reinitializes
+std::variant::emplace                 clang::reinitializes
+std::shared_ptr::reset                clang::reinitializes
+std::weak_ptr::reset                  clang::reinitializes
+std::getline(_, [[cpp2::reinitializes]] _)
+std::getline(_, [[cpp2::reinitializes]] _, _)
+std::operator>>(_, [[cpp2::reinitializes]] basic_string<_>&)

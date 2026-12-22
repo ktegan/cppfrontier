@@ -285,7 +285,6 @@ TEST_CASE("a condition binding follows the flow analyses",
           "[experiments][condition-bindings]") {
     auto options = cppfrontier::translation_options{};
     REQUIRE(options.experiments.enable("condition-bindings"));
-    REQUIRE(options.experiments.enable("use-after-move"));
     const auto result = cppfrontier::test::translate_typed(
         "f: (copy v: std::optional<std::string>, copy w: std::string) -> int = {\n"
         "    if v is std::string as s && s.empty() {\n"

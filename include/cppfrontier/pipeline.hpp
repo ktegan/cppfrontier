@@ -237,8 +237,7 @@ struct safety_result final {
     initialization_plan plan;
 };
 
-// `experiments` enables the `use-after-move` analysis. The names of text
-// written in the source are those `names` holds. Without `decided`, a
+// The names of text written in the source are those `names` holds. Without `decided`, a
 // translation without a compile, a definite last use is not moved where the
 // callee is one the translator knows takes a non-const lvalue reference
 // (decision 43), and a function expression whose body may change a capture

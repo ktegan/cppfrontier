@@ -2079,7 +2079,7 @@ def check(runner, seed, text=None):
         if res['ours'][0] != 'run':
             status = 'invalid'      # both reject: a generator problem
     elif '-experiment' in args.flags and res['ours'][0] == 'translate':
-        status = 'experiment-rejects'   # an experiment's own rule, such as use-after-move
+        status = 'experiment-rejects'   # an experiment's own rule, such as exclusivity
     else:
         k = known(text, res, work)
         status = 'known:' + k if k else 'diff'

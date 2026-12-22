@@ -3797,6 +3797,17 @@ leaves open.
   [language/invalidated-view.md](language/invalidated-view.md) gives
   the rules, the markings, borrow rules files, the assumptions and the
   limits.
+- **Use after a move.** A mention of a local or parameter after an
+  explicit `move x`, before it is assigned again, is a warning:
+  `use-after-move` when every path moved it, `use-after-maybe-move` when
+  some path did, and `move-in-loop` when a move in a loop reaches the next
+  iteration. The value is valid but unspecified, so the use is defined
+  behavior. `x = v`, an `out x` argument, and a call marked as giving its
+  object or argument a new value, as `x.clear()` and
+  `std::getline(in, x)`, end the moved state. A name of a scalar type is
+  not followed, since moving it copies it.
+  `-no-use-after-move` turns the check off
+  ([language/use-after-move.md](language/use-after-move.md)).
 - **Deleting through a base.** Converting an owner of a `D` to
   `std::unique_ptr<B>` with the default deleter, where `B` is a base of `D`
   whose destructor is not virtual, is an error, `delete-through-base`: the

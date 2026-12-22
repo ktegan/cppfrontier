@@ -41,8 +41,8 @@ using flow_report = std::tuple<const scope_entry*, std::string_view, std::uint32
 
 // The flow analyses of one function body, a client of `flow::forward_analysis`:
 // definite initialization (`flow::definite_init`) and the sequencing of `++`,
-// `--` and `out` arguments. The moves of experiments `use-after-move` and
-// `linear` are a typed check (src/use_after_move.cpp).
+// `--` and `out` arguments. The moves of `use-after-move` and
+// experiment `linear` are a typed check (src/use_after_move.cpp).
 class flow_analyses final {
 public:
     using facts = flow_facts;

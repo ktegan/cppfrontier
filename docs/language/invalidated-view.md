@@ -389,10 +389,12 @@ borrow rules file (below) to a declaration whose header cannot change.
 | `cpp2::stores("none")` | the function stores no borrow of an argument into another or its object | function | `CPP2_STORES_NONE` |
 | `cpp2::erases` | the class holds a copy of a value of a type it does not name, as `std::function` does: it does not refer itself, but what it is made from may | class | `CPP2_ERASES` |
 | `cpp2::aliasing_index` | different indexes may name the same element, as in a ring buffer that indexes modulo its size | `operator[]` | `CPP2_ALIASING_INDEX` |
+| `clang::reinitializes` | the member gives its object a new value whatever the old one was; read by [`use-after-move`](use-after-move.md) | member function | |
+| `cpp2::reinitializes` | the function gives this argument a new value whatever the old one was; read by `use-after-move` | parameter | `CPP2_REINITIALIZES` |
 | `cpp2::takes_ownership` | the function ends the lifetime of what this pointer parameter points to, now or through the owner it makes or changes | parameter | `CPP2_TAKES_OWNERSHIP` |
 
-`gsl::Owner`, `gsl::Pointer`, `clang::lifetimebound` and
-`clang::lifetime_capture_by` are Clang's own;
+`gsl::Owner`, `gsl::Pointer`, `clang::lifetimebound`,
+`clang::lifetime_capture_by` and `clang::reinitializes` are Clang's own;
 cppfrontier registers the others with its Clang, which accepts them as
 written. Another compiler does not know them, so a header that is also
 compiled elsewhere uses the macros of `cpp2borrow.h`. Each tests
@@ -431,7 +433,7 @@ then the attributes, bare or in `[[ ]]`. `#` starts a comment.
 rule       := name [ "(" [ parameter { "," parameter } ] ")" ] { attribute }
 parameter  := [ "[[" parameter-attribute { "," parameter-attribute } "]]" ] type
 parameter-attribute := "clang::lifetimebound" | "clang::lifetime_capture_by(this)"
-                     | "cpp2::takes_ownership"
+                     | "cpp2::takes_ownership" | "cpp2::reinitializes"
 ```
 
 A name is written without template arguments and without the library's

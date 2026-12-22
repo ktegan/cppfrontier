@@ -394,6 +394,11 @@ lib::release        cpp2::result("none") cpp2::invalidates
     CHECK_FALSE(cppfrontier::parse_borrow_rules("lib::adopt(_, [[cpp2::takes_ownership]] _)\n", "e.rules", rules));
     CHECK(rules.find("lib::adopt", {"int", "int *"})->marks.owning == std::vector<std::size_t>{1});
     CHECK(cppfrontier::parse_borrow_rules("lib::adopt cpp2::takes_ownership\n", "f.rules", rules));
+    CHECK_FALSE(cppfrontier::parse_borrow_rules("lib::fill(_, [[cpp2::reinitializes]] _) clang::reinitializes\n",
+                                                "r.rules", rules));
+    CHECK(rules.find("lib::fill", {"int", "int &"})->marks.reinitialized == std::vector<std::size_t>{1});
+    CHECK(rules.find("lib::fill", {"int", "int &"})->marks.reinitializes_this);
+    CHECK(cppfrontier::parse_borrow_rules("lib::fill cpp2::reinitializes\n", "r.rules", rules));
     CHECK_FALSE(cppfrontier::parse_borrow_rules("lib::watch cpp2::stores(\"none\")\n", "s.rules", rules));
     CHECK(rules.find("lib::watch")->marks.stores_nothing);
     CHECK(cppfrontier::parse_borrow_rules("lib::watch cpp2::stores(\"some\")\n", "t.rules", rules));

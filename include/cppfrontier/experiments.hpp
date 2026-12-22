@@ -70,11 +70,6 @@ inline constexpr auto all_experiments = std::array{
                "adds the @delegate<member> metafunction, which forwards the public functions of "
                "a data member's type",
                "none"},
-    experiment{"use-after-move",
-               "diagnoses a mention of a local or parameter after an explicit move on every path "
-               "(use-after-move), some path (use-after-maybe-move) or an earlier loop iteration "
-               "(move-in-loop)",
-               "none"},
     experiment{"linear",
                "adds the @linear metafunction: a move-only type whose values must be consumed "
                "exactly once on every path (linear-not-consumed, linear-consumed-twice)",

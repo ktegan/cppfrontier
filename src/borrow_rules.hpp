@@ -8,9 +8,9 @@
 #include <string_view>
 #include <vector>
 
-// The borrow markings of the `invalidated-view` check: attributes that say
-// what a class is, what a function does to the borrows of what its object
-// owns, and what its result borrows from. Written in Cpp1 source, or
+// The markings that the typed checks read: attributes that say what a class
+// is, what a function does to the borrows of what its object owns, what its
+// result borrows from, and which objects it gives a new value. Written in Cpp1 source, or
 // attached to declarations by borrow rules files: the defaults that ship
 // with the compiler, unless `-no-default-borrow-rules`, and the files of
 // `-borrow-rules=path`.
@@ -56,6 +56,13 @@ struct borrow_marks final {
     // makes. `owning`: the parameters, counted from 0, so marked.
     bool takes_ownership = false;
     std::vector<std::size_t> owning;
+    // `clang::reinitializes` on a member function: it gives its object a new
+    // value whatever the old one was, as `clear()` does.
+    bool reinitializes_this = false;
+    // `cpp2::reinitializes` on a parameter: the function so gives its
+    // argument one. `reinitialized`: the parameters, counted from 0, so marked.
+    bool reinitializes = false;
+    std::vector<std::size_t> reinitialized;
 };
 
 // Adds the attribute `attribute`, as `cpp2::result("none")`, to `marks`,

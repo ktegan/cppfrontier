@@ -33,10 +33,11 @@ namespace {
 // The borrow attributes that Clang does not define (`borrow_marks`), and
 // whether each takes a string argument. Each is kept as an annotation
 // spelled as written, which `[[clang::annotate("...")]]` also makes.
-constexpr auto borrow_attributes = std::array<std::pair<const char*, bool>, 9>{{
+constexpr auto borrow_attributes = std::array<std::pair<const char*, bool>, 10>{{
     {"gsl::lifetime_const", false}, {"cpp2::lifetime_const", true}, {"cpp2::invalidates", false},
     {"cpp2::result", true}, {"cpp2::value", false}, {"cpp2::aliasing_index", false},
-    {"cpp2::takes_ownership", false}, {"cpp2::stores", true}, {"cpp2::erases", false}}};
+    {"cpp2::takes_ownership", false}, {"cpp2::stores", true}, {"cpp2::erases", false},
+    {"cpp2::reinitializes", false}}};
 
 template<std::size_t Index>
 struct borrow_attribute final : ParsedAttrInfo {
@@ -76,6 +77,7 @@ const ParsedAttrInfoRegistry::Add<borrow_attribute<5>> cpp2_aliasing_index{"cpp2
 const ParsedAttrInfoRegistry::Add<borrow_attribute<6>> cpp2_takes_ownership{"cpp2::takes_ownership", ""};
 const ParsedAttrInfoRegistry::Add<borrow_attribute<7>> cpp2_stores{"cpp2::stores", ""};
 const ParsedAttrInfoRegistry::Add<borrow_attribute<8>> cpp2_erases{"cpp2::erases", ""};
+const ParsedAttrInfoRegistry::Add<borrow_attribute<9>> cpp2_reinitializes{"cpp2::reinitializes", ""};
 
 // The lowered files one after another, the main file first, each range at
 // its file's offset in the whole. An empty `headers` is `main` alone.
@@ -1458,6 +1460,11 @@ private:
         value.takes_ownership.resize(value.parameters.size());
         for (const auto index : marks.owning) {
             if (index < value.takes_ownership.size()) value.takes_ownership[index] = true;
+        }
+        value.reinitializes_object = marks.reinitializes_this;
+        value.reinitializes.resize(value.parameters.size());
+        for (const auto index : marks.reinitialized) {
+            if (index < value.reinitializes.size()) value.reinitializes[index] = true;
         }
         const auto* method = dyn_cast<CXXMethodDecl>(function);
         const auto implicit_object = method && method->isImplicitObjectMemberFunction();

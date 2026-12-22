@@ -474,7 +474,7 @@ TEST_CASE("CLI -checked-arithmetic checks arithmetic, which no experiment enable
         const auto cpp1 = test_support::read_file(scratch / "add.cpp");
         CHECK((cpp1.find("cpp2::checked_add(a, b)") != std::string::npos) == (std::string_view{flag} == "-checked-arithmetic"));
     }
-    for (const auto* name : {"checked-arithmetic", "invalidated-view", "escaping-store", "next-list", "unsafe"}) {
+    for (const auto* name : {"checked-arithmetic", "invalidated-view", "escaping-store", "use-after-move", "next-list", "unsafe"}) {
         CAPTURE(name);
         const auto run = run_cli(scratch, {"-cwd", scratch.string(), "-translate-only",
                                            "-experiment=" + std::string{name}, "add.cpp2"});
@@ -922,6 +922,26 @@ TEST_CASE("CLI reports an invalidated borrow unless -no-invalidated-view", "[cli
     const auto off = run_cli(scratch, {"-cwd", scratch.string(), "-no-invalidated-view", "grow.cpp2"});
     INFO(off.output);
     CHECK(off.exit_status == 0);
+}
+
+TEST_CASE("CLI warns of a use after a move unless -no-use-after-move", "[cli][use-after-move]") {
+    const auto scratch = test_support::scratch_dir("cppfrontier-cli");
+    test_support::write_file(scratch / "moved.cpp2", R"(take: (move s: std::string) = { std::cout << s; }
+main: () = {
+    s: std::string = "a";
+    take(move s);
+    std::cout << s;
+}
+)");
+    const auto reported = run_cli(scratch, {"-cwd", scratch.string(), "moved.cpp2"});
+    INFO(reported.output);
+    CHECK(reported.exit_status == 0);
+    CHECK(reported.output.find("moved.cpp2(5,18): warning: s was moved on line 4 and is used here") !=
+          std::string::npos);
+    const auto off = run_cli(scratch, {"-cwd", scratch.string(), "-no-use-after-move", "moved.cpp2"});
+    INFO(off.output);
+    CHECK(off.exit_status == 0);
+    CHECK(off.output.find("warning") == std::string::npos);
 }
 
 TEST_CASE("CLI reports a borrow of a local stored where it outlives the function unless -no-escaping-store",

@@ -357,7 +357,6 @@ TEST_CASE("a comprehension over a range reads the locals it mentions where it is
           "[experiments][comprehension][hunt]") {
     auto options = cppfrontier::translation_options{};
     REQUIRE(options.experiments.enable("comprehension"));
-    REQUIRE(options.experiments.enable("use-after-move"));
     const auto result = cppfrontier::test::translate_typed(
         "take: (move s: std::string) = { std::cout << s; }\n"
         "main: () = {\n"

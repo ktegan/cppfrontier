@@ -21,7 +21,7 @@ auto translate(const std::string& source, bool enabled = true,
                std::initializer_list<std::string_view> also = {})
     -> cppfrontier::translation_result {
     auto options = cppfrontier::translation_options{};
-    if (enabled) REQUIRE(options.experiments.enable("use-after-move"));
+    options.check_use_after_move = enabled;
     for (const auto other : also) REQUIRE(options.experiments.enable(other));
     return cppfrontier::test::translate_typed(source, options);
 }
@@ -52,7 +52,7 @@ auto run_program(const std::string& source, std::string_view name) -> std::strin
     REQUIRE_FALSE(translation.has_errors());
     const auto compiler = std::string{CPPFRONTIER_GXX};
     if (compiler.empty()) SKIP("g++ is unavailable");
-    const auto scratch = test_support::scratch_dir("cppfrontier-experiment-use-after-move");
+    const auto scratch = test_support::scratch_dir("cppfrontier-use-after-move");
     const auto cpp1_path = scratch / (std::string{name} + ".cpp");
     const auto executable_path = scratch / name;
     test_support::write_file(cpp1_path, translation.cpp1);
@@ -73,7 +73,7 @@ const auto take = std::string{"#include <string>\ntake: (move s: std::string) = 
 }
 
 TEST_CASE("a use after an explicit move is diagnosed with the moving line",
-          "[experiments][use-after-move]") {
+          "[use-after-move]") {
     const auto result = translate(take +
         "f: () = {\n"                      // 3
         "    s: std::string = \"a\";\n"    // 4
@@ -93,14 +93,14 @@ TEST_CASE("a use after an explicit move is diagnosed with the moving line",
     const auto* first = diagnostic_at(result, "use-after-move", 6);
     REQUIRE(first != nullptr);
     CHECK(first->message == "s was moved on line 5 and is used here");
-    CHECK(first->severity == cppfrontier::diagnostic_severity::error);
+    CHECK(first->severity == cppfrontier::diagnostic_severity::warning);
     CHECK_FALSE(has_diagnostic(result, "use-after-move", 8));
     CHECK(has_diagnostic(result, "use-after-move", 16));
     CHECK(count_of(result, "use-after") == 2);
 }
 
 TEST_CASE("a use after a move in a postcondition with captures is reported where it is written",
-          "[experiments][use-after-move][contracts][hunt]") {
+          "[use-after-move][contracts][hunt]") {
     for (const auto& [contract, column] : std::vector<std::pair<std::string, std::uint32_t>>{
              {"post(s.ssize()$ ==    3 && \"(s.ssize()$)$\" == s)", 51},
              {"post(b$, \"msg (s)$\")", 20},
@@ -113,7 +113,7 @@ TEST_CASE("a use after a move in a postcondition with captures is reported where
     }
 }
 
-TEST_CASE("typeid is a use after a move, sizeof is not", "[experiments][use-after-move]") {
+TEST_CASE("typeid is a use after a move, sizeof is not", "[use-after-move]") {
     const auto result = translate(take +
         "f: () = {\n"                            // 3
         "    s: std::string = \"a\";\n"          // 4
@@ -126,7 +126,7 @@ TEST_CASE("typeid is a use after a move, sizeof is not", "[experiments][use-afte
 }
 
 TEST_CASE("reassignment and out arguments end the moved state and the program runs",
-          "[experiments][use-after-move]") {
+          "[use-after-move]") {
     const auto output = run_program(
         "#include <iostream>\n"
         "#include <string>\n"
@@ -146,7 +146,7 @@ TEST_CASE("reassignment and out arguments end the moved state and the program ru
     CHECK(output == "one two\nthree!\n");
 }
 
-TEST_CASE("a move on one branch leaves the name maybe moved", "[experiments][use-after-move]") {
+TEST_CASE("a move on one branch leaves the name maybe moved", "[use-after-move]") {
     const auto result = translate(take +
         "f: (c: bool) = {\n"                                     // 3
         "    t: std::string = \"t\";\n"                          // 4
@@ -165,7 +165,7 @@ TEST_CASE("a move on one branch leaves the name maybe moved", "[experiments][use
     const auto* maybe = diagnostic_at(result, "use-after-maybe-move", 6);
     REQUIRE(maybe != nullptr);
     CHECK(maybe->message == "t may have been moved on line 5 and is used here");
-    CHECK(maybe->severity == cppfrontier::diagnostic_severity::error);
+    CHECK(maybe->severity == cppfrontier::diagnostic_severity::warning);
     const auto* both = diagnostic_at(result, "use-after-move", 9);
     REQUIRE(both != nullptr);
     CHECK(both->message == "u was moved on line 8 and is used here");
@@ -175,7 +175,7 @@ TEST_CASE("a move on one branch leaves the name maybe moved", "[experiments][use
 }
 
 TEST_CASE("a move inside a loop is diagnosed unless the name is reassigned",
-          "[experiments][use-after-move]") {
+          "[use-after-move]") {
     const auto result = translate(take +
         "f: (c: bool) = {\n"                                           // 3
         "    v: std::string = \"v\";\n"                                // 4
@@ -211,7 +211,7 @@ TEST_CASE("a move inside a loop is diagnosed unless the name is reassigned",
 }
 
 TEST_CASE("a break whose defers hold a loop reaches the end of its loop",
-          "[experiments][use-after-move]") {
+          "[use-after-move]") {
     const auto result = translate(take +
         "f: (c: bool) = {\n"                                       // 3
         "    s: std::string = \"s\";\n"                            // 4
@@ -225,7 +225,7 @@ TEST_CASE("a break whose defers hold a loop reaches the end of its loop",
     CHECK(has_diagnostic(result, "use-after-maybe-move", 10));
 }
 
-TEST_CASE("a path that throws out of a loop leaves the loop", "[experiments][use-after-move]") {
+TEST_CASE("a path that throws out of a loop leaves the loop", "[use-after-move]") {
     const auto result = translate(take +
         "f: (c: bool, move p: std::string) = {\n"     // 3
         "    try {\n"                                 // 4
@@ -240,7 +240,7 @@ TEST_CASE("a path that throws out of a loop leaves the loop", "[experiments][use
 }
 
 TEST_CASE("scalars and in parameters are not tracked, other parameters are",
-          "[experiments][use-after-move]") {
+          "[use-after-move]") {
     const auto result = translate(take +
         "f: (move q: std::string, inout r: std::string, in k: std::string, "
         "copy p: *int) = {\n"                   // 3
@@ -270,8 +270,8 @@ TEST_CASE("scalars and in parameters are not tracked, other parameters are",
     CHECK(count_of(result, "move-in-loop") == 0);
 }
 
-TEST_CASE("the analysis changes nothing unless the experiment is enabled",
-          "[experiments][use-after-move]") {
+TEST_CASE("the analysis changes nothing and nothing is reported with -no-use-after-move",
+          "[use-after-move]") {
     const auto faulty = take +
         "f: () = {\n"
         "    s: std::string = \"a\";\n"
@@ -279,9 +279,10 @@ TEST_CASE("the analysis changes nothing unless the experiment is enabled",
         "    take(s);\n"
         "}\n";
     const auto on = translate(faulty);
-    CHECK(on.has_errors());
+    CHECK_FALSE(on.has_errors());
+    CHECK(has_diagnostic(on, "use-after-move", 6));
     const auto off = translate(faulty, false);
-    CHECK_FALSE(off.has_errors());
+    CHECK(off.diagnostics.empty());
     CHECK(off.cpp1.find("take(CPP2_FORWARD(s));") != std::string::npos);
 
     const auto correct = take +
@@ -295,7 +296,7 @@ TEST_CASE("the analysis changes nothing unless the experiment is enabled",
 }
 
 TEST_CASE("a path that leaves does not reach the code after its statement",
-          "[experiments][use-after-move]") {
+          "[use-after-move]") {
     const auto result = translate(take +
         "g: () = {}\n"                                                  // 3
         "f: (c: bool) = {\n"                                            // 4
@@ -312,7 +313,7 @@ TEST_CASE("a path that leaves does not reach the code after its statement",
 }
 
 TEST_CASE("a loop is analyzed again from the state of its next iteration",
-          "[experiments][use-after-move]") {
+          "[use-after-move]") {
     const auto result = translate(take +
         "make: () -> std::string = \"m\";\n"                            // 3
         "f: (c: bool) = {\n"                                            // 4
@@ -339,7 +340,7 @@ TEST_CASE("a loop is analyzed again from the state of its next iteration",
     CHECK(count_of(result, "use-after") == 0);
 }
 
-TEST_CASE("a moved-from name is reported once per move", "[experiments][use-after-move]") {
+TEST_CASE("a moved-from name is reported once per move", "[use-after-move]") {
     const auto result = translate(take +
         "f: (c: bool) = {\n"                  // 3
         "    s: std::string = \"s\";\n"       // 4
@@ -349,14 +350,14 @@ TEST_CASE("a moved-from name is reported once per move", "[experiments][use-afte
         "    s.clear();\n"                    // 8
         "    s = \"t\";\n"                    // 9
         "    take(move s);\n"                 // 10
-        "    s.clear();\n"                    // 11
+        "    _ = s.size();\n"                 // 11
         "}\n");
     CHECK(has_diagnostic(result, "use-after-move", 6));
     CHECK(has_diagnostic(result, "use-after-move", 11));
     CHECK(count_of(result, "use-after") == 2);
 }
 
-TEST_CASE("a defer body runs where a path leaves its block", "[experiments][use-after-move]") {
+TEST_CASE("a defer body runs where a path leaves its block", "[use-after-move]") {
     const auto result = translate(take +
         "#include <iostream>\n"                                         // 3
         "f: (c: bool) = {\n"                                            // 4
@@ -377,7 +378,7 @@ TEST_CASE("a defer body runs where a path leaves its block", "[experiments][use-
     CHECK(count_of(result, "use-after") == 2);
 }
 
-TEST_CASE("each move of a name in one statement is counted", "[experiments][use-after-move]") {
+TEST_CASE("each move of a name in one statement is counted", "[use-after-move]") {
     const auto result = translate(take +
         "size: (move s: std::string) -> int = s.ssize();\n"                 // 3
         "f: () = {\n"                                                       // 4
@@ -395,7 +396,7 @@ TEST_CASE("each move of a name in one statement is counted", "[experiments][use-
     CHECK(count_of(result, "use-after") == 2);
 }
 
-TEST_CASE("move xs... moves each element of a pack", "[experiments][use-after-move][hunt]") {
+TEST_CASE("move xs... moves each element of a pack", "[use-after-move][hunt]") {
     const auto result = translate(
         "#include <string>\n"                                               // 1
         "sink: (move xs...: std::string) = { }\n"                           // 2
@@ -422,7 +423,7 @@ TEST_CASE("move xs... moves each element of a pack", "[experiments][use-after-mo
     CHECK(count_of(result, "use-after") == 3);
 }
 
-TEST_CASE("every binding form is followed", "[experiments][use-after-move]") {
+TEST_CASE("every binding form is followed", "[use-after-move]") {
     const auto result = translate(take +
         "#include <vector>\n"                                               // 3
         "f: (v: std::vector<std::string>) = {\n"                            // 4
@@ -441,7 +442,7 @@ TEST_CASE("every binding form is followed", "[experiments][use-after-move]") {
 }
 
 TEST_CASE("a loop nest is analyzed in time linear in its depth",
-          "[experiments][use-after-move][review][scaling]") {
+          "[use-after-move][review][scaling]") {
     // Four times the depth takes about four times as long; a quadratic pass takes 16.
     const auto run = [](int depth) {
         auto source = take + "f: (n: int) = {\n    s: std::string = \"a\";\n";
@@ -449,7 +450,7 @@ TEST_CASE("a loop nest is analyzed in time linear in its depth",
         source += "take(move s);\ns = \"b\";\n";
         for (auto level = 0; level < depth; ++level) source += "}\n";
         source += "}\n";
-        return [source = std::move(source)] { CHECK_FALSE(translate(source).has_errors()); };
+        return [source = std::move(source)] { CHECK(translate(source).diagnostics.empty()); };
     };
     const auto [small, large] = test_support::least_seconds(run(10), run(40));
     INFO(small << " s for depth 10, " << large << " s for depth 40");
@@ -457,7 +458,7 @@ TEST_CASE("a loop nest is analyzed in time linear in its depth",
 }
 
 TEST_CASE("only a name whose type is not a scalar is followed",
-          "[experiments][use-after-move][review]") {
+          "[use-after-move][review]") {
     const auto result = translate(take +
         "#include <tuple>\n"                                                  // 3
         "ti: (move v: int) = { }\n"                                           // 4
@@ -479,7 +480,7 @@ TEST_CASE("only a name whose type is not a scalar is followed",
 }
 
 TEST_CASE("a local at the end of a long chain of deduced copies is followed",
-          "[experiments][use-after-move][hunt]") {
+          "[use-after-move][hunt]") {
     auto source = take + "f: () = {\n    y0: std::string = \"a\";\n";  // 3, 4
     for (auto index = 1; index <= 40; ++index) {                     // 5 to 44
         source += "    y" + std::to_string(index) + " := y" + std::to_string(index - 1) + ";\n";
@@ -489,7 +490,7 @@ TEST_CASE("a local at the end of a long chain of deduced copies is followed",
     CHECK(count_of(result, "use-after") == 1);
 }
 
-TEST_CASE("inspect alternatives are exclusive paths", "[experiments][use-after-move][review]") {
+TEST_CASE("inspect alternatives are exclusive paths", "[use-after-move][review]") {
     const auto result = translate(take +
         "f: (n: int) -> int = {\n"                                                   // 3
         "    s: std::string = \"a\";\n"                                              // 4
@@ -509,7 +510,7 @@ TEST_CASE("inspect alternatives are exclusive paths", "[experiments][use-after-m
 }
 
 TEST_CASE("a move in a loop is reported once, at its next iteration",
-          "[experiments][use-after-move][review]") {
+          "[use-after-move][review]") {
     const auto result = translate(take +
         "#include <iostream>\n"                                    // 3
         "f: (n: int) = {\n"                                        // 4
@@ -531,7 +532,7 @@ TEST_CASE("a move in a loop is reported once, at its next iteration",
     CHECK(has_diagnostic(result, "move-in-loop", 14));
 }
 
-TEST_CASE("returning reads the named return values", "[experiments][use-after-move][review]") {
+TEST_CASE("returning reads the named return values", "[use-after-move][review]") {
     const auto result = translate(take +
         "f: () -> (r: std::string) = {\n"           // 3
         "    r = \"a\";\n"                          // 4
@@ -555,7 +556,7 @@ TEST_CASE("returning reads the named return values", "[experiments][use-after-mo
 }
 
 TEST_CASE("the early return of a hoisted try operator is a path",
-          "[experiments][use-after-move][try-operator][review]") {
+          "[use-after-move][try-operator][review]") {
     const auto result = translate(take +
         "#include <iostream>\n"                                          // 3
         "#include <optional>\n"                                          // 4
@@ -584,7 +585,7 @@ TEST_CASE("the early return of a hoisted try operator is a path",
 }
 
 TEST_CASE("a handler starts from every state its try block may throw from",
-          "[experiments][use-after-move][review]") {
+          "[use-after-move][review]") {
     const auto result = translate(take +
         "#include <iostream>\n"                                    // 3
         "f: () = {\n"                                              // 4
@@ -611,7 +612,7 @@ TEST_CASE("a handler starts from every state its try block may throw from",
 }
 
 TEST_CASE("a postcondition reads a moved parameter at every return",
-          "[experiments][use-after-move][hunt]") {
+          "[use-after-move][hunt]") {
     const auto result = translate(
         "g: (move s: std::string) = { }\n"
         "f: (move s: std::string, b: bool)\n"
@@ -628,7 +629,7 @@ TEST_CASE("a postcondition reads a moved parameter at every return",
 }
 
 TEST_CASE("a moved name is reported at its mention, also in a loop's condition or next clause",
-          "[experiments][use-after-move][hunt]") {
+          "[use-after-move][hunt]") {
     const auto result = translate(
         "look: (s: std::string) -> bool = true;\n"
         "f: (move s: std::string, move t: std::string) = {\n"
@@ -649,7 +650,7 @@ TEST_CASE("a moved name is reported at its mention, also in a loop's condition o
 }
 
 TEST_CASE("a moved name is reported at its mention in a capture or an interpolation",
-          "[experiments][use-after-move][hunt]") {
+          "[use-after-move][hunt]") {
     const auto result = translate(
         "f: (copy s: std::string) = { std::cout << s; }\n"
         "g: (move a: std::string, move b: std::string) = {\n"
@@ -667,7 +668,7 @@ TEST_CASE("a moved name is reported at its mention in a capture or an interpolat
 }
 
 TEST_CASE("a let-else name or a condition binding reads the local it refers into",
-          "[experiments][use-after-move][let-else][condition-bindings][hunt]") {
+          "[use-after-move][let-else][condition-bindings][hunt]") {
     const auto result = translate(
         "V: type == std::variant<int, std::string>;\n"                            // 1
         "take: (move v: V) -> int = 0;\n"                                         // 2
@@ -698,7 +699,7 @@ TEST_CASE("a let-else name or a condition binding reads the local it refers into
 }
 
 TEST_CASE("a standard class made by a constructor call is followed",
-          "[experiments][use-after-move][hunt]") {
+          "[use-after-move][hunt]") {
     const auto result = translate(
         "take: (move s: std::string) = { std::cout << s; }\n"
         "takev: (move v: std::vector<int>) = { }\n"
@@ -715,7 +716,7 @@ TEST_CASE("a standard class made by a constructor call is followed",
 }
 
 TEST_CASE("a use read before a move in the same statement is sequenced",
-          "[experiments][use-after-move][patterns][hunt]") {
+          "[use-after-move][patterns][hunt]") {
     const auto result = translate(
         "#include <string>\n"                                                    // 1
         "eat: (move s: std::string) -> bool = s.empty();\n"                      // 2
@@ -759,7 +760,7 @@ TEST_CASE("an out argument in a pattern after '|' does not initialize the altern
 }
 
 TEST_CASE("an inspect subject is read again after a move in a pattern or guard",
-          "[experiments][use-after-move][patterns][hunt]") {
+          "[use-after-move][patterns][hunt]") {
     const auto result = translate(
         "#include <string>\n"                                                    // 1
         "eat: (move s: std::string) -> bool = s.empty();\n"                      // 2
@@ -777,7 +778,7 @@ TEST_CASE("an inspect subject is read again after a move in a pattern or guard",
 }
 
 TEST_CASE("a move in a later operand of && or || is made on some paths",
-          "[experiments][use-after-move][hunt]") {
+          "[use-after-move][hunt]") {
     const auto result = translate(
         "#include <string>\n"                                                    // 1
         "eat: (move s: std::string) -> bool = s.empty();\n"                      // 2
@@ -796,7 +797,7 @@ TEST_CASE("a move in a later operand of && or || is made on some paths",
 }
 
 TEST_CASE("the bindings of a constructed std::tuple or std::pair are followed",
-          "[experiments][use-after-move][hunt]") {
+          "[use-after-move][hunt]") {
     const auto result = translate(take +
         "#include <tuple>\n"                                                  // 3
         "main: () = {\n"                                                      // 4
@@ -820,7 +821,6 @@ namespace {
 
 auto translated(const std::string& source) -> cppfrontier::translation_result {
     auto options = cppfrontier::translation_options{};
-    REQUIRE(options.experiments.enable("use-after-move"));
     auto result = cppfrontier::translator{}.translate_source(source, options);
     REQUIRE_FALSE(result.has_errors());
     return result;
@@ -855,7 +855,7 @@ auto name_node(std::uint32_t line, std::uint32_t column, std::uint32_t length = 
 }
 
 TEST_CASE("a name is followed when the facts give it a type that is not a scalar",
-          "[experiments][use-after-move]") {
+          "[use-after-move]") {
     auto known = cppfrontier::test::fake_facts{};
     const auto string = known.add_type({.cpp2 = "std::string", .cpp1 = "std::string"});
     const auto scalar = known.add_type({.cpp2 = "handle", .cpp1 = "handle", .scalar = true});
@@ -877,7 +877,7 @@ TEST_CASE("a name is followed when the facts give it a type that is not a scalar
 }
 
 TEST_CASE("a local declared without a value has the type written for it, not its Cpp1 wrapper's",
-          "[experiments][use-after-move]") {
+          "[use-after-move]") {
     auto known = cppfrontier::test::fake_facts{};
     const auto wrapper = known.add_type({.cpp2 = "cpp2::impl::deferred_init<int>",
                                          .cpp1 = "cpp2::impl::deferred_init<int>"});
@@ -894,7 +894,7 @@ TEST_CASE("a local declared without a value has the type written for it, not its
 }
 
 TEST_CASE("a template is checked in each instantiation, with the types of that instantiation",
-          "[experiments][use-after-move]") {
+          "[use-after-move]") {
     auto known = cppfrontier::test::fake_facts{};
     const auto string = known.add_type({.cpp2 = "std::string", .cpp1 = "std::string"});
     const auto integer = known.add_type({.cpp2 = "int", .cpp1 = "int", .scalar = true});
@@ -911,4 +911,57 @@ TEST_CASE("a template is checked in each instantiation, with the types of that i
     const auto found = check_with(result, known);
     REQUIRE(found.size() == 1);
     CHECK(found.front().message == "x was moved on line 2 and is used here (in `f<std::string>`)");
+}
+
+TEST_CASE("a call that gives a moved name a new value ends the moved state", "[use-after-move]") {
+    const auto result = translate(take +
+        "f: (inout in: std::istream) = {\n"
+        "    s: std::string = \"a\";\n"
+        "    take(move s);\n"
+        "    s.clear();\n"
+        "    take(move s);\n"
+        "    _ = std::getline(in, s);\n"
+        "    take(move s);\n"
+        "    in >> s;\n"
+        "    take(move s);\n"
+        "    _ = s.size();\n"                       // line 12
+        "    s.clear();\n"
+        "    while std::getline(in, s) && !s.empty() { take(move s); }\n"
+        "}\n");
+    for (const auto& issue : result.diagnostics) INFO(issue.message);
+    CHECK(count_of(result, "") == 1);
+    CHECK(has_diagnostic(result, "use-after-move", 12));
+}
+
+TEST_CASE("a move and a refill in one statement are taken in their order", "[use-after-move]") {
+    const auto result = translate(
+        "taken: (move s: std::string) -> bool = { return s.empty(); }\n"
+        "f: (inout in: std::istream) = {\n"
+        "    s: std::string = \"a\";\n"
+        "    if std::getline(in, s) && taken(move s) { }\n"
+        "    _ = s.size();\n"                       // line 5
+        "    t: std::string = \"a\";\n"
+        "    if taken(move t) && std::getline(in, t) && t.empty() { }\n"
+        "    u: std::string = \"a\";\n"
+        "    if std::getline(in, u) && taken(move u) && u.empty() { }\n"   // line 9
+        "}\n");
+    CHECK(count_of(result, "") == 2);
+    CHECK(has_diagnostic(result, "use-after-maybe-move", 5));
+    CHECK(has_diagnostic(result, "use-after-move", 9));
+}
+
+TEST_CASE("a comparison with nullptr is no use of a moved name", "[use-after-move]") {
+    const auto result = translate("#include <memory>\n"
+        "drop: (move p: std::unique_ptr<int>) = { _ = p.get(); }\n"
+        "f: () -> bool = {\n"
+        "    p := std::make_unique<int>(1);\n"
+        "    drop(move p);\n"
+        "    if p != nullptr { return false; }\n"
+        "    q := std::make_unique<int>(1);\n"
+        "    drop(move q);\n"
+        "    _ = q.get();\n"
+        "    return (p) == nullptr && nullptr == p;\n"
+        "}\n");
+    CHECK(count_of(result, "") == 1);
+    CHECK(has_diagnostic(result, "use-after-move", 9));
 }

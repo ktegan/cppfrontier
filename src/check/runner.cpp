@@ -59,20 +59,15 @@ auto check_try_return_type(const check_input& input, std::vector<diagnostic>& di
 // that Clang chose in each instantiation. (exclusivity.cpp)
 auto check_exclusivity(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
 
-// The `use-after-move` experiment: a use of a local or parameter after an
+// Unless `-no-use-after-move`: a use of a local or parameter after an
 // explicit move, on every path (`use-after-move`) or some
 // (`use-after-maybe-move`), and a move in a loop that the next iteration
 // uses (`move-in-loop`), of a name whose type is not a scalar in an
-// instantiation. With `linear`, it also checks the `@linear` values.
-// (use_after_move.cpp)
+// instantiation. With the `linear` experiment, also a value of a `@linear`
+// type that a path does not consume (`linear-not-consumed`) or consumes twice
+// (`linear-consumed-twice`), where a call consumes it when the function Clang
+// chose takes it `copy`, `move` or `forward`. (use_after_move.cpp)
 auto check_use_after_move(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
-
-// The `linear` experiment: a value of a `@linear` type that a path does not
-// consume (`linear-not-consumed`) or consumes twice (`linear-consumed-twice`),
-// where a call consumes it when the function Clang chose takes it `copy`,
-// `move` or `forward`. Under `use-after-move` its check does this.
-// (use_after_move.cpp)
-auto check_linear(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
 
 // Unless `-no-invalidated-view`: a use of a borrow after a non-const
 // use or the end of the object whose data it refers into, on every path
@@ -113,10 +108,7 @@ constexpr auto checks = std::array{
           .experiment = experiment_id{"try-operator"}, .run = check_try_return_type},
     check{.name = "exclusivity", .phase = check_phase::typed,
           .experiment = experiment_id{"exclusivity"}, .run = check_exclusivity},
-    check{.name = "use-after-move", .phase = check_phase::typed,
-          .experiment = experiment_id{"use-after-move"}, .run = check_use_after_move},
-    check{.name = "linear", .phase = check_phase::typed,
-          .experiment = experiment_id{"linear"}, .run = check_linear},
+    check{.name = "use-after-move", .phase = check_phase::typed, .run = check_use_after_move},
     check{.name = "invalidated-view", .phase = check_phase::typed, .run = check_invalidated_view},
 };
 

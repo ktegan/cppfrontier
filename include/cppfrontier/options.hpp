@@ -60,6 +60,9 @@ struct translation_options final {
     // with the function into one that outlives it is `escaping-borrow`; off
     // with `-no-escaping-store`.
     bool check_escaping_store = true;
+    // The typed check `use-after-move`, a warning on a use of a name after an
+    // explicit move; off with `-no-use-after-move`.
+    bool check_use_after_move = true;
     // Reads the standard library's borrow rules (runtime/borrow-rules.txt),
     // which every typed check reads; off with `-no-default-borrow-rules`.
     bool default_borrow_rules = true;

@@ -375,42 +375,15 @@ entry here is the reference for its exact rules and implementation.
   `delegate-enclosing-type`); its metafunctions are applied first, so the
   functions they generate are forwarded wherever it is declared.
   Touches `src/reflection.cpp` (`apply_delegate`).
-- [`use-after-move`](experiments/use-after-move.md) (none): a typed check (`check_use_after_move`),
-  which runs with Clang's check of the translation (not with `-translate-only`),
-  is a flow analysis of each function body that follows explicit moves
-  (`move x` arguments) of locals,
-  destructuring bindings, non-`in` parameters (of functions, statements,
-  range `for` loops and handlers), and captures `x$` within one call of
-  their function expression's body, whose type Clang gives as not a scalar
-  (moving a scalar copies it). A template is checked in each instantiation,
-  with the types of that instantiation, and a report names it, `(in
-  \`f<int>\`)`; a template that is not instantiated is not checked. A later mention before
-  the name is assigned again (`x = ...`, `out x`) is `use-after-move` when
-  every path moved it and `use-after-maybe-move` when some path did, reported
-  once per move; a name moved and mentioned again in one statement is
-  `use-after-move`, unless C++ reads the mention before the move (an earlier
-  operand of `&&` or `||`, an `inspect` subject before the value of an
-  alternative that binds nothing, an earlier alternative's pattern or guard). A mention
-  of a let-else name, a condition binding or a local of a type visibly a
-  reference reads the local it refers into. A loop is
-  analyzed again from the join of the states reaching it and its next
-  iteration: a use found there of a move made inside the loop is
-  `move-in-loop`, and after the loop the name may have been moved; a move
-  in the guard or value of a for-comprehension of a name declared outside
-  it is `move-in-loop` too. A path
-  that leaves (`return`, `break`, `continue`, `throw`, and the early return
-  of a hoisted `?`) does not reach the code after its statement; returning
-  reads the named return values and what the postconditions mention. Inspect alternatives are separate paths,
-  and a `try` handler starts from the join of the states the try block may
-  throw from. Touches `src/use_after_move.cpp`.
 - [`linear`](experiments/linear.md) (none): `@linear` rejects a copy `operator=` (`linear-copy`),
   generates a missing memberwise move constructor and move assignment,
   deletes the copy functions, and gives a type that writes no constructor a
   defaulted default constructor; it cannot follow a metafunction that
   generates the copy functions or leaves them to Cpp1, such as `@value` or
-  `@struct`, nor such a one follow it (`metafunction-combination`). The typed check of `use-after-move`
-  then follows each value of a `@linear` type of this translation unit
-  (without needing that experiment, as `check_linear`): a local, binding or
+  `@struct`, nor such a one follow it (`metafunction-combination`). The typed check
+  [`use-after-move`](language/use-after-move.md)
+  then follows each value of a `@linear` type of this translation unit,
+  also with `-no-use-after-move`, and reports it as an error: a local, binding or
   non-`in` parameter whose type Clang gives as that type, in each
   instantiation as for `use-after-move`, including a range
   `for` parameter over a `std::vector<T>`, and a let-else name whose value

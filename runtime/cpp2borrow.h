@@ -1,5 +1,5 @@
-// The borrow attributes of cppfrontier's invalidated-view check
-// (docs/language/invalidated-view.md), for Cpp1 headers. Each macro is the
+// The attributes that cppfrontier's typed checks read (docs/language/
+// invalidated-view.md, docs/language/use-after-move.md), for Cpp1 headers. Each macro is the
 // attribute where `__has_cpp_attribute` reports it, else the same marking as
 // a `clang::annotate` text, which cppfrontier reads alike, else nothing.
 // cppfrontier's Clang accepts `gsl::lifetime_const` and the `cpp2::`
@@ -43,6 +43,7 @@
 #define CPP2_TAKES_OWNERSHIP [[cpp2::takes_ownership]]
 #define CPP2_STORES_NONE [[cpp2::stores("none")]]
 #define CPP2_ERASES [[cpp2::erases]]
+#define CPP2_REINITIALIZES [[cpp2::reinitializes]]
 #elif CPP2_BORROW_HAS(clang::annotate)
 #define CPP2_LIFETIME_CONST [[clang::annotate("gsl::lifetime_const")]]
 #define CPP2_KEEPS_ADDRESSES [[clang::annotate("cpp2::lifetime_const(\"addresses\")")]]
@@ -56,6 +57,7 @@
 #define CPP2_TAKES_OWNERSHIP [[clang::annotate("cpp2::takes_ownership")]]
 #define CPP2_STORES_NONE [[clang::annotate("cpp2::stores(\"none\")")]]
 #define CPP2_ERASES [[clang::annotate("cpp2::erases")]]
+#define CPP2_REINITIALIZES [[clang::annotate("cpp2::reinitializes")]]
 #else
 #define CPP2_LIFETIME_CONST
 #define CPP2_KEEPS_ADDRESSES
@@ -69,6 +71,7 @@
 #define CPP2_TAKES_OWNERSHIP
 #define CPP2_STORES_NONE
 #define CPP2_ERASES
+#define CPP2_REINITIALIZES
 #endif
 
 #endif

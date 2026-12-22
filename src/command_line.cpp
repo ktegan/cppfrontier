@@ -234,6 +234,9 @@ auto parse_command_line(std::span<const std::string> arguments) -> command_line 
         else if (argument == "-no-escaping-store") {
             result.translation.check_escaping_store = false;
         }
+        else if (argument == "-no-use-after-move") {
+            result.translation.check_use_after_move = false;
+        }
         else if (argument == "-no-default-borrow-rules") {
             result.translation.default_borrow_rules = false;
         }
@@ -350,11 +353,13 @@ auto print_help(std::ostream& out) -> void {
         << "\nLanguage experiments, off by default (not in cppfront)\n"
         << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "experiment=name"
         << "Enable experiment 'name' - 'list' lists them, 'all' enables all\n"
-        << "\nBorrow checks (not in cppfront)\n"
+        << "\nBorrow and move checks (not in cppfront)\n"
         << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "no-invalidated-view"
         << "Do not report a use of a borrow after a change to what it refers into\n"
         << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "no-escaping-store"
         << "Do not report a borrow of a local stored where it outlives the function\n"
+        << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "no-use-after-move"
+        << "Do not warn of a use of a name after 'move' of it\n"
         << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "borrow-rules=path"
         << "Read borrow rules, markings of declarations, from 'path' too (repeatable)\n"
         << "  -no-default-borrow-rules\n  " << std::setw(static_cast<int>(width + 4)) << ""

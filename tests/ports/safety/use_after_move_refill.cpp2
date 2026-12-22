@@ -1,0 +1,49 @@
+// Check use-after-move (docs/language/use-after-move.md): a member marked
+// `clang::reinitializes` and a parameter marked `cpp2::reinitializes` give a
+// moved name a new value, as do those of the standard library that the
+// default borrow rules mark. The last use has no such marking.
+// expect-warning: (48,18): warning: b was moved on line 47 and is used here
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+#include "cpp2borrow.h"
+
+struct buffer {
+    std::string text;
+    [[clang::reinitializes]] void restart() { text = "new"; }
+    auto size() const { return text.size(); }
+};
+void fill(CPP2_REINITIALIZES std::string& s) { s = "filled"; }
+
+lines: (inout input: std::istream) -> std::vector<std::string> = {
+    all: std::vector<std::string> = ();
+    line: std::string = ();
+    while std::getline(input, line) && !line.empty() {
+        all.push_back(move line);
+    }
+    return all;
+}
+
+take: (move s: std::string) = { std::cout << s << "\n"; }
+drop: (move b: buffer) = { c := b; std::cout << c.text << "\n"; }
+
+main: () = {
+    input: std::istringstream = ("one\ntwo\n\nthree\n");
+    for lines(input) do (line) { std::cout << line << "\n"; }
+    std::cout << input.good() << "\n";
+    s: std::string = "a";
+    take(move s);
+    s.clear();
+    s += "b";
+    take(move s);
+    fill(s);
+    take(move s);
+    b: buffer = ();
+    b.restart();
+    drop(move b);
+    b.restart();
+    std::cout << b.size() << "\n";
+    drop(move b);
+    std::cout << b.size() << "\n";
+}

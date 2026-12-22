@@ -331,7 +331,7 @@ that caused it.
 | `mixed-is-as` | `is` and `as` mixed without parentheses | [experiments/condition-bindings.md, Grammar](experiments/condition-bindings.md#grammar) |
 | `mixed-sign-comparison` | (Clang) a comparison of a signed and an unsigned integer | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Comparisons |
 | `move-argument-held` | a local passed `move` at its last mention while a holder of it is used later or in the same statement; where the holder's type decides, the runtime's `last_use_argument` asserts it when that type does not own its data | [LANGUAGE.md, Moves and last use](LANGUAGE.md#moves-and-last-use): Statement parameters |
-| `move-in-loop` | a local moved in a loop and used moved-from on the next iteration | [experiments/comprehension.md, Rules and diagnostics](experiments/comprehension.md#rules-and-diagnostics) |
+| `move-in-loop` | a local moved in a loop and used moved-from on the next iteration | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Use after a move |
 | `move-only-held` | a local of a move-only type that a callee may copy, at its last mention while a holder of it is used later; where the holder's type decides, the runtime's `last_use_move_only` asserts it when that type does not own its data | [LANGUAGE.md, Moves and last use](LANGUAGE.md#moves-and-last-use): Statement parameters |
 | `named-return-body` | a function with named return values and no braced body |  |
 | `named-return-value` | a `return` with a value in a function with named return values |  |
@@ -538,8 +538,8 @@ that caused it.
 | `unterminated-try-body` | a `try` body without its `}` |  |
 | `unused-expression-statement` | a literal or name as a statement |  |
 | `unused-loop-label` | a loop name no `break` or `continue` uses | [LANGUAGE.md, Statements](LANGUAGE.md#statements): Loop names |
-| `use-after-maybe-move` | a local used after it may have been moved on some path | [experiments/use-after-move.md, What it enables](experiments/use-after-move.md#what-it-enables) |
-| `use-after-move` | a local used after it is moved | [experiments/use-after-move.md, Rules and diagnostics](experiments/use-after-move.md#rules-and-diagnostics) |
+| `use-after-maybe-move` | a local used after it may have been moved on some path | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Use after a move |
+| `use-after-move` | a local used after it is moved | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Use after a move |
 | `use-before-initialization` | a local, member, named return value or `out` parameter used before it is initialized | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): Members in a constructor |
 | `using-directive-in-type` | a using-directive in a type | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Access specifiers |
 | `value-after-as` | a value where `as` needs a type | [LANGUAGE.md, Types](LANGUAGE.md#types): `_` |

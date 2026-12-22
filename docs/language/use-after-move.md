@@ -1,50 +1,50 @@
 # `use-after-move`
 
-Enable with `-experiment=use-after-move`.
-Explores: a new feature.
+A check that is on by default and warns; off with `-no-use-after-move`.
+It is a typed check, so `-translate-only`, which does not ask Clang,
+reports nothing.
 
-## What it enables
+## What it reports
 
-A flow analysis of each function body, run as a typed check with Clang's
-check of the translation, that follows each explicit `move x` argument. After `f(move x)`, a mention of `x` before it
-is assigned again is an error: `use-after-move` when every path to the
-mention moved it, `use-after-maybe-move` when some path did. A name
-declared outside a loop and moved inside it, on a path that reaches its
-use on the next iteration, is `move-in-loop`, and so is a move in the
-guard or value of a for-comprehension of a name declared outside it. Each
-move is reported once.
+A flow analysis of each function body follows each explicit `move x`
+argument. After `f(move x)`, a mention of `x` before it has a new value is
+a warning: `use-after-move` when every path to the mention moved it,
+`use-after-maybe-move` when some path did. A name declared outside a loop
+and moved inside it, on a path that reaches its use on the next iteration,
+is `move-in-loop`, and so is a move in the guard or value of a
+for-comprehension of a name declared outside it. Each move is reported
+once. The generated Cpp1 is the same with the check on or off.
 
-The analysis follows locals, destructuring bindings and non-`in`
-parameters whose type Clang gives as not a scalar. Assigning the name again, `x = ...`, or passing it as `out x`,
-ends the moved state. The generated Cpp1 is unchanged; the experiment only
-adds diagnostics, and with `-translate-only`, which does not ask Clang,
-it adds none.
+It is a warning and not an error because the use is defined behavior: a
+standard library object that was moved from is valid, with an unspecified
+value, and some programs read one on purpose. A use of a consumed
+[`@linear`](../experiments/linear.md) value is an error.
 
 ## Why it is useful
 
 Cpp2 moves a name implicitly only at its definite last use, which is safe
 by construction. An explicit `move x` is the programmer's claim that `x`
-is not needed afterwards, and nothing checks that claim by default. A
+is not needed afterwards, and nothing else checks that claim. A
 later read sees a valid but unspecified value, often an empty string or
 container, so the bug shows up as wrong output far from its cause.
 
 The trade-off: the analysis is conservative about paths. A name moved on
-one branch and read after the join is rejected even when the program's
-logic guarantees the branch is not taken; the fix is to reassign it or to
-restructure the code.
+one branch and read after the join is reported even when the program's
+logic guarantees the branch is not taken; to silence it, assign the name
+again or restructure the code.
 
 ## Prior art
 
 - **Rust's borrow checker** rejects any use of a moved value (error E0382)
   unless it was assigned again, on every path, including moves in loops.
-  This experiment is the same rule for explicit moves only; Cpp2's
-  implicit last-use moves cannot be followed by a use.
+  This check is the same rule for explicit moves only, as a warning;
+  Cpp2's implicit last-use moves cannot be followed by a use.
 - **clang-tidy's `bugprone-use-after-move`** finds the same bug in Cpp1
   after `std::move` or `std::forward`. It treats assignment, `clear()` and
-  similar calls as reinitialization and reports a use on a later loop
-  iteration. It is a separate tool and does not recognize mutually
-  exclusive branches; here the check is part of translation and is joined
-  over the paths of the function.
+  similar calls, and `[[clang::reinitializes]]` members as
+  reinitialization, and also any call given the name as a non-const
+  reference or pointer. Here a call counts only when it is marked (Calls
+  that give a name a new value).
 
 ## Example
 
@@ -69,7 +69,7 @@ main: () = {
 }
 ```
 
-The Cpp1 is the same with and without the flag:
+The Cpp1:
 
 ```cpp
     send(outbox, std::move(msg));
@@ -83,7 +83,7 @@ Output:
 hello world
 ```
 
-Rejected: a read after a move, and a read after a move on one branch.
+Reported: a read after a move, and a read after a move on one branch.
 
 ```cpp
 main: (args) -> int = {
@@ -101,20 +101,19 @@ main: (args) -> int = {
 ```
 
 ```
-bad.cpp2:13:29: error: msg was moved on line 12 and is used here [use-after-move]
-bad.cpp2:18:18: error: note may have been moved on line 16 and is used here [use-after-maybe-move]
+bad.cpp2(13,29): warning: msg was moved on line 12 and is used here
+bad.cpp2(18,18): warning: note may have been moved on line 16 and is used here
 ```
 
-Without the flag this program translates, compiles and prints the
-moved-from string:
+The program compiles and prints the moved-from string:
 
 ```
 sent 
 7 1
 ```
 
-Rejected: a move inside a loop that the next iteration reads. The second
-loop assigns `reply` before each move, so it is accepted.
+Reported: a move inside a loop that the next iteration reads. The second
+loop assigns `reply` before each move, so it is not reported.
 
 ```cpp
 main: () = {
@@ -134,21 +133,36 @@ main: () = {
 ```
 
 ```
-loop.cpp2:14:27: error: line is moved inside a loop and is used moved-from on the next iteration [move-in-loop]
+loop.cpp2(14,27): warning: line is moved inside a loop and is used moved-from on the next iteration
 ```
 
-A loop that refills a name by passing it on, such as
-`std::getline(in, line)` after `lines.push_back(move line)`, is also
-`move-in-loop`: the analysis does not know that `getline` assigns `line`.
-Declare `line` inside the loop instead, so each iteration has its own:
+## Calls that give a name a new value
+
+`x = value` and an `out x` argument give `x` a new value. So does a call
+of a function marked as doing so whatever the value was before:
+
+- `x.f()` where `f` is a member function marked `[[clang::reinitializes]]`,
+  Clang's attribute;
+- `f(x)` where the parameter is marked `[[cpp2::reinitializes]]`, in a
+  header also compiled elsewhere `CPP2_REINITIALIZES` of `cpp2borrow.h`.
+
+Both are read from a Cpp1 declaration or a
+[borrow rules file](invalidated-view.md#borrow-rules-files), as
+`lib::pool::drain clang::reinitializes` or
+`lib::read(_, [[cpp2::reinitializes]] _)`. The default rules
+(`runtime/borrow-rules.txt`) mark `clear`, `assign` and `assign_range` of
+the containers and strings, `reset` and `emplace` of the smart pointers,
+`std::optional`, `std::any` and `std::variant`, and the string that
+`std::getline` or `>>` reads into. So this loop has no report:
 
 ```cpp
-while in.good() {
-    line: std::string = ();
-    std::getline(in, line);
+while std::getline(in, line) && !line.empty() {
     lines.push_back(move line);
 }
 ```
+
+A Cpp2 function says the same with an `out` parameter. An `inout`
+parameter reads its argument, so passing a moved name to one is a use.
 
 ## Rules and diagnostics
 
@@ -168,14 +182,20 @@ while in.good() {
 - A translation with errors before Clang (the translator's own) runs no
   typed check, so it reports no move diagnostics.
 - A mention of a name that refers into a local reads that local: a
-  let-else name ([`let-else`](let-else.md)), a condition binding
-  ([`condition-bindings`](condition-bindings.md)) or a local whose type is
+  let-else name ([`let-else`](../experiments/let-else.md)), a condition binding
+  ([`condition-bindings`](../experiments/condition-bindings.md)) or a local whose type is
   visibly a reference. So after `n := v as T else { ... }` and
   `take(move v);`, a use of `n` is `use-after-move` of `v`.
 - A move is an explicit `move x` argument, or `move xs...`, which moves
   each element of the pack `xs`. Cpp2's implicit moves at a
   definite last use need no check.
-- `x = value` and an `out x` argument make `x` usable again.
+- `x = value`, an `out x` argument and a marked call (Calls that give a
+  name a new value) make `x` usable again. In one statement, one that is
+  evaluated before a mention or a move, as an earlier operand of `&&`,
+  applies to it.
+- `x == nullptr` and `x != nullptr` are no use of `x`: they ask whether a
+  pointer was moved from, and a moved `std::unique_ptr` or
+  `std::shared_ptr` is null.
 - At a join of paths, a name moved on every incoming path is moved, and on
   some path maybe moved.
 - `return`, `break`, `continue` and `throw` end a path, so a move followed
@@ -190,14 +210,14 @@ while in.good() {
   the state after each statement of the try block. After the `try`
   statement, the state is the join of the end of the try block and of each
   handler.
-- Under [`try-operator`](try-operator.md), the operands of a statement's
+- Under [`try-operator`](../experiments/try-operator.md), the operands of a statement's
   `?`s are evaluated before the rest of it, in the order they are hoisted,
   and the function may return after each one: the defers run and the named
   return values are read on that path.
 - A loop is analysed again from the join of the state entering it and the
   state at the end of its body. After the loop, a name moved inside it may
   have been moved.
-- A [`defer`](defer.md) body runs at the end of its block, so it sees the
+- A [`defer`](../experiments/defer.md) body runs at the end of its block, so it sees the
   moves made after the `defer` statement.
 - Each move is reported at most once, at the first mention after it. For
   a move in a loop that is the `move-in-loop` at the next iteration, so a
@@ -221,16 +241,15 @@ Diagnostics:
 - `move-in-loop`: a name declared outside a loop is moved inside it and
   used, without being assigned again, on the next iteration; or a name
   declared outside a for-comprehension (experiment
-  [`comprehension`](comprehension.md)) is moved in its guard or value,
+  [`comprehension`](../experiments/comprehension.md)) is moved in its guard or value,
   which are evaluated once per element.
 
-[`linear`](linear.md) uses the same analysis for `@linear` values, with or
-without this experiment.
+[`linear`](../experiments/linear.md) uses the same analysis for `@linear`
+values, also with `-no-use-after-move`, and reports them as errors.
 
-Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
-
-Tests: [`use_after_move.cpp2`](../../tests/ports/experiments/use_after_move.cpp2),
-[`use_after_move_error.cpp2`](../../tests/ports/experiments/use_after_move_error.cpp2),
-[`use_after_move_capture.cpp2`](../../tests/ports/experiments/use_after_move_capture.cpp2),
-[`use_after_move_capture_error.cpp2`](../../tests/ports/experiments/use_after_move_capture_error.cpp2),
-[`experiment_use_after_move_test.cpp`](../../tests/unit/experiment_use_after_move_test.cpp).
+Tests: [`use_after_move.cpp2`](../../tests/ports/safety/use_after_move.cpp2),
+[`use_after_move_warning.cpp2`](../../tests/ports/safety/use_after_move_warning.cpp2),
+[`use_after_move_refill.cpp2`](../../tests/ports/safety/use_after_move_refill.cpp2),
+[`use_after_move_capture.cpp2`](../../tests/ports/safety/use_after_move_capture.cpp2),
+[`use_after_move_capture_warning.cpp2`](../../tests/ports/safety/use_after_move_capture_warning.cpp2),
+[`use_after_move_test.cpp`](../../tests/unit/use_after_move_test.cpp).

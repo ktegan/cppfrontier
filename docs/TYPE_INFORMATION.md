@@ -587,7 +587,7 @@ not with `-translate-only` and not on a translation with other errors.
 The opt-in experiments ([EXPERIMENTS.md](EXPERIMENTS.md)) rely on what is
 known in this translation unit:
 
-- `use-after-move` and `linear` are typed checks: they read each name's
+- `linear` is a typed check, with `use-after-move`: they read each name's
   type and each callee's parameter passing from Clang, in each
   instantiation, so they report nothing with `-translate-only`. The
   translator's own checks know a type when it is

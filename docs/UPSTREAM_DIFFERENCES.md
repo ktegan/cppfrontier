@@ -3028,6 +3028,12 @@ these differences.
   parameter `out parameter x` and a named return `named return value r`,
   where upstream says `local variable` for both (`branch_leaves_uninitialized`
   port).
+- A mention of a local or parameter after an explicit `move x`, before it
+  has a new value, is a warning: `use-after-move`, `use-after-maybe-move`
+  or, on a loop's next iteration, `move-in-loop`
+  ([language/use-after-move.md](language/use-after-move.md));
+  `-no-use-after-move` turns it off. Upstream has no such warning
+  (`use_after_move` port).
 - The warning `member-copied-not-moved` names a read `p.m` of a `move`
   parameter `p` that copies because it is not `p`'s last use. Upstream has no
   such warning (`member_copied_not_moved` port).

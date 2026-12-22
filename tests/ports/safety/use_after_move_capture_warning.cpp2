@@ -1,0 +1,30 @@
+// Check use-after-move (docs/language/use-after-move.md): a capture `s$` is
+// followed in its function expression's body like a local, within one call of
+// the body. use_after_move_capture.cpp2 holds the accepted uses.
+// expect-warning: (15,22): warning: s$ was moved on line 14 and is used here
+// expect-warning: (21,22): warning: t$ may have been moved on line 20 and is used here
+// expect-warning: (26,23): warning: s$ is moved inside a loop and is used moved-from on the next iteration
+#include <string>
+
+take: (move s: std::string) = { _ = s; }
+
+main: () = {
+    s: std::string = "hello";
+    f := :() = {
+        take(move s$);
+        std::cout << s$.size() << "\n";
+    };
+    f();
+    t: std::string = "x";
+    g := :() = {
+        if t$.empty() { take(move t$); }
+        std::cout << t$ << "\n";
+    };
+    g();
+    h := :() = {
+        for (1, 2) do (i) {
+            take(move s$);
+        }
+    };
+    h();
+}

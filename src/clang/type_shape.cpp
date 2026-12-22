@@ -118,14 +118,15 @@ auto type_shape::marks(const NamedDecl* declaration, const CXXRecordDecl* object
     if (function) {
         result.this_bound = result.this_bound || object_lifetimebound(function);
         const auto* written = cast<FunctionDecl>(pattern);
+        result.reinitializes_this = result.reinitializes_this || written->hasAttr<ReinitializesAttr>();
         for (unsigned index = 0; index < function->getNumParams(); ++index) {
             if (written_attribute<LifetimeBoundAttr>(function->getParamDecl(index))) result.bound.push_back(index);
             if (index >= written->getNumParams()) continue;
             for (const auto* annotation : written->getParamDecl(index)->specific_attrs<AnnotateAttr>()) {
                 auto marks = borrow_marks{};
-                if (!add_borrow_marking(annotation->getAnnotation(), marks) && marks.takes_ownership) {
-                    result.owning.push_back(index);
-                }
+                if (add_borrow_marking(annotation->getAnnotation(), marks)) continue;
+                if (marks.takes_ownership) result.owning.push_back(index);
+                if (marks.reinitializes) result.reinitialized.push_back(index);
             }
         }
     }
@@ -154,6 +155,9 @@ auto type_shape::marks(const NamedDecl* declaration, const CXXRecordDecl* object
             result.bound.insert(result.bound.end(), marks.bound.begin(), marks.bound.end());
             result.captured.insert(result.captured.end(), marks.captured.begin(), marks.captured.end());
             result.owning.insert(result.owning.end(), marks.owning.begin(), marks.owning.end());
+            result.reinitializes_this = result.reinitializes_this || marks.reinitializes_this;
+            result.reinitialized.insert(result.reinitialized.end(), marks.reinitialized.begin(),
+                                        marks.reinitialized.end());
         }
     }
     // `clang::lifetime_capture_by(this)` on the function: on each reference

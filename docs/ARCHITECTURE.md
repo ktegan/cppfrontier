@@ -46,9 +46,10 @@ source bytes
   -> run_checks(typed): the registered typed checks, with the facts, on the
      file's program and each header's (`file_facts`), in each
      instantiation: check_pointer_safety (null, arithmetic and bitwise
-     operations on pointers), check_operand_types, check_dangling_views, and
-     the experiments' check_inspect_exhaustiveness, check_try_return_type,
-     check_exclusivity, check_use_after_move and check_linear
+     operations on pointers), check_operand_types, check_dangling_views,
+     check_invalidated_view, check_use_after_move, and the experiments'
+     check_inspect_exhaustiveness, check_try_return_type and
+     check_exclusivity
 ```
 
 `translator::translate_source` runs the pipeline through `emit_cpp1` and
@@ -182,8 +183,8 @@ The project, its namespace, include paths and targets are named
 - `src/exclusivity.cpp`: `check_exclusivity`, the `exclusivity` experiment's
   typed check that an `inout`, `out` or `move` argument is not used by
   another argument, with the passing of the callee Clang chose.
-- `src/use_after_move.cpp`: `check_use_after_move` and `check_linear`, the
-  `use-after-move` and `linear` experiments' flow analysis of each function
+- `src/use_after_move.cpp`: `check_use_after_move`, the flow analysis of
+  the `use-after-move` check and the `linear` experiment, of each function
   body (a client of `flow::forward_analysis`) in each instantiation, with
   the types (scalar, `@linear`, owning or viewing) and the parameter
   passings of the callees Clang chose from the facts.
@@ -1191,7 +1192,10 @@ the example to copy.
 - `check_invalidated_view` (default `true`, CLI `-no-invalidated-view`)
   runs the typed check `invalidated-view`; with it `check_escaping_store`
   (default `true`, CLI `-no-escaping-store`) reports a borrow of a local
-  stored where it outlives the function. `default_borrow_rules` (default
+  stored where it outlives the function.
+- `check_use_after_move` (default `true`, CLI `-no-use-after-move`) runs
+  the typed check `use-after-move`, a warning.
+- `default_borrow_rules` (default
   `true`, CLI `-no-default-borrow-rules`) loads `runtime/borrow-rules.txt`,
   the standard library's markings, and `borrow_rules` (CLI
   `-borrow-rules=path`) adds rules files; every typed check reads their

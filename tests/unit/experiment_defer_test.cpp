@@ -230,7 +230,6 @@ TEST_CASE("a defer sees the name a return copies, and the return still consumes 
           "[experiments][defer][hunt]") {
     auto options = cppfrontier::translation_options{};
     REQUIRE(options.experiments.enable("defer"));
-    REQUIRE(options.experiments.enable("use-after-move"));
     REQUIRE(options.experiments.enable("linear"));
     const auto result = cppfrontier::test::translate_typed(
         "#include <iostream>\n"                                         // 1

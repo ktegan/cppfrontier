@@ -161,8 +161,8 @@ a variable.
   comprehension. It is not a mention of the outer name for the safety
   analyses, and it is rendered unchanged.
 - The guard and value are evaluated once per element, so a `move` there of
-  a name declared outside the comprehension is `move-in-loop` (experiment
-  [`use-after-move`](use-after-move.md)), and passing on a `@linear` value
+  a name declared outside the comprehension is `move-in-loop`
+  ([`use-after-move`](../language/use-after-move.md)), and passing on a `@linear` value
   declared outside it is `linear-consumed-twice`. Initializing a local
   declared outside it there, by assignment or as an `out` argument, is
   `initialization-in-loop`. The range is evaluated once and may be moved.
@@ -175,8 +175,8 @@ a variable.
   is not a last use. When the source is visibly a range, a list, a `..<` or
   `..=` range, or of a standard container or string type, a mention of
   such a local reads the locals the comprehension mentions, so after
-  `take(move s)`, `for ys do (y) ...` is a use of the moved `s` (experiment
-  [`use-after-move`](use-after-move.md)); a comprehension over an optional,
+  `take(move s)`, `for ys do (y) ...` is a use of the moved `s`
+  ([`use-after-move`](../language/use-after-move.md)); a comprehension over an optional,
   expected or unknown source is not, as one over an optional holds its value.
 - A range source is held as `std::views::all` holds it, or referred to when
   it is an lvalue that cannot be held that way, such as a comprehension

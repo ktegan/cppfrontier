@@ -193,7 +193,7 @@ is always an identifier.
 - A name the body mentions has no definite last use in the defer's block,
   so it is not moved from there; the deferred code still reads it after
   the block's last statement.
-- The safety analyses (definite initialization, and `use-after-move` and
+- The safety analyses (definite initialization, `use-after-move`, and
   `linear` when enabled) analyze the body where a path leaves the block:
   at its end and at each `return`, `break` and `continue`, in reverse
   order of registration. An assignment in the body constructs a deferred
