@@ -538,6 +538,7 @@ that caused it.
 | `unterminated-try-body` | a `try` body without its `}` |  |
 | `unused-expression-statement` | a literal or name as a statement |  |
 | `unused-loop-label` | a loop name no `break` or `continue` uses | [LANGUAGE.md, Statements](LANGUAGE.md#statements): Loop names |
+| `upstream-meaning` | (-upstream-warnings) code that upstream cppfront accepts too and gives another meaning |  |
 | `use-after-maybe-move` | a local used after it may have been moved on some path | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Use after a move |
 | `use-after-move` | a local used after it is moved | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Use after a move |
 | `use-before-initialization` | a local, member, named return value or `out` parameter used before it is initialized | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): Members in a constructor |

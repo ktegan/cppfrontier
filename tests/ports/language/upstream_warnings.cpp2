@@ -1,0 +1,30 @@
+// `-upstream-warnings` (docs/UPSTREAM_DIFFERENCES.md) warns of code that
+// upstream cppfront accepts too and gives another meaning: an operator after
+// the value of an `is` test, a `for` range in parentheses, and a `next` clause
+// that names an object the loop parameter hides.
+// flags: -upstream-warnings
+// expect-warning: (19,21): warning: this is '(x is 1) + ...', and in cppfront 'x is (1 + ...)' - write the parentheses
+// expect-warning: (20,12): warning: this is '(x is 1) && ...', and in cppfront 'x is (1 && ...)' - write the parentheses
+// expect-warning: (21,32): warning: this is '(a is -1) || ...', and in cppfront 'a is (-1 || ...)' - write the parentheses
+// expect-warning: (25,9): warning: this loop iterates over 'v', and in cppfront over a list whose one element is 'v' - write 'for v'
+// expect-warning: (28,16): warning: 'i' in this 'next' clause is the one declared outside the loop, and in cppfront the loop's parameter - give one of them another name
+#include <iostream>
+#include <vector>
+
+main: () = {
+    x: int = 1;
+    y: int = 2;
+    v: std::vector<int> = (1, 2, 3);
+    n: int = 0;
+    std::cout << (x is 1 + 1) << "\n";
+    b := x is 1 && y is 2;
+    f := :(a: int) -> bool = a is -1 || a is 1;
+    // The same in cppfront.
+    c := (x is 1) && x is int && y is 2;
+    d := b is true && c;
+    for (v) do (_) { n++; }
+    for (x, y) do (_) { n++; }
+    i: int = 0;
+    for v next i++ do (copy i) { _ = i; }
+    std::cout << b << c << d << f(x) << " " << n << " " << i << "\n";
+}

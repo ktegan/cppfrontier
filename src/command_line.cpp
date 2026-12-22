@@ -237,6 +237,9 @@ auto parse_command_line(std::span<const std::string> arguments) -> command_line 
         else if (argument == "-no-use-after-move") {
             result.translation.check_use_after_move = false;
         }
+        else if (argument == "-upstream-warnings") {
+            result.translation.upstream_warnings = true;
+        }
         else if (argument == "-no-default-borrow-rules") {
             result.translation.default_borrow_rules = false;
         }
@@ -350,6 +353,9 @@ auto print_help(std::ostream& out) -> void {
     out << "\nArithmetic checks, off by default (not in cppfront)\n"
         << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "checked-arithmetic"
         << "Report integer overflow, an out-of-range shift count or T(x) conversion\n"
+        << "\nMigration warnings, off by default (not in cppfront)\n"
+        << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "upstream-warnings"
+        << "Warn of code that cppfront accepts too and gives another meaning\n"
         << "\nLanguage experiments, off by default (not in cppfront)\n"
         << "  -" << std::setw(static_cast<int>(width + 3)) << std::left << "experiment=name"
         << "Enable experiment 'name' - 'list' lists them, 'all' enables all\n"

@@ -481,6 +481,7 @@ The project, its namespace, include paths and targets are named
     own-name initializers, captures, namespace names, deduced lists, deferred
     references, `out` arguments for the plan, and `check_object_names`, a
     registered check.
+  - `upstream_meaning.cpp`: `check_upstream_meaning`, a registered check.
 - `src/flow/`: the flow analysis of a Cpp2 function body.
   `cfg.*` holds the evaluation order of an expression (`sequenced`,
   `read_before`, `evaluates_out`, `evaluation_groups` split at an early
@@ -1195,6 +1196,9 @@ the example to copy.
   stored where it outlives the function.
 - `check_use_after_move` (default `true`, CLI `-no-use-after-move`) runs
   the typed check `use-after-move`, a warning.
+- `upstream_warnings` (default `false`, CLI `-upstream-warnings`) runs the
+  check `upstream-meaning`, which warns of code that upstream accepts too and
+  gives another meaning ([UPSTREAM_DIFFERENCES.md](UPSTREAM_DIFFERENCES.md)).
 - `default_borrow_rules` (default
   `true`, CLI `-no-default-borrow-rules`) loads `runtime/borrow-rules.txt`,
   the standard library's markings, and `borrow_rules` (CLI

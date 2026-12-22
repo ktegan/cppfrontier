@@ -526,6 +526,7 @@ unterminated-template-parameters a template parameter list without its `>`
 unterminated-try-body a `try` body without its `}`
 unused-expression-statement a literal or name as a statement
 unused-loop-label a loop name no `break` or `continue` uses
+upstream-meaning (-upstream-warnings) code that upstream cppfront accepts too and gives another meaning
 use-after-maybe-move a local used after it may have been moved on some path
 use-after-move a local used after it is moved
 use-before-initialization a local, member, named return value or `out` parameter used before it is initialized

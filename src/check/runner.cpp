@@ -19,6 +19,10 @@ auto check_constraints(const check_input& input, std::vector<diagnostic>& diagno
 // of a namespace named with `.`, `N.x`. (check/language_rules.cpp)
 auto check_object_names(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
 
+// With `-upstream-warnings`: code that upstream cppfront accepts too and
+// gives another meaning. (check/upstream_meaning.cpp)
+auto check_upstream_meaning(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
+
 // Null initialization and assignment, arithmetic and bitwise operations on
 // pointers. (check/pointer_checks.cpp)
 auto check_pointer_safety(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
@@ -94,6 +98,7 @@ constexpr auto checks = std::array{
     // A parameter list or base that recovery skipped may leave `this` undeclared.
     check{.name = "object-names", .phase = check_phase::pre_clang, .run = check_object_names,
           .after_errors = false},
+    check{.name = "upstream-meaning", .phase = check_phase::pre_clang, .run = check_upstream_meaning},
     check{.name = "pointer-safety", .phase = check_phase::typed, .run = check_pointer_safety},
     check{.name = "operand-types", .phase = check_phase::typed, .run = check_operand_types},
     check{.name = "dangling-views", .phase = check_phase::typed, .run = check_dangling_views},

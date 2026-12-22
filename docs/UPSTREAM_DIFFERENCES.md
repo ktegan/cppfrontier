@@ -14,6 +14,13 @@ semantics, except where listed below, but it is not byte-for-byte identical to
 upstream's output. [UPSTREAM_AUDIT.md](UPSTREAM_AUDIT.md) records the upstream
 source, the evidence and the tests for each item.
 
+Three constructs compile under both and mean something else here: an
+operator after the value of an `is` test, `x is 1 + 1`; a `for` range in
+parentheses, `for (v) do`; and a `next` clause that names an object the loop
+parameter hides, `for v next i++ do (copy i)`. With `-upstream-warnings`,
+which is off by default, each is an `upstream-meaning` warning that says both
+meanings (`upstream_warnings` port).
+
 Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 
 ## Accepted where upstream rejects or miscompiles

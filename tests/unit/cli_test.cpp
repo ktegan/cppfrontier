@@ -474,7 +474,7 @@ TEST_CASE("CLI -checked-arithmetic checks arithmetic, which no experiment enable
         const auto cpp1 = test_support::read_file(scratch / "add.cpp");
         CHECK((cpp1.find("cpp2::checked_add(a, b)") != std::string::npos) == (std::string_view{flag} == "-checked-arithmetic"));
     }
-    for (const auto* name : {"checked-arithmetic", "invalidated-view", "escaping-store", "use-after-move", "next-list", "unsafe"}) {
+    for (const auto* name : {"checked-arithmetic", "invalidated-view", "escaping-store", "use-after-move", "upstream-warnings", "next-list", "unsafe"}) {
         CAPTURE(name);
         const auto run = run_cli(scratch, {"-cwd", scratch.string(), "-translate-only",
                                            "-experiment=" + std::string{name}, "add.cpp2"});

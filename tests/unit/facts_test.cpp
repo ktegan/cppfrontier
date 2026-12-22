@@ -107,7 +107,7 @@ TEST_CASE("the registry runs its checks in order, the typed ones after Clang", "
         CHECK(entry.run != nullptr);
         names.push_back(entry.name);
     }
-    CHECK(names == std::vector<std::string_view>{"constraints", "object-names", "pointer-safety",
+    CHECK(names == std::vector<std::string_view>{"constraints", "object-names", "upstream-meaning", "pointer-safety",
                                                  "operand-types", "dangling-views", "returned-views",
                                                  "inspect-patterns", "try-operator",
                                                  "inspect-exhaustiveness", "try-return-type",

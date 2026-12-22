@@ -85,6 +85,7 @@ add_library(cppfrontier
   src/check/dangling.cpp
   src/check/holder_sites.cpp
   src/check/language_rules.cpp
+  src/check/upstream_meaning.cpp
   src/check/pointer_checks.cpp
   src/check/dangling_views.cpp
   src/flow/cfg.cpp
