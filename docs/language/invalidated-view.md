@@ -331,9 +331,10 @@ public:
 Without a marking, a function's result borrows what its type says: a
 reference or a pointer borrows an address of what its object or its
 `lifetimebound` arguments own, a class that is a borrow a position. With
-`-strict-borrows`, a Cpp1 free function with no body, borrow rule or
-attribute also returns a borrow of every argument it takes by reference
-or pointer, P1179's default; otherwise its result borrows none of them. A
+`-strict-borrows`, a Cpp1 function with no body, borrow rule or
+attribute, a member function as a free one, also returns a borrow of every
+argument it takes by reference or pointer, P1179's default; otherwise its
+result borrows none of them. A
 pointer argument to an owner is borrowed as a reference to it is: what
 `std::get_if<0>(v&)` returns borrows the alternative inside `v`, which
 `v = x` invalidates.

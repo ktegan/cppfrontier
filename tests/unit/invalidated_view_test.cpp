@@ -1249,6 +1249,7 @@ TEST_CASE("strict borrows take a function nothing describes to return a borrow o
           "[invalidated-view]") {
     const auto source = std::string{R"(const int& pick(const std::vector<int>& v);
 const int* find_in(const std::vector<int>* v);
+struct finder { const int* first(const std::vector<int>& v) const; };
 main: () = {
     v: std::vector<int> = (1, 2);
     r := pick(v)&;
@@ -1257,6 +1258,10 @@ main: () = {
     q := find_in(v&);
     v.push_back(4);
     std::cout << q*;
+    f: finder = ();
+    s := f.first(v);
+    v.push_back(5);
+    std::cout << s*;
 }
 )"};
     CHECK(views(translate(source)).empty());
@@ -1264,9 +1269,10 @@ main: () = {
     options.strict_borrows = true;
     const auto result = cppfrontier::test::translate_typed(source, options);
     INFO(Catch::rangeToString(views(result)));
-    CHECK(has(result, "invalidated-view", 7));
-    CHECK(has(result, "invalidated-view", 10));
-    CHECK(views(result).size() == 2);
+    CHECK(has(result, "invalidated-view", 8));
+    CHECK(has(result, "invalidated-view", 11));
+    CHECK(has(result, "invalidated-view", 15));
+    CHECK(views(result).size() == 3);
 }
 
 TEST_CASE("a reference member is a pointer member that is never null", "[invalidated-view]") {

@@ -254,6 +254,8 @@ struct body_effect final {
         place from;
     };
     bool known = false;
+    // A const member function with no body: its changes are taken from `const`, its result from nothing.
+    bool bodiless = false;
     std::vector<place> changes;
     std::vector<store> stores;
     bool stores_known = true;

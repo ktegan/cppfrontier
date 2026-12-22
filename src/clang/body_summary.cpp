@@ -729,6 +729,7 @@ auto body_summaries::without_body(const FunctionDecl* function) -> const body_ef
     // what it is given by non-const reference or pointer.
     auto result = body_effect{};
     result.known = true;
+    result.bodiless = true;
     auto paths = std::vector<std::string>{};
     mutable_owners(shapes_, method->getParent()->getDefinition(), "", paths);
     for (auto& path : paths) result.changes.push_back({object_operand, 0, std::move(path), true, true, true});

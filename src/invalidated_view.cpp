@@ -1708,10 +1708,10 @@ private:
             const auto by_reference = index < callee.parameters.size() &&
                 (callee.parameters[index] != passing::copy ||
                  (index < callee.parameter_types.size() && info(callee.parameter_types[index]).may_refer));
-            // P1179's default, with `-strict-borrows`: a free function whose body,
+            // P1179's default, with `-strict-borrows`: a function whose body,
             // rules and attributes say nothing returns a borrow of its arguments.
-            const auto strict = in_.input.options.strict_borrows && !callee.object && !described && !effect.known;
-            if (!bound && !((described || strict) && !callee.object && by_reference &&
+            const auto strict = in_.input.options.strict_borrows && !described && (!effect.known || effect.bodiless);
+            if (!bound && !(((described && !callee.object) || strict) && by_reference &&
                             !name.starts_with("std::ranges::"))) {
                 continue;
             }
