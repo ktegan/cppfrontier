@@ -125,6 +125,23 @@ main: () = {
     CHECK(program.round.sites.size() == 2);
 }
 
+TEST_CASE("a last use that a constructor takes by non-const lvalue reference in a braced initializer is kept unmoved",
+          "[decision-round]") {
+    const auto program = decided{R"(
+struct two { int* a; int* b; two(int& x, int& y) : a(&x), b(&y) {} };
+main: () = {
+    a := 1;
+    b := 2;
+    h: two = (a, b);
+    std::cout << h.a*;
+}
+)"};
+    INFO(program.cpp1);
+    CHECK(program.round.rounds == 2);
+    CHECK(program.errors() == 0);
+    CHECK(program.has("two h {a, b}"));
+}
+
 TEST_CASE("a last use with an rvalue reference overload stays moved", "[decision-round]") {
     const auto program = decided{R"(
 void sink(std::string& s) { std::cout << "lvalue " << s; }

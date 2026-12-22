@@ -293,16 +293,19 @@ auto table() -> const std::map<unsigned, phrase_function>& {
         {diag::err_ovl_no_viable_function_in_init, [](const clang_report_group& group, node_kind) -> phrased {
             static const auto counts =
                 std::regex{R"(requires (single argument|(at least |at most |)\d+ arguments?)[^,]*, but (\d+))"};
+            // The counts, when every candidate takes another number of arguments.
             auto takes = std::set<std::string>{};
             auto given = std::string{};
+            auto other = false;
             for (const auto& note : group.notes) {
                 auto match = std::smatch{};
                 if (std::regex_search(note.message, match, counts)) {
                     takes.insert(match[1] == "single argument" ? "1 argument" : match[1].str());
                     given = match[3];
                 }
+                else if (note.message.starts_with("candidate")) other = true;
             }
-            if (!given.empty()) {
+            if (!given.empty() && !other) {
                 auto list = std::string{};
                 for (const auto& value : takes) list += (list.empty() ? "" : " or ") + value;
                 return {.code = "constructor-arguments",

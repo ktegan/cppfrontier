@@ -68,6 +68,22 @@ main: () = {
                                                "namespace 'std' has no member 'strng'; did you mean 'string'?"});
 }
 
+TEST_CASE("a constructor count mismatch is named only when no candidate takes that many arguments",
+          "[clang-diag]") {
+    const auto diagnostics = cppfrontier::test::compile_phrased(R"(struct two { two(int& x, int& y); };
+struct one { one(int x); };
+main: () = {
+    a: two = (1, 2);
+    b: one = (1, 2);
+}
+)", {}).diagnostics;
+    auto messages = std::vector<std::string>{};
+    for (const auto& value : diagnostics) messages.push_back(value.message);
+    CHECK(messages == std::vector<std::string>{"no constructor of 'two' accepts these arguments",
+                                               "'one' cannot be constructed from 2 arguments; its constructors "
+                                               "take 1 argument"});
+}
+
 namespace {
 
 // The diagnostics of a program with `prelude` before it whose holder `h`,

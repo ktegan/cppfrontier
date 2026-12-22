@@ -288,6 +288,24 @@ private:
                 if (!declaration) return std::nullopt;
                 return other("initializes a declaration");
             }
+            // An item of a braced initializer of a variable that no constructor
+            // accepts, `h: two = (a, b);`: the constructor it would call unmoved.
+            if (const auto* list = dyn_cast<InitListExpr>(above); list && list->getType()->isVoidType()) {
+                const Decl* holder = nullptr;
+                const auto* recovery = dyn_cast_or_null<RecoveryExpr>(parent(list));
+                if (recovery && !parent(recovery, &holder)) {
+                    const auto* variable = dyn_cast_or_null<VarDecl>(holder);
+                    const auto items = llvm::ArrayRef<const Expr*>{list->getInits(), list->getNumInits()};
+                    const auto found = std::ranges::find(items, current);
+                    if (variable && found != items.end()) {
+                        if (auto constructed = oracle_.construct(variable->getType(), items,
+                                                                 static_cast<unsigned>(found - items.begin()),
+                                                                 enclosing_function(recovery))) {
+                            return *constructed;
+                        }
+                    }
+                }
+            }
             if (isa<ImplicitCastExpr, ParenExpr, MaterializeTemporaryExpr, CXXBindTemporaryExpr, ExprWithCleanups,
                     ConstantExpr, CXXFunctionalCastExpr, InitListExpr>(above)) {
                 current = cast<Expr>(above);
