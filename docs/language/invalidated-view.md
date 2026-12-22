@@ -387,6 +387,7 @@ borrow rules file (below) to a declaration whose header cannot change.
 | `cpp2::result("addresses")` | the result borrows an element's address, as a reference does | function | `CPP2_RESULT_ADDRESSES` |
 | `cpp2::result("none")` | the result borrows nothing | function | `CPP2_RESULT_NONE` |
 | `cpp2::stores("none")` | the function stores no borrow of an argument into another or its object | function | `CPP2_STORES_NONE` |
+| `cpp2::erases` | the class holds a copy of a value of a type it does not name, as `std::function` does: it does not refer itself, but what it is made from may | class | `CPP2_ERASES` |
 | `cpp2::aliasing_index` | different indexes may name the same element, as in a ring buffer that indexes modulo its size | `operator[]` | `CPP2_ALIASING_INDEX` |
 | `cpp2::takes_ownership` | the function ends the lifetime of what this pointer parameter points to, now or through the owner it makes or changes | parameter | `CPP2_TAKES_OWNERSHIP` |
 
@@ -542,7 +543,9 @@ in a standard header or the program's, is read:
   `emplace_back`, `emplace_front`, `emplace_hint`, `emplace_after` and
   `try_emplace`, whose element is made from each forwarding argument, so
   `v.emplace_back(s)` into a `std::vector<std::string_view>` keeps a view
-  of `s`'s data as `v.push_back(s)` does.
+  of `s`'s data as `v.push_back(s)` does. They also mark `std::any`,
+  `function`, `move_only_function` and `copyable_function`
+  `cpp2::erases`.
 
 ## Inference
 
@@ -560,6 +563,16 @@ P1179:
   borrow, and `std::weak_ptr`, whose destructor manages what it observes,
   is not;
 - otherwise a value.
+
+A type *refers*, may borrow an object it does not own, when it is a
+reference, a pointer to an object or a borrow class; an owner refers when
+a type argument does or, for a handle, what its `*` refers to does, and an
+inferred owner also when a member or base other than a pointer that its
+user-provided destructor manages does; a standard class other than an
+iterator or a range refers when a type argument does; another class
+refers when a member or base does (LANGUAGE.md Lifetimes). So a smart
+pointer to an `int` does not refer and `std::unique_ptr<std::string_view>`
+does.
 
 An owner with a unary `*`, or else a `[]`, and no `begin`, that holds what
 they refer to elsewhere than in itself, is a *handle*: a smart pointer, and

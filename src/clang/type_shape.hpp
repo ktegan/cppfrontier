@@ -41,12 +41,14 @@ public:
     static auto held_type(clang::QualType value) -> clang::QualType;
     // Whether `record` is declared in the standard library's namespaces.
     [[nodiscard]] static auto in_library(const clang::CXXRecordDecl* record) -> bool;
-    // A standard range view other than `owning_view`, which refers to what its fields do.
-    [[nodiscard]] static auto range_view(const clang::CXXRecordDecl* record) -> bool;
-    // A standard view, iterator or reference holder, which refers to what it
-    // views: a class marked `gsl::Pointer`, an unmarked iterator, or
-    // `initializer_list` or `subrange`.
-    [[nodiscard]] auto library_view(const clang::CXXRecordDecl* record) -> bool;
+    // A range: a class with member functions `begin()` and `end()`, its own or a public base's.
+    [[nodiscard]] static auto range(const clang::CXXRecordDecl* record) -> bool;
+    // `type_info::inferred`.
+    auto inferred(const clang::CXXRecordDecl* record) -> gsl_category;
+    // `type_info::handle`: a class with a unary `*`, or else a one-argument
+    // `[]`, and no `begin`, that holds what they refer to elsewhere than in
+    // itself, as a smart pointer does and `std::optional` does not.
+    auto handle(const clang::CXXRecordDecl* record) -> bool;
     // An iterator: a class with a member `iterator_category`, or with a unary
     // `*` and a `++`, its own or a public base's.
     [[nodiscard]] auto iterator(const clang::CXXRecordDecl* record) -> bool;
@@ -58,6 +60,21 @@ public:
     [[nodiscard]] static auto type_arguments(clang::QualType value) -> std::vector<clang::QualType>;
 
 private:
+    // The category of a member or base of type `value`: its class's
+    // attribute or inferred category; a pointer to an object or a reference
+    // is a pointer.
+    auto part_category(clang::QualType value) -> gsl_category;
+    // The type that `record`'s unary `*`, or else its one-argument `[]`,
+    // refers to, as a smart pointer's to one object or an array's element.
+    static auto dereferenced(const clang::CXXRecordDecl* record, clang::DeclarationName name, int arity)
+        -> clang::QualType;
+    // Whether an object of `type`, or a member or base of it, is or holds
+    // `held` in place: not through a pointer or a reference.
+    static auto in_place(clang::QualType type, clang::QualType held) -> bool;
+    // Whether a base or member of `record` refers, with `managed` not a
+    // pointer, and with `library` following a standard base into its own
+    // parts, as the class's.
+    auto parts_refer(const clang::CXXRecordDecl* record, bool managed, bool library, bool erased) -> bool;
     // The rule of a member type, as `std::vector::iterator`, that names
     // `record`, its template or its specialization.
     auto member_type_rule(const clang::CXXRecordDecl* record) -> const borrow_rule*;
@@ -69,6 +86,7 @@ private:
     std::optional<std::unordered_map<const clang::CXXRecordDecl*, const borrow_rule*>> member_types_;
     // The types `refers` is deciding.
     chain<const clang::Type*> refers_;
+    std::unordered_map<const clang::CXXRecordDecl*, gsl_category> inferred_;
 };
 
 }

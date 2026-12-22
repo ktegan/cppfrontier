@@ -2210,18 +2210,25 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   map's `m[k]` stores (a map's `emplace` of a key and a mapped value; one
   of other arguments, as `std::piecewise_construct` and two tuples, is not
   checked). A type refers when it is a reference, a pointer to
-  an object, a view or iterator (a `gsl::Pointer` class, by attribute or
-  borrow rule, as `std::string_view`, `std::span` and the iterators of the
-  standard containers; a standard range view; or a standard class with a
-  member `iterator_category`, or with a unary `*` and a `++`),
-  a standard class template with such a type argument other than a smart
-  pointer, `std::function` or `std::any`, which own what they hold, or
-  another class with such a data member or base, as `span_ref: @struct type
-  = { s: std::string_view; }` or a Cpp1 class with a pointer member. A
-  type holds what a view refers into when it is a standard string or
-  container (a `gsl::Owner`), another standard class but a view or
-  iterator, an array of objects, or a class with such a data member or
-  base. A value of a referring type refers into a temporary that holds
+  an object or a `gsl::Pointer` class, by attribute or borrow rule, as
+  `std::string_view`, `std::span` and the iterators of the standard
+  containers; an owner, a `gsl::Owner` class or one P1179 infers to be
+  one ([invalidated-view](language/invalidated-view.md#inference)),
+  as a smart pointer, when a type argument refers or, for a handle, what
+  its `*` refers to does, and one inferred also when a data member or base
+  refers other than a pointer its user-provided destructor manages; a
+  standard class other than an iterator (a class with a member
+  `iterator_category`, or with a unary `*` and a `++`) or a range (with
+  `begin()` and `end()`) when a type argument refers; or another class
+  with such a data member or base, as `span_ref: @struct type = { s:
+  std::string_view; }`, a standard range view or a Cpp1 class with a
+  pointer member. A class marked `cpp2::erases`, as `std::function` and
+  `std::any` are by the default rules, holds a copy of a value of a type
+  it does not name: it does not refer, but what it is made from may. A
+  type holds what a view refers into when it is an owner, marked or
+  inferred, as a standard string or container, another standard class but
+  an iterator or a range, an array of objects, or a class with such a data
+  member or base. A value of a referring type refers into a temporary that holds
   when it is:
   - a construction or initialization of the type from the temporary, as
     `x: std::string_view = mk()`, `std::string_view(mk())` or `c: cview =
@@ -2499,7 +2506,8 @@ leaves open.
   a;`, are followed path by path when there are at most 6 of them; in a
   larger such group each holds what any of them holds directly, decided
   by the holder of its last step. `owner` is false for a reference, a pointer other than a
-  function pointer, an iterator (`std::input_or_output_iterator`), so
+  function pointer, an iterator (`std::input_or_output_iterator`, or a
+  class with a unary `*` and a `++`), so
   also a `std::pair<std::vector<int>::iterator, int>` or a type of this
   program with an iterator member (`iterator_carrier_last_use` port), a standard view, a function object (a
   closure may capture addresses), `std::any`, `std::function` and

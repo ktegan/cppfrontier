@@ -109,9 +109,11 @@ auto add_borrow_marking(std::string_view attribute, borrow_marks& marks) -> std:
     if (name == "gsl::Owner") marks.kind = borrow_kind::owner;
     else if (name == "gsl::Pointer") marks.kind = borrow_kind::pointer;
     else if (name == "cpp2::value" || name == "gsl::lifetime_const" || name == "cpp2::invalidates" ||
-             name == "cpp2::aliasing_index" || name == "clang::lifetimebound" || name == "cpp2::takes_ownership") {
+             name == "cpp2::aliasing_index" || name == "clang::lifetimebound" || name == "cpp2::takes_ownership" ||
+             name == "cpp2::erases") {
         if (open != std::string_view::npos) return "'" + std::string{name} + "' takes no argument";
         if (name == "cpp2::value") marks.kind = borrow_kind::value;
+        else if (name == "cpp2::erases") marks.erases = true;
         else if (name == "cpp2::aliasing_index") marks.aliasing_index = true;
         else if (name == "cpp2::takes_ownership") marks.takes_ownership = true;
         else if (name == "gsl::lifetime_const") marks.effect = borrow_effect::lifetime_const;

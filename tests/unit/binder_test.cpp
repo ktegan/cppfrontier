@@ -274,6 +274,45 @@ TEST_CASE("a type knows whether it refers to or holds what a view refers into", 
     CHECK_FALSE(type(9, "u").refers);
 }
 
+TEST_CASE("whether a type refers follows its marked or inferred category", "[binder]") {
+    const auto program = bound{
+        "#include \"cpp2borrow.h\"\n"
+        "struct my_ptr { int* p; explicit my_ptr(int v); ~my_ptr(); int& operator*() const; };\n"
+        "struct view_ptr { std::string_view* p; ~view_ptr(); std::string_view& operator*() const; };\n"
+        "struct named_ref { int* p; std::string name; };\n"
+        "struct CPP2_ERASES callback { void* state; };\n"
+        "struct cursor { int* p; int& operator*() const; cursor& operator++(); };\n"
+        "main: () = {\n"
+        "    a: my_ptr = (1);\n"
+        "    b: view_ptr = ();\n"
+        "    c: named_ref = ();\n"
+        "    d: callback = ();\n"
+        "    e: std::unique_ptr<std::string_view> = ();\n"
+        "    f: std::shared_ptr<int> = ();\n"
+        "    g: std::function<void()> = ();\n"
+        "    h: std::initializer_list<int> = (1, 2);\n"
+        "    i: cursor = ();\n"
+        "    std::cout << a* << b*.size() << c.name << d.state << e.get() << f.get() << g.operator bool() << h.size() << i.p;\n"
+        "}\n"};
+    const auto type = [&](std::uint32_t line, std::string_view name) -> const type_info& {
+        const auto found = program.facts().type_of(program.node(line, name, node_kind::local), pattern_context);
+        REQUIRE(found.has_value());
+        return program.facts().type(*found);
+    };
+    CHECK_FALSE(type(8, "a").refers);
+    CHECK(type(9, "b").refers);
+    CHECK(type(10, "c").refers);
+    CHECK_FALSE(type(11, "d").refers);
+    CHECK(type(11, "d").may_refer);
+    CHECK(type(11, "d").erases);
+    CHECK(type(12, "e").refers);
+    CHECK_FALSE(type(13, "f").refers);
+    CHECK_FALSE(type(14, "g").refers);
+    CHECK(type(14, "g").may_refer);
+    CHECK(type(15, "h").refers);
+    CHECK(type(16, "i").refers);
+}
+
 TEST_CASE("a call knows the lifetimebound parameters and constructor it resolves to", "[binder]") {
     const auto program = bound{
         "auto first(const std::string& s [[clang::lifetimebound]], int n) -> std::string_view { return s; }\n"

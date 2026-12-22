@@ -143,9 +143,9 @@
 +//  as its element; `void`, as a `std::shared_ptr<void>` points to, as
 +//  `Unknown` says; a listed Cpp2 type, of which one being decided, as
 +//  through its own `std::vector<node>`, owns what its other members do; never
-+//  an iterator, a view or a function object, as a closure, which may capture
-+//  addresses; else as `Unknown` says, for a class template only when its
-+//  type arguments own theirs.
++//  an iterator or a class with a unary `*` and a `++`, a view or a function
++//  object, as a closure, which may capture addresses; else as `Unknown` says,
++//  for a class template only when its type arguments own theirs.
 +template <bool Unknown, typename T, typename Seen>
 +consteval auto owns() -> bool {
 +    using U = std::remove_cv_t<T>;
@@ -167,7 +167,7 @@
 +            return all_own<Unknown, next>(static_cast<typename U::__cpp2_data*>(nullptr));
 +        }
 +    }
-+    else if constexpr (std::input_or_output_iterator<U> || std::ranges::view<U>
++    else if constexpr (std::input_or_output_iterator<U> || requires (U& t) { *t; ++t; } || std::ranges::view<U>
 +                       || requires { &U::operator(); }) {
 +        return false;
 +    }

@@ -3,11 +3,14 @@
 // `insert` or `insert_or_assign` of a standard container, a
 // `std::pair<C::iterator, bool>`, also its `first`, and, as its type
 // decides, the result of a function that takes the container `inout`, of
-// type `std::pair<std::vector<int>::iterator, int>` or of a type of this
-// program with an iterator member, so each container is not moved while
+// type `std::pair<std::vector<int>::iterator, int>`, of a type of this
+// program with an iterator member or of a Cpp1 class with a unary `*` and a
+// `++`, so each container is not moved while
 // the iterator is used later: each `take` copies. Upstream moves each
 // container, so the iterator reads freed memory.
 spot: @struct type = { it: std::vector<int>::iterator; n: int; }
+struct cursor { int* p = nullptr; int& operator*() const { return *p; } cursor& operator++() { ++p; return *this; } };
+scan: (inout v: std::vector<int>) -> cursor = { c: cursor = (); c.p = v.data(); return c; }
 first_of: (inout v: std::vector<int>) -> std::pair<std::vector<int>::iterator, int> = (v.begin(), 1);
 spot_of: (inout v: std::vector<int>) -> spot = (v.begin(), 2);
 take_map: (copy m: std::map<int, int>) -> std::size_t = m.size();
@@ -43,4 +46,9 @@ main: () = {
     h := spot_of(w);
     nw := take_vector(w);
     std::cout << nw << " " << h.it* << "\n";
+
+    x: std::vector<int> = (9, 10);
+    c := scan(x);
+    nx := take_vector(x);
+    std::cout << nx << " " << c* << "\n";
 }

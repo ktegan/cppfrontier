@@ -42,6 +42,7 @@
 #define CPP2_ALIASING_INDEX [[cpp2::aliasing_index]]
 #define CPP2_TAKES_OWNERSHIP [[cpp2::takes_ownership]]
 #define CPP2_STORES_NONE [[cpp2::stores("none")]]
+#define CPP2_ERASES [[cpp2::erases]]
 #elif CPP2_BORROW_HAS(clang::annotate)
 #define CPP2_LIFETIME_CONST [[clang::annotate("gsl::lifetime_const")]]
 #define CPP2_KEEPS_ADDRESSES [[clang::annotate("cpp2::lifetime_const(\"addresses\")")]]
@@ -54,6 +55,7 @@
 #define CPP2_ALIASING_INDEX [[clang::annotate("cpp2::aliasing_index")]]
 #define CPP2_TAKES_OWNERSHIP [[clang::annotate("cpp2::takes_ownership")]]
 #define CPP2_STORES_NONE [[clang::annotate("cpp2::stores(\"none\")")]]
+#define CPP2_ERASES [[clang::annotate("cpp2::erases")]]
 #else
 #define CPP2_LIFETIME_CONST
 #define CPP2_KEEPS_ADDRESSES
@@ -66,6 +68,7 @@
 #define CPP2_ALIASING_INDEX
 #define CPP2_TAKES_OWNERSHIP
 #define CPP2_STORES_NONE
+#define CPP2_ERASES
 #endif
 
 #endif

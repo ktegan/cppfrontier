@@ -147,6 +147,7 @@ auto type_shape::marks(const NamedDecl* declaration, const CXXRecordDecl* object
             if (marks.result != borrow_result::unset) result.result = marks.result;
             result.aliasing_index = result.aliasing_index || marks.aliasing_index;
             result.stores_nothing = result.stores_nothing || marks.stores_nothing;
+            result.erases = result.erases || marks.erases;
             result.this_bound = result.this_bound || marks.this_bound;
             result.captures = result.captures || marks.captures;
             result.bound.insert(result.bound.end(), marks.bound.begin(), marks.bound.end());
@@ -232,15 +233,10 @@ auto type_shape::in_library(const CXXRecordDecl* record) -> bool {
     return false;
 }
 
-auto type_shape::range_view(const CXXRecordDecl* record) -> bool {
-    const auto name = record->getName();
-    return name.ends_with("_view") && name != "owning_view" && name != "basic_string_view";
-}
-
-auto type_shape::library_view(const CXXRecordDecl* record) -> bool {
-    const auto name = record->getName();
-    return attribute(record) == gsl_category::pointer || iterator(record) || name == "basic_string_view" ||
-        name == "span" || name == "reference_wrapper" || name == "initializer_list" || name == "subrange";
+auto type_shape::range(const CXXRecordDecl* record) -> bool {
+    auto& names = record->getASTContext().Idents;
+    return has_method(record, DeclarationName{&names.get("begin")}, 0) &&
+        has_method(record, DeclarationName{&names.get("end")}, 0);
 }
 
 auto type_shape::iterator(const CXXRecordDecl* record) -> bool {
@@ -283,6 +279,118 @@ auto type_shape::type_arguments(QualType value) -> std::vector<QualType> {
     return result;
 }
 
+// The category of a member or base of type `value`: its class's
+// attribute or inferred category; a pointer to an object or a reference
+// is a pointer.
+auto type_shape::part_category(QualType value) -> gsl_category {
+    if (value.isNull() || value->isDependentType()) return gsl_category::none;
+    value = value.getCanonicalType();
+    if (value->isReferenceType()) return gsl_category::pointer;
+    if (value->isFunctionPointerType() || value->isMemberPointerType()) return gsl_category::none;
+    if (value->isPointerType()) return gsl_category::pointer;
+    if (const auto* array = context_.getAsArrayType(value)) return part_category(array->getElementType());
+    const auto* record = value->getAsCXXRecordDecl();
+    if (!record) return gsl_category::none;
+    const auto marked = attribute(record);
+    return marked != gsl_category::none ? marked : inferred(record);
+}
+
+// The type that `record`'s unary `*`, or else its one-argument `[]`,
+// refers to, as a smart pointer's to one object or an array's element.
+auto type_shape::dereferenced(const CXXRecordDecl* record, DeclarationName name, int arity) -> QualType {
+    if (!record || !record->hasDefinition()) return {};
+    record = record->getDefinition();
+    for (const auto* found : record->lookup(name)) {
+        if (const auto* shadow = dyn_cast<UsingShadowDecl>(found)) found = shadow->getTargetDecl();
+        const auto* function = dyn_cast<FunctionDecl>(found);
+        if (function && function->getNumParams() == static_cast<unsigned>(arity) &&
+            function->getReturnType()->isReferenceType()) {
+            return function->getReturnType()->getPointeeType();
+        }
+    }
+    for (const auto& base : record->bases()) {
+        if (base.getAccessSpecifier() != AS_public || base.getType()->isDependentType()) continue;
+        if (const auto found = dereferenced(base.getType()->getAsCXXRecordDecl(), name, arity); !found.isNull()) {
+            return found;
+        }
+    }
+    return {};
+}
+
+// Whether an object of `type`, or a member or base of it, is or holds
+// `held` in place: not through a pointer or a reference.
+auto type_shape::in_place(QualType type, QualType held) -> bool {
+    if (type.isNull() || type->isReferenceType() || type->isPointerType()) return false;
+    type = type.getCanonicalType().getUnqualifiedType();
+    if (type == held) return true;
+    if (const auto* array = type->getAsArrayTypeUnsafe()) return in_place(array->getElementType(), held);
+    const auto* record = type->getAsCXXRecordDecl();
+    if (!record || !record->hasDefinition()) return false;
+    record = record->getDefinition();
+    return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return in_place(base.getType(), held); }) ||
+        std::ranges::any_of(record->fields(), [&](const FieldDecl* field) { return in_place(field->getType(), held); });
+}
+
+// `type_info::handle`: a class with a unary `*`, or else a one-argument
+// `[]`, and no `begin`, that holds what they refer to elsewhere than in
+// itself, as a smart pointer does and `std::optional` does not.
+auto type_shape::handle(const CXXRecordDecl* record) -> bool {
+    auto& names = context_.DeclarationNames;
+    if (has_method(record, DeclarationName{&context_.Idents.get("begin")}, 0)) return false;
+    auto owned = dereferenced(record, names.getCXXOperatorName(OO_Star), 0);
+    if (owned.isNull()) owned = dereferenced(record, names.getCXXOperatorName(OO_Subscript), 1);
+    if (owned.isNull() || owned->isDependentType() || owned->isIncompleteType()) return false;
+    return !in_place(QualType{record->getTypeForDecl(), 0}, owned.getCanonicalType().getUnqualifiedType());
+}
+
+// `type_info::inferred`.
+auto type_shape::inferred(const CXXRecordDecl* record) -> gsl_category {
+    if (!record || !record->hasDefinition()) return gsl_category::none;
+    record = record->getDefinition();
+    if (attribute(record) != gsl_category::none) return gsl_category::none;
+    if (const auto found = inferred_.find(record); found != inferred_.end()) return found->second;
+    // A class that contains itself through others is none while it is inferred.
+    inferred_.emplace(record, gsl_category::none);
+    auto& names = context_.DeclarationNames;
+    const auto method = [&](std::string_view name, int arity) {
+        return has_method(record, DeclarationName{&context_.Idents.get(name)}, arity);
+    };
+    const auto operator_method = [&](OverloadedOperatorKind kind) {
+        return has_method(record, names.getCXXOperatorName(kind), kind == OO_Star ? 0 : -1);
+    };
+    const auto* destructor = record->getDestructor();
+    const auto user_destructor = destructor && destructor->isUserProvided();
+    const auto range = method("begin", 0) && method("end", 0);
+    const auto dereferences = operator_method(OO_Star);
+    const auto parts = [&](gsl_category wanted) {
+        return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) {
+                   return (wanted == gsl_category::pointer || base.getAccessSpecifier() == AS_public) &&
+                       part_category(base.getType()) == wanted;
+               }) ||
+            std::ranges::any_of(record->fields(), [&](const FieldDecl* field) {
+                return part_category(field->getType()) == wanted;
+            });
+    };
+    auto result = gsl_category::none;
+    const auto is_iterator = iterator(record);
+    if (((range || dereferences) && !is_iterator && record->hasNonTrivialDestructor()) ||
+        parts(gsl_category::owner)) {
+        result = gsl_category::owner;
+    }
+    else {
+        const auto trivially_dereferenced = record->isTriviallyCopyable() && (dereferences || operator_method(OO_Arrow));
+        // A class with a non-trivial destructor, other than a closure, manages what its
+        // pointer members point to, as `std::weak_ptr`.
+        const auto managed = record->hasNonTrivialDestructor() && !record->isLambda();
+        if (is_iterator || (range && !user_destructor) || trivially_dereferenced ||
+            (!managed && parts(gsl_category::pointer))) {
+            result = gsl_category::pointer;
+        }
+    }
+    inferred_[record] = result;
+    return result;
+}
+
 auto type_shape::refers(QualType value, bool erased) -> bool {
     if (value.isNull() || value->isDependentType()) return false;
     value = value.getCanonicalType();
@@ -298,30 +406,46 @@ auto type_shape::refers(QualType value, bool erased) -> bool {
     const auto* record = value->getAsCXXRecordDecl();
     if (!record || !record->hasDefinition()) return false;
     record = record->getDefinition();
-    const auto attribute = this->attribute(record);
-    if (attribute == gsl_category::pointer) return true;
-    if (attribute == gsl_category::value) return false;
-    const auto fields = [&] {
-        const auto refers = [&](QualType part) { return this->refers(part, erased); };
-        return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return refers(base.getType()); }) ||
-            std::ranges::any_of(record->fields(), [&](const FieldDecl* field) { return refers(field->getType()); });
-    };
-    if (in_library(record)) {
-        const auto name = record->getName();
-        if (library_view(record)) return true;
-        if (name == "unique_ptr" || name == "shared_ptr") return false;
-        if (name == "function" || name == "move_only_function" || name == "copyable_function" || name == "any") {
-            return erased;
+    if (marks(record).erases) return erased;
+    const auto marked = attribute(record);
+    if (marked == gsl_category::pointer) return true;
+    if (marked == gsl_category::value) return false;
+    const auto refers = [&](QualType part) { return this->refers(part, erased); };
+    const auto arguments = [&] { return std::ranges::any_of(type_arguments(value), refers); };
+    // An owner refers through its type arguments and what it is a handle to;
+    // an inferred one also through its parts but the pointers it manages.
+    if (marked == gsl_category::owner || inferred(record) == gsl_category::owner) {
+        if (arguments()) return true;
+        if (handle(record)) {
+            auto& names = context_.DeclarationNames;
+            auto owned = dereferenced(record, names.getCXXOperatorName(OO_Star), 0);
+            if (owned.isNull()) owned = dereferenced(record, names.getCXXOperatorName(OO_Subscript), 1);
+            if (refers(owned)) return true;
         }
-        if (range_view(record)) return fields();
-        return std::ranges::any_of(type_arguments(value),
-                                   [&](QualType argument) { return refers(argument, erased); });
+        // A user-provided destructor manages the pointers.
+        const auto* destructor = record->getDestructor();
+        return marked == gsl_category::none && !in_library(record) &&
+            parts_refer(record, destructor && destructor->isUserProvided(), false, erased);
     }
-    if (attribute == gsl_category::owner) {
-        return std::ranges::any_of(type_arguments(value),
-                                   [&](QualType argument) { return refers(argument, erased); });
-    }
-    return fields();
+    // A standard class other than an iterator or a range refers through its
+    // type arguments; the standard bases of one that is are its own parts.
+    if (in_library(record)) return iterator(record) || range(record) ? parts_refer(record, false, true, erased) : arguments();
+    return parts_refer(record, false, false, erased);
+}
+
+auto type_shape::parts_refer(const CXXRecordDecl* record, bool managed, bool library, bool erased) -> bool {
+    const auto counted = [&](QualType part) {
+        const auto* array = context_.getAsArrayType(part);
+        return !(managed && (array ? context_.getBaseElementType(part) : part)->isPointerType()) && refers(part, erased);
+    };
+    return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) {
+               const auto* of = base.getType()->getAsCXXRecordDecl();
+               if (library && of && of->hasDefinition() && in_library(of)) {
+                   return parts_refer(of->getDefinition(), managed, true, erased);
+               }
+               return counted(base.getType());
+           }) ||
+        std::ranges::any_of(record->fields(), [&](const FieldDecl* field) { return counted(field->getType()); });
 }
 
 }

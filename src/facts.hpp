@@ -83,20 +83,24 @@ struct type_info final {
     // The class or enumeration the type names, below references and cv-qualifiers.
     std::optional<decl_ref> declaration;
     // May refer to an object it does not own: a reference, a pointer to an
-    // object, a view or iterator (`gsl::Pointer`), a standard class template
-    // with such a type argument, or another class with such a member or
-    // base. A smart pointer, `std::function` and `std::any` own what they hold.
+    // object, a class marked `gsl::Pointer`; an owner (`gsl::Owner` or
+    // `inferred`) through its type arguments or what it is a handle to, and
+    // an inferred one also through its members and bases other than the
+    // pointers a user-provided destructor manages; a standard class other than an iterator or a
+    // range through its type arguments; another class through its members
+    // and bases. A class marked `cpp2::erases` does not.
     bool refers = false;
     // Refers, or holds a copy of a value whose type it does not name, which
-    // may refer: `std::function`, `std::move_only_function`,
-    // `std::copyable_function` or `std::any`, also as a part.
+    // may refer: a class marked `cpp2::erases`, as `std::function` and
+    // `std::any` are by the default rules, also as a part.
     bool may_refer = false;
-    // `std::function`, `std::move_only_function`, `std::copyable_function`
-    // or `std::any` itself, which holds a copy of the value it is made from.
+    // A class marked `cpp2::erases` itself, which holds a copy of the value
+    // it is made from.
     bool erases = false;
-    // A class with data of its own that a view of it refers into: a
-    // `gsl::Owner` (a standard string or container), a standard class other
-    // than a view or iterator, or another class with such a member or base.
+    // A class with data of its own that a view of it refers into: an owner,
+    // marked `gsl::Owner` (a standard string or container) or `inferred`, a
+    // standard class other than an iterator or a range, or another class
+    // with such a member or base.
     bool holds = false;
     // A `gsl::Owner` class, as a standard string or container, which holds
     // its data itself rather than in its template arguments' types; a class

@@ -185,13 +185,20 @@ std::max([[clang::lifetimebound]] _, [[clang::lifetimebound]] _, _)
 std::clamp([[clang::lifetimebound]] _, [[clang::lifetimebound]] _, [[clang::lifetimebound]] _)
 std::clamp([[clang::lifetimebound]] _, [[clang::lifetimebound]] _, [[clang::lifetimebound]] _, _)
 
+# [func.wrap.func], [func.wrap.move], [func.wrap.copy], [any.class]: these
+# hold a copy of a value of a type they do not name, which may refer to
+# anything (std::any's rule is with the owners below).
+std::function                         cpp2::erases
+std::move_only_function               cpp2::erases
+std::copyable_function                cpp2::erases
+
 # The markings Clang 21 infers for the standard library (Sema::
 # inferGslOwnerPointerAttribute, inferGslPointerAttribute,
 # inferLifetimeBoundAttribute and inferLifetimeCaptureByAttribute in
 # clang/lib/Sema/SemaAttr.cpp and SemaDecl.cpp), written here so that results
 # do not change with Clang's version: the checks do not read the attributes
 # Clang infers. Owners:
-std::any                              gsl::Owner
+std::any                              gsl::Owner cpp2::erases
 std::array                            gsl::Owner
 std::basic_regex                      gsl::Owner
 std::basic_string                     gsl::Owner

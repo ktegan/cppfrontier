@@ -37,6 +37,9 @@ struct borrow_marks final {
     bool aliasing_index = false;
     // `cpp2::stores("none")`: the function stores no borrow of an argument.
     bool stores_nothing = false;
+    // `cpp2::erases` on a class: it holds a copy of a value of a type it does
+    // not name, as `std::function` does.
+    bool erases = false;
     // `clang::lifetimebound` on the function, for its object.
     bool this_bound = false;
     // The parameters, counted from 0, marked `clang::lifetimebound`.

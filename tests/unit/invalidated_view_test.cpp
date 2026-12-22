@@ -397,6 +397,10 @@ lib::release        cpp2::result("none") cpp2::invalidates
     CHECK_FALSE(cppfrontier::parse_borrow_rules("lib::watch cpp2::stores(\"none\")\n", "s.rules", rules));
     CHECK(rules.find("lib::watch")->marks.stores_nothing);
     CHECK(cppfrontier::parse_borrow_rules("lib::watch cpp2::stores(\"some\")\n", "t.rules", rules));
+    CHECK_FALSE(cppfrontier::parse_borrow_rules("lib::callback gsl::Owner cpp2::erases\n", "u.rules", rules));
+    CHECK(rules.find("lib::callback")->marks.erases);
+    CHECK(rules.find("lib::callback")->marks.kind == cppfrontier::borrow_kind::owner);
+    CHECK(cppfrontier::parse_borrow_rules("lib::callback cpp2::erases(\"all\")\n", "v.rules", rules));
     CHECK(cppfrontier::rule_name("std::__cxx11::list<int, std::allocator<int>>::insert") == "std::list::insert");
     CHECK_FALSE(cppfrontier::parse_borrow_rules(R"(std::vector::push_back clang::lifetime_capture_by(this)
 lib::keep(_, [[clang::lifetime_capture_by(this)]] _)
