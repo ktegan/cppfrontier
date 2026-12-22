@@ -399,6 +399,8 @@ struct walk_context final {
     // and the number of defer statements registered outside it.
     std::vector<path_state<Facts>>* throws = nullptr;
     std::size_t throw_defers = 0;
+    // The innermost such `try` statement, whose locals end before a handler runs.
+    source_span try_statement{};
     // In a defer body, the facts where it began to run.
     const Facts* defer_entry = nullptr;
     // The client's data about the function, absent in the contexts that run
@@ -685,6 +687,7 @@ private:
         if (!block.handlers.empty()) {
             body_context.throws = &throws;
             body_context.throw_defers = defers_.size();
+            body_context.try_statement = statement.span;
         }
         auto paths = std::vector<path>{};
         paths.push_back(analyze_branch(block.body, state, body_context, loop_depth));

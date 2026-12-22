@@ -66,7 +66,8 @@ after `remember` returns.
   into another argument's object or what it owns, as
   `void keep(std::vector<int*>& c, int& x) { c.push_back(&x); }` does, or
   into a namespace-scope or `static` object, as `registry.push_back(&x)`
-  or `last = &x`, stores a borrow of that argument there (invalidated-view.md,
+  or `last = &x`, stores a borrow of that argument there unless a later
+  statement of the body takes it away, as below (invalidated-view.md,
   Cpp1 calls: body summaries); the message names the object, `in registry`.
 - An object ends with the function when it is a local, other than a
   `static` one, a capture or a named return value, or a parameter taken by

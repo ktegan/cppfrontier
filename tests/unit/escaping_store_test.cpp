@@ -254,6 +254,46 @@ main: () = { }
 )") == std::vector<std::uint32_t>{12, 16, 20, 30});
 }
 
+TEST_CASE("a Cpp1 body's store that the body takes away before it returns is not kept", "[escaping-store]") {
+    CHECK(escapes(R"(#include <vector>
+std::vector<int*> registry;
+int* last = nullptr;
+inline void popped(int& x) { registry.push_back(&x); registry.pop_back(); }
+inline void reset(int& x) { last = &x; last = nullptr; }
+inline void kept(int& x) { registry.clear(); registry.push_back(&x); }
+inline void other(int& x, int& y) { last = &x; registry.push_back(&y); registry.pop_back(); }
+removed: () = {
+    x: int = 1;
+    popped(x);
+    reset(x);
+}
+stays: () = {
+    x: int = 1;
+    kept(x);
+}
+both: () = {
+    x: int = 1;
+    y: int = 1;
+    other(x, y);
+}
+main: () = { }
+)") == std::vector<std::uint32_t>{15, 20});
+}
+
+TEST_CASE("a std::any made from an owner holds a copy of it", "[escaping-store]") {
+    CHECK(escapes(R"(#include <any>
+copied: () -> std::any = {
+    s: std::string = "a string long enough to live on the heap";
+    return std::any(s);
+}
+viewed: () -> std::any = {
+    s: std::string = "a string long enough to live on the heap";
+    return std::any(std::string_view(s));
+}
+main: () = { }
+)") == std::vector<std::uint32_t>{8});
+}
+
 TEST_CASE("an emplacing member keeps the element made from each argument", "[escaping-store]") {
     // Each argument of a pack `Args&&...` is a forwarding parameter.
     CHECK(escapes(R"(#include <set>

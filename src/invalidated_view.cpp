@@ -485,9 +485,11 @@ public:
         if (whole == nullptr) {
             for (const auto& child : tree.root.children) {
                 const auto value = read(tree, child, reader);
-                // A throw outside every `try` block of the function leaves it, as a return does.
-                if (tree.root.children.size() == 1 && tree.tokens.front().text == "throw" && context.throws == nullptr) {
-                    report_returned(tree, child, value, reader, "thrown");
+                // A throw outside every `try` block of the function leaves it, as a return does; one
+                // inside a `try` block leaves the locals declared there before a handler runs.
+                if (tree.root.children.size() == 1 && tree.tokens.front().text == "throw") {
+                    report_returned(tree, child, value, reader, "thrown",
+                                    context.throws != nullptr ? std::optional{context.try_statement} : std::nullopt);
                 }
             }
             report_unsequenced(reader);
@@ -1275,16 +1277,69 @@ private:
         return result;
     }
 
+    // `value`, of `argument`, as the parameter `index` of `callee` takes it:
+    // a borrow, or a reference to one, made from an argument of another type,
+    // as a `std::string_view` from a string, refers into what that borrow does.
+    [[nodiscard]] auto as_parameter(const callee_info& callee, std::size_t index, referents value,
+                                    const expression_text& text, const expression& argument) const -> referents {
+        if (index >= callee.parameter_types.size()) return value;
+        const auto& kind = info(callee.parameter_types[index]);
+        const auto bound = kind.reference ? kind.pointee : std::optional{callee.parameter_types[index]};
+        const auto type = type_of(text, argument);
+        if (bound && borrow(*bound) && type && !in_.known.same(*bound, *type)) {
+            value.to = stored(*bound, initialized{value, &text, &argument});
+        }
+        return value;
+    }
+
     // What an object of type `target` that `value` initializes refers into:
     // what its constructor `callee` stores into it, when its body says all
     // it stores, else what `stored` and `kept` say.
     [[nodiscard]] auto holds(const facts& facts, type_ref target, const initialized& value,
                              const std::optional<callee_info>& callee) const -> loans {
-        if (callee) {
+        if (callee && value.text != nullptr && value.node != nullptr) {
+            // The items of a list `(a, b)`, or the single value.
+            const auto& list = ungrouped(value.text->tokens, *value.node);
+            auto items = value.items;
+            for (std::size_t index = 0; index < items.size(); ++index) {
+                const auto& item = list.kind == expression_kind::group && index < list.children.size() ? list.children[index]
+                                                                                                        : list;
+                items[index] = as_parameter(*callee, index, std::move(items[index]), *value.text, item);
+            }
+            if (auto exact = constructed(facts, target, *callee, items)) return *exact;
+        }
+        else if (callee) {
             if (auto exact = constructed(facts, target, *callee, value.items)) return *exact;
+        }
+        if (!callee && value.text != nullptr && value.node != nullptr) {
+            const auto& list = ungrouped(value.text->tokens, *value.node);
+            auto nodes = std::vector<const expression*>{};
+            if (list.kind == expression_kind::group) {
+                for (const auto& child : list.children) nodes.push_back(&child);
+            }
+            else nodes.push_back(&list);
+            if (auto exact = aggregated(target, *value.text, nodes, value.items)) return *exact;
         }
         auto result = stored_by(target, value, callee);
         if (info(target).may_refer) add(result, kept(callee, value.items));
+        return result;
+    }
+
+    // What an aggregate `target` initialized from `items`, the values of
+    // `nodes`, refers into: what each item does as the element it
+    // initializes, in order (`type_info::elements`). None for a single item
+    // of `target`'s type, a copy.
+    [[nodiscard]] auto aggregated(type_ref target, const expression_text& text, const std::vector<const expression*>& nodes,
+                                  const std::vector<referents>& items) const -> std::optional<loans> {
+        const auto& elements = info(target).elements;
+        if (items.empty() || items.size() != nodes.size() || items.size() > elements.size()) return std::nullopt;
+        if (const auto type = type_of(text, *nodes.front()); items.size() == 1 && type && in_.known.same(*type, target)) {
+            return std::nullopt;
+        }
+        auto result = loans{};
+        for (std::size_t index = 0; index < items.size(); ++index) {
+            add(result, stored(elements[index], initialized{items[index], &text, nodes[index]}));
+        }
         return result;
     }
 
@@ -1335,6 +1390,8 @@ private:
         if (kind.reference) return value.value.in;
         if (!borrow(target) && !kind.may_refer) return {};
         if (!value.value.to.empty()) return value.value.to;
+        // A type that erases the type of what it holds, as `std::any`, holds a copy of an owner.
+        if (kind.erases) return {};
         const auto type = type_of(*value.text, *value.node);
         if (!type || !owner(*type) || in_.known.same(target, *type)) return {};
         if (std::ranges::any_of(kind.arguments, [&](type_ref argument) { return in_.known.same(argument, *type); })) {
@@ -1565,6 +1622,7 @@ private:
             const auto index = values.size();
             reader.naming = index < callee.parameter_types.size() && info(callee.parameter_types[index]).reference;
             values.push_back(read(text, *argument, reader));
+            values.back() = as_parameter(callee, index, std::move(values.back()), text, *argument);
         }
         const auto site = std::make_shared<const ending>(
             ending{token_at(text, node.first, reader.statement), typed_detail::written(text, node), "this", false, false});
@@ -1623,7 +1681,10 @@ private:
                 }
                 return;
             }
-            if (is_owner && value.to.empty() && !ends_any(facts, value.in)) return;
+            const auto stored_into = std::ranges::any_of(facts.escapes, [&](const escape& each) {
+                return std::ranges::any_of(value.in, [&](const loan& object) { return object.root == each.part.root; });
+            });
+            if (is_owner && value.to.empty() && !stored_into && !ends_any(facts, value.in)) return;
             end_changed(facts, changed_places(callee, parameter, changing), value, is_owner, pointer, reader.conditional,
                         why, callee, through);
         };
@@ -1940,19 +2001,27 @@ private:
     }
 
     // Reports a returned or thrown value that refers into an object that
-    // ends with the function (`escaping-borrow`).
+    // ends with the function (`escaping-borrow`); with `within`, a thrown
+    // value that refers into one declared in that `try` statement, which
+    // ends before its handlers run.
     auto report_returned(const expression_text& text, const expression& node, const referents& returned,
-                         const reading& reader, std::string_view how = "returned") -> void {
+                         const reading& reader, std::string_view how = "returned",
+                         std::optional<source_span> within = std::nullopt) -> void {
         if (summary_ != nullptr) return;
         const auto type = type_of(text, node);
         if (type ? !info(*type).may_refer && !frame_of(text, node, returned) : !closure(text, node)) return;
         const auto& facts = reader.state.facts;
-        const auto value = first_shown(returned.to, [&](const loan& found) { return ends_with_function(found, facts); });
+        const auto value = first_shown(returned.to, [&](const loan& found) {
+            return ends_with_function(found, facts) &&
+                (!within || (within->begin <= found.root->span.begin && found.root->span.end <= within->end));
+        });
         if (value == returned.to.end() || !first_report(value->root, reader.statement, "escaping-borrow", reader.context)) {
             return;
         }
+        const auto ends = within ? ", declared in the enclosing try block, which ends before its handlers run - "
+                                 : ", which ends with the function - ";
         reader.context.diagnostics->push_back({"escaping-borrow", severity_of(*value), reader.statement,
-            "the " + std::string{how} + " value refers into " + value->root->name + ", which ends with the function - " +
+            "the " + std::string{how} + " value refers into " + value->root->name + ends +
             (how == "thrown" ? "throw" : "return") + " a copy of what it refers to" + capture_hint(*value) + kept_hint(*value)});
     }
 
@@ -2071,10 +2140,23 @@ private:
         // `T(x)` that converts `x` to a class marked `gsl::Pointer` by a
         // conversion function, as `std::string_view(s)`, whose `T` has the
         // type made, is a borrow made from one value, which refers into what
-        // it does, or views an owner's data.
-        if (!callee && node.kind == expression_kind::call && node.children.size() == 2) {
+        // it does, or views an owner's data. `T(a, b)` that runs no
+        // constructor, of an aggregate, holds what its items refer into, as
+        // `t: T = (a, b)` does.
+        if (!callee && node.kind == expression_kind::call && node.children.size() >= 2) {
             const auto made = type_of(text, node);
             const auto named = type_of(text, node.children.front());
+            if (made && named && in_.known.same(*named, *made) && info(*made).may_refer &&
+                node.children.size() - 1 <= info(*made).elements.size()) {
+                auto items = std::vector<referents>{};
+                auto nodes = std::vector<const expression*>{};
+                for (std::size_t index = 1; index < node.children.size(); ++index) {
+                    items.push_back(read(text, node.children[index], reader));
+                    nodes.push_back(&node.children[index]);
+                }
+                result.to = aggregated(*made, text, nodes, items).value_or(items.size() == 1 ? items.front().to : loans{});
+                return result;
+            }
             if (made && info(*made).attribute == gsl_category::pointer && (!named || in_.known.same(*named, *made))) {
                 result.to = stored(*made, initialized{read(text, node.children[1], reader), &text, &node.children[1]});
                 return result;
@@ -2085,7 +2167,8 @@ private:
             auto values = std::vector<referents>{};
             auto arguments = std::vector<const expression*>{};
             for (std::size_t index = 1; index < node.children.size(); ++index) {
-                values.push_back(read(text, node.children[index], reader));
+                values.push_back(as_parameter(*callee, index - 1, read(text, node.children[index], reader), text,
+                                              node.children[index]));
                 arguments.push_back(&node.children[index]);
             }
             take_ownership(*callee, text, arguments, values, std::nullopt, reader.state.facts, reader.context,

@@ -151,6 +151,11 @@ auto designated(const Expr* node) -> const Expr* {
             node = cleanups->getSubExpr();
             continue;
         }
+        // A scalar initialized from a braced value, `p{x}`.
+        if (const auto* list = dyn_cast<InitListExpr>(node); list && list->getNumInits() == 1 && list->getType()->isScalarType()) {
+            node = list->getInit(0);
+            continue;
+        }
         const auto* cast = dyn_cast<CastExpr>(node);
         if (!cast) return node;
         switch (cast->getCastKind()) {
@@ -238,6 +243,9 @@ public:
         if (!node->isAssignmentOp()) return true;
         const auto target = operand_of(node->getLHS());
         change(target, holds_owner(node->getLHS()->getType()), false, false);
+        if (node->getOpcode() == BO_Assign) {
+            for (const auto& each : operands(target)) taken(place_of(each), true);
+        }
         if (node->getOpcode() == BO_Assign && node->getLHS()->getType()->isPointerType()) {
             keep(target, pointee_operand(node->getRHS()), *node->getRHS());
         }
@@ -288,6 +296,16 @@ public:
                 }
             }
             given(operands.object, effect);
+            // A non-const member call that stores nothing, as `pop_back()` or `clear()`, on a
+            // parameter's or namespace-scope object's place may take away what was stored there.
+            const auto changes_object = std::ranges::any_of(effect.changes, [](const place& changed) {
+                return changed.operand == object_operand;
+            });
+            if (effect.known && effect.stores.empty() && changes_object) {
+                for (const auto& each : this->operands(operands.object)) {
+                    if (each.depth >= 0 && each.operand != object_operand) taken(place_of(each), false);
+                }
+            }
         }
         if (callee == nullptr) indirect(*call, operands);
         else pass(callee, operands);
@@ -393,6 +411,7 @@ private:
     // owns, rather than only move it or point elsewhere.
     auto change(const std::optional<reach>& found, bool owns = true, bool assumed = false, bool ends = true) -> void {
         for (const auto& each : operands(found)) {
+            if (each.depth >= 0 && ends) taken(place_of(each), false);
             if (each.depth < 0 || each.operand == global_operand) continue;
             auto value = place_of(each);
             value.owns = owns || each.sealed;
@@ -423,6 +442,22 @@ private:
         const auto each = operands(found);
         return !each.empty() && std::ranges::all_of(each, [&](const reach& value) {
             return std::ranges::any_of(moved_, [&](const place& other) { return other == place_of(value); });
+        });
+    }
+
+    // The stores made so far into what a change at `at` may take away: an
+    // assignment of the place stored into, `whole`, or a change that may end
+    // the lifetime of what it owns, as `pop_back()` does. A store made later
+    // in the body stays.
+    auto taken(const place& at, bool whole) -> void {
+        const auto within = [](const std::string& inner, const std::string& outer) {
+            return outer.empty() || inner == outer || inner.starts_with(outer + ".");
+        };
+        std::erase_if(result_.stores, [&](const body_effect::store& value) {
+            const auto& into = value.into;
+            return into.operand == at.operand &&
+                (!at.known || !into.known || within(into.path, at.path) || within(at.path, into.path)) &&
+                (whole ? into.depth == at.depth : into.depth > at.depth);
         });
     }
 

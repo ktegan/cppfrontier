@@ -1992,6 +1992,79 @@ main: () = { }
           "the thrown value refers into x, which ends with the function - throw a copy of what it refers to");
 }
 
+TEST_CASE("a value thrown in a try block that refers into a local declared there escapes to its handlers",
+          "[invalidated-view][escaping-borrow]") {
+    const auto result = translate(R"(inside: () = {
+    try {
+        y := 1;
+        throw(y&);
+    } catch (q: *int) { std::cout << q*; }
+}
+enclosing: () = {
+    try {
+        y := 1;
+        try { throw(y&); } catch (q: *int) { std::cout << q*; }
+    } catch (_: int) { }
+}
+copied: () = {
+    try {
+        s: std::string = "a string long enough to live on the heap";
+        throw(s);
+    } catch (e: std::string) { std::cout << e; }
+}
+main: () = { }
+)");
+    INFO(Catch::rangeToString(all(result)));
+    CHECK(has(result, "escaping-borrow", 4));
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics[0].message == "the thrown value refers into y, declared in the enclosing try block, which "
+                                           "ends before its handlers run - throw a copy of what it refers to");
+}
+
+TEST_CASE("a value made by a Cpp2 aggregate or a Cpp2 function's view parameter refers into its arguments",
+          "[invalidated-view][escaping-borrow]") {
+    const auto result = translate(R"(view_error: @struct type = { what_: std::string_view = (); }
+pv: type = {
+    v: std::string_view = ();
+    operator=: (out this, x: std::string_view) = { v = x; }
+}
+pick: (sv: std::string_view) -> std::string_view = sv;
+aggregate: () = {
+    s: std::string = "a string long enough to live on the heap";
+    throw(view_error(s));
+}
+converted: () -> pv = {
+    s: std::string = "a string long enough to live on the heap";
+    return pv(s);
+}
+picked: () -> std::string_view = {
+    s: std::string = "a string long enough to live on the heap";
+    return pick(s);
+}
+copied: () -> std::string = {
+    s: std::string = "a string long enough to live on the heap";
+    return std::string(pick(s));
+}
+record: @struct type = { name: std::string = (); sv: std::string_view = (); }
+named: () -> record = {
+    s: std::string = "a string long enough to live on the heap";
+    r: record = (s);
+    return record(s);
+}
+viewed: () -> record = {
+    s: std::string = "a string long enough to live on the heap";
+    return record("a literal", s);
+}
+main: () = { }
+)");
+    INFO(Catch::rangeToString(all(result)));
+    CHECK(has(result, "escaping-borrow", 9));
+    CHECK(has(result, "escaping-borrow", 13));
+    CHECK(has(result, "escaping-borrow", 17));
+    CHECK(has(result, "escaping-borrow", 31));
+    CHECK(result.diagnostics.size() == 4);
+}
+
 TEST_CASE("a Cpp1 coroutine's result keeps its reference and borrow arguments", "[invalidated-view][escaping-borrow]") {
     const auto result = translate(R"(#include <generator>
 inline std::generator<char> chars(const std::string& s) { for (char c : s) co_yield c; }

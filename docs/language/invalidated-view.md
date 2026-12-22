@@ -92,6 +92,10 @@ or `std::any`, which holds a copy of a value whose type it does not name.
 The check follows what each local holder's borrows refer into:
 
 - storing into a part of it, `h.target = v&` or `views[0] = s`;
+- initializing an aggregate, `r: record = (s, t)` or `record(s, t)`: each
+  item initializes the member it does, in order, so a `std::string_view`
+  member made from `s` refers into `s`'s data and a `std::string` member
+  made from it holds a copy;
 - constructing it: it holds what its constructor's body stores into its
   pointer and reference members, so `a: adder = (w)`, with a Cpp1
   constructor `adder(std::vector<int>& x) : v(x) {}`, holds `w`, as
@@ -111,7 +115,10 @@ The check follows what each local holder's borrows refer into:
   default borrow rules write for the insertions of the standard containers;
 - a Cpp2 function that stores a borrow of its parameter into its object or
   another parameter, as `set: (inout this, p: *T) = { target = p; }`, from
-  its summary;
+  its summary. An argument converted to a borrow parameter's type, as a
+  `std::string` given to `sv: std::string_view`, is a borrow of the
+  argument made by that conversion, so what the function keeps or returns
+  of `sv` refers into the string;
 - a call of a Cpp1 coroutine, a function whose body Clang has and uses
   `co_await`, `co_yield` or `co_return`: its frame keeps its object and the
   object that each reference parameter binds, which its body reads when it
@@ -257,8 +264,13 @@ constructs holds (above). A pointer that a callee's body stores, as
 `c.push_back(&x)`, is one from what the pointer points to, also when it is
 a temporary bound to a reference parameter. A body that stores one into a
 namespace-scope or `static` object, as `registry.push_back(&x)`, stores
-a borrow of the argument where it outlives the caller (`escaping-store`);
-the check follows no other use of that object.
+a borrow of the argument where it outlives the caller (`escaping-store`),
+unless a later statement of the body takes it away, as for `escaping-store`
+in Cpp2 code: assigning the place stored into whole, `last = nullptr`, or
+a change that may end the lifetime of what that place owns and stores
+nothing, `registry.pop_back()`. A constructor's stores into such an object
+are not followed, since its destructor commonly takes them away, as a
+scope guard's does. The check follows no other use of that object.
 
 A call is decided by its rule in a borrow rules file, then the markings
 on its declaration (`gsl::lifetime_const`, `cpp2::invalidates`), then its
@@ -666,6 +678,19 @@ The check trusts that:
 - A container of iterators and a parameter that keeps a borrow without
   `lifetime_capture_by` are not followed, nor is a coroutine's result
   stored into a container, `gens.push_back(chars(s))`.
+- A Cpp1 body is followed through its pointers and references only: a
+  view it makes, as `std::string_view(s)` stored into a namespace-scope
+  container, and what a parameter taken by value refers into are not
+  followed, nor is a store by a Cpp1 function that forwards a pack to an
+  insertion, `put(v, s)` with `v.emplace_back(std::forward<A>(a)...)`.
+  A library constructor that stores through internal helpers, as
+  `std::tuple<int, std::string_view>(1, s)`, `std::make_shared` or
+  `std::bind` with `std::ref`, keeps nothing the check sees.
+- A thrown value is checked against the innermost `try` block only: a
+  borrow of a local of an outer `try` block thrown from an inner one that
+  does not catch it, a rethrow `throw;`, a throw from a function
+  expression called elsewhere, and `std::make_exception_ptr` or
+  `std::throw_with_nested` are not checked.
 - A borrow returned from a function borrows what the function's summary
   says on any path, not per path.
 
@@ -723,8 +748,12 @@ parameter by const reference if it does not keep it, or mark the class
   thrown outside every `try` block of the function leaves it as a returned
   one does: `the thrown value refers into x, which ends with the function -
   throw a copy of what it refers to`, as for `throw(x&)` or
-  `throw(std::string_view(s))`; a throw inside a `try` block is not
-  checked, since a handler of the function may catch it while `x` lives. When the
+  `throw(std::string_view(s))`. One thrown inside a `try` block that
+  refers into a local declared in that innermost `try` block reaches its
+  handlers after the local ends: `the thrown value refers into y, declared
+  in the enclosing try block, which ends before its handlers run - ...`.
+  Another throw inside a `try` block is not checked, since a handler of
+  the function may catch it while the local lives. When the
   borrow is one a function expression's capture of an address holds, as
   that of `x&$` in a closure returned or held by a returned container, the
   message adds `, or capture one ('x$' rather than 'x&$')`. Unless
