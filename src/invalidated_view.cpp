@@ -1541,7 +1541,8 @@ private:
             const auto changing = pointer || (how && changes(*how));
             if (callee.invalidates != invalidation::derived) {
                 if (is_owner && (callee.invalidates == invalidation::all || changing)) {
-                    end(facts, value.in, 1, positions, reader.conditional, why, through);
+                    end(facts, value.in, 1, positions, reader.conditional, why, through,
+                        callee.invalidates != invalidation::moves);
                 }
                 return;
             }

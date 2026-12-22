@@ -33,6 +33,7 @@
 #if CPP2_BORROW_HAS(gsl::lifetime_const)
 #define CPP2_LIFETIME_CONST [[gsl::lifetime_const]]
 #define CPP2_KEEPS_ADDRESSES [[cpp2::lifetime_const("addresses")]]
+#define CPP2_KEEPS_HANDLES [[cpp2::lifetime_const("handles")]]
 #define CPP2_INVALIDATES [[cpp2::invalidates]]
 #define CPP2_RESULT_POSITIONS [[cpp2::result("positions")]]
 #define CPP2_RESULT_ADDRESSES [[cpp2::result("addresses")]]
@@ -43,6 +44,7 @@
 #elif CPP2_BORROW_HAS(clang::annotate)
 #define CPP2_LIFETIME_CONST [[clang::annotate("gsl::lifetime_const")]]
 #define CPP2_KEEPS_ADDRESSES [[clang::annotate("cpp2::lifetime_const(\"addresses\")")]]
+#define CPP2_KEEPS_HANDLES [[clang::annotate("cpp2::lifetime_const(\"handles\")")]]
 #define CPP2_INVALIDATES [[clang::annotate("cpp2::invalidates")]]
 #define CPP2_RESULT_POSITIONS [[clang::annotate("cpp2::result(\"positions\")")]]
 #define CPP2_RESULT_ADDRESSES [[clang::annotate("cpp2::result(\"addresses\")")]]
@@ -53,6 +55,7 @@
 #else
 #define CPP2_LIFETIME_CONST
 #define CPP2_KEEPS_ADDRESSES
+#define CPP2_KEEPS_HANDLES
 #define CPP2_INVALIDATES
 #define CPP2_RESULT_POSITIONS
 #define CPP2_RESULT_ADDRESSES

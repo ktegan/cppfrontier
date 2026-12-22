@@ -123,8 +123,9 @@ auto add_borrow_marking(std::string_view attribute, borrow_marks& marks) -> std:
         marks.captures = true;
     }
     else if (name == "cpp2::lifetime_const") {
-        if (argument != "addresses") return "'cpp2::lifetime_const' takes \"addresses\"";
-        marks.effect = borrow_effect::keeps_addresses;
+        if (argument == "addresses") marks.effect = borrow_effect::keeps_addresses;
+        else if (argument == "handles") marks.effect = borrow_effect::keeps_handles;
+        else return "'cpp2::lifetime_const' takes \"addresses\" or \"handles\"";
     }
     else if (name == "cpp2::result") {
         if (argument == "positions") marks.result = borrow_result::positions;

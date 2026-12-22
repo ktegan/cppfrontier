@@ -40,10 +40,11 @@ enum class gsl_category : std::uint8_t { none, owner, pointer, value };
 
 // What a non-const use through a function does to the borrows of what its
 // object owns, by its marking: nothing (`gsl::lifetime_const`), only those
-// of positions in it (`cpp2::lifetime_const("addresses")`), or all of them,
-// even for a const member or one whose body changes no structure
-// (`cpp2::invalidates`).
-enum class invalidation : std::uint8_t { derived, none, positions, all };
+// of positions in it (`cpp2::lifetime_const("addresses")`), all but those of
+// what handles among it own, since it may move what it owns but ends none of
+// it (`cpp2::lifetime_const("handles")`), or all of them, even for a const
+// member or one whose body changes no structure (`cpp2::invalidates`).
+enum class invalidation : std::uint8_t { derived, none, positions, moves, all };
 
 // What a result that borrows its object's contents borrows, by its
 // function's `cpp2::result` marking: positions in them, their elements'

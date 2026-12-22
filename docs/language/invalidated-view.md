@@ -287,6 +287,7 @@ borrow rules file (below) to a declaration whose header cannot change.
 | `clang::lifetimebound` | the result borrows from this parameter (or, on the function, from `this`) | parameter, member function | `CPP2_LIFETIMEBOUND` |
 | `gsl::lifetime_const` | the function invalidates no borrow of its object or arguments although it is non-const or takes them by non-const reference or pointer | function | `CPP2_LIFETIME_CONST` |
 | `cpp2::lifetime_const("addresses")` | the member keeps the addresses of what the object owns but may invalidate positions (iterators) | member function | `CPP2_KEEPS_ADDRESSES` |
+| `cpp2::lifetime_const("handles")` | the member may move what the object owns but ends none of it, so it keeps the borrows of what handles among it own (Inference) | member function | `CPP2_KEEPS_HANDLES` |
 | `cpp2::invalidates` | the member invalidates every borrow although it is const or its body changes no structure | member function | `CPP2_INVALIDATES` |
 | `cpp2::result("positions")` | the result borrows a position, as an iterator does | function | `CPP2_RESULT_POSITIONS` |
 | `cpp2::result("addresses")` | the result borrows an element's address, as a reference does | function | `CPP2_RESULT_ADDRESSES` |
@@ -384,7 +385,9 @@ section), and its guarantees that its declarations do not show, each
 group citing its subclause: insertion into a `list`, `forward_list` or associative
 container and `swap` keep everything; insertion into an unordered
 container, `rehash` and `reserve`, and insertion at either end of a
-`deque` keep addresses; `std::min`, `std::max` and `std::clamp` return a
+`deque` keep addresses; `insert`, `emplace` and `insert_range` of a
+`vector` or `deque` remove no element, so they keep what handles among
+the elements own; `std::min`, `std::max` and `std::clamp` return a
 borrow of their arguments; `unique_ptr::release` keeps everything and
 returns no borrow; the constructors and `reset` of `unique_ptr` and
 `shared_ptr` from a pointer, `free`, `realloc`, `destroy_at`, `destroy`
@@ -458,9 +461,11 @@ not `std::optional`, whose object is one of its members. It owns one object
 or array elsewhere: moving it transfers that, so `move p` does not
 invalidate `p.get()`, and neither does a change that only moves handles or
 points them elsewhere (Cpp1 calls), as growing a
-`std::vector<std::unique_ptr<T>>`, which moves its elements, or
-`u.swap(w)`. A change that may end what they own, as `pop_back`, `reset`
-or assigning one a new pointer, invalidates it.
+`std::vector<std::unique_ptr<T>>`, which moves its elements, inserting
+into the middle of one (a rule says so, since the body move-assigns into an
+element it moved from, which its summary does not know is null), or
+`u.swap(w)`. A change that may end what they own, as `pop_back`, `erase`,
+`reset` or assigning one a new pointer, invalidates it.
 
 ## Example
 

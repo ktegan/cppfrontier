@@ -1567,6 +1567,7 @@ private:
         }
         value.invalidates = marks.effect == borrow_effect::lifetime_const ? invalidation::none
             : marks.effect == borrow_effect::keeps_addresses              ? invalidation::positions
+            : marks.effect == borrow_effect::keeps_handles                ? invalidation::moves
             : marks.effect == borrow_effect::invalidates                  ? invalidation::all
                                                                           : invalidation::derived;
         value.result = marks.result == borrow_result::positions ? result_borrow::positions

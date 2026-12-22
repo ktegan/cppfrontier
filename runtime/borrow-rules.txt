@@ -118,6 +118,16 @@ std::deque::emplace_front             cpp2::lifetime_const("addresses")
 std::deque::append_range              cpp2::lifetime_const("addresses")
 std::deque::prepend_range             cpp2::lifetime_const("addresses")
 
+# [sequence.reqmts]: insert and emplace add elements before a position and
+# remove none, so an element they move keeps its value, and what a handle
+# among the elements owns, as a unique_ptr's object, stays where it is.
+std::vector::insert                   cpp2::lifetime_const("handles") clang::lifetime_capture_by(this)
+std::vector::emplace                  cpp2::lifetime_const("handles")
+std::vector::insert_range             cpp2::lifetime_const("handles")
+std::deque::insert                    cpp2::lifetime_const("handles") clang::lifetime_capture_by(this)
+std::deque::emplace                   cpp2::lifetime_const("handles")
+std::deque::insert_range              cpp2::lifetime_const("handles")
+
 # [unord.req.general] p9, [deque.modifiers] p1: what a result borrows
 # decides which of the insertions above keep it. An iterator borrows a
 # position, which they may invalidate; a reference to an element borrows an
@@ -274,9 +284,7 @@ std::span::span([[clang::lifetimebound]] _(&)[_])
 # the insertions above that carry the same marking, is
 # clang::lifetime_capture_by(this). A rule names the class a call is on,
 # also for a member it inherits from a base, as the flat containers' insert.
-std::vector::insert                   clang::lifetime_capture_by(this)
 std::vector::push_back                clang::lifetime_capture_by(this)
-std::deque::insert                    clang::lifetime_capture_by(this)
 std::basic_string::insert             clang::lifetime_capture_by(this)
 std::basic_string::push_back          clang::lifetime_capture_by(this)
 std::stack::push                      clang::lifetime_capture_by(this)

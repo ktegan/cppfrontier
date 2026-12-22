@@ -20,9 +20,9 @@ namespace cppfrontier {
 // A class's `gsl::Owner`, `gsl::Pointer` or `cpp2::value`.
 enum class borrow_kind : std::uint8_t { unset, owner, pointer, value };
 
-// A function's `gsl::lifetime_const`, `cpp2::lifetime_const("addresses")`
-// or `cpp2::invalidates`.
-enum class borrow_effect : std::uint8_t { unset, lifetime_const, keeps_addresses, invalidates };
+// A function's `gsl::lifetime_const`, `cpp2::lifetime_const("addresses")`,
+// `cpp2::lifetime_const("handles")` or `cpp2::invalidates`.
+enum class borrow_effect : std::uint8_t { unset, lifetime_const, keeps_addresses, keeps_handles, invalidates };
 
 // A function's `cpp2::result("positions")`, `cpp2::result("addresses")` or
 // `cpp2::result("none")`.

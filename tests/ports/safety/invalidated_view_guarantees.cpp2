@@ -1,11 +1,15 @@
 // The invalidated-view check (docs/language/invalidated-view.md): the
 // standard library's own guarantees, its default borrow rules, keep borrows
 // valid. Insertion into a list or map keeps every iterator and reference;
-// insertion into an unordered map keeps references to its elements.
+// insertion into an unordered map keeps references to its elements;
+// insertion into a vector of unique_ptr moves the pointers but keeps the
+// objects they own.
 #include <iostream>
 #include <list>
 #include <map>
+#include <memory>
 #include <unordered_map>
+#include <vector>
 
 main: () = {
     l: std::list<int> = (1, 2, 3);
@@ -25,4 +29,9 @@ main: () = {
     u[2] = 200;
     u.rehash(64);
     std::cout << a* << "\n";
+    v: std::vector<std::unique_ptr<int>> = ();
+    v.push_back(std::make_unique<int>(1000));
+    p := v[0].get();
+    _ = v.insert(v.begin(), std::make_unique<int>(0));
+    std::cout << p* << " " << v[1]* << "\n";
 }

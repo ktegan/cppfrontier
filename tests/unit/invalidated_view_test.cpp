@@ -368,6 +368,7 @@ TEST_CASE("borrow rules files parse attributes onto declarations", "[invalidated
     CHECK_FALSE(cppfrontier::parse_borrow_rules(R"(# a comment
 std::list::insert   gsl::lifetime_const
 std::unordered_map::insert [[cpp2::lifetime_const("addresses")]]
+std::vector::insert cpp2::lifetime_const("handles")
 std::min([[clang::lifetimebound]] _, [[clang::lifetimebound]] const T &)
 lib::view           gsl::Pointer(int)
 lib::release        cpp2::result("none") cpp2::invalidates
@@ -376,6 +377,7 @@ lib::release        cpp2::result("none") cpp2::invalidates
     REQUIRE(insert != nullptr);
     CHECK(insert->marks.effect == cppfrontier::borrow_effect::lifetime_const);
     CHECK(rules.find("std::unordered_map::insert")->marks.effect == cppfrontier::borrow_effect::keeps_addresses);
+    CHECK(rules.find("std::vector::insert")->marks.effect == cppfrontier::borrow_effect::keeps_handles);
     const auto* min = rules.find("std::min", {"const int &", "const T&"});
     REQUIRE(min != nullptr);
     CHECK(min->marks.bound == std::vector<std::size_t>{0, 1});
@@ -2079,6 +2081,38 @@ main: () -> int = {
     CHECK(has(result, "invalidated-view", 20));
     CHECK(has(result, "invalidated-view", 23));
     CHECK(has(result, "invalidated-view", 26));
+    CHECK(views(result).size() == 3);
+}
+
+TEST_CASE("an insertion into a sequence moves its handles and ends none of what they own",
+          "[invalidated-view][clang-diag]") {
+    const auto result = translate(R"(main: () -> int = {
+    v: std::vector<std::unique_ptr<int>> = ();
+    v.push_back(std::make_unique<int>(1));
+    a := v[0].get();
+    _ = v.insert(v.begin(), std::make_unique<int>(0));
+    _ = v.emplace(v.begin(), std::make_unique<int>(0));
+    d: std::deque<std::unique_ptr<int>> = ();
+    d.push_back(std::make_unique<int>(1));
+    b := d[0].get();
+    _ = d.insert(d.begin() + 1, std::make_unique<int>(0));
+    n := a* + b*;
+    e := v[0]&;
+    _ = v.insert(v.begin(), std::make_unique<int>(2));
+    n += e**;
+    s: std::vector<std::string> = ("a string long enough to live on the heap");
+    c := s[0].data();
+    _ = s.emplace(s.begin(), "x");
+    n += c*;
+    f := v[1].get();
+    _ = v.erase(v.begin());
+    return n + f*;
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 14));
+    CHECK(has(result, "invalidated-view", 18));
+    CHECK(has(result, "invalidated-view", 21));
     CHECK(views(result).size() == 3);
 }
 
