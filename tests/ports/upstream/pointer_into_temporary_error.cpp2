@@ -1,0 +1,15 @@
+// cppfrontier: rejects a pointer into the string that a call returns, which is
+//   destroyed at the end of the statement.
+// upstream: translates it, and the pointer dangles.
+// errors-from: clang
+// expect-error: this expression makes a temporary std::string
+// upstream-failure: heap-use-after-free
+#include <iostream>
+#include <string>
+
+make: () -> std::string = "a string that is longer than the small buffer";
+
+main: () = {
+    p := make().c_str();
+    std::cout << p << "\n";
+}

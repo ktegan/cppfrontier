@@ -1,0 +1,21 @@
+// cppfrontier: prints 2. The base has copy and move constructors and no assignment,
+//   so `D` gets no assignments and can only be copy constructed.
+// upstream: generates assignments that call the base's deleted `operator=`.
+// upstream-cpp1-error: use of deleted function
+#include <iostream>
+B: type = {
+    operator=: (out this) = { }
+    operator=: (implicit out this, that) = { }
+    operator=: (implicit out this, move that) = { }
+}
+D: type = {
+    this: B = ();
+    public n: int = 2;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { }
+}
+main: () = {
+    a: D = ();
+    b: D = a;
+    std::cout << b.n << "\n";
+}

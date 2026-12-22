@@ -1,0 +1,12 @@
+// cppfrontier: prints the text twice. A capture is not moved when its statement
+//   mentions the name elsewhere, since the evaluation order is unspecified.
+// upstream: moves `x` into the capture, which GCC evaluates first, so `a` is a copy
+//   of the moved-from string.
+// upstream-output: |a string that is on the heap
+#include <iostream>
+#include <string>
+both: (copy a: std::string, copy f) = { std::cout << a << "|" << f() << "\n"; }
+main: () = {
+    x: std::string = "a string that is on the heap";
+    both(x, :() -> std::string = x$);
+}

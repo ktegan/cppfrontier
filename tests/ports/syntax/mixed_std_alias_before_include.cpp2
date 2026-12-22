@@ -1,8 +1,10 @@
-// Source: LANGUAGE.md "Using and namespace aliases": a namespace alias,
-// using-declaration or using-directive of a `std` name written before the
-// `#include` that declares it, after code, follows each `#include` written
-// before its first use, which for the using-directive is the first name
-// bound to no declaration or Cpp1 line.
+// Source: LANGUAGE.md "Using and namespace aliases".
+// cppfrontier: a namespace alias, using-declaration or using-directive of a `std`
+//   name written before the `#include` that declares it, after code, follows each
+//   `#include` written before its first use, which for the using-directive is the
+//   first name bound to no declaration or Cpp1 line.
+// upstream: emits each before the `#include`s.
+// upstream-cpp1-error: is not a namespace-name
 #include <iostream>
 show: () = std::cout << "start\n";
 fs: namespace == std::filesystem;

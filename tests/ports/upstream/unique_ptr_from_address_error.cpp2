@@ -1,0 +1,12 @@
+// cppfrontier: rejects a smart pointer that takes ownership of a local.
+// upstream: translates it, and the program frees the local.
+// errors-from: clang
+// expect-error: 'std::unique_ptr' takes ownership of what x& points to
+// upstream-failure: attempting free on address which was not malloc()-ed
+#include <memory>
+
+main: () = {
+    x: int = 1;
+    p: std::unique_ptr<int> = (x&);
+    _ = p;
+}

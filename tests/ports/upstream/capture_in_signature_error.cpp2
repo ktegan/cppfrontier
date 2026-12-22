@@ -1,0 +1,11 @@
+// cppfrontier: rejects a capture in a function expression's parameters.
+// upstream: emits a default argument that names the capture, which is not declared there.
+// expect-error: a '$' capture cannot appear in its function expression's parameters
+// upstream-cpp1-error: was not declared in this scope
+#include <iostream>
+
+main: () = {
+    k: int = 1;
+    f := :(a: int = k$) -> int = a;
+    std::cout << f() << "\n";
+}

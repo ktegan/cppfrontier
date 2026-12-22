@@ -1,0 +1,8 @@
+// cppfrontier: rejects the call. `y: *` is `y: *_`, which takes only a pointer.
+// upstream: prints `ok`. It drops the `*`, so the parameter takes any type.
+// errors-from: clang
+// expect-error: no 'f' can be called with these arguments
+// upstream-output: ok
+#include <iostream>
+f: (y: *) = { std::cout << "ok\n"; }
+main: () = { f(1); }

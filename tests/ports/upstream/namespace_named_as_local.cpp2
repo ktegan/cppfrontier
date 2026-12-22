@@ -1,0 +1,12 @@
+// cppfrontier: prints 3. The name before `::` finds only a namespace or a type, as
+//   in Cpp1, so the local `N` does not hide the namespace there.
+// upstream: finds the local.
+// upstream-error: use 'N.' to refer to an object member
+#include <iostream>
+
+N: namespace = { f: () -> int = 1; }
+
+main: () = {
+    N := 2;
+    std::cout << N::f() + N << "\n";
+}

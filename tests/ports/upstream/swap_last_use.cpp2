@@ -1,0 +1,11 @@
+// cppfrontier: swaps. An argument that a Cpp1 function takes by non-const lvalue
+//   reference is not moved at its last use.
+// upstream: moves both, which `std::swap` does not take.
+// upstream-cpp1-error: no matching function for call to
+#include <iostream>
+#include <utility>
+main: () = {
+    a: int = 1;
+    b: int = 2;
+    std::swap(a, b);
+}

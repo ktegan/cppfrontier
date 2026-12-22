@@ -1,0 +1,6 @@
+// cppfrontier: prints 1. The value after the octal 010 is 9.
+// upstream: prints 0. It reads 010 as 10, so the next value is 11.
+// upstream-output: 0
+#include <iostream>
+E: @enum type = { a := 010; b; }
+main: () = { std::cout << (E::b.get_raw_value() == 9) << "\n"; }

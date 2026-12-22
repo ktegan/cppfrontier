@@ -1,0 +1,7 @@
+// cppfrontier: prints 1. With the `x` modifier, whitespace at the start of the
+//   pattern is skipped.
+// upstream: prints 0. It matches it.
+// upstream-output: 0
+#include <iostream>
+S: @regex type = { regex := R"(/ a/x)"; }
+main: () = { s: S = (); std::cout << s.regex.search("a").matched << "\n"; }

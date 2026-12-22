@@ -1,0 +1,11 @@
+// cppfrontier: declares a concept ahead of a function that it constrains, whatever
+//   their order in the source.
+// upstream: declares them in source order.
+// upstream-cpp1-error: was not declared in this scope
+#include <concepts>
+#include <iostream>
+
+next: <T> (x: T) -> T requires number<T> = x + 1;
+number: <T> concept = std::integral<T>;
+
+main: () = { std::cout << next(1) << "\n"; }

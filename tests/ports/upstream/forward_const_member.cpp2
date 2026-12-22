@@ -1,0 +1,15 @@
+// cppfrontier: a `-> forward const int` member of an `in this` receiver returns
+//   `int const&`.
+// upstream: adds a second `const`.
+// upstream-cpp1-error: duplicate
+#include <iostream>
+
+box: type = {
+    n: int = 3;
+    get: (in this) -> forward const int = n;
+}
+
+main: () = {
+    b: box = ();
+    std::cout << b.get() << "\n";
+}

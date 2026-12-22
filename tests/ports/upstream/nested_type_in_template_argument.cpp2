@@ -1,0 +1,20 @@
+// cppfrontier: adds `typename` in a template argument too when the name is a type
+//   nested in a type of the enclosing template.
+// upstream: emits `std::vector<nest::deep>`, where Cpp1 takes `nest::deep` as a
+//   value.
+// upstream-cpp1-error: value mismatch at argument 1 in template parameter list for
+#include <iostream>
+#include <vector>
+
+outer: <T> type = {
+    nest: type = { deep: type == T; }
+    size: (this) -> _ = {
+        v: std::vector<nest::deep> = (1, 2);
+        return v.size();
+    }
+}
+
+main: () = {
+    x: outer<int> = ();
+    std::cout << x.size() << "\n";
+}

@@ -1,0 +1,17 @@
+// cppfrontier: prints the text twice. The function expression reads `s` through
+//   `this`, so no member is moved.
+// upstream: moves `s` into `t` at its last mention outside the function expression,
+//   which then reads the moved-from member.
+// upstream-output: a string that is on the heap|
+#include <iostream>
+#include <string>
+S: type = {
+    s: std::string = "a string that is on the heap";
+    operator=: (out this) = { }
+    f: (move this) = {
+        g := :() -> std::string = s;
+        t := s;
+        std::cout << t << "|" << g() << "\n";
+    }
+}
+main: () = { x: S = (); x.f(); }

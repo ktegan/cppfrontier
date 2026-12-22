@@ -1,0 +1,14 @@
+// cppfrontier: rejects arithmetic on a pointer in grouping parentheses, as without them.
+// upstream: prints 2. It does not check a pointer in parentheses.
+// errors-from: clang
+// expect-error: + - pointer arithmetic is illegal
+// upstream-output: 2
+#include <array>
+#include <iostream>
+
+f: (p: *int) -> int = ((p) + 1)*;
+
+main: () = {
+    a: std::array<int, 2> = (1, 2);
+    std::cout << f(a[0]&) << "\n";
+}

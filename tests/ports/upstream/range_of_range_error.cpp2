@@ -1,0 +1,8 @@
+// cppfrontier: rejects a range whose bound is a range.
+// upstream: emits it, which does not compile.
+// expect-error: a range does not chain
+// upstream-cpp1-error: no matching function for call to
+// upstream-cpp1-error: range(int, cpp2::range<int>)
+main: () = {
+    for 1 ..< 3 ..< 5 do (i) { _ = i; }
+}

@@ -1,9 +1,11 @@
-// Source: LANGUAGE.md "Moves and last use": a mention in an inspect
-// alternative's value is a use like any other, also after a function
-// expression pattern in a loop, so the copies `t` and `w` before it do not
-// move. Upstream sees no mention after `is (:(q) = ...;)` in a loop: it moves
-// `s` into `t` and the alternative reads the moved-from string, printing
-// `abcdef 0`, and it moves `words` into `w`, so `words[1]` fails a bounds check.
+// Source: LANGUAGE.md "Moves and last use".
+// cppfrontier: counts a mention in an inspect alternative's value as a use, also
+//   after a function expression pattern in a loop, so the copies `t` and `w` before
+//   it do not move.
+// upstream: sees no mention after `is (:(q) = ...;)` in a loop. It moves `s` into
+//   `t`, so the alternative reads the moved-from string, and `words` into `w`, so
+//   `words[1]` fails a bounds check.
+// upstream-failure: out of bounds access attempt detected
 main: () = {
     s: std::string = "abcdef";
     n: i64 = 0;

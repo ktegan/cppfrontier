@@ -1,0 +1,18 @@
+// cppfrontier: prints the text twice. Only the definite last use of a `move that`
+//   parameter moves, so `a` is a copy of `that.a`.
+// upstream: moves at every mention of `that`, so `b` is a copy of a moved-from
+//   string.
+// upstream-output: a string that is on the heap|
+#include <iostream>
+#include <string>
+S: type = {
+    public a: std::string = "a string that is on the heap";
+    public b: std::string = "";
+    operator=: (out this) = { }
+    operator=: (out this, move that) = { a = that.a; b = that.a; }
+}
+main: () = {
+    x: S = ();
+    y: S = (move x);
+    std::cout << y.a << "|" << y.b << "\n";
+}

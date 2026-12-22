@@ -1,0 +1,10 @@
+// cppfrontier: a quote in a format specification begins no literal, so it may be
+//   the fill character.
+// upstream: reads a string that has no end.
+// upstream-error: unexpected text '\'
+#include <iostream>
+
+main: () = {
+    x := 1;
+    std::cout << "(x:\"^9)$\n";
+}

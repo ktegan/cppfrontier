@@ -1,0 +1,18 @@
+// cppfrontier: prints `copy`. A constructor from a deduced `x: _` takes no value of
+//   its own type.
+// upstream: prints `convert`. The constructor template takes a non-const `X&`, a
+//   better match than the copy constructor's `X const&`.
+// upstream-output: convert
+#include <iostream>
+X: type = {
+    n: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { std::cout << "copy\n"; }
+    operator=: (out this, forward x: _) = { std::cout << "convert\n"; }
+}
+main: () = {
+    a: X = ();
+    b: X = a;
+    _ = a;
+    _ = b;
+}

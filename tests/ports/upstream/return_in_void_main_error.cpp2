@@ -1,0 +1,11 @@
+// cppfrontier: rejects `return;` in a `main` without a return type, which is emitted
+//   as `int main()`.
+// upstream: translates it, and Cpp1 rejects a `return;` in `int main()`.
+// expect-error: a 'void' 'main' cannot have a 'return' statement
+// upstream-cpp1-error: return-statement with no value
+#include <iostream>
+
+main: () = {
+    std::cout << "a\n";
+    return;
+}

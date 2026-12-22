@@ -154,6 +154,9 @@ regression; those that compile the Cpp1 with g++ translate with
   `-Werror`; `--matrix` runs every program with g++ and with each installed
   Clang major version (and libc++ when it is installed), failing when there is
   no Clang, and the unit tests' programs.
+- `upstream-ports.sh`: upstream cppfront does with each program of
+  `tests/ports/upstream/`, one small program per difference, what the
+  program's header says.
 - `poison-last-use.sh`: every program prints its expected output under
   AddressSanitizer and UBSan with each last-use move poisoned, the source
   reset with its storage released, so a view still into a moved local is

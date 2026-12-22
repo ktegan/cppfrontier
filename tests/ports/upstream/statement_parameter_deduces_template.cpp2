@@ -1,0 +1,12 @@
+// cppfrontier: a list constructs a statement parameter's object, so its template
+//   arguments may be deduced from it.
+// upstream: emits the type `cpp2::impl::in<std::unique_lock>`, which deduces none
+//   (#1003).
+// upstream-cpp1-error: mismatch at argument 1 in template parameter list for
+#include <iostream>
+#include <mutex>
+
+main: () = {
+    m: std::mutex = ();
+    (_: std::unique_lock = (m)) std::cout << "locked\n";
+}

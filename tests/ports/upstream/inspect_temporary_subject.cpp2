@@ -1,0 +1,19 @@
+// cppfrontier: a temporary in the subject lives until the end of the statement.
+// upstream: binds a reference to the subject in the lambda that it emits, and the
+//   `box` is destroyed ahead of the alternatives.
+// upstream-failure: stack-use-after-scope
+#include <iostream>
+#include <string>
+
+box: type = {
+    s: std::string = "a string that is longer than the small buffer";
+    get: (this) -> forward std::string = s;
+}
+make: () -> box = :box = ();
+
+main: () = {
+    std::cout << inspect make().get() -> bool {
+        is ("b") = true;
+        is _ = false;
+    } << "\n";
+}

@@ -1,0 +1,11 @@
+// cppfrontier: rejects the read of `a`, since the operands of `+` are unsequenced.
+// upstream: follows the order of the text, and accepts a read after the `out`
+//   argument.
+// expect-error: local variable a is used before it was initialized
+// upstream-output: 8
+#include <iostream>
+init: (out n: int) -> int = { n = 7; return 1; }
+main: () = {
+    a: int;
+    std::cout << init(out a) + a << "\n";
+}

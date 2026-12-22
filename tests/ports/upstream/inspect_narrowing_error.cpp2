@@ -1,0 +1,12 @@
+// cppfrontier: rejects a value that would narrow to the result type, as in `:int =
+//   2.5`.
+// upstream: prints 2.
+// errors-from: clang
+// expect-error: initializing 'int' from 'double' narrows
+// upstream-output: 2
+#include <iostream>
+
+main: () = {
+    x := 1;
+    std::cout << inspect x -> int { is 1 = 2.5; is _ = 0; } << "\n";
+}

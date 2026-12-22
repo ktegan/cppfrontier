@@ -1,0 +1,19 @@
+// cppfrontier: rejects a returned container that holds the address of a local.
+// upstream: translates it, and the program reads the local after it ends.
+// errors-from: clang
+// expect-error: the returned value refers into x, which ends with the function
+// upstream-failure: stack-use-after-return
+#include <iostream>
+#include <vector>
+
+f: () -> std::vector<*int> = {
+    x: int = 1;
+    v: std::vector<*int> = ();
+    v.push_back(x&);
+    return v;
+}
+
+main: () = {
+    v := f();
+    std::cout << v[0]* << "\n";
+}

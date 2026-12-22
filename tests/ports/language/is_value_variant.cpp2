@@ -1,7 +1,8 @@
-// Source: expressions.md "is": `x is (v)` is a value query. A `std::variant`
-// compares its held alternative with `v`, and a `v` of the variant's own type
-// with the whole variant, `x == v`; upstream's compares the alternative with
-// the variant, which never matches.
+// Source: expressions.md "is".
+// cppfrontier: compares the held alternative of a `std::variant` with `v` in `x is
+//   (v)`, and a `v` of the variant's own type with the whole variant, `x == v`.
+// upstream: compares the alternative with the variant, which never matches.
+// upstream-output: 0011 0
 #include <iostream>
 #include <string>
 #include <variant>

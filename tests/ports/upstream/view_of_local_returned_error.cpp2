@@ -1,0 +1,16 @@
+// cppfrontier: rejects a returned view of a local string.
+// upstream: translates it, and the program reads the string after it ends.
+// expect-error: a return cannot return a view of a local variable
+// upstream-failure: heap-use-after-free
+#include <iostream>
+#include <string>
+#include <string_view>
+
+f: () -> std::string_view = {
+    s: std::string = "a string too long to be stored in place";
+    return s;
+}
+
+main: () = {
+    std::cout << f() << "\n";
+}

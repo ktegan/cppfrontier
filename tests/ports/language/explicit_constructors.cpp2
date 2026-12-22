@@ -1,7 +1,12 @@
-// Source: types.md "implicit": `implicit` "reverses the Cpp1 default", so a
-// constructor is `explicit` unless it is declared `implicit`.
-// Exercises: a converting constructor does not convert an argument, yet a
-// list returned to a named type and the generated converting assignment use it.
+// Source: types.md "implicit": `implicit` "reverses the Cpp1 default".
+// cppfrontier: makes a constructor `explicit` unless it is declared `implicit`, so a
+//   converting constructor does not convert an argument, yet a list returned to a
+//   named type and the generated converting assignment use it.
+// upstream: marks no constructor with a parameter besides `this` `explicit`, so an
+//   `int` converts to a `Span`.
+// upstream-output: 257
+// upstream-output: 09
+// upstream-output: 11
 #include <iostream>
 #include <type_traits>
 

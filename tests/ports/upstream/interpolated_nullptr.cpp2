@@ -1,0 +1,6 @@
+// cppfrontier: prints nullptr, as `std::format` does.
+// upstream: prints false.
+// upstream-output: false
+#include <iostream>
+
+main: () = { std::cout << "(nullptr)$\n"; }

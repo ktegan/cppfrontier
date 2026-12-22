@@ -1,0 +1,13 @@
+// cppfrontier: writes a using-declaration after the type that it names and ahead of
+//   the function that uses it.
+// upstream: writes it ahead of the namespace that it names.
+// upstream-cpp1-error: has not been declared in
+#include <iostream>
+
+M: namespace = {
+    using N::count;
+    twice: (c: count) -> int = c * 2;
+}
+N: namespace = { count: type == int; }
+
+main: () = { std::cout << M::twice(2) << "\n"; }

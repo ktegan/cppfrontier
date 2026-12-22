@@ -1,6 +1,8 @@
-// Source: expressions.md "is" and "as" take a type-id, and a function type
-// '(x: int) -> int' is one, also after '*'. Upstream reports "'is' must be
-// followed by a type-id or an expression".
+// cppfrontier: a function type `(x: int) -> int` is a type-id after `is` and `as`,
+//   also after `*`.
+// upstream: reads no function type there.
+// Source: expressions.md "is" and "as".
+// upstream-error: 'as' must be followed by a type-id
 g: (x: int) -> int = x * 2;
 main: () = {
     p: *(x: int) -> int = g&;

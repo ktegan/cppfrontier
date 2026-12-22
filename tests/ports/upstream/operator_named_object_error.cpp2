@@ -1,0 +1,7 @@
+// cppfrontier: rejects an object with an operator's name, which only a function has.
+// upstream: emits it.
+// expect-error: 'operator+' can only be the name of a function
+// upstream-cpp1-error: as non-function
+operator+: int = 1;
+
+main: () = { }

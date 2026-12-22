@@ -1,0 +1,9 @@
+// cppfrontier: parenthesizes a call that is a value argument, `get<(pt())>`.
+// upstream: emits `get<pt()>`, where Cpp1 reads `pt()` as a function type.
+// upstream-cpp1-error: value mismatch at argument 1 in template parameter list for
+#include <iostream>
+struct pt { int x = 4; };
+
+get: <V: pt> () -> int = V.x;
+
+main: () = { std::cout << get<pt()>() << "\n"; }

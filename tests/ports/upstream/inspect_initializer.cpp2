@@ -1,0 +1,13 @@
+// cppfrontier: an `inspect` may initialize a declaration.
+// upstream: accepts it only as an operand in an expression.
+// upstream-error: only inspect expressions are currently supported
+#include <iostream>
+
+main: () = {
+    x := 2;
+    s: std::string = inspect x -> std::string {
+        is 2 = "two";
+        is _ = "other";
+    };
+    std::cout << s << "\n";
+}

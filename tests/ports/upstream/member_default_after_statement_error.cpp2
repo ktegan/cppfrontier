@@ -1,0 +1,19 @@
+// cppfrontier: rejects `y = _;` after a statement other than the leading ones that
+//   initialize the members in order.
+// upstream: emits it as a statement, which does not compile.
+// expect-error: 'y = _;' must be among the statements that begin the body
+// upstream-cpp1-error: _
+// upstream-cpp1-error: was not declared in this scope
+#include <iostream>
+
+X: type = {
+    x: int;
+    y: int = 2;
+    operator=: (out this) = {
+        x = 1;
+        std::cout << "x\n";
+        y = _;
+    }
+}
+
+main: () = { a: X = (); _ = a; }

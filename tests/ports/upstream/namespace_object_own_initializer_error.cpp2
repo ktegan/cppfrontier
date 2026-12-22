@@ -1,0 +1,11 @@
+// cppfrontier: rejects an object whose initializer names itself, in every scope.
+// upstream: prints 1. It rejects one of a local object only.
+// expect-error: 'g' cannot be used in its own initializer
+// upstream-output: 1
+#include <iostream>
+
+g: int = g + 1;
+
+main: () = {
+    std::cout << g << "\n";
+}

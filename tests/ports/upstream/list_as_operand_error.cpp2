@@ -1,0 +1,12 @@
+// cppfrontier: rejects a list as an operand, since Cpp2 has no comma operator.
+// upstream: prints 3. It emits Cpp1's comma operator.
+// expect-error: Cpp2 has no comma operator, and a list '(a, b)' is not one value here
+// upstream-output: 3
+#include <iostream>
+
+main: () = {
+    a: int = 1;
+    b: int = 2;
+    y := 1 + (a, b);
+    std::cout << y << "\n";
+}

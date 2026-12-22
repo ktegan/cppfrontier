@@ -1,0 +1,10 @@
+// cppfrontier: rejects an interpolation without an expression.
+// upstream: emits `cpp2::to_string()`, which does not compile.
+// expect-error: a string interpolation '(...)$' needs an expression
+// upstream-cpp1-error: no matching function for call to
+// upstream-cpp1-error: to_string()
+#include <iostream>
+
+main: () = {
+    std::cout << "()$\n";
+}

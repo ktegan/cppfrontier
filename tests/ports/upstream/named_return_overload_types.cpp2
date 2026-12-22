@@ -1,0 +1,13 @@
+// cppfrontier: prints `1 2.5`. Overloads with named return values have distinct result
+//   types.
+// upstream: declares the same `f_ret` for each.
+// upstream-cpp1-error: redefinition of
+// upstream-cpp1-error: struct f_ret
+#include <iostream>
+
+f: (x: int) -> (a: int, b: int) = { a = x; b = x; }
+f: (x: double) -> (c: double, d: double) = { c = x; d = x; }
+
+main: () = {
+    std::cout << f(1).a << " " << f(2.5).c << "\n";
+}

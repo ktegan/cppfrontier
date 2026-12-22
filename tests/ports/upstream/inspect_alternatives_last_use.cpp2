@@ -1,0 +1,12 @@
+// cppfrontier: prints 0. Only one alternative is evaluated, so the mention of `s` in
+//   each is a last use, and `take(s)` moves it.
+// upstream: moves neither, so `take(s)` does not compile.
+// upstream-cpp1-error: cannot bind rvalue reference of type
+#include <iostream>
+#include <string>
+take: (move s: std::string) -> bool = { return s.empty(); }
+main: () = {
+    s: std::string = "abc";
+    n := 1;
+    std::cout << inspect n -> bool { is 1 = take(s); is _ = s.empty(); } << "\n";
+}

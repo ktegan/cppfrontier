@@ -1,12 +1,11 @@
-// Source: hello-world.md "Order-independent by default": declarations may
-// name each other in any order, but Cpp1 needs a constant defined before its
-// value is used and a type complete before an object of it is held, so a
-// cycle of such needs has no order. It is rejected, naming the shortest
-// cycle: two constants each defined from the other, and two types each
-// holding the other.
-// Upstream: emits them in source order, which the Cpp1 compiler rejects.
-// expect-error: no declaration order: 'a' (line 10) needs 'b' (line 11) defined, which needs 'a' (line 10) defined
-// expect-error: no declaration order: 'T' (line 12) needs 'U' (line 13) complete, which needs 'T' (line 12) complete
+// cppfrontier: rejects a cycle of declarations that each need another one defined
+//   first, two constants defined from each other or two types that hold each other,
+//   and names the shortest cycle.
+// upstream: emits them in source order.
+// Source: hello-world.md "Order-independent by default".
+// expect-error: no declaration order: 'a' (line 9) needs 'b' (line 10) defined, which needs 'a' (line 9) defined
+// expect-error: no declaration order: 'T' (line 11) needs 'U' (line 12) complete, which needs 'T' (line 11) complete
+// upstream-cpp1-error: was not declared in this scope
 a: int == b + 1;
 b: int == a + 1;
 T: type = { public x: U = (); }

@@ -1,0 +1,9 @@
+// cppfrontier: rejects an operator after a pack expansion.
+// upstream: prints 0. It passes both elements to one `is` test.
+// expect-error: a pack expansion '...' ends the list item it expands
+// upstream-output: 0
+#include <iostream>
+
+f: (xs...: _) = { std::cout << (xs... is int) << "\n"; }
+
+main: () = { f(1, 2); }

@@ -1,0 +1,12 @@
+// cppfrontier: rejects an `override this` function in a `@struct`, which is not
+//   polymorphic.
+// upstream: prints 2. It rejects only `virtual this`.
+// expect-error: a struct may not have a virtual function
+// upstream-output: 2
+#include <iostream>
+B: @interface type = { f: (this) -> int; }
+D: @struct type = {
+    this: B = ();
+    f: (override this) -> int = 2;
+}
+main: () = { d: D = (); std::cout << d.f() << "\n"; }

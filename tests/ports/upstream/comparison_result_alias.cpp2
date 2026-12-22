@@ -1,0 +1,15 @@
+// cppfrontier: prints 1. It reads the return type of a comparison through type aliases.
+// upstream: checks its spelling, so it rejects an alias of `bool`.
+// upstream-error: operator== must return bool
+#include <iostream>
+
+boolean: type == bool;
+X: type = {
+    operator==: (this, that) -> boolean = true;
+}
+
+main: () = {
+    a: X = ();
+    b: X = ();
+    std::cout << (a == b) << "\n";
+}

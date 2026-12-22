@@ -1,0 +1,12 @@
+// cppfrontier: rejects the comparison during translation, at the comparison.
+// upstream: translates it, and a `static_assert` in the Cpp1 rejects it.
+// errors-from: clang
+// expect-error: 'i < u' is a mixed signed/unsigned comparison
+// upstream-cpp1-error: static assertion failed: mixed signed/unsigned comparison is unsafe
+#include <iostream>
+
+main: () = {
+    u: u32 = 1;
+    i: int = -1;
+    std::cout << (i < u) << "\n";
+}

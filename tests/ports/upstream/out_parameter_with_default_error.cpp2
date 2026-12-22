@@ -1,0 +1,8 @@
+// cppfrontier: rejects a default argument of an `out` parameter, whose argument is
+//   the caller's object.
+// upstream: emits the default, which does not convert to the parameter's type.
+// expect-error: an 'out' parameter cannot have a default argument
+// upstream-cpp1-error: cpp2::impl::out<int>
+f: (out x: int = 3) = { x = 1; }
+
+main: () = { f(); }

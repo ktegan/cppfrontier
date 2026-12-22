@@ -1,6 +1,13 @@
-// A lazy repetition inside a repeated group, as `^(?:a+?)+c`, tries one more
-// element before the group ends, so the group repeats as needed. Upstream
-// cppfront finds no match for these. Each line was checked against perl 5.40.
+// cppfrontier: tries one more element of a lazy repetition inside a repeated group,
+//   as `^(?:a+?)+c`, before the group ends, so the group repeats as needed. Each line
+//   was checked against perl 5.40.
+// upstream: finds no match for these.
+// upstream-output: plus: no
+// upstream-output: plus twice: no
+// upstream-output: bounded: no
+// upstream-output: alternative: no
+// upstream-output: optional: no
+// upstream-output: sequence: no
 #include <iostream>
 
 show: (name: std::string, r) = {

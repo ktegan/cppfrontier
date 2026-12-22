@@ -1,0 +1,12 @@
+// cppfrontier: rejects an assignment of a literal that the target's type cannot hold.
+// upstream: prints 44, the truncated value.
+// errors-from: clang
+// expect-error: '300' does not fit in x, of type u8 (0 to 255)
+// upstream-output: 44
+#include <iostream>
+
+main: () = {
+    x: u8 = 1;
+    x = 300;
+    std::cout << (x as int) << "\n";
+}

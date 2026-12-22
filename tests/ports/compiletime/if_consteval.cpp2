@@ -1,7 +1,8 @@
-// Source: cppreference "if consteval" (C++23), which Cpp2 spells as Cpp1 does:
-// `if consteval` and `if !consteval` take no parentheses in the lowered Cpp1,
-// and an else-if after one is braced, since its else must be a compound
-// statement.
+// cppfrontier: `if consteval` and `if !consteval` are the C++23 statements, and an
+//   else-if after one is braced, since its else must be a compound statement.
+// upstream: emits `if (consteval)`.
+// Source: cppreference "if consteval" (C++23).
+// upstream-cpp1-error: invalid in condition
 where: () -> int == {
     if consteval { return 1; } else { return 2; }
 }

@@ -1,0 +1,7 @@
+// cppfrontier: rejects a pack as a block's statement parameter.
+// upstream: emits the `...` in the declaration of a local.
+// expect-error: a statement parameter cannot be a pack or have a default
+// upstream-cpp1-error: expected unqualified-id before
+main: () = {
+    (copy x...: int = 1) { _ = x; }
+}

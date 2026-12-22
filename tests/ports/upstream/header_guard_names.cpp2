@@ -1,0 +1,8 @@
+// cppfrontier: prints 12. The guard of a header holds a hash of its path and text, so
+//   the two headers have distinct guards.
+// upstream: writes `A_B_H_CPP2` for both, so the second one is skipped.
+// upstream-cpp1-error: was not declared in this scope
+#include <iostream>
+#include "header_guard_names_files/a-b.h2"
+#include "header_guard_names_files/a_b.h2"
+main: () = { std::cout << inline_f() << inline_g() << "\n"; }

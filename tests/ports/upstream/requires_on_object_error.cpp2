@@ -1,0 +1,8 @@
+// cppfrontier: rejects a `requires` clause on an object without template parameters.
+// upstream: emits it, and Cpp1 rejects it.
+// expect-error: a 'requires' clause on an object or type needs its own template parameters
+// upstream-cpp1-error: expected unqualified-id before
+// upstream-cpp1-error: requires
+x: int requires true = 1;
+
+main: () = { }

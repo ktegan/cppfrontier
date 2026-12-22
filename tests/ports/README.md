@@ -39,6 +39,15 @@ that the documentation is enough to write correct code.
   the flag, changed only where the default requires, showing the default
   behavior.
 
+`upstream/` holds small programs that show one difference from upstream cppfront
+each (`docs/UPSTREAM_DIFFERENCES.md`). The header says what each translator does
+in a `// cppfrontier:` and an `// upstream:` comment, and states upstream's
+result, which `tools/upstream-ports.sh` checks by running upstream on the program,
+in `// upstream-output:`, `// upstream-error:`, `// upstream-cpp1-error:` or
+`// upstream-failure:` lines (the script's header describes them). Ports in the
+other directories may have these lines too. The script builds upstream from
+`../cppfront`; run it after changing such a port or updating upstream.
+
 A comment at the top of each file gives its source and what it exercises, and
 any difference from upstream cppfront. Run them with `ctest -L '^ports$'`,
 and the g++ run with `ctest -L ports-gcc`.

@@ -1,9 +1,11 @@
-// Source: common.md "Fundamental data types": a fundamental type is a keyword
-// in no namespace, so the global '::' does not qualify it. Upstream emits
-// '::int', which does not compile.
-// expect-error: (7,4): error: 'int' is a fundamental type, which is in no namespace - write 'int', not '::int'
-// expect-error: (10,15): error: 'int' is a fundamental type, which is in no namespace - write 'int', not '::int'
-// expect-error: (11,8): error: 'i32' is a fundamental type, which is in no namespace - write 'i32', not '::i32'
+// cppfrontier: rejects a fundamental type after the global `::`, since it is a
+//   keyword in no namespace.
+// upstream: emits `::int`.
+// Source: common.md "Fundamental data types".
+// expect-error: (9,4): error: 'int' is a fundamental type, which is in no namespace - write 'int', not '::int'
+// expect-error: (12,15): error: 'int' is a fundamental type, which is in no namespace - write 'int', not '::int'
+// expect-error: (13,8): error: 'i32' is a fundamental type, which is in no namespace - write 'i32', not '::i32'
+// upstream-cpp1-error: expected id-expression before
 x: ::int = 1;
 main: () = {
     n := 1;

@@ -1,0 +1,10 @@
+// cppfrontier: a function may return a function pointer with `-> forward`.
+// upstream: does not read a function type there.
+// upstream-error: 'forward' must be followed by a type-id (at '(')
+#include <iostream>
+
+twice: (x: int) -> int = x * 2;
+p: *(x: int) -> int = twice&;
+get: () -> forward *(x: int) -> int = p;
+
+main: () = { std::cout << get()(2) << "\n"; }

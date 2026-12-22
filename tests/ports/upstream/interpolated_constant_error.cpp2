@@ -1,0 +1,11 @@
+// cppfrontier: rejects an interpolation as the value of a `==` constant, since it
+//   makes a string at run time.
+// upstream: emits it.
+// expect-error: a '==' constant cannot hold a string interpolation
+// upstream-cpp1-error: call to non-
+#include <iostream>
+
+x: int == 1;
+s: std::string == "x is (x)$, a string longer than the small buffer";
+
+main: () = { std::cout << s << "\n"; }

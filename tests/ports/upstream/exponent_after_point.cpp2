@@ -1,0 +1,6 @@
+// cppfrontier: prints 100000. An exponent may follow the `.` of a literal.
+// upstream: ends the literal at the sign, and emits a space in it.
+// upstream-cpp1-error: exponent has no digits
+#include <iostream>
+
+main: () = { std::cout << 1.e+5 << "\n"; }

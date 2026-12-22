@@ -1,0 +1,8 @@
+// cppfrontier: rejects a function with a result type that does not return on every
+//   path.
+// upstream: emits the function, which falls off its end.
+// expect-error: not every path returns a value
+// upstream-failure: execution reached the end of a value-returning function without returning a value
+#include <iostream>
+f: (x: int) -> int = { if x > 0 { return 1; } }
+main: () = { std::cout << f(0) << "\n"; }

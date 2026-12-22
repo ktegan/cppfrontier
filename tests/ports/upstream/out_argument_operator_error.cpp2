@@ -1,0 +1,11 @@
+// cppfrontier: rejects an `out` argument that is the value of an operator.
+// upstream: passes `&y + 1`, so the call writes past `y`.
+// expect-error: an 'out' argument names the object the call initializes
+// upstream-failure: stack-buffer-overflow
+#include <iostream>
+set: (out x: int) = { x = 4; }
+main: () = {
+    y: int = 1;
+    set(out y + 1);
+    std::cout << y << "\n";
+}

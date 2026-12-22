@@ -1,0 +1,11 @@
+// cppfrontier: the subject of `inspect constexpr` is a constexpr copy, so it may be
+//   a template parameter's value.
+// upstream: binds a constexpr reference to a temporary.
+// upstream-cpp1-error: is not a constant expression
+#include <iostream>
+
+kind: <N: int> () -> int = {
+    return inspect constexpr N -> int { is 2 = 20; is _ = 0; };
+}
+
+main: () = { std::cout << kind<2>() << "\n"; }

@@ -1,0 +1,7 @@
+// cppfrontier: prints mn. A `$R` string without an interpolation is a Cpp1 raw
+//   string, set apart from the string ahead of it.
+// upstream: emits `"m"R"(n)"`, where the `R` is a suffix.
+// upstream-cpp1-error: unable to find string literal operator
+#include <iostream>
+
+main: () = { std::cout << "m" $R"(n)" << "\n"; }

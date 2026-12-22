@@ -1,0 +1,12 @@
+// cppfrontier: rejects `a * -1`, whose `*` is postfix by the Cpp2 rule though its spacing
+//   looks binary.
+// upstream: prints 2. It reads `(a*) - 1`.
+// expect-error: this '*' is a postfix dereference of the operand before it, not a binary '*'
+// upstream-output: 2
+#include <iostream>
+
+main: () = {
+    x: int = 3;
+    a := x&;
+    std::cout << (a * -1) << "\n";
+}

@@ -1,0 +1,11 @@
+// cppfrontier: prints 3. `l<int>(2)` gives the template arguments to the call operator of
+//   the function expression that `l` holds.
+// upstream: emits `l<int>(2)`, which does not compile.
+// upstream-cpp1-error: expected primary-expression before
+// upstream-cpp1-error: int
+#include <iostream>
+
+main: () = {
+    l := :<T> (x: T) -> T = x + 1;
+    std::cout << l<int>(2) << "\n";
+}

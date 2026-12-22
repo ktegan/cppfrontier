@@ -1,0 +1,12 @@
+// cppfrontier: prints 2. An enumeration without a conversion of its own is its
+//   underlying integer.
+// upstream: prints a placeholder.
+// upstream-output: (customize me - no cpp2::to_string overload exists for this type)
+#include <iostream>
+
+enum class color { red = 1, blue = 2 };
+
+main: () = {
+    c := color::blue;
+    std::cout << "(c)$\n";
+}

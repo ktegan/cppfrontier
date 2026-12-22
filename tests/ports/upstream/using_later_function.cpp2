@@ -1,0 +1,12 @@
+// cppfrontier: declares `twice` ahead of the using-declaration that names it.
+// upstream: writes the using-declaration first (#1213).
+// upstream-cpp1-error: has not been declared in
+#include <iostream>
+
+N: namespace = {
+    using ::twice;
+    four: () -> int = twice(2);
+}
+twice: (x: int) -> int = x * 2;
+
+main: () = { std::cout << N::four() << "\n"; }

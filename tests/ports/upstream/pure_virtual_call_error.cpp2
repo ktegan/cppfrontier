@@ -1,0 +1,16 @@
+// cppfrontier: rejects a call of a pure virtual function on `this` in a constructor.
+// upstream: translates it. The call names the definition that `f` lacks, so g++
+//   does not link the program.
+// errors-from: clang
+// expect-error: 'f()' calls the pure virtual function 'X::f' in a constructor
+// upstream-cpp1-error: ld returned 1 exit status
+X: type = {
+    operator=: (out this) = { f(); }
+    f: (virtual this);
+}
+Y: type = {
+    this: X = ();
+    f: (override this) = { }
+}
+
+main: () = { y: Y = (); _ = y; }

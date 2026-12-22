@@ -1,0 +1,9 @@
+// cppfrontier: rejects a value after `is` when the subject is a type.
+// upstream: emits `cpp2::impl::is(T, 0)`, with a type as a function argument.
+// expect-error: 'T' is a type, so it cannot be tested against a value
+// upstream-cpp1-error: expected primary-expression before
+#include <iostream>
+
+is_zero: <T> () -> bool = T is 0;
+
+main: () = { std::cout << is_zero<int>() << "\n"; }

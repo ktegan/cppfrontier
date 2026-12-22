@@ -1,0 +1,15 @@
+// cppfrontier: rejects the use of `it` after a change on some path, which may have moved
+//   the elements.
+// upstream: translates it, and the program reads freed memory.
+// errors-from: clang
+// expect-error: it refers into v, which 'v.push_back(3)' on line
+// upstream-failure: heap-use-after-free
+#include <iostream>
+#include <vector>
+
+main: (args) = {
+    v: std::vector<int> = (1, 2);
+    it := v.begin();
+    if args.ssize() < 5 { v.push_back(3); }
+    std::cout << it* << "\n";
+}

@@ -1,0 +1,16 @@
+// cppfrontier: prints 4. `n.show()` calls the free function, as `int` has no such
+//   member and the type's own `show` cannot take `n`.
+// upstream: finds only the type's own `show`.
+// upstream-cpp1-error: no matching function for call to
+#include <iostream>
+
+show: (x: int) = { std::cout << x << "\n"; }
+box: type = {
+    n: int = 4;
+    show: (this) = { n.show(); }
+}
+
+main: () = {
+    b: box = ();
+    b.show();
+}

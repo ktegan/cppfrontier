@@ -1,0 +1,13 @@
+// cppfrontier: an `in` parameter `T` in a function type in a template is `T
+//   const&`, as the template's own parameters are, so `id<T>&` converts to `f`.
+// upstream: emits `cpp2::impl::in<T>` in the function type and `T const&` in `id`.
+// upstream-cpp1-error: no matches converting function
+#include <iostream>
+
+id: <T> (x: T) -> T = x;
+call: <T> (x: T) -> T = {
+    f: *(y: T) -> T = id<T>&;
+    return f(x);
+}
+
+main: () = { std::cout << call(3) << "\n"; }

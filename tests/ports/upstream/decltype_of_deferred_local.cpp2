@@ -1,0 +1,13 @@
+// cppfrontier: the `decltype` of a local that is initialized later is its declared
+//   type.
+// upstream: emits `decltype(x.value())`, which is `int&`.
+// upstream-cpp1-error: cannot bind non-const lvalue reference of type
+#include <iostream>
+
+main: () = {
+    x: int;
+    x = 1;
+    y: decltype(x) = 5;
+    y += x;
+    std::cout << y << "\n";
+}

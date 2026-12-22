@@ -1,0 +1,18 @@
+// cppfrontier: rejects the last use of `s`, which moves it while `h` is used later and,
+//   as a class with a pointer member, may point into it.
+// upstream: moves `s`, and the program reads the string that `h` points into after it is freed.
+// errors-from: clang
+// expect-error: 's' is moved at its last use while 'h' is used later
+// upstream-failure: heap-use-after-free
+#include <iostream>
+#include <string>
+struct holder { const char* p; };
+
+take: (copy s: std::string) = { _ = s; }
+
+main: () = {
+    s: std::string = "a string too long to be stored in place";
+    h: holder = (s.c_str());
+    take(s);
+    std::cout << h.p << "\n";
+}

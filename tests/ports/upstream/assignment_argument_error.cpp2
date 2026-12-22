@@ -1,0 +1,12 @@
+// cppfrontier: rejects an assignment as an argument, since an assignment is not a value.
+// upstream: prints 3. It rejects only an assignment of an assignment, as `c = b = a`.
+// expect-error: an assignment is not a value
+// upstream-output: 3
+#include <iostream>
+
+g: (x: int) -> int = x;
+
+main: () = {
+    a: int = 0;
+    std::cout << g(a = 3) << "\n";
+}

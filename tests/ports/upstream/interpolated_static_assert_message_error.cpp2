@@ -1,0 +1,9 @@
+// cppfrontier: rejects an interpolation as a `static_assert` message, since it
+//   makes a string at run time.
+// upstream: emits it.
+// expect-error: a 'static_assert' message cannot be a string interpolation
+// upstream-cpp1-error: must be a constant expression
+main: () = {
+    x: int == 1;
+    static_assert(x == 2, "x is (x)$");
+}

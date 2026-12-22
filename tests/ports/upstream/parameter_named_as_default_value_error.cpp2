@@ -1,0 +1,20 @@
+// cppfrontier: rejects a constructor parameter named as a name that a default
+//   initializer it evaluates uses.
+// upstream: translates it, and the generated assignment sets `y` to the parameter.
+// expect-error: the default initializer of 'y' names 'k', which a parameter
+// upstream-output: 1 7
+#include <iostream>
+
+k: int = 1;
+X: type = {
+    public x: int = 0;
+    public y: int = k;
+    operator=: (out this, k: int) = { x = k; }
+}
+
+main: () = {
+    a: X = (5);
+    std::cout << a.y << " ";
+    a = 7;
+    std::cout << a.y << "\n";
+}

@@ -1,0 +1,8 @@
+// cppfrontier: rejects a list as the initializer of an object of deduced type.
+// upstream: emits `auto b {};`, which does not compile.
+// expect-error: a list '(...)' has no type to deduce the type of 'b' from
+// upstream-cpp1-error: unable to deduce
+main: () = {
+    b := ();
+    _ = b;
+}

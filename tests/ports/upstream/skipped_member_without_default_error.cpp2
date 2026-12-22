@@ -1,0 +1,18 @@
+// cppfrontier: rejects `x = _;` in a constructor for a member without a default
+//   initializer, which would stay uninitialized.
+// upstream: prints 0. It leaves the member uninitialized, here with the zero that the
+//   storage of a namespace-scope object starts with.
+// expect-error: 'x = _;' leaves 'x' uninitialized
+// upstream-output: 0
+#include <iostream>
+
+X: type = {
+    public x: int;
+    operator=: (out this) = { x = _; }
+}
+
+a: X = ();
+
+main: () = {
+    std::cout << a.x << "\n";
+}

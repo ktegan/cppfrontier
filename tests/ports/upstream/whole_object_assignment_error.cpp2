@@ -1,0 +1,16 @@
+// cppfrontier: rejects `this = that;` in the constructor, since the assignment that
+//   is generated from it would call itself.
+// upstream: emits that assignment, which recurses until the stack overflows.
+// expect-error: the assignment generated from this constructor would call itself
+// upstream-failure: stack-overflow
+X: type = {
+    x: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { this = that; }
+}
+
+main: () = {
+    a: X = ();
+    b: X = ();
+    b = a;
+}

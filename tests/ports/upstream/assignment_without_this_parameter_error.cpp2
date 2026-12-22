@@ -1,0 +1,9 @@
+// cppfrontier: rejects an `operator=` in a type without a `this` parameter.
+// upstream: emits a static `operator=`, which Cpp1 does not allow.
+// expect-error: an 'operator=' function in a type must have a 'this' parameter
+// upstream-cpp1-error: must be a non-static member function
+X: type = {
+    operator=: (x: int) = { _ = x; }
+}
+
+main: () = { }

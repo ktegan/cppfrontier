@@ -1,8 +1,8 @@
-// Source: expressions.md "is": `x is (v)` is a value query, `x == v`. For a
-// `std::optional` or `std::expected` it compares as their `==` does, so an
-// empty optional is `std::nullopt` and an expected holding the error `e` is
-// `std::unexpected(e)`; upstream's compares only a held value, so both are
-// false.
+// Source: expressions.md "is".
+// cppfrontier: `x is (v)` is `x == v`, so an empty optional is `std::nullopt` and an
+//   expected holding the error `e` is `std::unexpected(e)`.
+// upstream: compares only a held value, so both are false.
+// upstream-output: 0010 0100 0
 #include <expected>
 #include <iostream>
 #include <optional>

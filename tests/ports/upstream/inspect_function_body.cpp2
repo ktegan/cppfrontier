@@ -1,0 +1,11 @@
+// cppfrontier: an `inspect` may be a function's body after `=`.
+// upstream: accepts it only as an operand in an expression.
+// upstream-error: only inspect expressions are currently supported
+#include <iostream>
+
+name: (x: int) -> std::string = inspect x -> std::string {
+    is 2 = "two";
+    is _ = "other";
+};
+
+main: () = { std::cout << name(2) << "\n"; }

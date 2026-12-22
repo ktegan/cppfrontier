@@ -1,0 +1,17 @@
+// cppfrontier: rejects `k` without `$` in a function expression, also in a member
+//   function.
+// upstream: captures it by reference, and the returned function reads a destroyed
+//   local.
+// expect-error: is declared outside this function expression
+// upstream-failure: stack-use-after-return
+#include <functional>
+#include <iostream>
+S: type = {
+    x: int = 2;
+    operator=: (out this) = { }
+    f: (this, n: int) -> std::function<() -> int> = {
+        k := n + 1;
+        return :() -> int = k + x;
+    }
+}
+main: () = { s: S = (); std::cout << s.f(1)() << "\n"; }

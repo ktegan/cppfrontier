@@ -1,0 +1,13 @@
+// cppfrontier: a function may be named `inspect`.
+// upstream: reads a statement there.
+// upstream-error: only inspect expressions are currently supported
+#include <iostream>
+
+box: type = {
+    inspect: (this) -> int = 1;
+}
+
+main: () = {
+    b: box = ();
+    std::cout << b.inspect() << "\n";
+}

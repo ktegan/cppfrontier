@@ -1,0 +1,12 @@
+// cppfrontier: rejects a fold over a comparison, which would compare the `bool` result
+//   with the next element.
+// upstream: emits `cmp_less(xs,...)`, which does not compile.
+// expect-error: a fold over '<' compares the bool result of one comparison with the next element
+// upstream-cpp1-error: parameter packs not expanded with
+#include <iostream>
+
+ordered: (xs...: int) -> bool = (xs < ...);
+
+main: () = {
+    std::cout << ordered(1, 2, 3) << "\n";
+}

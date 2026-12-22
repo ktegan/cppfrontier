@@ -1,0 +1,9 @@
+// cppfrontier: rejects a function expression in the signature of a template, since
+//   each declaration of the template would have a lambda of its own.
+// upstream: writes the lambda in the declaration and in the definition, which
+//   declare two templates.
+// expect-error: cannot contain a function expression
+// upstream-cpp1-error: is ambiguous
+next: <T> (x: T) -> decltype(:(y: int) -> int = y;(x)) = x + 1;
+
+main: () = { _ = next(1); }

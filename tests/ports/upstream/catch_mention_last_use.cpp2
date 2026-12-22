@@ -1,0 +1,13 @@
+// cppfrontier: prints the text. A mention in a `catch` handler keeps the `try` block
+//   from moving `s`.
+// upstream: prints an empty line. It moves `s` in the `try` block, and the handler
+//   reads it moved from.
+// upstream-output:
+#include <iostream>
+#include <string>
+keep: (copy s: std::string) = { throw(1); }
+main: () = {
+    s: std::string = "a string that is on the heap";
+    try { keep(s); }
+    catch (_) { std::cout << s << "\n"; }
+}

@@ -1,0 +1,15 @@
+// cppfrontier: rejects a virtual function with a deduced return type, which Cpp1 does
+//   not allow.
+// upstream: emits `virtual auto`, which g++ accepts and Clang rejects.
+// expect-error: a virtual function cannot deduce its return type
+// upstream-output: 1
+#include <iostream>
+
+X: type = {
+    f: (virtual this) = 1;
+}
+
+main: () = {
+    a: X = ();
+    std::cout << a.f() << "\n";
+}

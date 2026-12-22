@@ -1,0 +1,11 @@
+// cppfrontier: prints 1. No mention in the operand of a postfix `&` is moved, since
+//   the pointer may refer into it.
+// upstream: moves `t` in the call, whose result then has no address.
+// upstream-cpp1-error: taking address of rvalue
+#include <iostream>
+#include <tuple>
+main: () = {
+    t: std::tuple<int, int> = (1, 2);
+    p := std::get<0>(t)&;
+    std::cout << p* << "\n";
+}

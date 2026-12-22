@@ -1,0 +1,11 @@
+// cppfrontier: a list as an alternative's value initializes the result, here a
+//   string of two characters.
+// upstream: emits it in parentheses, as a comma operator.
+// upstream-cpp1-error: could not convert
+#include <iostream>
+#include <string>
+
+main: () = {
+    x := 1;
+    std::cout << inspect x -> std::string { is 1 = ('a', 'b'); is _ = "c"; } << "\n";
+}

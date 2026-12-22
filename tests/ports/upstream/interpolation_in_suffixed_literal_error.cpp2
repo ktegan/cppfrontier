@@ -1,0 +1,13 @@
+// cppfrontier: rejects an interpolation in a string literal with a suffix.
+// upstream: applies the suffix to the last piece alone, `"a" + to_string(x) + "b"sv`.
+// expect-error: cannot have the suffix 'sv'
+// upstream-cpp1-error: operator+
+// upstream-cpp1-error: std::basic_string_view<char>
+#include <iostream>
+#include <string_view>
+using namespace std::literals;
+
+main: () = {
+    x: int = 1;
+    std::cout << "a(x)$b"sv << "\n";
+}

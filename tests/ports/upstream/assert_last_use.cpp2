@@ -1,0 +1,13 @@
+// cppfrontier: prints 0. A mention in an `assert` is never moved, so what a program
+//   does does not depend on contract checking.
+// upstream: prints 1. It moves `s` inside the assertion.
+// upstream-output: 1
+#include <iostream>
+#include <string>
+take: (copy s: std::string) -> bool = !s.empty();
+main: () = {
+    s: std::string = "a string that is on the heap";
+    p := s&;
+    assert(take(s));
+    std::cout << p*.empty() << "\n";
+}

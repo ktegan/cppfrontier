@@ -1,0 +1,6 @@
+// cppfrontier: prints A. An octal escape may have up to three digits.
+// upstream: ends it after one.
+// upstream-error: is missing its closing '
+#include <iostream>
+
+main: () = { std::cout << '\101' << "\n"; }

@@ -1,0 +1,13 @@
+// cppfrontier: prints 3. With `-> forward _`, a returned local is returned by value.
+// upstream: rejects every returned local.
+// upstream-error: a 'forward' return type cannot return a local variable
+#include <iostream>
+
+f: () -> forward _ = {
+    i: int = 3;
+    return i;
+}
+
+main: () = {
+    std::cout << f() << "\n";
+}

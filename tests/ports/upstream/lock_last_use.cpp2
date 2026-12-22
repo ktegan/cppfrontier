@@ -1,0 +1,15 @@
+// cppfrontier: prints `done`. A mutex or a standard lock is never moved at its last
+//   use.
+// upstream: moves `m` into the constructor and `lock` into `wait`, which take lvalue
+//   references.
+// upstream-cpp1-error: this function call syntax tries
+#include <condition_variable>
+#include <iostream>
+#include <mutex>
+main: () = {
+    m: std::mutex = ();
+    cv: std::condition_variable = ();
+    lock: std::unique_lock<std::mutex> = (m);
+    cv.wait(lock, :() -> bool = true);
+    std::cout << "done\n";
+}

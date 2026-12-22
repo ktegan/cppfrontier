@@ -1,0 +1,7 @@
+// cppfrontier: prints 1. The names of the generated matcher begin with `__cpp2_`, so
+//   a template parameter of the type may be `CharT`.
+// upstream: declares its own `CharT` in the matcher.
+// upstream-cpp1-error: shadows template parameter
+#include <iostream>
+S: @regex <CharT: type> type = { regex := R"(ab)"; }
+main: () = { s: S<int> = (); std::cout << s.regex.search("xab").matched << "\n"; }

@@ -1,0 +1,8 @@
+// cppfrontier: rejects a `@union` that is `@hashable`, since its alternatives share
+//   storage.
+// upstream: fails to parse the hash function that it generates.
+// expect-error: a @union cannot be @hashable
+// upstream-error: while applying @hashable - parse failed
+#include <iostream>
+U: @union @hashable type = { a: int; b: int; }
+main: () = { }

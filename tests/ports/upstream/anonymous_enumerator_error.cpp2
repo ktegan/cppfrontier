@@ -1,0 +1,11 @@
+// cppfrontier: rejects an enumerator named `_`.
+// upstream: declares an enumerator named `_`.
+// expect-error: an enumerator must have a name
+// upstream-output: 2
+#include <iostream>
+
+E: @enum type = { a; _; b; }
+
+main: () = {
+    std::cout << E::b.get_raw_value() as int << "\n";
+}

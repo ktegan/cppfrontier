@@ -1,0 +1,19 @@
+// cppfrontier: a data member declared ahead of a base may be initialized from a
+//   list.
+// upstream: puts it in a helper base, an aggregate that it initializes with the
+//   list's values.
+// upstream-cpp1-error: too many initializers for
+#include <iostream>
+#include <string>
+
+base: type = { }
+derived: type = {
+    public w: std::string = (3, 'a');
+    this: base = ();
+    operator=: (out this) = { }
+}
+
+main: () = {
+    d: derived = ();
+    std::cout << d.w << "\n";
+}

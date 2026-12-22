@@ -1,0 +1,14 @@
+// cppfrontier: `x is number` with the program's own concept is
+//   `number<CPP2_TYPEOF(x)>`.
+// upstream: emits `cpp2::impl::is<number>(x)`, where the concept is no template
+//   argument.
+// upstream-cpp1-error: template argument 1 is invalid
+#include <concepts>
+#include <iostream>
+
+number: <T> concept = std::integral<T>;
+
+main: () = {
+    x := 1;
+    std::cout << (x is number) << "\n";
+}

@@ -1,8 +1,10 @@
-// Source: LANGUAGE.md "Moves and last use": an argument that a candidate
-// binds to a parameter of a holder type, as `std::span<int>` or
-// `std::string_view`, is never moved at its last use: the parameter refers
-// to it, and a moved array or vector would not convert to a `std::span<int>`.
-// Upstream moves each and does not compile.
+// Source: LANGUAGE.md "Moves and last use".
+// cppfrontier: does not move an argument that a candidate binds to a parameter of a
+//   holder type, as `std::span<int>` or `std::string_view`, at its last use, since
+//   the parameter refers to it.
+// upstream: moves each, and an rvalue array or vector does not convert to a
+//   `std::span<int>`.
+// upstream-cpp1-error: invalid initialization of reference
 h: (z: std::span<int>) -> int = z[0];
 k: (z: std::string_view) -> int = z.ssize();
 main: () = {

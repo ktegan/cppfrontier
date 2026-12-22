@@ -1,0 +1,9 @@
+// cppfrontier: prints 2. The initializer of an `inout` statement parameter is never
+//   moved.
+// upstream: writes `auto& y{cpp2::move(x)}`.
+// upstream-cpp1-error: cannot bind non-const lvalue reference
+#include <iostream>
+main: () = {
+    x: int = 1;
+    (inout y := x) { y = 2; std::cout << y << "\n"; }
+}

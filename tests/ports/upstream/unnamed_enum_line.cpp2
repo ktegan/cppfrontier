@@ -1,0 +1,6 @@
+// cppfrontier: prints 4. An unnamed Cpp1 enum with an underlying type is Cpp1.
+// upstream: reads the line as a Cpp2 declaration.
+// upstream-error: expected '=' before '{'
+#include <iostream>
+enum : int { k = 4 };
+main: () = { std::cout << k << "\n"; }

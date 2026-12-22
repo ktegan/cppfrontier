@@ -1,0 +1,12 @@
+// cppfrontier: prints `1 2`. Interpolations are evaluated from left to right.
+// upstream: prints `2 1` with g++. It joins them with `+`, whose operands are
+//   unsequenced.
+// upstream-output: 2 1
+#include <iostream>
+
+n: int = 0;
+next: () -> int = { n++; return n; }
+
+main: () = {
+    std::cout << "(next())$ (next())$\n";
+}

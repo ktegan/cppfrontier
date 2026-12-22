@@ -1,0 +1,7 @@
+// cppfrontier: rejects `0o`, which is no prefix in C++23.
+// upstream: passes it on, and Cpp1 reads a 0 with the suffix `o7`.
+// expect-error: '0o' is not a C++ prefix
+// upstream-cpp1-error: unable to find numeric literal operator
+#include <iostream>
+
+main: () = { std::cout << 0o7 << "\n"; }

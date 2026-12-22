@@ -1,0 +1,11 @@
+// cppfrontier: prints 2. `unique.new<T>(v)` of a `T` constructs a copy of `v`.
+// upstream: prints 1. It constructs `T{v}`, a vector whose one `std::any` holds `v`.
+// upstream-output: 1
+#include <any>
+#include <iostream>
+#include <vector>
+main: () = {
+    v: std::vector<std::any> = (1, 2);
+    p := unique.new<std::vector<std::any>>(v);
+    std::cout << p*.ssize() << "\n";
+}

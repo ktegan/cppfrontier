@@ -1,0 +1,14 @@
+// cppfrontier: prints 1. A parameter mentioned in a postcondition is not moved by its
+//   last mention in the body.
+// upstream: moves `s` in the body, so the postcondition sees the moved-from string.
+// upstream-failure: Contract violation
+#include <iostream>
+#include <string>
+take: (copy s: std::string) -> bool = !s.empty();
+f: (copy s: std::string) -> bool
+    post(!s.empty())
+= {
+    done := take(s);
+    return done;
+}
+main: () = { std::cout << f("a string that is on the heap") << "\n"; }

@@ -1,0 +1,8 @@
+// cppfrontier: rejects a `forward` parameter of a deduced pointer type, since Cpp1
+//   has no forwarding reference to a pointer.
+// upstream: emits `auto&& p` and checks `std::integral` on the pointer type.
+// expect-error: cannot have the deduced pointer type
+// upstream-cpp1-error: no matching function for call to
+#include <iostream>
+f: (forward p: * _ is std::integral) = { std::cout << p* << "\n"; }
+main: () = { x: int = 1; f(x&); }

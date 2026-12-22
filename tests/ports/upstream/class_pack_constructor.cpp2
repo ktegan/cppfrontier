@@ -1,0 +1,17 @@
+// cppfrontier: a constructor may take a pack of its class template's types, and the
+//   assignment generated from it takes one value.
+// upstream: generates `operator=(Ts const& ...args)`, which Cpp1 rejects for two
+//   types.
+// upstream-cpp1-error: must have exactly one argument
+#include <iostream>
+
+record: <Ts...> type = {
+    public total: int;
+    operator=: (out this, args...: Ts) = { total = sum(args...); }
+}
+sum: (x: int, y: int) -> int = x + y;
+
+main: () = {
+    r: record<int, short> = (1, 2);
+    std::cout << r.total << "\n";
+}

@@ -1,0 +1,14 @@
+// cppfrontier: rejects passing `s` to a `move` parameter while the pointer `p` to it
+//   is used later.
+// upstream: prints 1. It moves `s`, and `p*` reads the moved-from string.
+// expect-error: is passed 'move' while 'p', which refers to it, is used later
+// upstream-output: 1
+#include <iostream>
+#include <string>
+sink: (move s: std::string) = { t: std::string = s; }
+main: () = {
+    s: std::string = "a string that is on the heap";
+    p := s&;
+    sink(s);
+    std::cout << p*.empty() << "\n";
+}

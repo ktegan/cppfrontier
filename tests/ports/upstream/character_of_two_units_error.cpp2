@@ -1,0 +1,7 @@
+// cppfrontier: rejects a character literal that needs more than one code unit.
+// upstream: passes it on, and it is an `int` that holds both units.
+// expect-error: holds more than one UTF-8 code unit
+// upstream-output: 50089
+#include <iostream>
+
+main: () = { std::cout << '\u00e9' << "\n"; }

@@ -1,0 +1,7 @@
+// cppfrontier: rejects an unmatched `)`, as Perl does.
+// upstream: prints 1. It matches it as a character.
+// expect-error: Unmatched closing bracket
+// upstream-output: 1
+#include <iostream>
+S: @regex type = { regex := R"(a))"; }
+main: () = { s: S = (); std::cout << s.regex.search("a)").matched << "\n"; }

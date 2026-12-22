@@ -1,0 +1,18 @@
+// cppfrontier: prints 1. An unqualified name of a base's member is the member, also
+//   when the base depends on a template parameter: `n` is `this->n`.
+// upstream: prints 5. It emits `n`, and Cpp1 does not look into a dependent base,
+//   so the name is the namespace's.
+// upstream-output: 5
+#include <iostream>
+
+n: int = 5;
+base: <T> type = { public n: T = 1; }
+derived: <T> type = {
+    this: base<T> = ();
+    get: (this) -> int = n;
+}
+
+main: () = {
+    d: derived<int> = ();
+    std::cout << d.get() << "\n";
+}

@@ -1,0 +1,18 @@
+// cppfrontier: rejects a store of the address of a local in an object that outlives it.
+// upstream: translates it, and the program reads the local after it ends.
+// errors-from: clang
+// expect-error: this stores a borrow of x in v, which outlives the function
+// upstream-failure: stack-use-after-return
+#include <iostream>
+#include <vector>
+
+f: (inout v: std::vector<*int>) = {
+    x: int = 1;
+    v.push_back(x&);
+}
+
+main: () = {
+    v: std::vector<*int> = ();
+    f(v);
+    std::cout << v[0]* << "\n";
+}

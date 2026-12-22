@@ -1,0 +1,16 @@
+// cppfrontier: prints 1. `@hashable` also specializes `std::hash`, so the type can be
+//   a key of an unordered container.
+// upstream: generates only the `hash` member.
+// upstream-cpp1-error: use of deleted function
+#include <iostream>
+#include <unordered_set>
+P: @value @hashable type = {
+    x: int = 0;
+    operator=: (out this, n: int) = { x = n; }
+}
+main: () = {
+    s: std::unordered_set<P> = ();
+    _ = s.insert(P(1));
+    _ = s.insert(P(1));
+    std::cout << s.ssize() << "\n";
+}

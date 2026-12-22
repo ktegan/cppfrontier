@@ -1,0 +1,12 @@
+// cppfrontier: rejects `reinterpret_cast`, as the other Cpp1 casts; `unchecked_cast`
+//   covers it.
+// upstream: accepts it.
+// expect-error: 'reinterpret_cast' is not supported in Cpp2
+// upstream-output: 1
+#include <iostream>
+
+main: () = {
+    x: int = 0;
+    c := reinterpret_cast<*char>(x&);
+    std::cout << (c != nullptr) << "\n";
+}

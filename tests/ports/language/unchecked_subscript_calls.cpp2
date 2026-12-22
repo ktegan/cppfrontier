@@ -1,9 +1,12 @@
 // Source: safety.md "Subscript bounds" and cppfront options.md
-// "-no-subscript-checks": an unchecked subscript, and one with several
-// indexes, whose first index begins with a UFCS call, a function expression
-// or an inspect expression. Each lowers to a lambda, which cannot follow `[`
-// directly, since `[[` begins an attribute. Upstream's output does not compile.
+// "-no-subscript-checks".
+// cppfrontier: parenthesizes the first index of an unchecked subscript, and of one
+//   with several indexes, that begins with a UFCS call, a function expression or an
+//   inspect expression. Each lowers to a lambda, which cannot follow `[` directly,
+//   since `[[` begins an attribute.
+// upstream: writes the lambda directly after `[`.
 // flags: -no-subscript-checks
+// upstream-cpp1-error: shall only introduce an attribute
 #include <iostream>
 #include <map>
 #include <vector>

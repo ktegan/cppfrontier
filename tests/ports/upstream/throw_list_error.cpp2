@@ -1,0 +1,10 @@
+// cppfrontier: rejects a throw of a list, `throw(1, 2)`.
+// upstream: prints 2. It emits Cpp1's comma operator, and throws the last item.
+// expect-error: 'throw' takes one value
+// upstream-output: 2
+#include <iostream>
+
+main: () = {
+    try { throw(1, 2); }
+    catch (e: int) { std::cout << e << "\n"; }
+}

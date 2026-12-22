@@ -1,0 +1,11 @@
+// cppfrontier: prints 0. The generated hash reads each member as `this.ret`.
+// upstream: prints 1. Its local `ret` hides the member, so every object has the same
+//   hash.
+// upstream-output: 1
+#include <iostream>
+S: @struct @hashable type = { ret: int = 0; }
+main: () = {
+    a: S = (1);
+    b: S = (2);
+    std::cout << (a.hash() == b.hash()) << "\n";
+}

@@ -1,0 +1,12 @@
+// cppfrontier: evaluates the object of a subscript ahead of the index, as Cpp1
+//   does.
+// upstream: passes both to its bounds check, and g++ evaluates the last one first.
+// upstream-output: index object 6
+#include <iostream>
+#include <vector>
+
+v: std::vector<int> = (5, 6);
+get: () -> forward std::vector<int> = { std::cout << "object "; return v; }
+index: () -> int = { std::cout << "index "; return 1; }
+
+main: () = { std::cout << get()[index()] << "\n"; }

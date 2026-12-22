@@ -1,0 +1,6 @@
+// cppfrontier: prints 1. An empty alternative matches the empty string, as in Perl.
+// upstream: rejects one at the start of a group.
+// upstream-error: Alternative with no content
+#include <iostream>
+S: @regex type = { regex := R"((|a)b)"; }
+main: () = { s: S = (); std::cout << s.regex.search("b").matched << "\n"; }

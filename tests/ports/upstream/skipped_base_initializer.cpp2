@@ -1,0 +1,19 @@
+// cppfrontier: prints 7. A base that a constructor skips takes its declared initializer.
+// upstream: prints 1. It default-constructs the base.
+// upstream-output: 1
+#include <iostream>
+
+B: type = {
+    public n: int;
+    operator=: (out this) = { n = 1; }
+    operator=: (out this, x: int) = { n = x; }
+}
+D: type = {
+    this: B = (7);
+    operator=: (out this) = { B = _; }
+}
+
+main: () = {
+    d: D = ();
+    std::cout << d.n << "\n";
+}

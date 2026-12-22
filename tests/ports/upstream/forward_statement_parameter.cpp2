@@ -1,0 +1,10 @@
+// cppfrontier: prints 5. A `forward` statement parameter binds an lvalue.
+// upstream: rejects `forward` for a statement parameter.
+// upstream-error: parameters scoped to a block/statement must be
+#include <iostream>
+#include <vector>
+main: () = {
+    v: std::vector<int> = (1, 2);
+    (forward x: int = v[0]) { x = 5; }
+    std::cout << v[0] << "\n";
+}

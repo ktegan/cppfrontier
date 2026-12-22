@@ -2060,6 +2060,11 @@ documentation.
     `FLAGS` passes translator flags (`-experiment=owning-last-use`), `CXX`
     picks the compiler and `POISON=0` gives the baseline; `--fast` (the
     `poison-last-use` test) runs the `*last_use*` and `*holder*` ports.
+  - `upstream-ports.sh` translates each port that states upstream's result
+    (`tests/ports/README.md`), those of `tests/ports/upstream/` among them,
+    with upstream cppfront, compiles the Cpp1 with g++ under the address and
+    undefined behavior sanitizers, runs it, and checks the result. It is run
+    by hand, since only a change of a port or of upstream changes its answer.
   - `diff-fuzz.py` generates random well-defined Cpp2 programs that print
     their results (each reproducible from `--seed N`), translates each with
     cppfrontier and upstream cppfront (`UPSTREAM_BIN`, built from the

@@ -1,0 +1,13 @@
+// cppfrontier: prints `out of bounds`. A subscript is checked when the container has
+//   a size and is indexed by an integer.
+// upstream: prints 0. Its check needs random access iterators.
+// upstream-output: 0
+#include <bitset>
+#include <iostream>
+main: () = {
+    cpp2::bounds_safety.set_handler(:(_: *const char, copy _: std::source_location) = { throw(1); });
+    b: std::bitset<8> = (1u);
+    i: int = 9;
+    try { std::cout << b[i] << "\n"; }
+    catch (_) { std::cout << "out of bounds\n"; }
+}

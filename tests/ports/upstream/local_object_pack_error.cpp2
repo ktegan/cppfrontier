@@ -1,0 +1,11 @@
+// cppfrontier: rejects an object declared as a pack; only a parameter or a template
+//   parameter names one.
+// upstream: prints 1. It drops the `...` of a local or member.
+// expect-error: only a parameter or template parameter can be a pack, not 'xs'
+// upstream-output: 1
+#include <iostream>
+
+main: () = {
+    xs...: int = 1;
+    std::cout << xs << "\n";
+}

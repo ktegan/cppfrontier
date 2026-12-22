@@ -1,0 +1,9 @@
+// cppfrontier: prints 2. An `is` alternative may begin with `!`.
+// upstream: does not read a value there.
+// upstream-error: expected type-id or value after 'is' in inspect alternative (at '!')
+#include <iostream>
+
+main: () = {
+    b := true;
+    std::cout << inspect b -> int { is !b = 1; is _ = 2; } << "\n";
+}

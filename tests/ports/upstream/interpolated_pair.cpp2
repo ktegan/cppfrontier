@@ -1,0 +1,10 @@
+// cppfrontier: prints the pair as `std::format` does, with the string in quotes.
+// upstream: converts each element by itself.
+// upstream-output: (1, a)
+#include <iostream>
+#include <utility>
+
+main: () = {
+    p: std::pair<int, std::string> = (1, "a");
+    std::cout << "(p)$\n";
+}

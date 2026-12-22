@@ -1,0 +1,11 @@
+// cppfrontier: prints 1 after `search`. A repetition stops after an iteration that
+//   matches the empty string, so the lazy one ends.
+// upstream: repeats the empty iteration without end.
+// upstream-failure: search
+#include <iostream>
+S: @regex type = { regex := R"((?:a?)+?$)"; }
+main: () = {
+    s: S = ();
+    std::cout << "search" << std::endl;
+    std::cout << s.regex.search("b").matched << "\n";
+}

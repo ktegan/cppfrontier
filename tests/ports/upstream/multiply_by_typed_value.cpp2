@@ -1,0 +1,10 @@
+// cppfrontier: prints 12. A `*` between an operand and a typed value multiplies.
+// upstream: reads a postfix `*`, a dereference, and rejects what follows.
+// upstream-error: ill-formed initializer
+#include <iostream>
+
+main: () = {
+    a := 3;
+    b := a * :int = 4;
+    std::cout << b << "\n";
+}

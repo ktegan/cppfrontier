@@ -1,0 +1,9 @@
+// cppfrontier: rejects a Cpp1 attribute that ends the line before a Cpp2 declaration.
+// upstream: prints 12. The attribute applies to the next Cpp1 declaration, `g`.
+// expect-error: a Cpp1 attribute or specifier ends this line
+// upstream-output: 12
+#include <iostream>
+[[deprecated]]
+f: () -> int = 1;
+int g() { return 2; }
+main: () = { std::cout << f() << g() << "\n"; }

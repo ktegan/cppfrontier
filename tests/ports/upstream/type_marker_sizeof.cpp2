@@ -1,0 +1,10 @@
+// cppfrontier: `type` before a qualified name marks it as a type, here in the
+//   argument of `sizeof`, which lowers to `sizeof(typename T::value_type)`.
+// upstream: has no `type` marker, and reports the initializer that holds one.
+// upstream-error: ill-formed initializer (at 'sizeof')
+#include <iostream>
+#include <string>
+
+size: <T> () -> std::size_t = sizeof(type T::value_type);
+
+main: () = { std::cout << size<std::string>() << "\n"; }

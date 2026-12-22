@@ -1,0 +1,8 @@
+// cppfrontier: `__identifier__in` is the name `in`, here of a parameter.
+// upstream: reads it as a passing style.
+// upstream-error: invalid parameter list (at 'in')
+#include <iostream>
+
+twice: (__identifier__in: int) -> int = __identifier__in * 2;
+
+main: () = { std::cout << twice(2) << "\n"; }

@@ -1,0 +1,11 @@
+// cppfrontier: a typed `forward` parameter with a default has its declared type
+//   when the argument is omitted.
+// upstream: emits `auto&& s = "c"`, and Cpp1 deduces nothing from a default
+//   argument.
+// upstream-cpp1-error: no matching function for call to
+#include <iostream>
+#include <string>
+
+show: (forward s: std::string = "c") = { std::cout << s << "\n"; }
+
+main: () = { show(); }

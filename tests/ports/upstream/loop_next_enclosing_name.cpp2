@@ -1,0 +1,12 @@
+// cppfrontier: prints 3. The `next` clause is outside the scope of the loop
+//   parameter, so it increments the enclosing `i`.
+// upstream: prints 0. It increments the parameter.
+// upstream-output: 0
+#include <iostream>
+#include <vector>
+main: () = {
+    v: std::vector<int> = (10, 20, 30);
+    i: int = 0;
+    for v next i++ do (copy i) { _ = i; }
+    std::cout << i << "\n";
+}

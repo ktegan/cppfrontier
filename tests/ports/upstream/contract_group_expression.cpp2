@@ -1,0 +1,13 @@
+// cppfrontier: prints the violation. A contract's group is an expression, here the
+//   object that a parameter points to.
+// upstream: accepts only a name.
+// upstream-error: expected '>' after contract group (at '*')
+#include <iostream>
+
+f: (g: *cpp2::contract_group, x: int) pre<g*>(x > 0, "positive") = { }
+
+main: () = {
+    g: cpp2::contract_group = ();
+    g.set_handler(:(copy msg: *const char, copy _: std::source_location) = { std::cout << msg << "\n"; });
+    f(g&, 0);
+}

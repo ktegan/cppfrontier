@@ -1,8 +1,9 @@
-// Source: declarations.md "requires": a function or type template's
-// constraint may call a member function written in UFCS form. It calls the
-// UFCS function object for its name, as in `decltype`, so the template's
-// declaration and definition carry the same constraint. Upstream emits a UFCS
-// lambda, which a non-local lambda cannot capture.
+// cppfrontier: a constraint may call a member function in UFCS form. It calls the
+//   UFCS function object for the name, as in `decltype`, so the declaration and the
+//   definition of the template have the same constraint.
+// upstream: emits a UFCS lambda.
+// Source: declarations.md "requires".
+// upstream-cpp1-error: non-local lambda expression cannot have a capture-default
 #include <iostream>
 #include <string>
 #include <vector>

@@ -1,0 +1,13 @@
+// cppfrontier: a members-only call with template arguments on an object of a
+//   dependent type is `x.template get<4>()`.
+// upstream: emits `x.get<4>()`, where Cpp1 reads the `<` as a comparison.
+// upstream-cpp1-error: invalid operands of types
+#include <iostream>
+
+plus: type = { get: <N: int> (this) -> int = N; }
+four: <T> (x: T) -> int = x..get<4>();
+
+main: () = {
+    x: plus = ();
+    std::cout << four(x) << "\n";
+}

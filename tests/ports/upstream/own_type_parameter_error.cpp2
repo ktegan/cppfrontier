@@ -1,0 +1,12 @@
+// cppfrontier: rejects a second parameter of the type's own type in an `operator=`,
+//   which must be `that`.
+// upstream: emits it beside the copy constructor that it deletes, which conflicts.
+// expect-error: parameter of its own type 'X' after 'this' must be named 'that'
+// upstream-cpp1-error: cannot be overloaded with
+// upstream-cpp1-error: X::X(cpp2::impl::in<X>)
+X: type = {
+    n: int = 1;
+    operator=: (out this, x: X) = { n = x.n; }
+}
+
+main: () = { }

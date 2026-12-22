@@ -1,0 +1,10 @@
+// cppfrontier: prints 1.25. A parameter of a constrained type parameter is `T
+//   const&`, as for an unconstrained one, so `T` is deduced.
+// upstream: emits `cpp2::impl::in<T>`, from which Cpp1 deduces nothing.
+// upstream-cpp1-error: no matching function for call to
+#include <concepts>
+#include <iostream>
+
+half: <T: std::floating_point> (x: T) -> T = x / 2;
+
+main: () = { std::cout << half(2.5) << "\n"; }

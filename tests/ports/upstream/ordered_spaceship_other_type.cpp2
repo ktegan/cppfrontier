@@ -1,0 +1,16 @@
+// cppfrontier: prints 1. An `@ordered` type that writes `operator<=>` only from
+//   another type also gets the memberwise one.
+// upstream: generates none when any `operator<=>` is written.
+// upstream-cpp1-error: attempted to compare '<' for incompatible types
+#include <compare>
+#include <iostream>
+S: @ordered type = {
+    x: int = 0;
+    operator=: (out this, n: int) = { x = n; }
+    operator<=>: (this, n: int) -> std::strong_ordering = x <=> n;
+}
+main: () = {
+    a: S = (1);
+    b: S = (2);
+    std::cout << (a < b) << "\n";
+}

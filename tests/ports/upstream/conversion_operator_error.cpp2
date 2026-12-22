@@ -1,0 +1,10 @@
+// cppfrontier: rejects a conversion function, and suggests a named function or an
+//   `implicit` constructor of the other type.
+// upstream: rejects one in a type as an invalid statement.
+// expect-error: conversion functions such as 'operator int' are not supported
+// upstream-error: invalid statement encountered inside a compound-statement (at 'operator')
+X: type = {
+    operator int: (this) -> int = 1;
+}
+
+main: () = { }

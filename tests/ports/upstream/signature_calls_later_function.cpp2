@@ -1,0 +1,13 @@
+// cppfrontier: defines a `==` function ahead of a signature that evaluates it.
+// upstream: declares it in source order, and defines it after the signatures.
+// upstream-cpp1-error: used before its definition
+#include <array>
+#include <iostream>
+
+first: (a: std::array<int, count()>) -> int = a[0];
+count: () -> int == 2;
+
+main: () = {
+    a: std::array<int, 2> = (1, 2);
+    std::cout << first(a) << "\n";
+}

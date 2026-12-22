@@ -1,0 +1,11 @@
+// cppfrontier: prints 33. A function expression that only reads its captures is not
+//   `mutable`, so an `in` parameter can call it.
+// upstream: makes each one with a capture `mutable`.
+// upstream-cpp1-error: no match for call to
+#include <iostream>
+call: (f) -> int = f();
+main: () = {
+    x: int = 3;
+    f := :() -> int = x$;
+    std::cout << call(f) << call(f) << "\n";
+}

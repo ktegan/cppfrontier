@@ -1,0 +1,17 @@
+// cppfrontier: warns that the `double` member deletes the memberwise `<=>` of an
+//   `@ordered` type, and rejects the comparison.
+// upstream: gives no warning, and the comparison fails.
+// errors-from: clang
+// expect-warning: @partially_ordered
+// expect-error: attempted to compare '<' for incompatible types
+// upstream-cpp1-error: attempted to compare '<' for incompatible types
+#include <iostream>
+S: @ordered type = {
+    x: double = 0.0;
+    operator=: (out this, d: double) = { x = d; }
+}
+main: () = {
+    a: S = (1.0);
+    b: S = (2.0);
+    std::cout << (a < b) << "\n";
+}

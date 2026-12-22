@@ -1,0 +1,11 @@
+// cppfrontier: rejects a returned list from a function that deduces its return type.
+// upstream: prints 2. It emits Cpp1's comma operator, `return 1, 2;`.
+// expect-error: a list '(...)' has no type to deduce the return type from
+// upstream-output: 2
+#include <iostream>
+
+f: () -> _ = (1, 2);
+
+main: () = {
+    std::cout << f() << "\n";
+}

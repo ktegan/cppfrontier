@@ -1,0 +1,16 @@
+// cppfrontier: prints 1. `break` leaves a range `for` without running `next`, as
+//   it leaves a `while` or `do` loop.
+// upstream: prints 3. `break` runs `next` for the element it is in and each
+//   later one (#1436).
+// upstream-output: 3
+#include <iostream>
+#include <vector>
+
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    i: int = 0;
+    for v next i++ do (e) {
+        if e == 2 { break; }
+    }
+    std::cout << i << "\n";
+}

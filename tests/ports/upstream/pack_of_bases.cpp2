@@ -1,0 +1,15 @@
+// cppfrontier: `this: Ts...` declares each type of the pack as a base.
+// upstream: reads one type there, and reports the `...`.
+// upstream-error: or '=' at start of initializer (at '...')
+#include <iostream>
+
+a: type = { f: (this) -> int = 1; }
+b: type = { g: (this) -> int = 2; }
+all: <Ts...> type = {
+    this: Ts... = ();
+}
+
+main: () = {
+    x: all<a, b> = ();
+    std::cout << x.f() << x.g() << "\n";
+}

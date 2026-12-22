@@ -1,0 +1,10 @@
+// cppfrontier: prints 5. An object that a later Cpp1 line names is defined before
+//   that line.
+// upstream: prints 1. It defines every object after the Cpp1 lines, so `h` reads `g`
+//   before its initialization.
+// upstream-output: 1
+#include <iostream>
+int four() { return 4; }
+g: int = four();
+int h = g + 1;
+main: () = { std::cout << h << "\n"; }

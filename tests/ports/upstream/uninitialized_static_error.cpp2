@@ -1,0 +1,16 @@
+// cppfrontier: rejects a `static` local without an initializer.
+// upstream: emits a static `deferred_init<int>`, which the first assignment
+//   constructs on each call, so the second call fails.
+// expect-error: static local 'x' must have an initializer
+// upstream-failure: deferred_init<T>::construct
+// upstream-failure: Contract violation
+f: () -> int = {
+    static x: int;
+    x = 1;
+    return x;
+}
+
+main: () = {
+    _ = f();
+    _ = f();
+}

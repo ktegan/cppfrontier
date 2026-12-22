@@ -1,9 +1,12 @@
-// Source: expressions.md "is": `x is (pred)` of a `std::optional` or
-// `std::expected` applies `pred` to the value `x` holds, and is false when it
-// holds none, as for the alternative of a `std::variant`; a predicate whose
-// parameter is the optional or expected type takes `x` itself. Upstream
-// passes `x` to every predicate, so `o is (:(v: int) -> bool = v == 3;)` is
-// false.
+// Source: expressions.md "is".
+// cppfrontier: applies the predicate of `x is (pred)` to the value that a
+//   `std::optional` or `std::expected` `x` holds, and is false when it holds none, as
+//   for the alternative of a `std::variant`; a predicate whose parameter is the
+//   optional or expected type takes `x` itself.
+// upstream: passes `x` to every predicate, so `o is (:(x: int) -> bool = x == 3;)` is
+//   false.
+// upstream-output: 01011
+// upstream-output: 001
 main: () = {
     o: std::optional<int> = 3;
     n: std::optional<int> = ();

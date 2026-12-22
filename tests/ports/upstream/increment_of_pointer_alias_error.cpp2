@@ -1,0 +1,15 @@
+// cppfrontier: rejects `p++` for a `p` whose type is an alias of a pointer type.
+// upstream: accepts it; it checks an object whose written type is a pointer.
+// errors-from: clang
+// expect-error: ++ - pointer arithmetic is illegal
+// upstream-output: 1
+#include <iostream>
+
+P: type == *int;
+
+main: () = {
+    x: int = 1;
+    p: P = x&;
+    p++;
+    std::cout << (p != x&) << "\n";
+}

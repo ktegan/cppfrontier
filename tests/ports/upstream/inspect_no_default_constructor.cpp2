@@ -1,0 +1,11 @@
+// cppfrontier: prints 5. An alternative needs no value other than its own.
+// upstream: emits `return meters{};` for a value that does not convert, which must
+//   compile here too.
+// upstream-cpp1-error: no matching function for call to
+#include <iostream>
+struct meters { int n; meters(int x) : n(x) { } };
+
+main: () = {
+    x := 1;
+    std::cout << (inspect x -> meters { is 1 = 5; is _ = 6; }).n << "\n";
+}

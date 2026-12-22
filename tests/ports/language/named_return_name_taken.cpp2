@@ -1,9 +1,9 @@
-// Source: functions.md "Return values": a function with named return values
-// returns a generated result type, `f_ret`, which is not a Cpp2 name, so a
-// declaration of that name in the same scope (a function, a type, an object
-// or an alias, in a reopened namespace or a type) keeps it: the result type
-// is then the first of `f_ret_2`, `f_ret_3`, ... that the scope does not
-// declare. Upstream declares `f_ret` beside the user's, which does not compile.
+// cppfrontier: a function with named return values returns a generated type, `f_ret`, or the
+//   first of `f_ret_2`, `f_ret_3`, ... that its scope does not declare (a function, a type,
+//   an object or an alias, in a reopened namespace or a type).
+// upstream: declares `f_ret` beside the user's, which does not compile.
+// Source: functions.md "Return values".
+// upstream-cpp1-error: redeclared as different kind of entity
 f: () -> (a: int, b: int) = { a = 1; b = 2; }
 f_ret: () -> int = 5;
 f: (x: int) -> (c: int) = { c = x; }

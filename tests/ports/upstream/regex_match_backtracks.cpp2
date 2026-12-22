@@ -1,0 +1,7 @@
+// cppfrontier: prints 1. `match` backtracks until a match ends at the end of the
+//   string.
+// upstream: prints 0. It takes the first alternative and fails.
+// upstream-output: 0
+#include <iostream>
+S: @regex type = { regex := R"(a|ab)"; }
+main: () = { s: S = (); std::cout << s.regex.match("ab").matched << "\n"; }

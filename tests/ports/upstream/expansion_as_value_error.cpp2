@@ -1,0 +1,9 @@
+// cppfrontier: rejects a pack expansion as the value of an object.
+// upstream: emits it, which compiles only for a pack of one element.
+// expect-error: a pack expansion '...' is a list of values
+// upstream-output: 1
+#include <iostream>
+
+f: (xs...: int) = { a := xs...; std::cout << a << "\n"; }
+
+main: () = { f(1); }

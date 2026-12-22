@@ -1,0 +1,17 @@
+// cppfrontier: defines a virtual destructor without a body, which the derived
+//   type's destructor calls.
+// upstream: only declares it.
+// upstream-cpp1-error: ld returned 1 exit status
+#include <iostream>
+
+base: type = {
+    operator=: (out this) = { }
+    operator=: (virtual move this);
+}
+derived: type = {
+    this: base = ();
+    operator=: (out this) = { }
+    operator=: (move this) = { std::cout << "gone\n"; }
+}
+
+main: () = { d: derived = (); _ = d; }

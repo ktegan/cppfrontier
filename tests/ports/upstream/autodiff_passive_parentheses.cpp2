@@ -1,0 +1,10 @@
+// cppfrontier: prints 9 3. A passive operand keeps its parentheses.
+// upstream: prints 7 3. It computes `x * n + 1`.
+// upstream-output: 7 3
+#include <iostream>
+ns: namespace = {
+ad: @autodiff type = {
+    f: (x: double, n: int) -> (r: double) = { r = x * (n + 1); }
+}
+}
+main: () = { r := ns::ad::f_d(3.0, 1.0, 2); std::cout << r.r << " " << r.r_d << "\n"; }

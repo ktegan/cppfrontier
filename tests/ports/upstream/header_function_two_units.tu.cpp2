@@ -1,0 +1,2 @@
+#include "header_function_two_units.h2"
+other: () -> int = one();

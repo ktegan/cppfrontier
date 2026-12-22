@@ -1,0 +1,6 @@
+// cppfrontier: prints the largest `u64`. An `@enum<u64>` holds the whole range.
+// upstream: passes the value through a signed 64-bit integer.
+// upstream-cpp1-error: narrowing conversion
+#include <iostream>
+E: @enum<u64> type = { a := 18446744073709551615; }
+main: () = { std::cout << E::a.get_raw_value() << "\n"; }

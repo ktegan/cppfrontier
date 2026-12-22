@@ -1,7 +1,9 @@
-// Source: expressions.md "..< and ..=": a range of iterators takes an
-// iterator type that has no default constructor; its iterator, and a value
-// out of the range, need one only when they are used. Upstream's range
-// default-initializes its bounds, which does not compile for such a type.
+// Source: expressions.md "..< and ..=".
+// cppfrontier: takes an iterator type that has no default constructor in a range; the
+//   range's iterator, and a value out of the range, need one only when they are used.
+// upstream: default-initializes the bounds of a range, which does not compile for
+//   such a type.
+// upstream-cpp1-error: no matching function for call to
 cursor: @copyable type = {
     p: *const int;
     operator=: (out this, q: *const int) = { p = q; }

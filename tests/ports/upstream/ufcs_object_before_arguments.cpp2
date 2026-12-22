@@ -1,0 +1,14 @@
+// cppfrontier: prints 12. The object of a call is evaluated ahead of the arguments,
+//   as in a member call.
+// upstream: prints 21. It passes the object and the arguments to one function, and
+//   g++ evaluates the last one first.
+// upstream-output: 21
+#include <iostream>
+
+make: (n: int) -> int = { std::cout << n; return n; }
+use: (a: int, b: int) = { }
+
+main: () = {
+    make(1).use(make(2));
+    std::cout << "\n";
+}

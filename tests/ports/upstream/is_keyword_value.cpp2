@@ -1,0 +1,9 @@
+// cppfrontier: prints 0. `true` after `is` is a value.
+// upstream: takes it as a type, and emits `cpp2::impl::is<true>(b)`.
+// upstream-cpp1-error: no matching function for call to
+#include <iostream>
+
+main: () = {
+    b := false;
+    std::cout << (b is true) << "\n";
+}

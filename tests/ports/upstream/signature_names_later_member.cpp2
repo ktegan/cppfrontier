@@ -1,0 +1,15 @@
+// cppfrontier: declares a member function after the data member that its signature
+//   names.
+// upstream: declares both in source order.
+// upstream-cpp1-error: was not declared in this scope
+#include <iostream>
+
+box: type = {
+    get: (this) -> decltype(value) = value;
+    value: int = 4;
+}
+
+main: () = {
+    b: box = ();
+    std::cout << b.get() << "\n";
+}

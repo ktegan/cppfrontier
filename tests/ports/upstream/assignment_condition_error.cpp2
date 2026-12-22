@@ -1,0 +1,8 @@
+// cppfrontier: rejects a condition that is an assignment and suggests `==`.
+// upstream: rejects it too, as a missing branch body.
+// expect-error: a condition cannot be an assignment
+// upstream-error: an if branch body must be enclosed with { }
+main: () = {
+    x: int = 0;
+    if x = 3 { }
+}

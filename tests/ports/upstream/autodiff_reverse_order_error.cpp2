@@ -1,0 +1,11 @@
+// cppfrontier: rejects `order=` greater than 1 in reverse mode.
+// upstream: generates derivatives with mismatched Taylor orders.
+// expect-error: AD: Alpha limitation: reverse mode with "order=2"
+// upstream-output:
+#include <iostream>
+ns: namespace = {
+ad: @autodiff<"reverse", "order=2"> type = {
+    f: (x: double) -> (r: double) = { r = x * x; }
+}
+}
+main: () = { }

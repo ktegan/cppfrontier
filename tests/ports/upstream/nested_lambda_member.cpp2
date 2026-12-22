@@ -1,0 +1,14 @@
+// cppfrontier: prints 2. Each function expression whose text names a member captures
+//   `this`, nested ones too.
+// upstream: captures nothing in the nested one.
+// upstream-cpp1-error: was not captured for this lambda function
+#include <iostream>
+S: type = {
+    x: int = 2;
+    operator=: (out this) = { }
+    f: (this) -> int = {
+        g := :() -> int = { h := :() -> int = x; return h(); };
+        return g();
+    }
+}
+main: () = { s: S = (); std::cout << s.f() << "\n"; }

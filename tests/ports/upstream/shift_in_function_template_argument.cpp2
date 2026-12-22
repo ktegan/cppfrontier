@@ -1,0 +1,9 @@
+// cppfrontier: prints 4. A `<<` in a template argument list is a shift in the
+//   argument.
+// upstream: takes the statement as a chain of comparisons and shifts.
+// upstream-error: p0893
+#include <iostream>
+
+value: <N: int> () -> int = N;
+
+main: () = { std::cout << value<1 << 2>() << "\n"; }

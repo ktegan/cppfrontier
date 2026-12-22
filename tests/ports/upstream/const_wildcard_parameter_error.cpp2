@@ -1,0 +1,9 @@
+// cppfrontier: rejects the assignment. A type of qualifiers alone omits the `_`, so
+//   `copy x: const` is `auto const x`.
+// upstream: prints 5. It drops the `const`.
+// errors-from: clang
+// expect-error: cannot assign to 'x': it is const
+// upstream-output: 5
+#include <iostream>
+f: (copy x: const) = { x = 5; std::cout << x << "\n"; }
+main: () = { f(1); }

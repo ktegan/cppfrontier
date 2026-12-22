@@ -1,0 +1,20 @@
+// cppfrontier: prints 4. The postfix `--` generated from a prefix one applies `--`.
+// upstream: applies `++` in it, which the type does not have.
+// upstream-cpp1-error: no match for
+#include <iostream>
+
+counter: type = {
+    public n: int = 5;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { }
+}
+operator--: (inout c: counter) -> forward counter = {
+    c.n -= 1;
+    return c;
+}
+
+main: () = {
+    c: counter = ();
+    c--;
+    std::cout << c.n << "\n";
+}

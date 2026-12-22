@@ -1,0 +1,13 @@
+// cppfrontier: prints 3. It parenthesizes an operand with a comma in the macro that
+//   checks a division.
+// upstream: passes `f<4, 2>()` to the macro as two arguments.
+// upstream-cpp1-error: macro
+// upstream-cpp1-error: CPP2_ASSERT_NOT_ZERO
+// upstream-cpp1-error: passed 3 arguments
+#include <iostream>
+
+f: <a: int, b: int> () -> int = a + b;
+
+main: () = {
+    std::cout << (f<4, 2>() / f<1, 1>()) << "\n";
+}

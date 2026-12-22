@@ -1,0 +1,13 @@
+// cppfrontier: prints 2. The items of a `next` list are statements that run in order.
+// upstream: emits Cpp1's comma operator, which an overloaded `operator,` takes over.
+// upstream-output: 100
+#include <iostream>
+struct counter { int n = 0; counter& operator+=(int i) { n += i; return *this; } };
+void operator,(counter& a, counter&) { a.n = 100; }
+
+main: () = {
+    a: counter = ();
+    b: counter = ();
+    while a.n < 2 next (a += 1, b += 1) { }
+    std::cout << a.n << "\n";
+}

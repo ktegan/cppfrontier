@@ -1,0 +1,9 @@
+// cppfrontier: checks the precondition of a `==` function in a constant evaluation,
+//   where it holds.
+// upstream: reads the contract group in the check, which a constant evaluation
+//   cannot, so no call of such a function is a constant expression.
+// upstream-cpp1-error: is not usable in a constant expression
+half: (x: int) -> int
+    pre(x > 0)
+== x / 2;
+main: () = { static_assert(half(8) == 4); }

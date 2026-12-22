@@ -1,0 +1,8 @@
+// cppfrontier: prints the whole string. A backslash at the end of a Cpp1 line splices
+//   the next one onto it.
+// upstream: reads the spliced line as a Cpp2 declaration.
+// upstream-error: is missing its closing "
+#include <iostream>
+const char* s = "a\
+f: () -> int = 1;";
+main: () = { std::cout << s << "\n"; }

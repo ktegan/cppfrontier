@@ -1,0 +1,10 @@
+// cppfrontier: rejects `+` of a string literal and an integer as pointer arithmetic.
+// upstream: prints `bc`.
+// errors-from: clang
+// expect-error: a string literal is an array, so this is pointer arithmetic
+// upstream-output: bc
+#include <iostream>
+
+main: () = {
+    std::cout << ("abc" + 1) << "\n";
+}

@@ -1,0 +1,8 @@
+// cppfrontier: rejects an include cycle in which `b.h2` uses a type that `a.h2`
+//   declares after its `#include` of `b.h2`. It reads each header.
+// upstream: reads only its input, and `expr` is incomplete where `b.h2` uses it.
+// expect-error: 'expr' is declared by
+// upstream-cpp1-error: invalid use of incomplete type
+#include <iostream>
+#include "include_cycle_error_files/a.h2"
+main: () = { std::cout << eval(expr()) << "\n"; }

@@ -1,0 +1,15 @@
+// cppfrontier: prints 1. A memberwise `operator==` takes its parameter as `X const&`,
+//   as a Cpp1 defaulted comparison must.
+// upstream: writes `cpp2::impl::in<X<T>>`.
+// upstream-cpp1-error: must have parameter type
+#include <iostream>
+X: <T: type> type = {
+    x: T;
+    operator=: (out this, n: T) = { x = n; }
+    operator==: (this, o: X) -> bool;
+}
+main: () = {
+    a: X<int> = (1);
+    b: X<int> = (1);
+    std::cout << (a == b) << "\n";
+}

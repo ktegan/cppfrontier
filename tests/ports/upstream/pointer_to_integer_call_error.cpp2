@@ -1,0 +1,13 @@
+// cppfrontier: rejects `i64(p)` of a pointer. A call of a fundamental type is a
+//   `static_cast`.
+// upstream: prints 1. It emits Cpp1's functional cast, which reinterprets the pointer.
+// errors-from: clang
+// expect-error: static_cast from '*int' to 'i64' is not allowed
+// upstream-output: 1
+#include <iostream>
+
+main: () = {
+    x: int = 1;
+    p := x&;
+    std::cout << (i64(p) != 0) << "\n";
+}

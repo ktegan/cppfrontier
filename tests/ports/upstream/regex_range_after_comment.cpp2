@@ -1,0 +1,7 @@
+// cppfrontier: prints 1. A range after a comment that follows no element is literal
+//   text, as in Perl.
+// upstream: prints 0. It repeats the empty comment.
+// upstream-output: 0
+#include <iostream>
+S: @regex type = { regex := R"(x|(?#c){2})"; }
+main: () = { s: S = (); std::cout << s.regex.match("{2}").matched << "\n"; }

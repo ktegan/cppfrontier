@@ -1,0 +1,16 @@
+// cppfrontier: prints 0. A `static` local outlives the call, so no mention of it is a
+//   last use.
+// upstream: prints 1. It moves `s` at its last mention, and the next call finds it
+//   moved from.
+// upstream-output: 1
+#include <iostream>
+#include <string>
+next: () -> std::string = {
+    static s: std::string = "a string that is on the heap";
+    t: std::string = s;
+    return t;
+}
+main: () = {
+    _ = next();
+    std::cout << next().empty() << "\n";
+}

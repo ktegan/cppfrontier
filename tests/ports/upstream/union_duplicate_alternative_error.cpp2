@@ -1,0 +1,6 @@
+// cppfrontier: rejects the second alternative with a name.
+// upstream: reports its generated move constructor, with no position.
+// expect-error: 'a' is already an alternative of U
+// upstream-error: attempting to move twice from 'that.a'
+U: @union type = { a: int; a: double; }
+main: () = { }

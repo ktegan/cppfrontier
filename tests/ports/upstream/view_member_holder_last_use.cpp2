@@ -1,0 +1,17 @@
+// cppfrontier: prints the text. `view` has a `std::string_view` member, so a use of
+//   `v` is a use of `s`, which it was made from, and `keep(s)` copies.
+// upstream: moves `s` into the parameter, whose text is destroyed when `v.text` is
+//   read.
+// upstream-failure: heap-use-after-free
+#include <algorithm>
+#include <iostream>
+#include <string>
+#include <string_view>
+view: @struct type = { text: std::string_view; }
+keep: (copy s: std::string) = { }
+main: () = {
+    s: std::string = "a string that is on the heap";
+    v: view = (s);
+    keep(s);
+    std::cout << v.text << "\n";
+}

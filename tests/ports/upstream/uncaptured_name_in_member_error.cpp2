@@ -1,0 +1,19 @@
+// cppfrontier: rejects a local used in a function expression without a capture `n$`.
+// upstream: prints 2. In a member function it captures the local by reference.
+// expect-error: 'n' is declared outside this function expression, which does not capture it
+// upstream-output: 2
+#include <iostream>
+
+X: type = {
+    f: (this) = {
+        n: int = 1;
+        g := :() -> int = n;
+        n = 2;
+        std::cout << g() << "\n";
+    }
+}
+
+main: () = {
+    x: X = ();
+    x.f();
+}

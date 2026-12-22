@@ -1,0 +1,20 @@
+// cppfrontier: prints 3. The last mention of an inherited member in a `move this`
+//   function moves it.
+// upstream: copies it, which a `std::unique_ptr` does not allow.
+// upstream-cpp1-error: use of deleted function
+#include <iostream>
+#include <memory>
+B: type = {
+    protected p: std::unique_ptr<int> = unique.new<int>(3);
+    operator=: (out this) = { }
+}
+D: type = {
+    this: B = ();
+    operator=: (out this) = { }
+    take: (move this) -> std::unique_ptr<int> = { return p; }
+}
+main: () = {
+    d: D = ();
+    q := d.take();
+    std::cout << q* << "\n";
+}

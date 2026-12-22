@@ -1,11 +1,12 @@
-// Source: Cpp1 qualified member calls `x.T::f()`,
-// `v.std::vector<int>::size()` and `s.std::string::size()`, ported. A
-// qualified UFCS call whose qualifier names a class, a type template
-// parameter, an alias of a Cpp1 type, a name with template arguments, which
-// no namespace has, or a standard string, container or view, and whose
-// function is not declared here, is the member call `x.T::f()`; a namespace
-// qualifier keeps the free call `N::f(x)`. Upstream emits the member call for
-// all of them, so `x.std::size()` does not compile there.
+// cppfrontier: a qualified UFCS call is a member call when its qualifier names a
+//   class, a type parameter, an alias of a Cpp1 type, a name with template
+//   arguments or a standard string, container or view, and its function is not
+//   declared here; a namespace qualifier makes it the free call `N::f(x)`.
+// upstream: tests for a member whatever the qualifier names, and g++ rejects the
+//   test for `x.std::size()`.
+// Source: Cpp1 qualified member calls `x.T::f()`, `v.std::vector<int>::size()` and
+//   `s.std::string::size()`, ported.
+// upstream-cpp1-error: is not a class member
 S: type = {
     f: (this) -> int = 1;
 }

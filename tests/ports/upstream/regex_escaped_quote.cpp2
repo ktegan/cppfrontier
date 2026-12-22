@@ -1,0 +1,6 @@
+// cppfrontier: prints 1. A quote in the pattern is escaped in the generated matcher.
+// upstream: writes it unescaped into a string literal.
+// upstream-error: while applying @regex - parse failed
+#include <iostream>
+S: @regex type = { regex := "\"a"; }
+main: () = { s: S = (); std::cout << s.regex.search("x\"a").matched << "\n"; }

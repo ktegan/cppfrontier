@@ -1,0 +1,11 @@
+// cppfrontier: prints 1. A `@hashable` type can be a member of another.
+// upstream: hashes the member with a `std::hash<P>` that does not exist.
+// upstream-cpp1-error: use of deleted function
+#include <iostream>
+P: @struct @hashable type = { x: int = 0; }
+Q: @struct @hashable type = { p: P = (); }
+main: () = {
+    a: Q = ();
+    b: Q = ();
+    std::cout << (a.hash() == b.hash()) << "\n";
+}

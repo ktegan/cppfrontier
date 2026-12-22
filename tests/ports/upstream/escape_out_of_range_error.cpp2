@@ -1,0 +1,7 @@
+// cppfrontier: rejects an escape whose value does not fit in a `char`.
+// upstream: passes it on, and g++ truncates it with a warning.
+// expect-error: names a value that does not fit in its 8-bit code unit
+// upstream-output: A
+#include <iostream>
+
+main: () = { std::cout << '\x141' << "\n"; }

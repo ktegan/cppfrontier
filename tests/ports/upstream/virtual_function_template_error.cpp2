@@ -1,0 +1,10 @@
+// cppfrontier: rejects a virtual function with a parameter of deduced type.
+// upstream: emits a virtual template, which Cpp1 does not allow.
+// expect-error: a virtual function cannot be a template
+// upstream-cpp1-error: templates may not be
+// upstream-cpp1-error: virtual
+X: type = {
+    f: (virtual this, x: _) = { _ = x; }
+}
+
+main: () = { }

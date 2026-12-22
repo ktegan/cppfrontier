@@ -1,0 +1,9 @@
+// cppfrontier: a function expression may have contracts.
+// upstream: does not support them there.
+// upstream-error: an unnamed function at expression scope currently cannot have contracts
+#include <iostream>
+
+main: () = {
+    half := :(x: int) -> int pre(x % 2 == 0) = x / 2;
+    std::cout << half(4) << "\n";
+}

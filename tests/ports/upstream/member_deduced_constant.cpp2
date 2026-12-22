@@ -1,0 +1,8 @@
+// cppfrontier: a constant with a deduced type may be a member of a type.
+// upstream: declares it in the class as `static const auto w;`.
+// upstream-cpp1-error: has no initializer
+#include <iostream>
+
+t: type = { w :== 7; }
+
+main: () = { std::cout << t::w << "\n"; }

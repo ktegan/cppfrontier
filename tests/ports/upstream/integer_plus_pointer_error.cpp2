@@ -1,0 +1,14 @@
+// cppfrontier: rejects `1 + p` as pointer arithmetic, as `p + 1`.
+// upstream: prints 2. It checks no pointer after `+`.
+// errors-from: clang
+// expect-error: + - pointer arithmetic is illegal
+// upstream-output: 2
+#include <array>
+#include <iostream>
+
+f: (p: *int) -> int = (1 + p)*;
+
+main: () = {
+    a: std::array<int, 2> = (1, 2);
+    std::cout << f(a[0]&) << "\n";
+}

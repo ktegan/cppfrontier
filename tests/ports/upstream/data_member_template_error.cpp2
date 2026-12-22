@@ -1,0 +1,9 @@
+// cppfrontier: rejects a data member with template parameters.
+// upstream: emits a member template that is not static, which Cpp1 does not allow.
+// expect-error: a data member cannot have template parameters
+// upstream-cpp1-error: cannot be a member template
+X: type = {
+    v: <T> int = 1;
+}
+
+main: () = { }

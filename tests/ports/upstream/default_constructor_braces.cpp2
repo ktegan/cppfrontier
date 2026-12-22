@@ -1,0 +1,10 @@
+// cppfrontier: prints 3. A default constructor is never `explicit`.
+// upstream: marks it `explicit`, so a Cpp1 `return {};` does not compile.
+// upstream-cpp1-error: would use explicit constructor
+#include <iostream>
+W: type = {
+    public n: int = 3;
+    operator=: (out this) = { }
+}
+W make() { return {}; }
+main: () = { std::cout << make().n << "\n"; }

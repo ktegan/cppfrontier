@@ -1,0 +1,11 @@
+// cppfrontier: rejects `_` in a template argument.
+// upstream: emits `std::vector<_>`, which does not compile.
+// expect-error: '_' cannot be part of a template argument
+// upstream-cpp1-error: _
+// upstream-cpp1-error: was not declared in this scope
+#include <vector>
+
+main: () = {
+    h: std::vector<_> = (1, 2);
+    _ = h;
+}

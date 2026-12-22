@@ -1,0 +1,11 @@
+// cppfrontier: rejects a template declared in a function.
+// upstream: emits a template in the block, where Cpp1 allows none.
+// expect-error: a template cannot be declared in a function body
+// upstream-cpp1-error: a template declaration cannot appear at block scope
+#include <vector>
+
+main: () = {
+    list: <T> type == std::vector<T>;
+    v: list<int> = (1, 2);
+    _ = v;
+}

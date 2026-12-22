@@ -1,0 +1,10 @@
+// cppfrontier: prints true. The `:` of a typed value begins no format
+//   specification.
+// upstream: takes the last `:` as the beginning of one.
+// upstream-error: invalid statement encountered inside a compound-statement
+#include <iostream>
+
+main: () = {
+    x := 5;
+    std::cout << "(x == :int = 5)$\n";
+}

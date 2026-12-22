@@ -1,0 +1,20 @@
+// cppfrontier: prints `division by zero`. A divisor of a class that converts to an
+//   integer is checked by the value that it converts to.
+// upstream: checks only integer operands, so the program divides by zero.
+// upstream-failure: runtime error: division by zero
+#include <atomic>
+#include <cstdlib>
+#include <iostream>
+#include <source_location>
+
+report: (msg: *const char, copy _: std::source_location) = {
+    _ = msg;
+    std::cout << "division by zero\n";
+    std::exit(0);
+}
+
+main: () = {
+    cpp2::type_safety.set_handler(report&);
+    zero: std::atomic<int> = (0);
+    std::cout << (10 / zero) << "\n";
+}

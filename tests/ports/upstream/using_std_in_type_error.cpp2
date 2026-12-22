@@ -1,0 +1,11 @@
+// cppfrontier: rejects a using-directive in a type.
+// upstream: emits `using namespace std;` in the class.
+// expect-error: a type cannot contain a using-directive
+// upstream-cpp1-error: expected nested-name-specifier before
+#include <iostream>
+#include <string>
+D: type = {
+    using std::_;
+    f: () -> string = "x";
+}
+main: () = { std::cout << D::f() << "\n"; }

@@ -1,10 +1,10 @@
-// Source: types.md "virtual, override, and final": a function with the name
-// and parameters of a virtual function of a Cpp2 base says `override`, which
-// a final one cannot take, so a function that matches the final function
-// nearest in the bases is an error that names that base, not the base that
-// declared the function virtual. Upstream lets the function hide it.
+// Source: types.md "virtual, override, and final".
+// cppfrontier: rejects a function that matches the final function nearest in the
+//   bases, and names that base.
+// upstream: lets the function hide it.
 // expect-error: (19,9): error: 'f' has the parameters of a final function of the base 'Mid', which cannot be overridden - rename it
 // expect-error: (20,15): error: 'g' has the parameters of a final function of the base 'Mid', which cannot be overridden - rename it
+// upstream-output:
 Top: @polymorphic_base type = {
     f: (virtual this) -> int = 0;
     g: (virtual inout this, x: int) -> int = x;

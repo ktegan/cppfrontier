@@ -1,0 +1,18 @@
+// cppfrontier: rejects a returned part of a local, `(s).x`, where the function returns a
+//   reference.
+// upstream: checks only a name that starts the returned expression, so it accepts this one
+//   and the program reads the local after it ends.
+// expect-error: a 'forward' return cannot return a reference into a local variable
+// upstream-failure: stack-use-after-return
+#include <iostream>
+
+P: @struct type = { x: int = 1; }
+
+f: () -> forward const int = {
+    s: P = ();
+    return (s).x;
+}
+
+main: () = {
+    std::cout << f() << "\n";
+}

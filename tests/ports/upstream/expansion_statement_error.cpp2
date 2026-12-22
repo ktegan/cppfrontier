@@ -1,0 +1,7 @@
+// cppfrontier: rejects a pack expansion as a statement.
+// upstream: emits it, which Cpp1 does not allow.
+// expect-error: a pack expansion is not a statement
+// upstream-cpp1-error: parameter packs not expanded with
+f: (xs...: int) = { xs...; }
+
+main: () = { f(1, 2); }

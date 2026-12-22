@@ -1,0 +1,11 @@
+// cppfrontier: prints 6. A backslash at the end of a comment does not continue it.
+// upstream: keeps it, and the Cpp1 comment holds the next line too.
+// upstream-cpp1-error: at end of input
+#include <iostream>
+
+main: () = {
+    x := 1
+        + 2 // two \
+        + 3;
+    std::cout << x << "\n";
+}

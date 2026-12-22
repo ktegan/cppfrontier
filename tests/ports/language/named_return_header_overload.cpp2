@@ -1,7 +1,9 @@
-// Overloads of a header's functions with named return values: the header's
-// take `parse_ret`, so this file's take the next name, `parse_ret_2`, each in
-// its file's own inline namespace, and a function names its own qualified.
-// Upstream declares `struct parse_ret` twice.
+// cppfrontier: the result types of the header's functions are `parse_ret` and the like, so
+//   those of this file's overloads take the next name, `parse_ret_2`, each in its file's
+//   own inline namespace, and a function names its own qualified.
+// upstream: declares `struct parse_ret` twice.
+// upstream-cpp1-error: redefinition of
+// upstream-cpp1-error: struct parse_ret
 #include "named_return_header_overload.h2"
 parse: (s: std::string, base: int) -> (value: int, digits: std::ptrdiff_t) = {
     value = std::stoi(s, nullptr, base);

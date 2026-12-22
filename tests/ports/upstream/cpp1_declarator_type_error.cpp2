@@ -1,0 +1,8 @@
+// cppfrontier: rejects `int*` as a declared type, and suggests `*int`.
+// upstream: rejects it too, with a parse error.
+// expect-error: 'int*' is a Cpp1 declarator; write the Cpp2 type '*int'
+// upstream-error: missing ';' at end of declaration
+main: () = {
+    x: int = 1;
+    p: int* = x&;
+}

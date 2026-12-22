@@ -1,0 +1,8 @@
+// cppfrontier: prints 2. A line `using std::_;` begins Cpp2, and is a
+//   using-directive.
+// upstream: copies every `using` line as Cpp1.
+// upstream-cpp1-error: has not been declared in
+#include <iostream>
+#include <vector>
+using std::_;
+main: () = { v: vector<int> = (1, 2); cout << v.size() << "\n"; }

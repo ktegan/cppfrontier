@@ -1,0 +1,10 @@
+// cppfrontier: rejects it, since a format specification ends at the first `)`.
+// upstream: takes the `)` as the fill character.
+// expect-error: no matching ( for string interpolation ending in )$
+// upstream-output: ))))1))))
+#include <iostream>
+
+main: () = {
+    x := 1;
+    std::cout << "(x:)^9)$\n";
+}

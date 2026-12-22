@@ -1,8 +1,9 @@
-// Source: functions.md named return values: the return kinds are `out` and
-// `forward`. A named return value is a local the body initializes, so a
-// forwarding one would be a reference with nothing to bind; one value is
-// forwarded with `-> forward T`. Upstream emits Cpp1 that does not compile.
+// cppfrontier: rejects a `forward` named return value: it is a local that the body
+//   initializes, and one value is forwarded with `-> forward T`.
+// upstream: emits a function that returns it by value and does not compile.
+// Source: functions.md named return values.
 // expect-error: a named return value cannot be 'forward'
+// upstream-cpp1-error: cpp2::impl::deferred_init<int>
 g: int = 3;
 f: () -> (forward r: int) = { r = g; }
 main: () = { }

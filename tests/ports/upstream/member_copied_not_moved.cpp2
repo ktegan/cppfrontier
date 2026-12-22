@@ -1,0 +1,15 @@
+// cppfrontier: warns that `x.name` is copied, since it is not the last use of the
+//   `move` parameter `x`.
+// upstream: copies it without a warning.
+// expect-warning: 'x.name' is copied, not moved
+// upstream-output: a
+// upstream-output: 1
+#include <iostream>
+#include <string>
+P: @struct type = { name: std::string; n: int; }
+f: (move x: P) -> int = {
+    a := x.name;
+    std::cout << a << "\n";
+    return x.n;
+}
+main: () = { p: P = ("a", 1); std::cout << f(p) << "\n"; }

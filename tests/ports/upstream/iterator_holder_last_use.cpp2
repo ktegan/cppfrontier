@@ -1,0 +1,14 @@
+// cppfrontier: prints 1. A later use of the iterator `it` is a use of `v`, which it
+//   refers into, so `keep(v)` copies.
+// upstream: moves `v` into the parameter, whose elements are destroyed when `it*`
+//   reads them.
+// upstream-failure: heap-use-after-free
+#include <iostream>
+#include <vector>
+keep: (copy v: std::vector<int>) = { }
+main: () = {
+    v: std::vector<int> = (1, 2);
+    it := v.begin();
+    keep(v);
+    std::cout << it* << "\n";
+}

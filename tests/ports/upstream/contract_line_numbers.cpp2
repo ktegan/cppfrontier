@@ -1,0 +1,14 @@
+// cppfrontier: prints 8 and 9. A violation names the line of its `pre`.
+// upstream: prints 11 and 12. It counts from the line of the function's body.
+// upstream-output: 11
+// upstream-output: 12
+#include <iostream>
+#include <source_location>
+f: (x: int)
+    pre(x > 0)
+    pre(x > 1)
+= { }
+main: () = {
+    cpp2::cpp2_default.set_handler(:(_: *const char, copy w: std::source_location) = { std::cout << w.line() << "\n"; });
+    f(0);
+}

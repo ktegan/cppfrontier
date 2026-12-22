@@ -1,0 +1,9 @@
+// cppfrontier: a pack `xs...: T` takes any number of values that convert to `T`,
+//   `auto const& ...xs` with a constraint.
+// upstream: emits `T const& ...xs`, an expansion of a type without a pack.
+// upstream-cpp1-error: contains no parameter packs
+#include <iostream>
+
+sum: <T> (x: T, xs...: T) -> T = (x + ... + xs);
+
+main: () = { std::cout << sum(1, 2, 3) << "\n"; }

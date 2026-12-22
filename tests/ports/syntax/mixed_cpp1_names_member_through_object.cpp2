@@ -1,10 +1,12 @@
-// Source: Cpp1 `auto use_d = a.d();` after a class whose deduced member
-// reads a later Cpp1 function, ported. A Cpp1 line that names an object at
-// namespace scope and a member function of its type that is constexpr or
-// deduces its result type follows that member's definition, as for `A().d()`:
-// a Cpp1 object on a line that names the type, also an enclosing type of it,
-// or a Cpp2 object or constant of that type. Upstream defines the members
-// after every Cpp1 line, so they cannot be evaluated or deduced there.
+// Source: Cpp1 `auto use_d = a.d();` after a class whose deduced member reads a later
+// Cpp1 function, ported.
+// cppfrontier: a Cpp1 line that names an object at namespace scope and a member
+//   function of its type that is constexpr or deduces its result type follows that
+//   member's definition, as for `A().d()`: a Cpp1 object on a line that names the
+//   type, also an enclosing type of it, or a Cpp2 object or constant of that type.
+// upstream: defines the members after every Cpp1 line, so they cannot be evaluated or
+//   deduced there.
+// upstream-cpp1-error: before deduction of
 #include <iostream>
 A: type = {
     k: (this) -> int == helper(2);

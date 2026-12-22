@@ -1,0 +1,18 @@
+// cppfrontier: prints the text. A constructor checks its preconditions before its
+//   member initializers.
+// upstream: checks them in the body, after `name` was initialized from the moved
+//   parameter.
+// upstream-failure: Contract violation
+#include <iostream>
+#include <string>
+S: type = {
+    name: std::string;
+    operator=: (out this, move n: std::string)
+        pre(!n.empty())
+    = { name = n; }
+    print: (this) = { std::cout << name << "\n"; }
+}
+main: () = {
+    s: S = ("a string that is on the heap");
+    s.print();
+}

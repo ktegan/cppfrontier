@@ -1,0 +1,15 @@
+// cppfrontier: rejects an lvalue passed to a deduced `move` parameter.
+// upstream: prints 1. The forwarding reference binds the lvalue, and the last use of
+//   `s` in `take` empties the caller's string.
+// errors-from: clang
+// expect-error: does not satisfy 'not_lvalue_reference'
+// upstream-output: 1
+#include <iostream>
+#include <string>
+take: (move s: _) = { t := s; }
+main: () = {
+    s: std::string = "a string that is on the heap";
+    p := s&;
+    take(p*);
+    std::cout << s.empty() << "\n";
+}

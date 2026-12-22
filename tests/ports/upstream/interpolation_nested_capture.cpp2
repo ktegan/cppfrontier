@@ -1,0 +1,12 @@
+// cppfrontier: prints 3. An interpolation ends at the `)` that matches its `(`, so
+//   it may hold a capture.
+// upstream: ends it at the first `)$`.
+// upstream-error: no matching ( for string interpolation ending in )$
+#include <iostream>
+
+f: () -> int = 3;
+
+main: () = {
+    g := :() -> std::string = "(f()$)$";
+    std::cout << g() << "\n";
+}

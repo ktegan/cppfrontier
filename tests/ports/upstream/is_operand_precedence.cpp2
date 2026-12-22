@@ -1,0 +1,9 @@
+// cppfrontier: prints 2. The value after `is` is one prefix expression, so this is
+//   `(x is 1) + 1`.
+// upstream: prints 0. It takes the rest of the expression, `x is (1 + 1)`.
+// upstream-output: 0
+#include <iostream>
+main: () = {
+    x: int = 1;
+    std::cout << (x is 1 + 1) << "\n";
+}

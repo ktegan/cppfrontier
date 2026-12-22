@@ -1,0 +1,6 @@
+// cppfrontier: rejects the second enumerator with a name.
+// upstream: generates both.
+// expect-error: 'a' is already an enumerator of E
+// upstream-cpp1-error: redeclaration of
+E: @enum type = { a; b; a; }
+main: () = { }

@@ -1,0 +1,12 @@
+// cppfrontier: declares `M` ahead of the using-directive that names it.
+// upstream: writes the directive ahead of any declaration of `M`.
+// upstream-cpp1-error: is not a namespace-name
+#include <iostream>
+
+N: namespace = {
+    using M::_;
+    f: () -> int = x;
+}
+M: namespace = { x: int = 1; }
+
+main: () = { std::cout << N::f() << "\n"; }

@@ -1,0 +1,16 @@
+// cppfrontier: any operator in a type without a `this` parameter is a friend, here
+//   a compound assignment.
+// upstream: makes it a static member function.
+// upstream-cpp1-error: must be either a non-static member function or a non-member function
+#include <iostream>
+
+amount: type = {
+    public n: int = 2;
+    operator+=: (inout a: amount, b: int) = { a.n += b; }
+}
+
+main: () = {
+    a: amount = ();
+    a += 3;
+    std::cout << a.n << "\n";
+}

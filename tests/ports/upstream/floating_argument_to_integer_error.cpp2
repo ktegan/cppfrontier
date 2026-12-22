@@ -1,0 +1,14 @@
+// cppfrontier: rejects an implicit conversion of a floating-point value to an integer.
+// upstream: prints 2. It drops the fraction.
+// errors-from: clang
+// expect-error: 'd' is floating-point, so converting it to integer type int implicitly narrows
+// upstream-output: 2
+#include <iostream>
+#include <vector>
+
+main: () = {
+    v: std::vector<int> = ();
+    d: double = 2.5;
+    v.push_back(d);
+    std::cout << v[0] << "\n";
+}

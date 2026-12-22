@@ -1,9 +1,12 @@
 // Source: types.md "memberwise operator=", with Cpp1 bases.
-// Exercises: a virtual base of Cpp1 bases is initialized by the most derived
-// type, as in Cpp1, which Cpp2 cannot name as a base, so a written
-// `(out this, that)` and the move constructor generated from it
-// default-initialize it, while the `= default` copy constructor of a
-// `@value` and every copy assignment copy it.
+// cppfrontier: copies a virtual base of Cpp1 bases with the `= default` copy
+//   constructor of a `@value` and with every copy assignment. The most derived type
+//   initializes such a base, which Cpp2 cannot name, so a written `(out this, that)`
+//   and the move constructor generated from it default-initialize it.
+// upstream: also defines the copy constructor of a `@value` memberwise, so it
+//   default-initializes the base, and the last line is 02.
+// upstream-output: 02 52
+// upstream-output: 02
 #include <iostream>
 struct V { int v = 0; };
 struct L : virtual V { };

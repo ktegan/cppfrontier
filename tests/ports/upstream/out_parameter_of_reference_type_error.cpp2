@@ -1,0 +1,11 @@
+// cppfrontier: rejects an `out` parameter of a reference type, since a reference is
+//   bound where it is declared.
+// upstream: emits `out<int&>`, which does not compile.
+// expect-error: 'out' parameter 'r' has a reference type
+// upstream-cpp1-error: forming pointer to reference type
+f: (out r: cpp2::cpp1_ref<int>) = { r = 1; }
+
+main: () = {
+    x: int = 0;
+    f(out x);
+}

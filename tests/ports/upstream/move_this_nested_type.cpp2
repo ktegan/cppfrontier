@@ -1,0 +1,11 @@
+// cppfrontier: prints 2. A nested type is not part of the object, so its last mention
+//   in a `move this` function moves nothing.
+// upstream: writes `cpp2::move(*this).inner()`.
+// upstream-cpp1-error: invalid use of
+#include <iostream>
+S: type = {
+    operator=: (out this) = { }
+    inner: type = { public y: int = 2; }
+    f: (move this) = { i := inner(); std::cout << i.y << "\n"; }
+}
+main: () = { s: S = (); s.f(); }

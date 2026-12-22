@@ -1,0 +1,12 @@
+// cppfrontier: prints the text twice. A definite last use must be the only use of the
+//   name in its statement, so neither `x` is moved.
+// upstream: moves the textually last `x`, which GCC evaluates first, so `a` is a copy
+//   of the moved-from string.
+// upstream-output: a string that is on the heap
+#include <iostream>
+#include <string>
+join: (copy a: std::string, copy b: std::string) -> std::string = a + b;
+main: () = {
+    x: std::string = "a string that is on the heap";
+    std::cout << join(x, x) << "\n";
+}

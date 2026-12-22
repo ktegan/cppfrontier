@@ -1,7 +1,9 @@
-// Source: declarations.md "Unnamed declaration expressions": `:T = v` is an
-// expression, so it may be an operand of an `if`, `else if`, `while` or `do`
-// condition without parentheses, and its `=` is its initializer, not an
-// assignment. Upstream rejects it unparenthesized.
+// cppfrontier: `:T = v` is an expression, so it may be an operand of an `if`, `else
+//   if`, `while` or `do` condition without parentheses, and its `=` is its
+//   initializer, not an assignment.
+// upstream: takes the `=` as the end of the condition, and rejects it.
+// Source: declarations.md "Unnamed declaration expressions".
+// upstream-error: an if branch body must be enclosed with { }
 #include <iostream>
 #include <string>
 

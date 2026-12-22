@@ -1,6 +1,8 @@
-// Source: expressions.md "is" and "as": `x is const T` of a `std::variant`,
-// `std::any` or `std::optional` `x` is true where `x as const T` returns the
-// `T` it holds, also in an inspect.
+// Source: expressions.md "is" and "as".
+// cppfrontier: `x is const T` of a `std::variant`, `std::any` or `std::optional` `x`
+//   is true where `x as const T` returns the `T` it holds, also in an inspect.
+// upstream: `v as const int` of a `std::variant` always throws.
+// upstream-failure: std::bad_variant_access
 main: () = {
     v: std::variant<int, std::string> = 3;
     a: std::any = 4;

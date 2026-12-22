@@ -1,0 +1,6 @@
+// cppfrontier: prints 1. `\v` in a bracketed class matches vertical whitespace.
+// upstream: names a class that its runtime does not have.
+// upstream-cpp1-error: is not a member of
+#include <iostream>
+S: @regex type = { regex := R"([\v])"; }
+main: () = { s: S = (); std::cout << s.regex.search("\n").matched << "\n"; }

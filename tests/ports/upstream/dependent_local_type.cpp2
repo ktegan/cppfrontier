@@ -1,0 +1,16 @@
+// cppfrontier: adds the `typename` that Cpp1 needs before a type nested in a scope
+//   that depends on a template parameter.
+// upstream: emits `std::vector<T>::size_type n`, without `typename`.
+// upstream-cpp1-error: is a dependent scope
+#include <iostream>
+#include <vector>
+
+count: <T> (v: std::vector<T>) -> _ = {
+    n: std::vector<T>::size_type = v.size();
+    return n;
+}
+
+main: () = {
+    v: std::vector<int> = (1, 2);
+    std::cout << count(v) << "\n";
+}

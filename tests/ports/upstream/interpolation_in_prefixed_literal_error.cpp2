@@ -1,0 +1,10 @@
+// cppfrontier: rejects an interpolation in a string literal with a prefix.
+// upstream: emits `u8"" + cpp2::to_string(x)`, which does not compile.
+// expect-error: is not allowed in a 'u8' string literal
+// upstream-cpp1-error: operator+
+// upstream-cpp1-error: char8_t
+main: () = {
+    x: int = 1;
+    s := u8"(x)$";
+    _ = s;
+}

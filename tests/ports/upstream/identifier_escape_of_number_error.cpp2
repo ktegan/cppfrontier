@@ -1,0 +1,7 @@
+// cppfrontier: rejects `__identifier__1`, which would name nothing.
+// upstream: emits the Cpp1 name `1`.
+// expect-error: '__identifier__1' is not a name
+// upstream-cpp1-error: before numeric constant
+main: () = {
+    __identifier__1: int = 2;
+}

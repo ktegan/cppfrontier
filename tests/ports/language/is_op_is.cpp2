@@ -1,7 +1,9 @@
-// Source: upstream pure2-is-with-variable-and-value.cpp2: a value query
-// `x is (v)` of a class with an `op_is` member that takes `v`, a function
-// or a member template, is `x.op_is(v)`; one that cannot take `v` leaves
-// the comparison `x == v`. Upstream never calls `op_is`.
+// Source: upstream pure2-is-with-variable-and-value.cpp2.
+// cppfrontier: evaluates a value query `x is (v)` of a class with an `op_is` member
+//   that takes `v`, a function or a member template, as `x.op_is(v)`; one that cannot
+//   take `v` leaves the comparison `x == v`.
+// upstream: never calls `op_is`.
+// upstream-output: 00000
 exact: type = {
     operator=: (out this) = { }
     op_is: (this, x: int) -> bool = x == 7;

@@ -1,0 +1,7 @@
+// cppfrontier: rejects a namespace declared in a function, as a local type or function.
+// upstream: emits the namespace in the function, where Cpp1 allows none.
+// expect-error: a namespace cannot be declared in a function body
+// upstream-cpp1-error: definition is not allowed here
+main: () = {
+    n: namespace = { x: int = 1; }
+}

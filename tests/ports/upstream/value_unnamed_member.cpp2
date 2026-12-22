@@ -1,0 +1,10 @@
+// cppfrontier: prints 2. Generated members name a data member `_` by its unique name.
+// upstream: names it `_` in the generated constructors.
+// upstream-cpp1-error: does not have any field named
+#include <iostream>
+S: @value type = { _: int = 1; public x: int = 2; }
+main: () = {
+    a: S = ();
+    b := a;
+    std::cout << b.x << "\n";
+}

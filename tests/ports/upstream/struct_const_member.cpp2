@@ -1,0 +1,7 @@
+// cppfrontier: prints 2. A `@struct` may have a const member, whose constructor
+//   parameter is not const.
+// upstream: generates a `const` `forward` parameter, which it rejects.
+// upstream-error: a 'forward' parameter shouldn't be const
+#include <iostream>
+S: @struct type = { x: const int = 1; }
+main: () = { s: S = (2); std::cout << s.x << "\n"; }

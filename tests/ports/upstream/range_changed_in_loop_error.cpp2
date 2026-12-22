@@ -1,0 +1,13 @@
+// cppfrontier: rejects a change of the range of an enclosing `for`.
+// upstream: translates it, and the loop reads freed memory.
+// errors-from: clang
+// expect-error: 'v.push_back(4)' may change v, the range of the enclosing for loop
+// upstream-failure: heap-use-after-free
+#include <vector>
+
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    for v do (e) {
+        if e == 1 { v.push_back(4); }
+    }
+}

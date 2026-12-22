@@ -1,0 +1,10 @@
+// cppfrontier: an unnamed object may have a pointer type.
+// upstream: emits `char const*{s}`.
+// upstream-cpp1-error: expected primary-expression before
+#include <iostream>
+
+main: () = {
+    s := "text";
+    p := :*const char = (s);
+    std::cout << p << "\n";
+}

@@ -1,0 +1,12 @@
+// cppfrontier: rejects arithmetic on every value of a pointer type, as an address `x&`.
+// upstream: checks only pointer objects.
+// expect-error: + - pointer arithmetic is illegal
+// upstream-output: 2
+#include <array>
+#include <iostream>
+
+main: () = {
+    a: std::array<int, 2> = (1, 2);
+    p := a[0]& + 1;
+    std::cout << p* << "\n";
+}

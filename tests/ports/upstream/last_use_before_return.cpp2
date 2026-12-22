@@ -1,0 +1,13 @@
+// cppfrontier: prints 5. The last mention before a `return` is a definite last use,
+//   so `take(p)` moves `p`.
+// upstream: does not move it, since `p` is mentioned later in the function.
+// upstream-cpp1-error: cannot bind rvalue reference of type
+#include <iostream>
+#include <memory>
+take: (move p: std::unique_ptr<int>) -> int = p*;
+f: (b: bool) -> int = {
+    p := unique.new<int>(5);
+    if b { return take(p); }
+    return p*;
+}
+main: () = { std::cout << f(true) << "\n"; }

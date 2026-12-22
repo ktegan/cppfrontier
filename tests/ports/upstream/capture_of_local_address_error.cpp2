@@ -1,0 +1,16 @@
+// cppfrontier: rejects a returned function expression that captures the address of a
+//   local.
+// upstream: translates it, and its call reads the local after it ends.
+// expect-error: this function expression outlives the function, so it cannot capture the address of
+// upstream-failure: stack-use-after-return
+#include <iostream>
+
+f: () -> _ = {
+    x: int = 1;
+    return :() -> int = x&$*;
+}
+
+main: () = {
+    g := f();
+    std::cout << g() << "\n";
+}

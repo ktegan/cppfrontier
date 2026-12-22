@@ -1,0 +1,11 @@
+// cppfrontier: rejects a type or nested namespace named `cpp2` or `std`, which the
+//   generated Cpp1 names.
+// upstream: emits it, and it hides the `cpp2` that the code in its scope names.
+// expect-error: 'cpp2' names a namespace the translated code uses
+// upstream-cpp1-error: N::cpp2::impl
+N: namespace = {
+    cpp2: type = { }
+    f: (x: int) -> int = x;
+}
+
+main: () = { _ = N::f(1); }

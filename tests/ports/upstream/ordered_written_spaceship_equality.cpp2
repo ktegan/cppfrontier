@@ -1,0 +1,17 @@
+// cppfrontier: prints 1. An `@ordered` type that writes `operator<=>` also gets an
+//   `operator==`.
+// upstream: generates none, and Cpp1 derives no `==` from a `<=>` that is not
+//   defaulted.
+// upstream-cpp1-error: no match for
+#include <compare>
+#include <iostream>
+S: @ordered type = {
+    public x: int = 0;
+    operator=: (out this, n: int) = { x = n; }
+    operator<=>: (this, that) -> std::strong_ordering = x <=> that.x;
+}
+main: () = {
+    a: S = (1);
+    b: S = (1);
+    std::cout << (a == b) << "\n";
+}

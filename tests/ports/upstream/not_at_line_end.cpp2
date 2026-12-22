@@ -1,0 +1,10 @@
+// cppfrontier: prints 1. `not` is an operator before any white space.
+// upstream: reads it as a name at the end of a line.
+// upstream-error: ill-formed initializer (at 'not')
+#include <iostream>
+
+main: () = {
+    b := not
+        false;
+    std::cout << b << "\n";
+}

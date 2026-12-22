@@ -1,0 +1,14 @@
+// cppfrontier: prints `abc`. The `+` of a pointer and a `std::string` is a call of
+//   its `operator+`.
+// upstream: rejects it as pointer arithmetic.
+// upstream-error: pointer arithmetic is illegal
+#include <iostream>
+#include <string>
+
+f: (p: *const char, s: std::string) -> std::string = p + s;
+
+main: () = {
+    s: std::string = "a";
+    t: std::string = "bc";
+    std::cout << f(s.c_str(), t) << "\n";
+}

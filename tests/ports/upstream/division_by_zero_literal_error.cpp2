@@ -1,0 +1,11 @@
+// cppfrontier: rejects a division of an integer by the literal 0.
+// upstream: translates it, and the check fails when the program runs.
+// errors-from: clang
+// expect-error: 'x / 0' divides an integer by zero
+// upstream-failure: integer division by zero attempt detected
+#include <iostream>
+
+main: () = {
+    x: int = 1;
+    std::cout << (x / 0) << "\n";
+}

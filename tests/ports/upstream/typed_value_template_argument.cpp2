@@ -1,0 +1,11 @@
+// cppfrontier: prints 3. In a template argument, an `=` after `: type` begins the
+//   typed value's initializer.
+// upstream: does not read the argument list in an expression (#790).
+// upstream-error: ill-formed initializer (at 'std')
+#include <iostream>
+#include <type_traits>
+
+main: () = {
+    x := std::integral_constant<int, :int = 3>();
+    std::cout << x.value << "\n";
+}

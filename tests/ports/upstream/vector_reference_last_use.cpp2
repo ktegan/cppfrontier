@@ -1,0 +1,14 @@
+// cppfrontier: prints the text and 0. The declared type of `r` may be a reference, as
+//   it is here, so its last use is `CPP2_FORWARD(r)`, which copies from a reference.
+// upstream: prints the text and 1. `cpp2::move(r)` empties the element that `r`
+//   refers to.
+// upstream-output: a string that is on the heap1
+#include <iostream>
+#include <string>
+#include <vector>
+main: () = {
+    v: std::vector<std::string> = ("a string that is on the heap");
+    r: std::vector<std::string>::reference = v[0];
+    t := r;
+    std::cout << t << v[0].empty() << "\n";
+}

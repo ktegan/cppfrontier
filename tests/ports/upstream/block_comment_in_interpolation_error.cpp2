@@ -1,0 +1,10 @@
+// cppfrontier: rejects a comment in an interpolation, which is text of the string.
+// upstream: prints 1. It drops the comment.
+// expect-error: a comment is not allowed in a string interpolation
+// upstream-output: 1
+#include <iostream>
+
+main: () = {
+    x := 1;
+    std::cout << "(x /* note */)$\n";
+}

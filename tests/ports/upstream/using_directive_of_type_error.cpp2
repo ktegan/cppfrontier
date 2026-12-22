@@ -1,0 +1,9 @@
+// cppfrontier: rejects a using-directive that names a type.
+// upstream: emits it, and Cpp1 rejects it.
+// expect-error: a using-directive names a namespace, and 'X' is not one
+// upstream-cpp1-error: is not a namespace-name
+X: type = { }
+
+main: () = {
+    using X::_;
+}

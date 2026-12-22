@@ -1,6 +1,8 @@
-// Source: types.md "operator=": a converting constructor gives no assignment
-// when one from the same type is written, also a template one whose
-// parameters are named differently.
+// cppfrontier: prints `assign` and 2. A converting constructor gives no assignment when one
+//   from the same type is written, also a template one with other parameter names.
+// upstream: compares the names, and generates a second assignment from the type.
+// Source: types.md "operator=".
+// upstream-cpp1-error: redefinition of
 X: type = {
     public n: int = 0;
     operator=: (out this) = { }

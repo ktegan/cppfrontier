@@ -1,0 +1,11 @@
+// cppfrontier: compiles. `static_assert(false)` ends a path, so its branch need not
+//   initialize `x`.
+// upstream: requires both branches to initialize it.
+// upstream-error: must be initialized on both branches or neither branch
+f: <T: type> (_: T) -> int = {
+    x: int;
+    if constexpr std::integral<T> { x = 1; }
+    else { static_assert(false); }
+    return x;
+}
+main: () = { _ = f(1); }

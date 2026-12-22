@@ -1,0 +1,9 @@
+// cppfrontier: rejects a prefixed or suffixed literal adjacent to an interpolated one.
+// upstream: joins them, which does not compile.
+// expect-error: a 'L' string literal cannot join a string literal with an interpolation
+// upstream-cpp1-error: operator""L
+main: () = {
+    x: int = 1;
+    s := "(x)$" L"b";
+    _ = s;
+}

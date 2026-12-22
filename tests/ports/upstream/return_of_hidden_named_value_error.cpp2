@@ -1,0 +1,15 @@
+// cppfrontier: rejects a `return;` where a local hides the named return value.
+// upstream: prints 5. It returns the hiding object.
+// expect-error: 'return;' returns named return value r, which a local
+// upstream-output: 5
+#include <iostream>
+#include <optional>
+
+f: () -> (r: std::optional<int>) = {
+    r = 1;
+    (copy r: std::optional<int> = 5) { return; }
+}
+
+main: () = {
+    std::cout << f().value() << "\n";
+}

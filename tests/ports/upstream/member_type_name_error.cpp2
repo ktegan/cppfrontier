@@ -1,0 +1,6 @@
+// cppfrontier: rejects a member with the name of its type.
+// upstream: emits it, which Cpp1 does not allow.
+// expect-error: a member cannot have the name of its type 'S'
+// upstream-cpp1-error: with same name as class
+S: type = { S: int = 0; }
+main: () = { }

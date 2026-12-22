@@ -1,0 +1,14 @@
+// cppfrontier: rejects the conversion of a raw pointer to a smart pointer, since
+//   taking ownership is not a conversion.
+// upstream: takes ownership of the local, and deletes it.
+// errors-from: clang
+// expect-error: 'as' does not take ownership of a raw pointer
+// upstream-failure: attempting free on address which was not malloc()-ed
+#include <iostream>
+#include <memory>
+main: () = {
+    x: int = 1;
+    p := x&;
+    u := p as std::shared_ptr<int>;
+    std::cout << u* << "\n";
+}

@@ -1,0 +1,11 @@
+// cppfrontier: rejects template arguments after the name of an object.
+// upstream: prints 1. It emits `a<b>(c)`, which Cpp1 reads as `(a < b) > (c)`.
+// expect-error: 'a' is a value, not a template, so it takes no template arguments
+// upstream-output: 1
+#include <iostream>
+
+f: (a: int, b: int, c: int) -> bool = a<b>(c);
+
+main: () = {
+    std::cout << f(1, 2, 0) << "\n";
+}

@@ -1,0 +1,7 @@
+// cppfrontier: prints a backslash. A character literal in an interpolation is
+//   spelled as outside a string.
+// upstream: reads one backslash of the two as the string's escape.
+// upstream-error: is missing its closing '
+#include <iostream>
+
+main: () = { std::cout << "('\\')$\n"; }

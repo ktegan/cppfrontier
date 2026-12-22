@@ -1,0 +1,10 @@
+// cppfrontier: rejects a reference declared without an initializer, since a
+//   reference is bound where it is declared.
+// upstream: emits `deferred_init<int&>`, which does not compile.
+// expect-error: 'r' has a reference type, so it must be initialized where it is declared
+// upstream-cpp1-error: new cannot be applied to a reference type
+main: () = {
+    x: int = 1;
+    r: cpp2::cpp1_ref<int>;
+    r = x;
+}

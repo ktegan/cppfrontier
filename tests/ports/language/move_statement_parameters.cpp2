@@ -1,10 +1,10 @@
-// Source: functions.md "Loops" and declarations.md "From functions to local
-// scopes": statement and loop parameters are passed as function parameters
-// are, so a deduced `move` parameter takes an rvalue: a last use, an explicit
-// `(move x)`, a prvalue element, or an element of `std::views::as_rvalue`.
-// An lvalue there does not compile, as for a `move` function parameter.
-// Upstream rejects `move` statement parameters and binds a `move` loop
-// parameter to an lvalue element, whose last use moves from the range.
+// Source: functions.md "Loops" and declarations.md "From functions to local scopes".
+// cppfrontier: passes statement and loop parameters as function parameters are, so a
+//   deduced `move` parameter takes an rvalue: a last use, an explicit `(move x)`, a
+//   prvalue element, or an element of `std::views::as_rvalue`. An lvalue there does
+//   not compile.
+// upstream: rejects `move` statement parameters.
+// upstream-error: parameters scoped to a block/statement must be
 #include <iostream>
 #include <ranges>
 #include <string>

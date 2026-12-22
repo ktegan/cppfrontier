@@ -1,6 +1,8 @@
-// Source: hello-world.md "Order-independent by default": a type that holds
-// std::expected<T, E> holds T and E whole, so it is defined after them,
-// also when they name it only through a pointer.
+// cppfrontier: defines `h` after `leaf` and `err`, which a `std::expected` member
+//   holds whole, also when they name `h` through a pointer.
+// upstream: defines the types in source order.
+// Source: hello-world.md "Order-independent by default".
+// upstream-cpp1-error: incomplete type
 h: type = {
     public v: std::expected<leaf, err> = ();
     public operator=: (out this) = { }

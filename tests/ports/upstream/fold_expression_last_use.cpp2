@@ -1,0 +1,10 @@
+// cppfrontier: prints 3. A mention inside a fold may be evaluated more than once, so
+//   it is never moved.
+// upstream: prints 1. It moves `s` in the expansion, so the second call finds it
+//   empty (#1279).
+// upstream-output: 1
+#include <iostream>
+#include <string>
+len: (copy s: std::string, n: int) -> int = { if s.empty() { return 0; } return n; }
+f: (copy s: std::string, xs...) -> int = (len(s, xs) + ...);
+main: () = { std::cout << f("a string that is on the heap", 1, 2) << "\n"; }

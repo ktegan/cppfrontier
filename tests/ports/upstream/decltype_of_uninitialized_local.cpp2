@@ -1,0 +1,12 @@
+// cppfrontier: `decltype(x)` does not read `x`, so it is valid ahead of its
+//   initialization.
+// upstream: takes it as a use of `x`.
+// upstream-error: local variable x is used before it was initialized
+#include <iostream>
+
+main: () = {
+    x: int;
+    f := :(y: decltype(x)) -> int = y + 1;
+    x = f(1);
+    std::cout << x << "\n";
+}

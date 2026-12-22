@@ -1,0 +1,12 @@
+// cppfrontier: rejects a returned temporary where the function returns a reference.
+// upstream: accepts it, and returns a dangling reference.
+// errors-from: clang
+// expect-error: a 'forward' return cannot return a temporary
+// upstream-failure: reference binding to null pointer
+#include <iostream>
+
+f: (x: int) -> forward const int = x + 1;
+
+main: () = {
+    std::cout << f(1) << "\n";
+}

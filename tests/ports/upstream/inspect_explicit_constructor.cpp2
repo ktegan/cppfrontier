@@ -1,0 +1,11 @@
+// cppfrontier: prints 5. An alternative's value initializes the result as `:meters
+//   = 5` does, which calls an explicit constructor.
+// upstream: emits `return 5;`, which does not.
+// upstream-cpp1-error: could not convert
+#include <iostream>
+struct meters { int n = 0; meters() = default; explicit meters(int x) : n(x) { } };
+
+main: () = {
+    x := 1;
+    std::cout << (inspect x -> meters { is 1 = 5; is _ = 6; }).n << "\n";
+}

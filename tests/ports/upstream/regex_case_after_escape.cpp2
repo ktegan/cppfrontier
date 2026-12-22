@@ -1,0 +1,6 @@
+// cppfrontier: prints 1. With `i`, a letter after an escape matches in either case.
+// upstream: prints 0. It matches the letter in its own case only.
+// upstream-output: 0
+#include <iostream>
+S: @regex type = { regex := R"(/\na/i)"; }
+main: () = { s: S = (); std::cout << s.regex.search("\nA").matched << "\n"; }

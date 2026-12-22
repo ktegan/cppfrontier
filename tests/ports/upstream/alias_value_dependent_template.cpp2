@@ -1,0 +1,15 @@
+// cppfrontier: the value of a type alias marks dependent names, `typename
+//   H::template rebind<int>`.
+// upstream: emits `H::rebind<int>`.
+// upstream-cpp1-error: is a dependent scope
+#include <iostream>
+
+holder: type = {
+    rebind: <U> type == U;
+}
+rebound: <H> type == H::rebind<int>;
+
+main: () = {
+    x: rebound<holder> = 3;
+    std::cout << x << "\n";
+}

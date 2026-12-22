@@ -1,0 +1,7 @@
+// cppfrontier: rejects a named return value with the name of a parameter.
+// upstream: emits a local that redeclares the parameter, which does not compile.
+// expect-error: 'r' already names a parameter or named return value
+// upstream-cpp1-error: shadows a parameter
+f: (r: int) -> (r: int) = { r = 1; }
+
+main: () = { _ = f(2); }

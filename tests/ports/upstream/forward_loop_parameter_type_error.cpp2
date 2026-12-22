@@ -1,0 +1,14 @@
+// cppfrontier: rejects elements that do not convert to the declared type of a
+//   `forward` loop parameter.
+// upstream: prints 12. It drops the declared type.
+// errors-from: clang
+// expect-error: a 'forward' parameter takes a value convertible to its type
+// upstream-output: 12
+#include <iostream>
+#include <string>
+#include <vector>
+main: () = {
+    v: std::vector<int> = (1, 2);
+    for v do (forward x: std::string) { std::cout << x; }
+    std::cout << "\n";
+}

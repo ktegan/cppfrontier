@@ -1,9 +1,11 @@
-// Source: expressions.md "as": a literal operand is converted at compile time
-// when the value is unchanged, and so is a named `==` constant of a
-// fundamental type or a value template parameter, also in parentheses as
-// `(1) as u8`; an integer constant converts to a floating-point type that
-// holds it exactly. Upstream checks a named or parenthesized constant at run
-// time, where `k as u8` is narrowing, and rejects `5 as double`.
+// Source: expressions.md "as".
+// cppfrontier: converts a literal operand at compile time when the value is
+//   unchanged, and so a named `==` constant of a fundamental type or a value template
+//   parameter, also in parentheses as `(1) as u8`; an integer constant converts to a
+//   floating-point type that holds it exactly.
+// upstream: checks a named or parenthesized constant as any other value, so `k as u8`
+//   is narrowing, and rejects `5 as double`.
+// upstream-cpp1-error: 'as' does not allow unsafe possibly-lossy narrowing conversions
 k: i32 == 5;
 byte: <N: int> () -> int = (N as u8) as int;
 main: () = {

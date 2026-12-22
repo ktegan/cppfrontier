@@ -1,0 +1,7 @@
+// cppfrontier: prints a. An `@enum` without an underlying type holds a negative
+//   value.
+// upstream: does not read `-1` as a number.
+// upstream-error: you must specify the enumeration's underlying type
+#include <iostream>
+E: @enum type = { a := -1; }
+main: () = { std::cout << E::a.to_string() << "\n"; }

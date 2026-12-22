@@ -1,7 +1,9 @@
-// Source: LANGUAGE.md "Using and namespace aliases": a use of a `std` alias,
-// using-declaration or using-directive in a function body counts where the
-// body is emitted, after the Cpp1 lines, so the alias follows a later
-// `#include` that declares its name.
+// Source: LANGUAGE.md "Using and namespace aliases".
+// cppfrontier: a use of a `std` alias, using-declaration or using-directive in a
+//   function body counts where the body is emitted, after the Cpp1 lines, so the
+//   alias follows a later `#include` that declares its name.
+// upstream: emits it before the `#include`.
+// upstream-cpp1-error: has not been declared
 #include <iostream>
 using std::chrono::seconds;
 ns: namespace = {

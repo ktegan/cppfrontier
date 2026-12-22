@@ -1,0 +1,6 @@
+// cppfrontier: rejects an `@enum` named `type`.
+// upstream: fails to parse the enumerators that it generates, `a: type == 0`.
+// expect-error: an @enum cannot be named 'type'
+// upstream-error: while applying @enum - parse failed
+type: @enum type = { a; b; }
+main: () = { }

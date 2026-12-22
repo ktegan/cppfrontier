@@ -1,0 +1,18 @@
+// cppfrontier: prints `null`. A dereference of a pointer-like class that tests false
+//   is a null safety violation.
+// upstream: checks raw pointers, the standard smart pointers, `std::optional` and
+//   `std::expected` only.
+// upstream-failure: reference binding to null pointer
+#include <iostream>
+template<typename T> struct observer {
+    T* p = nullptr;
+    T& operator*() const { return *p; }
+    explicit operator bool() const { return p != nullptr; }
+    bool operator==(observer const&) const = default;
+};
+main: () = {
+    cpp2::null_safety.set_handler(:(_: *const char, copy _: std::source_location) = { throw(1); });
+    o: observer<int> = ();
+    try { std::cout << o* << "\n"; }
+    catch (_) { std::cout << "null\n"; }
+}

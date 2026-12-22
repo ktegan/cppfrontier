@@ -1,0 +1,12 @@
+// cppfrontier: prints the text once. Moving a `@union` moves its active alternative.
+// upstream: prints it twice. It copies the alternative.
+// upstream-output: a string that is on the heap|a string that is on the heap
+#include <iostream>
+#include <string>
+U: @union type = { s: std::string; n: int; }
+main: () = {
+    a: U = ();
+    a.set_s("a string that is on the heap");
+    b: U = (move a);
+    std::cout << b.s() << "|" << a.s() << "\n";
+}

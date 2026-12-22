@@ -1,0 +1,13 @@
+// cppfrontier: compiles. A using-declaration of a nested type of a dependent base is
+//   `using typename B<T>::inner;`.
+// upstream: omits `typename`, so `inner` is not a type.
+// upstream-cpp1-error: type/value mismatch
+B: <T: type> type = {
+    inner: type = { }
+}
+D: <T: type> type = {
+    this: B<T> = ();
+    using B<T>::inner;
+    f: (this, _: inner) = { }
+}
+main: () = { }

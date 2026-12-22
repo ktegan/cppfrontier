@@ -26,10 +26,13 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `typename T::x`. It also works before a `decltype` scope,
   `std::tuple<type decltype(Ts())::value_type...>`, which upstream does not
   parse as a type. `type` alone after `is` or `as`, `x is type`, is
-  `bare-type-marker`; upstream emits `is<type>(x)`, which does not compile.
+  `bare-type-marker`; upstream emits `is<type>(x)`, which does not compile
+  (`type_marker_sizeof`, `type_marker_decltype_scope` and
+  `bare_type_marker_error` ports).
 - An argument of `sizeof`, `alignof` or `typeid` that begins with `*` or
   `const` is a Cpp2 type-id, `sizeof(*int)` or `alignof(const T)`; upstream
-  reads the `*` as a prefix dereference and rejects it.
+  reads the `*` as a prefix dereference and rejects it (`sizeof_pointer_type`
+  port).
 - In type positions, `typename` (and `template` before a later templated
   component) is added to a qualified name that begins with an enclosing
   template type parameter, with an alias of a dependent type (`A: type == T;`
@@ -43,7 +46,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   a Cpp2 type template `traits`); in an expression, a qualified
   name that lookup finds to be a type of a dependent scope, as
   `nest::deep()` or `sizeof(nest::deep)`, lowers with `typename`
-  (`nested_type_template_argument` port).
+  (`nested_type_template_argument` port) (`dependent_local_type` and
+  `nested_type_in_template_argument` ports).
 - In a template, an unqualified name of a data member or function of a
   Cpp2 base is `this->name`, or `Base::name` for a static one, as Cpp1 does
   not look into a dependent base, so
@@ -55,37 +59,41 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   finds no other declaration, is
   `typename b<T>::vt`; upstream emits `vt`, which does not compile
   (`dependent_base_nested_types`, `dependent_base_nested_type_uses` and
-  `dependent_base_type_expressions` ports).
+  `dependent_base_type_expressions` ports) (`dependent_base_member_hides_global`
+  and `dependent_base_nested_type` ports).
 - A member template defined out of line, whose head precedes the qualified
   name, names an enclosing type's type alias there by its value,
   `template<T N> auto tpl<T>::at()` for `at: <N: count>` with
   `count: type == T`, and a nested type qualified, `template<plain::item I>`;
   upstream emits `template<count N>`, which does not compile
-  (`member_type_template_heads` port).
+  (`member_type_template_heads` port) (`member_template_head_alias` port).
 - A type template nested in a type whose `requires` clause names a member
   of an enclosing type, `inner: <N: int> type requires (N > lim)`, has its
   member functions defined in its class: out of line the clause precedes
   the qualified name and cannot see `lim`, and a qualified copy is a
   different constraint. Upstream defines them out of line, which does not
-  compile (`nested_template_requires_member` port).
+  compile (`nested_template_requires_member` port)
+  (`nested_template_requires_static` port).
 - A function expression's parameter and return types mark dependent names
   as its enclosing declarations' do, `inner::deep` in `outer<T>`, a
   dependent member alias `A::value_type` and a local one declared before it
-  (`function_expression_dependent_types` port); upstream emits them bare.
+  (`function_expression_dependent_types` port); upstream emits them bare
+  (`function_expression_dependent_parameter` port).
 - The value of a type alias marks dependent names as other type positions do:
   `a: <H> type == H::rebind<int>;` is
   `using a = typename H::template rebind<int>;`, where upstream emits
-  `H::rebind<int>`.
+  `H::rebind<int>` (`alias_value_dependent_template` port).
 - The type of an unnamed object (`:C::value_type = ()`) and the type in `as`,
   `is` and an `inspect` result are type positions, so dependent names get
   `typename`/`template`; upstream emits `C::value_type{}`, which does not
   compile. A members-only call `h..get<4>()` lowers to `h.template get<4>()`,
-  where upstream emits `h.get<4>()`.
+  where upstream emits `h.get<4>()` (`unnamed_object_dependent_type` and
+  `member_only_call_dependent_template` ports).
 - A parameter type that mentions only a non-type template parameter, such as
   `_: std::integral_constant<int, N>` or `_: std::index_sequence<Is...>`, is
   dependent and lowers to `T const&`, so it is deduced. Upstream emits
   `cpp2::impl::in<...>`, a non-deduced context, so the call does not compile
-  (#595).
+  (#595) (`deduced_value_parameter` port).
 - A parameter whose type is a constrained type parameter, `x: T` in
   `<T: std::floating_point>`, lowers to `T const&` as for an unconstrained
   one, so it is deduced. Upstream emits `cpp2::impl::in<T>`, a non-deduced
@@ -93,18 +101,24 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `operator=: <T: std::floating_point> (out this, x: T)` is never taken:
   beside a written `operator=: (inout this, x: int)`, `w = 2.5` assigns
   through the generated one, where upstream converts `2.5` to `int` for the
-  written one (`converting_assignment_overloads` port).
+  written one (`converting_assignment_overloads` port)
+  (`deduced_constrained_parameter` and `generated_assignment_constrained`
+  ports).
 - Pack indexing `xs...[0]` and `Ts...[0]` passes through as C++26 pack
   indexing and is not bounds-checked. Upstream does not parse `Ts...[0]` as a
   return type and wraps `xs...[0]` in `CPP2_ASSERT_IN_BOUNDS_LITERAL`, which
   does not compile. GCC 15 cannot mangle a pack index in a function's
   signature ("sorry, unimplemented: mangling type pack index"), so a
-  function template returning `Ts...[0]` is written `-> _`.
+  function template returning `Ts...[0]` is written `-> _`
+  (`pack_index_expression` port).
 - A constrained parameter `x: _ is C<>` is `C<> auto const& x`, and a pack
   `xs...: _ is C` is `C auto const& ...xs`. Upstream emits
-  `C<CPP2_TYPEOF(x), >` and an unexpanded pack.
+  `C<CPP2_TYPEOF(x), >` and an unexpanded pack
+  (`constrained_parameter_empty_arguments` and `constrained_parameter_pack`
+  ports).
 - A pointer to a deduced type keeps its pointer: `p: *_ is C` is
-  `C auto* const& p`, where upstream emits `auto const& p`.
+  `C auto* const& p`, where upstream emits `auto const& p`
+  (`constrained_pointee` port).
 - A converting constructor taking a pack of the enclosing class template,
   `operator=: (out this, args...: Ts)` in `record: <Ts...> type`, lowers to
   `record(Ts const& ...args)`, as upstream, so class template argument
@@ -112,65 +126,75 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `operator=(auto const& ...args)` constrained by
   `(std::is_convertible_v<CPP2_TYPEOF(args), std::add_const_t<Ts>&> && ...)`.
   Upstream emits `operator=(Ts const& ...)`, which Cpp1 rejects for a pack
-  whose length is not one.
+  whose length is not one (`class_pack_constructor` port).
 - Another member function's pack of an enclosing class template's pack,
   `call: (virtual this, args...: Args)` in `<R, Args...> type` or a type
   nested in it, is `cpp2::impl::in<Args> ...args`, so it can be virtual, and
   an override that names the elements, `call: (override this, a: int)`, has
   its signature. Upstream emits
-  `auto const& ...args`, a member template, which cannot.
+  `auto const& ...args`, a member template, which cannot
+  (`class_pack_virtual_function` port).
 - A typed pack whose type names a template parameter that is not a pack,
   `f: <T> (x: T, xs...: T)`, or a pack only inside an expansion,
   `xs...: std::tuple<Ts...>`, is `auto const& ...xs` constrained by
   conversion to its type, as for `xs...: int`, so it deduces no template
   parameter. Upstream emits
-  `T const& ...xs`, which Cpp1 rejects.
+  `T const& ...xs`, which Cpp1 rejects (`pack_of_scalar_parameter_type` port).
 - In a function template, a function type's `in` parameter that names a
   template parameter is `T const&` in every type written there, a local's,
   an unnamed object's, a local alias or a template argument, as the
   template's own parameters are, so `g: *(y: T) -> T = id<T>&` converts. A
   function expression written there passes its own such parameters the same
   way, so `:(y: T) -> T = y` converts too. Upstream emits
-  `cpp2::impl::in<T>`, which `id<T>&` does not convert to.
+  `cpp2::impl::in<T>`, which `id<T>&` does not convert to
+  (`function_pointer_of_template_function` port).
 - A function type's unnamed parameter is only its type,
   `std::function<void(cpp2::impl::in<int>)>` for `std::function<(_: int) -> void>`.
   Upstream writes `[[maybe_unused]] cpp2::impl::in<int> unnamed_param_1`,
   which Clang rejects in a template argument.
 - A function type's parameter may be a pack, `std::function<(xs...: Ts) ->
   int>`, which is `std::function<int(Ts const& ...xs)>`; upstream emits
-  `auto const&...`, which does not compile.
+  `auto const&...`, which does not compile (`function_type_pack` port).
 - `move xs...` moves each element of a pack, `std::move(xs)...` (with the
   last-use wrapper inside, `std::move(CPP2_FORWARD(xs))...`); upstream emits
   `std::move(cpp2::move(xs)...)`, which does not compile for two or more
-  elements.
+  elements (`move_pack` port).
 - A pack of bases, `this: Ts...`, is a Cpp1 base pack expansion. Its
   initializer `= ()` is `Ts{}...`, `Ts... = ts...;` in a constructor is
   `Ts{ts}...`, and an assignment, written or generated, is the fold
   `(Ts::operator=(v), ...)`; @hashable combines each base's hash. A pack
   using-declaration in a type, `using Ts::operator()...;`, declares the
   member of each base (`pack_using_declaration` port). Upstream parses
-  neither a pack base nor a pack using-declaration.
+  neither a pack base nor a pack using-declaration (`pack_of_bases` port).
 - The named-return struct of a function template carries the function's
   template head (`template<typename X> struct g_ret`, returned as `g_ret<X>`),
   where upstream asserts, and so does a single named return's alias
   (`template<typename T> using f_ret = T;`), which upstream declares outside
   it, so a type naming `T` does not compile. Operators get valid names such as
   `operator_subscript_ret`, where upstream declares a single named return's
-  alias as `operator[]_ret`.
+  alias as `operator[]_ret` (`template_multiple_returns`,
+  `template_named_return` and `operator_named_return` ports).
 - `<T = int>` means `<T: type = int>`; upstream accepts only the latter. A
   trailing comma in template arguments, `std::vector<int,>`, is dropped as in
-  other lists; upstream rejects it.
+  other lists; upstream rejects it (`type_parameter_default_short` and
+  `template_argument_trailing_comma` ports).
 - A type parameter's default is read as a type, so `*int` there is a pointer
-  type; upstream reads it as a prefix dereference.
+  type; upstream reads it as a prefix dereference
+  (`type_parameter_default_pointer` port).
 - Inside a template argument list, an `=` after `: type` belongs to the typed
-  value, so `std::integral_constant<int, :int = 0>` parses (#790), and so does
-  a `,` in the typed value's type, `f<:std::array<int, 3> = (1, 2, 3)>()`.
+  value, so `std::integral_constant<int, :int = 0>()` parses in an expression
+  too (#790; upstream parses it only in a type), and so does a `,` in the typed
+  value's type, `f<:std::array<int, 3> = (1, 2, 3)>()`
+  (`typed_value_template_argument` and
+  `typed_value_with_commas_template_argument` ports).
 - A call without arguments as the argument of a Cpp2 template's value
   parameter, `h<pt()>` for `h: <V: pt> type`, is parenthesized, `h<(pt())>`;
-  upstream emits `h<pt()>`, a function type, which Cpp1 rejects.
+  upstream emits `h<pt()>`, a function type, which Cpp1 rejects
+  (`call_as_template_argument` port).
 - In a type, a template argument may hold a shift, as in
   `x: std::array<int, 1 << 3> = ();` and the unnamed object
-  `u := :std::array<int, 1 << 3> = ();`; upstream rejects both.
+  `u := :std::array<int, 1 << 3> = ();`; upstream rejects both
+  (`shift_in_template_argument` port).
 - A parameter with a deduced default, `y := 2`, also `x: *_ = g&` and
   `copy y: const _ = 2`, gets a defaulted template
   parameter (`template<typename __cpp2_type_y = std::remove_cvref_t<decltype(2)>>`,
@@ -180,11 +204,13 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   emits `auto const& y = 2` and `auto&& s = "c"`, from which Cpp1 cannot deduce
   when the argument is omitted. A function expression default,
   `f := :(x) = x;`, is the value `__cpp2_type_f{}` of its closure type, and
-  one that captures is `deduced-default-capture`.
+  one that captures is `deduced-default-capture` (`deduced_default_argument` and
+  `forward_default_argument` ports).
 - A generic `out` parameter, `out x: _`, takes `cpp2::impl::out<T> x_` with an
   invented template parameter `T`, so `f<int>(out r)` gives `x` the type
   `int`; upstream emits `auto x_`, which the explicit argument makes an `int`
-  that the caller's `cpp2::impl::out<int>` does not convert to.
+  that the caller's `cpp2::impl::out<int>` does not convert to
+  (`generic_out_explicit_argument` port).
 - A type template's constructor with a typed `forward` parameter naming the
   type's template parameters, `operator=: (out this, forward x: T)`, lowers to
   a constrained `auto&& x` and gets the deduction guide
@@ -198,7 +224,7 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   A guide that could not deduce a template
   parameter without a default, such as the one for omitting a defaulted
   `forward x: T = T()`, is left out. Upstream emits `T&& x`, which deduces only
-  from an rvalue and binds no lvalue.
+  from an rvalue and binds no lvalue (`forward_constructor_deduction` port).
 
 ### Declaration order
 
@@ -210,17 +236,18 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   declared with its definition, after that function's or type's. A member template whose
   defaults name a later nested type is defined after it. Upstream emits the
   defaults on the first forward declaration, where `alloc` is not yet
-  declared, and members in source order.
+  declared, and members in source order (`template_default_later_type` port).
 - Concepts are declared before the type forward declarations, so
   `boxed: <T> type requires hashable<T>` compiles. Upstream forward-declares
   the type with its constraint before the concept (#1388). A concept that
   names a member of a Cpp2 type, `Z::k`, is defined after that type, where
-  upstream emits it before every type definition.
+  upstream emits it before every type definition (`type_requires_concept` port).
 - A namespace-scope function is declared where it appears, or ahead of its
   first user, after what its signature names, so a function constrained by
   a later concept compiles. Upstream declares every function among the type
   definitions in source order. A `using ::xf` inside an earlier namespace is
-  emitted after the declaration of `xf` (#1213).
+  emitted after the declaration of `xf` (#1213)
+  (`function_requires_later_concept` and `using_later_function` ports).
 - Declarations that need each other in a cycle no order meets, as two
   constants each defined from the other, are rejected, naming the cycle
   (`declaration_cycle_error` port), as are a type and its nested types whose data
@@ -231,32 +258,35 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   (`held_through_cpp1_template` port).
 - A namespace-scope constant or object named by an earlier signature or member
   initializer is declared ahead of that use. Upstream emits it in source
-  order, so the use does not compile.
+  order, so the use does not compile (`signature_names_later_constant` port).
 - A `==` function that a signature, data member type or constant evaluates,
   as `g: (x: std::array<int, k()>)` does `k: () -> int == 3;`, also
   through UFCS as `3.sq()` (`ufcs_constexpr_order` port), is defined
   ahead of that use, with the later constants it names, whether it is
   declared before or after it (`constexpr_function_order` port). Upstream
   declares it in source order and defines it after the types, so the use does
-  not compile.
+  not compile (`signature_calls_later_function` port).
 - A function with a deduced return type may be called, and a `==` function
   evaluated in a function body, before its definition
   (`constexpr_later_in_body` port); upstream defines the caller first, which
-  does not compile.
+  does not compile (`deduced_return_later_function` port).
 - A namespace-scope constant that evaluates a `==` member function defined
   after the types, as one that names a later type is, or a type-scope
   constant defined after them, is defined after it, before or after it in
   the source (`constant_late_definitions` port); upstream emits the constant
-  with the types, where it does not compile.
+  with the types, where it does not compile (`constant_of_constexpr_member`
+  port).
 - A namespace function whose signature, or object whose type, names such a
   constant or member, as an array bound or template argument, is declared at
   its definition, after it (`constant_late_signatures` port); upstream
-  declares it with the types, where it does not compile.
+  declares it with the types, where it does not compile
+  (`signature_calls_constexpr_member` port).
 - A using-directive may precede the namespace it names, which is declared
   first; upstream emits the directive before any declaration of it. One
   that names a namespace alias or a namespace a Cpp1 line may declare
   applies from where it appears; upstream emits it at the top of its
-  namespace, before the alias or the Cpp1 line.
+  namespace, before the alias or the Cpp1 line (`using_later_namespace` and
+  `using_namespace_alias` ports).
 - A using-declaration of a type, alias or constant moves ahead of an earlier
   member of its namespace that names it, after what it names; upstream emits
   it at the top of each block of its namespace, before a later Cpp2
@@ -264,14 +294,14 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   So does one of a Cpp2 function whose functions are all declared ahead of
   the type definitions; upstream emits it in place, after an earlier
   constant, data member or array bound that calls it
-  (`using_function_earlier_use` port).
+  (`using_function_earlier_use` port) (`using_later_type` port).
 - A `==` (constexpr) function that names no Cpp2 type declared after it and no
   later function is defined at its source position, so a file-scope Cpp1 `static_assert` after
-  it can call it (#1074).
+  it can call it (#1074) (`static_assert_constexpr_function` port).
 - A type-scope alias whose type names its enclosing class template, bare
   (`zero: w == (T());`) or nested in another template, is defined as
   `w<T> w<T>::zero`; upstream emits `w w<T>::zero`, which does not compile, so
-  a templated `@enum` works here.
+  a templated `@enum` works here (`alias_of_enclosing_template` port).
 - A type-scope object alias is a `static constexpr` member defined in the
   class, so later members can use it in constant expressions, such as an array
   bound (#1221). An alias whose type names its enclosing type or one of its nested
@@ -284,23 +314,28 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   when it can be, so a constant after the type, `k: color == color::blue;`,
   can evaluate it, and so are the type's constexpr functions that read it
   (`constexpr_member_reads_constant` port); upstream defines it, and the
-  type's constexpr functions, after every type, where no constant can.
+  type's constexpr functions, after every type, where no constant can
+  (`member_constant_array_bound`, `member_deduced_constant` and
+  `enumerator_constant` ports).
 - A data member may hold a nested type defined after it (`a: inner = ();`
   before `inner: type`), and a nested type may derive from or hold its
   enclosing type, being defined after it (`struct expr::lit : public expr`);
-  upstream emits nested types in source order and in place.
+  upstream emits nested types in source order and in place
+  (`nested_type_derives_enclosing` and `member_holds_later_nested_type` ports).
 - A member function's signature, a type alias or a constant that names a
   later data member, `-> decltype(m)`, or a declaration that names a later
   member function, `-> decltype(h(1))`, is declared after it
   (`member_names_later_member_order` port); upstream emits members in source
-  order, where the later member is not declared yet.
+  order, where the later member is not declared yet
+  (`signature_names_later_member` port).
 - A type that holds a later type whole, directly or as an argument of
   `std::optional`, `std::variant`, `std::expected`, `std::pair`,
   `std::tuple` or `std::array`, or of a type template of the program that
   holds that parameter whole, is defined after it, so `node` holding
   `std::variant<alt, rep>` works before `alt` and `rep`, which hold it
   through `std::shared_ptr` (`standard_holder_order`,
-  `template_holder_order`, `expected_holder_order` ports); upstream defines types in source order.
+  `template_holder_order`, `expected_holder_order` ports); upstream defines
+  types in source order (`optional_of_later_type` port).
 - A `std::vector`, `std::list` or `std::forward_list` data member, also
   `const` or named through a type alias, initialized by `()` whose element type names a Cpp2 type that may not be
   defined yet, one declared after the holder's outermost type or, when the
@@ -317,31 +352,33 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - An object alias of a pointer type, `p: *const int == k&;`, puts
   `inline constexpr`, `constexpr` or `static constexpr` before the type.
   Upstream writes them after it, `int const* inline constexpr p`, which does
-  not compile, and in a type declares `static const int const* p;`.
+  not compile, and in a type declares `static const int const* p;`
+  (`pointer_constant` port).
 
 ### Statements and expressions
 
 - A `<<` in a template argument list, `f<1 << 2>()`, is a shift in the
-  argument; upstream reads a comparison chain and rejects it.
+  argument; upstream reads a comparison chain and rejects it
+  (`shift_in_function_template_argument` port).
 - The name before `::` finds only a namespace or a type, as in Cpp1, so a
   local `N` does not hide the namespace in `N::f()` or `x is N::C`. Upstream
   rejects `N::` when `N` names an object ("use 'N.' to refer to an object
-  member").
+  member") (`namespace_named_as_local` port).
 - A comparison or `operator~` may be a non-member function, as any other
-  operator may. Upstream requires `this` as their first parameter.
+  operator may. Upstream requires `this` as their first parameter
+  (`non_member_comparison` port).
 - A type's operator without a `this` parameter, other than `operator()` and
   `operator[]`, is a friend defined in the type, so it may be a member of a
   type template or name the type's nested types
   ([LANGUAGE.md](LANGUAGE.md#types)). Upstream makes only `<<`, `>>` and a
   binary `+ - * / %` friends, declared in the type and defined after it,
   which does not compile in those cases, and other such operators `static`,
-  which does not compile.
+  which does not compile (`template_friend_operator` and
+  `type_operator_without_this` ports).
 - A type may declare `operator->*`, called by name, `p.operator->*(m)`, or
   by Cpp1 code ([LANGUAGE.md](LANGUAGE.md#functions-and-parameters)).
-  Upstream rejects the declaration as an invalid statement.
-- An unbraced range `for` body, `for r do (e) statement`, is exactly one
-  complete statement, including nested `if` and loop statements; upstream
-  parses it as a flat expression (#1426).
+  Upstream rejects the declaration as an invalid statement
+  (`member_pointer_operator` port).
 - In a `requires` clause, `x.f()` calls a UFCS function object, or is a
   member call where none applies (`x.f<T>()`), and a function expression
   or an inspect expression is an error (`requires-member-calls` and `requires-function-expression-error`
@@ -354,11 +391,12 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   support name or fundamental alias (`t.u8()`), `unique.new<T>()` and a
   qualified name (`t.N::f()`) are called as elsewhere, also in `decltype` in a
   type, where, rendered without lookup, a qualified name is a member call
-  (`ufcs_member_call_contexts` port); upstream emits `t.u8()` and `t.N::f()`.
+  (`ufcs_member_call_contexts` port); upstream emits `t.u8()` and `t.N::f()`
+  (`function_expression_in_signature_error` port).
 - A constructor's leading statement may initialize a deduced `out`
   parameter, `operator=: (out this, out y) = { y = 5; a = y; }`, which is
   `auto y` there; upstream reads it in a member initializer before its prolog
-  declares it, which does not compile.
+  declares it, which does not compile (`deduced_out_in_constructor` port).
 - `if consteval` and `if !consteval` lower to the C++23 statements
   (`if_consteval` port), and an `else if` after one is braced, since their
   else must be a compound statement; upstream emits `if (consteval)`, which
@@ -369,79 +407,84 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   operand of a binary fold, `(static_cast<void>(f(xs)), ..., v)`, so no such
   operand is an unused value or a discarded `[[nodiscard]]` result; upstream
   emits `(f(xs), ..., v)`, and `static_cast<void>({ f(xs), ... })` for the
-  discarded fold, which does not compile.
+  discarded fold, which does not compile (`comma_fold_statement` port).
 - An unnamed object `:T = v` may be an operand of an `if`, `while` or `do`
   condition without parentheses, `if b > :int = 0 { }`, as declarations.md
   allows in any expression; its `=` is its initializer
   (`condition_typed_values` port). Upstream rejects it.
 - `return;` is accepted in a function declared `-> void`, as functions.md
-  allows; upstream rejects it.
+  allows; upstream rejects it (`return_in_void_function` port).
 - `decltype(x)` of a deferred local or an `out` parameter is its declared
   type, also in the signature or `requires` clause of a function expression
   and, for an `out` parameter, in its own function's signature. Upstream's is
   `T&` from `x.value()`, so `y: decltype(x) = 5;` does not compile, and it
-  rejects the mention in a signature as a use before initialization.
+  rejects the mention in a signature as a use before initialization
+  (`decltype_of_deferred_local` and `decltype_of_uninitialized_local` ports).
 - A `-> forward const T` member of an `in this` receiver returns
   `T const&`; upstream adds the receiver's `const` again, `int const const&`,
-  which does not compile.
-- `throw;` rethrows, as in Cpp1; upstream rejects it.
+  which does not compile (`forward_const_member` port).
+- `throw;` rethrows, as in Cpp1; upstream rejects it (`rethrow` port).
 - A function body `= throw(x);` throws, for any result type; upstream emits
   `return throw(x);`, which does not compile in a function that returns a
-  value, and rejects `f: (out x: int) = throw(1);` as not initializing `x`.
+  value, and rejects `f: (out x: int) = throw(1);` as not initializing `x`
+  (`throw_function_body` port).
 - A catch parameter may be `copy` or `inout`, `catch (inout e: E)`, but not
-  `move` or `forward`; upstream requires `in`.
+  `move` or `forward`; upstream requires `in` (`catch_inout` port).
 - A loop or catch parameter that is a pack or has a default, and a block's
   statement parameter that is a pack, is `statement-parameter-pack`; upstream
-  drops the default, and emits the `...`, which does not compile.
+  drops the default, and emits the `...`, which does not compile
+  (`loop_parameter_default_error` and `block_parameter_pack_error` ports).
 - Loops of one function may share a name, and a nested loop's name hides an
   enclosing loop's (`loop_label_reuse` port); upstream emits the same Cpp1
-  labels twice, which does not compile.
+  labels twice, which does not compile (`loop_name_reuse` port).
 - A `break` or `continue` naming the innermost loop is a Cpp1 `break` or
   `continue`. One from a nested loop sets a flag of its target loop, 1 to
   break it and 2 to continue it, and leaves each loop between with a Cpp1
   `break`, after which the flag is tested. No jump is a `goto`, so a `==`
   function with any of them is a constant expression (`constexpr_loops` and
   `constexpr_nested_jumps` ports); upstream emits a `goto` for every named
-  jump.
+  jump (`constexpr_named_break` port).
 - A function expression may have contracts, `:(x: int) pre(x > 0) = x;`, with
   or without a return type. A `$` in a postcondition that names a parameter
   is taken on entry to each call, in the message's interpolations and the
   group and flags too, and any other `$` is a capture of the function
   expression. Upstream reports that an unnamed function cannot have
-  contracts.
+  contracts (`function_expression_contract` port).
 - A contract's group is a value expression, as contracts.md's
   `assert<group_c*>(c)`, and a postcondition's group and flags may hold `$`
   captures taken on entry, `post<groups[i$], enabled$>(c)`
   (`contract_group_expressions` port). A group that is not a name is
   evaluated once, after the flags (`contract_group_once` port). Upstream
   accepts only a name, `g` or `g<T>`, as the group and rejects a `$` in the
-  group list.
+  group list (`contract_group_expression` port).
 - A group named like a predefined group, `testing` or `bounds_safety`, is
   the program's own object of that name where one is in scope, and the
   `cpp2::` group elsewhere, also beside a namespace, type or function of
   that name (`contract_group_names` and `contract_group_other_names` ports); upstream always
-  reports to the `cpp2::` group.
+  reports to the `cpp2::` group (`contract_group_named_testing` port).
 - A function expression may have a single named return value,
   `:(x: int) -> (r: int) = { r = x; }`, as a named function may
   (`function_expression_returns` port); upstream rejects every named return
-  there, reporting that it "currently cannot return multiple values".
+  there, reporting that it "currently cannot return multiple values"
+  (`function_expression_named_return` port).
 - `inspect` is accepted as a declaration initializer, an `=` function body
   (`f: (o) -> std::string = inspect o -> std::string { ... };`) and an
   alternative value, where upstream reports that only inspect expressions are
-  supported.
+  supported (`inspect_initializer` and `inspect_function_body` ports).
 - The subject of `inspect constexpr` is a constexpr copy, so a literal, a
   template parameter's value or a local constant may be inspected
   (`inspect_constexpr` port); upstream binds a constexpr reference, which is
-  a constant expression only for an object of static storage duration.
+  a constant expression only for an object of static storage duration
+  (`inspect_constexpr_literal` port).
 - The temporaries an `inspect` subject creates live until the
   full-expression holding the `inspect` ends, so a subject that refers into
   one, `inspect make().get() -> T`, is alive in the alternatives
   (`inspect_subject_temporary` port); upstream binds the subject to a
   reference inside its lambda, where the temporary is destroyed before the
-  alternatives are tested.
+  alternatives are tested (`inspect_temporary_subject` port).
 - An `inspect` alternative whose value is a list, `is 1 = (a, b);` or
   `is _ = ();`, initializes the result type, `T{a, b}` or `T{}`; upstream emits
-  the comma operator.
+  the comma operator (`inspect_list_value` port).
 - An `inspect` alternative's value initializes the result type as
   `:T = value` does, `T{value}` or `cpp2::impl::braced<T>(value)` (see
   "Initialization"), so an explicit constructor is called and
@@ -451,31 +494,38 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   guard. Upstream tests `std::is_convertible_v`, which rejects an explicit
   constructor and a prvalue of a type that cannot be moved, and returns
   `T{}`, which needs a default constructor, for an alternative whose value
-  fails it.
+  fails it (`inspect_explicit_constructor`, `inspect_no_default_constructor` and
+  `inspect_narrowing_error` ports).
 - In an `inspect` alternative whose value is a function expression with an
   expression body, `is 1 = :(a) = a;`, the `;` ends the alternative too;
-  upstream reads the next alternative as part of the function expression.
+  upstream reads the next alternative as part of the function expression
+  (`inspect_function_expression_value` port).
 - An `inspect` alternative whose value holds a function expression that may
   capture or a for-comprehension, also in a string interpolation, has no
   `static_assert`, since a requires-expression cannot hold a lambda that
   captures; its initialization of the result type still rejects an invalid
   value. Upstream puts the value in `requires{...}`, which GCC rejects
-  outside a template and Clang rejects everywhere.
+  outside a template and Clang rejects everywhere (`inspect_capturing_value`
+  port).
 - When an `inspect` result type is not a simple name (a pointer, reference,
   array, function or multi-word type), its fallback value is
   `std::type_identity_t<T>{}`; upstream emits `return char const*{};` for
-  `-> *const char` (#724).
+  `-> *const char` (#724) (`inspect_pointer_result` port).
 - A hexadecimal floating literal whose fraction follows `0x` directly, such as
-  `0x.8p0`, is accepted; upstream reports the literal empty.
+  `0x.8p0`, is accepted; upstream reports the literal empty
+  (`hexadecimal_fraction_without_digit` port).
 - A number beginning `0o`, as `0o7`, is an error, since `0o` is no prefix;
-  upstream passes it to the Cpp1 code, which reads the suffix `o7`.
+  upstream passes it to the Cpp1 code, which reads the suffix `o7`
+  (`octal_prefix_error` port).
 - A floating literal whose `.` is followed by its exponent, `1.e5` or
   `0x1.p3`, or in a hexadecimal literal by a fraction beginning with a letter,
   `0x1.ap3`, is one literal, also before `(`; upstream reads one before `(`
   as a UFCS call, `1.e5()` as `e5(1)`, and ends one at the sign of its
-  exponent, `1.e+5`, which the Cpp1 compiler rejects.
+  exponent, `1.e+5`, which the Cpp1 compiler rejects (`exponent_after_point`
+  port).
 - A character literal with an octal escape of more than one digit, such as
-  `'\101'`, is accepted; upstream reports it unterminated.
+  `'\101'`, is accepted; upstream reports it unterminated
+  (`octal_escape_character` port).
 - A character literal whose universal character name names a code point that
   needs more than one code unit, such as `'\u00e9'` or `u'\U0001F600'`, is an
   error, as `'é'` is; upstream accepts it. A named character `'\N{...}'` in an
@@ -484,18 +534,20 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   name above `10FFFF` or naming a surrogate in any literal, such as
   `U'\U00110000'` or `"\uD800"`; upstream reports every named character
   unterminated, an ASCII one too, and accepts the second, which GCC warns
-  about or rejects in the Cpp1 code.
+  about or rejects in the Cpp1 code (`character_of_two_units_error` and
+  `named_character` ports).
 - A character or string literal whose numeric escape names a value that does
   not fit its code unit, such as `'\x100'`, `"\400"`, `u'\x10000'` or
   `U"\x100000000"`, is an
-  error; upstream accepts it, and GCC truncates the value with a warning.
+  error; upstream accepts it, and GCC truncates the value with a warning
+  (`escape_out_of_range_error` port).
 - `cpp2::to_string`, and so an interpolation, converts a floating-point
   value to the shortest text that reads back as the same value,
   `std::format("{}", x)`: `(0.1f)$` is `0.1`, `(1.0)$` is `1` and
   `(1e100)$` is `1e+100` (`interpolation_floating_point` port). Upstream's
   `std::to_string` prints six decimals, `0.100000`, `1.000000` and the 101
   digits of `1e100`, so the corpus programs that interpolate one print
-  differently (`tests/corpus/`).
+  differently (`tests/corpus/`) (`interpolated_double` port).
 - `cpp2::to_string`, and so an interpolation, converts a value that
   `std::format` formats as `std::format("{}", x)` before trying a member or
   free `to_string`, `std::to_string` or `operator<<`, as a format
@@ -507,16 +559,17 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   format specification, so `(c:x)$` is hexadecimal
   (`interpolation_conversions` port). Upstream's prefers `operator<<`
   without a format specification, prints `false` for `nullptr`, and converts an `enum
-  class` or `std::byte` as "(customize me ...)".
+  class` or `std::byte` as "(customize me ...)" (`interpolated_nullptr` and
+  `interpolated_enumeration` ports).
 - `cpp2::to_string` of a `std::pair` or `std::tuple` that `std::format`
   formats is `std::format("{}", x)`, as an element of a range is, with or
   without a format specification: `(p)$` is `(1, "a")`
   (`interpolation_conversions` port). Upstream's is `(1, a)` without a
-  format specification and `(1, "a")` with one.
+  format specification and `(1, "a")` with one (`interpolated_pair` port).
 - A string interpolation as a `static_assert` message, `static_assert(c,
   "(x)$")`, is `interpolation-lifetime`: the message is a `std::string` made
   at run time, never a constant; upstream emits it, which Cpp1 rejects when
-  the condition is false.
+  the condition is false (`interpolated_static_assert_message_error` port).
 - A string interpolation held by a `==` constant, or initializing, assigned
   to or returned as a `std::string_view` or `std::span`, also by a
   statement parameter or an inspect's alternative, is
@@ -525,7 +578,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `"(x)$".c_str()`) held by a view, a
   pointer or an object of deduced type, other than a statement parameter
   that binds a reference; upstream
-  emits a constant that does not compile, or a view of a destroyed temporary.
+  emits a constant that does not compile, or a view of a destroyed temporary
+  (`interpolation_as_view_error` and `interpolated_constant_error` ports).
 - Another temporary that a view, pointer or reference stored past its
   full-expression refers into is `dangling-view`, with the types and
   callees Clang resolves (not with `-translate-only`): a view made of it,
@@ -536,18 +590,20 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   of views, `views.push_back(line.substr(0, 3))`, or stored in a view
   element of a list, `p: std::pair<std::string_view, int> = (mk(), 1)`
   (the `dangling_view_*_error` ports). Upstream emits each, and the view
-  dangles; Clang's own `-Wdangling` sees only some of them.
+  dangles; Clang's own `-Wdangling` sees only some of them
+  (`view_of_temporary_error` and `pointer_into_temporary_error` ports).
 - A pointer or an array compared with a string literal, `p == "abc"` or
   `inspect p { is "abc" = ...; }`, is `pointer-string-comparison`, also for
   another string literal and for `p := "abc"`; upstream compares the
-  addresses.
+  addresses (`pointer_equals_literal_error` port).
 - A character or string literal with an escape sequence Cpp1 does not have,
   such as `'\q'`, `"\e"` or `"\("`, is an error; upstream passes it to the
-  Cpp1 code, where GCC warns and drops the backslash.
+  Cpp1 code, where GCC warns and drops the backslash (`unknown_escape_error`
+  port).
 - In a string interpolation's expression, outside a character literal, a
   backslash before a character other than `"` and `\` is an error; upstream
   drops the backslash, so `(\n)$` reads the name `n` and `(\"a\nb\")$` is
-  `"anb"`.
+  `"anb"` (`interpolation_backslash_error` port).
 - In a string interpolation, a character literal is spelled as in Cpp1,
   without the string's escapes, so `('\\')$` works, and a string literal in
   it may hold an escaped quote before a `)`, so `(std::string(\"x\\\")\"))$` is
@@ -557,7 +613,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   typed value or function expression after an operator does, where upstream
   takes the last single `:` anywhere, so `(:() = 42;():>4)$`,
   `(:(x) = x + 1;(2))$` and `(x == :int = 5)$` work; upstream rejects the
-  latter two.
+  latter two (`interpolation_character_literal` and `interpolation_typed_value`
+  ports).
 - An interpolated string literal is one call, so it is one operand of any
   operator, as in `"a(x)$".size()` and `(std::cout << ... << "(xs)$")`;
   upstream emits a bare `+` concatenation. Adjacent string literals are one
@@ -566,26 +623,32 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   literal without an interpolation is a Cpp1 raw literal, so `"m" $R"(n)"`
   works; upstream emits `"m"R"(n)"`, which does not compile. A comment in an
   interpolation, `(x /* note */)$`, is `interpolation-comment`; upstream drops
-  a block comment and rejects a line comment.
+  a block comment and rejects a line comment (`interpolation_is_one_operand`,
+  `raw_string_after_string` and `block_comment_in_interpolation_error` ports).
 - A line comment ending with a backslash that is kept in the Cpp1 code, as in
   an expression split over lines, drops the backslash; upstream emits it, and
-  the Cpp1 compiler splices the next line into the comment.
+  the Cpp1 compiler splices the next line into the comment
+  (`line_comment_backslash` port).
 - An interpolation ends at the `)` that matches its `(`, so `(f()$)$`
   captures `f()`; upstream ends one at the first `)$` and rejects it. A
   format specification ends at the first `)`, and its quotes begin no
   literal, so `(x:\"^9)$` works, where upstream rejects it, and `(x:'^9)$`, as upstream;
-  upstream reads `(x:)^9)$` with the fill `)`, which is an error here.
+  upstream reads `(x:)^9)$` with the fill `)`, which is an error here
+  (`interpolation_nested_capture`, `format_fill_quote` and
+  `format_fill_parenthesis_error` ports).
 - In a raw interpolated string `$R"(...)"`, `(expr:spec)$` adds `"{:spec}"`
-  as in ordinary strings; upstream rejects it as an ill-formed initializer.
+  as in ordinary strings; upstream rejects it as an ill-formed initializer
+  (`raw_interpolation_format` port).
 - A function expression's capture is named `_N` with a number that gives a
   name the function expression does not mention, nested function expressions
   and interpolations included, as a postcondition's is. Upstream names the
   first capture `_0`, so `_0` in the body reads the capture, not the
-  namespace-scope `_0`, and a parameter `_0` does not compile.
+  namespace-scope `_0`, and a parameter `_0` does not compile
+  (`capture_name_hides_global` port).
 - A capture of an unexpanded parameter pack, `xs$...` or `(xs + 1)$...`, in a
   function expression or a postcondition, also in an interpolation
   `"((xs$ + ...))$"`, is a pack init-capture `..._0 = xs`; upstream emits
-  `_0 = xs`, which does not compile.
+  `_0 = xs`, which does not compile (`pack_capture` port).
 - A qualified UFCS call is a direct call: `x.N::f(args)` is `N::f(x, args)`,
   or the member call `x.N::f(args)` when `N::f` is a function with a
   `this` parameter of a type declared here or `N` is a base of the enclosing
@@ -600,7 +663,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   upstream's `_QUALIFIED_TEMPLATE` macro omits `template` in the free call), and
   `123.u8()` is `static_cast<cpp2::u8>(123)`. Upstream emits `CPP2_UFCS(N::f)(x, args)`,
   whose member test GCC 15 rejects, so `vec.std::ranges::sort()` does not
-  compile with GCC 15.
+  compile with GCC 15 (`qualified_ufcs_call` and `ufcs_fundamental_alias`
+  ports).
 - The object of a UFCS call `x.f(args)` is evaluated before the arguments,
   as in a member call: the call is curried, `CPP2_UFCS(f)(x)(args)`. The
   object of a checked subscript `x[i]` is evaluated before the index, as in
@@ -608,14 +672,16 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `CPP2_UFCS(f)(x, args)` and `assert_in_bounds(x, i)` pass both as
   arguments of one call, whose order is unspecified; GCC evaluates the
   arguments first. Code that upstream generated does not compile against
-  this runtime's `CPP2_UFCS`.
+  this runtime's `CPP2_UFCS` (`ufcs_object_before_arguments` and
+  `subscript_object_before_index` ports).
 - A call `y.f()` in the initializer of an object named `f` is a member call
-  whatever the object's declared type (#863, #864); upstream does this only for
-  deduced types. So is `x.f()` in a function expression when `f` finds an
+  whatever the object's declared type (#863, #864). So is `x.f()` in a function expression when `f` finds an
   automatic local or parameter of an enclosing function, which upstream's
   free-call test names uncaptured. When `f` in `y.f<T>()` finds an object,
   the call is `y.template f<T>()`, where upstream's
-  `CPP2_UFCS_TEMPLATE(f<T>)` does not compile (#889).
+  `CPP2_UFCS_TEMPLATE(f<T>)` does not compile (#889)
+  (`member_template_call_named_as_local` and
+  `function_expression_call_named_as_local` ports).
 - `x.f(args)` is the member call `x.f(args)` when `f` finds member functions
   of an enclosing type, or of a base that is not dependent, that all have
   `this` and none of which takes `x, args`
@@ -629,23 +695,24 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   deduced local or an element `a[i]`) may lack a member `f`, the fallback calls
   that function through a using-declaration in a lambda around the call;
   upstream's fallback finds the member, so the call does not compile
-  (`ufcs_hidden_free_function` port).
+  (`ufcs_hidden_free_function` port) (`member_hides_free_function` port).
 - A body-less virtual destructor, `operator=: (virtual move this);`, is pure
   and is defined, empty, after the type (`pure_virtual_destructor` port);
   upstream declares it pure without a definition, so a derived type does not
-  link.
+  link (`pure_virtual_destructor_definition` port).
 - A type that is not final, with a virtual function and no written
   destructor, gets a public virtual destructor, defaulted, as `@polymorphic_base` and `@interface`
   generate (`virtual_destructor` port), and a `@union`'s generated destructor
   is virtual then (`union_virtual_destructor` port); upstream's destructor is not
   virtual, so deleting a derived object through a base pointer skips the
   derived destructor, and its generated ones are `{ }`, which a constant
-  evaluation cannot call.
+  evaluation cannot call (`implicit_virtual_destructor` port).
 - A typed `in` statement parameter whose initializer is a parenthesized list
   constructs a `T const` object, so `(_: std::unique_lock = (m))` deduces its
   template arguments (#1003); a typed `move` or `forward` one constructs a
   `T` object from a list `()` or `(a, b)`, as a `copy` one does, and binds
-  one value `(x)` as `= x` does (`statement_parameter_constructs` port).
+  one value `(x)` as `= x` does (`statement_parameter_constructs` port)
+  (`statement_parameter_deduces_template` port).
 - `uint` is a Cpp2 fundamental type alias like `ushort` and `ulong`. Upstream
   emits it unchanged, which compiles only where the C library declares a
   global `uint`.
@@ -658,7 +725,7 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - `x is C` with a concept `C` declared in the same file is
   `C<CPP2_TYPEOF(x)>` (with any written arguments after it), also in an
   `inspect` alternative; upstream emits `cpp2::impl::is<C>(x)`, which does not
-  compile for a concept.
+  compile for a concept (`is_own_concept` port).
 - A subject of `is` or `inspect` that is visibly a type, `T is X` for a
   template type parameter, fundamental type, type declared here or type-id
   marked `type`, is a
@@ -666,59 +733,69 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `type-subject-value`, as is such a type before `as`, `T as U`, and one in
   parentheses after `is`, `x is (T)`, is `type-as-operand`; upstream
   emits `cpp2::impl::is<X>(T)`, `cpp2::impl::is(T, 0)`,
-  `cpp2::impl::as_<U>(T)` and `cpp2::impl::is(x, (T))`, which do not compile.
+  `cpp2::impl::as_<U>(T)` and `cpp2::impl::is(x, (T))`, which do not compile
+  (`type_is_type`, `type_is_value_error` and
+  `is_parenthesized_fundamental_type_error` ports).
 - After `is`, `true`, `false`, `nullptr` and an operand beginning with `!`
   are values, so `b is true`, `p is nullptr` and `is !0 = v;` work; upstream
-  reads the keywords as type-ids and rejects `!` in an inspect alternative.
+  reads the keywords as type-ids and rejects `!` in an inspect alternative
+  (`is_keyword_value` and `inspect_not_alternative` ports).
 - The postfix `--` generated from a prefix `operator--` applies `--`; upstream's
   generated free postfix `--` applies `++`. A non-member `++` or `--` on a
   type declared here that cannot be copied gets no postfix form, as a member
   one does not, and one on a type of Cpp1 code gets one that requires a
   copyable operand; upstream generates one that copies it, which does not
   compile for either. A postfix form whose prefix form returns `void` applies
-  it; upstream's returns the copy from a `void` function.
+  it; upstream's returns the copy from a `void` function
+  (`postfix_decrement_of_free_operator` port).
 - A checked comparison passes the literal `0` as `cpp2::impl::zero`, so a
   comparison category compares with it: `(a <=> b) < 0` and `a <=> b < 0`
   work. Upstream passes an `int`, which `std::strong_ordering` does not
-  compare with, so neither compiles there.
+  compare with, so neither compiles there (`compare_ordering_with_zero` port).
 - A chained comparison passes its operands by reference, in order, to nested
   lambdas, `[](auto&& _0){ return [&](auto&& _1){ return [&](auto&& _2){ ...
   }; }; }(a)(b)(c)`, so it copies none and compares objects that cannot be
-  copied. Upstream captures copies, `[_0 = a, _1 = b, _2 = c]{ ... }()`.
+  copied. Upstream captures copies, `[_0 = a, _1 = b, _2 = c]{ ... }()`
+  (`chained_comparison_uncopyable` port).
 - A chained comparison in a `requires` clause or a type repeats its middle
   operands, `(cmp_less(a,b) && cmp_less_eq(b,c))`. Upstream holds them in a
   lambda there too, which differs in each declaration of a template, so a
-  call to a template with such a signature is ambiguous.
+  call to a template with such a signature is ambiguous
+  (`chained_comparison_in_requires` port).
 - A data member declared before a base is constructed as any member is, so
   it may be set from a list, `w = (x, 2);`, or by an explicit constructor,
   `c = (x);`, in a constructor or its default initializer. Upstream
   initializes its helper base as an aggregate from the value, which is too
-  many initializers or no conversion.
+  many initializers or no conversion (`member_before_base_from_list` port).
 - A type template may declare a data member before a base: its helper base
   is a template of the type's parameters. Upstream declares the helper
-  outside the template, where the member's type cannot name them.
+  outside the template, where the member's type cannot name them
+  (`member_before_base_in_template` port).
 - A `@union` alternative, a typed temporary `:T = (x)` and a `-> forward`
   return may have any Cpp2 type, such as `*const char` or a function
   pointer. Upstream's `@union` cannot parse its `sizeof(*const char)`, its
   `char const*{x}` does not compile, and it rejects `-> forward` before a
-  function type.
+  function type (`union_of_pointer_type`, `typed_temporary_of_pointer_type` and
+  `forward_return_of_function_pointer` ports).
 - A call through a function pointer, `fp(3)`, is what the function returns,
   so `fp(3)++` and `make()[0]` are not pointer arithmetic, and a local
   deduced from a comparison of pointers, `same := p == q;`, is a `bool`.
-  Upstream treats both as pointers and rejects arithmetic on them.
+  Upstream treats both as pointers and rejects arithmetic on them
+  (`function_pointer_result_arithmetic` and `pointer_comparison_result` ports).
 - `*` or `&` after an operand and before `!` or the `:` of a typed value or
   function expression is binary, so `a * !b`, `a * :int = 4` and
   `a * :() = 5;()` multiply; upstream reads a postfix `*` there and rejects
-  what follows.
+  what follows (`multiply_by_not` and `multiply_by_typed_value` ports).
 - `not` at the end of a line or before a comment is the operator `!`, as
   `not` followed by any other whitespace is. Upstream lexes it as a name
-  there.
+  there (`not_at_line_end` port).
 - `inspect: ...` at the start of a declaration declares `inspect`; upstream
-  reports an `inspect` statement there in a function or type body.
+  reports an `inspect` statement there in a function or type body
+  (`function_named_inspect` port).
 - An escaped passing style is a name, as `(__identifier__in: int)`, a
   statement parameter `(__identifier__in := 1)`, a parameter type
   `(x: __identifier__in)` or a return type `-> __identifier__forward`;
-  upstream rejects it.
+  upstream rejects it (`escaped_passing_style_name` port).
 - `unsafe { ... }` at the start of a statement in a function body is a
   block in which the run-time checks of subscripts, null dereferences,
   division and comparisons, and with `-checked-arithmetic` of arithmetic,
@@ -726,7 +803,7 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   blocks"); it lowers to a block marked `// unsafe`. Upstream has no such
   block and turns checks off only file-wide, with its `-no-*-checks` flags,
   or per expression, as `unchecked_subscript(a, i)`. `unsafe` elsewhere is
-  a name, as upstream.
+  a name, as upstream (`unsafe_block` port).
 
 ## Rejected where upstream accepts
 
@@ -743,11 +820,12 @@ the Cpp1 compiler reports remains.
 
 - `o is std::nullopt_t` of a known `std::optional`, which is never true,
   is `nullopt-test`; upstream emits the constant false test. `o is void`
-  tests for no value.
+  tests for no value (`is_nullopt_t_error` port).
 - A call of an undeclared function named as a passing marker, `move (x).m`,
   `f(out (y))`, is `argument-passing` ("a passing marker is followed by a
   name: write 'move x.m'"); upstream emits the call, which Cpp1 reports
-  undeclared or resolves to `std::move` by argument-dependent lookup.
+  undeclared or resolves to `std::move` by argument-dependent lookup
+  (`passing_marker_call_error` and `move_marker_call_error` ports).
 
 - A Cpp2 section nested more than 256 levels deep is `nesting-too-deep`,
   counting each bracket and template argument list as a level and each
@@ -760,99 +838,111 @@ the Cpp1 compiler reports remains.
   declaration, and overloading `,` is `operator-overload`, as overloading
   `&&`, `||` or unary `&` is for both translators. Upstream reads the line
   as Cpp1 and passes it through, and rejects a member `operator,` as an
-  invalid statement.
+  invalid statement (`comma_operator_declaration_error` port).
 - A template template parameter, `C: <T> type`, is
   `template-template-parameter` ("template template parameters are not
   supported"). Upstream drops the `<T>` and declares `typename C`, so a use
-  such as `C<int>` does not compile.
+  such as `C<int>` does not compile (`template_template_argument_error` port).
 - A namespace, type or type template parameter named `cpp2` or `std`, other
   than a namespace with a body at file scope, is `reserved-namespace-name`; upstream
   emits it, and the `cpp2::` and `std::` names of the code it hides do not
-  compile.
+  compile (`namespace_named_std_error` and `type_named_cpp2_error` ports).
 - A namespace declared in a function body is `local-namespace`, as a local
   function and a local type are for both translators. Upstream emits the
-  namespace inside the function, which does not compile.
+  namespace inside the function, which does not compile (`local_namespace_error`
+  port).
 - A `requires` constraint ends at its first `==`, so one whose `==` a
   top-level `=` follows, `requires T::value == 3 = 6`, would leave the body
   `3 = 6`, and is `requires-comparison`. Upstream emits the assignment, which
-  does not compile.
+  does not compile (`requires_comparison_then_body_error` port).
 - One object passed as `out` twice in one expression, `f(out x, out x)`, is
   `out-argument-twice` (alternatives of one `inspect` may each pass it).
   Upstream accepts it; for a deferred local the second initialization fails
-  at run time.
+  at run time (`out_argument_repeated_error` port).
 - An `out` parameter with a default argument, `out x: int = 3` or
   `out x := 3`, is `out-parameter-default`, since the argument is the
   caller's object. Upstream emits a default that does not convert to
-  `cpp2::impl::out<T>`.
+  `cpp2::impl::out<T>` (`out_parameter_with_default_error` port).
 - A local without an initializer whose type is visibly a reference,
   `r: cpp1_ref<int>;` or an alias of one, is `uninitialized-reference`: a
   reference is bound where it is declared. Upstream emits
   `deferred_init<int&>`, which does not compile. So is an `out` parameter of
   such a type, `out r: cpp1_ref<int>`, for which upstream emits
-  `cpp2::impl::out<int&>`, which does not compile.
+  `cpp2::impl::out<int&>`, which does not compile
+  (`uninitialized_reference_error` and `out_parameter_of_reference_type_error`
+  ports).
 - A `static` local without an initializer, `static x: int;`, is
   `uninitialized-static`. Upstream emits a `static deferred_init<int>` that
   its first assignment constructs on every call, which fails the
-  construction's contract check on the second call.
+  construction's contract check on the second call (`uninitialized_static_error`
+  port).
 - A `{` or `}` in a string interpolation's format specification, as in
   `"(x:{})$"`, is an error; upstream emits a format string that `std::format`
-  rejects at run time.
+  rejects at run time (`interpolation_format_brace_error` port).
 - An interpolated string literal holds every character of its text, so
   `"a\0b(x)$"` holds a null character and the `b`; upstream's ends the
-  first piece at its null character.
+  first piece at its null character (`interpolated_null_character` port).
 - A string literal's interpolations are evaluated left to right, joined by
   one braced list, `cpp2::impl::concat({...})`; upstream joins them with
   `+`, whose operands are unsequenced, so `"(next())$ (next())$"` prints
-  `2 1` under g++.
+  `2 1` under g++ (`interpolation_order` port).
 - An empty string interpolation, `"()$"` or `"( )$"`, is
   `empty-interpolation`; upstream emits `cpp2::to_string()`, which does not
-  compile.
+  compile (`interpolation_without_expression_error` port).
 - An interpolation in a prefixed string literal, `u8"(x)$"` or
   `$u8R"((x)$)"`, is an error; upstream emits `u8"" + cpp2::to_string(x)`,
   which does not compile, and rejects the raw form as an ill-formed
-  initializer.
+  initializer (`interpolation_in_prefixed_literal_error` port).
 - An interpolation in a string literal with a suffix, `"a(x)$b"sv`, is an
   error; upstream applies the suffix to the last piece,
-  `"a" + cpp2::to_string(x) + "b"sv`.
+  `"a" + cpp2::to_string(x) + "b"sv` (`interpolation_in_suffixed_literal_error`
+  port).
 - A prefixed or suffixed string literal adjacent to an interpolated one, as
   in `"(x)$" L"b"` or `"(x)$" "b"s`, is an error; upstream joins them, which
-  does not compile.
+  does not compile (`prefixed_literal_beside_interpolated_error` port).
 - A destructor with template parameters, `operator=: <T> (move this)`, is
   `destructor-template`. Upstream emits a member template destructor, which
-  does not compile.
+  does not compile (`destructor_template_error` port).
 - An `operator=` in a type without a `this` parameter, `operator=: (x: int)`,
   is `operator-assignment-this` (`assignment_without_this_error` port).
-  Upstream emits a static `operator=`, which does not compile.
+  Upstream emits a static `operator=`, which does not compile, and rejects
+  only one without any parameter (`assignment_without_this_parameter_error`
+  port).
 - An `operator=` with the Cpp1 body `= default;` is
   `operator-assignment-default`, since `= { }` is memberwise. Upstream emits
-  the name `cpp2_default`, which is not declared.
+  the name `cpp2_default`, which is not declared
+  (`assignment_default_body_error` port).
 - An `operator==` or `operator<=>` with the body `= default;` is
   `comparison-default`, since one without a body is memberwise. Upstream
-  returns `cpp2_default`, which is not declared.
+  returns `cpp2_default`, which is not declared (`comparison_default_body_error`
+  port).
 - In a `@cpp1_rule_of_zero` type without a constructor, a base initializer
   other than `()`, `this: B = (7);`, is `rule-of-zero-base-initializer`,
   since Cpp1's default constructor never runs it. Upstream drops it. So is
   the initializer of a data member declared before a base that names
   another member of the type, `b: int = a + 1;`, since the member's helper
-  base holds it, where the type's members are not in scope.
+  base holds it, where the type's members are not in scope
+  (`rule_of_zero_base_value_error` port).
 - A parameter of an `operator=` named as a name that a default initializer
   it evaluates uses, `y: int = k;` with `operator=: (out this, k: int)`, is
   `parameter-hides-default`. Upstream's generated assignment then assigns the
-  parameter.
+  parameter (`parameter_named_as_default_value_error` port).
 - The assignment generated from a constructor sets a member that a parameter
   of the same name hides, by its default initializer or a leading `x = x;`,
   as `this->x`, as the constructor's member initializer sets it. Upstream's
-  assigns the parameter, which does not compile or leaves the member as it is.
+  assigns the parameter, which does not compile or leaves the member as it is
+  (`assignment_parameter_hides_member` port).
 - `this = that;`, or `this = x;` for the parameter `x`, in a constructor
   from which an assignment is generated is `recursive-assignment`, since that
   assignment would call itself; upstream emits it, which recurses until the
-  stack overflows.
+  stack overflows (`whole_object_assignment_error` port).
 - In a constructor or assignment, a `Base = value;` or `member = _;`
   statement after the leading statements that set the bases and data members
   in declaration order (types.md "memberwise operator="), or in a nested
   block, is
   `base-initialization-order`. Upstream emits it as a statement, which does
-  not compile.
+  not compile (`late_base_initialization_error` and
+  `member_default_after_statement_error` ports).
 - In a constructor's preconditions, their groups and flags included, and
   leading `member = value;` and
   `Base = value;` statements, and in a default member or base initializer, a
@@ -865,39 +955,41 @@ the Cpp1 compiler reports remains.
   `(this).b&`, is not a read. Bases and members, those
   with a default initializer included, are initialized in declaration
   order, after the preconditions. Upstream emits the read of the
-  uninitialized member.
+  uninitialized member (`member_initialized_from_later_member_error` port).
 - A `@copyable` type, `@value` and `@basic_value` included, that declares
   `(out this, that)` and `(out this, move that)` or `(inout this, move that)`
   but not `(inout this, that)` is `value-partially-copyable`, since the move
   function keeps the copy assignment from being generated and metafunctions.md
-  says a copyable type has one. Upstream accepts it.
+  says a copyable type has one. Upstream accepts it
+  (`value_without_copy_assignment_error` port).
 - `@basic_value` and `@value` generate no default constructor beside a
   constructor callable without arguments, one whose parameters all have
   defaults or are a pack (`value_default_arguments` port). Upstream
   generates one beside it, which is ambiguous with a constructor whose
-  parameters have defaults.
+  parameters have defaults (`value_constructor_with_defaults` port).
 - An assignment does not reset a data member a metafunction generated from
   its default initializer, so a `@union`'s converting assignment, such as
   one generated from `operator=: (out this, x: int) = { set_n(x); }`, keeps
   the storage for `set_n` to destroy the alternative it replaces
   (`union_converting_assignment` port). Upstream resets the storage and
-  discriminator first, which leaks the alternative.
+  discriminator first, which leaks the alternative
+  (`union_converting_assignment_leak` port).
 - A `@union`'s `set_x(args...)` assigns an active alternative
   `T(args...)`, initialized with parentheses as `std::construct_at` initializes
   an inactive one (`union_set_arguments` port). Upstream assigns `T{args...}`,
   so `set_name(3u, 'x')` is `"xxx"` only when the union holds no name, and a
-  narrowing error otherwise.
+  narrowing error otherwise (`union_set_active_alternative` port).
 - A `@union`'s `set_x` that replaces another alternative makes the new value
   first, into a local that it then moves into the storage, so arguments that
   refer into the old alternative stay valid (`union_set_arguments` port);
   with no alternative held it constructs in place. Upstream destroys the old
   alternative first. The accessors, the assignment of an active alternative
   and the destruction use `std::launder` on the storage's address, which
-  upstream reinterprets alone.
+  upstream reinterprets alone (`union_set_from_other_alternative` port).
 - A `@union`'s copy or move assignment from a union that holds no
   alternative leaves the target empty, destroying the alternative it held
   (`union_empty_assignment` port). Upstream's sets only an alternative the
-  source holds, so the target keeps its own.
+  source holds, so the target keeps its own (`union_assign_empty` port).
 - A converting constructor generates no assignment from its parameter's
   type when an assignment from that type is written, also when one of them
   names the type through an alias of this translation unit, `x: I` beside
@@ -906,13 +998,14 @@ the Cpp1 compiler reports remains.
   parameters of another name in the same position, `<T> (out this, x: T)`
   beside `<U> (inout this, y: U)` (`template_conversion_assignment` port).
   Upstream compares the names, so it generates a second assignment from the
-  type, which Cpp1 rejects as a redefinition.
+  type, which Cpp1 rejects as a redefinition
+  (`converting_assignment_through_alias` port).
 - An `operator=` parameter after `this` of the type's own type, `x: X` in
   `X` or `x: X<T>` in the template `X<T>`, is `operator-assignment-that`
   (it must be `that`). Upstream has a check for `x: X` that never fires: it
   accepts the parameter in every passing style and emits it beside the
   deleted copy constructor and copy assignment it declares, which an `in`
-  parameter conflicts with.
+  parameter conflicts with (`own_type_parameter_error` port).
 - In a constructor, `member = _;` or `Base = _;` for a member or base
   without a default initializer is `member-not-initialized`: only an
   assignment may skip setting one. Upstream leaves it uninitialized. One
@@ -936,7 +1029,8 @@ the Cpp1 compiler reports remains.
   without the assignment: write the move constructor beside
   `(out this, that)`, use `@copy_constructible`, or leave the member with
   `m = _;` in the written assignment. Upstream emits the assignment, which the Cpp1 compiler
-  rejects inside the generated function.
+  rejects inside the generated function
+  (`copy_constructor_with_const_member_error` port).
 - A converting constructor gives no assignment in a type with a `const` or
   reference data member, or one whose type has no copy assignment (a
   standard mutex, condition variable, `std::thread`, `std::jthread`,
@@ -946,15 +1040,15 @@ the Cpp1 compiler reports remains.
   not set
   (`converting_unassignable_member` port); a written converting assignment
   may leave it with `m = _;`. Upstream generates the assignment, which the
-  Cpp1 compiler rejects.
+  Cpp1 compiler rejects (`converting_constructor_const_member` port).
 - A `@union`'s converting constructor gives an assignment that assigns a
   constructed value, `*this = U(x)`, which replaces the active alternative
-  also on a path where the constructor sets none; upstream's runs the
-  constructor's body on the assigned object, which keeps the old
-  alternative there.
+  also on a path where the constructor sets none; upstream's empties the
+  assigned object without destroying the old alternative, and runs the
+  constructor's body on it.
 - A move function generated from a `throws` copy function is not
   `noexcept`; upstream's is, so an exception the copy code throws
-  terminates.
+  terminates (`generated_move_from_throwing_copy` port).
 - Constructing the type from `that` whole in its own copy constructor
   (`operator=: (out this, that)`), as `x := that`, `that$` in a function
   expression or a postcondition, `T(that)` or an argument `that` or
@@ -966,7 +1060,8 @@ the Cpp1 compiler reports remains.
   it, which recurses until the stack overflows, and crashes while
   translating a capture `that$`. Its members can be used, `that.n` and
   `that.n$`. Copying the object whole in a copy constructor, `this$` or
-  `x := this`, is the same error; upstream emits `_1 = (*this)`.
+  `x := this`, is the same error; upstream emits `_1 = (*this)`
+  (`copy_in_copy_constructor_error` port).
 - In an expression, a joined `>=` or `>>=` is an operator and never closes a
   template argument list, so `std::is_same_v<int, int>>=0` is rejected; write
   `std::is_same_v<int, int> >= 0`. Upstream splits it when the `<` touches the
@@ -976,51 +1071,62 @@ the Cpp1 compiler reports remains.
   never a comparison, so there `>=` closes the list as upstream. Likewise a
   joined `>>` followed by an operand is a shift, so `x<y>>1` is
   `x < (y >> 1)`; upstream reads `x<y> > 1` there, and a shift only when
-  the `<` is spaced from `x`.
+  the `<` is spaced from `x` (`greater_equal_after_template_name_error` and
+  `shift_after_less` ports).
 - A template parameter declared twice, and a pack before the last parameter of
-  a template that is not a function, are diagnosed; upstream emits both.
+  a template that is not a function, are diagnosed; upstream emits both
+  (`duplicate_template_parameter_error` and `template_pack_not_last_error`
+  ports).
 - A template declared in a function body, `a: <T> type == std::vector<T>;`,
   `k: <T> int == 1;` or `v: <T> int = 0;`, is `local-template`; upstream emits
   a block-scope template, which Cpp1 rejects. A data member with template
-  parameters is `data-member-template`, and an object or type with a
-  `requires` clause but no template parameters is `requires-without-template`; upstream
-  emits them, and Cpp1 rejects them.
+  parameters is `data-member-template`, and an object with a
+  `requires` clause but no template parameters is `requires-without-template`, as
+  a type is; upstream emits the member and the object, and Cpp1 rejects them
+  (`local_template_error`, `data_member_template_error` and
+  `requires_on_object_error` ports).
 - A virtual function that deduces its return type (`f: (virtual this) = 1;`,
   `-> _`) is rejected, since Cpp1 does not allow it; upstream emits
-  `virtual auto`, which GCC accepts and Clang rejects.
+  `virtual auto`, which GCC accepts and Clang rejects
+  (`virtual_function_deduced_result_error` port).
 - A virtual function (`virtual`, `override` or `final this`, or an
   `@interface` function) with named returns is `virtual-named-returns`: each
   class would declare its own result type, which Cpp1 rejects as an invalid
-  covariant return type. Upstream emits that Cpp1.
+  covariant return type. Upstream emits that Cpp1 (`virtual_named_return_error`
+  port).
 - A virtual function with template parameters, a `forward` parameter, a
   parameter pack whose type expands no enclosing class's pack or a deduced
   parameter type is `virtual-template`; upstream emits a virtual
   template, which Cpp1 rejects, or for an `@interface` function a pure
-  specifier before the `requires` clause, which does not parse.
+  specifier before the `requires` clause, which does not parse
+  (`virtual_function_template_error` port).
 - A virtual function beside a function that is not virtual with the same
   name and Cpp1 parameter types other than `this` (`f: (virtual this)` and
   `f: (inout this)`) is `virtual-this-overload`; upstream emits the
   virtual one without a ref-qualifier and the other with one, which Cpp1
-  rejects ("cannot be overloaded").
+  rejects ("cannot be overloaded") (`virtual_and_plain_this_overload_error`
+  port).
 - A `forward` named return value, `-> (forward r: int)`, is
   `forward-named-return`, though functions.md lists `forward` as a return
   kind: the named value is a local the body initializes, so it cannot be a
   reference. Upstream emits Cpp1 that does not compile
   (`forward_named_return_error` port).
 - A named return value declared as a pack, `-> (xs...: int)`, is
-  `invalid-named-return`. Upstream drops the `...` and returns one `int`.
+  `invalid-named-return`. Upstream drops the `...` and returns one `int`
+  (`named_return_pack_error` port).
 - An object, function, type, alias or namespace declared as a pack,
   `xs...: int = 1;`, is `pack-declaration`. Upstream reads one at namespace
   scope as Cpp1, and drops the `...` of a member or local
-  (`pack_declaration_error` port).
+  (`pack_declaration_error` port) (`local_object_pack_error` port).
 - A named return value with the name of a parameter, `f: (r: int) -> (r: int)`,
   is `duplicate-named-return`, as one with the name of an earlier named return
   value is. Upstream emits a local that shadows the parameter, which does not
-  compile.
+  compile (`named_return_names_parameter_error` port).
 - A `return;` where a local or parameter hides a named return value,
   `(copy r := 5) { return; }`, is `hidden-named-return`. Upstream returns
   the hiding object, or emits Cpp1 that does not compile
-  (`hidden_named_return_error` port).
+  (`hidden_named_return_error` port) (`return_of_hidden_named_value_error`
+  port).
 - Overloads with named return values in one namespace or type have distinct
   result types, `f_ret` and then `f_ret_2`, `f_ret_3`, ...
   (`named_return_overloads` port). Upstream declares `f_ret` for each, which
@@ -1029,7 +1135,7 @@ the Cpp1 compiler reports remains.
   port); upstream declares `f_ret` beside it. A namespace shares these names
   with its anonymous namespaces, whose names its lookup finds
   (`named_return_anonymous_namespace` port); upstream emits an `f_ret` in
-  each, which lookup finds as ambiguous.
+  each, which lookup finds as ambiguous (`named_return_overload_types` port).
 - A namespace function's result struct, or the alias of its single named
   return value, is in an inline namespace named
   after its file and a hash of its path as given and its text
@@ -1049,7 +1155,8 @@ the Cpp1 compiler reports remains.
   is declared in the class
   and defined after the outermost type, and one that holds a later nested
   type follows that type (`named_return_own_type` port). Upstream defines
-  the struct in the class, which does not compile.
+  the struct in the class, which does not compile (`named_return_of_own_type`
+  port).
 - A capture in a function expression's signature outside its contracts and
   its named return value's initializer, in its parameters `:(a: int = k$)`, its return type or its `requires` clause,
   is `capture-in-signature`, since the lambda's signature cannot read its
@@ -1057,44 +1164,55 @@ the Cpp1 compiler reports remains.
   not compile. One in the body in a template argument or the value of a
   `==` local, `std::array<int, x$>`, is `capture-in-constant-expression`,
   since a capture is not a constant; upstream emits it, which does not
-  compile.
+  compile (`capture_in_signature_error` and `capture_in_constant_error` ports).
 - A capture's expression is one value, checked as any other expression, in
   a function expression and in a postcondition: `(x + )$`, `(a, b)$` and
   `(x = 2)$` are errors, and so are `x.get$()` for a member function `get`
   of a type declared here and `T$` for a type, namespace or concept `T`
   declared here. Upstream emits most of them, which then do not
-  compile, or runs the assignment where the capture is taken.
+  compile, or runs the assignment where the capture is taken
+  (`capture_of_assignment_error` port).
 - A capture that names a parameter or local of its own function expression,
   `:(y: int) = y$ + 1`, is `capture-own-name`, since the capture is evaluated
   where the function expression is written, outside it. In a function
   expression nested in another, a capture of a parameter or local of a
   function outside the outer one is `invalid-capture`, since it is not in
-  scope there. Upstream emits both captures, which do not compile.
+  scope there. Upstream emits both captures, which do not compile
+  (`capture_of_own_parameter_error` port).
 - A name in a function expression that finds a parameter or local of a
   function outside it without a capture, `:() = y + 1`, or the function `f`
   that such a local holds in `x$.f()` on an object without a member `f`, is
   `uncaptured-name`. Upstream emits it, which does not compile, or in a
-  member function captures it by reference (`[&]`).
+  member function captures it by reference (`[&]`) (`name_without_capture_error`
+  and `uncaptured_name_in_member_error` ports).
 - Contracts on a function without a body (a pure virtual or `@interface`
   function, a defaulted `operator==`) are `contract-without-body`, since
-  they are checked in the body; upstream drops them silently.
+  they are checked in the body; upstream drops them silently
+  (`contract_on_pure_virtual_error` port).
 - A constraint `_ is C<...>` whose `C` names a declaration in the same file
   that is not a concept, or that is not a name (`_ is int`, `_ is *T`,
   `_ is decltype(e)`, `T: type | C`), is `constraint-not-concept`, also
   with `-translate-only`. Upstream leaves it to the Cpp1 compiler.
   A concept's arguments and constraint satisfaction are left to the Cpp1
-  compiler in both.
+  compiler in both (`constraint_not_a_concept_error` port).
 - A `main` that returns `void` (no return type, or `-> void`) is emitted as
-  `int` and takes no `return` (`void-main-return`); upstream accepts `return;`
-  there.
+  `int` and takes no `return` (`void-main-return`); upstream emits `return;`
+  there, which Cpp1 rejects (`return_in_void_main_error` port).
 - A function type's parameter that is `*(int)`, `*(x)`, `this`, has a default
-  or is a pack is diagnosed, as is a function type without `-> R`,
-  `*(x: int)`, where upstream emits invalid Cpp1.
+  or is a pack of a type that holds none is diagnosed, as is a function type
+  without `-> R`, `*(x: int)`; upstream drops a default, and emits invalid
+  Cpp1 for the others (`function_type_parameter_error`,
+  `function_type_unnamed_parameter_error`,
+  `function_type_pack_without_pack_error` and
+  `function_type_without_result_error` ports).
 - A pack of function pointers, `fs...: *(x: int) -> int`, deduces its
-  elements as any typed pack does; upstream drops the pack's name.
+  elements as any typed pack does; upstream drops the pack's name
+  (`function_pointer_pack` port).
 - Every prefix `*` is rejected, including `2 * *p`, since common.md lists only
   `!`, `+` and `-` as prefix operators; `reinterpret_cast` is rejected with the
-  other Cpp1 casts, and `unchecked_cast` covers it. Upstream accepts both.
+  other Cpp1 casts, and `unchecked_cast` covers it. Upstream rejects a prefix
+  `*` that begins an expression, emits `2 * *p` as Cpp1 that does not compile,
+  and accepts `reinterpret_cast` (`reinterpret_cast_error` port).
 - A call of a fundamental type with one argument, `int(d)`, `123.u8()`, of
   a standard integer alias, `std::uintptr_t(p)`, or of a type alias declared
   here for any of these or a pointer type, also by a Cpp1 line, `using P =
@@ -1103,27 +1221,31 @@ the Cpp1 compiler reports remains.
   `static_cast<T>(x)`, so `i64(p)` for a pointer and `P(cp)` for a
   `*const int` that `P` makes a `*int` do not compile
   (`fundamental_conversions` port); upstream emits Cpp1's functional cast,
-  which reinterprets the pointer and casts away const.
+  which reinterprets the pointer and casts away const
+  (`pointer_to_integer_call_error` and `const_removing_alias_call_error` ports).
 - An assignment is never a value: `x: int = a = 3`, `g(a = 3)`, `return a = 3`,
   the body `f: () -> int = a = 3`, `(c += b) += b`, a fold operand `(x = f(), ...)`
   and an assignment fold used as a value, `y := (r += ... += xs)`, are `chained-assignment`,
   and `if a = 3` is `assignment-condition`. Upstream rejects only a chain
   `c = b = a`, also the statement `(r += ... += xs);`, which is allowed here,
-  and, as a parse error, `if a = 3`.
+  and, as a parse error, `if a = 3` (`assignment_argument_error`,
+  `assignment_fold_statement` and `assignment_condition_error` ports).
 - A comparison operator must return `bool`, and `operator<=>` one of the three
   `std::` ordering categories or a deduced type (`comparison-return-type`),
   read through the type aliases and namespace aliases declared here; a name
   that Cpp2 code does not declare, other than one in `std`, is left to the
   Cpp1 compiler (`comparison_return_alias` port). Upstream checks by
   substring, so it accepts any type whose spelling contains
-  `strong_ordering` and rejects an alias of one.
+  `strong_ordering` and rejects an alias of one (`comparison_result_alias` and
+  `comparison_result_spelling_error` ports).
 - The runtime support names (`unchecked_*`, `finally`, `cpp1_ref`,
   `cpp1_rvalue_ref`) are reserved: declaring one is `reserved-support-name`.
   Upstream qualifies the declaration, `auto cpp2::unchecked_div(...)`, which
-  does not compile.
+  does not compile (`support_name_declaration_error` port).
 - An `in` parameter of type `cpp1_rvalue_ref<T>` is a `T&&`
   (`cpp1_reference_parameters` port); upstream's `cpp2::impl::in<T&&>` is
-  `T&`, which binds no rvalue and overrides no Cpp1 function taking `T&&`.
+  `T&`, which binds no rvalue and overrides no Cpp1 function taking `T&&`
+  (`cpp1_rvalue_ref_parameter` port).
 - A `<`, `<=`, `>` or `>=` whose operands are integers of different
   signedness, by the types Clang gives them in each instantiation, is
   reported as `mixed-sign-comparison` at each comparison by the in-process
@@ -1138,11 +1260,13 @@ the Cpp1 compiler reports remains.
   upstream compiles as Cpp1's `==`; a literal of a signed type that is not
   negated compares with either signedness there, so `u == 0` is accepted,
   as is a name of an object declared `==` to one, `u == N` for
-  `N: i32 == 10;`.
+  `N: i32 == 10;` (`mixed_sign_less_error`, `mixed_sign_equal_error` and
+  `unsigned_char_comparison` ports).
 - A fold over a comparison, as `(xs < ...)` or `(xs == ...)`, is
   `comparison-fold`, since it compares the `bool` result of one comparison
   with the next element; upstream emits `cmp_less(xs,...)`, which does not
-  compile, and `(xs == ...)`, which Clang rejects.
+  compile, and `(xs == ...)`, which Clang rejects (`less_than_fold_error` and
+  `equality_fold_error` ports).
 - A division's zero check takes the type of everything before the operator,
   so `x / i / 0` with a `double x` divides a `double` and is not checked.
   Upstream takes the type of the operand just before it, `i`, and reports a
@@ -1161,7 +1285,8 @@ the Cpp1 compiler reports remains.
   `%=`, for themselves, and so is a subscript's index of such an enum or class,
   unless an `operator[]` takes that class itself; upstream checks only
   integer operands (`division_class_operands`, `division_declared_operators`
-  and `subscript_declared_operator` ports).
+  and `subscript_declared_operator` ports) (`division_of_floating_quotient`,
+  `division_by_zero_literal_error` and `division_by_atomic_zero` ports).
 - A shift by an integer literal that is negative or not less than the
   width of the left operand's promoted type, as `x << 32` for an `int x`,
   is `shift-count`, and a call of a pure virtual function on `this` in a
@@ -1169,10 +1294,12 @@ the Cpp1 compiler reports remains.
   which are undefined behavior. Clang's other warnings of undefined
   behavior that happens whenever the code runs, on a Cpp2 line, are
   `undefined-behavior` warnings (LANGUAGE.md, Safety checks); upstream
-  leaves them to the Cpp1 compiler's warnings.
+  leaves them to the Cpp1 compiler's warnings (`shift_count_error` and
+  `pure_virtual_call_error` ports).
 - An operand of a division, a subscript or `type_of` that holds a comma
   outside parentheses, such as `f<a, b>()`, is parenthesized in its checking
-  macro; upstream passes it as two macro arguments, which does not compile.
+  macro; upstream passes it as two macro arguments, which does not compile
+  (`division_operand_with_template_arguments` port).
 - A returned expression that refers into an object the function owns, a
   local or a `copy` or `move` parameter (its leading name, through member
   accesses, subscripts, calls, postfix operators, parentheses and `move`
@@ -1209,7 +1336,9 @@ the Cpp1 compiler reports remains.
   rejected: a list during translation, any other prvalue by a `static_assert`
   in the Cpp1 compile. Upstream rejects only a literal and a postfix `&` or
   `~`, and accepts `-> forward const int = x + 1;`, which returns a dangling
-  reference.
+  reference (`forward_return_of_parenthesized_local_error`,
+  `forward_return_of_temporary_error` and `forward_return_of_local_value`
+  ports).
 - A return of the address of a local or of an `in`, `copy` or `move`
   parameter, `return x&;`, or of a local holding one, `p := x&; return p;`,
   is `owned-address-return` in every function
@@ -1227,7 +1356,8 @@ the Cpp1 compiler reports remains.
   container, `v[0]`, `v.front()`, `o.value()`, `o*` or `x.name`, also of
   a temporary that a call returns by value, `val().name`
   (`view_part_return_error` port). Upstream emits the dangling pointer or
-  view.
+  view (`address_of_local_returned_error` and `view_of_local_returned_error`
+  ports).
 - A use of a pointer, reference, view or iterator after a change that may
   invalidate what it refers into, as `std::cout << p*;` after
   `p := v[0]&; v.push_back(1);`, is `invalidated-view` when every path to
@@ -1240,7 +1370,8 @@ the Cpp1 compiler reports remains.
   callee whose body is not seen changes what it takes by non-const
   reference is a warning that says so
   ([language/invalidated-view.md](language/invalidated-view.md)).
-  `-no-invalidated-view` turns the family off.
+  `-no-invalidated-view` turns the family off (`borrow_after_push_back`,
+  `iterator_after_insert_error` and `range_changed_in_loop_error` ports).
 - A returned value that refers into an object that ends with the
   function, a local or a parameter taken by value, through a holder, as a
   returned `std::vector<*int>` given `x&` or a function expression calling
@@ -1251,21 +1382,24 @@ the Cpp1 compiler reports remains.
   member, still there at the return, is `escaping-store`
   ([language/escaping-store.md](language/escaping-store.md));
   `-no-escaping-store` turns the latter off. Upstream emits both, and the
-  borrow dangles.
+  borrow dangles (`borrow_returned_in_container_error` and
+  `borrow_stored_in_parameter_error` ports).
 - A pointer known to refer into an object of the program, as `x&`,
   `v.data()` or `o.get()`, given to a function that takes ownership of
   what it points to, as `a: std::unique_ptr<int> = (x&);`,
   `std::shared_ptr<int>(o.get())` or `std::free(x&)`, is `owned-borrow`;
-  upstream emits it, and the object is freed twice or by the wrong owner.
+  upstream emits it, and the object is freed twice or by the wrong owner
+  (`unique_ptr_from_address_error` port).
 - Converting an owner of a `D` to `std::unique_ptr<B>` with the default
   deleter, where the base `B` has no virtual destructor, as
   `b: std::unique_ptr<B> = new<D>();`, is `delete-through-base`; upstream
-  emits it, and deleting the `D` as a `B` is undefined behavior.
+  emits it, and deleting the `D` as a `B` is undefined behavior
+  (`delete_through_base_error` port).
 - A definite last use of a local of a Cpp1 class that the runtime takes to
   own its data, but whose members Clang sees may refer, moved while a
   holder used later may point into it, is `unknown-holder-last-use`
   (LANGUAGE.md, Moves and last use); upstream moves it, and the holder
-  dangles.
+  dangles (`holder_moved_at_last_use_error` port).
 - A function expression returned, or assigned where it outlives the
   function (`this.x`, an `out` or `inout` parameter, a named return value,
   a namespace object or a `static` local), also as the argument of a
@@ -1274,24 +1408,27 @@ the Cpp1 compiler reports remains.
   `return :() = it$*;` for `it := v.begin();`, or views one, `return :() = w$;`
   for `w: std::string_view = s;`, is `dangling-capture`
   (`dangling_capture_error` port). Upstream emits the lambda, whose call
-  reads the object after it ends.
+  reads the object after it ends (`capture_of_local_address_error` port).
 - A namespace-scope object whose initializer reads one declared later,
   `a: int = b + 1;` before `b: int = f();`, is `use-before-initialization`,
   as a data member's default initializer is; upstream reads the object
-  before it is initialized.
+  before it is initialized (`namespace_object_read_early_error` port).
 - An object named `_` with a deduced type (`_ := f();`, `_: _ = f();`,
   `_: const _ = f();`) is `anonymous-object` in every scope, with upstream's
   message and at the name. Upstream gives that message for a local; it
   accepts a statement parameter `(_ := f())`, and at namespace and type scope
   reports only that the type is deduced. `_: T = f();` declares an unnamed
-  object.
+  object (`anonymous_deduced_statement_parameter_error` port).
 - A pointer initialized or assigned from `nullptr`, an integer or `()` in
-  grouping parentheses, `p = (nullptr);`, is rejected as without them, and so
-  is a constant pointer, `p: *int == nullptr;`; upstream accepts both. So is
+  grouping parentheses, `p = (nullptr);`, is rejected as without them, which
+  upstream accepts, and so is a constant pointer, `p: *int == nullptr;`, which
+  upstream emits as Cpp1 that does not compile. So is
   a value of type `std::nullptr_t` written as one, `std::nullptr_t()` or
-  `decltype(nullptr){}`, which upstream accepts (`null_object_error` port).
+  `decltype(nullptr)()`, which upstream accepts (`null_object_error` port)
+  (`parenthesized_null_pointer_error`, `local_null_constant_error` and
+  `nullptr_t_value_error` ports).
 - An `@enum` enumerator `_;` is `enum-anonymous-enumerator`; upstream
-  accepts it as an enumerator named `_`.
+  accepts it as an enumerator named `_` (`anonymous_enumerator_error` port).
 - A type alias's value takes the checks of a declared type: `A: type ==
   int&;` and `y: decltype(x)& = x;` are `cpp1-reference-type`. Upstream
   rejects both as parse errors. A value that is not one type-id,
@@ -1305,11 +1442,14 @@ the Cpp1 compiler reports remains.
   a using-directive that names no namespace and a using-declaration of a
   namespace are errors, in every scope; upstream emits them for the Cpp1
   compiler to reject (`namespace_alias_cycle_error`,
-  `using_namespace_kind_error` ports).
+  `using_namespace_kind_error` ports) (`alias_of_reference_type_error`,
+  `namespace_alias_of_type_error` and `using_directive_of_type_error` ports).
 - An object or `==` constant whose initializer names itself, `g: int = g + 1;`,
   is `own-initializer` in every scope, but its address `x&` and a
   compile-time mention are no use unless its type is deduced; upstream
-  rejects every mention, only for a local object.
+  rejects every mention, only for a local object
+  (`namespace_object_own_initializer_error` and `address_of_own_initializer`
+  ports).
 - A declaration name that is reserved in Cpp1 and outside the `cpp2_<name>`
   escape set, such as `mutable` or `__identifier__namespace`, is `cpp1-keyword-name`; upstream emits it
   as is or reports a parse error. An operator name declares only a function,
@@ -1320,14 +1460,17 @@ the Cpp1 compiler reports remains.
   and so is a declaration of `cpp2_<name>` for a name of the escape set,
   `cpp2_class`, which upstream lets collide with `__identifier__class`.
   A name in the escape set is spelled `cpp2_<name>` in using-declarations,
-  using-directives and namespace aliases too; upstream emits `using and::or;`.
+  using-directives and namespace aliases too; upstream emits `using and::or;`
+  (`reserved_declaration_name_error` and `operator_named_object_error` ports).
 - `_` in a template argument, `h: std::vector<_> = ();`, a template
   parameter's default type or a type alias, `U: type == _;`, is
-  `nested-wildcard`; upstream emits `std::vector<_>`.
-- `static` on an alias is diagnosed; upstream drops it silently (#1093).
+  `nested-wildcard`; upstream emits `std::vector<_>`
+  (`wildcard_in_template_argument_error` port).
+- `static` on an alias is diagnosed; upstream drops it silently (#1093)
+  (`static_alias_error` port).
 - A `:=` initializer that assigns to a built-in type name, `my_int := i32 = 300`,
   is diagnosed with the `name: type = value` spelling; upstream emits invalid
-  Cpp1 (#436).
+  Cpp1 (#436) (`type_name_after_colon_equals_error` port).
 - A `+` or `-` of a pointer and a name declared with a class type, such as
   `p + s` for a `std::string s` or `s := :std::string = "x"`, a local
   deduced from an interpolated literal, `s := "(x)$"`, or a construction of
@@ -1349,21 +1492,23 @@ the Cpp1 compiler reports remains.
   type with a base neither declared here nor dependent, an unqualified name
   that lookup finds outside the type may name a member of that base, so
   `second + 1` for a file-scope `second: *int` is not checked beside a
-  `std::pair` base; upstream rejects it.
+  `std::pair` base; upstream rejects it (`pointer_plus_class_object`,
+  `integer_plus_pointer_error` and `increment_of_pointer_alias_error` ports).
 - `[]`, `+`, `-`, `++` and `--` on a `*T` data member, named in a member
   function with or without `this.`, are pointer arithmetic, as on a `*T` local
   or parameter, as are they on a capture of a pointer, `p$` or `(p)$`, on a
   member of a captured `this$`, and on a member of a dereferenced pointer,
-  `px*.p`. Upstream checks only locals and parameters.
+  `px*.p`. Upstream checks only locals and parameters
+  (`pointer_member_arithmetic_error` port).
 - A postfix `*` or `&` with whitespace before it and a prefix-looking
   operator after it, `a * -1`, `a * *p` or `x & -x`, is
   `misleading-postfix-spacing`. Upstream reads the same postfix operator
-  (`(a*) - 1`) without a diagnostic.
+  (`(a*) - 1`) without a diagnostic (`spaced_postfix_star_error` port).
 - A `*` or `&` before `...` is postfix, so `(xs * ...)` and
   `(1 * ... * xs)` are `misleading-postfix-spacing` and a fold over `*` is
   written `(... * xs)`. Upstream also reads the `*` as postfix but drops the
   parentheses, emitting `(*cpp2::impl::assert_not_null(xs))...`, which does
-  not compile.
+  not compile (`multiplication_fold_spacing_error` port).
 - Arithmetic on any value of pointer type, as an address `x& + 1`, a call
   `f() + 1`, `(p) + 1` or `pp* + 1` for a `**int pp`, and in an instantiation
   of a template with a pointer type, is `pointer-arithmetic`; upstream checks
@@ -1378,15 +1523,17 @@ the Cpp1 compiler reports remains.
   upstream's `unchecked_subscript(p, i)` writes `p[i]`; upstream has
   neither. A class's iterator that the library makes a pointer, as
   `std::array<int, 3>::iterator` in libstdc++, is not one, so `it++` for
-  `it := a.begin()` is accepted, as upstream does.
+  `it := a.begin()` is accepted, as upstream does (`address_plus_integer_error`
+  and `argv_subscript_error` ports).
 - A `+` or `-` of a string literal or an array and an integer, as
   `"abc" + 1` or `"xyz" + 'c'`, is `pointer-arithmetic`; upstream accepts it.
   So are `p + 1`, `p[1]` and `p++` for a local deduced from a string
   literal, `p := "abc"`, and `p = nullptr` is `pointer-null-assignment`;
-  upstream accepts them.
+  upstream accepts them (`string_literal_plus_integer_error` port).
 - `++` or `--` of a local that the same expression uses again where C++17
   does not sequence the two, as `i++ + i++`, is `unsequenced-increment`;
-  upstream emits `++i + ++i`, which is undefined behavior.
+  upstream emits `++i + ++i`, which is undefined behavior
+  (`unsequenced_increments_error` port).
 - An assignment of an integer literal that the target's integer type
   cannot hold, as `x = 300` for a `u8 x`, `c = 256` for a `char c`, `b = 2` for a `bool b` or `x = -1` for a `std::size_t x`,
   or of a floating-point literal to an integer type, as `x = 2.5` for an
@@ -1402,33 +1549,38 @@ the Cpp1 compiler reports remains.
   `i = d`, `i += d` or `v.push_back(d)` for a `std::vector<int>`, is
   `narrowing-assignment` too, as `i: int = d` is rejected in both; upstream
   emits the conversion, which drops the fraction and is undefined behavior
-  for a value out of range.
-- A pointer in grouping parentheses, `(p) = nullptr`, is checked as the
-  pointer name is; upstream does not check it.
+  for a value out of range (`literal_out_of_range_assignment_error`,
+  `literal_out_of_range_return_error` and `floating_argument_to_integer_error`
+  ports).
+- A pointer in grouping parentheses, `(p) + 1`, is checked as the
+  pointer name is; upstream does not check it
+  (`parenthesized_pointer_arithmetic_error` port).
 - A fundamental type name as an operand, as `double` in `v is int | double`,
   a whole value, as in `x := int;`, a call's argument, as in `g(int)` but
   not `sizeof(int)`, or parenthesized, as in `is (int)`, is
   `type-after-is` or `type-as-operand`; upstream emits Cpp1 that does not
-  compile.
+  compile (`fundamental_type_as_value_error` and `type_after_is_error` ports).
 - A Cpp1 declaration with a declarator, as `S* p;`, `int* p = nullptr;` or
   `std::string& r = s;`, is `cpp1-declaration` (see LANGUAGE.md "Cpp1
   declarations"), also as the statements `a * b;` and `a * b = c;`, which
   Cpp1 reads as declarations when `a` is a type; upstream emits them, so a
-  Cpp1 pointer or reference is declared.
+  Cpp1 pointer or reference is declared (`cpp1_pointer_declaration_error` port).
 - A name after `is` that names an object, a parameter, a value template
   parameter, an enumerator or a function declared here, also on a Cpp1 line, as `y` in `x is y`, is `value-after-is`, which
-  suggests `x is (y)`; upstream emits `is<y>(x)`, which does not compile.
+  suggests `x is (y)`; upstream emits `is<y>(x)`, which does not compile
+  (`object_after_is_error` port).
 - A name where a declaration's type is written, outside template
   arguments, that finds a function or an object declared here, as `point`
   in `at: (this) -> point` where the type declares a member function
   `point` that hides a type `point`, is `value-as-type`; upstream emits it,
-  which does not compile.
+  which does not compile (`function_named_as_type_error` port).
 - A type template's parameter named as a member of a base that is declared
   here and not dependent, `T` in `X: <T> type = { this: B = (); }` for a `B`
   with a member `T`, is `base-member-hides-template-parameter`: Cpp1 finds
   the base's member, which hides the parameter in the type, where Cpp2
   reads the parameter. Upstream emits it, so `-> int = T` returns the
-  member's value (`base_member_hides_template_parameter_error` port).
+  member's value (`base_member_hides_template_parameter_error` port)
+  (`base_member_named_as_template_parameter_error` port).
 - Template arguments after a name that names an object, a parameter or a
   statement parameter, as `a<b>(c)` for a local `a` or `N::v<1>(2)`, are
   `object-template-arguments`; upstream emits `a<b>(c)`, which Cpp1 reads as
@@ -1437,37 +1589,45 @@ the Cpp1 compiler reports remains.
   type declared here with an `operator()` template, a type not declared
   here or a type parameter, `l<int>(2)` is
   `l.template operator()<int>(2)` (`generic_function_object_call` port);
-  upstream's `l<int>(2)` does not compile.
+  upstream's `l<int>(2)` does not compile
+  (`template_arguments_after_object_error` and
+  `generic_function_object_template_arguments` ports).
 - An `inspect` result type that is deduced (`-> _`, `-> *const _`) or `void`
   is diagnosed, since each value converts to it; upstream emits Cpp1 that does
-  not compile.
+  not compile (`inspect_deduced_result_error` port).
 - A `_` or `auto` in the type-id after `is` or `as`, other than a whole
   `is _`, is `deduced-type-operand`; upstream also rejects `as _` and `as *_`,
   but `x is *_` is `true` there, and it emits Cpp1 that does not compile for
-  `x is std::vector<_>` and `x as auto`.
+  `x is std::vector<_>` and `x as auto` (`is_deduced_pointer_error` and
+  `is_deduced_template_argument_error` ports).
 - An `inspect` alternative after an unguarded `is _` can never be chosen and
   is `unreachable-alternative`; upstream emits Cpp1 that does not compile.
   So is one whose pattern is spelled as an earlier unguarded alternative's,
-  as a second `is 1` or `is int`, which upstream emits.
-- `__identifier__1` is a lexical error; upstream emits the Cpp1 name `1`.
+  as a second `is 1` or `is int`, which upstream emits
+  (`repeated_inspect_alternative_error` and `alternative_after_wildcard_error`
+  ports).
+- `__identifier__1` is a lexical error; upstream emits the Cpp1 name `1`
+  (`identifier_escape_of_number_error` port).
 - A conversion function `operator T: ...` is `conversion-function`, pointing to
   a named function or `operator=: (implicit out this, ...)`. Upstream passes a
-  namespace-scope one through as Cpp1.
+  namespace-scope one through as Cpp1 (`conversion_operator_error` port).
 - `operator new`, `operator new[]`, `operator delete`, `operator co_await` and
   a literal operator `operator "" _x` are `unsupported-operator`; they belong
   in Cpp1 code. Upstream gives generic errors, or passes a namespace-scope
-  literal operator through as Cpp1.
+  literal operator through as Cpp1 (`literal_operator_error` and
+  `operator_new_error` ports).
 - `throw()`, `throw(a, b)`, `throw((a, b))` and `throw(())` are
   `invalid-throw`. Upstream emits `throw()`, the Cpp1 comma expressions
-  `throw(a, b)` and `throw((a, b))`, and `throw({})`.
+  `throw(a, b)` and `throw((a, b))`, and `throw({})`
+  (`throw_without_value_error` and `throw_list_error` ports).
 - An operator after `throw(value)`, as in `throw(a) + b;` or
   `throw(e).what();`, is `throw-operand`; upstream emits the Cpp1
   `throw (a) + b`, which throws `a + b`, and applies a postfix operator to
-  the throw, which does not compile.
+  the throw, which does not compile (`operator_after_throw_error` port).
 - A declared type, parameter type, return type or alias value written as a
   Cpp1 declarator (`p: int* = x&;`, `-> int*`, `x: int const = 1;`) is
   `cpp1-declarator`, with the Cpp2 spelling. Upstream reports a missing `;`
-  or an unexpected token.
+  or an unexpected token (`cpp1_declarator_type_error` port).
 - A Cpp1 declarator in a template argument (`T const`, `T&&`, `int*`,
   `const char*`) is `cpp1-declarator-in-template-argument`, with the Cpp2
   spelling, and one ending in a postfix `*`, `T*`, is
@@ -1477,10 +1637,12 @@ the Cpp1 compiler reports remains.
   fundamental type, a type declared here or a `std` name, as
   `std::function<void(int&)>`, with the Cpp2 function type
   `(inout a: int) -> void`; upstream emits a reference to `void`. A call
-  of another name, `g(x&)`, takes an address.
+  of another name, `g(x&)`, takes an address
+  (`cpp1_pointer_template_argument_error` and
+  `cpp1_function_type_argument_error` ports).
 - A list `(a, b)` used as an operand, argument, condition or index, including
   a Cpp1 comma fold `(e, ...)`, is `comma-operator`; upstream emits the Cpp1
-  comma operator. See also nested lists below.
+  comma operator. See also nested lists below (`list_as_operand_error` port).
 - An operator, call or member access after a pack expansion, `xs... is int`
   or `xs... + 1`, is `expansion-operand`, and a parenthesized expansion
   `(xs...)` as an operand or argument is `comma-operator`; upstream emits
@@ -1489,12 +1651,15 @@ the Cpp1 compiler reports remains.
   upstream rejects.
   A binary operand of a
   fold, `(xs > 0 && ...)`, is `fold-operand`; upstream emits it, which
-  compiles only where it lowers the operand to a call, as a comparison.
+  compiles only where it lowers the operand to a call, as a comparison
+  (`pack_expansion_is_error`, `fold_of_comparisons_error` and
+  `expansion_with_as` ports).
 - An empty list `()` is a value where a list is, and as an argument; as an
   operand, condition or index (`1 + ()`, `x is ()`, `if ()`) it is
   `empty-list`, and so are an empty `for` range, `for ()`, and an argument
   of `x.f(...)`. Upstream emits `()`, `{ }` for a `for` range, or
-  `CPP2_UFCS(f)(x, {})`, which do not compile.
+  `CPP2_UFCS(f)(x, {})`, which do not compile (`empty_list_in_addition_error`
+  and `empty_for_range_error` ports).
 - A function that deduces its return type cannot return a list:
   `f: () -> _ = (1, 2);`, `f: () = ();` and `return (xs...);` there are
   `deduced-return-list`. Upstream emits the comma operator `return 1, 2;`,
@@ -1504,24 +1669,28 @@ the Cpp1 compiler reports remains.
   `g: (x: _ = ())` are `deduced-list`, and so is a `for` range list with an
   item that is a list, `for ((1, 2), (3, 4))`. Upstream emits `auto b {};`,
   `auto const& x = {}` and a range that does not deduce, which do not
-  compile.
+  compile (`deduced_return_of_list_error` and `deduced_object_from_list_error`
+  ports).
 - A loop's `next` clause may be a list, `next (a += 1, b++)`, whose items
   run in order as Cpp1 statements; upstream emits the Cpp1 comma operator,
   which an overloaded `operator,` takes over. A second clause,
-  `next i++ next j++`, is `next-clause-list`.
+  `next i++ next j++`, is `next-clause-list` (`next_clause_list` port).
 - A range whose last bound is a range, `1 ..< 3 ..< 5`, is
   `chained-range`, a pack expansion statement `xs...;` is
   `expansion-statement`, and an expansion that ends a value, `a := xs...;`,
   `_ = xs...;`, `if xs...` or `pre(xs...)`, is `expansion-value`; upstream
-  emits each.
+  emits each (`range_of_range_error`, `expansion_statement_error` and
+  `expansion_as_value_error` ports).
 - A function parameter pack before another parameter is
-  `parameter-pack-position`; upstream emits it, and Cpp1 deduces it empty.
+  `parameter-pack-position`; upstream emits it, and Cpp1 deduces it empty
+  (`parameter_pack_not_last_error` port).
 - A `(` on a line after the `;` that ends a function expression's
   expression body, as `(g(x));` after `f := :() -> int = 1;`, is
-  `function-expression-call`; upstream calls the function expression.
+  `function-expression-call`; upstream calls the function expression
+  (`parenthesis_after_function_expression_error` port).
 - A `..` spaced on its line, or one after a number, as `a .. b` or `1..f()`, is
   `range-dots`, since a range is `..<` or `..=`; upstream emits a member
-  access, which does not compile.
+  access, which does not compile (`spaced_member_dots_error` port).
 
 ## Different semantics
 
@@ -1540,17 +1709,20 @@ these differences.
   reports this only for a UFCS call, as a static assertion in the Cpp1
   compile, and otherwise leaves a Cpp1 binding error. In a destructor such
   a last use of `this` or a member is not moved, since the call is made
-  for its effect, as `shutdown()`; upstream moves it.
+  for its effect, as `shutdown()`; upstream moves it
+  (`inout_argument_discarded_error` port).
 
 - A definite last use must be the only use of the name in its statement
   (functions.md: "a single use of that name"), so `f(x, x)`,
   `x.substr(x.size())` and `v[v[0]]` move nothing. Upstream moves the
-  textually last mention unless a binary operator separates them.
+  textually last mention unless a binary operator separates them
+  (`last_use_twice_in_call` port).
 - A whole argument of a call of a function of `std::ranges` other than a
   view type `std::ranges::X_view` is not moved: the algorithm only reads or
   rearranges its range, and given an rvalue range returns
   `std::ranges::dangling` for an iterator into it, so upstream's
-  `std::ranges::max_element(v)*` at `v`'s last use does not compile.
+  `std::ranges::max_element(v)*` at `v`'s last use does not compile
+  (`ranges_argument_last_use` port).
 - A whole argument that a call binds to an lvalue reference parameter, and
   that makes the call ill-formed when moved, is not moved: Clang's decision
   round finds it, as LANGUAGE.md "Reference parameters" describes, so
@@ -1559,7 +1731,8 @@ these differences.
   the expected value of `compare_exchange_strong` compile; with
   `-translate-only` it is one the translator knows to bind a non-const
   lvalue reference, as that section lists. Upstream moves it, which the
-  Cpp1 compiler rejects (`lvalue_reference_parameter_last_use` port).
+  Cpp1 compiler rejects (`lvalue_reference_parameter_last_use` port)
+  (`swap_last_use` port).
 - A whole argument that a candidate binds to a parameter of a holder
   type other than its own, `h(v)` for `h: (z: std::span<int>)`, is not moved; upstream moves
   `v`, which does not convert to a `std::span<int>`
@@ -1572,11 +1745,12 @@ these differences.
   `o.value()&` and `std::get<0>(t)&` do; nor is one in an assignment target,
   `get(a) = 5` or `a[0] = 5`.
   Upstream moves the mentions in a call of the operand, which then has no
-  address.
+  address (`address_of_part_last_use` port).
 - A mention in a compile-time context (`sizeof`, `sizeof...`, `alignof`,
   `decltype`, `noexcept`, a requires-expression or a template argument list) is
   not a use and is never moved; upstream moves inside it, as in
-  `h<cpp2::move(x)>()` and `sizeof(cpp2::move(x))`.
+  `h<cpp2::move(x)>()` and `sizeof(cpp2::move(x))` (`decltype_operand_last_use`
+  port).
 - Postconditions are checked after a `return` statement's value is
   computed, as contracts.md says, so they see the effects of
   `return take(v);` and are not checked when the value throws; upstream
@@ -1585,11 +1759,13 @@ these differences.
   computed; upstream's guard checks there in a `noexcept` destructor, so such
   a handler calls `std::terminate` in an expression body. What a handler
   throws from a check at a `return` inside a `try` leaves the function; in
-  upstream the `try`'s own handlers catch it.
+  upstream the `try`'s own handlers catch it (`postcondition_after_return_value`
+  port).
 - A `==` function's contracts can be checked in a constant evaluation, where
   a violation makes it not a constant expression; upstream's checks read the
   contract group, which a constant evaluation cannot, so such a function
-  with contracts is never a constant expression.
+  with contracts is never a constant expression
+  (`constexpr_function_precondition` port).
 - A parameter mentioned in a postcondition, its group and flags included, is
   never moved by its last mention in the body, since the postcondition uses it later, nor a member of
   a `move this` receiver when a postcondition mentions a member, and `return s;`
@@ -1597,17 +1773,18 @@ these differences.
   `return (s);` does before it moves `s` into `T{s}`; upstream
   moves it in the body, so the postcondition sees a moved-from value, as it
   does for an expression body `= s;`, and a constructor's capture `s$` or
-  `that.m$` copies the value its member initializers moved from.
+  `that.m$` copies the value its member initializers moved from
+  (`postcondition_parameter_last_use` port).
 - An `unevaluated` contract is only parsed: what it mentions is not a read
   or a use, so it may name an `out` parameter or an uninitialized local and
   does not keep an earlier mention from being a last use; upstream reports
-  its uninitialized reads.
+  its uninitialized reads (`unevaluated_contract_uninitialized` port).
 - A mention in an `assert` statement is a use but is never moved, so whether an
   earlier statement moves does not depend on contract checking; upstream moves
-  inside the assertion.
+  inside the assertion (`assert_last_use` port).
 - A `static` local outlives the call, so no mention of it is a definite last
   use; upstream moves it at its last mention, and the next call sees it
-  moved from.
+  moved from (`static_local_second_call` port).
 - A local, or a `copy` or `move` parameter, whose declared type is not
   visibly an object type (a fundamental type, a pointer, or a type of this
   translation unit) may be a Cpp1 reference, as `std::vector<T>::reference`
@@ -1615,18 +1792,19 @@ these differences.
   moves an object, as `cpp2::move(x)` does, and leaves a reference alone;
   upstream moves it, which empties the object a reference refers to. Locals
   of types such as `std::string` are therefore spelled `CPP2_FORWARD(s)` in
-  the Cpp1.
+  the Cpp1 (`vector_reference_last_use` port).
 - The mentions of a name in the values of different alternatives of one
   inspect are each a definite last use, since only one is evaluated;
   upstream moves neither, so `is 1 = take(s); is _ = s;` does not compile
-  when `take` takes a `move` parameter.
+  when `take` takes a `move` parameter (`inspect_alternatives_last_use` port).
 - In a loop, a mention in an inspect alternative after a function expression
   pattern, `is (:(q) = q < 9;) = s.ssize();`, keeps an earlier mention of
   `s` from being its last use; upstream does not see it and moves `s` there,
   so the alternative reads a moved-from object
   (`inspect_predicate_loop_last_use` port).
 - An `inout` statement parameter's initializer is never moved; upstream emits
-  the ill-formed `auto& t{cpp2::move(x)}`.
+  the ill-formed `auto& t{cpp2::move(x)}` (`inout_statement_parameter_last_use`
+  port).
 - A mention of an `in`, `inout` or `forward` statement parameter, or of a
   local or statement parameter whose type is visibly a reference or a
   holder type (a standard view or `std::reference_wrapper`, a standard
@@ -1705,12 +1883,15 @@ these differences.
   mention of a
   range `for` loop's parameter other than a `copy` one, of the names its
   range mentions, which matters where a mention before a `return` in the
-  loop is a last use, below.
+  loop is a last use, below (`iterator_holder_last_use`,
+  `in_statement_parameter_last_use`, `view_member_holder_last_use` and
+  `move_argument_pointer_held_error` ports).
 - The last mention before a `return`, `throw`, `break` or `continue` that
   leaves the name's scope is a definite last use, as is one before a `break`
   of a loop the name outlives when no mention follows the loop on that path,
   and so is a `catch` handler's last mention; upstream moves none of them. A mention in a `catch`
-  handler blocks moves in its `try` block, where upstream moves anyway.
+  handler blocks moves in its `try` block, where upstream moves anyway
+  (`last_use_before_return` and `catch_mention_last_use` ports).
 - A returned name, `return x;` or an expression body that is just `x`, of an
   initialized local, a `copy` or `move` parameter, or a statement or range
   parameter that is not `forward`, is left to Cpp1's implicit move: `return x;` where upstream writes `return cpp2::move(x);`. Where the
@@ -1719,13 +1900,14 @@ these differences.
 - A mention inside a fold, or inside the operand of a pack expansion `x...`,
   may be evaluated more than once, so it is never moved, like a mention in a
   loop body (#1279). Another argument beside the expansion, `x` in
-  `f(x, ys...)`, may still be moved.
+  `f(x, ys...)`, may still be moved (`fold_expression_last_use` port).
 - A capture `x$` is not moved when its statement mentions `x` elsewhere, and
   no other mention is moved beside a capture of `x`, since their evaluation
   order is unspecified. Upstream moves the capture in
-  `both(x, :() = x$;)`.
+  `both(x, :() = x$;)` (`capture_beside_argument_last_use` port).
 - A `forward` parameter whose name starts with `guard` is never forwarded,
-  as no `guard` name is moved; upstream forwards it at its last use.
+  as no `guard` name is moved; upstream forwards it at its last use
+  (`guard_forward_parameter` port).
 - A local or statement parameter of a standard lock type
   (`std::unique_lock`, `std::shared_lock`, `std::lock_guard`,
   `std::scoped_lock`) is never moved at its last use
@@ -1737,10 +1919,9 @@ these differences.
   member or a lock member at its last mention in a `move this` function
   (`immovable_local_last_use` port), so `lock: std::unique_lock<std::mutex>
   = (m);` at the last use of `m` compiles; upstream moves it, which the
-  Cpp1 compiler rejects.
-- Constructor member initializers lowered from leading `m = value;`
-  statements, and generated `@struct`-style constructors, are not rewritten
-  for last use; upstream forwards `a_` there.
+  Cpp1 compiler rejects (`lock_last_use` port).
+- Generated `@struct`-style constructors are not rewritten for last use;
+  upstream forwards `a_` there.
 - In a `move this` member function, a nested type, a type alias, an `==`
   member or a function with no overload that has `this` is not part of the object, so a
   mention of one is not a use of `this` and is not moved; upstream emits
@@ -1752,19 +1933,22 @@ these differences.
   expression, which then reads a moved-from value. A statement that uses
   the object itself, `this` or `this$`, or calls a member function, beside
   another use of the object moves neither; upstream moves `s` in
-  `combine(this, s)`, which may copy the object after the move.
+  `combine(this, s)`, which may copy the object after the move
+  (`move_this_nested_type`, `move_this_member_in_lambda` and
+  `move_this_inherited_member` ports).
 - In a function with a `move that` parameter, `that` is an ordinary `move`
   parameter: only its definite last use moves (`cpp2::move(that).m`).
   Upstream moves at every mention of `that`, so `that.id = 0;` assigns to an
   rvalue and a member read twice is moved twice. Generated memberwise defaults
   move, as a Cpp1 defaulted move does, unless the function also reads that
-  part of `that`; a written `Base = that;` moves the base, as upstream's does.
+  part of `that`; a written `Base = that;` moves the base, as upstream's does
+  (`move_that_member_twice` port).
 - A constructor or assignment from a deduced `x: _`, or from a pack
   `xs...: _` given one argument, takes no value of its own type or of a
   type derived from it, so `b: X = a;` copies a non-const lvalue `a`, or an
   `a` of a derived type, with `(out this, that)`.
   Upstream's `(out this, forward x: _)` is a better match for it, so it takes
-  over the copy.
+  over the copy (`deduced_constructor_copy` port).
 - A copy constructor gives no assignments when a Cpp2 base has none, as a
   `@polymorphic_base`, a type that writes its copy and move constructors
   (`base_copy_constructible_only` port) or a `@struct` with a `const` member
@@ -1774,17 +1958,20 @@ these differences.
   port), or a metafunction such as `@value` that would generate one, is
   `generated-assignment-member` (`base_without_assignment_error` port).
   Upstream generates the assignments, which call the base's deleted
-  `operator=`, so the Cpp1 does not compile.
+  `operator=`, so the Cpp1 does not compile (`base_without_assignment_copy`
+  port).
 - A function that matches a virtual function of a Cpp2 base must say
   `override` (`missing-override`), also one declared `virtual`, and one that matches a `final` function
-  is an error (`final_function_hidden_error` port). Upstream lets it
-  override silently, as Cpp1 does, or hide a final function.
+  is an error (`final_function_hidden_error` port). Upstream lets a
+  `(virtual this)` one override silently, as Cpp1 does, emits a `(this)` one
+  `const&`, which hides the base's, and lets one hide a final function
+  (`hidden_virtual_function_error` and `virtual_redeclaration_error` ports).
 - The copy and move functions a metafunction generates memberwise are
   `= default`, so they are constexpr where the members' are and a constant
   can copy a `@value` (`generated_copy_constexpr` port), and they copy a
   virtual base of Cpp1 bases (`cpp1_virtual_base_copy` port). Upstream
   defines them memberwise, not constexpr, so its copy constructor
-  default-initializes such a base.
+  default-initializes such a base (`generated_copy_constant` port).
 
 ### Initialization
 
@@ -1816,7 +2003,8 @@ these differences.
   `w = CPP2_TYPEOF(w){a, b}`, so `()` assigns the default value, where
   upstream's `w = {}` may assign what `{}` converts to. `unique.new<T>(v)`, `shared.new<T>(v)` and
   `new<T>(v)` construct `T(v)` from such a `v` for every `T`, where upstream's
-  runtime constructs `T{v}`.
+  runtime constructs `T{v}` (`copy_vector_of_any` and `unique_new_vector_of_any`
+  ports).
 - A constructor checks its preconditions before its member initializers
   evaluate any value, a member's declared initializer included, and an
   assignment before it assigns the members, so
@@ -1825,15 +2013,18 @@ these differences.
   with `this`, in its group too (`pre<this>`), they are all checked, in
   order, after the bases, before the data members, and a base's initializer
   does not move a parameter they read (`constructor_precondition_after_bases`).
-  Upstream checks them in the body, after the member initializers.
+  Upstream checks them in the body, after the member initializers
+  (`constructor_precondition_before_members` port).
 - A function checks its preconditions before its named return values'
   initializers run, `-> (r: int = mk(x)) pre(x > 0)`; upstream initializes
-  them first, so `mk` runs with the argument the precondition rejects.
+  them first, so `mk` runs with the argument the precondition rejects
+  (`precondition_before_named_return` port).
 - An assignment takes its postconditions' `$` captures before it assigns the
   members, so `post(count == count$ + x)` reads the value on entry; a
   constructor's member initializers do not move a parameter or a member of
   `that` that a capture names. Upstream takes the captures after the members
-  are set, and reads a moved-from value.
+  are set, and reads a moved-from value (`assignment_postcondition_capture`
+  port).
 - A branch that leaves by `return`, `throw`, `break` or `continue` does not
   join the merge after its `if`: `if c { x = 1; return; } x = 2;` is
   accepted, and `if c { return; } x = 2;` is rejected for an `out` parameter
@@ -1843,38 +2034,41 @@ these differences.
   leaves end a path as `throw` does (LANGUAGE.md, "Every path returns a
   value"), so a branch `else { static_assert(false); }`
   of an `if constexpr` need not initialize; upstream rejects that. Any other
-  call joins.
+  call joins (`return_before_initialization_error` and
+  `static_assert_branch_uninitialized` ports).
 - A path that ends in `throw` needs nothing initialized, so
-  `f: (out x: int) = { throw(1); }` is accepted; upstream rejects it.
+  `f: (out x: int) = { throw(1); }` is accepted; upstream rejects it
+  (`out_parameter_throw` port).
 - A function whose result type is written and whose body returns a value,
   or whose result type is visibly not `void` (LANGUAGE.md, Returns), must
   return on every path (`missing-return`, "not every path returns a
   value"); upstream emits a function that falls off its end. Another body
-  with no `return` of a value and a deduced function are not checked.
+  with no `return` of a value and a deduced function are not checked
+  (`falls_off_end_error` port).
 - An assignment to a name in grouping parentheses, `(x) = v`, initializes
   or assigns it as `x = v` does (`deferred_grouped_target` port); upstream
-  rejects the statement.
+  rejects the statement (`grouped_assignment_target` port).
 - An initialized object passed without `out` to a parameter that every
   function the call may call takes `out`, `init(a)`, is passed as `out`
   (`cpp2::impl::out(&a)`), which assigns it; upstream emits a conversion to
   `out<T>` that does not compile. So does a call through a pointer of a
   known function type whose parameter there is `out`, `fp(a)` for
   `fp: *(out x: int) -> void`, or through a local `fp := set&;` of such a
-  function's address.
+  function's address (`out_argument_without_out` port).
 - An `out` argument that applies an operator other than a postfix one,
   `f(out y + 1)`, is `out-argument`; upstream emits `cpp2::impl::out(&y + 1)`,
-  which passes the address one past `y`.
+  which passes the address one past `y` (`out_argument_operator_error` port).
 - A temporary passed `inout`, `this` too, as `builder().with_name(s)` for
   `with_name: (inout this, s: std::string)`, is `inout-temporary`;
   upstream emits a call that does not compile, a binding of a non-const
   reference to an rvalue or its UFCS macro's static assertion that the
-  call discards a modified value.
+  call discards a modified value (`inout_temporary_argument_error` port).
 - An `out` argument initializes only where it is evaluated on every path. One
   after `&&` or `||` or in one inspect alternative does not, and a later use
   is reported as a use before initialization with a note, except in the
   branch of an `if` where the condition's outcome means it was evaluated, as
   in `if !ok || !parse(out n) { return; } use(n);`; upstream counts it as
-  initializing everywhere.
+  initializing everywhere (`out_argument_after_and_error` port).
 - Within one expression, an `out` argument initializes only the reads that
   C++17 sequences after it: the later operands of `<<`, `>>`, `&&` and `||`,
   the later elements of a list, an assignment's left operand, and the
@@ -1890,14 +2084,16 @@ these differences.
   which reads `x` uninitialized. The declaration order of locals initialized by
   one expression is checked in the evaluation order too, so `a = f(out b);`
   with `a` declared first is rejected and with `b` declared first is
-  accepted; upstream does the reverse.
+  accepted; upstream does the reverse (`out_argument_unsequenced_error` and
+  `out_argument_index` ports).
 - A local that the last statement on each path through a `try` block
   initializes may be initialized in a `catch` handler,
   `try { n = f(); } catch (_) { n = -1; }`;
-  upstream emits a handler assignment that does not compile.
+  upstream emits a handler assignment that does not compile
+  (`catch_initializes_local` port).
 - A local named like an uninitialized local of the same function is accepted
   and does not initialize the outer one, since lookup tells the two apart;
-  upstream rejects it.
+  upstream rejects it (`shadow_uninitialized_local` port).
 
 ### Other rules
 
@@ -1909,7 +2105,8 @@ these differences.
   template of it; upstream omits `typename` and emits `using B<T>::Inner;`
   for a member template, so neither compiles. A using-directive in a type, `using std::_;`, is
   `using-directive-in-type`; upstream emits `using namespace std;` in the
-  class, which does not compile.
+  class, which does not compile (`using_declaration_public`,
+  `using_dependent_nested_type` and `using_std_in_type_error` ports).
 - A converting constructor is `explicit` unless `this` is declared
   `implicit`, as types.md says `implicit` reverses the Cpp1 default
   (`explicit_constructors` port); a call without arguments is never
@@ -1932,12 +2129,13 @@ these differences.
   for `v: T` of a Cpp2 type assigned from itself, and to `this` in a member
   of one, are `v = T{a, b}` and `v = T{}`, where upstream writes
   `v = { a, b }` and `v = {}`, which a converting assignment such as
-  `operator=: (inout this, n: int)` takes as `0`.
+  `operator=: (inout this, n: int)` takes as `0` (`default_constructor_braces`,
+  `assignment_member_list` and `assignment_empty_list` ports).
 - A function expression with captures is `mutable` only when its body may
   change a capture (LANGUAGE.md, "Functions and parameters"), so one that
   only reads them can be called through an `in` parameter; upstream makes
   every capturing function expression `mutable`, which a call through a
-  `const` reference rejects.
+  `const` reference rejects (`capture_reading_lambda` port).
 - A function expression in a member function with `this`, directly or
   nested in others, captures `[this]` when its text names `this`, a
   non-static data member or a member function with `this` (in an
@@ -1954,19 +2152,22 @@ these differences.
   `this-outside-member`, suggesting `this.n$`; upstream emits a lambda that
   does not capture `this`. One in a member function's default argument has
   no `this` either, so `this` there is `this-outside-member`; upstream emits
-  a lambda with a capture-default, which Cpp1 rejects there.
+  a lambda with a capture-default, which Cpp1 rejects there
+  (`nested_lambda_member` and `member_lambda_local_error` ports).
 - The value after `is` is one prefix expression, as operands of the binary
   operators are, so `x is 1 + 1` is `(x is 1) + 1` and
   `x is 1 && y is 2` is two tests. Upstream takes the rest of the
-  expression, `x is (1 + 1)` and `x is (1 && (y is 2))`.
+  expression, `x is (1 + 1)` and `x is (1 && (y is 2))` (`is_operand_precedence`
+  port).
 - A `forward` parameter with a deduced pointer type, `forward p: * _ is C`,
   is `forward-deduced-pointer`. Upstream emits `auto&& p`, which drops the
-  pointer and checks `C` on the pointer type.
+  pointer and checks `C` on the pointer type (`forward_pointer_parameter_error`
+  port).
 - A `move` parameter lowered to a forwarding reference (`x: _`, a typed pack
   or `x: T` with `T` the function's type parameter, also one a concept
   constrains, `<T: C>`) is constrained to
   rvalues. Upstream accepts an lvalue there, and the parameter's last use
-  moves from the caller's object.
+  moves from the caller's object (`move_parameter_lvalue_error` port).
 - A constrained `in`, `copy` or `inout` parameter `x: _ is C` lowers to
   `C auto const&`, `C auto` or `C auto&`, so overloads on
   `_ is std::integral` and `_ is std::signed_integral` are ordered by
@@ -1974,23 +2175,25 @@ these differences.
   GCC reports the call as ambiguous. A `move` or `forward` parameter, and one
   with an operator constraint, take their type from an invented template
   parameter that the `requires` clause constrains, so `forward` overloads are
-  ordered too.
+  ordered too (`constrained_parameter_overloads` port).
 - In a range `for` with a `next` clause, `break` does not run `next` (#1436),
   and a labeled `continue`, in the loop's body or a nested loop, runs `next`,
-  which upstream skips.
+  which upstream skips (`labeled_continue_runs_next` and `for_next_break`
+  ports).
 - A deduced `move` statement or loop parameter takes only an rvalue
   (`move_statement_parameters` port), as a typed one and a `move` function
   parameter do. Upstream rejects `move` statement parameters, and binds a
   deduced `move` loop parameter to an lvalue element, whose last use moves
-  from the range.
+  from the range (`move_loop_parameter_error` port).
 - A typed `forward` statement or loop parameter binds an lvalue or an rvalue
   convertible to its type (`forward_statement_parameters` port), as a
   `forward` function parameter does. Upstream rejects `forward` statement
-  parameters and drops a `forward` loop parameter's type.
+  parameters and drops a `forward` loop parameter's type
+  (`forward_statement_parameter` and `forward_loop_parameter_type_error` ports).
 - A range `for`'s `next` clause is outside the loop parameter's scope, so in
   `for v next i++ do (copy i)` it increments the enclosing `i`
   (`loop_next_scope` port); upstream emits it in the parameter's scope, where
-  it names the parameter.
+  it names the parameter (`loop_next_enclosing_name` port).
 - `(x)` in expression position is grouping everywhere, including a `for`
   range, so `for (v) do` iterates over `v`; a list needs two or more elements,
   or is a pack expansion, so `for (xs...) do` iterates the pack, also an
@@ -1999,12 +2202,13 @@ these differences.
   Upstream lowers any parenthesized range to a braced list, so `for (v) do`
   runs once over `{ v }`. A list range's elements are const, so an `inout`
   or `move` loop parameter over one is `list-range-passing`; upstream emits
-  `auto&` and `auto&&`, which does not compile and copies.
+  `auto&` and `auto&&`, which does not compile and copies
+  (`parenthesized_range`, `pack_range` and `list_range_inout_error` ports).
 - Cpp2 has no comma operator, so a parenthesized list inside a list is a
   nested initializer: `m: std::map<std::string, int> = (("CPU", 10), ("GPU", 15))`
   lowers to `{{"CPU", 10}, {"GPU", 15}}` (#1037), and an `@struct`'s list
   `r: rec = (mk(), (1, 2))` to `{mk(), {1, 2}}`. Upstream emits the comma
-  operator.
+  operator (`nested_list_initializer` port).
 - An assignment, written or generated from an `out this` constructor,
   sets a member that a leading statement sets as `m = (x)` as its one-value
   default `m: M = (x)` is set, `m = x` when assignable, else `m = M{x}`
@@ -2024,20 +2228,24 @@ these differences.
   use of `that`, in a constructor and an assignment, so a
   `std::vector<std::any>` base is not given `that` as its one element,
   where upstream's `B{that}` recurses, and the move functions generated
-  from copy functions that write it move the base, as upstream's do.
+  from copy functions that write it move the base, as upstream's do
+  (`assignment_explicit_member` and `base_from_that` ports).
 - A type of qualifiers alone omits the `_` wildcard, so `p: * = x&;` is
   `p: *_ = x&;` and `(copy x: const)` is `auto const x`, as upstream's
   objects. In a parameter upstream drops the qualifiers: `(copy x: const)` is
-  `auto x` and `(y: *)` is `auto const& y`.
+  `auto x` and `(y: *)` is `auto const& y` (`const_wildcard_parameter_error` and
+  `pointer_wildcard_parameter_error` ports).
 
 ## Metafunctions
 
 - An argument a metafunction does not read is `metafunction-argument`, as
   the `T` of `@value<T> type` written for `@value <T> type`, or `@enum<u8,
-  i32>`'s `i32`, and `@struct` takes only `noforward`; upstream ignores it.
+  i32>`'s `i32`, and `@struct` takes only `noforward`; upstream ignores it
+  (`metafunction_argument_ignored_error` port).
 - A metafunction written twice on one type with the same arguments is
   `metafunction-repeated`; upstream applies it twice, which for most, such as
-  `@hashable` and `@copyable`, redefines what it generates.
+  `@hashable` and `@copyable`, redefines what it generates
+  (`metafunction_applied_twice_error` port).
 - A metafunction whose check rejects a member that an earlier metafunction
   generated says the two cannot be combined (`metafunction-combination`);
   upstream reports the member as if it were written, as for `@value @singleton`
@@ -2049,15 +2257,17 @@ these differences.
   `@struct`, `@enum`, `@flag_enum` or `@cpp1_rule_of_zero`, and they and the
   metafunctions that generate copy members, such as `@value`, `@copyable`,
   `@union` and `@interface`, cannot follow it; upstream accepts each, and the
-  type is copied.
+  type is copied (`singleton_value_error` and `struct_noncopyable_error` ports).
 - An untyped or `const` `@union` alternative is `union-alternative-type`;
-  upstream fails to parse its own generated code.
+  upstream fails to parse its own generated code
+  (`union_const_alternative_error` port).
 - A written `operator<=>` with a body in an `@ordered` type, or one of its
   variants or `@value` forms, gets
   `operator==: (this, that) -> bool = (this <=> that) == 0;` unless an
   `operator==` from `that` is written, so `==` and `!=` work, as
   metafunctions.md says every comparison does. Upstream generates none, and
-  Cpp1 derives no `==` from a `<=>` that is not defaulted.
+  Cpp1 derives no `==` from a `<=>` that is not defaulted
+  (`ordered_written_spaceship_equality` port).
 - An `@ordered` type, or one of its variants or `@value` forms, that writes
   an `operator<=>` only from another type also gets the defaulted memberwise
   one from `that`, so its objects compare with each other, as
@@ -2069,51 +2279,58 @@ these differences.
   from a fixed specialization, `o: X<int>` in `X<T>`, is from another type,
   so `X<int>` declares two `operator<=>` from `X<int>`, which Cpp1 rejects
   as overloads that differ only in spelling; write it from `that`. Upstream generates none when any
-  `operator<=>` is written.
+  `operator<=>` is written (`ordered_spaceship_other_type` port).
 - An `operator<=>` from `that` without a body gives a defaulted `operator==`
   also in a type that writes an `operator==` from another type, as types.md
-  says it does. Upstream leaves it to Cpp1, which declares none then.
+  says it does. Upstream leaves it to Cpp1, which declares none then
+  (`defaulted_spaceship_equality` port).
 - A memberwise `operator==` or `operator<=>` (one without a body) takes its
   parameter as `const T&`, which Cpp1's defaulted comparison requires, so
   one whose parameter names the type, `o: X` in the template `X<T>`,
   compiles. Upstream writes `cpp2::impl::in<X>`, a dependent type that Cpp1
-  rejects in a template.
+  rejects in a template (`template_memberwise_equality` port).
 - The default constructor `@value` generates is not `explicit`, so an array of
   values can be list-initialized; upstream's is `explicit`. A written one is
-  not either (see the converting constructors above).
+  not either (see the converting constructors above) (`value_array_braces`
+  port).
 - An `@interface` may have a base, such as another `@interface`; upstream
   counts a base as a data object and rejects it ("interfaces may not contain
-  data objects").
+  data objects") (`interface_base` port).
 - `@interface final type` and a `final this` function in an `@interface`
   are `interface-final`, since an interface exists to be derived from and
-  overridden; upstream accepts both.
+  overridden; upstream accepts both (`final_interface_error` port).
 - `@basic_value` and the `@value` family reject a private default
   constructor (`value-non-public-special-member`, as a private or protected
   destructor), since metafunctions.md says they have public default
-  construction; upstream accepts it.
+  construction; upstream accepts it (`value_private_default_constructor_error`
+  port).
 - `@hashable` also specializes `std::hash` for the type, calling its
   `hash()` through the runtime's `cpp2::member_hash`, so a `@hashable` type
   can be a member of another and a key of an unordered container; a type
   nested in a template gets no specialization. Upstream generates none, and
-  its `hash()` of a member of a `@hashable` type does not compile.
+  its `hash()` of a member of a `@hashable` type does not compile
+  (`hashable_unordered_key` and `hashable_member` ports).
 - In a type that applies a metafunction, a data member, type or enumerator
   that shares a name a metafunction generates (`to_string`, `hash`, `is_A`,
   `as_A`, the type's own name, ...), or any member named like a generated
   `_` name, is `metafunction-reserved-name`; a written function may
   overload a generated function. Upstream reserves only `@enum`'s
   `operator=` and `operator<=>` and `@flag_enum`'s names, a function too,
-  and lets the others reach Cpp1.
+  and lets the others reach Cpp1 (`hashable_reserved_name_error` port).
 - `@struct`, `@basic_value` and the `@value` family reject an `override this`
   or `final this` function, which is virtual (metafunctions.md: "not
-  polymorphic"); upstream rejects only `virtual this`.
+  polymorphic"); upstream rejects only `virtual this` (`struct_override_error`
+  port).
 - A member name that starts with `_` is reserved only when a metafunction
   generates it (`_value`, `_storage`, `_discriminator`); upstream rejects every
-  such member name in a type that applies a metafunction.
+  such member name in a type that applies a metafunction
+  (`metafunction_underscore_member` port).
 - An `@enum` value may be written in decimal, hexadecimal, binary or octal,
   with digit separators and an integer suffix such as `u` or `ull`; upstream
   computes values only from plain decimal literals, takes any other as a
   non-numeric value, which must follow every default and decimal one, and
-  reads `010` as 10 for the next value.
+  reads `010` as 10 for the next value (`enum_hexadecimal_value` and
+  `enum_octal_value` ports).
 - Each `@enum` value, written or implied, must fit the underlying type (or
   `i64` without one, `u64` for `@flag_enum`), so `@enum<u64>` holds the whole
   `u64` range. The range is known for a fixed-width type, `short`, `int`,
@@ -2121,28 +2338,32 @@ these differences.
   (`ushort`, `uint`, `longlong`, `ulonglong`, `_schar`, `_uchar`); a value of
   another underlying type, as `long` or an alias, is not checked. Upstream truncates a value outside the underlying type, a
   negative one included (`300` and `-1` in `@enum<u8>` are 44 and 255), and
-  rejects a negative value without one.
+  rejects a negative value without one (`enum_value_out_of_range_error`,
+  `enum_negative_value` and `enum_u64_value` ports).
 - An `@enum` or `@flag_enum` value `as` an integer type other than `bool` is
   its value `as` that type, so `c as u8` and `c as int` of an `@enum<u8>`
-  compile; upstream's `as` takes neither.
+  compile; upstream's `as` takes neither (`enum_as_integer` port).
 - The underlying type of an `@enum` or `@flag_enum` is an integer type, or a
   name or `decltype` left to Cpp1; `@enum<double>`, `@enum<bool>` and
   `@enum<const int>` are `enum-underlying-type`, which upstream accepts,
   failing at a use, as is `@enum<5>`, which upstream generates into code that
-  does not parse.
+  does not parse (`enum_floating_type_error` port).
 - An `@enum` or `@flag_enum` type may have the name of a parameter or local
   of the functions it generates, such as `s`, `x` or `ret`; a generated
   parameter that would hide the type's name is renamed. Upstream rejects such
-  a name ("use 's.' to refer to an object member").
+  a name ("use 's.' to refer to an object member")
+  (`enum_generated_parameter_name` port).
 - `@hashable` reads each data member as `this.m`, so a member named `ret`, as
-  the generated hash's local is, is hashed; upstream hashes the local.
+  the generated hash's local is, is hashed; upstream hashes the local
+  (`hashable_member_ret` port).
 - A data member named `_` is copied, moved and hashed by generated members
   under its unique name; upstream's generated members name it `_`, which
-  does not compile.
+  does not compile (`value_unnamed_member` port).
 - A `@union` that is also `@hashable`, or `@ordered`, `@value` or one of
   their variants without an `operator<=>` from `that`, in either order, is
   `union-memberwise`, since its alternatives share storage; upstream emits
-  Cpp1 that does not compile, or fails to parse its own generated hash.
+  Cpp1 that does not compile, for `@ordered` where two are compared, or fails
+  to parse its own generated hash (`union_hashable_error` port).
 - A partially ordered data member in an `@ordered`, `@weakly_ordered`
   or `@value` type without an `operator<=>` from `that`, of a floating-point
   type, a standard pair, tuple, optional, array, variant, sequence or ordered
@@ -2150,44 +2371,49 @@ these differences.
   alias of one or alias template that names one with its arguments, or a type of this program, a type template's specialization and a type nested in one with their arguments included, whose `<=>` is partial or deleted by such a member,
   warns (`ordered-floating-member`) that the memberwise `<=>` is deleted, and
   names the `@partially_ordered` form; upstream emits it, which fails at
-  the first comparison.
+  the first comparison (`ordered_floating_member_error` port).
 - `@union` move construction and assignment move the active alternative;
-  upstream copies it.
+  upstream copies it (`union_move` port).
 - Two `@union` alternatives with the same name are
   `union-duplicate-alternative`, at the second. Upstream reports a move
-  twice from `that` in its generated move constructor, with no position.
+  twice from `that` in its generated move constructor, with no position
+  (`union_duplicate_alternative_error` port).
 - A `@union` declaring a default, copy or move constructor or assignment, or a
   destructor, which it generates, is `union-special-member`. Upstream
   generates its own as well, and the Cpp1 compiler reports the redefinition
-  in generated code.
+  in generated code (`union_written_constructor_error` port).
 - An `@enum` or `@flag_enum` named `type` is `enum-named-type`; upstream
   fails to parse its own generated enumerators. One with a base type is
-  `enum-base`; upstream fails to parse its own generated code.
+  `enum-base`; upstream fails to parse its own generated code
+  (`enum_type_name_error` port).
 - A member with its type's name is `member-named-type`; upstream emits it,
   and the Cpp1 compiler reports a misplaced constructor or that the name is
-  not a type.
+  not a type (`member_type_name_error` port).
 - A type and a function or object with one name in one scope, one of them
   declared by a using-declaration too, are `type-and-function`; upstream
   emits both, and the Cpp1 compiler reports a use of the type as "expected
   ';' before 'x'" or "'X' does not name a type". Declarations of different
   kinds in different branches of one `#if` group are accepted, the name's
   kind unknown; upstream defines an object outside the `#if`, so `#if X
-  k: int = 1; #else k: type == int; #endif` does not compile.
+  k: int = 1; #else k: type == int; #endif` does not compile when `X` is false
+  (`type_function_same_name_error` and `conditional_kinds` ports).
 - Two `@enum` or `@flag_enum` enumerators with the same name are
   `enum-duplicate-enumerator`, at the second. Upstream generates both, and
   the Cpp1 compiler reports the redeclaration in generated code. Two with
   the same numeric value, written or implied (`a := 1; b := 0; c;`), are
   `enum-duplicate-value`, as is a `@flag_enum` enumerator of value 0, the
   value of `none`; upstream accepts them, and `c.to_string()` is
-  `"a"`.
+  `"a"` (`enum_duplicate_enumerator_error` and
+  `enum_implied_value_repeated_error` ports).
 - A `@struct` with a base gets a memberwise constructor that sets the base from
-  its initializer or by default, so a base with an explicit default
-  constructor works; upstream emits Cpp1 that does not compile for one. A
+  its initializer or by default; upstream emits an initializer `()` as
+  `B{ () }`, which does not compile. A
   const member's parameter is not const, so the member may be const;
   upstream rejects the `forward` parameter it generates for one. It
   initializes the members with braces, and takes only arguments they
   brace-initialize from, so `s: S = (5)` for a `double` member is an error
-  at the call rather than a narrowing in the constructor.
+  at the call rather than a narrowing in the constructor (`struct_base_default`
+  and `struct_const_member` ports).
 - `@regex` generates its matcher as Cpp1 with inline member definitions rather
   than as Cpp2 source, escapes quotes and control characters in string and
   character literals, and invalidates a capture group on a later failed match
@@ -2197,13 +2423,15 @@ these differences.
   it may be named `CharT`, `Iter`, `i` or `r`; upstream's matcher redeclares
   such a parameter. A template parameter with the name of a member the
   runtime calls, `context`, `entry`, `get_named_group_index`, `to_string` or
-  `<name>_matcher`, is an error; upstream emits Cpp1 that does not compile.
+  `<name>_matcher`, is an error; upstream emits Cpp1 that does not compile
+  (`regex_template_parameter_name` and `regex_escaped_quote` ports).
 - A `@regex` member's raw string may have a delimiter, `R"d(...)d"`, so a
-  pattern can hold `)"`; upstream reports an unknown string format.
+  pattern can hold `)"`; upstream reports an unknown string format
+  (`regex_raw_string_delimiter` port).
 - A `@regex` member's initializer may be adjacent string literals, joined
   after each is decoded, as in C++ (`"a" "b"` is `ab`). Upstream matches the
   text between the first and last quote, `a" "b`, and reports an unknown
-  string format for a raw literal among them.
+  string format for a raw literal among them (`regex_adjacent_literals` port).
 - A `@regex` pattern written as an ordinary string literal has its escape
   sequences decoded before it is parsed, so `"a\\d"` is the pattern `a\d`
   (a digit) and `"x\ty"` holds a tab, and an escape that a string literal
@@ -2213,14 +2441,16 @@ these differences.
   that suggests a raw string literal; upstream reports an unknown string
   format or a missing closing quote.
   A NUL or CR that a decoded pattern holds is a character of the pattern,
-  which `to_string()` returns as one.
+  which `to_string()` returns as one (`regex_literal_escapes` and
+  `regex_literal_unknown_escape_error` ports).
 - `@regex` diagnoses groups nested more than 256 levels deep, the limit on
   brackets in source; upstream overflows its stack.
 - `@regex` diagnoses two members with one name; upstream diagnoses only two
-  named `regex` and keeps the last of any others.
+  named `regex` and keeps the last of any others (`regex_duplicate_member_error`
+  port).
 - `@regex` diagnoses a `regex` or `regex_*` member declared with `==`, a
   compile-time constant that cannot hold a regular expression; upstream emits
-  Cpp1 that does not compile.
+  Cpp1 that does not compile (`regex_constant_error` port).
 - `@regex` diagnoses patterns that upstream accepts and miscompiles: a group
   without its closing bracket, an initializer that is not a single string
   literal, a backslash before an unknown word character (`\Q`, `\R`, `\cK`), a
@@ -2267,27 +2497,33 @@ these differences.
   modifiers `a`, `aa` and `d`, which match ASCII as the default rules do, and
   `p` are accepted, as upstream's docs/notes/regex_status.md lists them (upstream rejects
   them); `u` and `l`, Unicode and locale rules, are errors. Only a
-  pattern's first parse error is reported.
+  pattern's first parse error is reported (`regex_unmatched_parenthesis_error`,
+  `regex_repeated_group_name`, `regex_x_leading_space`, `regex_octal_escape` and
+  `regex_empty_alternative` ports).
 - In a `@regex` bracketed class, `\v` and `\V` match vertical whitespace,
   where upstream emits Cpp1 that does not compile, and the POSIX classes are
   Perl's: `[:digit:]` and negated ones such as `[:^alpha:]`, which upstream
-  rejects. With `i`, `[:^upper:]` and `[:^lower:]` match no letter, as in Perl.
+  rejects. With `i`, `[:^upper:]` and `[:^lower:]` match no letter, as in Perl
+  (`regex_class_vertical_space` and `regex_negated_posix_class` ports).
 - With `i`, `@regex` matches a letter after an escape such as `\n` in either
-  case (`/\na/i` matches `\nA`); upstream matches it in its own case only.
+  case (`/\na/i` matches `\nA`); upstream matches it in its own case only
+  (`regex_case_after_escape` port).
 - A `@regex` range after a comment that follows no element, as in `x|(?#c){2}`, is
-  literal text, as in Perl; upstream repeats the empty comment.
+  literal text, as in Perl; upstream repeats the empty comment
+  (`regex_range_after_comment` port).
 - `@regex` objects' `search(str, start)`, `match(str, start)` and
   `find_all(f, str, start)`, also with a length, search `str` from `start` as
   Perl does from pos(): `\G` matches at `start`, `^`, `\A`, `\b` and
   lookbehind see the text before it, and group positions count from the start
   of `str`; `find_all` starts each search, and `\G`, where the previous match
-  ended. Upstream treats `start` as the start of the string.
+  ended. Upstream treats `start` as the start of the string
+  (`regex_search_start_anchor` and `regex_search_start_position` ports).
 - A `@regex` quantifier on an element of a fixed width that cannot backtrack
   or set a group (a character, a class, `.`, a sequence of them, or
   alternatives of one width) repeats in a loop, so `a*b` matches a string of
   a million characters; upstream recurses once per repetition and exhausts the
   stack. A repeated capturing group or element of variable width still
-  recurses once per repetition.
+  recurses once per repetition (`regex_long_repetition` port).
 - A `@regex` search or match first looks for the characters that every match
   holds, as Perl does: the longest literal of the pattern outside
   alternatives, lookarounds, letters under `i` and quantifiers that allow
@@ -2295,12 +2531,13 @@ these differences.
   once, so `(a*)*b` on a string of `a`s and `.*x` on one without an `x` end
   at once (`regex_required_literal` port); upstream tries every position and
   backtracks exponentially or quadratically. A pattern that has no such
-  literal, as `^(\w+\s?)*$`, still backtracks as upstream's does.
+  literal, as `^(\w+\s?)*$`, still backtracks as upstream's does
+  (`regex_nested_repetition` port).
 - A `@regex` repetition stops after an iteration that matches the empty string, as
   perlre says, so a lazy repetition of an element that may match nothing ends:
   `(?:a?)+?$` finds the empty match at the end of `b`
   (`regex_lazy_empty_repetition` port); upstream repeats the empty iteration
-  without end.
+  without end (`regex_lazy_empty_iteration` port).
 - A lazy repetition inside a repeated `@regex` group, as `^(?:a+?)+c`, matches
   `ac` and `aac`, as in Perl (`regex_lazy_in_repetition` port); upstream finds
   no match.
@@ -2317,7 +2554,9 @@ these differences.
   `length` is an empty range, also where the sum would overflow, so the
   largest `int` as `length` searches to the end; upstream reads before the
   string for a negative `start`, searches past the range for a negative
-  `length`, and overflows `start + length`, so such a search does not end.
+  `length`, and overflows `start + length`, so such a search does not end
+  (`regex_match_backtracks`, `regex_find_all_empty_match` and
+  `regex_find_all_mutable` ports).
 - `@regex` matches as Perl's documented rules (perlre) say. Where Perl's
   result depends on its optimizer, it deliberately differs: a group in a loop
   keeps the match of the last repetition that set it, as in PCRE and Python,
@@ -2329,7 +2568,8 @@ these differences.
   lookahead succeeds only when its pattern fails (Perl keeps the group from the
   failed attempt; PCRE and Python leave it unset), and a backreference inside
   the group it names matches that group's previous repetition, as in PCRE, so
-  `^(\1??.{2}){2}$` does not match `accycb` (Perl matches, with `$1` = `cycb`).
+  `^(\1??.{2}){2}$` does not match `accycb` (Perl matches, with `$1` = `cycb`)
+  (`regex_group_last_repetition` port).
 - `@autodiff` is experimental and incomplete, as upstream's is: what it
   does not differentiate is an `autodiff` error (`AD: ...`), as upstream
   reports it, and is not translated (LANGUAGE.md, Metafunctions).
@@ -2338,7 +2578,7 @@ these differences.
   access such as `t.a`, `break`, `continue`, prefix operators and a `return`
   before the end of the function, and rejects `order=` greater than 1, whose
   derivatives upstream generates with mismatched Taylor orders. Upstream's
-  other limitations and messages are kept.
+  other limitations and messages are kept (`autodiff_reverse_order_error` port).
 - `@autodiff` generates correct code where upstream's is invalid or different:
   a literal has no backprop statement, a discarded value `_ = x` has no
   adjoint, a copy `r = x` propagates `x_b += r_b`, a call neither resets nor
@@ -2423,17 +2663,19 @@ these differences.
   derivatives check on the primal values; upstream drops them.
   A compound assignment `a += b`, `-=`, `*=` or `/=` is differentiated as
   `a = a op (b)`, and `this.m` for a data member as `m`, where upstream
-  reports both as not handled. An active value stored in a member of an
+  takes the compound one as `a = b` and reports `this.m` as not found. An active value stored in a member of an
   object whose type is not declared in the file, `c.v = x * x` for a Cpp1
   `C`, is an alpha limitation, where upstream's derivative does not compile.
   A deduced copy `w := v` of a variable has `v`'s type, so its derivative
   does, and in reverse mode an active local of a type that is neither a
   floating-point type nor declared in the file, such as a
   `std::vector<double>`, is an alpha limitation, where upstream's
-  derivative does not compile.
+  derivative does not compile (`autodiff_early_return`,
+  `autodiff_reverse_overwrite`, `autodiff_return_initializer`,
+  `autodiff_compound_assignment` and `autodiff_passive_parentheses` ports).
 - `@autodiff`'s `rws_suffix=` sets the reverse-mode suffix; upstream sets the
   forward one. Diagnostics inside a derivative point at the function it was
-  generated from.
+  generated from (`autodiff_rws_suffix` port).
 - `@print` writes upstream's form, with the members the metafunctions of the
   type and of the types nested in it generate, but not those built with a body
   only in Cpp1, as `@enum`'s conversion to its underlying type, and a
@@ -2448,7 +2690,8 @@ these differences.
   `std::shared_ptr`, `std::optional` and `std::expected` that has a unary
   `*` and a test for `bool`, compares with its value-initialized state and
   is not an iterator, as an `observer_ptr`, is checked to test true;
-  upstream checks raw pointers and those four only.
+  upstream checks raw pointers and those four only (`observer_null_dereference`
+  port).
 - In declarations, the Cpp2 fixed-width types lower to Cpp1 types: the
   fundamental type for `i8` to `i32` and `u8` to `u32` (`signed char` for
   `i8`), and `std::int64_t`/`std::uint64_t` for `i64`/`u64`, also in a type
@@ -2491,7 +2734,7 @@ these differences.
   members included), a base on a later line than its type's head, and a
   helper base's copy of its member's default are each on their own line, with
   a `#line` back to the head's line after them; upstream's follow the
-  header's lines.
+  header's lines (`contract_line_numbers` port).
 - UFCS details: outside function bodies, `x.f()` inside `decltype(...)` in a
   type, or in a value template argument in a template's signature, calls a
   UFCS function object (below), or, where none applies (`x.f<T>()`), is the
@@ -2517,7 +2760,9 @@ these differences.
   (`unchecked_subscript_calls` port); upstream's does not compile.
   A subscript whose index expands a pack, `x[xs...]`, which may be several
   indexes, is not checked (`subscript_multiple_index_calls` port), where
-  upstream checks it as one index and its output does not compile.
+  upstream checks it as one index and its output does not compile
+  (`ufcs_in_return_type`, `ufcs_member_default_argument` and `pack_subscript`
+  ports).
 - Unused-warning attributes: an object named `_` is `auto_<line>_<column>`
   in every scope, and `auto_<file>_<hash>_<line>_<column>` at namespace scope, with
   each character of its file's name other than a letter or digit as `_` and
@@ -2536,7 +2781,7 @@ these differences.
   arithmetic type constructs from `std::type_identity_t<T>{value}`, so a
   constant that fits, such as `sizeof...(xs)`, does not narrow; upstream's
   `construct` narrows it in a braced initializer inside the runtime, which
-  Clang rejects.
+  Clang rejects (`deferred_constant_initialization` port).
 - Generated code includes the headers in `runtime/`, which are upstream's
   `include/` headers with patches to `cpp2util.h`, among them: a bounds-checked
   subscript builds its message only on failure, so it works in a constant
@@ -2561,9 +2806,9 @@ these differences.
   `std::vector<std::any>{x}` does, is the `T` it holds, where upstream's
   overloads are ambiguous (`as_list_from_dynamic` port); and `v as Y` of a
   `std::variant` with no alternative `Y`, as `v as bool` or
-  `v as std::any`, is a static assertion that suggests `(v as A) as Y`, as
+  `v as std::any`, throws, and where `Y{v}` constructs, as for
+  `std::any`, is a static assertion that suggests `(v as A) as Y`, as
   `v is Y` is statically false, where upstream's overloads are ambiguous
-  where `Y{v}` constructs and it throws otherwise
   (`as_construct_from_dynamic` port); and
   `o as D` of a `std::optional` whose value type is a base of `D` is a
   static assertion, as `o is D` is statically false, where upstream's
@@ -2688,7 +2933,9 @@ these differences.
   and compares integers by value, also of mixed signedness, where upstream's
   converts a negative one to unsigned, so `(-5 ..< 5).contains(u)` is false
   for a `u64 u` of 3 (`range_contains` port). See
-  [runtime/README.md](../runtime/README.md).
+  [runtime/README.md](../runtime/README.md) (`bitset_subscript_bounds`,
+  `constexpr_named_return`, `interpolation_character_and_float`,
+  `as_shared_pointer_error` and `reversed_range` ports).
 - The runtime also carries additions and headers used only by experiments,
   listed in [runtime/README.md](../runtime/README.md). They do not change
   programs that enable no experiment.
@@ -2752,7 +2999,7 @@ these differences.
 - In a header, each function defined outside its class, other than `main`,
   and each namespace-scope object is `inline`, so two translation units may
   include the header; upstream defines them non-inline, so such a program
-  does not link.
+  does not link (`header_function_two_units` port).
 - A member function of a type in an anonymous namespace that is defined
   outside its class is `inline`, so `-Wunused-function` does not report one
   the program does not call; upstream defines it non-inline.
@@ -2766,7 +3013,8 @@ these differences.
   (`a-b.h2` is `A_2DB_2EH2_<hash>_CPP2`), so distinct names, and `a/x.h2`
   and `b/x.h2`, have distinct guards; upstream's, from the output name with
   `_` for each other character, is `A_B_H_CPP2` for both `a-b.h` and `a_b.h`,
-  and for `a/x.h` and `b/x.h` is `X_H_CPP2`, and is no identifier for `3d.h`.
+  and for `a/x.h` and `b/x.h` is `X_H_CPP2`, and is no identifier for `3d.h`
+  (`header_guard_names` port).
 - A deferred local that is never initialized reports
   `local variable x is never initialized`, where upstream reports a use
   before initialization (#1288), and one initialized only on a path that
@@ -2778,10 +3026,11 @@ these differences.
   declaration, naming the `if`'s line; upstream adds a second at the `if`.
   Initialization messages name an `out`
   parameter `out parameter x` and a named return `named return value r`,
-  where upstream says `local variable` for both.
+  where upstream says `local variable` for both (`branch_leaves_uninitialized`
+  port).
 - The warning `member-copied-not-moved` names a read `p.m` of a `move`
   parameter `p` that copies because it is not `p`'s last use. Upstream has no
-  such warning.
+  such warning (`member_copied_not_moved` port).
 
 ## Mixed Cpp1/Cpp2 files
 
@@ -2798,21 +3047,24 @@ these differences.
   `#include` that precedes a file's code, which uses a type, function or
   object that file declares, is `include-cycle`, where upstream's output fails to compile ("'expr' does
   not name a type", "'eval' was not declared in this scope"). Upstream reads only its input, so a header's
-  declarations are unknown to it.
+  declarations are unknown to it (`include_cycle_error` port).
 
 - A namespace-scope object that a later Cpp1 line names is defined before
   that line, with the objects before it and the definitions they need, so
   `int h = g + 1;` reads `g`'s value. Upstream defines every object
-  after the Cpp1 lines, so `h` reads `g` before its initialization.
+  after the Cpp1 lines, so `h` reads `g` before its initialization
+  (`cpp1_object_names_cpp2_object` port).
 
 - A `using` line begins Cpp2 only at file scope outside Cpp1 braces, in the
   documented forms `using a::b;` and `using a::_;` on one line. Other forms
   (`using a = b;`, `using namespace n;`, `using enum E;`, `using a::b, c::d;`)
-  are Cpp1. Upstream treats every `using` line as Cpp1.
+  are Cpp1. Upstream treats every `using` line as Cpp1 (`using_directive_line`
+  port).
 - Each branch of an `#if`/`#elif`/`#else` counts Cpp1 braces from the depth
   at the `#if`, and only the first branch's set the depth after the
   `#endif`, as if it were taken. Upstream counts every branch, and counts once when every
-  branch, `#else` included, opens the same number.
+  branch, `#else` included, opens the same number (`conditional_brace_depth`
+  port).
 - Each piece of a Cpp2 declaration in an `#if`/`#ifdef`/`#ifndef`/`#elif`/`#else`
   branch or a `#pragma` push region, such as `#pragma GCC diagnostic push`, is
   emitted inside copies of the directives that enclose it, and a region that
@@ -2820,21 +3072,25 @@ these differences.
   definitions too. Upstream keeps the directives only around the forward
   declarations, so `#if 1 f #else f #endif` defines `f` twice, a function in
   `#ifdef UNDEFINED` is still defined, and a `.h2` whose guard macro is
-  already defined still defines its functions.
+  already defined still defines its functions
+  (`conditional_function_definitions` port).
 - A line that declares a qualified name as Cpp2, `a::b: namespace = { }` or
   `a::f: () -> int = 6;`, is Cpp2 and diagnosed (`qualified-declaration-name`);
-  upstream copies each as a Cpp1 line, which does not compile.
+  upstream copies each as a Cpp1 line, which does not compile
+  (`qualified_declaration_line_error` port).
 - A line whose name is followed by a block comment and `:`, as
   `g /* c */ : () = ...`, begins a Cpp2 declaration; upstream reads it as
   Cpp1. So does a line that begins inside a block comment that a Cpp2 line
   or a line holding only comments opened, `/* a\n b */ f: () = ...`, where
-  upstream reads a line that begins inside any block comment as Cpp1.
+  upstream reads a line that begins inside any block comment as Cpp1
+  (`comment_before_declaration_colon` port).
 - A line `enum : int { ... };` or `struct : B { } b;`, an unnamed enum or
   class with a base, and `module :private;` are Cpp1; upstream reads them as
-  Cpp2 declarations and rejects them.
+  Cpp2 declarations and rejects them (`unnamed_enum_line` port).
 - A line that begins with metafunctions before a Cpp2 declaration,
   `@value S: type = { }`, is Cpp2, where the misplaced metafunction is
-  reported; upstream reads it as Cpp1, which does not compile.
+  reported; upstream reads it as Cpp1, which does not compile
+  (`leading_metafunction_line_error` port).
 - A line whose name holds a non-ASCII character, `π: double = 3.14;`, begins
   a Cpp2 declaration, where the character is reported; upstream reads it as
   Cpp1, which does not compile.
@@ -2847,28 +3103,31 @@ these differences.
   the output's lines end with LFs; upstream keeps the CR in the pattern.
 - `#include "x.h2"` after a block comment, or followed by a comment, spaces
   or the carriage return of a CRLF line, includes `x.h`; upstream changes the
-  line only when it ends with `.h2"`.
+  line only when it ends with `.h2"` (`include_header_trailing_comment` port).
 - `#include <x.h2>` is read, found only in the `-I` directories, and
   includes `x.h`, as `"x.h2"`, also with `-pure-cpp2`; upstream copies it
   unchanged and rejects it with `-pure-cpp2`.
 - A backslash at the end of a directive, a Cpp1 line or a comment outside Cpp2
   splices the next line onto it, so that line keeps its category. Upstream
   splices only directives, so a declaration after a splice inside a Cpp1
-  string becomes Cpp2.
+  string becomes Cpp2 (`spliced_cpp1_string` port).
 - A block comment that a directive or an import opens continues it to the
   line that closes the comment, which is copied with it, as in
   `#include <x> /* a` and ` b */` on the next line. Upstream emits the
   comment's later lines after its generated `#include "cpp2util.h"`, which
-  the open comment then hides, so Cpp2 code does not compile.
+  the open comment then hides, so Cpp2 code does not compile
+  (`comment_opened_by_include` port).
 - A Cpp1 line ending in an attribute, a specifier or `extern "C"` before a
   Cpp2 declaration, `[[deprecated]]`, `alignas(8)` or `static` on the line above
   `f: () -> int = 1;`, is `cpp1-specifier`; upstream emits it before the next
   Cpp1 declaration, which it then applies to. So is one ending in a template
   header or a requires-clause, `template <typename T>`; upstream applies it to
-  the Cpp2 forward declaration, and not to the definition.
+  the Cpp2 forward declaration, and not to the definition
+  (`attribute_line_before_function_error` and
+  `template_line_before_function_error` ports).
 - A Cpp2 declaration after a Cpp1 declaration on its line,
   `int b = 2; g: () -> int = 2;`, is `cpp2-after-cpp1`; upstream copies it
-  as Cpp1 text.
+  as Cpp1 text (`declaration_after_cpp1_error` port).
 - A function whose return type is deduced and that a later Cpp1 line, object
   type, data member or type alias names is defined where it appears when it
   names nothing declared after it, so `auto n = twice(4);` or a data member
@@ -2878,7 +3137,8 @@ these differences.
 - A Cpp2 declaration that names a macro is ordered as if it named the words
   of the macro's definition, so a constant that `#define TWICE_K (k * 2)`
   names is declared before a signature or initializer using `TWICE_K`;
-  upstream emits the constant in source order, after that use.
+  upstream emits the constant in source order, after that use
+  (`macro_names_later_constant` port).
 - A type, an alias, a concept, or a function's or object's declaration,
   that names what only a later `#define`, Cpp1 declaration or included
   `.h2` header declares follows that line, so `f: (t: thing)`, a data
@@ -2889,7 +3149,8 @@ these differences.
   using-directive of a `std` name follows each `#include` written after it
   and before its first use, where a use in a function body counts where
   the body is emitted; upstream emits it before them
-  (`mixed_std_alias_before_include`, `mixed_std_alias_body_use` ports).
+  (`mixed_std_alias_before_include`, `mixed_std_alias_body_use` ports)
+  (`function_names_later_struct` port).
 - A Cpp1 line that names a later Cpp2 type, function, object, constant or
   namespace alias follows its definition or declaration, as it needs, so
   `static_assert(sizeof(rect) == 8);` or a Cpp1 function holding a `rect`
@@ -2902,7 +3163,8 @@ these differences.
   constant, `static_assert(A::s() == 101);`, or an object of the type and the
   member, `auto x = a.d();`, follows the member's definition, where
   upstream defines it after every Cpp1 line (`mixed_cpp1_names_member` and
-  `mixed_cpp1_names_member_through_object` ports).
+  `mixed_cpp1_names_member_through_object` ports)
+  (`cpp1_function_names_later_type` port).
 
 ## Experiments
 

@@ -1,0 +1,11 @@
+// cppfrontier: rejects the backslash, which escapes nothing in an interpolation's
+//   expression.
+// upstream: prints 5. It drops the backslash and reads the name `n`.
+// expect-error: in a string interpolation's expression is not an escape
+// upstream-output: 5
+#include <iostream>
+
+main: () = {
+    n := 5;
+    std::cout << "(\n)$\n";
+}

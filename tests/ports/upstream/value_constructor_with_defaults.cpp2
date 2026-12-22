@@ -1,0 +1,16 @@
+// cppfrontier: prints 3. `@value` generates no default constructor beside a
+//   constructor that can be called without arguments.
+// upstream: generates one, and a construction without arguments is ambiguous.
+// upstream-cpp1-error: call of overloaded
+// upstream-cpp1-error: is ambiguous
+#include <iostream>
+
+X: @value type = {
+    public n: int = 0;
+    operator=: (out this, x: int = 1, y: int = 2) = { n = x + y; }
+}
+
+main: () = {
+    a: X = ();
+    std::cout << a.n << "\n";
+}

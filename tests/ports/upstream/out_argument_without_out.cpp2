@@ -1,0 +1,12 @@
+// cppfrontier: prints 4. An initialized object passed to a parameter that every
+//   candidate takes `out` is passed as `out`.
+// upstream: emits a conversion of `a` to `cpp2::impl::out<int>`, which does not
+//   exist.
+// upstream-cpp1-error: invalid conversion from
+#include <iostream>
+set: (out x: int) = { x = 4; }
+main: () = {
+    a: int = 1;
+    set(a);
+    std::cout << a << "\n";
+}

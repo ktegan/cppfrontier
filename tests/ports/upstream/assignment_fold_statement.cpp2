@@ -1,0 +1,12 @@
+// cppfrontier: prints 6. A fold over an assignment operator is allowed as a statement.
+// upstream: rejects it as a chained assignment.
+// upstream-error: assignment cannot be chained
+#include <iostream>
+
+add: (inout r: int, xs...: int) = { (r += ... += xs); }
+
+main: () = {
+    n: int = 0;
+    add(n, 1, 2, 3);
+    std::cout << n << "\n";
+}

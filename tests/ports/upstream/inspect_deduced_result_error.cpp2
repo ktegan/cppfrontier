@@ -1,0 +1,12 @@
+// cppfrontier: rejects a deduced result type of an `inspect`, to which each value converts.
+// upstream: emits Cpp1 that does not compile.
+// expect-error: an inspect expression's result type cannot be deduced
+// upstream-cpp1-error: invalid use of
+// upstream-cpp1-error: auto
+#include <iostream>
+
+f: (x: int) -> int = { return inspect x -> _ { is 1 = 5; is _ = 6; }; }
+
+main: () = {
+    std::cout << f(1) << "\n";
+}

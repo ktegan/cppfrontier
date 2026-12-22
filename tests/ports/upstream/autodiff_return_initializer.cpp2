@@ -1,0 +1,11 @@
+// cppfrontier: prints 9 6. The initializer of a named return value is differentiated
+//   as an assignment.
+// upstream: prints 0 0. It drops the initializer.
+// upstream-output: 0 0
+#include <iostream>
+ns: namespace = {
+ad: @autodiff type = {
+    f: (x: double) -> (r: double = x * x) = { }
+}
+}
+main: () = { r := ns::ad::f_d(3.0, 1.0); std::cout << r.r << " " << r.r_d << "\n"; }

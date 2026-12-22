@@ -1,0 +1,10 @@
+// cppfrontier: prints 1. `xs...[0]` is a C++26 pack index.
+// upstream: takes it as a subscript of an object, and wraps it in a bounds check
+//   whose arguments are the whole pack.
+// cxx-std: c++26
+// upstream-cpp1-error: assert_in_bounds<0>(const int&, const int&, const int&)
+#include <iostream>
+
+first: <Ts...> (xs...: Ts) -> _ = xs...[0];
+
+main: () = { std::cout << first(1, 2, 3) << "\n"; }

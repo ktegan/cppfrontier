@@ -1,0 +1,12 @@
+// cppfrontier: prints `true A 0.1`. A `char8_t` is text, and a `double` its shortest
+//   text.
+// upstream: prints the `char8_t` as a number, and the `double` with six digits.
+// upstream-output: true 65 0.100000
+#include <iostream>
+#include <vector>
+main: () = {
+    v: std::vector<bool> = (true, false);
+    c: char8_t = 'A';
+    d: double = 0.1;
+    std::cout << "(v[0])$ (c)$ (d)$\n";
+}

@@ -1,0 +1,12 @@
+// cppfrontier: prints 2. `find_all` calls a function expression that changes a
+//   capture.
+// upstream: takes the function by `const&`.
+// upstream-cpp1-error: no match for call to
+#include <iostream>
+S: @regex type = { regex := R"(a)"; }
+main: () = {
+    s: S = ();
+    n: int = 0;
+    s.regex.find_all(:(_) -> bool = { n&$*++; return true; }, "aa");
+    std::cout << n << "\n";
+}

@@ -1,0 +1,11 @@
+// cppfrontier: prints 1. A name may be an object in one branch of an `#if` and a type
+//   in the other.
+// upstream: defines the object outside the `#if`.
+// upstream-cpp1-error: redeclared as different kind of entity
+#include <iostream>
+#if 0
+k: int = 1;
+#else
+k: type == int;
+#endif
+main: () = { x: k = 1; std::cout << x << "\n"; }

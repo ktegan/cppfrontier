@@ -1,0 +1,13 @@
+// cppfrontier: `move xs...` moves each element, `std::move(xs)...`.
+// upstream: emits one `move` call with the whole pack as its arguments.
+// upstream-cpp1-error: no matching function for call to
+#include <iostream>
+#include <string>
+
+sum: (a: std::string, b: std::string) -> std::string = a + b;
+pass: (forward xs...: _) -> _ = sum(move xs...);
+
+main: () = {
+    a: std::string = "a";
+    std::cout << pass(a, "b") << "\n";
+}

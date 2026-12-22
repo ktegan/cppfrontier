@@ -1,0 +1,11 @@
+// cppfrontier: prints 3. `(v)` is grouping, so the loop iterates over `v`.
+// upstream: prints 1. It iterates over the list `{ v }`.
+// upstream-output: 1
+#include <iostream>
+#include <vector>
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    n: int = 0;
+    for (v) do (_) { n++; }
+    std::cout << n << "\n";
+}

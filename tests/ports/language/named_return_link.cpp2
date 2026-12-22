@@ -1,11 +1,12 @@
-// Source: cppfront functions.md "Multiple named return values". Two
-// translation units each declare a `split` with named return values of
-// different types, so each has its own `split_ret` struct; a namespace
-// function's struct is in an inline namespace named after its file, so the
-// two structs, and their inline copy and destroy functions, are distinct
-// under the one-definition rule. Upstream emits `struct split_ret` in both,
-// and the program may destroy one with the other's destructor.
+// cppfrontier: two translation units each declare a `split` with named return values of
+//   other types. A namespace function's result struct is in an inline namespace named
+//   after its file, so the two structs, and their inline copy and destroy functions, are
+//   distinct under the one-definition rule.
+// upstream: emits a `struct split_ret` in both, and the program destroys one with the
+//   other's destructor.
+// Source: functions.md "Multiple named return values".
 // link: named_return_link.tu.cpp2
+// upstream-failure: AddressSanitizer
 auto other_unit() -> std::string;
 
 split: (s: std::string) -> (words: std::vector<std::string>, count: int) = {

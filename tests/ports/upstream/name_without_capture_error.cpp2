@@ -1,0 +1,9 @@
+// cppfrontier: rejects a local of the enclosing function used without a capture `y$`.
+// upstream: emits the use in a lambda that captures nothing.
+// expect-error: 'y' is declared outside this function expression, which does not capture it
+// upstream-cpp1-error: is not captured
+main: () = {
+    y: int = 1;
+    f := :() -> int = y + 1;
+    _ = f();
+}

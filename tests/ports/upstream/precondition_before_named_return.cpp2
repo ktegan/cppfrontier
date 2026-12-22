@@ -1,0 +1,16 @@
+// cppfrontier: prints `violation` first. Preconditions are checked before the
+//   initializers of the named return values run.
+// upstream: initializes `r` first, so `mk` runs with the argument that the
+//   precondition rejects.
+// upstream-output: mk
+// upstream-output: violation
+#include <iostream>
+#include <source_location>
+mk: (x: int) -> int = { std::cout << "mk\n"; return x; }
+f: (x: int) -> (r: int = mk(x))
+    pre(x > 0)
+= { }
+main: () = {
+    cpp2::cpp2_default.set_handler(:(_: *const char, copy _: std::source_location) = { std::cout << "violation\n"; });
+    _ = f(0);
+}

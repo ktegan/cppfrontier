@@ -1,0 +1,11 @@
+// cppfrontier: rejects a temporary passed `inout`, since the changes to it would be
+//   lost.
+// upstream: emits the call, where the temporary does not bind to `int&`.
+// expect-error: this argument is a temporary, which 'inout x' cannot take
+// upstream-cpp1-error: cannot bind non-const lvalue reference
+#include <iostream>
+bump: (inout x: int) = { x++; }
+two: () -> int = 2;
+main: () = {
+    bump(two());
+}

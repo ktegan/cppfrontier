@@ -1,0 +1,12 @@
+// cppfrontier: rejects `move (s)`, since a passing marker is followed by a name.
+// upstream: emits the call `move(s)`, which finds `std::move` by its argument.
+// expect-error: a passing marker is followed by a name
+// upstream-output: bc
+#include <iostream>
+#include <string>
+
+main: () = {
+    s: std::string = "abc";
+    t: std::string = move (s).substr(1);
+    std::cout << t << "\n";
+}

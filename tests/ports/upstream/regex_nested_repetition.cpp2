@@ -1,0 +1,13 @@
+// cppfrontier: prints 0 at once, since the text lacks the `b` that every match holds.
+// upstream: backtracks exponentially, and does not end in the time that the check
+//   gives it.
+// upstream-failure: search
+#include <iostream>
+#include <string>
+S: @regex type = { regex := R"((a*)*b)"; }
+main: () = {
+    s: S = ();
+    text := std::string(40u, 'a');
+    std::cout << "search" << std::endl;
+    std::cout << s.regex.search(text).matched << "\n";
+}

@@ -1,0 +1,23 @@
+// cppfrontier: a type with a virtual function has a virtual destructor, so the
+//   derived type's destructor runs.
+// upstream: leaves the destructor not virtual, so the delete through the base is
+//   undefined.
+// upstream-failure: new-delete-type-mismatch
+#include <iostream>
+#include <memory>
+
+base: type = {
+    operator=: (out this) = { }
+    name: (virtual this) -> int = 1;
+}
+derived: type = {
+    this: base = ();
+    n: int = 2;
+    operator=: (out this) = { }
+    operator=: (move this) = { std::cout << "gone\n"; }
+}
+
+main: () = {
+    p: std::unique_ptr<base> = unique.new<derived>();
+    std::cout << p*.name() << "\n";
+}

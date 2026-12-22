@@ -1,0 +1,15 @@
+// cppfrontier: prints B. A using-declaration in a type is public.
+// upstream: makes it private.
+// upstream-cpp1-error: is inaccessible within this context
+#include <iostream>
+B: type = {
+    operator=: (out this) = { }
+    f: (this) = { std::cout << "B\n"; }
+}
+D: type = {
+    this: B = ();
+    using B::f;
+    operator=: (out this) = { }
+    f: (this, _: int) = { std::cout << "D\n"; }
+}
+main: () = { d: D = (); d.f(); }

@@ -1,8 +1,9 @@
-// Source: functions.md "Return values" (`-> _`) and objects.md: a function
-// whose return type is deduced, named by a later data member's initializer,
-// an object's type and a type alias, which Cpp1 checks where each is
-// declared. Such a function is defined where it appears. Upstream defines it
-// with the other functions, after the types, which does not compile.
+// Source: functions.md "Return values" (`-> _`) and objects.md.
+// cppfrontier: defines a function whose return type is deduced where it appears, when
+//   a later data member's initializer, an object's type or a type alias names it,
+//   which Cpp1 checks where each is declared.
+// upstream: defines it with the other functions, after the types.
+// upstream-cpp1-error: before deduction of
 #include <iostream>
 #include <vector>
 

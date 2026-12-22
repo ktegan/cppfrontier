@@ -1,0 +1,15 @@
+// cppfrontier: prints 5. A converting constructor gives no assignment in a type with a
+//   `const` member.
+// upstream: generates the assignment, which does not compile.
+// upstream-cpp1-error: assignment of read-only member
+#include <iostream>
+
+X: type = {
+    public n: const int;
+    operator=: (out this, x: int) = { n = x; }
+}
+
+main: () = {
+    a: X = (5);
+    std::cout << a.n << "\n";
+}

@@ -1,0 +1,13 @@
+// cppfrontier: rejects a definite last use passed `inout`, since the value the call
+//   leaves in it would be discarded.
+// upstream: moves `s` into the call, where the rvalue does not bind to `std::string&`
+//   in the Cpp1.
+// expect-error: is passed 'inout' at its last use
+// upstream-cpp1-error: cannot bind non-const lvalue reference
+#include <iostream>
+#include <string>
+fill: (inout s: std::string) = { s += "!"; }
+main: () = {
+    s: std::string = "a";
+    fill(s);
+}

@@ -1,0 +1,13 @@
+// cppfrontier: gives the type of an operator's named return a valid name.
+// upstream: declares the alias `operator[]_ret`.
+// upstream-cpp1-error: expected nested-name-specifier before
+#include <iostream>
+
+squares: type = {
+    operator[]: (this, i: int) -> (r: int) = { r = i * i; }
+}
+
+main: () = {
+    s: squares = ();
+    std::cout << s[3] << "\n";
+}

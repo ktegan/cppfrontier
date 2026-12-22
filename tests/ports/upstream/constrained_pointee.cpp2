@@ -1,0 +1,14 @@
+// cppfrontier: in `*_ is C`, the constraint is on the type pointed to,
+//   `std::integral auto* const& p`.
+// upstream: drops the pointer and constrains the argument's type, which `int*` does
+//   not meet.
+// upstream-cpp1-error: no matching function for call to
+#include <concepts>
+#include <iostream>
+
+read: (p: *_ is std::integral) -> _ = p*;
+
+main: () = {
+    x := 1;
+    std::cout << read(x&) << "\n";
+}
