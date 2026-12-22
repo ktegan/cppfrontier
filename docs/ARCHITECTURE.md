@@ -829,9 +829,9 @@ The project, its namespace, include paths and targets are named
   flag, a file and an invalid value fail `initialize` with `Invalid params`
   naming it),
   `initialized` (which, for a client that registers them dynamically,
-  registers a watcher of `**/*.h2` files), `shutdown`, `exit`, full-sync
+  registers a watcher of `**/*.h2` files), `shutdown`, `exit`,
   `textDocument/didOpen`/`didChange`/`didClose` (each publishing
-  diagnostics), `workspace/didChangeWatchedFiles` (a change to a header
+  diagnostics; a change gives the edited ranges or the whole text), `workspace/didChangeWatchedFiles` (a change to a header
   that is not open republishes the open documents that include it), `textDocument/documentSymbol` (flat `SymbolInformation`), and
   `textDocument/definition`, `textDocument/hover` (Markdown),
   `textDocument/references`, and `textDocument/prepareRename` and

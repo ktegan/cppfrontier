@@ -160,7 +160,7 @@ TEST_CASE("LSP session serves a scripted editing session", "[lsp]") {
     replies = server.handle(request(2, "initialize", json::object{{"capabilities", json::object{}}}));
     REQUIRE(replies.size() == 1);
     const auto capabilities = *parse(replies[0]).find("result")->find("capabilities");
-    CHECK(capabilities.find("textDocumentSync")->find("change")->as_number() == 1);
+    CHECK(capabilities.find("textDocumentSync")->find("change")->as_number() == 2);
     CHECK(capabilities.find("definitionProvider")->as_bool());
     CHECK(server.handle(notify("initialized", json::object{})).empty());
 
@@ -272,7 +272,7 @@ TEST_CASE("LSP session rejects batches, fractions and unsupported changes", "[ls
     CHECK(server.handle(notify("textDocument/didOpen", json::object{{"textDocument",
         json::object{{"uri", uri}, {"version", 2}, {"text", "x: int = 1;\n"}}}})).size() == 1);
     CHECK(server.handle(change(1, json::object{{"text", "y: int = 1;\n"}})).empty());
-    const auto range = json::object{{"start", position(0, 0)}, {"end", position(0, 1)}};
+    const auto range = json::object{{"start", position(0, 1)}, {"end", position(0, 0)}};
     CHECK(code(server.handle(request(4, "textDocument/didChange", json::object{
         {"textDocument", json::object{{"uri", uri}, {"version", 3}}},
         {"contentChanges", json::array{json::object{{"range", range}, {"text", "z"}}}}}))) ==
@@ -285,6 +285,55 @@ TEST_CASE("LSP session rejects batches, fractions and unsupported changes", "[ls
     CHECK(code(server.handle(request(6, "textDocument/definition", json::object{
         {"textDocument", json::object{{"uri", uri}}},
         {"position", json::object{{"line", 0.5}, {"character", 0}}}}))) == -32602);
+}
+
+TEST_CASE("LSP session applies the edited ranges of a change in order", "[lsp]") {
+    const auto uri = std::string{"file:///work/example.cpp2"};
+    const auto edit = [](int from_line, int from, int to_line, int to, std::string text) -> json::value {
+        return json::object{{"range", json::object{{"start", position(from_line, from)},
+                                                   {"end", position(to_line, to)}}},
+                            {"text", std::move(text)}};
+    };
+    const auto edited = [&](std::string text, std::vector<json::array> changes, bool more_input = false) {
+        auto server = lsp::session{};
+        static_cast<void>(server.handle(request(1, "initialize", json::object{})));
+        static_cast<void>(server.handle(notify("textDocument/didOpen", json::object{{"textDocument",
+            json::object{{"uri", uri}, {"version", 1}, {"text", std::move(text)}}}}), more_input));
+        auto version = 1;
+        for (auto& change : changes) {
+            static_cast<void>(server.handle(notify("textDocument/didChange", json::object{
+                {"textDocument", json::object{{"uri", uri}, {"version", ++version}}},
+                {"contentChanges", std::move(change)}}), more_input));
+        }
+        static_cast<void>(server.check());
+        const auto found = server.server().document_text(uri);
+        return found ? found->second : std::string{"(not open)"};
+    };
+
+    // An insertion, a deletion across lines, and a replacement.
+    CHECK(edited("a: int = 1;\nb: int = 2;\n", {{edit(1, 0, 1, 0, "c: int = 3;\n")}}) ==
+          "a: int = 1;\nc: int = 3;\nb: int = 2;\n");
+    CHECK(edited("a: int = 1;\nb: int = 2;\n", {{edit(0, 0, 1, 0, "")}}) == "b: int = 2;\n");
+    CHECK(edited("a: int = 1;\n", {{edit(0, 9, 0, 10, "23")}}) == "a: int = 23;\n");
+    // Each change is of the text the one before leaves, in one message, over
+    // several, and while the document waits for its translation.
+    const auto steps = json::array{edit(0, 0, 0, 1, "bb"), edit(0, 2, 0, 2, "c")};
+    CHECK(edited("a: int = 1;\n", {steps}) == "bbc: int = 1;\n");
+    CHECK(edited("a: int = 1;\n", {{steps[0]}, {steps[1]}}) == "bbc: int = 1;\n");
+    CHECK(edited("a: int = 1;\n", {{steps[0]}, {steps[1]}}, true) == "bbc: int = 1;\n");
+    // A change without a range is the whole text.
+    CHECK(edited("a: int = 1;\n", {{edit(0, 0, 0, 1, "b"), json::object{{"text", "x: int = 1;\n"}},
+                                    edit(0, 0, 0, 1, "y")}}) == "y: int = 1;\n");
+    // Characters are UTF-16 units: 1 for an e with an accent, 2 for a clef.
+    CHECK(edited("// \xC3\xA9\xF0\x9D\x84\x9E!\n", {{edit(0, 4, 0, 6, "x")}}) == "// \xC3\xA9x!\n");
+    // A byte order mark is the first line's first character.
+    CHECK(edited("\xEF\xBB\xBF" "a: int = 1;\n", {{edit(0, 1, 0, 2, "b")}}) == "\xEF\xBB\xBF" "b: int = 1;\n");
+    // Lines end with `\r\n` or `\r` too, which an edit past a line's end is before.
+    CHECK(edited("a: int = 1;\r\nb: int = 2;\r\n", {{edit(1, 0, 1, 1, "c"), edit(0, 99, 0, 99, " //")}}) ==
+          "a: int = 1; //\r\nc: int = 2;\r\n");
+    CHECK(edited("// a\r// b", {{edit(1, 3, 1, 4, "c")}}) == "// a\r// c");
+    // A line past the last is the text's end.
+    CHECK(edited("a: int = 1;\n", {{edit(9, 5, 9, 9, "b: int = 2;\n")}}) == "a: int = 1;\nb: int = 2;\n");
 }
 
 TEST_CASE("LSP session rejects a second initialize and clamps a large character",

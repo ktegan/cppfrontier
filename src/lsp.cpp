@@ -176,6 +176,40 @@ auto utf16_offsets(std::string_view line) -> std::vector<std::uint32_t> {
     return offsets;
 }
 
+namespace {
+
+// The offset in `text` of the LSP position `value`: a line past the last is
+// the text's end, and a character past its line's end is the line's end.
+auto text_offset(std::string_view text, const json::value& value) -> std::size_t {
+    const auto character = unsigned_member(value, "character");
+    auto begin = std::size_t{0};
+    for (auto line = unsigned_member(value, "line"); line != 0; --line) {
+        const auto newline = text.find_first_of("\r\n", begin);
+        if (newline == std::string_view::npos) return text.size();
+        begin = newline + (text.substr(newline).starts_with("\r\n") ? 2 : 1);
+    }
+    const auto end = std::min(text.find_first_of("\r\n", begin), text.size());
+    return begin - 1 + byte_column(text.substr(begin, end - begin), static_cast<std::uint32_t>(
+        std::min<std::uint64_t>(character, std::numeric_limits<std::uint32_t>::max())));
+}
+
+// Applies one of the `contentChanges` of a change to `text`: the text of a
+// range, or without one, of the whole document.
+auto apply_change(std::string& text, const json::value& change) -> void {
+    const auto& replacement = string_member(change, "text");
+    const auto* range = change.find("range");
+    if (range == nullptr) {
+        text = replacement;
+        return;
+    }
+    const auto begin = text_offset(text, member(*range, "start"));
+    const auto end = text_offset(text, member(*range, "end"));
+    if (end < begin) throw invalid_params{};
+    text.replace(begin, end - begin, replacement);
+}
+
+}
+
 auto utf16_offset(std::string_view line, std::uint32_t column) -> std::uint32_t {
     return utf16_offsets(line)[std::min<std::size_t>(column == 0 ? 0 : column - 1, line.size())];
 }
@@ -403,7 +437,7 @@ auto session::dispatch(const std::string& method, const json::value& params,
         watch_headers_ = dynamic != nullptr && dynamic->is_bool() && dynamic->as_bool();
         return json::object{
             {"capabilities", json::object{{"positionEncoding", "utf-16"},
-                {"textDocumentSync", json::object{{"openClose", true}, {"change", 1}}},
+                {"textDocumentSync", json::object{{"openClose", true}, {"change", 2}}},
                 {"documentSymbolProvider", true}, {"definitionProvider", true},
                 {"hoverProvider", true}, {"referencesProvider", true},
                 {"renameProvider", json::object{{"prepareProvider", true}}},
@@ -463,19 +497,17 @@ auto session::dispatch(const std::string& method, const json::value& params,
         return {};
     }
     if (method == "textDocument/didChange") {
-        // With full synchronization, the last change holds the whole text; an
-        // incremental change, which the server does not advertise, has a range.
         const auto& changes = member(params, "contentChanges");
         if (!changes.is_array() || changes.as_array().empty()) throw invalid_params{};
-        for (const auto& change : changes.as_array()) {
-            if (!change.is_object() || change.find("range") != nullptr) throw invalid_params{};
-        }
         const auto version = unsigned_member(text_document, "version");
-        const auto& text = string_member(changes.as_array().back(), "text");
         // A change to a document that is not open, or older than its text, is ignored.
         const auto found = documents_.find(uri);
         if (found == documents_.end() || version <= found->second.version) return {};
-        open(uri, version, text);
+        // Each change is of the text that those before it leave.
+        const auto waiting = std::ranges::find(pending_, uri, &pending_document::first);
+        auto text = waiting != pending_.end() ? waiting->second : server_.document_text(uri).value().second;
+        for (const auto& change : changes.as_array()) apply_change(text, change);
+        open(uri, version, std::move(text));
         return {};
     }
     if (method == "textDocument/didClose") {
