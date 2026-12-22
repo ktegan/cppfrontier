@@ -46,6 +46,8 @@ struct move_local final {
     // The name of the `@linear` type of a value that must be consumed exactly
     // once, or empty.
     std::string linear_type;
+    // The advice of the type, `linear_types::type::advice`.
+    std::string linear_advice;
     // An `inout` or `out` parameter, whose value is the caller's: a linear
     // one must not be left moved from.
     bool borrowed = false;
@@ -255,7 +257,11 @@ public:
                 if (declaration.kind == declaration_kind::type &&
                     std::ranges::find(declaration.metaclasses, "linear") != declaration.metaclasses.end()) {
                     if (const auto node = declaration_node(declaration)) {
-                        names_.emplace(std::pair{&program, node->span.begin}, declaration.name);
+                        const auto* arguments = metaclass_arguments_of(declaration, "linear");
+                        auto advice = arguments == nullptr || arguments->empty()
+                            ? std::nullopt : detail::message_text(arguments->front());
+                        types_.emplace(std::pair{&program, node->span.begin},
+                                       type{declaration.name, advice ? " - " + *advice : std::string{}});
                     }
                 }
             });
@@ -264,20 +270,26 @@ public:
         else for (const auto& file : input.unit->files) add(file.program);
     }
 
-    [[nodiscard]] auto empty() const -> bool { return names_.empty(); }
+    [[nodiscard]] auto empty() const -> bool { return types_.empty(); }
 
-    // The name of the `@linear` type `declaration`, or empty for another.
-    [[nodiscard]] auto name_of(decl_ref declaration) const -> std::string {
-        if (names_.empty()) return {};
+    struct type final {
+        std::string name;
+        // ` - message`, for the message of `@linear<"message">`, or empty.
+        std::string advice;
+    };
+
+    // The `@linear` type `declaration`, or one without a name for another.
+    [[nodiscard]] auto of(decl_ref declaration) const -> type {
+        if (types_.empty()) return {};
         const auto declared = unit_declaration_of(input_, declaration);
         if (!declared) return {};
-        const auto found = names_.find(std::pair{&declared->program, declared->node.span.begin});
-        return found == names_.end() ? std::string{} : found->second;
+        const auto found = types_.find(std::pair{&declared->program, declared->node.span.begin});
+        return found == types_.end() ? type{} : found->second;
     }
 
 private:
     const check_input& input_;
-    std::map<std::pair<const ir_program*, source_position>, std::string> names_;
+    std::map<std::pair<const ir_program*, source_position>, type> types_;
 };
 
 // What a check run reads: the program, its names, and the facts of one context.
@@ -597,7 +609,11 @@ private:
         local.undecided = false;
         const auto& info = in_.known.type(type);
         if (info.dependent) return;
-        if (may_be_linear && info.declaration) local.linear_type = in_.linear.name_of(*info.declaration);
+        if (may_be_linear && info.declaration) {
+            auto linear = in_.linear.of(*info.declaration);
+            local.linear_type = std::move(linear.name);
+            local.linear_advice = std::move(linear.advice);
+        }
         local.tracks_moves = !local.linear_type.empty() || (in_.use_after_move && !info.scalar);
     }
 
@@ -719,7 +735,7 @@ private:
         context.diagnostics->push_back({"linear-not-consumed", diagnostic_severity::error,
             local.declaration, local.linear_type + " " + local.name +
             (local.borrowed ? " is moved from and not reassigned on every path"
-                            : " is not consumed on every path")});
+                            : " is not consumed on every path" + local.linear_advice)});
     }
 
     // Reports the `@linear` values declared at `loop_depth` or deeper, whose
@@ -1023,7 +1039,7 @@ private:
                 first_report(*entry, "linear-overwritten", at, context)) {
                 context.diagnostics->push_back({"linear-not-consumed", diagnostic_severity::error,
                     at, local.linear_type + " " + local.name +
-                    " is assigned before it is consumed"});
+                    " is assigned before it is consumed" + local.linear_advice});
             }
             // Whether a move comes after every assignment on its path.
             const auto moved_last = std::ranges::any_of(local_uses, [&](const local_use& use) {

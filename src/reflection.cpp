@@ -392,6 +392,8 @@ auto make_value_set_member(const ir_declaration& source, const ir_declaration& t
     // An assignment from a template converting constructor is a template too.
     member.template_parameters = source.template_parameters;
     member.requires_clause = source.requires_clause;
+    member.requires_message = source.requires_message;
+    member.requires_span = source.requires_span;
     member.contracts = source.contracts;
     member.is_constexpr = source.is_constexpr;
     member.throws = source.throws;
@@ -3276,10 +3278,19 @@ auto apply_cpp1_rule_of_zero(const ir_declaration& declaration,
 // once, which `analyze_safety` checks. A copy `operator=` is rejected; a
 // missing move constructor or move assignment is generated memberwise, the
 // copy functions are deleted, and a type that writes no constructor gets a
-// defaulted default constructor, as a `@noncopyable` one does.
-auto apply_linear(ir_program& program, ir_declaration& declaration,
+// defaulted default constructor, as a `@noncopyable` one does. The argument of
+// `@linear<"message">`, at `argument_at`, ends the report of a value that is
+// not consumed.
+auto apply_linear(ir_program& program, ir_declaration& declaration, source_span argument_at,
                   const experiment_set& experiments, std::vector<diagnostic>& diagnostics) -> void {
     const auto declared = declared_value_set_of(declaration);
+    if (const auto* arguments = metaclass_arguments_of(declaration, "linear");
+        arguments != nullptr && !arguments->empty() && !detail::message_text(arguments->front())) {
+        diagnostics.push_back({
+            "metafunction-argument", diagnostic_severity::error, argument_at,
+            "the argument of '@linear' is the message for a value that is not consumed, a string "
+            "literal without interpolations, as in '@linear<\"call close() instead\">'"});
+    }
     for (const auto* copy : {declared.copy_constructor, declared.copy_assignment}) {
         if (copy == nullptr) continue;
         member_error(diagnostics, declaration, "linear", *copy, "linear-copy",
@@ -4422,6 +4433,8 @@ auto make_forwarding_function(const ir_declaration& type, std::string_view membe
     }
     forwarding.requires_clause = function.requires_clause;
     qualify_expression(forwarding.requires_clause);
+    forwarding.requires_message = function.requires_message;
+    forwarding.requires_span = function.requires_span;
     forwarding.parameters.assign(function.parameters.begin(),
                                  function.parameters.begin() + static_cast<std::ptrdiff_t>(kept));
     for (auto& value : forwarding.parameters) {
@@ -4687,8 +4700,9 @@ constexpr auto metafunctions = std::to_array<metafunction>({
     }},
     {"linear", [](metafunction_context& context) {
         if (leaves_type_copyable(context)) return;
-        apply_linear(context.program, context.type, context.experiments, context.diagnostics);
-    }, experiment_id{"linear"}},
+        apply_linear(context.program, context.type, context.argument_span(0), context.experiments,
+                     context.diagnostics);
+    }, experiment_id{"linear"}, 1},
     {"noncopyable", [](metafunction_context& context) {
         if (leaves_type_copyable(context)) return;
         apply_noncopyable(context.program, context.type, context.diagnostics);

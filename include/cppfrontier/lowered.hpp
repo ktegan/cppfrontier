@@ -93,6 +93,8 @@ struct lowered_file final {
     // dereference. The decision round makes one `mutable` when its parse has
     // an error there (decision 48).
     std::vector<cpp2_ref> assumed_const;
+    // Where each `C` of a `requires C else "message"` is written, and the message.
+    std::vector<std::pair<source_span, std::string>> constraint_messages;
 
     // The innermost range that contains `offset`, or null.
     [[nodiscard]] auto innermost(std::uint32_t offset) const -> const lowered_range* {

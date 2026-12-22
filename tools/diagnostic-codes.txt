@@ -55,7 +55,7 @@ concept-requires-template-parameters a concept without template parameters
 condition-binding-position a binding pattern test outside the top-level `&&` chain of a condition
 const-parameter a parameter declared `const` that its passing style makes const or forbids
 constraint-not-concept a type constraint that is not a concept
-constraint-not-satisfied (Clang) a call whose arguments do not satisfy the function's constraints
+constraint-not-satisfied (Clang) a call whose arguments do not satisfy the function's constraints, or template arguments that do not satisfy the template's
 constructor-arguments (Clang) a construction from arguments that no constructor takes
 contract-after-body a contract written after the function's body begins
 contract-after-requires a contract or `throws` written after the `requires` clause
@@ -398,6 +398,7 @@ repeated-token a repeated `:` or `=` in a declaration
 requires-as an `as` in a requirement
 requires-comparison a `==` in a `requires` clause, which ends it
 requires-function-expression a function expression in a `requires` clause
+requires-message a `requires C else` without a string literal as its message
 requires-without-template a `requires` clause without template parameters
 reserved-name a declaration of the Cpp1 spelling of a name
 reserved-namespace-name a declaration of a name the translated code uses as a namespace

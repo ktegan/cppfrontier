@@ -1048,7 +1048,12 @@ translator and Clang, and none of them includes Clang's:
   message, and a runtime static assertion (`cpp2:<code>: `) the code it
   names, with the function, object, argument and `as` types read from its
   instantiation notes; a warning of undefined behavior (`undefined_behavior`)
-  on a Cpp2 line, of the main file or a lowered header, is an error. `src/clang/delete_through_base.*` reports, as
+  on a Cpp2 line, of the main file or a lowered header, is an error. An
+  error with a note inside a `requires C else "message"`
+  (`lowered_file::constraint_messages`) ends with the message; for a
+  CPP2_UFCS call, whose failure overload has no such notes,
+  `diag_translator::ufcs_reports` has Sema resolve the calls of its lambda's
+  body again. `src/clang/delete_through_base.*` reports, as
   a Clang warning whose message begins `cpp2:<code>: `, each conversion of
   an owner of a `D` to `std::unique_ptr<B>` where `B`'s destructor is not
   virtual, read from the constructor, assignment and `reset` calls of the

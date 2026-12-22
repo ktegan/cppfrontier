@@ -420,6 +420,7 @@ private:
         const auto stop = [&](std::size_t position) {
             const auto& text = token_at(position).text;
             return text == "=" || text == "==" || text == ";" || text == "}" ||
+                is_keyword(token_at(position), "else") ||
                 (text == "{" && !parser_detail::is_requires_body(tokens_, position)) ||
                 signature_part_at(position) != 0;
         };
@@ -463,6 +464,19 @@ private:
             break;
         }
         if (!has_lambda) context_.diagnose_juxtaposition(output.requires_clause, begin, index_);
+        if (is_keyword(token_at(index_), "else")) {
+            output.requires_span = {token_at(begin).span.begin, token_at(index_ - 1).span.end};
+            ++index_;
+            auto message = detail::message_text(token_at(index_).text);
+            if (!message) {
+                add_diagnostic("requires-message", token_at(index_).span,
+                               "expected the message of the constraint, a string literal without "
+                               "interpolations, as in 'requires C else \"message\"'");
+                return false;
+            }
+            output.requires_message = std::move(*message);
+            ++index_;
+        }
         // `requires a == b = body` ends the constraint at `==`, leaving the
         // body `b = body`, and `requires a == b == { ... }` the body
         // `b == { ... }`; a typed value or function expression begins at `:`.

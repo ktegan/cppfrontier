@@ -150,6 +150,9 @@ struct declaration_signature {
     return_deduction deduction = return_deduction::none;
     std::vector<template_parameter> template_parameters;
     parsed_expression requires_clause;
+    // The `"message"` of `requires C else "message"`, and where `C` is.
+    std::string requires_message;
+    source_span requires_span;
     std::vector<parameter> parameters;
     // `-> (name: type, ...)`; `type` then names the generated result struct.
     std::vector<initialized_parameter> named_returns;

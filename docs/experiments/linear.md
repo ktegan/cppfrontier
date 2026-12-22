@@ -10,7 +10,8 @@ exactly once on every path. The type is move-only: its copy constructor and
 copy assignment are deleted, and a memberwise move constructor and move
 assignment are generated when missing. A type that writes no constructor
 gets a defaulted default constructor, as a `@noncopyable` one does, so
-`t: Token = ();` works.
+`t: Token = ();` works. `@linear<"call close() instead">` adds that message to
+the error of a value that is not consumed.
 
 The translator then follows each local and each parameter of a `@linear`
 type declared in this translation unit, other than `that`, whose move
@@ -241,6 +242,11 @@ lcopy.cpp2:4:5: error: a @linear type cannot be copied: operator= must take 'mov
   for a `@linear` value. A call that gives a name a new value there, as
   `x.clear()`, is a mention like any other.
 
+- `@linear<"message">` names what to do instead: the message, an ordinary
+  string literal without interpolations, ends the `linear-not-consumed` error
+  of a value that a path abandons or that is assigned over, as in
+  `Conn a is not consumed on every path - call close() instead`.
+
 Diagnostics:
 
 - `linear-copy`: the type declares a copy `operator=` taking `that`.
@@ -272,4 +278,5 @@ Tests: [`linear.cpp2`](../../tests/ports/experiments/linear.cpp2),
 [`linear_default_constructor.cpp2`](../../tests/ports/experiments/linear_default_constructor.cpp2),
 [`linear_capture.cpp2`](../../tests/ports/experiments/linear_capture.cpp2),
 [`linear_capture_error.cpp2`](../../tests/ports/experiments/linear_capture_error.cpp2),
+[`linear_message_error.cpp2`](../../tests/ports/experiments/linear_message_error.cpp2),
 [`experiment_linear_test.cpp`](../../tests/unit/experiment_linear_test.cpp).

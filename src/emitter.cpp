@@ -1274,6 +1274,10 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
                                                                        : std::nullopt;
         if (node) lowered.assumed_const.push_back(*node);
     }
+    ir_detail::visit_declarations(input.declarations, [&](const ir_declaration& declaration) {
+        if (declaration.requires_message.empty()) return;
+        lowered.constraint_messages.emplace_back(declaration.requires_span, declaration.requires_message);
+    });
     if (options.binding_shadow != nullptr) {
         *options.binding_shadow = binding_shadow(input, scopes, bindings, text_names,
                                                  expression_options);

@@ -67,7 +67,7 @@ that caused it.
 | `condition-binding-position` | a binding pattern test outside the top-level `&&` chain of a condition | [experiments/condition-bindings.md, Rules and diagnostics](experiments/condition-bindings.md#rules-and-diagnostics) |
 | `const-parameter` | a parameter declared `const` that its passing style makes const or forbids | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): `const` parameters |
 | `constraint-not-concept` | a type constraint that is not a concept | [LANGUAGE.md, Types](LANGUAGE.md#types): Constraints |
-| `constraint-not-satisfied` | (Clang) a call whose arguments do not satisfy the function's constraints |  |
+| `constraint-not-satisfied` | (Clang) a call whose arguments do not satisfy the function's constraints, or template arguments that do not satisfy the template's |  |
 | `constructor-arguments` | (Clang) a construction from arguments that no constructor takes |  |
 | `contract-after-body` | a contract written after the function's body begins | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Signature order |
 | `contract-after-requires` | a contract or `throws` written after the `requires` clause | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Signature order |
@@ -410,6 +410,7 @@ that caused it.
 | `requires-as` | an `as` in a requirement | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Requires-expression parameters |
 | `requires-comparison` | a `==` in a `requires` clause, which ends it | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Templates |
 | `requires-function-expression` | a function expression in a `requires` clause | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Templates |
+| `requires-message` | a `requires C else` without a string literal as its message | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Templates |
 | `requires-without-template` | a `requires` clause without template parameters | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Templates |
 | `reserved-name` | a declaration of the Cpp1 spelling of a name | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Reserved names |
 | `reserved-namespace-name` | a declaration of a name the translated code uses as a namespace | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Reserved names |

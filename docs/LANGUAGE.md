@@ -556,7 +556,16 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   the first top-level `=` or `==`, so a comparison in it is parenthesized:
   `requires T::value == 3 = 6` would leave the body `3 = 6`, and
   `requires R == C == { ... }` the body `C == { ... }`; each is
-  `requires-comparison`. In it,
+  `requires-comparison`. `requires C else "message"` is the same constraint
+  with a message, which ends the error of a call or use that Clang finds to
+  fail `C`, in place of Clang's reason: `no 'half' accepts these arguments:
+  half takes an integer`. When several overloads fail their `C`, each one's
+  message is given, in Clang's order of candidates. The call may be one of a
+  function, a member or UFCS call in a function body, or a construction, and
+  the use a type template, variable template or alias with its arguments. The
+  message changes neither overload resolution nor the generated Cpp1, whose
+  own compiler reports the constraint. It is an ordinary string literal
+  without interpolations (`requires-message`). In a `requires` clause,
   as in `decltype`, in a value template argument in a template's
   signature and in a template parameter's default, `x.f()` calls its namespace's UFCS function object (see UFCS
   outside function bodies), which each declaration of the template names.

@@ -862,6 +862,9 @@ the Cpp1 compiler reports remains.
   top-level `=` follows, `requires T::value == 3 = 6`, would leave the body
   `3 = 6`, and is `requires-comparison`. Upstream emits the assignment, which
   does not compile (`requires_comparison_then_body_error` port).
+- A `requires` clause may have a message, `requires C else "message"`, which
+  ends the error of a call that fails `C`. Upstream does not parse it
+  (`requires_message` port).
 - One object passed as `out` twice in one expression, `f(out x, out x)`, is
   `out-argument-twice` (alternatives of one `inspect` may each pass it).
   Upstream accepts it; for a deferred local the second initialization fails

@@ -749,5 +749,21 @@ inline auto scan_interpolations(std::string_view literal) -> string_interpolatio
     return result;
 }
 
+// The text of a message `literal`, an ordinary string literal without an
+// encoding prefix or interpolations; its escapes other than `\"` and `\\`
+// stay as written. None for another token.
+inline auto message_text(std::string_view literal) -> std::optional<std::string> {
+    if (literal.size() < 3 || literal.front() != '"' || literal.back() != '"' ||
+        !scan_interpolations(literal).parts.empty()) {
+        return std::nullopt;
+    }
+    auto result = std::string{};
+    for (std::size_t index = 1; index + 1 < literal.size(); ++index) {
+        if (literal[index] == '\\' && (literal[index + 1] == '"' || literal[index + 1] == '\\')) ++index;
+        result += literal[index];
+    }
+    return result;
+}
+
 
 }

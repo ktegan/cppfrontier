@@ -366,7 +366,9 @@ private:
     // `requires` and its constraint, which ends before `=` or `==`.
     auto requires_expression(int indent) -> std::string {
         expect("requires");
-        return " requires (" + binary(indent, 0, true) + ")";
+        auto result = " requires (" + binary(indent, 0, true) + ")";
+        if (accept("else")) result += " else " + take();
+        return result;
     }
 
     // A type or namespace body.
@@ -778,7 +780,8 @@ private:
             else if (value == "<") ++angles;
             else if (value == ">" && --angles == 0) {
                 return index + 1 >= tokens_.size() ||
-                    tokens_[index + 1].kind == expression_token_kind::punctuation;
+                    tokens_[index + 1].kind == expression_token_kind::punctuation ||
+                    tokens_[index + 1].text == "else";
             }
         }
         return false;

@@ -190,6 +190,17 @@ auto own_candidates(const clang_report_group& group) -> clang_report_group {
     return result;
 }
 
+// Why a constraint is not satisfied, as Clang's notes say.
+auto unsatisfied(const clang_report_group& group) -> std::string {
+    for (const auto& note : group.notes) {
+        if (note.message.find("does not satisfy") != std::string::npos ||
+            note.message.find("evaluated to false") != std::string::npos) {
+            return note.message.starts_with("because ") ? note.message.substr(8) : note.message;
+        }
+    }
+    return "a constraint is not satisfied";
+}
+
 auto no_viable_call(const clang_report_group& all, node_kind) -> phrased {
     const auto group = own_candidates(all);
     const auto name = argument(group.primary, 0);
@@ -224,17 +235,8 @@ auto no_viable_call(const clang_report_group& all, node_kind) -> phrased {
                 .at = phrased::place::argument, .argument = index};
     }
     if (note_with(group, "constraints not satisfied")) {
-        auto why = std::string{};
-        for (const auto& note : group.notes) {
-            if (note.message.find("does not satisfy") != std::string::npos ||
-                note.message.find("evaluated to false") != std::string::npos) {
-                why = note.message.starts_with("because ") ? note.message.substr(8) : note.message;
-                break;
-            }
-        }
         return {.code = "constraint-not-satisfied",
-                .message = "no '" + name + "' accepts these arguments: " +
-                    (why.empty() ? std::string{"a constraint is not satisfied"} : why)};
+                .message = "no '" + name + "' accepts these arguments: " + unsatisfied(group)};
     }
     if (const auto* note = note_with(group, "no known conversion from")) {
         const auto index = argument_index(note->message);
@@ -362,6 +364,11 @@ auto table() -> const std::map<unsigned, phrase_function>& {
         {diag::ext_init_list_type_narrowing, narrowing},
         {diag::ext_init_list_variable_narrowing, narrowing},
         {diag::ext_init_list_constant_narrowing, narrowing},
+        {diag::err_template_arg_list_constraints_not_satisfied, [](const clang_report_group& group, node_kind) -> phrased {
+            return {.code = "constraint-not-satisfied",
+                    .message = "'" + argument(group.primary, 1) + "' cannot have these template arguments: " +
+                        unsatisfied(group)};
+        }},
         {diag::err_static_assert_failed, static_assertion},
         {diag::err_static_assert_requirement_failed, static_assertion},
     };

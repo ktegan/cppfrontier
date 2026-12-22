@@ -14,6 +14,7 @@
 #include <clang/Basic/DiagnosticSema.h>
 #include <clang/Basic/SourceManager.h>
 #include <clang/Basic/TokenKinds.h>
+#include <clang/Sema/Sema.h>
 #include <llvm/ADT/SmallString.h>
 
 #include <algorithm>
@@ -377,7 +378,8 @@ void diag_translator::HandleDiagnostic(DiagnosticsEngine::Level level, const Dia
     groups_.push_back({std::move(report), {}});
 }
 
-auto diag_translator::translate(ASTContext& context) -> void {
+auto diag_translator::translate(ASTContext& context, Sema& sema) -> void {
+    sema_ = &sema;
     for (; translated_ < groups_.size(); ++translated_) translate_group(groups_[translated_], &context);
 }
 
@@ -522,6 +524,24 @@ auto first_use(std::string_view text, std::size_t begin, std::size_t end, const 
     return result;
 }
 
+// The calls in the body of a CPP2_UFCS lambda's template: each form's.
+class call_collector final : public RecursiveASTVisitor<call_collector> {
+public:
+    auto VisitCallExpr(CallExpr* value) -> bool {
+        if (isa<CXXDependentScopeMemberExpr, UnresolvedLookupExpr>(value->getCallee()->IgnoreParens())) {
+            found.push_back(value);
+        }
+        return true;
+    }
+
+    std::vector<const CallExpr*> found;
+};
+
+auto has_constraint_messages(const lowered_unit& lowered) -> bool {
+    return !lowered.main.constraint_messages.empty() ||
+        std::ranges::any_of(lowered.headers, [](const auto& header) { return !header.constraint_messages.empty(); });
+}
+
 // The type that a structured binding could not take apart, as Clang's
 // error names it, or empty.
 auto undecomposed_type(const clang_report& report) -> std::string {
@@ -559,6 +579,71 @@ auto quoted_names(const std::vector<std::string>& names) -> std::string {
     return result;
 }
 
+}
+
+auto diag_translator::constraint_messages(const clang_report_group& group) const -> std::vector<std::string> {
+    auto result = std::vector<std::string>{};
+    for (const auto& note : group.notes) {
+        const auto* file = note.offset ? &main_ : note.header ? &lowered_.headers[note.header->first] : nullptr;
+        if (file == nullptr || file->constraint_messages.empty() || candidate_note(note.id)) continue;
+        const auto place = placement{*file}.at(note.offset ? *note.offset : note.header->second);
+        if (!place) continue;
+        for (const auto& [span, message] : file->constraint_messages) {
+            if (!(place->position < span.begin) && place->position < span.end &&
+                std::ranges::find(result, message) == result.end()) {
+                result.push_back(message);
+            }
+        }
+    }
+    return result;
+}
+
+auto diag_translator::ufcs_reports(const FunctionDecl& receiver) -> clang_report_group {
+    const auto* record = dyn_cast<ClassTemplateSpecializationDecl>(receiver.getParent());
+    const auto* types = receiver.getTemplateSpecializationArgs();
+    if (record == nullptr || types == nullptr || types->size() != 1 || record->getTemplateArgs().size() < 2) return {};
+    const auto* closure = record->getTemplateArgs()[0].getAsType()->getAsCXXRecordDecl();
+    const auto* form = closure != nullptr && closure->isLambda() ? closure->getLambdaCallOperator() : nullptr;
+    if (form == nullptr) return {};
+    const auto location = closure->getLocation();
+    const auto value = [&](QualType type) -> Expr* {
+        return new (*context_) OpaqueValueExpr{location, type.getNonReferenceType(),
+                                               type->isLValueReferenceType() ? VK_LValue : VK_XValue};
+    };
+    auto* object = value(record->getTemplateArgs()[1].getAsType());
+    auto arguments = SmallVector<Expr*>{};
+    for (const auto& type : types->get(0).pack_elements()) arguments.push_back(value(type.getAsType()));
+
+    // The diagnostics of the calls are groups of their own; a swap keeps the
+    // group being translated where it is.
+    auto parsed = std::vector<clang_report_group>{};
+    std::swap(groups_, parsed);
+    const auto counts = result_.counts;
+    auto calls = call_collector{};
+    calls.TraverseStmt(form->getBody());
+    for (const auto* call : calls.found) {
+        auto* callee = const_cast<Expr*>(call->getCallee()->IgnoreParens());
+        auto passed = arguments;
+        if (const auto* member = dyn_cast<CXXDependentScopeMemberExpr>(callee)) {
+            auto qualifier = CXXScopeSpec{};
+            qualifier.Adopt(member->getQualifierLoc());
+            auto written = TemplateArgumentListInfo{};
+            if (member->hasExplicitTemplateArgs()) member->copyTemplateArgumentsInto(written);
+            const auto reference = sema_->BuildMemberReferenceExpr(
+                object, object->getType(), location, false, qualifier, SourceLocation{}, nullptr,
+                member->getMemberNameInfo(), member->hasExplicitTemplateArgs() ? &written : nullptr, nullptr);
+            if (reference.isInvalid()) continue;
+            callee = reference.get();
+        }
+        else if (isa<UnresolvedLookupExpr>(callee)) passed.insert(passed.begin(), object);
+        else continue;
+        static_cast<void>(sema_->BuildCallExpr(nullptr, callee, location, passed, location));
+    }
+    auto result = clang_report_group{};
+    for (auto& group : groups_) std::ranges::move(group.notes, std::back_inserter(result.notes));
+    std::swap(groups_, parsed);
+    result_.counts = counts;
+    return result;
 }
 
 auto diag_translator::translate_group
@@ -600,6 +685,22 @@ auto diag_translator::translate_at
     auto& output = header ? result_.headers[*header] : result_.diagnostics;
     auto place = offset ? places.at(*offset) : std::nullopt;
     auto phrasing = phrase(group, place ? place->range->node.kind : node_kind::generated);
+    // The message of a constraint that fails says why better than its text.
+    if (primary.level >= DiagnosticsEngine::Error) {
+        auto messages = constraint_messages(group);
+        const auto receiver = std::ranges::find_if(group.notes, [](const clang_report& note) {
+            return note.function == "cpp2::ufcs_receiver::operator()" && note.specialization != nullptr;
+        });
+        if (messages.empty() && phrasing.code == "ufcs-no-viable" && context != nullptr && sema_ != nullptr &&
+            receiver != group.notes.end() && has_constraint_messages(lowered_)) {
+            messages = constraint_messages(ufcs_reports(*receiver->specialization));
+        }
+        if (!messages.empty()) {
+            if (phrasing.code == "constraint-not-satisfied") phrasing.message.resize(phrasing.message.find(": "));
+            phrasing.message += ": " + messages.front();
+            for (const auto& other : std::span{messages}.subspan(1)) phrasing.message += "; " + other;
+        }
+    }
     // `, on line N`: the first use of one of `holders` after `end`, the end
     // of the trait call at `offset`, in its function's body.
     const auto later_line = [&](std::size_t end, const std::vector<std::string>& holders) -> std::string {
@@ -825,7 +926,7 @@ auto compile_lowered(const clang_session& session, const lowered_unit& lowered, 
         .optimization = options.optimization,
         .begin = [&](ASTContext& context) { translator.begin(context); },
         .analyze = [&](ASTContext& context, Sema& sema) {
-            translator.translate(context);
+            translator.translate(context, sema);
             // A parse without errors decides nothing, since every last use it moves
             // compiles, except under `move-only-to-known-callees`.
             if (options.decided &&
@@ -838,7 +939,7 @@ auto compile_lowered(const clang_session& session, const lowered_unit& lowered, 
                 }
             }
             report_unknown_holders(context, lowered);
-            translator.translate(context);
+            translator.translate(context, sema);
             report_delete_through_base(context, lowered);
             if (options.analyze) options.analyze(*bind_facts(lowered, context));
         }};

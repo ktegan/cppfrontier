@@ -1200,6 +1200,13 @@ TEST_CASE("@print pretty-prints the type", "[reflection][print]") {
     CHECK(rejected.printed.empty());
 }
 
+TEST_CASE("@print shows the message of a requires clause", "[reflection][print]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "t: @print type = {\n    f: <T> (this, x: T) requires C<T> else \"a \\\"C\\\"\" = { }\n}\n");
+    INFO(result.printed);
+    CHECK(result.printed.find(" requires (C<T>) else \"a \\\"C\\\"\"") != std::string::npos);
+}
+
 TEST_CASE("@print shows the members the metafunctions generate", "[reflection][print][hunt]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "pt: @value @print type = {\n    public x: int = 0;\n}\n");

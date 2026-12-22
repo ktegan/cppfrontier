@@ -375,7 +375,8 @@ entry here is the reference for its exact rules and implementation.
   `delegate-enclosing-type`); its metafunctions are applied first, so the
   functions they generate are forwarded wherever it is declared.
   Touches `src/reflection.cpp` (`apply_delegate`).
-- [`linear`](experiments/linear.md) (none): `@linear` rejects a copy `operator=` (`linear-copy`),
+- [`linear`](experiments/linear.md) (none): `@linear`, or `@linear<"message">` with a message for a value
+  that is not consumed, rejects a copy `operator=` (`linear-copy`),
   generates a missing memberwise move constructor and move assignment,
   deletes the copy functions, and gives a type that writes no constructor a
   defaulted default constructor; it cannot follow a metafunction that

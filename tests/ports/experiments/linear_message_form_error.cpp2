@@ -1,0 +1,10 @@
+// Experiment linear (docs/EXPERIMENTS.md): the argument of `@linear` is one
+// string literal without interpolations.
+// flags: -experiment=linear
+// expect-error: (7,12): error: the argument of '@linear' is the message for a value that is not consumed
+// expect-error: (8,33): error: '@linear' takes one argument, and '"b"' would be ignored
+
+A: @linear<int> type = { }
+B: @linear<"call close()"     , "b"> type = { }
+
+main: () = { }
