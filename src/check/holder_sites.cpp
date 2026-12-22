@@ -3395,33 +3395,15 @@ private:
     // copy, `q := p` for `p := s&`, refers to what it does, or a part of one
     // whose type is not known not to refer: a member `h.m`, an element
     // `h[i]`, a dereference `h*`, an unwrapped value `h?` (experiment
-    // `try-operator`), a cast `h as T`, or a call of a member function that
-    // returns a part of a view, an iterator or an element, `w.substr(1)`,
-    // `v.begin()`, `v.front()` or a match's `m.prefix()`, also of such a
-    // part, `m.begin()*.second`.
+    // `try-operator`) or a cast `h as T`. A call's result, as `w.substr(1)`,
+    // is a holder by the calls it makes (`holds_iterator` and the callers').
     [[nodiscard]] auto copies_holder(const expression_text& tree, const expression* whole,
                                      scope_point point) const -> bool {
-        static constexpr auto parts = std::array<std::string_view, 15>{
-            "substr", "subspan", "first", "last", "front", "back", "at", "value", "value_or",
-            "prefix", "suffix", "load", "exchange", "get_future", "share"};
         const auto* part = whole;
         while (true) {
             const auto& value = ungrouped(tree.tokens, *part);
             const auto& op = tree.tokens[value.op].text;
-            if (value.kind == expression_kind::call && op == "(" &&
-                value.children.front().kind == expression_kind::member &&
-                tree.tokens[value.children.front().op].text == "." &&
-                value.children.front().children.size() == 2) {
-                const auto& member = value.children.front().children.back();
-                if (!is_single_name(member) ||
-                    (std::ranges::find(parts, tree.tokens[member.first].text) == parts.end() &&
-                     std::ranges::find(iterator_members, tree.tokens[member.first].text) ==
-                         iterator_members.end())) {
-                    return false;
-                }
-                part = &value.children.front().children.front();
-            }
-            else if ((value.kind == expression_kind::member && op == "." &&
+            if ((value.kind == expression_kind::member && op == "." &&
                       value.children.size() == 2) ||
                      value.kind == expression_kind::subscript ||
                      (value.kind == expression_kind::postfix && (op == "*" || op == "?") &&

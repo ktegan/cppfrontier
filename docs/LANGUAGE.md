@@ -2766,15 +2766,13 @@ leaves open.
   may a type with a `std::function` member, which a call may have given a
   capture of an address, `c := pp*;` or `e := d.inner;` for a `bus` with
   callbacks, `callback_part_copy_last_use` port): a member `r.name`, an element `views[0]`, a
-  dereference `o*`, a cast `vh as std::string_view`, or a call of its member `substr`, `subspan`, `first`, `last`, `front`, `back`,
-  `at`, `value`, `value_or`, `prefix`, `suffix` (of a regular expression
-  match, `regex_match_last_use` port), `load`, `exchange` (of a
-  `std::atomic`), `get_future` (of a `std::promise`), `share` (of a
-  `std::future`; `atomic_promise_holder_last_use` port) or an iterator member, `begin`, `end`
-  and their `c`, `r` and `cr` kin, `find`, `lower_bound`, `upper_bound` or `emplace`,
-  `word := rest.substr(0, 4)`, also of such a part, `m.begin()*.second`,
+  dereference `o*` or a cast `vh as std::string_view`,
   refers to what that one refers to, whatever the copy's passing style
-  (`holder_part_last_use` and `holder_member_cast_last_use` ports). Each element of an initializer that is
+  (`holder_part_last_use` and `holder_member_cast_last_use` ports). A call
+  of its member, `word := rest.substr(0, 4)` or `m.begin()*.second`, is a
+  call like any other: the result of a standard or Cpp1 member is a holder
+  whose type decides (Holders decided by type above;
+  `regex_match_last_use` and `atomic_promise_holder_last_use` ports). Each element of an initializer that is
   a list, each argument of an initializer that is a call whose result is
   not known to be a number (not a pointer), and each capture
   `x$` in an initializer, counts as such a whole initializer:
