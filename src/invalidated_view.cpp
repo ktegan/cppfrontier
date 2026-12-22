@@ -858,11 +858,14 @@ private:
     // `referred` or its operand is spelled from another name, as `pp**`.
     // Without `lifetimes`, the change ends no object's lifetime but only
     // moves objects or points elsewhere, so what a handle owns at those
-    // levels or deeper keeps its loans.
+    // levels or deeper keeps its loans. Without `removes`, a marking says the
+    // change removes nothing the objects own, so the borrows stored there
+    // stay (`escaping-store`).
     auto end(facts& facts, const loans& objects, std::uint8_t depth, bool positions, bool conditional,
-             const std::shared_ptr<const ending>& why, const scope_entry* through = nullptr, bool lifetimes = true) -> void {
+             const std::shared_ptr<const ending>& why, const scope_entry* through = nullptr, bool lifetimes = true,
+             bool removes = true) -> void {
         if (objects.empty()) return;
-        if (!conditional && !facts.escapes.empty()) take_escapes(facts, objects, depth, false);
+        if (!conditional && removes && !facts.escapes.empty()) take_escapes(facts, objects, depth, false);
         if (summary_ != nullptr && depth > 0) {
             for (const auto& object : objects) {
                 if (!summarized(object)) continue;
@@ -1542,7 +1545,7 @@ private:
             if (callee.invalidates != invalidation::derived) {
                 if (is_owner && (callee.invalidates == invalidation::all || changing)) {
                     end(facts, value.in, 1, positions, reader.conditional, why, through,
-                        callee.invalidates != invalidation::moves);
+                        callee.invalidates != invalidation::moves, callee.invalidates == invalidation::all);
                 }
                 return;
             }

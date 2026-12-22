@@ -391,9 +391,9 @@ section), and its guarantees that its declarations do not show, each
 group citing its subclause: insertion into a `list`, `forward_list` or associative
 container and `swap` keep everything; insertion into an unordered
 container, `rehash` and `reserve`, and insertion at either end of a
-`deque` keep addresses; `insert`, `emplace` and `insert_range` of a
-`vector` or `deque` remove no element, so they keep what handles among
-the elements own; `std::min`, `std::max` and `std::clamp` return a
+`deque` keep addresses; the insertions of a `vector`, and `insert`,
+`emplace` and `insert_range` of a `deque`, remove no element, so they
+keep what handles among the elements own; `std::min`, `std::max` and `std::clamp` return a
 borrow of their arguments; `unique_ptr::release` keeps everything and
 returns no borrow; the constructors and `reset` of `unique_ptr` and
 `shared_ptr` from a pointer, `free`, `realloc`, `destroy_at`, `destroy`

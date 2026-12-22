@@ -23,8 +23,8 @@ stored there. Each of those leaves the caller an object that refers into
 one that has ended.
 
 The cost: a change that may take a store away is taken to, so a store
-that a later change keeps, as a `push_back` or a `pop_back` that removes
-another element, is not reported.
+that a later change keeps, as a `pop_back` that removes another element,
+is not reported.
 
 ## Prior art
 
@@ -70,5 +70,12 @@ after `remember` returns.
   without taking it away: assigning the place stored into whole, `last =
   "";`, or a change to what holds it that the check takes to invalidate
   borrows of its elements, `views.pop_back();` or `views.clear();`, takes
-  it away, also a `push_back` after it. A store taken away on some path
-  only, as in an `if` branch, is reported.
+  it away, unless a marking says the change removes nothing: a member
+  marked `cpp2::lifetime_const("addresses")` or
+  `cpp2::lifetime_const("handles")`, as the default borrow rules mark the
+  insertions of `std::vector`, `std::deque` and the unordered containers
+  ([invalidated-view.md](invalidated-view.md), Borrow rules files), so
+  `views.push_back(s); views.push_back(t);` keeps the first store. A
+  change by a body without such a marking may remove an element, and so
+  does one by a Cpp2 function. A store taken away on some path only, as in
+  an `if` branch, is reported.

@@ -129,9 +129,22 @@ member: type = {
         cur = "";
     }
 }
+grown_after: (inout views: std::vector<std::string_view>, copy s: std::string) = {
+    views.push_back(s);
+    views.push_back("a literal");
+    _ = views.insert(views.begin(), "another");
+}
+grown_deque: (inout views: std::deque<std::string_view>, copy s: std::string) = {
+    views.push_back(s);
+    views.push_front("a literal");
+}
+cleared: (inout views: std::vector<std::string_view>, copy s: std::string) = {
+    views.push_back(s);
+    views.clear();
+}
 main: () = { }
 )"};
-    CHECK(escapes(source) == std::vector<std::uint32_t>{13, 19, 22});
+    CHECK(escapes(source) == std::vector<std::uint32_t>{13, 19, 22, 34, 39});
 }
 
 TEST_CASE("a borrow that a capture of an address holds is told to capture a copy wherever it goes",
