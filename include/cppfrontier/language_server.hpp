@@ -54,6 +54,19 @@ struct location_response final {
     source_span span;
 };
 
+// What a rename renames, or why it cannot.
+struct rename_response final {
+    // Why the name cannot be renamed; empty when it can.
+    std::string error;
+    // The name at the position, and its text.
+    source_span span;
+    std::string name;
+    // Each name to replace.
+    std::vector<location_response> edits;
+    // What the user should know of a rename, as that it renames one overload.
+    std::string note;
+};
+
 struct document_request final {
     std::string uri;
     std::uint64_t version = 0;
@@ -136,6 +149,18 @@ public:
     [[nodiscard]] auto references(const std::string& uri, std::uint64_t version,
                                   source_position position, bool declaration) const
         -> std::vector<location_response>;
+    // What renaming the name at `position` renames: each name that refers to
+    // what it declares or refers to, in the open documents and in the `.h2`
+    // headers that they include; or why it cannot be renamed, as when what
+    // its references are is not all known.
+    [[nodiscard]] auto prepare_rename(const std::string& uri, std::uint64_t version,
+                                      source_position position) const -> rename_response;
+    // Likewise, to `new_name`, which must not be able to change what a name
+    // refers to.
+    [[nodiscard]] auto rename(const std::string& uri, std::uint64_t version, source_position position,
+                              std::string_view new_name) const -> rename_response;
+    // The workspace folder, whose `.cpp2` and `.h2` files may include a header.
+    auto set_workspace(std::string path) -> void;
     // The bytes of Clang state a document holds: its preamble, and the
     // facts and diagnostics of its last check.
     [[nodiscard]] auto memory(const std::string& uri) const -> std::size_t;

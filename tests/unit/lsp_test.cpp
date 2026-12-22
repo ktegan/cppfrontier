@@ -848,3 +848,54 @@ TEST_CASE("LSP publishes Clang's diagnostics in a header under the header's URI"
     CHECK(params.find("uri")->as_string() == header);
     CHECK(params.find("diagnostics")->as_array().empty());
 }
+
+TEST_CASE("LSP renames a name in the open documents, or fails naming why", "[lsp][facts][rename]") {
+    auto server = lsp::session{};
+    const auto uri = std::string{"file:///work/renamed.cpp2"};
+    auto replies = server.handle(request(1, "initialize", json::object{}));
+    const auto capabilities = *parse(replies.at(0)).find("result")->find("capabilities");
+    CHECK(capabilities.find("renameProvider")->find("prepareProvider")->as_bool());
+    const auto text = std::string{
+        "f: (x: int) -> int = x;\n"
+        "f: (x: std::string) -> int = 0;\n"
+        "main: () -> int = { /* \xC3\xA9 */ n := 1; return f(n) + n; }\n"};
+    server.handle(notify("textDocument/didOpen", json::object{{"textDocument",
+        json::object{{"uri", uri}, {"version", 1}, {"text", text}}}}));
+    server.check();
+    const auto document = json::object{{"uri", uri}};
+
+    replies = server.handle(request(2, "textDocument/prepareRename", json::object{
+        {"textDocument", document}, {"position", position(2, 29)}}));
+    REQUIRE(replies.size() == 1);
+    const auto prepared = *parse(replies[0]).find("result");
+    CHECK(range_of(*prepared.find("range")) == std::vector<double>{2, 28, 2, 29});
+    CHECK(prepared.find("placeholder")->as_string() == "n");
+
+    replies = server.handle(request(3, "textDocument/rename", json::object{
+        {"textDocument", document}, {"position", position(2, 28)}, {"newName", "count"}}));
+    REQUIRE(replies.size() == 1);
+    const auto changes = *parse(replies[0]).find("result")->find("changes");
+    const auto& edits = changes.find(uri)->as_array();
+    REQUIRE(edits.size() == 3);
+    CHECK(range_of(*edits[0].find("range")) == std::vector<double>{2, 28, 2, 29});
+    CHECK(range_of(*edits[1].find("range")) == std::vector<double>{2, 45, 2, 46});
+    CHECK(range_of(*edits[2].find("range")) == std::vector<double>{2, 50, 2, 51});
+    CHECK(edits[0].find("newText")->as_string() == "count");
+
+    // One overload of several: the reply follows a message saying so.
+    replies = server.handle(request(4, "textDocument/rename", json::object{
+        {"textDocument", document}, {"position", position(0, 0)}, {"newName", "g"}}));
+    REQUIRE(replies.size() == 2);
+    const auto message = parse(replies[0]);
+    CHECK(message.find("method")->as_string() == "window/showMessage");
+    CHECK_THAT(message.find("params")->find("message")->as_string(),
+               Catch::Matchers::ContainsSubstring("1 other overload keeps the name"));
+    CHECK(parse(replies[1]).find("result")->find("changes")->find(uri)->as_array().size() == 2);
+
+    replies = server.handle(request(5, "textDocument/rename", json::object{
+        {"textDocument", document}, {"position", position(2, 28)}, {"newName", "return"}}));
+    REQUIRE(replies.size() == 1);
+    const auto error = *parse(replies[0]).find("error");
+    CHECK(error.find("code")->as_number() == -32803);
+    CHECK_THAT(error.find("message")->as_string(), Catch::Matchers::ContainsSubstring("'return' is a keyword"));
+}

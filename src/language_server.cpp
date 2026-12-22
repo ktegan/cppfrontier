@@ -1,4 +1,5 @@
 #include <cppfrontier/language_server.hpp>
+#include <cppfrontier/token.hpp>
 #include <cppfrontier/translator.hpp>
 
 #include <algorithm>
@@ -147,6 +148,12 @@ struct fact_entry final {
     bool call = false;
     // The name of a declaration, which refers to nothing else.
     bool declares = false;
+    // Whether the instantiations of a template's dependent name refer to
+    // different declarations, of which `target` is the first's.
+    bool several = false;
+    // Whether its type is a class that Cpp2 code does not declare, whose
+    // members are not known here, or is not known.
+    bool foreign_type = false;
     std::optional<fact_target> target;
     std::string hover;
 };
@@ -159,6 +166,9 @@ struct check_result final {
     // Clang's diagnostics on each lowered header, by its canonical path.
     std::map<std::string, std::vector<diagnostic>> headers;
     std::vector<fact_entry> facts;
+    // The facts of each lowered header, by its canonical path, from the last
+    // check that parsed every body.
+    std::map<std::string, std::vector<fact_entry>> header_facts;
     // The lowered headers it read.
     std::vector<clang_file> files;
 };
@@ -172,6 +182,13 @@ auto split_lines(std::string_view text) -> std::vector<std::string> {
         if (newline == std::string_view::npos) break;
         text.remove_prefix(newline + (text.substr(newline).starts_with("\r\n") ? 2 : 1));
     }
+    return lines;
+}
+
+// The lines of a header's `text`, whose columns do not count a byte order mark.
+auto header_lines_of(std::string_view text) -> std::vector<std::string> {
+    auto lines = split_lines(text);
+    if (lines.front().starts_with("\xEF\xBB\xBF")) lines.front().erase(0, 3);
     return lines;
 }
 
@@ -525,18 +542,22 @@ auto spelled(const std::vector<std::string>& lines, source_span span, std::strin
     return {{span.begin.line, *found}, {span.begin.line, *found + static_cast<std::uint32_t>(name.size())}};
 }
 
-// The facts of the Cpp2 names, types and calls of a document that Clang bound.
+// The facts of the Cpp2 names, types and calls of a document, and of its
+// lowered headers, that Clang bound.
 class fact_reader final {
 public:
-    fact_reader(const clang_facts& known, const std::vector<std::string>& lines, std::string document,
+    // `lines` holds the lines of each file: the document's, then each header's.
+    fact_reader(const clang_facts& known, std::vector<const std::vector<std::string>*> lines, std::string document,
                 std::vector<std::string> headers)
-        : known_{known}, lines_{lines}, document_{std::move(document)}, headers_{std::move(headers)} {}
+        : known_{known}, lines_{std::move(lines)}, document_{std::move(document)}, headers_{std::move(headers)} {}
 
-    auto entries() const -> std::vector<fact_entry> {
-        auto result = std::vector<fact_entry>{};
+    // The entries of each file whose lines it holds: the document's, then
+    // each header's. A target in the file itself has an empty path.
+    auto entries() const -> std::vector<std::vector<fact_entry>> {
+        auto result = std::vector<std::vector<fact_entry>>(lines_.size());
         for (const auto& node : known_.nodes()) {
-            if (node.file != 0) continue;
-            if (auto entry = entry_of(node)) result.push_back(std::move(*entry));
+            if (node.file >= lines_.size()) continue;
+            if (auto entry = entry_of(node)) result[node.file].push_back(std::move(*entry));
         }
         return result;
     }
@@ -592,6 +613,7 @@ private:
             return value.source == binding_source::declaration;
         });
         auto [text, referred] = describe(node, pattern_context);
+        const auto file = node.file;
         // A dependent name of a template's pattern: what each instantiation says.
         if (text.empty() || !known_.type_of(node, pattern_context)) {
             auto contexts = std::vector<context_id>{};
@@ -605,38 +627,48 @@ private:
                 auto [instantiated, found] = describe(node, context);
                 if (instantiated.empty()) continue;
                 if (!referred) referred = found;
+                else if (found && *found != *referred) entry.several = true;
                 if (!text.empty()) text += "\n";
                 text += "in " + known_.context_name(context) + ": " + instantiated;
             }
         }
         if (text.empty()) return std::nullopt;
         entry.hover = std::move(text);
-        if (referred) entry.target = target_of(known_.decl(*referred));
+        if (referred) entry.target = target_of(known_.decl(*referred), file);
+        const auto type = known_.type_of(node, pattern_context);
+        const auto named = type ? known_.type(*type).declaration : std::optional<decl_ref>{};
+        entry.foreign_type = !type || (named && !known_.decl(*named).cpp2);
         // A name declares what it binds when it is within the declaration.
         entry.declares = declaration && (!entry.target || (entry.target->path.empty() &&
             entry.target->span.begin <= entry.span.begin && entry.span.begin <= entry.target->span.end));
-        entry.name = entry.target ? spelled(lines_, entry.span, entry.target->name, !entry.call) : entry.span;
+        entry.name = entry.target ? spelled(*lines_[file], entry.span, entry.target->name, !entry.call) : entry.span;
         return entry;
     }
 
-    auto target_of(const decl_info& declaration) const -> std::optional<fact_target> {
+    // The path of file `file`, as `entries` numbers them.
+    auto path_of(std::uint32_t file) const -> const std::string& {
+        return file == 0 ? document_ : headers_[file - 1];
+    }
+
+    // What `declaration` is to file `from`.
+    auto target_of(const decl_info& declaration, std::uint32_t from) const -> std::optional<fact_target> {
         auto result = fact_target{.name = unqualified(declaration.qualified_name)};
         if (declaration.cpp2) {
             const auto file = declaration.cpp2->file;
-            if (file > headers_.size()) return std::nullopt;
-            result.path = file == 0 ? std::string{} : headers_[file - 1];
+            if (file > headers_.size() || (file == 0 && from != 0 && document_.empty())) return std::nullopt;
+            if (file != from) result.path = path_of(file);
             result.span = declaration.cpp2->span;
             return result;
         }
         if (declaration.file.empty() || declaration.line == 0) return std::nullopt;
         result.path = canonical_path(declaration.file);
-        if (result.path == document_) result.path.clear();
+        if (result.path == path_of(from)) result.path.clear();
         result.span = {{declaration.line, 0}, {declaration.line, 0}};
         return result;
     }
 
     const clang_facts& known_;
-    const std::vector<std::string>& lines_;
+    std::vector<const std::vector<std::string>*> lines_;
     std::string document_;
     // The canonical path of each lowered header.
     std::vector<std::string> headers_;
@@ -764,6 +796,282 @@ auto written_declaration(const ir_program& program, const fact_target& target, s
     return result;
 }
 
+// Where a declaration's name is: the file that declares it, by its canonical
+// path (an untitled document's URI), and the name's first character.
+struct declaration_place final {
+    std::string file;
+    source_position at;
+    auto operator==(const declaration_place&) const -> bool = default;
+};
+
+// Where a declaration that begins at `at` spells `name`: `at`, or the first
+// `name` after it on its line, as a member's after `public`.
+auto name_place(const std::vector<std::string>& lines, source_position at, std::string_view name) -> source_position {
+    const auto line = line_at(lines, at.line);
+    if (word_at(line, at.column) == name) return at;
+    const auto columns = word_columns(line, name);
+    const auto after = std::ranges::find_if(columns, [&](std::uint32_t column) { return column > at.column; });
+    return after != columns.end() ? source_position{at.line, *after} : at;
+}
+
+// A file that rename searches: an open document, or a header one includes.
+struct searched_file final {
+    std::string uri;
+    // The canonical path; empty for a document that is not a file.
+    std::string path;
+    std::vector<std::string> lines;
+    const translation_result* translation = nullptr;
+    // Clang's facts of its names; null when none are current, as `unbound` says.
+    const std::vector<fact_entry>* facts = nullptr;
+    std::string unbound;
+    definitions bound;
+    std::vector<source_line> categories;
+
+    [[nodiscard]] auto key() const -> const std::string& { return path.empty() ? uri : path; }
+    // `name` at `at`, for a message.
+    [[nodiscard]] auto place(std::string_view name, source_position at) const -> std::string {
+        return "'" + std::string{name} + "' at " + std::filesystem::path{key()}.filename().string() + ":" +
+               std::to_string(at.line) + ":" + std::to_string(at.column);
+    }
+};
+
+// How a word of a file is written: in Cpp2 code, as a name or within an
+// interpolation `(...)$`; as a Cpp2 keyword; on a Cpp1 line or in a directive
+// other than an include; or in a comment or a string.
+enum class word_use : std::uint8_t { code, keyword, cpp1, text };
+
+// Whether offset `at` of a string literal's `text` is inside an interpolation `(...)$`.
+auto interpolated(std::string_view text, std::size_t at) -> bool {
+    for (auto close = text.find(")$"); close != std::string_view::npos; close = text.find(")$", close + 2)) {
+        auto depth = 0;
+        for (auto open = close; open-- > 0;) {
+            if (text[open] == ')') ++depth;
+            else if (text[open] == '(' && depth-- == 0) {
+                if (open < at && at < close) return true;
+                break;
+            }
+        }
+    }
+    return false;
+}
+
+// How `line`, a Cpp1 line or a directive, writes the word at 0-based `at`:
+// in a comment or a literal, or else as Cpp1 code. An `#include`, `#pragma`
+// or `import` names no declaration.
+auto cpp1_use(std::string_view line, std::size_t at) -> word_use {
+    auto code = line;
+    code.remove_prefix(std::min(code.find_first_not_of(" \t"), code.size()));
+    if (code.starts_with('#')) {
+        code.remove_prefix(1);
+        code.remove_prefix(std::min(code.find_first_not_of(" \t"), code.size()));
+        if (code.starts_with("include") || code.starts_with("pragma") || code.starts_with("import")) {
+            return word_use::text;
+        }
+    }
+    if (code.starts_with("import ") || code.starts_with("export import ")) return word_use::text;
+    auto quote = '\0';
+    for (auto index = std::size_t{0}; index < at; ++index) {
+        if (quote != '\0') {
+            if (line[index] == '\\') ++index;
+            else if (line[index] == quote) quote = '\0';
+        }
+        else if (line[index] == '"' || line[index] == '\'') quote = line[index];
+        else if (line.substr(index, 2) == "//") return word_use::text;
+    }
+    return quote != '\0' ? word_use::text : word_use::cpp1;
+}
+
+auto use_of(const searched_file& file, source_position position) -> word_use {
+    const auto index = static_cast<std::size_t>(position.line) - 1;
+    if (index >= file.categories.size()) return word_use::text;
+    const auto category = file.categories[index].category;
+    if (category == source_category::cpp1 || category == source_category::preprocessor) {
+        return cpp1_use(line_at(file.lines, position.line), position.column - 1);
+    }
+    if (category != source_category::cpp2) return word_use::text;
+    // The innermost token: a function expression's follow the token that names it.
+    const token* inner = nullptr;
+    for (const auto& value : file.translation->tokens) {
+        if (value.span.begin <= position && position < value.span.end &&
+            (inner == nullptr || inner->span.begin < value.span.begin || value.span.end < inner->span.end)) {
+            inner = &value;
+        }
+    }
+    if (inner == nullptr) return word_use::text;
+    const auto& found = *inner;
+    switch (found.kind) {
+    case token_kind::identifier:
+    case token_kind::pointer_dereference: return word_use::code;
+    case token_kind::keyword: return word_use::keyword;
+    case token_kind::string_literal:
+        return found.span.begin.line == position.line &&
+                       interpolated(found.text, position.column - found.span.begin.column)
+                   ? word_use::code
+                   : word_use::text;
+    default: return word_use::text;
+    }
+}
+
+// The columns [begin, end) of the word around 1-based `column` of `line`, or
+// of the word that ends there.
+auto word_around(std::string_view line, std::uint32_t column)
+    -> std::optional<std::pair<std::uint32_t, std::uint32_t>> {
+    auto at = std::min<std::size_t>(column == 0 ? 0 : column - 1, line.size());
+    if ((at == line.size() || !word_character(line[at])) && at > 0 && word_character(line[at - 1])) --at;
+    if (at == line.size() || !word_character(line[at])) return std::nullopt;
+    auto begin = at;
+    while (begin > 0 && word_character(line[begin - 1])) --begin;
+    auto end = at;
+    while (end < line.size() && word_character(line[end])) ++end;
+    return std::pair{static_cast<std::uint32_t>(begin + 1), static_cast<std::uint32_t>(end + 1)};
+}
+
+// Why `name` cannot name a declaration, or empty when it can.
+auto new_name_error(std::string_view name) -> std::string {
+    const auto quoted = "'" + std::string{name} + "'";
+    if (name.empty() || std::isdigit(static_cast<unsigned char>(name.front())) != 0 ||
+        !std::ranges::all_of(name, word_character)) {
+        return quoted + " is not an identifier";
+    }
+    // The words Cpp2's grammar gives a meaning in some place, as `in` and `is`.
+    constexpr std::string_view contextual[] = {"copy", "inout", "out", "in_ref", "forward_ref", "is", "as",
+                                               "inspect", "final", "override", "virtual", "implicit", "throws",
+                                               "pre", "post", "assert", "finally"};
+    if (is_cpp2_keyword(name) || is_cpp1_reserved_name(name) ||
+        std::ranges::find(contextual, name) != std::end(contextual)) {
+        return quoted + " is a keyword";
+    }
+    if (name == "_") return "'_' declares no name";
+    // Reserved for the implementation, and for the translator's own names.
+    if (name.find("__") != std::string_view::npos ||
+        (name.size() > 1 && name[0] == '_' && std::isupper(static_cast<unsigned char>(name[1])) != 0)) {
+        return quoted + " is reserved for the implementation";
+    }
+    return {};
+}
+
+// The file a line `#include "path"` or `#include <path>` names, by its file name.
+auto included_name(std::string_view line) -> std::optional<std::string> {
+    line.remove_prefix(std::min(line.find_first_not_of(" \t"), line.size()));
+    if (!line.starts_with('#')) return std::nullopt;
+    line.remove_prefix(1);
+    line.remove_prefix(std::min(line.find_first_not_of(" \t"), line.size()));
+    if (!line.starts_with("include")) return std::nullopt;
+    line.remove_prefix(7);
+    line.remove_prefix(std::min(line.find_first_not_of(" \t"), line.size()));
+    if (line.empty() || (line.front() != '"' && line.front() != '<')) return std::nullopt;
+    const auto close = line.find(line.front() == '"' ? '"' : '>', 1);
+    if (close == std::string_view::npos) return std::nullopt;
+    return std::filesystem::path{std::string{line.substr(1, close - 1)}}.filename().string();
+}
+
+// The `.cpp2` and `.h2` files under `root`, but in a directory whose name
+// begins with `.`, that include the header at canonical `header`, directly or
+// through other headers, as the file names they include say; but those in
+// `searched`.
+auto including_files(const std::string& root, const std::string& header, const std::set<std::string>& searched)
+    -> std::vector<std::string> {
+    namespace fs = std::filesystem;
+    struct file final {
+        std::string path;
+        std::vector<std::string> includes;
+        bool includes_header = false;
+    };
+    auto files = std::vector<file>{};
+    auto error = std::error_code{};
+    for (auto at = fs::recursive_directory_iterator{root, fs::directory_options::skip_permission_denied, error};
+         !error && at != fs::recursive_directory_iterator{}; at.increment(error)) {
+        if (at->is_directory(error)) {
+            if (at->path().filename().string().starts_with('.')) at.disable_recursion_pending();
+            continue;
+        }
+        if (at->path().extension() != ".cpp2" && at->path().extension() != ".h2") continue;
+        auto value = file{.path = canonical_path(at->path().string()), .includes = {}};
+        auto input = std::ifstream{at->path(), std::ios::binary};
+        for (auto line = std::string{}; std::getline(input, line);) {
+            if (auto name = included_name(line)) value.includes.push_back(std::move(*name));
+        }
+        files.push_back(std::move(value));
+    }
+    auto names = std::set<std::string>{fs::path{header}.filename().string()};
+    for (auto changed = true; changed;) {
+        changed = false;
+        for (auto& value : files) {
+            if (value.includes_header || value.path == header ||
+                std::ranges::none_of(value.includes, [&](const std::string& name) { return names.contains(name); })) {
+                continue;
+            }
+            value.includes_header = changed = true;
+            if (value.path.ends_with(".h2")) names.insert(fs::path{value.path}.filename().string());
+        }
+    }
+    auto result = std::vector<std::string>{};
+    for (const auto& value : files) {
+        if (value.includes_header && !searched.contains(value.path)) result.push_back(value.path);
+    }
+    std::ranges::sort(result);
+    return result;
+}
+
+// The declaration of `id` among `declarations` and their members, and the
+// declaration whose member it is.
+auto find_declaration(const std::vector<ir_declaration>& declarations, symbol_id id,
+                      const ir_declaration* owner = nullptr)
+    -> std::pair<const ir_declaration*, const ir_declaration*> {
+    for (const auto& value : declarations) {
+        if (value.symbol == id) return {&value, owner};
+        if (const auto found = find_declaration(value.members, id, &value); found.first != nullptr) return found;
+    }
+    return {nullptr, nullptr};
+}
+
+// The innermost declaration among `declarations` and their members whose span holds `position`.
+auto declaration_around(const std::vector<ir_declaration>& declarations, source_position position)
+    -> const ir_declaration* {
+    for (const auto& value : declarations) {
+        if (value.is_generated || position < value.span.begin || value.span.end < position) continue;
+        const auto* inner = declaration_around(value.members, position);
+        return inner != nullptr ? inner : &value;
+    }
+    return nullptr;
+}
+
+// Whether a member function `virtual`, `override` or `final` named `name` is among `declarations`.
+auto declares_virtual(const std::vector<ir_declaration>& declarations, std::string_view name) -> bool {
+    return std::ranges::any_of(declarations, [&](const ir_declaration& value) {
+        const auto specified = value.kind == declaration_kind::function && value.name == name &&
+                               !value.parameters.empty() &&
+                               value.parameters.front().this_specifier != virtual_specifier::none;
+        return specified || declares_virtual(value.members, name);
+    });
+}
+
+// The metafunctions whose members a rename keeps: they neither make members
+// of names derived from a member's nor match members by name.
+constexpr std::string_view renamable_metafunctions[] = {
+    "value", "weakly_ordered_value", "partially_ordered_value", "ordered", "weakly_ordered", "partially_ordered",
+    "basic_value", "copyable", "copy_constructible", "hashable", "struct", "noncopyable", "cpp1_rule_of_zero",
+    "print", "enum", "flag_enum"};
+
+// Whether the name at `place` of `file`, whose line is `text`, is called by
+// UFCS, `x.name(...)`, on an object whose type is not known, or is a class
+// that Cpp2 code does not declare.
+auto ufcs_object_unknown(const searched_file& file, std::string_view text, source_position place) -> bool {
+    auto before = text.substr(0, place.column - 1);
+    while (!before.empty() && (before.back() == ' ' || before.back() == '\t')) before.remove_suffix(1);
+    if (!before.ends_with('.') || before.ends_with("..")) return false;
+    const auto dot = static_cast<std::uint32_t>(before.size());
+    // The object: the outermost entry that ends at the `.`.
+    const fact_entry* object = nullptr;
+    for (const auto& value : *file.facts) {
+        if (value.span.end.line == place.line && value.span.end.column == dot &&
+            (object == nullptr || value.span.begin < object->span.begin)) {
+            object = &value;
+        }
+    }
+    return object == nullptr || object->foreign_type;
+}
+
 struct language_server::state final {
     struct document final {
         std::uint64_t version = 0;
@@ -807,6 +1115,8 @@ struct language_server::state final {
     };
 
     translation_options options;
+    // The workspace folder, where the files that may include a header are.
+    std::string workspace;
     std::unique_ptr<clang_session> session;
     std::map<std::string, document> documents;
     std::map<std::string, header> headers;
@@ -828,6 +1138,315 @@ struct language_server::state final {
         auto text = std::ostringstream{};
         text << input.rdbuf();
         return text.str();
+    }
+
+    // What the name at `position` of a file refers to: the file's `bound`
+    // definitions, then what Clang found, then the translator's name lookup.
+    // A path is empty for the file itself.
+    auto definition(const std::vector<std::string>& lines, const ir_program& program, const definitions& bound,
+                    const std::vector<fact_entry>& facts, source_position position) const -> definition_response {
+        for (const auto& [use, defined] : bound) {
+            if (use.begin <= position && position <= use.end) return defined.value_or(definition_response{});
+        }
+        if (const auto* entry = entry_at(facts, position)) {
+            if (entry->declares) return {};
+            if (entry->target) {
+                auto target = *entry->target;
+                auto header = target.path.empty() ? std::vector<std::string>{}
+                                                  : header_lines_of(header_text(target.path).value_or(""));
+                const auto& in = target.path.empty() ? lines : header;
+                const auto line = line_at(in, target.span.begin.line);
+                // A declaration whose node does not begin with its name, as a
+                // member's after `public`, is the source declaration of its name.
+                if (target.path.empty() &&
+                    (target.span.begin.column == 0 || word_at(line, target.span.begin.column) != target.name)) {
+                    if (const auto* written = written_declaration(program, target, position)) {
+                        return definition_of(program, *written);
+                    }
+                }
+                // Else it is its name on its first line.
+                const auto columns = word_columns(line, target.name);
+                const auto after = std::ranges::find_if(columns, [&](std::uint32_t column) {
+                    return column >= target.span.begin.column;
+                });
+                if (target.span.begin.column == 0) target.span.begin.column = columns.empty() ? 1 : columns.front();
+                else if (word_at(line, target.span.begin.column) != target.name && after != columns.end()) {
+                    target.span.begin.column = *after;
+                }
+                auto end = target.span.begin;
+                if (word_at(line, end.column) == target.name) end.column += static_cast<std::uint32_t>(target.name.size());
+                return {true, {target.span.begin, end}, target.path, {}};
+            }
+        }
+        return name_lookup(program, lines, position);
+    }
+
+    // The files rename searches: the open documents, then the lowered
+    // headers they include that are not open, with the facts of the first
+    // current check of an including document that parsed every body.
+    auto searched_files() const -> std::vector<searched_file> {
+        auto result = std::vector<searched_file>{};
+        const auto categories = [&](const std::string& text) {
+            return source_text::from_bytes(text, options.experiments).lines();
+        };
+        for (const auto& [uri, open] : documents) {
+            const auto current = open.checkable && !open.unchecked;
+            result.push_back({.uri = uri, .path = open.path, .lines = open.lines, .translation = &open.translation,
+                              .facts = current ? &open.facts : nullptr,
+                              .unbound = open.checkable ? "is not checked yet" : "has errors",
+                              .bound = open.bound, .categories = categories(open.source)});
+        }
+        for (const auto& [uri, open] : documents) {
+            if (!open.checkable || open.unchecked || !open.checked) continue;
+            for (const auto& path : open.header_paths) {
+                const auto known = std::ranges::find(result, path, &searched_file::path);
+                const auto facts = open.checked->header_facts.find(path);
+                const auto* found = facts != open.checked->header_facts.end() ? &facts->second : nullptr;
+                if (known != result.end()) {
+                    if (known->facts == nullptr && found != nullptr && !documents.contains(known->uri)) {
+                        known->facts = found;
+                    }
+                    continue;
+                }
+                const auto& header = headers.at(path);
+                auto bound = definitions{};
+                try {
+                    bound = bound_definitions(header.translated, header.text);
+                }
+                catch (...) {
+                    bound.clear();
+                }
+                result.push_back({.uri = uri_of(path), .path = path, .lines = header_lines_of(header.text),
+                                  .translation = &header.translated, .facts = found,
+                                  .unbound = "is not checked whole yet", .bound = std::move(bound),
+                                  .categories = categories(header.text)});
+            }
+        }
+        return result;
+    }
+
+    // The declaration the name at `position` of `file` declares or refers to.
+    auto declaration_of(const searched_file& file, source_position position) const -> std::optional<declaration_place> {
+        const auto& facts = *file.facts;
+        const auto* entry = entry_at(facts, position);
+        // A template's name whose instantiations refer to different declarations.
+        if (entry != nullptr && entry->several) return std::nullopt;
+        const auto& program = file.translation->program;
+        const auto found = definition(file.lines, program, file.bound, facts, position);
+        if (found.found) {
+            if (!found.path.empty()) return declaration_place{found.path, found.span.begin};
+            const auto name = word_at(line_at(file.lines, position.line), position.column);
+            return declaration_place{file.key(), name_place(file.lines, found.span.begin, name)};
+        }
+        const auto declares =
+            std::ranges::any_of(file.bound, [&](const auto& value) {
+                return value.first.begin == position && !value.second;
+            }) ||
+            (entry != nullptr && entry->declares && entry->name.begin == position) ||
+            std::ranges::any_of(program.symbols, [&](const symbol& value) {
+                return !value.generated && !value.included &&
+                       name_place(file.lines, value.span.begin, value.name) == position;
+            });
+        if (declares) return declaration_place{file.key(), position};
+        return std::nullopt;
+    }
+
+    // What renaming the name at `position` of `uri` renames, or why it cannot be renamed; to `new_name`, when given.
+    auto rename(const std::string& uri, std::uint64_t version, source_position position,
+                std::optional<std::string_view> new_name) const -> rename_response {
+        auto result = rename_response{};
+        const auto failed = [&](std::string message) {
+            return rename_response{.error = std::move(message), .span = result.span, .name = result.name, .edits = {},
+                                   .note = {}};
+        };
+        const auto open = documents.find(uri);
+        if (open == documents.end() || open->second.version != version) {
+            return failed("The document is not open at this version");
+        }
+        const auto files = searched_files();
+        const auto& here = *std::ranges::find(files, uri, &searched_file::uri);
+        const auto line = line_at(here.lines, position.line);
+        const auto word = word_around(line, position.column);
+        if (!word) return failed("No name is at this position");
+        const auto at = source_position{position.line, word->first};
+        const auto name = std::string{line.substr(word->first - 1, word->second - word->first)};
+        result.span = {at, {position.line, word->second}};
+        result.name = name;
+        const auto quoted = "'" + name + "'";
+        switch (use_of(here, at)) {
+        case word_use::keyword: return failed(quoted + " is a keyword");
+        case word_use::cpp1: return failed(quoted + " is on a Cpp1 line, whose names rename does not resolve");
+        case word_use::text: return failed(quoted + " is in a comment or a string, not a name");
+        case word_use::code: break;
+        }
+        if (here.facts == nullptr) {
+            return failed("The document " + here.unbound + ", so what its names refer to is not known");
+        }
+        const auto target = declaration_of(here, at);
+        if (!target) return failed("What " + quoted + " declares or refers to is not known");
+        const auto declaring = std::ranges::find_if(files, [&](const searched_file& file) {
+            return file.key() == target->file;
+        });
+        if (declaring == files.end()) {
+            return failed(quoted + " is declared in " + target->file +
+                          ", which is not an open document or a .h2 header that one includes");
+        }
+        const auto category = target->at.line <= declaring->categories.size()
+            ? declaring->categories[target->at.line - 1].category : source_category::empty;
+        if (category != source_category::cpp2) return failed(quoted + " is declared on a Cpp1 line");
+        const auto& program = declaring->translation->program;
+        const auto symbol = std::ranges::find_if(program.symbols, [&](const cppfrontier::symbol& value) {
+            return !value.included && value.name == name &&
+                   name_place(declaring->lines, value.span.begin, name) == target->at;
+        });
+        const auto spelled = word_at(line_at(declaring->lines, target->at.line), target->at.column) == name;
+        if (!spelled || (symbol != program.symbols.end() && symbol->generated)) {
+            return failed(quoted + " is generated by a metafunction or the translator, not declared in the source");
+        }
+        if (symbol == program.symbols.end()) return failed("The declaration of " + quoted + " is not known");
+        // A member a metafunction replaces has no declaration of its own, only its type's.
+        const auto declared = find_declaration(program.declarations, symbol->id).first;
+        const auto* owner = find_declaration(program.declarations, symbol->parent).first;
+        const auto in_type = owner != nullptr && owner->kind == declaration_kind::type;
+        if (in_type) {
+            for (const auto& applied : owner->metaclasses) {
+                if (std::ranges::find(renamable_metafunctions, applied) == std::end(renamable_metafunctions)) {
+                    return failed(quoted + " is a member of a type that @" + applied +
+                                  " applies to, which may make or match members by its name");
+                }
+            }
+        }
+        const auto scopes = scope_model{program};
+        const auto& entries = scopes.entries();
+        const auto found_entry = std::ranges::find(entries, symbol->id, &scope_model::entry::symbol);
+        const auto* entry = found_entry != entries.end() ? &*found_entry : nullptr;
+        if (entry == nullptr && !in_type) return failed("The declaration of " + quoted + " is not known");
+        const auto function = declared != nullptr && declared->kind == declaration_kind::function;
+        if (function && in_type) {
+            const auto owner_entry = std::ranges::find(entries, owner->symbol, &scope_model::entry::symbol);
+            const auto has_base = owner_entry != entries.end() && !owner_entry->bases.empty();
+            if (has_base || std::ranges::any_of(files, [&](const searched_file& file) {
+                    return declares_virtual(file.translation->program.declarations, name);
+                })) {
+                return failed(quoted + " is a member function that may override, or be overridden by, "
+                              "functions of its name in other types");
+            }
+        }
+        // What may include a header is in the workspace.
+        if (target->file.ends_with(".h2")) {
+            if (workspace.empty()) {
+                return failed(quoted + " is declared in a header, and without a workspace folder the files "
+                              "that include it are not known");
+            }
+            auto searched = std::set<std::string>{};
+            for (const auto& file : files) searched.insert(file.key());
+            if (const auto others = including_files(workspace, target->file, searched); !others.empty()) {
+                return failed(quoted + " is declared in a header that " + others.front() +
+                              (others.size() > 1 ? " and " + std::to_string(others.size() - 1) + " other files" : "") +
+                              " include, which rename searches only once open");
+            }
+        }
+        const auto free_function = function && !in_type;
+        auto ufcs_unknown = std::optional<std::string>{};
+        for (const auto& file : files) {
+            for (const auto& value : file.translation->tokens) {
+                if (value.escaped_identifier && value.text == name) {
+                    return failed(file.place("__identifier__" + name, value.span.begin) +
+                                  " names it escaped, which rename does not rewrite");
+                }
+            }
+            for (std::uint32_t number = 1; number <= file.lines.size(); ++number) {
+                const auto& text = file.lines[number - 1];
+                for (const auto column : word_columns(text, name)) {
+                    const auto place = source_position{number, column};
+                    switch (use_of(file, place)) {
+                    case word_use::keyword:
+                    case word_use::text: continue;
+                    case word_use::cpp1:
+                        return failed(file.place(name, place) +
+                                      " is on a Cpp1 line, whose names rename does not resolve");
+                    case word_use::code: break;
+                    }
+                    if (file.facts == nullptr) {
+                        return failed(file.place(name, place) + " is in a file that " + file.unbound +
+                                      ", so what it refers to is not known");
+                    }
+                    const auto refers = declaration_of(file, place);
+                    if (!refers) return failed("What " + file.place(name, place) + " refers to is not known");
+                    if (*refers != *target) continue;
+                    // A UFCS call `x.f()` of a function calls a member `f` of
+                    // the object's type in its place.
+                    if (free_function && !ufcs_unknown && ufcs_object_unknown(file, text, place)) {
+                        ufcs_unknown = file.place(name, place);
+                    }
+                    result.edits.push_back({file.uri, documents.contains(file.uri) ? std::string{} : file.path,
+                                            {place, {number, column + static_cast<std::uint32_t>(name.size())}}});
+                }
+            }
+        }
+        std::ranges::sort(result.edits, {}, [](const location_response& value) {
+            return std::tuple{value.uri, value.span.begin};
+        });
+        // A reference that spells the name otherwise, as a generated accessor's.
+        for (const auto& file : files) {
+            if (file.facts == nullptr) continue;
+            for (const auto& value : *file.facts) {
+                if (!value.target ||
+                    (value.target->path.empty() ? file.key() : value.target->path) != target->file) {
+                    continue;
+                }
+                const auto& span = value.target->span;
+                if (span.begin.column == 0 ? span.begin.line != target->at.line
+                                           : target->at < span.begin || span.end < target->at) {
+                    continue;
+                }
+                if (declaration_of(file, value.name.begin) != target) continue;
+                if (std::ranges::none_of(result.edits, [&](const location_response& edit) {
+                        return edit.uri == file.uri && edit.span.begin == value.name.begin;
+                    })) {
+                    return failed(file.place(file.lines.empty() ? name : std::string{word_at(line_at(file.lines,
+                                      value.name.begin.line), value.name.begin.column)}, value.name.begin) +
+                                  " refers to it by another name, which rename does not rewrite");
+                }
+            }
+        }
+        if (!new_name || *new_name == name) return result;
+        if (auto error = new_name_error(*new_name); !error.empty()) return failed(std::move(error));
+        // The new name must not be written where the renamed declaration
+        // could change what it refers to: in the declaration around a local,
+        // and anywhere for another declaration.
+        using kind = scope_model::entry_kind;
+        const auto local = entry != nullptr &&
+            (entry->kind == kind::parameter || entry->kind == kind::statement_parameter ||
+             entry->kind == kind::template_parameter ||
+             (scopes.kind_of(entry->scope) != scope_model::scope_kind::namespace_scope &&
+              scopes.kind_of(entry->scope) != scope_model::scope_kind::type));
+        const auto* around = local ? declaration_around(program.declarations, target->at) : nullptr;
+        if (around != nullptr && around == declared) around = nullptr;
+        for (const auto& file : files) {
+            if (around != nullptr && &file != &*declaring) continue;
+            for (std::uint32_t number = 1; number <= file.lines.size(); ++number) {
+                for (const auto column : word_columns(file.lines[number - 1], *new_name)) {
+                    const auto place = source_position{number, column};
+                    const auto use = use_of(file, place);
+                    if (use != word_use::code && use != word_use::cpp1) continue;
+                    if (around != nullptr && (place < around->span.begin || around->span.end < place)) continue;
+                    return failed(file.place(*new_name, place) + " is already written where the renamed " + quoted +
+                                  " could change what it refers to");
+                }
+            }
+        }
+        if (ufcs_unknown) {
+            return failed(*ufcs_unknown + " is a UFCS call on an object whose type's members are not known here, "
+                          "which a member of the new name would take");
+        }
+        if (entry != nullptr && entry->kind == kind::function) {
+            if (const auto others = scopes.overloads(*entry).size() - 1; others > 0) {
+                result.note = "Renamed only the " + quoted + " this name refers to; " + std::to_string(others) +
+                              (others == 1 ? " other overload keeps" : " other overloads keep") + " the name";
+            }
+        }
+        return result;
     }
 
     // Translates the headers `value` includes for Clang, as the command line does.
@@ -901,7 +1520,20 @@ struct language_server::state final {
         // The typed checks of the document, and of its headers when every
         // body is parsed.
         const auto analyze = [&](const clang_facts& known) {
-            result.facts = fact_reader{known, value.lines, value.path, value.header_paths}.entries();
+            // A check of some bodies keeps the headers' facts of the last whole check.
+            auto header_lines = std::vector<std::vector<std::string>>{};
+            if (whole) {
+                for (const auto& path : value.header_paths) {
+                    header_lines.push_back(header_lines_of(headers.at(path).text));
+                }
+            }
+            auto lines = std::vector<const std::vector<std::string>*>{&value.lines};
+            for (const auto& header : header_lines) lines.push_back(&header);
+            auto entries = fact_reader{known, std::move(lines), value.path, value.header_paths}.entries();
+            result.facts = std::move(entries.front());
+            for (std::size_t file = 1; file < entries.size(); ++file) {
+                result.header_facts[value.header_paths[file - 1]] = std::move(entries[file]);
+            }
             auto results = std::vector<const translation_result*>{&translation};
             for (const auto& path : value.header_paths) results.push_back(&headers.at(path).translated);
             auto facts = std::vector<file_facts>{};
@@ -940,7 +1572,10 @@ struct language_server::state final {
             std::stable_sort(list.begin(), list.end(), compare_by_source);
             if (!list.empty()) result.headers[value.header_paths[index]] = std::move(list);
         }
-        if (!whole && value.checked) result = merged(*value.checked, value.change, bodies, std::move(result));
+        if (!whole && value.checked) {
+            result = merged(*value.checked, value.change, bodies, std::move(result));
+            result.header_facts = value.checked->header_facts;
+        }
         auto changed = std::vector<std::string>{uri};
         const auto add_headers = [&](const check_result& checked) {
             for (const auto& [path, list] : checked.headers) {
@@ -1199,49 +1834,11 @@ auto language_server::goto_definition(const std::string& uri, std::uint64_t vers
     const auto found = state_->documents.find(uri);
     if (found == state_->documents.end() || found->second.version != version) return {};
     const auto& document = found->second;
+    auto definition = state_->definition(document.lines, document.translation.program, document.bound,
+                                         document.facts, position);
     // A definition in another file is in the first open document at its path, if one is.
-    const auto located = [&](definition_response definition) {
-        if (!definition.path.empty()) definition.uri = state_->uri_of(definition.path);
-        return definition;
-    };
-    const auto& program = document.translation.program;
-    for (const auto& [use, definition] : document.bound) {
-        if (use.begin <= position && position <= use.end) return definition ? located(*definition) : definition_response{};
-    }
-    // What Clang found that the name refers to.
-    if (const auto* entry = entry_at(document.facts, position)) {
-        if (entry->declares) return {};
-        if (entry->target) {
-            auto target = *entry->target;
-            auto header = target.path.empty() ? std::vector<std::string>{}
-                : split_lines(state_->header_text(target.path).value_or(""));
-            // Columns do not count a byte order mark.
-            if (!header.empty() && header.front().starts_with("\xEF\xBB\xBF")) header.front().erase(0, 3);
-            const auto& lines = target.path.empty() ? document.lines : header;
-            const auto line = line_at(lines, target.span.begin.line);
-            // A declaration whose node does not begin with its name, as a
-            // member's after `public`, is the source declaration of its name.
-            if (target.path.empty() &&
-                (target.span.begin.column == 0 || word_at(line, target.span.begin.column) != target.name)) {
-                if (const auto* written = written_declaration(program, target, position)) {
-                    return located(definition_of(program, *written));
-                }
-            }
-            // Else it is its name on its first line.
-            const auto columns = word_columns(line, target.name);
-            const auto after = std::ranges::find_if(columns, [&](std::uint32_t column) {
-                return column >= target.span.begin.column;
-            });
-            if (target.span.begin.column == 0) target.span.begin.column = columns.empty() ? 1 : columns.front();
-            else if (word_at(line, target.span.begin.column) != target.name && after != columns.end()) {
-                target.span.begin.column = *after;
-            }
-            auto end = target.span.begin;
-            if (word_at(line, end.column) == target.name) end.column += static_cast<std::uint32_t>(target.name.size());
-            return located({true, {target.span.begin, end}, target.path, {}});
-        }
-    }
-    return located(name_lookup(program, document.lines, position));
+    if (!definition.path.empty()) definition.uri = state_->uri_of(definition.path);
+    return definition;
 }
 
 auto language_server::hover(const std::string& uri, std::uint64_t version, source_position position) const
@@ -1303,6 +1900,20 @@ auto language_server::references(const std::string& uri, std::uint64_t version, 
     return result;
 }
 
+auto language_server::prepare_rename(const std::string& uri, std::uint64_t version, source_position position) const
+    -> rename_response {
+    return state_->rename(uri, version, position, std::nullopt);
+}
+
+auto language_server::rename(const std::string& uri, std::uint64_t version, source_position position,
+                             std::string_view new_name) const -> rename_response {
+    return state_->rename(uri, version, position, new_name);
+}
+
+auto language_server::set_workspace(std::string path) -> void {
+    state_->workspace = std::move(path);
+}
+
 auto language_server::memory(const std::string& uri) const -> std::size_t {
     const auto found = state_->documents.find(uri);
     if (found == state_->documents.end()) return 0;
@@ -1329,6 +1940,7 @@ auto language_server::memory(const std::string& uri) const -> std::size_t {
         bytes += facts(document.checked->facts) + diagnostics(document.checked->diagnostics);
         for (const auto& line : document.checked->lines) bytes += sizeof(line) + line.size();
         for (const auto& [path, values] : document.checked->headers) bytes += diagnostics(values);
+        for (const auto& [path, values] : document.checked->header_facts) bytes += facts(values);
     }
     // The lowered text a later check reads.
     const auto& lowered = document.translation.lowered.main;

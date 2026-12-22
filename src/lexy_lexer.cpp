@@ -570,6 +570,10 @@ auto unlexable_message(std::string_view text) -> std::string {
 
 }
 
+auto is_cpp2_keyword(std::string_view value) noexcept -> bool {
+    return classify(value) == token_kind::keyword;
+}
+
 auto is_contextual_name(const token& value) noexcept -> bool {
     if (value.kind == token_kind::identifier) return true;
     if (value.kind != token_kind::keyword) return false;

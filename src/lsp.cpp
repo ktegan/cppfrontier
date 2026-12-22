@@ -96,6 +96,10 @@ struct invalid_params final {
     std::string message = "Invalid params";
 };
 struct unknown_method final {};
+// A request that the server cannot carry out, as a rename it rejects.
+struct request_failed final {
+    std::string message;
+};
 
 auto member(const json::value& value, std::string_view key) -> const json::value& {
     const auto* found = value.find(key);
@@ -389,6 +393,7 @@ auto session::dispatch(const std::string& method, const json::value& params,
             for (auto& path : *paths) path = (root_path / path).string();
         }
         server_ = language_server{std::move(options)};
+        if (!root_path.empty()) server_.set_workspace(root_path.string());
         initialized_ = true;
         const auto* capabilities = params.find("capabilities");
         const auto* workspace = capabilities != nullptr ? capabilities->find("workspace") : nullptr;
@@ -400,7 +405,8 @@ auto session::dispatch(const std::string& method, const json::value& params,
             {"capabilities", json::object{{"positionEncoding", "utf-16"},
                 {"textDocumentSync", json::object{{"openClose", true}, {"change", 1}}},
                 {"documentSymbolProvider", true}, {"definitionProvider", true},
-                {"hoverProvider", true}, {"referencesProvider", true}}},
+                {"hoverProvider", true}, {"referencesProvider", true},
+                {"renameProvider", json::object{{"prepareProvider", true}}}}},
             {"serverInfo", json::object{{"name", "cppfrontier"}, {"version", CPPFRONTIER_VERSION}}}};
     }
     if (method == "shutdown") {
@@ -441,7 +447,8 @@ auto session::dispatch(const std::string& method, const json::value& params,
     }
     constexpr std::string_view document_methods[] = {"textDocument/didOpen",
         "textDocument/didChange", "textDocument/didClose", "textDocument/documentSymbol",
-        "textDocument/definition", "textDocument/hover", "textDocument/references"};
+        "textDocument/definition", "textDocument/hover", "textDocument/references",
+        "textDocument/prepareRename", "textDocument/rename"};
     if (std::ranges::find(document_methods, method) == std::end(document_methods)) {
         throw unknown_method{};
     }
@@ -508,6 +515,28 @@ auto session::dispatch(const std::string& method, const json::value& params,
             {"contents", json::object{{"kind", "markdown"}, {"value", "```cpp2\n" + hover.text + "\n```"}}},
             {"range", to_lsp(file, hover.span)}};
     }
+    if (method == "textDocument/prepareRename" || method == "textDocument/rename") {
+        const auto prepare = method == "textDocument/prepareRename";
+        const auto renamed = prepare ? server_.prepare_rename(uri, file.version, *position)
+                                     : server_.rename(uri, file.version, *position, string_member(params, "newName"));
+        if (!renamed.error.empty()) throw request_failed{renamed.error};
+        if (prepare) return json::object{{"range", to_lsp(file, renamed.span)}, {"placeholder", renamed.name}};
+        auto changes = std::map<std::string, json::array>{};
+        auto files = std::map<std::string, document>{};
+        for (const auto& edit : renamed.edits) {
+            auto at = files.find(edit.uri);
+            if (at == files.end()) at = files.emplace(edit.uri, lines_of(edit.uri, edit.path)).first;
+            changes[edit.uri].push_back(json::object{{"range", to_lsp(at->second, edit.span)},
+                                                     {"newText", string_member(params, "newName")}});
+        }
+        if (!renamed.note.empty()) {
+            notifications.push_back(notification("window/showMessage",
+                json::object{{"type", 3}, {"message", renamed.note}}));
+        }
+        auto result = json::object{};
+        for (auto& [changed, edits] : changes) result.emplace_back(changed, std::move(edits));
+        return json::object{{"changes", std::move(result)}};
+    }
     const auto* context = params.find("context");
     const auto* declaration = context != nullptr ? context->find("includeDeclaration") : nullptr;
     auto locations = json::array{};
@@ -568,6 +597,9 @@ auto session::respond(std::string_view message) -> std::vector<std::string> {
     }
     catch (const invalid_params& failure) {
         if (request) replies.push_back(error_response(*id, -32602, failure.message));
+    }
+    catch (const request_failed& failure) {
+        if (request) replies.push_back(error_response(*id, -32803, failure.message));
     }
     catch (const unknown_method&) {
         if (request) replies.push_back(error_response(*id, -32601, "Method not found: " + name));

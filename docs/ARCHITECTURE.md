@@ -684,7 +684,7 @@ The project, its namespace, include paths and targets are named
   optional `finish` step runs on each result in the worker that translated
   it.
 - `src/language_server.cpp`: in-process document snapshots, symbols,
-  diagnostics, go to definition, hover and references; with `src/lsp.cpp`
+  diagnostics, go to definition, hover, references and rename; with `src/lsp.cpp`
   it is the `cppfrontier_lsp` library. A document's included `.h2` headers
   are searched beside its file and in the `-I` directories of
   `initializationOptions.flags`, and an open document's text is used for a header
@@ -742,6 +742,41 @@ The project, its namespace, include paths and targets are named
   of the open document at its path, else a `file:` URI). References are
   the entries of the open documents that refer to the same declaration,
   with the declaration's definition when asked.
+
+  Rename searches the open documents and the lowered `.h2` headers that
+  they include (with the header facts of an including document's last
+  check that parsed every body); no other file is read for references. A
+  name is renamed where it is the declaration's name or a name, member,
+  capture `x$` or interpolation `(x)$` whose definition is that
+  declaration; each occurrence of the name in Cpp2 code of a searched file
+  must resolve (through the bindings, Clang's facts or the translator's
+  lookup, as definition does), and every fact entry that refers to the
+  declaration must be at one of those occurrences. It is rejected, with
+  the reason, for: a position on a keyword, a comment or a string; a
+  document with errors or not checked yet; a name whose target is not
+  known, or whose instantiations of a template refer to different
+  declarations; a declaration outside the searched files (a Cpp1 header,
+  the standard library), on a Cpp1 line, or that a metafunction or the
+  translator generates; a member of a type with a metafunction that makes
+  or matches members by name (all but `@value`, the `@ordered` family,
+  `@basic_value`, `@copyable`, `@copy_constructible`, `@hashable`,
+  `@struct`, `@noncopyable`, `@cpp1_rule_of_zero`, `@print`, `@enum` and
+  `@flag_enum`); a member function of a type with bases, or with the name
+  of any `virtual`, `override` or `final` function; a `.h2` declaration
+  without a workspace folder, or that a `.cpp2` or `.h2` file under the
+  workspace includes (by file name, transitively, outside directories
+  beginning with `.`) that is not open; any occurrence on a Cpp1 line, in a
+  file without current facts, or spelled `__identifier__`; a new name that
+  is not an identifier, is a Cpp2 or Cpp1 keyword or a contextual word
+  (`in`, `is`, `as`, `final`, ...), `_`, or reserved (`__`, `_Upper`); a
+  new name already written in code where the change could rebind a name:
+  within the declaration enclosing a local, parameter or template
+  parameter, and anywhere in the searched files for another declaration;
+  and a free function called by UFCS (`x.f()`) on an object whose type is
+  unknown or a class not declared in Cpp2, whose member of the new name
+  would be called instead. Renaming one function of an overload set
+  renames that function only, with a note saying how many keep the name.
+  Cpp2 has no named arguments or designated initializers to rename.
 - `include/cppfrontier/lsp.hpp`, `src/lsp.cpp`, `src/lsp_main.cpp`: the
   `cppfrontier-lsp` executable, a JSON-RPC 2.0 adapter over `language_server`
   on standard input and output with `Content-Length` framing. It handles
@@ -763,8 +798,13 @@ The project, its namespace, include paths and targets are named
   `textDocument/didOpen`/`didChange`/`didClose` (each publishing
   diagnostics), `workspace/didChangeWatchedFiles` (a change to a header
   that is not open republishes the open documents that include it), `textDocument/documentSymbol` (flat `SymbolInformation`), and
-  `textDocument/definition`, `textDocument/hover` (Markdown) and
-  `textDocument/references`. Opened and changed documents are translated
+  `textDocument/definition`, `textDocument/hover` (Markdown),
+  `textDocument/references`, and `textDocument/prepareRename` and
+  `textDocument/rename` (a `WorkspaceEdit` of `changes` by URI; a rejected
+  rename is error `-32803`, `RequestFailed`, whose message gives the
+  reason, and a rename of one overload is preceded by a
+  `window/showMessage` saying so); the workspace folder is the first of
+  `workspaceFolders`, else `rootUri`. Opened and changed documents are translated
   once no further input waits or before a message that opens or changes no
   document, so a burst of changes translates the latest text of each, then
   each open document that includes one and was not translated after it,

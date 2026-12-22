@@ -300,6 +300,13 @@ public:
     // The parameter `name` of the function `function`.
     [[nodiscard]] auto parameter_of(symbol_id function, std::string_view name) const
         -> const entry*;
+    // Every entry of the program's scopes.
+    [[nodiscard]] auto entries() const noexcept -> const std::vector<entry>& { return entries_; }
+    // The kind of `scope`, the scope that encloses it, and the source it spans.
+    [[nodiscard]] auto kind_of(std::size_t scope) const -> scope_kind { return scopes_[scope].kind; }
+    [[nodiscard]] auto spans_of(std::size_t scope) const -> const std::vector<source_span>& {
+        return scopes_[scope].spans;
+    }
 
 private:
     // What a lookup finds: any entry; before `::`, only a namespace or a

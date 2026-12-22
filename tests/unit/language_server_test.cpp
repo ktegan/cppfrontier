@@ -1422,3 +1422,166 @@ TEST_CASE("language server reports a last use moved past a holder whose Cpp1 cla
     CHECK(issues[0].span.begin.line == 6);
     CHECK(issues[0].message.starts_with("'s' is moved at its last use while 'h' is used later, on line 7,"));
 }
+
+namespace {
+
+// Each edit of a rename as "line:column", or its error.
+auto renamed(const cppfrontier::rename_response& value) -> std::vector<std::string> {
+    if (!value.error.empty()) return {"error: " + value.error};
+    auto result = std::vector<std::string>{};
+    for (const auto& edit : value.edits) {
+        result.push_back(std::to_string(edit.span.begin.line) + ":" + std::to_string(edit.span.begin.column));
+    }
+    return result;
+}
+
+}
+
+TEST_CASE("language server renames each name that refers to a declaration", "[language-server][rename]") {
+    const auto source = std::string{
+        "widget: type = {\n"
+        "    public count: int = 0;\n"
+        "    bump: (inout this) = { this.count += 1; count += 1; }\n"
+        "}\n"
+        "twice: (w: widget) -> int = w.count * 2;\n"
+        "show: <T> (x: T) -> T = x;\n"
+        "main: () -> int = {\n"
+        "    w: widget = ();\n"
+        "    n := w.twice();\n"
+        "    f := :() -> int = n$ + 1;\n"
+        "    s: std::string = \"(n)$ items\";\n"
+        "    return twice(w) + f() + show(n); // n twice\n"
+        "}\n"};
+    const auto uri = std::string{"file:///rename.cpp2"};
+    cppfrontier::language_server server;
+    server.open_document({uri, 1, source});
+    REQUIRE(server.diagnostics(uri, 1).empty());
+    const auto rename = [&](std::uint32_t line, std::uint32_t column, std::string_view name) {
+        return renamed(server.rename(uri, 1, {line, column}, name));
+    };
+    using names = std::vector<std::string>;
+    // A local, captured, interpolated and passed, not in a comment.
+    CHECK(rename(9, 5, "total") == names{"9:5", "10:23", "11:24", "12:34"});
+    // A member, through `this.` and implicitly, and after `.`.
+    CHECK(rename(5, 31, "items") == names{"2:12", "3:33", "3:45", "5:31"});
+    // A function, called by UFCS on an object of a Cpp2 type.
+    CHECK(rename(9, 12, "double_it") == names{"5:1", "9:12", "12:12"});
+    // A template parameter.
+    CHECK(rename(6, 15, "U") == names{"6:8", "6:15", "6:21"});
+    const auto prepared = server.prepare_rename(uri, 1, {9, 6});
+    CHECK(prepared.error.empty());
+    CHECK(prepared.name == "n");
+    CHECK(prepared.span.begin.column == 5);
+    CHECK(prepared.span.end.column == 6);
+}
+
+TEST_CASE("language server rejects a rename whose names it cannot all resolve or keep",
+          "[language-server][rename]") {
+    const auto source = std::string{
+        "shape: type = { area: (virtual this) -> int = 0; }\n"
+        "choice: @union type = { a: int; b: double; }\n"
+        "color: @enum type = { red; green; }\n"
+        "size2: (s: std::string) -> int = 2;\n"
+        "f: (x: int) -> int = x;\n"
+        "f: (x: std::string) -> int = 0;\n"
+        "main: () -> int = {\n"
+        "    s: std::string = ();\n"
+        "    c := color::red;\n"
+        "    k := 1;\n"
+        "    return s.size2() + f(1) + f(s) + c.to_string().ssize() + k;\n"
+        "}\n"};
+    const auto uri = std::string{"file:///rejected.cpp2"};
+    cppfrontier::language_server server;
+    server.open_document({uri, 1, source});
+    REQUIRE(server.diagnostics(uri, 1).empty());
+    const auto error = [&](std::uint32_t line, std::uint32_t column, std::string_view name) {
+        return server.rename(uri, 1, {line, column}, name).error;
+    };
+    using Catch::Matchers::ContainsSubstring;
+    CHECK_THAT(error(1, 8, "x"), ContainsSubstring("'type' is a keyword"));
+    CHECK_THAT(error(10, 5, "if"), ContainsSubstring("'if' is a keyword"));
+    CHECK_THAT(error(10, 5, "1k"), ContainsSubstring("not an identifier"));
+    CHECK_THAT(error(10, 5, "__k"), ContainsSubstring("reserved"));
+    CHECK_THAT(error(10, 5, "s"), ContainsSubstring("'s' at rejected.cpp2:8:5 is already written"));
+    CHECK_THAT(error(5, 1, "size2"), ContainsSubstring("is already written"));
+    CHECK_THAT(error(8, 13, "text"), ContainsSubstring("is declared in"));
+    CHECK_THAT(error(1, 17, "size"), ContainsSubstring("may override"));
+    CHECK_THAT(error(2, 25, "first"), ContainsSubstring("@union"));
+    CHECK_THAT(error(11, 40, "name"), ContainsSubstring("generated"));
+    CHECK_THAT(error(4, 1, "length2"), ContainsSubstring("UFCS call"));
+    CHECK(server.prepare_rename(uri, 1, {4, 1}).error.empty());
+    CHECK_THAT(error(12, 1, "x"), ContainsSubstring("No name"));
+    CHECK_THAT(error(11, 70, "x"), ContainsSubstring("No name"));
+    // An enumerator, through its type.
+    CHECK(renamed(server.rename(uri, 1, {9, 17}, "crimson")) == std::vector<std::string>{"3:23", "9:17"});
+    // One overload, which the note names.
+    const auto overload = server.rename(uri, 1, {11, 24}, "g");
+    CHECK(renamed(overload) == std::vector<std::string>{"5:1", "11:24"});
+    CHECK_THAT(overload.note, ContainsSubstring("1 other overload keeps the name"));
+}
+
+TEST_CASE("language server rejects a rename of a name a template's instantiations bind differently",
+          "[language-server][rename]") {
+    const auto source = std::string{
+        "a: type = { go: (this) -> int = 1; }\n"
+        "b: type = { go: (this) -> int = 2; }\n"
+        "call_it: <T> (t: T) -> int = t.go();\n"
+        "main: () -> int = call_it(a()) + call_it(b());\n"};
+    const auto uri = std::string{"file:///dependent.cpp2"};
+    cppfrontier::language_server server;
+    server.open_document({uri, 1, source});
+    REQUIRE(server.diagnostics(uri, 1).empty());
+    CHECK_THAT(server.rename(uri, 1, {1, 13}, "run").error,
+               Catch::Matchers::ContainsSubstring("'go' at dependent.cpp2:3:32"));
+}
+
+TEST_CASE("language server rejects a rename on a Cpp1 line and of a Cpp1 declaration",
+          "[language-server][rename]") {
+    const auto source = std::string{
+        "int twice(int x) { return x * 2; }\n"
+        "g: () -> int = twice(1);\n"
+        "h: () -> int = 2;\n"
+        "int use_h() { return h(); }\n"};
+    const auto uri = std::string{"file:///mixed.cpp2"};
+    cppfrontier::language_server server;
+    server.open_document({uri, 1, source});
+    REQUIRE(server.diagnostics(uri, 1).empty());
+    using Catch::Matchers::ContainsSubstring;
+    CHECK_THAT(server.rename(uri, 1, {2, 16}, "thrice").error, ContainsSubstring("declared on a Cpp1 line"));
+    CHECK_THAT(server.rename(uri, 1, {1, 6}, "thrice").error, ContainsSubstring("Cpp1 line"));
+    CHECK_THAT(server.rename(uri, 1, {3, 1}, "k").error, ContainsSubstring("'h' at mixed.cpp2:4:22 is on a Cpp1 line"));
+}
+
+TEST_CASE("language server renames a header's declaration in the files that include it",
+          "[language-server][rename][headers]") {
+    const auto root = test_support::scratch_dir("cppfrontier-rename-header");
+    test_support::write_file(root / "h.h2", "// h\nN: namespace = { make: () -> int = 1; }\n");
+    const auto main = "file://" + (root / "main.cpp2").string();
+    const auto text = std::string{"#include \"h.h2\"\nmain: () -> int = N::make() + N::make();\n"};
+    cppfrontier::language_server server;
+    server.open_document({main, 1, text});
+    REQUIRE(server.diagnostics(main, 1).empty());
+    using Catch::Matchers::ContainsSubstring;
+    // Without a workspace, what includes the header is not known.
+    CHECK_THAT(server.rename(main, 1, {2, 23}, "build").error, ContainsSubstring("without a workspace folder"));
+    server.set_workspace(root.string());
+    auto result = server.rename(main, 1, {2, 23}, "build");
+    REQUIRE(result.error.empty());
+    auto places = std::vector<std::string>{};
+    for (const auto& edit : result.edits) {
+        places.push_back(std::filesystem::path{edit.uri}.filename().string() + ":" + std::to_string(edit.span.begin.line) +
+                         ":" + std::to_string(edit.span.begin.column));
+    }
+    CHECK(places == std::vector<std::string>{"h.h2:2:18", "main.cpp2:2:22", "main.cpp2:2:34"});
+    CHECK(result.edits.front().path == (root / "h.h2").string());
+    // Another file that includes it, which is not open.
+    test_support::write_file(root / "other.cpp2", "#include \"h.h2\"\ng: () -> int = N::make();\n");
+    CHECK_THAT(server.rename(main, 1, {2, 23}, "build").error, ContainsSubstring("other.cpp2"));
+    server.open_document({"file://" + (root / "other.cpp2").string(), 1, "#include \"h.h2\"\ng: () -> int = N::make();\n"});
+    const auto both = server.rename(main, 1, {2, 23}, "build");
+    CHECK(both.error.empty());
+    CHECK(both.edits.size() == 4);
+    // A document with errors.
+    server.open_document({main, 2, "#include \"h.h2\"\nmain: () -> int = N::make(;\n"});
+    CHECK_THAT(server.rename(main, 2, {2, 23}, "build").error, ContainsSubstring("has errors"));
+}
