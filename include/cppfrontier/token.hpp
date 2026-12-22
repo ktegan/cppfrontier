@@ -31,6 +31,8 @@ struct token final {
 using token_list = std::vector<token>;
 
 [[nodiscard]] auto is_cpp2_keyword(std::string_view value) noexcept -> bool;
+// The words the lexer reads as Cpp2 keywords.
+[[nodiscard]] auto cpp2_keywords() -> std::vector<std::string_view>;
 [[nodiscard]] auto is_contextual_name(const token& value) noexcept -> bool;
 [[nodiscard]] auto is_cpp2_name(const token& value) noexcept -> bool;
 [[nodiscard]] auto is_declaration_name(const token& value) noexcept -> bool;

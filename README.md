@@ -80,7 +80,7 @@ The build produces `build/cppfrontier`, which takes upstream cppfront's flags
 (`cppfrontier -help`; `stdout` as the path of `-output`, `-source-map` or `-MF`
 writes to the stream), and `build/cppfrontier-lsp`, a Language Server Protocol
 server on standard input and output, whose diagnostics, definitions, hover,
-references and rename come from the translator and Clang; its `initialize` request's
+references, rename and completion come from the translator and Clang; its `initialize` request's
 `initializationOptions: {"flags": ["-checked-arithmetic", ...]}` takes the
 command line's flags that set the checks. `-experiment=list` lists
 the opt-in language experiments.

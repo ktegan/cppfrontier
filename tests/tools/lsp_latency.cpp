@@ -7,6 +7,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -23,7 +24,8 @@
 // machine was saturated (a load average of at least the number of hardware
 // threads), when an edit takes 300 ms or more. It also measures edits of
 // declarations' first lines, which check the declarations that refer to them
-// again, or the whole text, and are not limited.
+// again, or the whole text, and are not limited; and completion after `x.`
+// in a function body that does not parse, which the 300 ms limit applies to too.
 namespace {
 
 using clock_type = std::chrono::steady_clock;
@@ -257,6 +259,38 @@ auto main(int argc, char** argv) -> int {
         session.check();
         pause();
     }
+    // Completion after `name.` in `name.;`, which does not parse, of a local
+    // declared on each edited line, until the items arrive.
+    auto worst_completion = 0.0;
+    for (const auto index : edits) {
+        const auto original = lines[index];
+        const auto name_begin = original.find_first_not_of(' ');
+        const auto name = original.substr(name_begin, original.find(" := ") - name_begin);
+        auto least = 1e9;
+        auto items = std::size_t{0};
+        for (auto repeat = 0; repeat < 3; ++repeat) {
+            lines[index] = original + " " + name + ".;";
+            start = clock_type::now();
+            change();
+            const auto completed = session.handle(message("textDocument/completion",
+                object{{"textDocument", object{{"uri", uri}}},
+                       {"position", object{{"line", static_cast<double>(index)},
+                                           {"character", static_cast<double>(lines[index].size() - 1)}}}},
+                1000 + repeat));
+            least = std::min(least, milliseconds(clock_type::now() - start));
+            const auto parsed = completed.empty() ? std::nullopt : cppfrontier::json::parse(completed.back());
+            const auto* result = parsed ? parsed->find("result") : nullptr;
+            const auto* found = result != nullptr ? result->find("items") : nullptr;
+            items = found != nullptr ? found->as_array().size() : 0;
+            lines[index] = original;
+            change();
+            session.check();
+            pause();
+        }
+        worst_completion = std::max(worst_completion, least);
+        std::cout << "completion after '" << name << ".' on line " << index + 1 << ": " << least << " ms, " << items
+                  << " items\n";
+    }
     std::ranges::sort(clocks);
     if (!clocks.empty()) {
         std::cout << "core clock before an edit: " << clocks.front() << "-" << clocks.back() << " GHz, median "
@@ -280,14 +314,15 @@ auto main(int argc, char** argv) -> int {
         failed = true;
         std::cout << "FAIL: an edit took " << worst_ratio << " of a whole recheck's time\n";
     }
-    if (worst >= 300) {
+    for (const auto& [what, time] : {std::pair{"an edit", worst}, std::pair{"a completion", worst_completion}}) {
+        if (time < 300) continue;
         if (load >= std::thread::hardware_concurrency()) {
-            std::cout << "an edit took " << worst << " ms at load " << load
+            std::cout << what << " took " << time << " ms at load " << load
                       << ", where the 300 ms limit is not applied\n";
         }
         else {
             failed = true;
-            std::cout << "FAIL: an edit took " << worst << " ms\n";
+            std::cout << "FAIL: " << what << " took " << time << " ms\n";
         }
     }
     return failed ? 1 : 0;

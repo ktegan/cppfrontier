@@ -302,6 +302,15 @@ public:
         -> const entry*;
     // Every entry of the program's scopes.
     [[nodiscard]] auto entries() const noexcept -> const std::vector<entry>& { return entries_; }
+    // The entries unqualified lookup at `point` may find, innermost scope
+    // first: of each enclosing scope (of an ordered one, those declared at or
+    // before the point), of the bases declared here of an enclosing type, and
+    // of the namespaces that using-directives nominate. A name may repeat,
+    // where an inner one hides an outer.
+    [[nodiscard]] auto visible(scope_point point) const -> std::vector<const entry*>;
+    // The members of the namespace or type `owner` names, and those of its
+    // bases declared here.
+    [[nodiscard]] auto members_of(const entry& owner) const -> std::vector<const entry*>;
     // The kind of `scope`, the scope that encloses it, and the source it spans.
     [[nodiscard]] auto kind_of(std::size_t scope) const -> scope_kind { return scopes_[scope].kind; }
     [[nodiscard]] auto spans_of(std::size_t scope) const -> const std::vector<source_span>& {

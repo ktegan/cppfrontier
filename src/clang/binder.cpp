@@ -303,6 +303,7 @@ public:
           unit_{unit}, combined_{concatenated(unit)}, lowered_{combined_ ? *combined_ : unit.main}, tree_{lowered_},
           result_{result}, ufcs_{context}, shapes_{context, unit.rules.get()} {
         result_.effects_ = std::make_shared<body_summaries>(context, unit.rules);
+        result_.context_ = &context;
         auto base = static_cast<std::uint32_t>(unit.main.text.size());
         for (const auto& header : unit.headers) {
             bases_.push_back(base);
@@ -1273,6 +1274,10 @@ private:
         }
         entry.owns = ownership_of(value);
         entry.unqualified = canonical.getUnqualifiedType().getAsString(policy);
+        entry.clang_type = key;
+        if (const auto* record = canonical.getNonReferenceType()->getAsCXXRecordDecl(); record && !record->isLambda()) {
+            entry.class_key = canonical.getNonReferenceType().getUnqualifiedType().getAsString(policy);
+        }
         entry.info.refers = shapes_.refers(canonical);
         entry.info.may_refer = shapes_.refers(canonical, true);
         entry.info.holds = holds_of(object);
@@ -1892,6 +1897,79 @@ private:
     std::unordered_map<const FunctionDecl*, context_id> function_contexts_;
     std::vector<std::pair<std::size_t, std::uint32_t>> pending_entities_;
 };
+
+auto clang_facts::class_key(type_ref value) const -> const std::string& { return types_.at(value).class_key; }
+
+auto clang_facts::members(type_ref value) const -> std::vector<class_member> {
+    auto result = std::vector<class_member>{};
+    const auto& entry = types_.at(value);
+    if (context_ == nullptr || entry.class_key.empty()) return result;
+    const auto type = QualType::getFromOpaquePtr(entry.clang_type).getCanonicalType().getNonReferenceType();
+    const auto* record = type->getAsCXXRecordDecl();
+    if (record == nullptr || !record->hasDefinition()) return result;
+    // A base's member of a name the class or a nearer base declares is hidden.
+    auto hidden = std::set<std::string>{};
+    auto searched = std::vector<std::pair<const CXXRecordDecl*, bool>>{{record->getDefinition(), true}};
+    auto seen = std::set<const CXXRecordDecl*>{};
+    const auto spelled = [&](QualType written) { return cpp2_type_name(written, *context_); };
+    const auto signature = [&](const FunctionDecl& function) {
+        constexpr std::string_view names[] = {"in", "inout", "out", "move", "forward", "copy"};
+        auto text = std::string{"("};
+        for (const auto* parameter : function.parameters()) {
+            if (text.size() > 1) text += ", ";
+            text += names[static_cast<std::size_t>(passing_of(parameter))];
+            text += " " + spelled(parameter->getType());
+        }
+        text += ")";
+        if (!function.getReturnType()->isVoidType()) text += " -> " + spelled(function.getReturnType());
+        return text;
+    };
+    for (auto index = std::size_t{0}; index < searched.size(); ++index) {
+        const auto [current, accessible] = searched[index];
+        if (!seen.insert(current).second) continue;
+        auto names = std::set<std::string>{};
+        for (const auto* declaration : current->decls()) {
+            const auto* named = dyn_cast<NamedDecl>(declaration);
+            if (named == nullptr || named->isImplicit() || named->getIdentifier() == nullptr) continue;
+            auto member = class_member{.name = named->getName().str()};
+            if (hidden.contains(member.name)) continue;
+            if (const auto* field = dyn_cast<FieldDecl>(named)) member.detail = spelled(field->getType());
+            else if (const auto* variable = dyn_cast<VarDecl>(named)) {
+                member.detail = spelled(variable->getType());
+                member.is_static = true;
+            }
+            else if (const auto* method = dyn_cast<CXXMethodDecl>(named)) {
+                if (isa<CXXConstructorDecl, CXXDestructorDecl, CXXConversionDecl>(method)) continue;
+                member.of = class_member::kind::function;
+                member.detail = signature(*method);
+                member.is_static = method->isStatic();
+            }
+            else if (const auto* pattern = dyn_cast<FunctionTemplateDecl>(named)) {
+                const auto* method = dyn_cast<CXXMethodDecl>(pattern->getTemplatedDecl());
+                if (method == nullptr || isa<CXXConstructorDecl, CXXConversionDecl>(method)) continue;
+                member.of = class_member::kind::function;
+                member.detail = signature(*method);
+                member.is_static = method->isStatic();
+            }
+            else if (isa<TypeDecl, TypeAliasTemplateDecl, ClassTemplateDecl>(named)) {
+                if (isa<CXXRecordDecl>(named) && cast<CXXRecordDecl>(named)->isInjectedClassName()) continue;
+                member.of = class_member::kind::type;
+            }
+            else continue;
+            member.is_public = accessible && named->getAccess() == AS_public;
+            names.insert(member.name);
+            result.push_back(std::move(member));
+        }
+        hidden.insert(names.begin(), names.end());
+        for (const auto& base : current->bases()) {
+            const auto* found = base.getType()->getAsCXXRecordDecl();
+            if (found != nullptr && found->hasDefinition()) {
+                searched.emplace_back(found->getDefinition(), accessible && base.getAccessSpecifier() == AS_public);
+            }
+        }
+    }
+    return result;
+}
 
 auto bind_facts(const lowered_unit& lowered, ASTContext& context) -> std::unique_ptr<clang_facts> {
     auto result = std::make_unique<clang_facts>();

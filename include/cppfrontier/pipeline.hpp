@@ -162,6 +162,8 @@ struct reflection_result final {
 
 [[nodiscard]] auto apply_reflection(ir_program program, const experiment_set& experiments = {})
     -> reflection_result;
+// The names of the metafunctions that `experiments` make available.
+[[nodiscard]] auto metafunction_names(const experiment_set& experiments) -> std::vector<std::string_view>;
 
 // A text that the safety analysis annotates, named by its part of a statement
 // or declaration, so that it survives copies of the IR.

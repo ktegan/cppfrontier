@@ -899,3 +899,27 @@ TEST_CASE("LSP renames a name in the open documents, or fails naming why", "[lsp
     CHECK(error.find("code")->as_number() == -32803);
     CHECK_THAT(error.find("message")->as_string(), Catch::Matchers::ContainsSubstring("'return' is a keyword"));
 }
+
+TEST_CASE("LSP completes the members of an object's type", "[lsp][facts][completion]") {
+    auto server = lsp::session{};
+    const auto uri = std::string{"file:///work/completed.cpp2"};
+    auto replies = server.handle(request(1, "initialize", json::object{}));
+    const auto capabilities = *parse(replies.at(0)).find("result")->find("capabilities");
+    const auto& triggers = capabilities.find("completionProvider")->find("triggerCharacters")->as_array();
+    CHECK(triggers.size() == 3);
+    const auto text = std::string{"p: type = { public x: int = 0; }\nmain: () -> int = { v: p = (); return v.x; }\n"};
+    server.handle(notify("textDocument/didOpen", json::object{{"textDocument",
+        json::object{{"uri", uri}, {"version", 1}, {"text", text}}}}));
+    server.check();
+    replies = server.handle(request(2, "textDocument/completion", json::object{
+        {"textDocument", json::object{{"uri", uri}}}, {"position", position(1, 41)}}));
+    REQUIRE(replies.size() == 1);
+    const auto result = *parse(replies[0]).find("result");
+    CHECK_FALSE(result.find("isIncomplete")->as_bool());
+    const auto& items = result.find("items")->as_array();
+    REQUIRE(items.size() == 1);
+    CHECK(items[0].find("label")->as_string() == "x");
+    CHECK(items[0].find("kind")->as_number() == 5);
+    CHECK(items[0].find("detail")->as_string() == "int");
+    CHECK(items[0].find("sortText")->as_string() == "0x");
+}

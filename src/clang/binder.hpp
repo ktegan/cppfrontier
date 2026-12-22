@@ -88,6 +88,17 @@ struct binding_report final {
 
 class body_summaries;
 
+// A member of a class, as code completion lists it.
+struct class_member final {
+    enum class kind : std::uint8_t { object, function, type };
+    std::string name;
+    kind of = kind::object;
+    // A data member's type, or a function's `(passing type, ...) -> result`, in Cpp2.
+    std::string detail;
+    bool is_public = true;
+    bool is_static = false;
+};
+
 class clang_facts final : public facts {
 public:
     [[nodiscard]] auto contexts(const cpp2_ref& entity) const -> std::vector<context_id> override;
@@ -112,6 +123,13 @@ public:
         -> std::optional<bool> override;
     // Read from the body while Clang's AST lives, once per function.
     [[nodiscard]] auto effect(decl_ref function, bool dispatched) const -> body_effect override;
+    // The class whose objects values of `value` are, through references and
+    // cv-qualifiers, by its canonical Cpp1 spelling; empty for another type.
+    [[nodiscard]] auto class_key(type_ref value) const -> const std::string&;
+    // The named members of that class and of its bases, but a hidden base
+    // member, constructors, destructors and operators; read while Clang's
+    // AST lives.
+    [[nodiscard]] auto members(type_ref value) const -> std::vector<class_member>;
 
     // Every binding of `node`, in all contexts.
     [[nodiscard]] auto bindings(const cpp2_ref& node) const -> const std::vector<binding>&;
@@ -131,6 +149,9 @@ private:
         // which `same` compares.
         std::string canonical;
         std::string unqualified;
+        // `class_key`, and the Clang type, an opaque `QualType`.
+        std::string class_key;
+        const void* clang_type = nullptr;
     };
     struct context_entry final {
         std::string name;
@@ -162,6 +183,7 @@ private:
     std::map<decl_ref, const clang::FunctionDecl*> functions_;
     // Made by the binder, read lazily.
     std::shared_ptr<body_summaries> effects_;
+    const clang::ASTContext* context_ = nullptr;
 };
 
 // The facts of `lowered`, whose main file `context` parsed as its main

@@ -684,7 +684,8 @@ The project, its namespace, include paths and targets are named
   optional `finish` step runs on each result in the worker that translated
   it.
 - `src/language_server.cpp`: in-process document snapshots, symbols,
-  diagnostics, go to definition, hover, references and rename; with `src/lsp.cpp`
+  diagnostics, go to definition, hover, references, rename and completion;
+  with `src/lsp.cpp`
   it is the `cppfrontier_lsp` library. A document's included `.h2` headers
   are searched beside its file and in the `-I` directories of
   `initializationOptions.flags`, and an open document's text is used for a header
@@ -777,6 +778,27 @@ The project, its namespace, include paths and targets are named
   would be called instead. Renaming one function of an overload set
   renames that function only, with a note saying how many keep the name.
   Cpp2 has no named arguments or designated initializers to rename.
+
+  Completion reads the last check's facts and its translation: the current
+  translation when it parsed and its text is the checked text, else the one
+  that was checked, with the position mapped back through the lines changed
+  since. It offers nothing in a comment, a string, a Cpp1 line or after a
+  declaration's single `:`. After `@` it offers the metafunction names of
+  the enabled experiments. After `x.` (a name chain of members from a name
+  in scope or `this`) it offers the members of `x`'s type, ranked first:
+  from Clang, for a class whose type a fact of the document has (its
+  members and its bases', public ones only outside the class, without
+  constructors, destructors and conversions), else the Cpp2 members of the
+  scope model; then the functions in scope or in the type's namespace that
+  a UFCS call could call: free functions whose first parameter is generic,
+  a template parameter or written as the type's name. After `N::` it offers
+  the members of the namespace or type `N` (a type's static members, types
+  and `@enum` enumerators), and after `::` alone the global names. Elsewhere
+  it offers the names in scope, the innermost first, then the Cpp2 keywords
+  and contextual words. Each item has the declaration's kind and, as hover
+  prints them, its type in Cpp2 or its signature with parameter passing.
+  The members of a class that Cpp2 code does not declare are kept from the
+  last check; the names of the `std` namespace are not offered.
 - `include/cppfrontier/lsp.hpp`, `src/lsp.cpp`, `src/lsp_main.cpp`: the
   `cppfrontier-lsp` executable, a JSON-RPC 2.0 adapter over `language_server`
   on standard input and output with `Content-Length` framing. It handles
@@ -803,7 +825,9 @@ The project, its namespace, include paths and targets are named
   `textDocument/rename` (a `WorkspaceEdit` of `changes` by URI; a rejected
   rename is error `-32803`, `RequestFailed`, whose message gives the
   reason, and a rename of one overload is preceded by a
-  `window/showMessage` saying so); the workspace folder is the first of
+  `window/showMessage` saying so), `textDocument/completion` (a
+  `CompletionList` with `kind`, `detail` and `sortText`, triggered by `.`,
+  `:` and `@`); the workspace folder is the first of
   `workspaceFolders`, else `rootUri`. Opened and changed documents are translated
   once no further input waits or before a message that opens or changes no
   document, so a burst of changes translates the latest text of each, then

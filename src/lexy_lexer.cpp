@@ -43,7 +43,7 @@ constexpr auto identifier_suffix_token = dsl::token(
 constexpr auto pointer_dereference_token = dsl::token(
     dsl::identifier(dsl::ascii::alpha_underscore, dsl::ascii::alpha_digit_underscore) >>
     LEXY_LIT("*"));
-constexpr std::array keyword_text{
+constexpr std::array cpp2_keyword_text{
     "type", "using", "namespace", "public", "protected", "private", "move", "forward", "if", "else", "return",
     "while", "for", "in", "do", "next", "this", "that", "true", "false", "nullptr", "requires",
     "break", "continue", "try", "catch", "throw", "static", "concept",
@@ -53,7 +53,7 @@ auto classify(std::string_view text) -> token_kind {
     if (text.empty()) {
         return token_kind::end_of_file;
     }
-    if (std::find(keyword_text.begin(), keyword_text.end(), text) != keyword_text.end()) {
+    if (std::find(cpp2_keyword_text.begin(), cpp2_keyword_text.end(), text) != cpp2_keyword_text.end()) {
         return token_kind::keyword;
     }
     auto unprefixed = text;
@@ -572,6 +572,10 @@ auto unlexable_message(std::string_view text) -> std::string {
 
 auto is_cpp2_keyword(std::string_view value) noexcept -> bool {
     return classify(value) == token_kind::keyword;
+}
+
+auto cpp2_keywords() -> std::vector<std::string_view> {
+    return {cpp2_keyword_text.begin(), cpp2_keyword_text.end()};
 }
 
 auto is_contextual_name(const token& value) noexcept -> bool {

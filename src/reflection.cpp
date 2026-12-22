@@ -5362,6 +5362,14 @@ auto sealed_derived_types(const ir_program& program, const ir_declaration& base,
     return result;
 }
 
+auto metafunction_names(const experiment_set& experiments) -> std::vector<std::string_view> {
+    auto result = std::vector<std::string_view>{};
+    for (const auto& value : metafunctions) {
+        if (!value.experiment || experiments.enabled(*value.experiment)) result.push_back(value.name);
+    }
+    return result;
+}
+
 auto apply_reflection(ir_program input, const experiment_set& experiments) -> reflection_result {
     auto result = reflection_result{std::move(input), {}};
     auto& program = result.program;

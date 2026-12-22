@@ -1,4 +1,5 @@
 #include <cppfrontier/language_server.hpp>
+#include <cppfrontier/pipeline.hpp>
 #include <cppfrontier/token.hpp>
 #include <cppfrontier/translator.hpp>
 
@@ -9,6 +10,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -138,6 +140,13 @@ struct fact_target final {
     std::string name;
 };
 
+// The type of a fact: in Cpp2, and the class whose objects values of it
+// are, by `clang_facts::class_key`, if any.
+struct fact_type final {
+    std::string name;
+    std::string class_key;
+};
+
 // A Cpp2 name, type or call that Clang bound, in the document.
 struct fact_entry final {
     source_span span;
@@ -156,7 +165,13 @@ struct fact_entry final {
     bool foreign_type = false;
     std::optional<fact_target> target;
     std::string hover;
+    // Its type, shared by the entries of a check with the type; null when
+    // it is not known.
+    std::shared_ptr<const fact_type> type;
 };
+
+// A member of a class, for completion.
+using member_list = std::vector<class_member>;
 
 // What a check found, for the text it checked.
 struct check_result final {
@@ -169,6 +184,8 @@ struct check_result final {
     // The facts of each lowered header, by its canonical path, from the last
     // check that parsed every body.
     std::map<std::string, std::vector<fact_entry>> header_facts;
+    // The members of each class that a fact's `class_key` names.
+    std::map<std::string, std::shared_ptr<const member_list>> members;
     // The lowered headers it read.
     std::vector<clang_file> files;
 };
@@ -464,6 +481,8 @@ auto merged(const check_result& before, const line_change& change,
         }
         std::stable_sort(list.begin(), list.end(), compare_by_source);
     }
+    after.header_facts = before.header_facts;
+    for (const auto& [key, members] : before.members) after.members.try_emplace(key, members);
     return after;
 }
 
@@ -638,6 +657,14 @@ private:
         const auto type = known_.type_of(node, pattern_context);
         const auto named = type ? known_.type(*type).declaration : std::optional<decl_ref>{};
         entry.foreign_type = !type || (named && !known_.decl(*named).cpp2);
+        if (type && !known_.type(*type).dependent) {
+            auto& shared = types_[*type];
+            if (!shared) shared = std::make_shared<const fact_type>(known_.type(*type).cpp2, known_.class_key(*type));
+            entry.type = shared;
+            if (!shared->class_key.empty() && file == 0) {
+                classes_.try_emplace(shared->class_key, *type, entry.foreign_type);
+            }
+        }
         // A name declares what it binds when it is within the declaration.
         entry.declares = declaration && (!entry.target || (entry.target->path.empty() &&
             entry.target->span.begin <= entry.span.begin && entry.span.begin <= entry.target->span.end));
@@ -645,6 +672,14 @@ private:
         return entry;
     }
 
+public:
+    // The class of each document entry's type, by its key, and whether Cpp2
+    // code does not declare it.
+    [[nodiscard]] auto classes() const -> const std::map<std::string, std::pair<type_ref, bool>>& {
+        return classes_;
+    }
+
+private:
     // The path of file `file`, as `entries` numbers them.
     auto path_of(std::uint32_t file) const -> const std::string& {
         return file == 0 ? document_ : headers_[file - 1];
@@ -672,6 +707,8 @@ private:
     std::string document_;
     // The canonical path of each lowered header.
     std::vector<std::string> headers_;
+    mutable std::map<std::string, std::pair<type_ref, bool>> classes_;
+    mutable std::map<type_ref, std::shared_ptr<const fact_type>> types_;
 };
 
 // A key that each mention of one declaration shares, in every document.
@@ -926,6 +963,12 @@ auto word_around(std::string_view line, std::uint32_t column)
     return std::pair{static_cast<std::uint32_t>(begin + 1), static_cast<std::uint32_t>(end + 1)};
 }
 
+// The words other than keywords that Cpp2's grammar gives a meaning in some
+// place, as `in` and `is`.
+constexpr std::string_view cpp2_contextual_words[] = {"copy", "inout", "out", "in_ref", "forward_ref", "is", "as",
+                                                      "inspect", "final", "override", "virtual", "implicit", "throws",
+                                                      "pre", "post", "assert", "finally"};
+
 // Why `name` cannot name a declaration, or empty when it can.
 auto new_name_error(std::string_view name) -> std::string {
     const auto quoted = "'" + std::string{name} + "'";
@@ -933,12 +976,8 @@ auto new_name_error(std::string_view name) -> std::string {
         !std::ranges::all_of(name, word_character)) {
         return quoted + " is not an identifier";
     }
-    // The words Cpp2's grammar gives a meaning in some place, as `in` and `is`.
-    constexpr std::string_view contextual[] = {"copy", "inout", "out", "in_ref", "forward_ref", "is", "as",
-                                               "inspect", "final", "override", "virtual", "implicit", "throws",
-                                               "pre", "post", "assert", "finally"};
     if (is_cpp2_keyword(name) || is_cpp1_reserved_name(name) ||
-        std::ranges::find(contextual, name) != std::end(contextual)) {
+        std::ranges::find(cpp2_contextual_words, name) != std::end(cpp2_contextual_words)) {
         return quoted + " is a keyword";
     }
     if (name == "_") return "'_' declares no name";
@@ -1072,6 +1111,100 @@ auto ufcs_object_unknown(const searched_file& file, std::string_view text, sourc
     return object == nullptr || object->foreign_type;
 }
 
+
+// Where line `line` of the text after `change` was before it: an unchanged
+// line's place, else the line of its hunk at the same offset, or the line
+// before lines it inserted, whose end is the place.
+auto line_before(const line_change& change, std::uint32_t line) -> std::pair<std::uint32_t, bool> {
+    auto shift = std::int64_t{0};
+    for (const auto& value : change.hunks) {
+        if (line < value.new_first) break;
+        if (line <= value.new_last) {
+            if (value.old_last < value.old_first) return {value.old_first - 1, true};
+            return {std::min(value.old_first + (line - value.new_first), value.old_last), false};
+        }
+        shift = static_cast<std::int64_t>(value.old_last) - static_cast<std::int64_t>(value.new_last);
+    }
+    return {static_cast<std::uint32_t>(line + shift), false};
+}
+
+// The column where the expression that ends at 0-based `end` of `line`
+// begins: names joined by `.` and `::`, calls and subscripts, a pointer's
+// `*` and a capture's `$`.
+auto expression_start(std::string_view line, std::size_t end) -> std::size_t {
+    auto at = end;
+    while (at > 0) {
+        const auto last = line[at - 1];
+        if (word_character(last) || last == '$' || last == '*') {
+            --at;
+            continue;
+        }
+        if (last == ')' || last == ']') {
+            const auto open = last == ')' ? '(' : '[';
+            auto depth = 0;
+            auto index = at;
+            while (index > 0) {
+                --index;
+                if (line[index] == last) ++depth;
+                else if (line[index] == open && --depth == 0) break;
+            }
+            if (depth != 0) break;
+            at = index;
+            continue;
+        }
+        if (last == '.' && at >= 2 && line[at - 2] != '.') {
+            --at;
+            continue;
+        }
+        if (last == ':' && at >= 2 && line[at - 2] == ':') {
+            at -= 2;
+            continue;
+        }
+        break;
+    }
+    // Not a `*` that multiplies, nor a leading `.`.
+    while (at < end && (line[at] == '*' || line[at] == '.' || line[at] == '$')) ++at;
+    return at;
+}
+
+// A written type's name without qualifiers, template arguments, `const` and
+// its namespaces, by which UFCS completion compares types: `string` for
+// `const std::string&`.
+auto plain_type_name(std::string_view type) -> std::string {
+    auto text = std::string{type};
+    for (const auto* word : {"const ", " const"}) {
+        for (auto at = text.find(word); at != std::string::npos; at = text.find(word)) text.erase(at, 6);
+    }
+    while (!text.empty() && (text.back() == '&' || text.back() == ' ')) text.pop_back();
+    if (const auto open = text.find('<'); open != std::string::npos) text.erase(open);
+    if (const auto colon = text.rfind("::"); colon != std::string::npos) text.erase(0, colon + 2);
+    return text;
+}
+
+// A Cpp2 function's `(passing type, ...) -> result`, without `this`, as
+// completion shows it.
+auto signature_of(const ir_declaration& function) -> std::string {
+    constexpr std::string_view passings[] = {"in", "in_ref", "copy", "inout", "out", "move", "forward"};
+    auto text = std::string{"("};
+    for (const auto& value : function.parameters) {
+        if (value.name == "this") continue;
+        if (text.size() > 1) text += ", ";
+        text += std::string{passings[static_cast<std::size_t>(value.passing)]} + " " +
+                (value.type.text.empty() ? std::string{"_"} : value.type.text);
+    }
+    text += ")";
+    if (!function.type.text.empty() && function.type.text != "void") text += " -> " + function.type.text;
+    return text;
+}
+
+// Whether `name` is one a program does not write: reserved, or the translator's.
+auto hidden_name(std::string_view name) -> bool {
+    return name.empty() || name.find("__") != std::string_view::npos ||
+           (name.size() > 1 && name[0] == '_' && std::isupper(static_cast<unsigned char>(name[1])) != 0) ||
+           (name.size() > 1 && name[0] == '_' && std::isdigit(static_cast<unsigned char>(name[1])) != 0) ||
+           name.starts_with("operator");
+}
+
 struct language_server::state final {
     struct document final {
         std::uint64_t version = 0;
@@ -1102,6 +1235,8 @@ struct language_server::state final {
         bool whole = true;
         // What the last check found, for the text it checked.
         std::optional<check_result> checked;
+        // The translation of that text, while the document's is of another.
+        std::optional<translation_result> checked_translation;
         // Clang's diagnostics and facts on the current text: the last
         // check's, outside what changed since.
         std::vector<diagnostic> clang_diagnostics;
@@ -1449,6 +1584,264 @@ struct language_server::state final {
         return result;
     }
 
+    // The names that may complete the word before `position` of `uri`.
+    auto completion(const std::string& uri, std::uint64_t version, source_position position) const
+        -> std::vector<completion_item> {
+        auto items = std::vector<completion_item>{};
+        const auto found = documents.find(uri);
+        if (found == documents.end() || found->second.version != version) return items;
+        const auto& document = found->second;
+        const auto line = line_at(document.lines, position.line);
+        const auto cursor = std::min<std::size_t>(position.column == 0 ? 0 : position.column - 1, line.size());
+        auto begin = cursor;
+        while (begin > 0 && word_character(line[begin - 1])) --begin;
+        const auto prefix = line.substr(begin, cursor - begin);
+        const auto before = line.substr(0, begin);
+        // Not in a comment or a string, nor on a Cpp1 line.
+        const auto categories = source_text::from_bytes(document.source, options.experiments).lines();
+        if (position.line == 0 || position.line > categories.size() ||
+            categories[position.line - 1].category != source_category::cpp2 ||
+            cpp1_use(line, begin) != word_use::cpp1 || before.find("/*") != std::string_view::npos) {
+            return items;
+        }
+        const auto add = [&](std::string_view label, completion_item::kind of, std::string detail, char rank) {
+            if (!label.starts_with(prefix) || hidden_name(label)) return;
+            if (std::ranges::any_of(items, [&](const completion_item& item) { return item.label == label; })) return;
+            items.push_back({std::string{label}, of, std::move(detail), rank + std::string{label}});
+        };
+        // A declaration's `:`, after which a type is not asked for yet.
+        if (before.ends_with(':') && !before.ends_with("::")) return items;
+        if (before.ends_with('@')) {
+            for (const auto name : metafunction_names(options.experiments)) {
+                add(name, completion_item::kind::metafunction, "metafunction", '0');
+            }
+            return items;
+        }
+        // The last check's text, facts and program, at the place of `position` in it.
+        if (!document.checked) return items;
+        const auto& checked = *document.checked;
+        const auto* translation = checked.lines == document.lines && document.checkable ? &document.translation
+            : document.checked_translation ? &*document.checked_translation : nullptr;
+        if (translation == nullptr) return items;
+        const auto& program = translation->program;
+        const auto [old_line, at_end] = line_before(changed_lines(checked.lines, document.lines), position.line);
+        const auto old_text = line_at(checked.lines, old_line);
+        const auto unchanged = !at_end && old_text == line;
+        const auto old_position = source_position{std::max<std::uint32_t>(old_line, 1),
+            at_end ? static_cast<std::uint32_t>(old_text.size() + 1)
+                   : std::min(static_cast<std::uint32_t>(begin + 1), static_cast<std::uint32_t>(old_text.size() + 1))};
+        const auto scopes = scope_model{program};
+        const auto point = scopes.at(old_position);
+        using kind = scope_model::entry_kind;
+        const auto item_kind = [&](const scope_model::entry& value) {
+            switch (value.kind) {
+            case kind::function: return value.has_this ? completion_item::kind::method : completion_item::kind::function;
+            case kind::type:
+            case kind::concept_declaration: return completion_item::kind::type;
+            case kind::namespace_node: return completion_item::kind::namespace_name;
+            case kind::template_parameter:
+                return value.type.empty() ? completion_item::kind::type_parameter : completion_item::kind::variable;
+            case kind::object:
+                return scopes.kind_of(value.scope) == scope_model::scope_kind::type ? completion_item::kind::field
+                                                                                     : completion_item::kind::variable;
+            default: return completion_item::kind::variable;
+            }
+        };
+        // The fact of the declaration of `value`: its type.
+        const auto declared_fact = [&](const scope_model::entry& value) -> const fact_entry* {
+            if (value.included) return nullptr;
+            const auto place = name_place(checked.lines, value.span.begin, value.name);
+            const auto fact = std::ranges::find_if(checked.facts, [&](const fact_entry& entry) {
+                return entry.declares && entry.name.begin == place;
+            });
+            return fact != checked.facts.end() ? &*fact : nullptr;
+        };
+        const auto detail_of = [&](const scope_model::entry& value) -> std::string {
+            if (value.kind == kind::function) {
+                const auto* declaration = find_declaration(program.declarations, value.symbol).first;
+                return declaration != nullptr ? signature_of(*declaration) : std::string{};
+            }
+            if (value.kind != kind::object && value.kind != kind::parameter &&
+                value.kind != kind::statement_parameter) {
+                return {};
+            }
+            if (const auto* fact = declared_fact(value); fact != nullptr && fact->type) return fact->type->name;
+            return value.type.text;
+        };
+        const auto add_entry = [&](const scope_model::entry& value, char rank) {
+            if (value.name == "this" || value.name == "that") return;
+            add(value.name, item_kind(value), detail_of(value), rank);
+        };
+        // A fact whose class's members are known, else `fallback`, of a type declared here.
+        const auto add_class = [&](const std::string& key, const scope_model::entry* fallback, bool all, bool statics) {
+            if (const auto members = checked.members.find(key); !key.empty() && members != checked.members.end()) {
+                for (const auto& member : *members->second) {
+                    if ((!all && !member.is_public) || (statics && !member.is_static && member.of != class_member::kind::type)) {
+                        continue;
+                    }
+                    const auto of = member.of == class_member::kind::function ? completion_item::kind::method
+                        : member.of == class_member::kind::type             ? completion_item::kind::type
+                                                                            : completion_item::kind::field;
+                    add(member.name, of, member.detail, '0');
+                }
+                return;
+            }
+            if (fallback == nullptr) return;
+            for (const auto* member : scopes.members_of(*fallback)) add_entry(*member, '0');
+        };
+        // The type declared here that a type written `type` names at `point`.
+        const auto type_entry = [&](std::string_view type) -> const scope_model::entry* {
+            auto name = std::string{type};
+            for (const auto* word : {"const ", " const"}) {
+                for (auto at = name.find(word); at != std::string::npos; at = name.find(word)) name.erase(at, 6);
+            }
+            while (!name.empty() && (name.back() == '&' || name.back() == ' ')) name.pop_back();
+            if (const auto open = name.find('<'); open != std::string::npos) name.erase(open);
+            const auto* value = scopes.lookup(name, point);
+            return value != nullptr && value->kind == kind::type ? value : nullptr;
+        };
+        // The class of a fact entry for a type declared here: a written use's.
+        const auto class_of_type = [&](const scope_model::entry& value) -> std::string {
+            const auto place = name_place(checked.lines, value.span.begin, value.name);
+            for (const auto& fact : checked.facts) {
+                if (fact.type && !fact.type->class_key.empty() && fact.target && fact.target->path.empty() &&
+                    name_place(checked.lines, fact.target->span.begin, value.name) == place) {
+                    return fact.type->class_key;
+                }
+            }
+            return {};
+        };
+        if (before.ends_with('.') && !before.ends_with("..")) {
+            const auto dot = before.size() - 1;
+            const auto start = expression_start(line, dot);
+            const auto object = line.substr(start, dot - start);
+            if (object.empty()) return items;
+            // What the object is: the last check's fact on an unchanged line, else
+            // its names looked up.
+            auto type = std::string{};
+            auto key = std::string{};
+            const scope_model::entry* declared_type = nullptr;
+            auto all = false;
+            if (unchanged) {
+                const fact_entry* outer = nullptr;
+                for (const auto& fact : checked.facts) {
+                    if (fact.span.end == source_position{old_line, static_cast<std::uint32_t>(dot + 1)} &&
+                        fact.span.begin.line == old_line && fact.span.begin.column >= start + 1 && fact.type &&
+                        (outer == nullptr || fact.span.begin < outer->span.begin)) {
+                        outer = &fact;
+                    }
+                }
+                if (outer != nullptr) {
+                    type = outer->type->name;
+                    key = outer->type->class_key;
+                }
+            }
+            if (type.empty()) {
+                auto parts = std::vector<std::string>{};
+                for (std::size_t at = 0; at <= object.size();) {
+                    const auto next = std::min(object.find('.', at), object.size());
+                    parts.emplace_back(object.substr(at, next - at));
+                    at = next + 1;
+                }
+                if (!std::ranges::all_of(parts, [](const std::string& part) {
+                        return !part.empty() && std::ranges::all_of(part, word_character);
+                    })) {
+                    return items;
+                }
+                const scope_model::entry* current = nullptr;
+                for (std::size_t index = 0; index < parts.size(); ++index) {
+                    if (index == 0 && parts[0] == "this") {
+                        current = scopes.enclosing_type(point);
+                        if (current == nullptr) return items;
+                        type = current->name;
+                        key = class_of_type(*current);
+                        declared_type = current;
+                        all = true;
+                        continue;
+                    }
+                    const auto* value = index == 0 ? scopes.lookup(parts[0], point)
+                                      : declared_type != nullptr ? scopes.member(*declared_type, parts[index])
+                                                                 : nullptr;
+                    if (value == nullptr || (value->kind != kind::object && value->kind != kind::parameter &&
+                                             value->kind != kind::statement_parameter)) {
+                        return items;
+                    }
+                    const auto* fact = declared_fact(*value);
+                    type = fact != nullptr && fact->type ? fact->type->name : value->type.text;
+                    key = fact != nullptr && fact->type ? fact->type->class_key : std::string{};
+                    declared_type = type_entry(type);
+                    all = false;
+                }
+            }
+            if (type.empty()) return items;
+            if (declared_type == nullptr) declared_type = type_entry(type);
+            // A member of the type the code is in may be private.
+            if (const auto* enclosing = scopes.enclosing_type(point); enclosing != nullptr && enclosing == declared_type) {
+                all = true;
+            }
+            add_class(key, declared_type, all, false);
+            // Functions in scope that UFCS calls on the object: those whose first
+            // parameter's type is written as the object's, or is deduced.
+            const auto wanted = plain_type_name(type);
+            auto candidates = scopes.visible(point);
+            // And those of the type's namespaces, which argument-dependent lookup finds.
+            if (declared_type != nullptr) {
+                std::ranges::copy(scopes.visible({declared_type->scope, scope_point::none}),
+                                  std::back_inserter(candidates));
+            }
+            for (const auto* value : candidates) {
+                if (value->kind != kind::function || value->has_this ||
+                    scopes.kind_of(value->scope) == scope_model::scope_kind::type) {
+                    continue;
+                }
+                const auto* declaration = find_declaration(program.declarations, value->symbol).first;
+                if (declaration == nullptr || declaration->parameters.empty()) continue;
+                const auto& first = declaration->parameters.front().type;
+                const auto written = plain_type_name(first.text);
+                const auto generic = written.empty() || written == "_" || written == "auto" ||
+                    std::ranges::any_of(value->template_parameters, [&](const template_parameter& parameter) {
+                        return parameter.name == written;
+                    });
+                if (generic || written == wanted) add_entry(*value, '1');
+            }
+            return items;
+        }
+        if (before.ends_with("::")) {
+            const auto end = before.size() - 2;
+            const auto start = expression_start(line, end);
+            const auto qualifier = line.substr(start, end - start);
+            const auto* owner = qualifier.empty() ? nullptr : scopes.lookup_qualifier(qualifier, point);
+            if (owner == nullptr) {
+                if (!qualifier.empty()) return items;
+                // `::name`: the global namespace's names.
+                for (const auto* value : scopes.visible(point)) {
+                    if (value->scope == 0) add_entry(*value, '0');
+                }
+                return items;
+            }
+            if (owner->kind == kind::type) {
+                const auto key = class_of_type(*owner);
+                if (!key.empty() && checked.members.contains(key)) {
+                    add_class(key, nullptr, scopes.enclosing_type(point) == owner, true);
+                    return items;
+                }
+            }
+            for (const auto* member : scopes.members_of(*owner)) {
+                if (member->kind != kind::template_parameter) add_entry(*member, '0');
+            }
+            return items;
+        }
+        // A name: those in scope, innermost first, then the keywords.
+        const auto visible = scopes.visible(point);
+        for (std::size_t index = 0; index < visible.size(); ++index) {
+            const auto depth = std::min<std::size_t>(index * 10 / std::max<std::size_t>(visible.size(), 1), 8);
+            add_entry(*visible[index], static_cast<char>('0' + depth));
+        }
+        for (const auto keyword : cpp2_keywords()) add(keyword, completion_item::kind::keyword, {}, '9');
+        for (const auto keyword : cpp2_contextual_words) add(keyword, completion_item::kind::keyword, {}, '9');
+        return items;
+    }
+
     // Translates the headers `value` includes for Clang, as the command line does.
     auto lower_headers(document& value) -> bool {
         value.lowered_headers.clear();
@@ -1529,8 +1922,16 @@ struct language_server::state final {
             }
             auto lines = std::vector<const std::vector<std::string>*>{&value.lines};
             for (const auto& header : header_lines) lines.push_back(&header);
-            auto entries = fact_reader{known, std::move(lines), value.path, value.header_paths}.entries();
+            const auto reader = fact_reader{known, std::move(lines), value.path, value.header_paths};
+            auto entries = reader.entries();
             result.facts = std::move(entries.front());
+            // A class that Cpp2 code does not declare keeps the last check's members.
+            const auto* previous = value.checked ? &value.checked->members : nullptr;
+            for (const auto& [key, found] : reader.classes()) {
+                const auto& [type, foreign] = found;
+                if (foreign && previous != nullptr && previous->contains(key)) result.members.emplace(key, previous->at(key));
+                else result.members.emplace(key, std::make_shared<const member_list>(known.members(type)));
+            }
             for (std::size_t file = 1; file < entries.size(); ++file) {
                 result.header_facts[value.header_paths[file - 1]] = std::move(entries[file]);
             }
@@ -1572,10 +1973,7 @@ struct language_server::state final {
             std::stable_sort(list.begin(), list.end(), compare_by_source);
             if (!list.empty()) result.headers[value.header_paths[index]] = std::move(list);
         }
-        if (!whole && value.checked) {
-            result = merged(*value.checked, value.change, bodies, std::move(result));
-            result.header_facts = value.checked->header_facts;
-        }
+        if (!whole && value.checked) result = merged(*value.checked, value.change, bodies, std::move(result));
         auto changed = std::vector<std::string>{uri};
         const auto add_headers = [&](const check_result& checked) {
             for (const auto& [path, list] : checked.headers) {
@@ -1589,6 +1987,7 @@ struct language_server::state final {
         value.clang_diagnostics = result.diagnostics;
         value.facts = result.facts;
         value.checked = std::move(result);
+        value.checked_translation.reset();
         value.unchecked = false;
         value.partial = !whole;
         return changed;
@@ -1631,6 +2030,9 @@ auto language_server::translate_document(const document_request& request) -> doc
     };
     auto translated = translate(request.source, options);
     auto& document = documents[request.uri];
+    if (document.checkable && document.checked && document.checked->lines == document.lines) {
+        document.checked_translation = std::move(document.translation);
+    }
     document.version = request.version;
     document.source = request.source;
     document.lines = split_lines(request.source);
@@ -1910,6 +2312,11 @@ auto language_server::rename(const std::string& uri, std::uint64_t version, sour
     return state_->rename(uri, version, position, new_name);
 }
 
+auto language_server::completion(const std::string& uri, std::uint64_t version, source_position position) const
+    -> std::vector<completion_item> {
+    return state_->completion(uri, version, position);
+}
+
 auto language_server::set_workspace(std::string path) -> void {
     state_->workspace = std::move(path);
 }
@@ -1941,6 +2348,10 @@ auto language_server::memory(const std::string& uri) const -> std::size_t {
         for (const auto& line : document.checked->lines) bytes += sizeof(line) + line.size();
         for (const auto& [path, values] : document.checked->headers) bytes += diagnostics(values);
         for (const auto& [path, values] : document.checked->header_facts) bytes += facts(values);
+        for (const auto& [key, members] : document.checked->members) {
+            bytes += key.size();
+            for (const auto& member : *members) bytes += sizeof(member) + member.name.size() + member.detail.size();
+        }
     }
     // The lowered text a later check reads.
     const auto& lowered = document.translation.lowered.main;

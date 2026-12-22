@@ -1585,3 +1585,95 @@ TEST_CASE("language server renames a header's declaration in the files that incl
     server.open_document({main, 2, "#include \"h.h2\"\nmain: () -> int = N::make(;\n"});
     CHECK_THAT(server.rename(main, 2, {2, 23}, "build").error, ContainsSubstring("has errors"));
 }
+
+namespace {
+
+// The labels of the completion items at a position, in their order, each
+// with its detail after `:` when it has one.
+auto completed(const cppfrontier::language_server& server, const std::string& uri, std::uint64_t version,
+               cppfrontier::source_position position) -> std::vector<std::string> {
+    auto items = server.completion(uri, version, position);
+    std::ranges::stable_sort(items, {}, &cppfrontier::completion_item::sort);
+    auto result = std::vector<std::string>{};
+    for (const auto& item : items) result.push_back(item.detail.empty() ? item.label : item.label + ": " + item.detail);
+    return result;
+}
+
+auto has(const std::vector<std::string>& values, std::string_view value) -> bool {
+    return std::ranges::find(values, value) != values.end();
+}
+
+}
+
+TEST_CASE("language server completes members, UFCS functions, qualified names and names in scope",
+          "[language-server][completion]") {
+    const auto source = std::string{
+        "N: namespace = {\n"
+        "widget: type = {\n"
+        "    public count: int = 0;\n"
+        "    secret: int = 1;\n"
+        "    operator=: (out this, c: int) = { count = c; }\n"
+        "    bump: (inout this) = { count += secret; }\n"
+        "}\n"
+        "twice: (w: widget) -> int = w.count * 2;\n"
+        "}\n"
+        "color: @enum type = { red; green; }\n"
+        "describe: (s: std::string) -> int = s.ssize();\n"
+        "main: () -> int = {\n"
+        "    w: N::widget = (1);\n"
+        "    s: std::string = \"x\"; // w.\n"
+        "    n := w.count;\n"
+        "    return n;\n"
+        "}\n"};
+    const auto uri = std::string{"file:///complete.cpp2"};
+    cppfrontier::language_server server;
+    server.open_document({uri, 1, source});
+    REQUIRE(server.diagnostics(uri, 1).empty());
+    using names = std::vector<std::string>;
+    // Members, then a function UFCS calls on the object, found in its type's namespace.
+    CHECK(completed(server, uri, 1, {15, 12}) == names{"bump: ()", "count: int", "twice: (in widget) -> int"});
+    // Inside the type its private members too; a prefix filters.
+    CHECK(completed(server, uri, 1, {6, 40}) == names{"secret: int"});
+    // Names in scope, innermost first, then keywords.
+    auto plain = completed(server, uri, 1, {16, 12});
+    REQUIRE(plain.size() > 5);
+    CHECK(names{plain.begin(), plain.begin() + 5} == names{"n: int", "s: std::string", "w: N::widget",
+                                                         "main: () -> int", "describe: (in std::string) -> int"});
+    CHECK(has(plain, "inspect"));
+    CHECK(has(plain, "N"));
+    // Not in a comment or a string, nor after a declaration's `:`.
+    CHECK(completed(server, uri, 1, {14, 32}).empty());
+    CHECK(completed(server, uri, 1, {14, 24}).empty());
+    CHECK(completed(server, uri, 1, {13, 7}).empty());
+
+    // Text that does not parse completes from the last check.
+    auto text = source;
+    text.replace(text.find("    return n;"), 13,
+                 "    w.\n    s.si\n    N::\n    color::\n    @\n    this.\n    return n;");
+    server.translate_document({uri, 2, text});
+    CHECK(server.diagnostics(uri, 2).size() > 0);
+    CHECK(completed(server, uri, 2, {16, 7}) == names{"bump: ()", "count: int", "twice: (in widget) -> int"});
+    const auto string_members = completed(server, uri, 2, {17, 9});
+    CHECK(has(string_members, "size: () -> std::size_t"));
+    CHECK(std::ranges::none_of(string_members, [](const std::string& value) { return !value.starts_with("si"); }));
+    CHECK(completed(server, uri, 2, {17, 7}).back() == "describe: (in std::string) -> int");
+    CHECK(completed(server, uri, 2, {18, 8}) == names{"twice: (in widget) -> int", "widget"});
+    const auto enumerators = completed(server, uri, 2, {19, 12});
+    CHECK(has(enumerators, "red: const color"));
+    CHECK(has(enumerators, "green: const color"));
+    const auto metafunctions = completed(server, uri, 2, {20, 6});
+    CHECK(has(metafunctions, "enum: metafunction"));
+    CHECK(has(metafunctions, "value: metafunction"));
+    CHECK(completed(server, uri, 2, {21, 10}).empty());
+}
+
+TEST_CASE("language server completes the members of `this` in a member function", "[language-server][completion]") {
+    const auto uri = std::string{"file:///complete_this.cpp2"};
+    cppfrontier::language_server server;
+    server.open_document({uri, 1, "t: type = {\n    v: int = 0;\n    f: (this) -> int = {\n        return v;\n    }\n}\n"
+                                  "main: () -> int = t().f();\n"});
+    REQUIRE(server.diagnostics(uri, 1).empty());
+    server.translate_document({uri, 2, "t: type = {\n    v: int = 0;\n    f: (this) -> int = {\n        this.\n"
+                                       "        return v;\n    }\n}\nmain: () -> int = t().f();\n"});
+    CHECK(completed(server, uri, 2, {4, 14}) == std::vector<std::string>{"f: () -> int", "v: int"});
+}

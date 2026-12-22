@@ -406,7 +406,8 @@ auto session::dispatch(const std::string& method, const json::value& params,
                 {"textDocumentSync", json::object{{"openClose", true}, {"change", 1}}},
                 {"documentSymbolProvider", true}, {"definitionProvider", true},
                 {"hoverProvider", true}, {"referencesProvider", true},
-                {"renameProvider", json::object{{"prepareProvider", true}}}}},
+                {"renameProvider", json::object{{"prepareProvider", true}}},
+                {"completionProvider", json::object{{"triggerCharacters", json::array{".", ":", "@"}}}}}},
             {"serverInfo", json::object{{"name", "cppfrontier"}, {"version", CPPFRONTIER_VERSION}}}};
     }
     if (method == "shutdown") {
@@ -448,7 +449,7 @@ auto session::dispatch(const std::string& method, const json::value& params,
     constexpr std::string_view document_methods[] = {"textDocument/didOpen",
         "textDocument/didChange", "textDocument/didClose", "textDocument/documentSymbol",
         "textDocument/definition", "textDocument/hover", "textDocument/references",
-        "textDocument/prepareRename", "textDocument/rename"};
+        "textDocument/prepareRename", "textDocument/rename", "textDocument/completion"};
     if (std::ranges::find(document_methods, method) == std::end(document_methods)) {
         throw unknown_method{};
     }
@@ -514,6 +515,18 @@ auto session::dispatch(const std::string& method, const json::value& params,
         return json::object{
             {"contents", json::object{{"kind", "markdown"}, {"value", "```cpp2\n" + hover.text + "\n```"}}},
             {"range", to_lsp(file, hover.span)}};
+    }
+    if (method == "textDocument/completion") {
+        // LSP's CompletionItemKind of each kind of item.
+        constexpr int kinds[] = {6, 5, 3, 2, 7, 25, 9, 14, 3};
+        auto items = json::array{};
+        for (const auto& item : server_.completion(uri, file.version, *position)) {
+            auto value = json::object{{"label", item.label}, {"kind", kinds[static_cast<std::size_t>(item.of)]},
+                                      {"sortText", item.sort}};
+            if (!item.detail.empty()) value.emplace_back("detail", item.detail);
+            items.push_back(std::move(value));
+        }
+        return json::object{{"isIncomplete", false}, {"items", std::move(items)}};
     }
     if (method == "textDocument/prepareRename" || method == "textDocument/rename") {
         const auto prepare = method == "textDocument/prepareRename";

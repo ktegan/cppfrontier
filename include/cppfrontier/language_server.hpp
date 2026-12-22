@@ -67,6 +67,19 @@ struct rename_response final {
     std::string note;
 };
 
+// A name that completion offers.
+struct completion_item final {
+    enum class kind : std::uint8_t {
+        variable, field, function, method, type, type_parameter, namespace_name, keyword, metafunction
+    };
+    std::string label;
+    kind of = kind::variable;
+    // Its type, or a function's signature, in Cpp2.
+    std::string detail;
+    // Orders the items: members before UFCS functions, inner names before outer.
+    std::string sort;
+};
+
 struct document_request final {
     std::string uri;
     std::uint64_t version = 0;
@@ -159,6 +172,13 @@ public:
     // refers to.
     [[nodiscard]] auto rename(const std::string& uri, std::uint64_t version, source_position position,
                               std::string_view new_name) const -> rename_response;
+    // The names that may complete the word before `position`: after `.`,
+    // the members of the object's type and the functions callable on it by
+    // UFCS; after `::`, the members of the namespace or type; after `@`, the
+    // metafunctions; else the names in scope and the keywords. Names and
+    // types come from the last check, at the place of `position` in its text.
+    [[nodiscard]] auto completion(const std::string& uri, std::uint64_t version,
+                                  source_position position) const -> std::vector<completion_item>;
     // The workspace folder, whose `.cpp2` and `.h2` files may include a header.
     auto set_workspace(std::string path) -> void;
     // The bytes of Clang state a document holds: its preamble, and the

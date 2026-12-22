@@ -1352,6 +1352,69 @@ auto scope_model::nominates_unseen(std::string_view name, scope_point point) con
     return false;
 }
 
+auto scope_model::visible(scope_point point) const -> std::vector<const entry*> {
+    auto result = std::vector<const entry*>{};
+    if (!point.valid()) return result;
+    auto seen = std::unordered_set<std::size_t>{};
+    // The entries of `scope`, and of the bases of a type it opens; of an
+    // ordered scope, those at or before `ordinal`.
+    const auto add = [&](std::size_t scope, std::size_t ordinal) {
+        auto searched = std::vector<std::size_t>{scope};
+        for (auto index = std::size_t{0}; index < searched.size(); ++index) {
+            const auto current = searched[index];
+            if (!seen.insert(current).second) continue;
+            for (const auto& [name, indices] : scopes_[current].names) {
+                for (const auto at : indices) {
+                    if (!ordered(current) || current != scope || entries_[at].ordinal <= ordinal) {
+                        result.push_back(&entries_[at]);
+                    }
+                }
+            }
+            if (scopes_[current].kind != scope_kind::type || scopes_[current].owner == none) continue;
+            const auto& owner = entries_[scopes_[current].owner];
+            for (const auto& base : owner.bases) {
+                if (const auto* found = base_of(owner, base); found != nullptr && found->inner != none) {
+                    searched.push_back(found->inner);
+                }
+            }
+        }
+    };
+    for (auto scope = point.scope, ordinal = point.ordinal; scope != none;
+         ordinal = scopes_[scope].anchor, scope = scopes_[scope].parent) {
+        add(scope, ordinal);
+        for (const auto& directive : scopes_[scope].using_namespaces) {
+            if ((!ordered(scope) || directive.ordinal <= ordinal) && directive.named != none) {
+                add(directive.named, none);
+            }
+        }
+    }
+    return result;
+}
+
+auto scope_model::members_of(const entry& owner) const -> std::vector<const entry*> {
+    auto result = std::vector<const entry*>{};
+    const auto* resolved = resolve(owner);
+    if (resolved != nullptr) resolved = aliased(*resolved);
+    if (resolved == nullptr || resolved->inner == none || resolved->kind == entry_kind::function) return result;
+    auto searched = std::vector<std::size_t>{resolved->inner};
+    auto seen = std::unordered_set<std::size_t>{};
+    for (auto index = std::size_t{0}; index < searched.size(); ++index) {
+        const auto current = searched[index];
+        if (!seen.insert(current).second) continue;
+        for (const auto& [name, indices] : scopes_[current].names) {
+            for (const auto at : indices) result.push_back(&entries_[at]);
+        }
+        if (scopes_[current].kind != scope_kind::type || scopes_[current].owner == none) continue;
+        const auto& type = entries_[scopes_[current].owner];
+        for (const auto& base : type.bases) {
+            if (const auto* found = base_of(type, base); found != nullptr && found->inner != none) {
+                searched.push_back(found->inner);
+            }
+        }
+    }
+    return result;
+}
+
 auto scope_model::lookup(std::string_view name, scope_point point) const -> const entry* {
     if (!point.valid() || name.empty()) return nullptr;
     return qualified(name, point);
