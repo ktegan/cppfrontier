@@ -1292,20 +1292,16 @@ private:
         }
     }
 
-    // The objects a constructor `callee` of `target` may keep, as it may
-    // keep a pointer argument: each argument of `items` it takes by
-    // reference other than a forwarding one, which passes on a value, a
-    // non-const one, or for a `target` that refers, any.
-    [[nodiscard]] auto kept(type_ref target, const std::optional<callee_info>& callee,
-                            const std::vector<referents>& items) const -> loans {
+    // The objects a constructor `callee` may keep, as it may keep a pointer
+    // argument: each argument of `items` it takes by reference other than a
+    // forwarding one, which passes on a value, that it may (`may_keep`).
+    [[nodiscard]] auto kept(const std::optional<callee_info>& callee, const std::vector<referents>& items) const -> loans {
         auto result = loans{};
         if (!callee || !callee->constructor) return result;
-        const auto refers = info(target).refers;
-        for (std::size_t index = 0; index < items.size() && index < callee->parameter_types.size(); ++index) {
+        for (std::size_t index = 0; index < items.size() && index < callee->may_keep.size(); ++index) {
             const auto& type = info(callee->parameter_types[index]);
             const auto how = index < callee->parameters.size() ? callee->parameters[index] : passing::in;
-            if (type.reference && type.pointee && (refers || !info(*type.pointee).is_const) && how != passing::move &&
-                how != passing::forward) {
+            if (type.reference && callee->may_keep[index] && how != passing::move && how != passing::forward) {
                 for (auto value : items[index].in) {
                     value.kept = true;
                     add(result, {value});
@@ -1359,7 +1355,7 @@ private:
             if (auto exact = aggregated(target, *value.text, nodes, value.items)) return *exact;
         }
         auto result = stored_by(target, value, callee);
-        if (info(target).may_refer) add(result, kept(target, callee, value.items));
+        if (info(target).may_refer) add(result, kept(callee, value.items));
         return result;
     }
 
@@ -1384,7 +1380,8 @@ private:
     // What `stored` says an object of `target` made by `callee` refers into.
     // For a class not marked `gsl::Pointer`, made by a constructor whose body
     // does not say what it stores from a value of another type, that is
-    // assumed; a `std::function` or `std::any` holds a copy of that value.
+    // assumed, and nothing when it takes the value by a reference that it may
+    // not keep; a `std::function` or `std::any` holds a copy of that value.
     [[nodiscard]] auto stored_by(type_ref target, const initialized& value, const std::optional<callee_info>& callee) const
         -> loans {
         auto result = stored(target, value);
@@ -1394,6 +1391,7 @@ private:
         }
         const auto type = type_of(*value.text, *value.node);
         if (type && in_.known.same(target, *type)) return result;
+        if (!callee->may_keep.empty() && !callee->may_keep.front() && info(callee->parameter_types.front()).reference) return {};
         for (auto& each : result) each.kept = true;
         return result;
     }
@@ -2218,7 +2216,7 @@ private:
             else if (borrow(*made)) {
                 for (const auto& value : values) add(result.to, value.to);
             }
-            if (info(*made).may_refer) add(result.to, kept(*made, callee, values));
+            if (info(*made).may_refer) add(result.to, kept(callee, values));
             return result;
         }
         if (node.kind == expression_kind::assignment && node.children.size() == 2) {

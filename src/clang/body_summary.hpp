@@ -8,6 +8,7 @@
 #include <unordered_map>
 
 namespace clang {
+class CXXConstructorDecl;
 class CXXMethodDecl;
 class Expr;
 class FunctionDecl;
@@ -21,6 +22,12 @@ namespace cppfrontier {
 // through a last use or `std::move`, a local, parameter or member of class
 // type, not a reference or pointer, whose dynamic type is its declared type.
 [[nodiscard]] auto dispatches(const clang::CXXMethodDecl& method, const clang::Expr* object) -> bool;
+
+// Whether the object that `constructor`, whose body does not say, makes may
+// keep a borrow of its argument `index`: one it takes by non-const reference
+// or pointer, or by reference to a type that can reach an object of a type
+// the class refers to, as a call's result may refer into it.
+[[nodiscard]] auto may_keep(type_shape& shapes, const clang::CXXConstructorDecl& constructor, unsigned index) -> bool;
 
 // What the body of a Cpp1 function does to its operands, its object and its
 // reference and pointer parameters, read from Clang's AST and kept per

@@ -407,6 +407,17 @@ auto type_shape::manages(const CXXRecordDecl* record) -> bool {
         });
 }
 
+auto type_shape::releases(const CXXRecordDecl* record) -> bool {
+    if (!record || !record->hasDefinition() || !record->getDefinition()->hasNonTrivialDestructor() || in_library(record)) return false;
+    record = record->getDefinition();
+    const auto& own = reads(record);
+    return own.all || std::ranges::any_of(own.members, [&](const FieldDecl* field) { return refers(field->getType()); }) ||
+        std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return releases(base.getType()->getAsCXXRecordDecl()); }) ||
+        std::ranges::any_of(record->fields(), [&](const FieldDecl* field) {
+            return releases(context_.getBaseElementType(field->getType())->getAsCXXRecordDecl());
+        });
+}
+
 // `type_info::inferred`.
 auto type_shape::inferred(const CXXRecordDecl* record) -> gsl_category {
     if (!record || !record->hasDefinition()) return gsl_category::none;
@@ -471,7 +482,8 @@ auto type_shape::refers(QualType value, bool erased) -> bool {
     if (marks(record).erases) return erased;
     const auto marked = attribute(record);
     if (marked == gsl_category::pointer) return true;
-    if (marked == gsl_category::value) return false;
+    // An object with no members, as a `std::allocator`, holds nothing.
+    if (marked == gsl_category::value || record->isEmpty()) return false;
     const auto refers = [&](QualType part) { return this->refers(part, erased); };
     const auto arguments = [&] { return std::ranges::any_of(type_arguments(value), refers); };
     // An owner refers through its type arguments and what it is a handle to;
@@ -485,11 +497,7 @@ auto type_shape::refers(QualType value, bool erased) -> bool {
             if (refers(owned)) return true;
         }
         if (marked != gsl_category::none || in_library(record)) return false;
-        // A destructor that reads a member that refers manages the pointers.
-        const auto& read = reads(record);
-        const auto managed = read.all ||
-            std::ranges::any_of(read.members, [&](const FieldDecl* field) { return refers(field->getType()); });
-        return parts_refer(record, managed, false, erased);
+        return parts_refer(record, releases(record), false, erased);
     }
     // A standard class other than an iterator or a range refers through its
     // type arguments; the standard bases of one that is are its own parts.
@@ -499,8 +507,12 @@ auto type_shape::refers(QualType value, bool erased) -> bool {
 
 auto type_shape::parts_refer(const CXXRecordDecl* record, bool managed, bool library, bool erased) -> bool {
     const auto counted = [&](QualType part) {
-        const auto* array = context_.getAsArrayType(part);
-        return !(managed && (array ? context_.getBaseElementType(part) : part)->isPointerType()) && refers(part, erased);
+        if (!managed) return refers(part, erased);
+        const auto element = context_.getBaseElementType(part);
+        const auto* of = element->getAsCXXRecordDecl();
+        // The pointers of a part that releases them too are managed as the class's.
+        if (of && attribute(of) == gsl_category::none && releases(of)) return parts_refer(of->getDefinition(), true, false, erased);
+        return !element->isPointerType() && refers(part, erased);
     };
     return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) {
                const auto* of = base.getType()->getAsCXXRecordDecl();

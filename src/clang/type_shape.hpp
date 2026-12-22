@@ -68,6 +68,10 @@ public:
     // Whether destroying a `record` may release what it holds elsewhere: its
     // destructor, or a member's or base's, reads a member.
     auto manages(const clang::CXXRecordDecl* record) -> bool;
+    // Whether destroying a `record` may release what a pointer it holds points
+    // to: its destructor, or that of a member or base of a class not of the
+    // standard library, reads a member that refers.
+    auto releases(const clang::CXXRecordDecl* record) -> bool;
     // The type arguments of a class template specialization, a pack's expanded.
     [[nodiscard]] static auto type_arguments(clang::QualType value) -> std::vector<clang::QualType>;
 
@@ -84,7 +88,7 @@ private:
     // `held` in place: not through a pointer or a reference.
     static auto in_place(clang::QualType type, clang::QualType held) -> bool;
     // Whether a base or member of `record` refers, with `managed` not a
-    // pointer, and with `library` following a standard base into its own
+    // pointer, nor one of a part that `releases`, and with `library` following a standard base into its own
     // parts, as the class's.
     auto parts_refer(const clang::CXXRecordDecl* record, bool managed, bool library, bool erased) -> bool;
     // The rule of a member type, as `std::vector::iterator`, that names

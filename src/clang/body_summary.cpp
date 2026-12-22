@@ -209,25 +209,49 @@ auto bytes(QualType type) -> bool {
     return type->isVoidType() || type->isCharType() || type->isStdByteType();
 }
 
-// The types of the objects that a result of type `type` refers to, the
-// pointees of it or of its parts; `unknown` for a class whose borrows are
-// not in its members, as one an attribute or rule marks.
-auto referents(type_shape& shapes, QualType type, reached_types& into) -> void {
+// The types of the objects that a value of type `type` refers to, the
+// pointees of it, of its parts or of its type arguments, as a vector's
+// elements; `unknown` for a class whose borrows are not in its members, as
+// one an attribute or rule marks. `seen`: the classes read.
+auto referents(type_shape& shapes, QualType type, reached_types& into, std::set<const Type*>& seen) -> void {
     type = type.getCanonicalType().getUnqualifiedType();
     if (type->isReferenceType() || type->isPointerType()) {
         into.types.insert(type->getPointeeType().getCanonicalType().getUnqualifiedType().getTypePtr());
         return;
     }
-    if (const auto* array = type->getAsArrayTypeUnsafe()) return referents(shapes, array->getElementType(), into);
+    if (const auto* array = type->getAsArrayTypeUnsafe()) return referents(shapes, array->getElementType(), into, seen);
     const auto* record = type->getAsCXXRecordDecl();
-    if (!record) return;
+    if (!record || !seen.insert(type.getTypePtr()).second) return;
     record = record->getDefinition();
     if (!record || marked_only(shapes, type)) {
         into.unknown = true;
         return;
     }
-    for (const auto& base : record->bases()) referents(shapes, base.getType(), into);
-    for (const auto* field : record->fields()) referents(shapes, field->getType(), into);
+    for (const auto& base : record->bases()) referents(shapes, base.getType(), into, seen);
+    for (const auto* field : record->fields()) referents(shapes, field->getType(), into, seen);
+    for (const auto argument : type_shape::type_arguments(type)) referents(shapes, argument, into, seen);
+}
+
+auto referents(type_shape& shapes, QualType type) -> reached_types {
+    auto result = reached_types{};
+    auto seen = std::set<const Type*>{};
+    referents(shapes, type, result, seen);
+    return result;
+}
+
+// Whether an argument of type `type` is, has as a part or reaches an object
+// of a type in `referred`, or one whose bytes a type there may view.
+auto reaches(const reached_types& referred, QualType type) -> bool {
+    if (referred.unknown) return true;
+    auto reached = reached_types{};
+    reached.add(type);
+    if (reached.unknown) return true;
+    return std::ranges::any_of(referred.types, [&](const Type* each) {
+        if (!bytes(QualType{each, 0})) return reached.types.contains(each);
+        return each->isVoidType() || std::ranges::any_of(reached.types, [](const Type* part) {
+            return !part->isScalarType() || bytes(QualType{part, 0});
+        });
+    });
 }
 
 // P1179's default output pset: the result of `function` refers into its
@@ -240,20 +264,7 @@ auto default_returns(type_shape& shapes, const FunctionDecl& function, bool assu
     const auto result = function.getReturnType();
     into.returns_parameters.resize(function.getNumParams());
     if (!refers_to_object(shapes, result)) return;
-    auto referred = reached_types{};
-    referents(shapes, result, referred);
-    const auto reaches = [&](QualType type) {
-        if (referred.unknown) return true;
-        auto reached = reached_types{};
-        reached.add(type);
-        if (reached.unknown) return true;
-        return std::ranges::any_of(referred.types, [&](const Type* each) {
-            if (!bytes(QualType{each, 0})) return reached.types.contains(each);
-            return each->isVoidType() || std::ranges::any_of(reached.types, [](const Type* part) {
-                return !part->isScalarType() || bytes(QualType{part, 0});
-            });
-        });
-    };
+    const auto referred = referents(shapes, result);
     const auto add = [&](std::optional<place>& at, std::int32_t operand, std::uint8_t depth) {
         auto value = place{operand, depth, "", false};
         value.assumed = assumed;
@@ -267,11 +278,11 @@ auto default_returns(type_shape& shapes, const FunctionDecl& function, bool assu
         const auto type = function.getParamDecl(index)->getType();
         const auto operand = static_cast<std::int32_t>(index);
         if (type->isReferenceType() || (type->isPointerType() && !type->isFunctionPointerType())) {
-            if (reaches(type)) {
+            if (reaches(referred, type)) {
                 add(into.returns_parameters[index], operand, type->isPointerType() ? std::uint8_t{1} : std::uint8_t{0});
             }
         }
-        else if (type->isRecordType() && shapes.refers(type) && reaches(type)) {
+        else if (type->isRecordType() && shapes.refers(type) && reaches(referred, type)) {
             add(into.returns_parameters[index], operand, 1);
         }
     }
@@ -809,8 +820,7 @@ private:
     // What the local that `construct` initializes holds: what its
     // constructor stores from its arguments into the object, or when that is
     // not known, each argument with a place here that it may keep
-    // (`assumed`): one it takes by non-const reference or pointer, and, for
-    // a class that refers, one it takes by reference.
+    // (`assumed`, `may_keep`).
     auto held_by(const CXXConstructExpr& construct, bool& assumed) -> std::vector<body_effect::store> {
         const auto* constructor = construct.getConstructor();
         if (auto held = held_arguments(summaries_.of(constructor))) return *held;
@@ -819,11 +829,10 @@ private:
         if (!holding_.insert(&construct).second) return {};
         auto result = std::vector<body_effect::store>{};
         const auto operands = call_operands{std::nullopt, {construct.arg_begin(), construct.arg_end()}, false};
-        const auto refers = summaries_.shapes().refers(construct.getType());
         for (auto index = 0u; index < construct.getNumArgs() && index < constructor->getNumParams(); ++index) {
             const auto type = constructor->getParamDecl(index)->getType();
             const auto from = place{static_cast<std::int32_t>(index), type->isPointerType() ? std::uint8_t{1} : std::uint8_t{0}};
-            if ((writable(type) || (refers && type->isLValueReferenceType())) && mapped(from, *constructor, operands)) {
+            if (may_keep(summaries_.shapes(), *constructor, index) && mapped(from, *constructor, operands)) {
                 result.push_back({place{}, from});
             }
         }
@@ -1338,6 +1347,13 @@ private:
     lost_value* lost_ = nullptr;
 };
 
+}
+
+auto may_keep(type_shape& shapes, const CXXConstructorDecl& constructor, unsigned index) -> bool {
+    const auto type = constructor.getParamDecl(index)->getType();
+    if (writable(type)) return true;
+    const auto made = QualType{constructor.getParent()->getTypeForDecl(), 0};
+    return type->isLValueReferenceType() && shapes.refers(made) && reaches(referents(shapes, made), type);
 }
 
 auto dispatches(const CXXMethodDecl& method, const Expr* object) -> bool {

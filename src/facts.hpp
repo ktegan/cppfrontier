@@ -176,6 +176,9 @@ struct callee_info final {
     // `std::string` does.
     std::vector<std::optional<type_ref>> captured_as;
     bool constructor = false;
+    // For each parameter of a constructor, whether the object it makes may
+    // keep a borrow of its argument when its body does not say.
+    std::vector<bool> may_keep;
     // A function whose body Clang has is a coroutine: its result keeps the
     // objects its reference parameters bind, and what its pointer and borrow
     // parameters refer into, in its frame.

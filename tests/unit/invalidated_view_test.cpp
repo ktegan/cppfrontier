@@ -2551,6 +2551,34 @@ main: () -> int = {
     CHECK(views(result).size() == 3);
 }
 
+TEST_CASE("a constructor whose body is not known keeps a const reference that its class can refer into",
+          "[invalidated-view][clang-diag]") {
+    const auto result = translate(R"(struct file { struct impl; impl* p; explicit file(const std::string& path); ~file(); int size() const; };
+struct words { const char* w; explicit words(const std::string& text); int size() const; };
+struct logger { const std::string& name; explicit logger(const std::string& n); int size() const; };
+struct pair_file { file::impl* p; pair_file(const std::string& a, const std::string& b); int size() const; };
+main: () -> int = {
+    s: std::string = "a";
+    f: file = (s);
+    s.push_back('b');
+    n := f.size();
+    w: words = (s);
+    s.push_back('c');
+    n += w.size();
+    l: logger = (s);
+    s = "d";
+    n += l.size();
+    p: pair_file = (s, s);
+    s.push_back('e');
+    return n + p.size() + s.ssize() as int;
+}
+)");
+    INFO(Catch::rangeToString(all(result)));
+    CHECK_FALSE(has(result, "invalidated-view", 9));
+    CHECK(has(result, "invalidated-view", 12));
+    CHECK_FALSE(has(result, "invalidated-view", 18));
+}
+
 TEST_CASE("a class whose destructor releases nothing refers into what it was made from",
           "[invalidated-view][clang-diag]") {
     const auto result = translate(R"(struct view {

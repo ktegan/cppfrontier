@@ -325,6 +325,9 @@ TEST_CASE("a class owns what it points to by what its destructor reads", "[binde
         "struct nulls { int* p; int& operator*() const; ~nulls() { p = nullptr; } };\n"
         "struct logs { std::string name; int* p; int& operator*() const; ~logs() { std::cout << name; } };\n"
         "struct range { int* b; int* e; int* begin() const; int* end() const; ~range() {} };\n"
+        "struct count { int* n; ~count() { release(n); } };\n"
+        "struct shared { int* p; count c; int& operator*() const; };\n"
+        "struct named { int* p; std::string name; int& operator*() const; };\n"
         "main: () = {\n"
         "    a: frees = ();\n"
         "    b: resets = ();\n"
@@ -335,25 +338,31 @@ TEST_CASE("a class owns what it points to by what its destructor reads", "[binde
         "    g: nulls = ();\n"
         "    h: logs = ();\n"
         "    i: range = ();\n"
-        "    std::cout << a.p << b.p << c.p << d.p << e.b << f.p << g.p << h.p << i.b;\n"
+        "    j: named = ();\n"
+        "    k: shared = ();\n"
+        "    l: std::allocator<*int> = ();\n"
+        "    std::cout << a.p << b.p << c.p << d.p << e.b << f.p << g.p << h.p << i.b << j.p << k.p;\n"
+        "    _ = l;\n"
         "}\n"};
     const auto type = [&](std::uint32_t line, std::string_view name) -> const type_info& {
         const auto found = program.facts().type_of(program.node(line, name, node_kind::local), pattern_context);
         REQUIRE(found.has_value());
         return program.facts().type(*found);
     };
-    auto line = std::uint32_t{12};
+    auto line = std::uint32_t{15};
     for (const auto* owner : {"a", "b", "c", "d", "e"}) {
         INFO(owner);
         CHECK(type(line, owner).inferred == gsl_category::owner);
         CHECK_FALSE(type(line++, owner).refers);
     }
-    for (const auto* view : {"f", "g", "h", "i"}) {
+    for (const auto* view : {"f", "g", "h", "i", "j"}) {
         INFO(view);
         CHECK(type(line++, view).refers);
     }
-    CHECK(type(17, "f").inferred == gsl_category::pointer);
-    CHECK(type(20, "i").inferred == gsl_category::pointer);
+    CHECK_FALSE(type(line++, "k").refers);
+    CHECK_FALSE(type(line, "l").refers);
+    CHECK(type(20, "f").inferred == gsl_category::pointer);
+    CHECK(type(23, "i").inferred == gsl_category::pointer);
 }
 
 TEST_CASE("a call knows the lifetimebound parameters and constructor it resolves to", "[binder]") {

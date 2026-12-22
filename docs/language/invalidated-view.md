@@ -199,9 +199,9 @@ the local's own members is not a change of an operand. So `pair_ref h(x,
 y)`, whose constructor stores both references, holds both, and a change
 through it changes both. A constructor whose body is not known here, or
 that stores elsewhere, may keep each argument it takes by non-const
-reference or pointer, and for a class that refers each one it takes by
-reference, so the local holds those, assumed. A body changes the
-structure of a place when:
+reference or pointer, and each one it takes by reference whose type can
+reach an object of a type the class refers to, so the local holds those,
+assumed. A body changes the structure of a place when:
 
 - it assigns to the place, as `_M_impl._M_finish`, or increments it;
 - it calls a member function on the place, or passes it to a reference or
@@ -574,13 +574,16 @@ release nothing, and a class does not become an owner by declaring one.
 A type *refers*, may borrow an object it does not own, when it is a
 reference, a pointer to an object or a borrow class; an owner refers when
 a type argument does or, for a handle, what its `*` refers to does, and an
-inferred owner also when a member or base does, other than a pointer when
-its user-provided destructor reads a member that refers, or may, as above:
-that destructor manages the class's pointers; a standard class other than an
-iterator or a range refers when a type argument does; another class
-refers when a member or base does (LANGUAGE.md Lifetimes). So a smart
-pointer to an `int` does not refer and `std::unique_ptr<std::string_view>`
-does.
+inferred owner also when a member or base does, other than a pointer it
+manages; a standard class other than an iterator or a range refers when a
+type argument does; another class refers when a member or base does
+(LANGUAGE.md Lifetimes); a class with no data, as `std::allocator`, does
+not refer. An owner *manages* its pointers when its user-provided
+destructor reads a member that refers, or may, as above, or when the
+destructor of a member or base of a class not in the standard library does,
+whose own pointers are then managed too. So a smart pointer to an `int`
+does not refer, with its count in a member that releases it or not, and
+`std::unique_ptr<std::string_view>` does.
 
 An owner with a unary `*`, or else a `[]`, and no `begin`, that holds what
 they refer to elsewhere than in itself, is a *handle*: a smart pointer, and
@@ -678,10 +681,13 @@ assumption about code the check cannot read:
   `clang::lifetime_capture_by`, whose markings say what it stores; or
 - every borrow it ends was only assumed kept by a constructor whose body
   is not known here, or stores elsewhere than into its object: each
-  argument it takes by non-const reference or pointer, and for a class
-  that refers each one it takes by reference, or, for a class not marked
+  argument it takes by non-const reference or pointer, and each one it
+  takes by reference whose type can reach an object of a type the class
+  refers to, as a call's may, so a `file(const std::string& path)` with an
+  `impl*` member keeps no borrow of `path`; or, for a class not marked
   `gsl::Pointer`, what the one value it is made from refers into or, for an
-  owner, the owner's elements, other than a `std::function`,
+  owner, the owner's elements, unless it takes it by a reference it may not
+  keep, other than a `std::function`,
   `std::move_only_function`, `std::copyable_function` or `std::any`, which
   holds a copy of that value (Borrows held by other objects). A copy of
   such an object keeps the assumption.
@@ -729,8 +735,8 @@ The check trusts that:
 - an object constructed by a constructor whose body is known holds what
   that body stores into it, in Cpp2 code and in a Cpp1 body alike; one
   whose body is not known may keep each argument it takes by non-const
-  reference or by pointer, and, for a class that refers, by reference (a
-  report resting on it is a warning, Severity), and one it takes by value
+  reference or by pointer, and by reference when its type can reach what
+  the class refers to (a report resting on it is a warning, Severity), and one it takes by value
   is not changed through the object;
 - different decimal integer literal indexes, `v[0]` and `v[1]`, name
   different elements, unless the `operator[]` is marked

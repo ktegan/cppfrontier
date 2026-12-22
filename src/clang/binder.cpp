@@ -1502,7 +1502,12 @@ private:
             : marks.result == borrow_result::nothing            ? result_borrow::nothing
                                                                 : result_borrow::derived;
         value.aliasing_index = marks.aliasing_index;
-        value.constructor = isa<CXXConstructorDecl>(function);
+        if (const auto* constructor = dyn_cast<CXXConstructorDecl>(function)) {
+            value.constructor = true;
+            for (unsigned index = 0; index < constructor->getNumParams(); ++index) {
+                value.may_keep.push_back(may_keep(shapes_, *constructor, index));
+            }
+        }
         const FunctionDecl* definition = nullptr;
         value.coroutine = function->hasBody(definition) && isa_and_nonnull<CoroutineBodyStmt>(definition->getBody());
         value.pure = function->isPureVirtual();
