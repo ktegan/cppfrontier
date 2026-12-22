@@ -162,6 +162,12 @@ struct callee_info final {
     // object, else a parameter's index.
     std::vector<std::vector<std::int32_t>> captured_by;
     static constexpr std::int32_t captured_by_object = -1;
+    // For a forwarding parameter of a member that a rule marks
+    // `clang::lifetime_capture_by(this)` as a whole, the `value_type` of the
+    // object's class: the object keeps an element made from the argument,
+    // as `insert(K&&)` of a `std::flat_set<std::string_view>` given a
+    // `std::string` does.
+    std::vector<std::optional<type_ref>> captured_as;
     bool constructor = false;
     // A pure virtual function, `= 0`.
     bool pure = false;

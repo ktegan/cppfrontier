@@ -2135,6 +2135,23 @@ TEST_CASE("moving an owner of a container moves the container's elements", "[inv
     CHECK(views(result).size() == 3);
 }
 
+TEST_CASE("a view converted from a string refers into the string's data", "[invalidated-view][clang-diag]") {
+    const auto result = translate(R"(main: () -> int = {
+    s: std::string = "a string long enough to live on the heap";
+    sv := std::string_view(s);
+    s = "other";
+    v: std::vector<std::string_view> = ();
+    t: std::string = "a string long enough to live on the heap";
+    v.push_back(std::string_view(t));
+    t = "other";
+    return sv.ssize() + v[0].ssize();
+}
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(has(result, "invalidated-view", 9));
+    CHECK(views(result).size() == 2);
+}
+
 TEST_CASE("a Cpp2 function's returned value refers into what its return statements return",
           "[invalidated-view][clang-diag]") {
     const auto result = translate(R"(first: (inout v: std::vector<int>) -> *int = {

@@ -190,3 +190,30 @@ pointers: (inout m: std::flat_multiset<*int>) = {
 main: () = { }
 )") == std::vector<std::uint32_t>{5, 9});
 }
+
+TEST_CASE("a forwarding parameter of a marked insertion keeps the element made from its argument",
+          "[escaping-store]") {
+    // `insert(K&&)`, which a `std::string` argument selects, makes a
+    // `std::string_view` element of it; `insert_or_assign(k, M&&)` of a map
+    // of strings copies the view's data.
+    CHECK(escapes(R"(#include <flat_set>
+made: (inout v: std::flat_set<std::string_view>) = {
+    s: std::string = "a string long enough to live on the heap";
+    _ = v.insert(s);
+}
+converted: (inout v: std::vector<std::string_view>) = {
+    s: std::string = "a string long enough to live on the heap";
+    v.push_back(std::string_view(s));
+}
+mapped: (inout m: std::map<int, std::string_view>) = {
+    s: std::string = "a string long enough to live on the heap";
+    _ = m.insert_or_assign(1, s);
+}
+copied: (inout m: std::map<int, std::string>) = {
+    s: std::string = "a string long enough to live on the heap";
+    t: std::string_view = s;
+    _ = m.insert_or_assign(1, t);
+}
+main: () = { }
+)") == std::vector<std::uint32_t>{4, 8, 12});
+}

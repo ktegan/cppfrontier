@@ -1619,7 +1619,8 @@ private:
                                                                                   : nullptr;
                     if (into == nullptr) continue;
                     const auto parameter = callee.parameter_types[index];
-                    const auto kept = info(parameter).pointee ? *info(parameter).pointee : parameter;
+                    const auto kept = index < callee.captured_as.size() && callee.captured_as[index]
+                        ? *callee.captured_as[index] : info(parameter).pointee ? *info(parameter).pointee : parameter;
                     store(into->in, stored(kept, initialized{values[index], &text, arguments[index]}), reader);
                 }
             }
@@ -1952,6 +1953,18 @@ private:
         default: break;
         }
         const auto callee = callee_of(text, node);
+        // `T(x)` that converts `x` to a class marked `gsl::Pointer` by a
+        // conversion function, as `std::string_view(s)`, whose `T` has the
+        // type made, is a borrow made from one value, which refers into what
+        // it does, or views an owner's data.
+        if (!callee && node.kind == expression_kind::call && node.children.size() == 2) {
+            const auto made = type_of(text, node);
+            const auto named = type_of(text, node.children.front());
+            if (made && info(*made).attribute == gsl_category::pointer && (!named || in_.known.same(*named, *made))) {
+                result.to = stored(*made, initialized{read(text, node.children[1], reader), &text, &node.children[1]});
+                return result;
+            }
+        }
         if (callee && callee->constructor) {
             // `T(args)`: a borrow constructed from one value refers into what it does.
             auto values = std::vector<referents>{};

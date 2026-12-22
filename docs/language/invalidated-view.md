@@ -96,7 +96,10 @@ The check follows what each local holder's borrows refer into:
   constructor `adder(std::vector<int>& x) : v(x) {}`, holds `w`, as
   `b: padder = (w&)` does, and `t := std::span<int>(w)` holds `w`'s
   elements. A store into what a member owns counts too, as
-  `ps.push_back(p)` into a `std::vector<int*>` member. A constructor whose
+  `ps.push_back(p)` into a `std::vector<int*>` member. `T(x)` that
+  converts `x` by a conversion function to a class marked `gsl::Pointer`,
+  as `std::string_view(s)`, refers into what `x` refers into, or into the
+  data of an owner `x`, as a borrow constructed from it does. A constructor whose
   body is not known here, or that stores elsewhere, may keep each argument
   it takes by non-const reference or pointer, and a borrow constructed
   from an owner views the owner's elements, as `std::span` does; for a
@@ -360,8 +363,14 @@ class of the object a call is on, also where that class inherits the
 member: for `m.insert(x)` on a `std::flat_map` `m`, whose `insert`
 libstdc++ declares in a base, the rule `std::flat_map::insert` applies,
 before a rule naming the base's member. `clang::lifetime_capture_by(this)` on a
-function marks each of its reference parameters to a pointer or a
-`gsl::Pointer` class, unless the source marks one of its parameters.
+member function marks each of its reference parameters to a pointer or a
+`gsl::Pointer` class, unless the source marks one of its parameters; a
+forwarding parameter, `T&&` of the function template's own `T`, is one
+from whose argument the member makes an element of its object, so the
+object keeps what the `value_type` of its class (or of a base) made from the
+argument refers into: `insert(K&&)` of a `std::flat_set<std::string_view>`
+given a `std::string` keeps a view of the string's data, and
+`insert_or_assign(1, sv)` of a `std::map<int, std::string>` keeps nothing.
 
 ```
 # my_lib's arena keeps its elements in place

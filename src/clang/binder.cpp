@@ -1502,6 +1502,19 @@ private:
         return reference;
     }
 
+    // The type of the `value_type` that `record` or a base of it declares.
+    auto value_type_of(const CXXRecordDecl* record) -> std::optional<type_ref> {
+        if (record == nullptr || !record->hasDefinition()) return std::nullopt;
+        record = record->getDefinition();
+        for (const auto* found : record->lookup(&context_.Idents.get("value_type"))) {
+            if (const auto* alias = dyn_cast<TypedefNameDecl>(found)) return type_ref_of(alias->getUnderlyingType());
+        }
+        for (const auto& base : record->bases()) {
+            if (auto found = value_type_of(base.getType()->getAsCXXRecordDecl())) return found;
+        }
+        return std::nullopt;
+    }
+
     // The object of `call` when it calls a member function, or null.
     [[nodiscard]] static auto object_of(const CallExpr* call) -> const Expr* {
         if (const auto* member = dyn_cast<CXXMemberCallExpr>(call)) return member->getImplicitObjectArgument();
@@ -1564,6 +1577,19 @@ private:
                 if (implicit_object && by == LifetimeCaptureByAttr::This) by_object();
                 else if (by >= (implicit_object ? 1 : 0)) captures.push_back(by - (implicit_object ? 1 : 0));
             }
+        }
+        // A forwarding parameter of a member a rule marks as a whole makes an
+        // element of the object from its argument, unless the source marks a parameter.
+        value.captured_as.resize(value.parameters.size());
+        const auto written = std::ranges::any_of(function->parameters(), [](const ParmVarDecl* parameter) {
+            const auto* capture = parameter->getAttr<LifetimeCaptureByAttr>();
+            return capture != nullptr && !capture->isImplicit();
+        });
+        const auto element = implicit_object && marks.captures && !written ? value_type_of(object_class) : std::nullopt;
+        for (unsigned index = 0; element && index < value.parameters.size(); ++index) {
+            if (value.parameters[index] != passing::forward) continue;
+            if (value.captured_by[index].empty()) value.captured_by[index].push_back(callee_info::captured_by_object);
+            value.captured_as[index] = element;
         }
         value.invalidates = marks.effect == borrow_effect::lifetime_const ? invalidation::none
             : marks.effect == borrow_effect::keeps_addresses              ? invalidation::positions
