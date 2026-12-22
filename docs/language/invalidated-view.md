@@ -16,7 +16,8 @@ after something may have invalidated what it refers into is an error:
 - `invalidated-view` when every path to the use invalidated it,
   `maybe-invalidated-view` when some path did;
 - `range-invalidated` for a change to the range of an enclosing `for` loop
-  in its body, which invalidates the loop's own iterator.
+  in its body, which invalidates the loop's own iterator, or to what the
+  coroutine it iterates reads.
 
 What invalidates a borrow:
 
@@ -112,14 +113,24 @@ The check follows what each local holder's borrows refer into:
   another parameter, as `set: (inout this, p: *T) = { target = p; }`, from
   its summary;
 - a call of a Cpp1 coroutine, a function whose body Clang has and uses
-  `co_await`, `co_yield` or `co_return`: its frame keeps the object that
-  each reference parameter binds, and what a parameter taken by value
-  refers into, so the result, as a `std::generator`, holds them.
-  `g := chars(s)` for `chars(const std::string& s)` holds `s` itself, which
-  `s = "y"` keeps, since the body reads `s` when it runs; `view_chars(s)`
-  for a `std::string_view` parameter holds `s`'s data, which `s = "y"`
-  invalidates; returning either from the function that declares `s` is
-  `escaping-borrow`;
+  `co_await`, `co_yield` or `co_return`: its frame keeps its object and the
+  object that each reference parameter binds, which its body reads when it
+  runs, and what a parameter taken by value refers into, so the result, as
+  a `std::generator`, holds them, as does a copy of it or the result of a
+  Cpp2 function that returns one. Any change to an object the frame keeps
+  by reference, or to a part of it, while the result lives ends the result,
+  before its first resume too: a change of its structure, as
+  `s.push_back(c)` in `for chars(s) do (c)`; an assignment or increment of
+  it or of a part, `s = "y"`, `s[0] = 'z'` or `n++`; and passing it or a
+  part to an `inout`, `out` or `move` parameter, or to a Cpp1 non-const
+  reference parameter or pointer to non-const. A member function call on
+  it changes it as its body or borrow rule says, so reading `s[0]` or
+  `s.size()` does not. So `k := chars(s); s = "y"; for k` and a change of
+  `s` inside `for chars(s)` are reported, with the fix: take the parameter
+  by value, or do not change the argument while the result lives.
+  `view_chars(s)` for a `std::string_view` parameter holds `s`'s data,
+  which `s = "y"` invalidates and `s[0] = 'z'` keeps. Returning either
+  result from the function that declares `s` is `escaping-borrow`;
 - a function expression, whose closure refers into what its captures'
   values do: `x&$`, or a view captured as `sv$`. A call of the closure in
   the function that made it maps each capture to what its own expression
@@ -653,7 +664,8 @@ The check trusts that:
   known here, or that stores elsewhere than into its members and what
   they own, is taken to view the owner's elements, as `std::span` does.
 - A container of iterators and a parameter that keeps a borrow without
-  `lifetime_capture_by` are not followed.
+  `lifetime_capture_by` are not followed, nor is a coroutine's result
+  stored into a container, `gens.push_back(chars(s))`.
 - A borrow returned from a function borrows what the function's summary
   says on any path, not per path.
 
@@ -664,11 +676,17 @@ The check trusts that:
   `... which 'move v' on line N moves from`.
   The object named is the local the borrow refers into, also when the
   change reaches it through another name: `e refers into v, which
-  'pp**.push_back(3)' on line 9 may invalidate`.
+  'pp**.push_back(3)' on line 9 may invalidate`. For a coroutine's result,
+  `k refers into s, which 's = "y"' on line 8 changes - the coroutine that
+  made k reads s when it runs: take that parameter by value, or do not
+  change s while k lives`.
 - `maybe-invalidated-view`: the same, `on some path to here`.
 - `range-invalidated`: `'v.push_back(e)' changes v, the range of the
   enclosing for loop over v, which invalidates its iteration`; with a
-  callee that only may change it, `may change`.
+  callee that only may change it, `may change`. For a coroutine,
+  `'s.push_back(c)' changes s, which the coroutine of the enclosing for
+  loop over chars(s) reads - take that parameter of the coroutine by value,
+  or change s after the loop`.
 
 The change is spelled as written. Each message ends with what to do:
 `- take p again after the change, or copy what it refers to before it`,

@@ -2022,9 +2022,60 @@ main: () = {
     INFO(Catch::rangeToString(all(result)));
     CHECK(has(result, "escaping-borrow", 7));
     CHECK(has(result, "escaping-borrow", 11));
-    // `h` views the string's data; `k` refers to `s` itself, which its body reads when it runs.
+    // `h` views the string's data; `k`'s frame reads `s` itself when it runs.
     CHECK(has(result, "invalidated-view", 21));
-    CHECK(result.diagnostics.size() == 3);
+    CHECK(has(result, "invalidated-view", 24));
+    CHECK(result.diagnostics.size() == 4);
+}
+
+TEST_CASE("any change to what a coroutine's frame reads by reference ends its result", "[invalidated-view]") {
+    const auto header = std::filesystem::temp_directory_path() / "cppfrontier-coroutine-test.h";
+    std::ofstream{header} << R"(#include <generator>
+#include <vector>
+inline std::generator<int> ints(const std::vector<int>& v) { for (int x : v) co_yield x; }
+inline std::generator<int> upto(const int& n) { for (int i = 0; i < n; ++i) co_yield i; }
+)";
+    const auto result = translate("#include \"" + header.string() + R"("
+inline std::generator<char> chars(const std::string& s) { for (char c : s) co_yield c; }
+inline std::generator<char> copy_chars(std::string s) { for (char c : s) co_yield c; }
+wrap: (s: std::string) -> std::generator<char> = { return chars(s); }
+main: () = {
+    s: std::string = "a string long enough to live on the heap";
+    k := chars(s);
+    s = "y";
+    for k do (c) { std::cout << c; }
+    for chars(s) do (c) { s.push_back(c); }
+    for chars(s) do (c) { std::cout << c << s[0]; }
+    c := copy_chars(s);
+    s = "z";
+    for c do (x) { std::cout << x; }
+    w := wrap(s);
+    s[0] = 'w';
+    for w do (x) { std::cout << x; }
+    v: std::vector<int> = (1, 2);
+    g := ints(v);
+    v[0] = 3;
+    for g do (x) { std::cout << x; }
+    n: int = 2;
+    for upto(n) do (i) { n += i; }
+    for upto(n) do (i) { std::cout << i; }
+}
+)");
+    INFO(Catch::rangeToString(all(result)));
+    // Before iteration, during it, and through a Cpp2 function or a header's coroutine.
+    CHECK(has(result, "invalidated-view", 9));
+    CHECK(has(result, "range-invalidated", 10));
+    CHECK(has(result, "invalidated-view", 17));
+    CHECK(has(result, "invalidated-view", 21));
+    CHECK(has(result, "range-invalidated", 23));
+    CHECK(result.diagnostics.size() == 5);
+    CHECK(result.diagnostics[0].message ==
+          "k refers into s, which 's = \"y\"' on line 8 changes - the coroutine that made k reads s when it runs: "
+          "take that parameter by value, or do not change s while k lives");
+    CHECK(result.diagnostics[1].message ==
+          "'s.push_back(c)' changes s, which the coroutine of the enclosing for loop over chars(s) reads - take "
+          "that parameter of the coroutine by value, or change s after the loop");
+    std::filesystem::remove(header);
 }
 
 TEST_CASE("a returned function expression or holder that refers into a local escapes", "[invalidated-view][clang-diag]") {

@@ -55,16 +55,21 @@ struct loan final {
     // A borrow only assumed kept, by a constructor whose body says nothing of
     // what it stores (`kept`); not part of what the loan is.
     bool kept = false;
+    // The object a coroutine's frame keeps by reference and reads when it
+    // runs: any change to it or within it ends the loan.
+    bool frame = false;
 
     bool operator==(const loan& other) const {
         return root == other.root && path == other.path && level == other.level && position == other.position &&
             referent == other.referent && placed == other.placed && handled == other.handled &&
-            captured == other.captured;
+            captured == other.captured && frame == other.frame;
     }
 };
 using loans = std::vector<loan>;
 
 constexpr auto deepest = std::uint8_t{3};
+// The depth of a change `end` makes by a write that changes no structure.
+constexpr auto written = std::uint8_t{0xFF};
 
 auto add(loans& to, const loans& from) -> void {
     for (const auto& value : from) {
@@ -135,6 +140,7 @@ auto within_loan(loan base, const loan& value) -> loan {
     base.placed = base.placed || value.placed;
     base.captured = base.captured || value.captured;
     base.kept = base.kept || value.kept;
+    base.frame = base.frame || value.frame;
     return base;
 }
 
@@ -185,6 +191,8 @@ struct ending final {
     bool freed = false;
     // Every loan it ended was only assumed kept (`loan::kept`).
     bool kept = false;
+    // Every loan it ended is one of what a coroutine's frame reads (`loan::frame`).
+    bool frame = false;
 
     // Assumed rather than shown by a rule or a body, which makes a report a warning.
     [[nodiscard]] auto severity() const -> diagnostic_severity {
@@ -220,6 +228,11 @@ auto hint(const ending& ended, std::string_view name) -> std::string {
     }
     if (ended.scope) return " - declare " + ended.owner + " in a scope that holds the use of " + std::string{name};
     if (ended.freed) return " - give " + std::string{name} + " a new value before this use";
+    if (ended.frame) {
+        return " - the coroutine that made " + std::string{name} + " reads " + ended.owner +
+            " when it runs: take that parameter by value, or do not change " + ended.owner + " while " +
+            std::string{name} + " lives";
+    }
     if (ended.moved) return " - copy what " + std::string{name} + " refers to before the move";
     return " - take " + std::string{name} + " again after the change, or copy what it refers to before it";
 }
@@ -439,14 +452,12 @@ public:
             return;
         }
         const auto callee = initialized ? in_.known.callee(declared_node(entry), context_) : std::nullopt;
-        // The result of a coroutine holds what it keeps in its frame.
-        if (initialized && !local.reference && !local.borrow && initialized->node != nullptr) {
-            const auto made_by = callee_of(*initialized->text, ungrouped(initialized->text->tokens, *initialized->node));
-            if (made_by && made_by->coroutine) {
-                local.holder = true;
-                local.held = initialized->value.to;
-                return;
-            }
+        // The result of a coroutine, or a copy of one, holds what it keeps in its frame.
+        if (initialized && !local.reference && !local.borrow && initialized->node != nullptr &&
+            frame_of(*initialized->text, *initialized->node, initialized->value)) {
+            local.holder = true;
+            local.held = initialized->value.to;
+            return;
         }
         if (initialized && (local.borrow || local.reference || local.holder)) {
             local.held = local.reference ? initialized->value.in : holds(facts, *type, *initialized, callee);
@@ -487,7 +498,12 @@ public:
         report_unsequenced(reader);
         const auto* loop = std::get_if<statement::loop_form>(&statement.form);
         if (statement.kind == statement_kind::for_statement && loop != nullptr && &text == &loop->condition) {
-            ranges_[&statement] = {contents(tree, *whole, value), spelled(tree, *whole), elements_refer(tree, *whole, value)};
+            // A coroutine's frame reads what it keeps while the loop iterates it.
+            auto iterated = contents(tree, *whole, value);
+            for (const auto& each : value.to) {
+                if (each.frame) add(iterated, {each});
+            }
+            ranges_[&statement] = {std::move(iterated), spelled(tree, *whole), elements_refer(tree, *whole, value)};
         }
         if (statement.kind == statement_kind::return_statement) {
             report_returned(tree, *whole, value, reader);
@@ -827,12 +843,16 @@ private:
         }
         const auto& ended = *local->range_ended;
         if (!first_report(entry, ended.at, "range-invalidated", context)) return;
+        const auto shown = ended.assumed.empty() && !ended.kept;
+        const auto what = ended.frame ? ", which the coroutine of the enclosing for loop over " + local->range_name + " reads"
+                                      : ", the range of the enclosing for loop over " + local->range_name +
+                                            ", which invalidates its iteration";
+        const auto fix = !shown      ? hint(ended, local->range_name)
+            : ended.frame            ? " - take that parameter of the coroutine by value, or change " + ended.owner + " after the loop"
+                                     : " - change " + ended.owner + " after the loop, or loop over its indexes";
         context.diagnostics->push_back({"range-invalidated", ended.severity(), ended.at,
             "'" + ended.site + "' " + (local->range_state == validity::invalid ? "" : "may ") +
-            "change" + (local->range_state == validity::invalid ? "s" : "") + " " + ended.owner +
-            ", the range of the enclosing for loop over " + local->range_name + ", which invalidates its iteration" +
-            (ended.assumed.empty() && !ended.kept ? " - change " + ended.owner + " after the loop, or loop over its indexes"
-                                   : hint(ended, local->range_name))});
+            "change" + (local->range_state == validity::invalid ? "s" : "") + " " + ended.owner + what + fix});
     }
 
     [[nodiscard]] auto first_report(const scope_entry* entry, source_span at, std::string_view code,
@@ -851,6 +871,7 @@ private:
             if (ended.freed) message = local.name + " points to what '" + ended.site + "' on line " + line + " ended";
             else if (ended.scope) message += ", declared on line " + line + ", whose scope has ended";
             else if (ended.moved) message += ", which '" + ended.site + "' on line " + line + " moves from";
+            else if (ended.frame) message += ", which '" + ended.site + "' on line " + line + " changes";
             else message += ", which '" + ended.site + "' on line " + line + " may invalidate";
             if (maybe) message += ", on some path to here";
             message += hint(ended, local.name);
@@ -878,13 +899,16 @@ private:
     // moves objects or points elsewhere, so what a handle owns at those
     // levels or deeper keeps its loans. Without `removes`, a marking says the
     // change removes nothing the objects own, so the borrows stored there
-    // stay (`escaping-store`).
+    // stay (`escaping-store`). Any change ends the loans of what a
+    // coroutine's frame reads within the objects (`loan::frame`); at depth
+    // `written`, a write that changes no structure, only those.
     auto end(facts& facts, const loans& objects, std::uint8_t depth, bool positions, bool conditional,
              const std::shared_ptr<const ending>& why, const scope_entry* through = nullptr, bool lifetimes = true,
              bool removes = true) -> void {
         if (objects.empty()) return;
-        if (!conditional && removes && !facts.escapes.empty()) take_escapes(facts, objects, depth, false);
-        if (summary_ != nullptr && depth > 0) {
+        const auto structure = depth != written;
+        if (!conditional && removes && structure && !facts.escapes.empty()) take_escapes(facts, objects, depth, false);
+        if (summary_ != nullptr && depth > 0 && structure) {
             for (const auto& object : objects) {
                 if (!summarized(object)) continue;
                 add(summary_->invalidated, {object});
@@ -896,25 +920,31 @@ private:
             return std::ranges::find_if(objects, [&](const loan& object) {
                 const auto first = object.level + depth;
                 return object.root == value.root && object.referent == value.referent && overlaps(object.path, value.path) &&
-                    value.level >= first && (!positions || value.position) &&
-                    (lifetimes || (value.handled >> (std::max(first, 1) - 1)) == 0);
+                    (value.frame || (structure && value.level >= first && (!positions || value.position) &&
+                                     (lifetimes || (value.handled >> (std::max(first, 1) - 1)) == 0)));
             });
         };
         const auto ends = [&](const loan& value) { return ending_object(value) != objects.end(); };
         const auto named = [&](const loans& held) {
             const auto kept = std::ranges::all_of(held, [&](const loan& value) { return value.kept || !ends(value); });
+            const auto frame = std::ranges::all_of(held, [&](const loan& value) { return value.frame || !ends(value); });
             for (const auto& value : held) {
                 const auto object = ending_object(value);
                 if (object == objects.end() || object->root == &this_object || object->referent) continue;
-                if (!why->referred && leading_name(why->owner) == object->root->name && kept == why->kept) return why;
+                if (!why->referred && leading_name(why->owner) == object->root->name && kept == why->kept &&
+                    frame == why->frame) {
+                    return why;
+                }
                 auto found = *why;
                 found.owner = object->root->name;
                 found.kept = kept;
+                found.frame = frame;
                 return std::make_shared<const ending>(std::move(found));
             }
-            if (kept == why->kept) return why;
+            if (kept == why->kept && frame == why->frame) return why;
             auto found = *why;
             found.kept = kept;
+            found.frame = frame;
             return std::make_shared<const ending>(std::move(found));
         };
         // An ending shown replaces an assumed one of the same state.
@@ -922,10 +952,12 @@ private:
             return old && old->severity() == diagnostic_severity::warning &&
                 named(held)->severity() == diagnostic_severity::error;
         };
+        // A coroutine's frame reads all it keeps, so ending one of them ends its result.
         const auto state_after = [&](const loans& held, validity state) {
             const auto ended = std::ranges::count_if(held, ends);
             if (ended == 0) return state;
-            return !conditional && ended == static_cast<std::ptrdiff_t>(held.size()) ? validity::invalid
+            const auto frame = std::ranges::any_of(held, [&](const loan& value) { return value.frame && ends(value); });
+            return !conditional && (frame || ended == static_cast<std::ptrdiff_t>(held.size())) ? validity::invalid
                 : state == validity::invalid ? validity::invalid : validity::maybe;
         };
         for (const auto* entry : facts.locals.marked(view_local::tracked | view_local::ranged)) {
@@ -958,7 +990,7 @@ private:
         const auto ends = [&](const loan& value) {
             return std::ranges::any_of(objects, [&](const loan& object) {
                 return object.root == value.root && object.referent == value.referent &&
-                    overlaps(object.path, value.path) && value.level >= object.level + 1;
+                    overlaps(object.path, value.path) && (value.frame || value.level >= object.level + 1);
             });
         };
         for (const auto* entry : facts.locals.marked(view_local::tracked | view_local::ranged)) {
@@ -966,6 +998,16 @@ private:
             if (std::ranges::any_of(local.held, ends) || std::ranges::any_of(local.range, ends)) return true;
         }
         return false;
+    }
+
+    // A write by `node` of `operand`, whose objects are `objects`, or of a
+    // part of them, which may change no structure: it ends the loans of what
+    // a coroutine's frame reads there.
+    auto write(const loans& objects, const expression_text& text, const expression& node, const expression& operand,
+               reading& reader) -> void {
+        end(reader.state.facts, objects, written, false, reader.conditional,
+            std::make_shared<const ending>(ending{token_at(text, node.first, reader.statement),
+                                                  typed_detail::written(text, node), spelled(text, operand), false, false}));
     }
 
     // The places of what a Cpp1 callee's object (`parameter` none) or its
@@ -1056,6 +1098,14 @@ private:
         if (hops > 0) {
             end_through(facts, values_of(facts, objects), static_cast<std::uint8_t>(hops - 1), conditional, why, lifetimes);
         }
+    }
+
+    // Whether `node`, whose value is `value`, is a coroutine's result or a
+    // copy of one, which holds what the coroutine's frame keeps.
+    [[nodiscard]] auto frame_of(const expression_text& text, const expression& node, const referents& value) const
+        -> bool {
+        const auto made_by = callee_of(text, ungrouped(text.tokens, node));
+        return (made_by && made_by->coroutine) || std::ranges::any_of(value.to, &loan::frame);
     }
 
     // Whether `node` is of a scalar type, whose `++` and `--` are not calls.
@@ -1316,6 +1366,11 @@ private:
     // Records what a summarized function's returned value refers into.
     auto returned(const expression_text& text, const expression& node, const referents& value) -> void {
         if (function_ == nullptr) return;
+        // A coroutine's result keeps what its frame does.
+        if (frame_of(text, node, value)) {
+            add(summary_->result.to, value.to);
+            return;
+        }
         const auto form = return_form_of(*function_);
         // A declared result is initialized from the value, as a `std::string_view` from a string.
         if (const auto declared = form == return_form::declared
@@ -1598,6 +1653,14 @@ private:
         for (std::size_t index = 0; index < arguments.size(); ++index) {
             const auto how = index < callee.parameters.size() ? std::optional{callee.parameters[index]} : std::nullopt;
             kills(arguments[index], values[index], how, index);
+            // An argument a parameter may change, `inout`, `out` or `move`, or past a pointer to non-const, is written.
+            const auto* parameter = index < callee.parameter_types.size() ? &info(callee.parameter_types[index]) : nullptr;
+            const auto pointer = parameter != nullptr && parameter->pointer && parameter->pointee &&
+                !info(*parameter->pointee).is_const;
+            if (pointer || (how && changes(*how))) {
+                end(reader.state.facts, pointer ? values[index].to : values[index].in, written, false, reader.conditional,
+                    ending_of(*arguments[index]));
+            }
         }
         // The borrows it stores.
         for (const auto* summarized : summaries) {
@@ -1660,17 +1723,26 @@ private:
                        object_values == nullptr && !callee.constructor ? &node : nullptr);
         if (read_values != nullptr) *read_values = {object_value, values};
         // What the result refers into. A coroutine's keeps in its frame the
-        // objects its reference parameters bind, and what the others refer into.
+        // objects its object and reference parameters bind, which it reads
+        // when it runs, and what the others refer into.
         if (callee.coroutine) {
-            if (object_values != nullptr) add(result.to, object_value.in);
+            const auto read_by_frame = [](loans objects) {
+                for (auto& each : objects) each.frame = true;
+                return objects;
+            };
+            if (object_values != nullptr) add(result.to, read_by_frame(object_value.in));
             for (std::size_t index = 0; index < arguments.size() && index < callee.parameter_types.size(); ++index) {
                 const auto parameter = callee.parameter_types[index];
-                if (info(parameter).reference) add(result.to, values[index].in);
+                if (info(parameter).reference) add(result.to, read_by_frame(values[index].in));
                 else add(result.to, stored(parameter, initialized{values[index], &text, arguments[index]}));
             }
             return result;
         }
-        if (callee.result == result_borrow::nothing || !viewing) return result;
+        // A Cpp2 function's result that keeps what a coroutine's frame does.
+        const auto framed = std::ranges::any_of(summaries, [](const summary* each) {
+            return std::ranges::any_of(each->result.to, &loan::frame);
+        });
+        if (callee.result == result_borrow::nothing || (!viewing && !framed)) return result;
         if (known) {
             for (const auto* summarized : summaries) {
                 if (glvalue) add(result.in, mapped(reader.state.facts, summarized->result.in, *summarized, &object_value, values));
@@ -1873,8 +1945,7 @@ private:
                          const reading& reader, std::string_view how = "returned") -> void {
         if (summary_ != nullptr) return;
         const auto type = type_of(text, node);
-        const auto made_by = callee_of(text, ungrouped(text.tokens, node));
-        if (type ? !info(*type).may_refer && !(made_by && made_by->coroutine) : !closure(text, node)) return;
+        if (type ? !info(*type).may_refer && !frame_of(text, node, returned) : !closure(text, node)) return;
         const auto& facts = reader.state.facts;
         const auto value = first_shown(returned.to, [&](const loan& found) { return ends_with_function(found, facts); });
         if (value == returned.to.end() || !first_report(value->root, reader.statement, "escaping-borrow", reader.context)) {
@@ -2064,6 +2135,7 @@ private:
             if (changes && !operand.in.empty() && scalar(text, node.children.front())) {
                 reader.accesses.push_back({operand.in, &text, &node.children.front(), op});
             }
+            if (changes) write(operand.in, text, node, node.children.front(), reader);
             if (op == "&") result.to = operand.in;
             else if (op == "*") {
                 result.in = operand.to;
@@ -2120,6 +2192,7 @@ private:
             auto values = call_values{};
             result = read_call(text, node, *callee, reader, &values);
             if (!values.arguments.empty()) keep(values.object.in, values.arguments.back());
+            write(values.object.in, text, node, target, reader);
         }
         else if (assigns) {
             // Assigning a followed local: its own invalidation, then its loans.
@@ -2130,6 +2203,7 @@ private:
                     std::make_shared<const ending>(ending{token_at(text, node.first, reader.statement),
                                                           typed_detail::written(text, node), spelled(text, target), false, false}));
             }
+            write({loan{entry, "", 0}}, text, node, target, reader);
             assign(entry, text, target, initialized{right, &text, &value}, reader);
             if (!reader.conditional) take_escapes(reader.state.facts, {loan{entry, "", 0}}, 0, true);
             if (type) report_escape({loan{entry, "", 0}}, stored(*type, initialized{right, &text, &value}), reader);
@@ -2139,6 +2213,7 @@ private:
             const auto right = read(text, value, reader);
             const auto left = read(text, target, reader, true);
             keep(left.in, right);
+            write(left.in, text, node, target, reader);
             if (entry != nullptr) result.in = {loan{entry, "", 0}};
         }
         return result;
@@ -2150,7 +2225,7 @@ private:
         if (local == nullptr || !(local->borrow || local->holder)) return;
         const auto type = type_of(text, target);
         if (!type) return;
-        auto loans = stored(*type, value);
+        auto loans = frame_of(text, *value.node, value.value) ? value.value.to : stored(*type, value);
         auto& changed = reader.state.facts.locals.edit(entry);
         if (reader.conditional) {
             add(changed.held, loans);
