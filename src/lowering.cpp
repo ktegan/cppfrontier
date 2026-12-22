@@ -1699,8 +1699,7 @@ auto render_statement(const statement& statement, line_text& output, int depth,
     const auto* declared = statement.kind == statement_kind::declaration_statement
         ? &statement.as<statement::declaration_form>().declaration : nullptr;
     auto scope = lowering_detail::tag_scope{output, lowering_detail::source_node(statement.span,
-        declared != nullptr && *declared && (*declared)->kind == declaration_kind::object &&
-                !(*declared)->is_alias
+        declared != nullptr && *declared && (*declared)->kind == declaration_kind::object
             ? node_kind::local : node_kind::statement)};
     render_statement_text(statement, output, depth, expression_options, loop);
     scope.close();

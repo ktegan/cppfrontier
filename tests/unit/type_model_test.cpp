@@ -345,7 +345,7 @@ TEST_CASE("the fundamental aliases are the documented ones", "[type-model][revie
 
 TEST_CASE("a function type's parameter is a name with a type", "[type-model][review]") {
     for (const auto* parameter : {"int", "x", "forward a: int", "this, x: int", "x: int = 3",
-                                  "forward args...: int"}) {
+                                  "forward args...: int", "args...: int"}) {
         INFO(parameter);
         const auto result = cppfrontier::translator{}.translate_source(
             std::string{"sq: (x: int) -> int = x * x;\np: *("} + parameter + ") -> int = sq&;\n");

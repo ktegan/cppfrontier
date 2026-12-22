@@ -392,6 +392,7 @@ public:
     // have: a `_` where Cpp1 has no `auto` (unless `placeholder`), a Cpp1
     // reference `T&` or `T&&`, and a function type with named returns.
     auto check_type_parts(const type_id& type, bool placeholder, bool top) -> void;
+    [[nodiscard]] auto names_pack(source_span span) const -> bool;
     // A Cpp1 type in [begin, end) that ends in a declarator's `*`, `&`, `&&`,
     // `const` or `volatile`, as written and in its Cpp2 spelling.
     struct cpp1_declarator_spelling final {

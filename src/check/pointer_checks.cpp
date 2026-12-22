@@ -212,23 +212,6 @@ private:
             text.tokens[value.first].kind == expression_token_kind::string;
     }
 
-    // Whether a constant's value `text` is `nullptr`, an integer literal or
-    // `()`, possibly parenthesized.
-    [[nodiscard]] static auto null_text(std::string_view text) -> bool {
-        const auto trim = [](std::string_view& value) {
-            while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front()))) value.remove_prefix(1);
-            while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back()))) value.remove_suffix(1);
-        };
-        trim(text);
-        if (text.empty()) return false;
-        while (text.size() >= 2 && text.front() == '(' && text.back() == ')') {
-            text = text.substr(1, text.size() - 2);
-            trim(text);
-            if (text.empty()) return true;
-        }
-        return text == "nullptr" || detail::integer_literal_value(text).has_value();
-    }
-
     auto report_null_initialization(source_span at) -> void {
         report("pointer-null-initialization", at,
                "pointer cannot be initialized to null or int - leave it uninitialized and then set it to a non-null "
@@ -254,13 +237,10 @@ private:
             check_initializer(type, declaration.body, declaration.span);
         }
         // A constant `p: *int == nullptr`, whose value is text.
-        if (declaration.kind == declaration_kind::object && declaration.alias_begin && null_text(declaration.alias)) {
-            const auto* type = texts_.type_at(lowering_detail::name_node(declaration.span.begin, declaration.name));
-            if (type != nullptr && type->pointer) {
-                auto at = source_span{*declaration.alias_begin, *declaration.alias_begin};
-                at.end.column += 1;
-                report_null_initialization(at);
-            }
+        if (declaration.kind == declaration_kind::object && declaration.alias_begin) {
+            check_initializer(texts_.type_at(lowering_detail::name_node(declaration.span.begin, declaration.name)),
+                              parsed_expression{declaration.alias, false, false, false, declaration.alias_begin},
+                              declaration.span);
         }
         for (const auto& parameter : declaration.parameters) {
             if (parameter.default_value.empty()) continue;
@@ -287,10 +267,7 @@ private:
             }
             if (value.kind != statement_kind::declaration_statement) return;
             const auto& declared = value.as<statement::declaration_form>().declaration;
-            if (!declared || declared->kind != declaration_kind::object || declared->is_alias ||
-                declared->initializer.empty()) {
-                return;
-            }
+            if (!declared || declared->kind != declaration_kind::object || declared->initializer.empty()) return;
             check_initializer(texts_.type_at(lowering_detail::source_node(value.span, node_kind::local)),
                               declared->initializer, value.span);
         });

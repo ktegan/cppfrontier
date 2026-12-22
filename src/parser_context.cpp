@@ -9,6 +9,7 @@
 #include <functional>
 #include <iostream>
 #include <ranges>
+#include <unordered_set>
 
 namespace cppfrontier::parser_detail {
 
@@ -774,6 +775,22 @@ auto token_cursor::check_type_operators(const type_id& type, bool constraint) ->
     }
 }
 
+// Whether a name in `span` is declared as a pack, `name...`, before it.
+auto token_cursor::names_pack(source_span span) const -> bool {
+    const auto before = [](source_position left, source_position right) {
+        return std::pair{left.line, left.column} < std::pair{right.line, right.column};
+    };
+    auto packs = std::unordered_set<std::string_view>{};
+    for (std::size_t at = 0; at < token_count() && before(token_at(at).span.begin, span.end); ++at) {
+        const auto& token = token_at(at);
+        if (!before(token.span.begin, span.begin)) {
+            if (packs.contains(token.text)) return true;
+        }
+        else if (at + 1 < token_count() && token_at(at + 1).text == "...") packs.insert(token.text);
+    }
+    return false;
+}
+
 // `_` lowers to Cpp1's `auto`, so it may be what a declarator qualifies:
 // the whole type, below `*` and `const`, or a function type's return type.
 auto token_cursor::check_type_parts(const type_id& type, bool placeholder, bool top) -> void {
@@ -832,6 +849,16 @@ auto token_cursor::check_type_parts(const type_id& type, bool placeholder, bool 
                        "a function type's parameter is 'name: type' or 'name...: type', with "
                        "any passing style but 'forward'; it cannot be 'this' or have a default");
         return;
+    }
+    if (type.is_function() && !type.children.empty()) {
+        for (std::size_t index = 0; index < type.parameters.size(); ++index) {
+            const auto& child = type.children[index];
+            if (!type.parameters[index].is_variadic || names_pack(child.span)) continue;
+            add_diagnostic("function-type-parameter", diagnostic_severity::error, child.span,
+                           "the type of a function type's parameter pack must name a pack, as 'Ts' in "
+                           "'(xs...: Ts) -> int'");
+            return;
+        }
     }
     if (type.is_function() && !type.children.empty() &&
         type.children.back().text.starts_with('(')) {

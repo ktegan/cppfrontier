@@ -197,7 +197,7 @@ that caused it.
 | `function-parameter` | a parameter of function type | [LANGUAGE.md, Types](LANGUAGE.md#types): Function types |
 | `function-type-colon` | a function type written with `:` |  |
 | `function-type-named-returns` | a function type with named return values | [LANGUAGE.md, Types](LANGUAGE.md#types): Function types |
-| `function-type-parameter` | a function type parameter that is not `name: type`, or is `forward`, `this` or defaulted |  |
+| `function-type-parameter` | a function type parameter that is not `name: type`, is `forward`, `this` or defaulted, or is a pack whose type names no pack | [LANGUAGE.md, Types](LANGUAGE.md#types): Function types |
 | `function-type-return` | a function type without `-> R` | [LANGUAGE.md, Types](LANGUAGE.md#types): Function types |
 | `gcc-version` | (Clang) a `requires` clause on a variable or type-scope function, with GCC 10 or earlier |  |
 | `generated-assignment-member` | a generated assignment that cannot assign a base or member | [LANGUAGE.md, Types](LANGUAGE.md#types): Generated assignments |

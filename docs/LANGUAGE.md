@@ -827,7 +827,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   function type's parameter may be a pack, `std::function<(xs...: Ts) ->
   int>`, which is each element's parameter, `int(Ts const& ...xs)`, and keeps
   its name, also `_`, since an unnamed `int...` is a C variadic function's
-  `int, ...`. In a
+  `int, ...`; its type names a pack, so `*(xs...: int) -> int` is
+  `function-type-parameter`. In a
   function template, a function type's `in` parameter whose type names one
   of the template's parameters is `T const&`, as the template's own
   parameters are, so `id<T>&` converts to `*(x: T) -> T`, in every type

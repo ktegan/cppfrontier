@@ -1,0 +1,31 @@
+// Source: safety.md "Null initialization": a constant pointer is null as an
+// object is, at namespace scope, in a type and in a function, also through an
+// alias of a pointer type.
+// errors-from: clang
+// expect-error: (15,12): error: pointer cannot be initialized to null or int
+// expect-error: (18,16): error: pointer cannot be initialized to null or int
+// expect-error: (22,16): error: pointer cannot be initialized to null or int
+// expect-error: (23,16): error: pointer cannot be initialized to null or int
+// expect-error: (24,16): error: pointer cannot be initialized to null or int
+// expect-error: (25,13): error: pointer cannot be initialized to null or int
+// expect-error: (26,16): error: pointer cannot be initialized to null or int
+
+P: type == *int;
+
+g: *int == std::nullptr_t();
+
+T: type = {
+    m: *int == nullptr;
+}
+
+main: () = {
+    a: *int == nullptr;
+    b: *int == 0;
+    c: *int == (nullptr);
+    d: P == nullptr;
+    e: *int == decltype(nullptr)();
+    static s: int = 4;
+    f: *int == s&;
+    n: int == 0;
+    _ = a; _ = b; _ = c; _ = d; _ = e; _ = f; _ = n;
+}
