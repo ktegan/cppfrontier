@@ -1,0 +1,43 @@
+// The invalidated-view check (docs/language/invalidated-view.md): the borrow
+// rules and markings of a function also decide its calls inside other
+// functions, Cpp1 or Cpp2, and a write through what a container's member
+// function returns changes an element, not the container.
+#include <iostream>
+#include <map>
+#include <unordered_map>
+#include <vector>
+
+inline void add(std::map<int, int>& m, int k) { m.insert({k, k}); }
+inline void put(std::unordered_map<int, int>& m, int k) { m[k] = k; m.at(k) += 1; m.find(k)->second += 1; }
+inline void trade(std::vector<int>& a, std::vector<int>& b) { std::swap(a, b); }
+struct Table {
+    std::unordered_map<int, int> m;
+    void set(int k, int v) { m[k] = v; }
+};
+
+put_all: (inout m: std::unordered_map<int, int>) = {
+    for (2, 3, 4) do (k) { put(m, k); }
+}
+
+main: () = {
+    m: std::map<int, int> = ();
+    m[1] = 10;
+    p := m[1]&;
+    add(m, 2);
+    std::cout << p* << "\n";
+    u: std::unordered_map<int, int> = ();
+    u[1] = 20;
+    q := u[1]&;
+    put_all(u);
+    std::cout << q* << "\n";
+    a: std::vector<int> = (30);
+    b: std::vector<int> = (40);
+    r := a[0]&;
+    trade(a, b);
+    std::cout << r* << " " << a[0] << " " << b[0] << "\n";
+    t: Table = ();
+    t.set(1, 50);
+    s := t.m[1]&;
+    t.set(2, 60);
+    std::cout << s* << "\n";
+}

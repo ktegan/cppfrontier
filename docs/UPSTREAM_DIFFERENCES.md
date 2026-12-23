@@ -14,12 +14,13 @@ semantics, except where listed below, but it is not byte-for-byte identical to
 upstream's output. [UPSTREAM_AUDIT.md](UPSTREAM_AUDIT.md) records the upstream
 source, the evidence and the tests for each item.
 
-Three constructs compile under both and mean something else here: an
+Three constructs compile under both and are easy to miss: an
 operator after the value of an `is` test, `x is 1 + 1`; a `for` range in
 parentheses, `for (v) do`; and a `next` clause that names an object the loop
 parameter hides, `for v next i++ do (copy i)`. With `-upstream-warnings`,
 which is off by default, each is an `upstream-meaning` warning that says both
-meanings (`upstream_warnings` port).
+meanings (`upstream_warnings` port). Entries below name other programs that
+both accept and that give another result here.
 
 Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 
@@ -367,6 +368,17 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - `(a, b) := value;` declares a local for each element of a tuple-like value
   ([language/destructuring.md](language/destructuring.md)). Upstream has no
   such declaration (`destructuring_declaration` port).
+- An `inspect` alternative may destructure, `is T(a, _)` or `is (a, b)`,
+  list patterns, `is A | B`, bind, `is T as c`, and have a guard, `if g`
+  ([language/patterns.md](language/patterns.md)). Upstream accepts one type
+  or value (`inspect_binding_and_guard` port).
+- An `inspect` of an `@enum` value whose alternatives name every enumerator
+  needs no `is _`, and a missing one is an error
+  (`inspect_exhaustive_enum` port). Upstream always requires `is _`.
+- A pattern test in an `if` or `while` condition may bind names,
+  `if v is int as n { ... }`
+  ([language/condition-bindings.md](language/condition-bindings.md)).
+  Upstream rejects a mixed `is` and `as` (`condition_binding` port).
 - `name := value as T else { ... }` declares `name` when `value is T` and
   otherwise runs a block that must leave
   ([language/let-else.md](language/let-else.md)). Upstream has no such
@@ -643,6 +655,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   an expression split over lines, drops the backslash; upstream emits it, and
   the Cpp1 compiler splices the next line into the comment
   (`line_comment_backslash` port).
+- A `}` may follow the end of a multi-line raw string literal on its line;
+  upstream does not see it and reports a missing `}`
+  (`brace_after_raw_string` port).
 - An interpolation ends at the `)` that matches its `(`, so `(f()$)$`
   captures `f()`; upstream ends one at the first `)$` and rejects it. A
   format specification ends at the first `)`, and its quotes begin no
@@ -1322,8 +1337,8 @@ the Cpp1 compiler reports remains.
   local or a `copy` or `move` parameter (its leading name, through member
   accesses, subscripts, calls, postfix operators, parentheses and `move`
   and `forward`, up to a postfix `*`), is rejected in a `-> forward T` or `-> forward_ref _`
-  function, which always returns a reference; so is an `in` parameter there,
-  which may be passed by value. A `-> forward _` function or an expression
+  function, which always returns a reference; so is an `in` parameter there
+  unless its type is one that `in` passes by reference, as a class. A `-> forward _` function or an expression
   body deduces by value or by reference from the returned expression's
   `decltype` (functions.md), so there the generated Cpp1 holds
   `static_assert(!std::is_reference_v<decltype(expr)>)` for a local or a
@@ -1779,6 +1794,9 @@ these differences.
   throws from a check at a `return` inside a `try` leaves the function; in
   upstream the `try`'s own handlers catch it (`postcondition_after_return_value`
   port).
+- A postcondition may read a named return value that the body initializes;
+  upstream reports it as used before it was initialized
+  (`postcondition_reads_deferred_result` port).
 - A `==` function's contracts can be checked in a constant evaluation, where
   a violation makes it not a constant expression; upstream's checks read the
   contract group, which a constant evaluation cannot, so such a function
@@ -2077,7 +2095,8 @@ these differences.
   `f(out y + 1)`, is `out-argument`; upstream emits `cpp2::impl::out(&y + 1)`,
   which passes the address one past `y` (`out_argument_operator_error` port).
 - A temporary passed `inout`, `this` too, as `builder().with_name(s)` for
-  `with_name: (inout this, s: std::string)`, is `inout-temporary`;
+  `with_name: (inout this, s: std::string)`, is `inout-temporary`, or
+  `argument-not-lvalue` from the typed check;
   upstream emits a call that does not compile, a binding of a non-const
   reference to an rvalue or its UFCS macro's static assertion that the
   call discards a modified value (`inout_temporary_argument_error` port).
@@ -2165,7 +2184,7 @@ these differences.
   it reads members and calls member functions by UFCS; a name in an
   unevaluated operand (`decltype`, `type_of`, `sizeof`, `alignof`,
   `noexcept`) does not count. One that names none captures nothing, which Clang's `-Wunused-lambda-capture` asks for. A local or parameter of the member function named
-  without `$` is rejected by the Cpp1 compiler, as in any other function.
+  without `$` is `uncaptured-name`, as in any other function.
   Upstream captures `[&]` in the outermost one, which captures such a name by
   reference, so a stored lambda then dangles, and nothing in nested ones
   (`nested_lambda_this` port). One in a data member's initializer has no
@@ -2983,8 +3002,8 @@ these differences.
   those, or the input `stdin`), status lines and `@print` listings go to
   stderr, so stdout holds only that output; upstream writes them to stdout
   with the Cpp1.
-- A lone `-` is `- - missing compiler flag name`; upstream lists every
-  flag as a candidate, its hidden `-_gen_build` and `-_debug` too.
+- A lone `-` is `- - missing compiler flag name`; upstream prints its
+  version and exits successfully.
 - Upstream's `-debug`, `-_debug` and `-_gen_build` are unknown flags.
 - Messages do not end with upstream's `(at 'token')`.
 - `-I directory` (also `-Idirectory`) adds a directory that included `.h2`

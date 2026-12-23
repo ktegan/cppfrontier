@@ -46,6 +46,7 @@ remember: (inout views: std::vector<std::string_view>) = {
 main: () = {
     views: std::vector<std::string_view> = ();
     remember(views);
+    _ = views;
 }
 ```
 
@@ -73,6 +74,9 @@ after `remember` returns.
   A callee with no body known here may store a borrow of each reference,
   pointer or borrow argument into each other argument it may change, a
   report resting on which is a warning (invalidated-view.md, Severity).
+- A Cpp2 store into a namespace-scope object is followed when the object
+  is declared in Cpp2 and named without `::`; one into an object declared
+  in Cpp1 is not.
 - An object ends with the function when it is a local, other than a
   `static` one, a capture or a named return value, or a parameter taken by
   value. What it owns through a smart pointer, `p.get()`, may be moved or

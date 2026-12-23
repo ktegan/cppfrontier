@@ -36,6 +36,7 @@ main: () = {
     w: Wrap = ();
     w.bump(big);
     w.bump(1);
+    _ = w;
     std::cout << "try\n";
     std::cout << bumped(1).has_value() << "\n";
     _ = bumped(std::numeric_limits<i32>::max() - 1);

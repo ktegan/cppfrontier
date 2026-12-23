@@ -194,15 +194,23 @@ auto mark_statement_types(statement_list& statements, std::vector<std::string> n
     }
 }
 
-// The template parameters of `declaration`.
-// Replaces each `decltype(name)` in `type` with `declared`.
+// Replaces each `decltype(name)` in `type`, also as the scope of
+// `decltype(name)::member`, with `declared`.
 auto replace_decltype(type_id& type, std::string_view name, const type_id& declared) -> void {
-    if (type.kind == type_kind::decltype_of) {
+    if (type.kind == type_kind::decltype_of || type.kind == type_kind::cpp1 ||
+        type.kind == type_kind::expression) {
         const auto parsed = parse_expression_text(type.text);
         const auto& tokens = parsed.tokens;
-        if (tokens.size() == 4 && tokens[1].text == "(" && tokens[2].text == name &&
-            tokens[3].text == ")") {
-            type = declared;
+        if (tokens.size() < 4 || (tokens[0].text != "decltype" && tokens[0].text != "type_of") ||
+            tokens[1].text != "(" || tokens[2].text != name || tokens[3].text != ")") {
+            return;
+        }
+        if (tokens.size() == 4) type = declared;
+        else if (tokens[4].text == "::" && declared.kind == type_kind::name) {
+            auto member = parse_type(declared.text + type.text.substr(type.text.find(')') + 1));
+            member.span = type.span;
+            member.has_type_marker = type.has_type_marker;
+            type = std::move(member);
         }
         return;
     }
@@ -212,6 +220,7 @@ auto replace_decltype(type_id& type, std::string_view name, const type_id& decla
     }
 }
 
+// The template parameters of `declaration`.
 auto template_parameter_names(const declaration_signature& declaration)
     -> std::vector<std::string> {
     auto result = std::vector<std::string>{};
@@ -360,6 +369,21 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
             template_names.push_back(std::move(name));
         }
         if (output.kind == declaration_kind::type) output.template_names_in_scope = template_names;
+        // `decltype(x)` of an `out` parameter in the signature is its declared type.
+        for (std::size_t index = 0; index < output.parameters.size(); ++index) {
+            const auto out = output.parameters[index];
+            if (out.passing != passing_style::out || out.name == "this" ||
+                out.type.is_wildcard()) {
+                continue;
+            }
+            for (auto& parameter : output.parameters) {
+                replace_decltype(parameter.type, out.name, out.type);
+            }
+            for (auto& named : output.named_returns) {
+                replace_decltype(named.value.type, out.name, out.type);
+            }
+            replace_decltype(output.type, out.name, out.type);
+        }
         // A base is not a dependent name, since Cpp1 base lists do not take
         // `typename`, also for `this: type T::base`, but its member templates
         // take `template`.
@@ -390,21 +414,6 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
         }
         for (auto& named : output.named_returns) {
             mark_dependent_function_parameters(named.value.type, function_names);
-        }
-        // `decltype(x)` of an `out` parameter in the signature is its declared type.
-        for (std::size_t index = 0; index < output.parameters.size(); ++index) {
-            const auto out = output.parameters[index];
-            if (out.passing != passing_style::out || out.name == "this" ||
-                out.type.is_wildcard()) {
-                continue;
-            }
-            for (auto& parameter : output.parameters) {
-                replace_decltype(parameter.type, out.name, out.type);
-            }
-            for (auto& named : output.named_returns) {
-                replace_decltype(named.value.type, out.name, out.type);
-            }
-            replace_decltype(output.type, out.name, out.type);
         }
         const auto& parameters = output.template_parameters;
         auto parameter_names = std::unordered_set<std::string_view>{};

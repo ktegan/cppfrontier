@@ -248,7 +248,8 @@ Diagnostics:
   function's whole body (`k: () = defer m();`).
 - `defer-name`: a local declared as `defer: T = ...` or `defer := ...` while
   the experiment is enabled. A namespace-scope or member `defer` can still
-  be declared and used, and without the experiment so can a local.
+  be declared and used, written `this.defer` or `(defer)` where it would
+  begin a statement, and without the experiment so can a local.
 - `expected-body`: `defer` with no statement after it.
 
 Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).

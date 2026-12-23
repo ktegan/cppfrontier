@@ -1,0 +1,18 @@
+// cppfrontier: an inspect of an `@enum` value that names every enumerator
+// needs no `is _`, and one that misses one is an error.
+// upstream: every inspect needs an `is _`.
+// upstream-error: must have an `is _` match-anything wildcard alternative
+#include <iostream>
+
+Light: @enum type = { red; green; }
+
+next: (l: Light) -> Light = {
+    return inspect l -> Light {
+        is (Light::red) = Light::green;
+        is (Light::green) = Light::red;
+    };
+}
+
+main: () = {
+    std::cout << next(Light::red).to_string() << next(Light::green).to_string() << "\n";
+}

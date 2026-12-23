@@ -11,8 +11,9 @@ macros for Cpp1 headers, and `borrow-rules.txt` is the standard library's
 borrow rules that the check loads unless `-no-default-borrow-rules`
 (docs/language/invalidated-view.md).
 
-Differences from upstream in `cpp2util.h`. The first fifty are collected in
-`upstream.patch` for submission upstream, the rest in `experiments.patch`;
+Differences from upstream in `cpp2util.h`. Those through `bound_value` are
+collected in `upstream.patch` for submission upstream, the rest in
+`experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
 - `CPP2_ASSERT_IN_BOUNDS_IMPL` builds its message only when the check fails, so
@@ -352,6 +353,13 @@ Differences from upstream in `cpp2util.h`. The first fifty are collected in
   lowering emits for an `as` in a `requires` clause or a type: Clang cannot
   mangle the default `std::source_location::current()` in a template's
   signature ("cannot yet mangle expression type SourceLocExpr").
+- `destructurable<T, N>`, which is tested before a tuple pattern of `N`
+  names `is (a, b)` takes the subject apart: `T` is tuple-like, an array or
+  an aggregate with `N` elements.
+- `bound_value<P>(x)`, the value that a pattern `is P as c` or `is P(a, b)`
+  binds: `x as P` for a type `P`, and `x` itself for a template `P`, of any
+  kind `is` takes, whose `is` tests the type of `x`. Without RTTI, a
+  downcast of a polymorphic type is the static assertion that `x as P` is.
 - `as<C, literal>()` constructs a type `C` that declares `cpp2_newtype_rep`
   (a `@newtype`, `@quantity` or `@unit` type of experiment `newtype`) from a
   literal when `C{literal}` is valid, so `7 as Count` works. No other type
@@ -376,9 +384,6 @@ Differences from upstream in `cpp2util.h`. The first fifty are collected in
   conversion is the general `as`, and `is` the type itself or a base is
   statically true. They must be declared before `as_` for `x as T` to find
   them.
-- `destructurable<T, N>`, which experiment `patterns` tests before a tuple
-  pattern of `N` names `is (a, b)` takes the subject apart: `T` is
-  tuple-like, an array or an aggregate with `N` elements.
 - `CPP2_UFCS(f)(obj)(args...)` is curried: `ufcs_function` holds the lambda
   that `CPP2_UFCS(f)` generates and `ufcs_receiver` the object, so the
   object is evaluated before the arguments, as in a member call. The call is
@@ -392,10 +397,6 @@ Differences from upstream in `cpp2util.h`. The first fifty are collected in
 - The concept `not_lvalue_reference<T>`, which a deduced `move` parameter
   is constrained by, so overloads that differ by another constraint are
   ordered by subsumption.
-- `bound_value<P>(x)`, the value that experiment `patterns` binds for
-  `is P as c` and `is P(a, b)`: `x as P` for a type `P`, and `x` itself
-  for a template `P`, of any kind `is` takes, whose `is` tests the type of `x`. Without RTTI, a
-  downcast of a polymorphic type is the static assertion that `x as P` is.
 - `assign_default(m)` assigns the default value `m = ()`: `m = M{}`, rather
   than what `{}` converts to, else `m = {}`, for a proxy such as
   `std::vector<bool>`'s element, which has no default value of its own.

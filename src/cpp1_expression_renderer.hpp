@@ -220,7 +220,7 @@ struct cpp1_expression_options {
     -> std::vector<std::string>;
 
 // An operand of the top-level `&&` chain of a condition with pattern tests
-// (experiment `condition-bindings`): a test, or for a pattern test the
+// that binds: a test, or for a pattern test the
 // subject, its test of the name that holds it, its bindings' declarations,
 // and the compile-time conditions, nested in turn, under which they are valid.
 struct cpp1_condition_operand final {

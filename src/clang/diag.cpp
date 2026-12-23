@@ -833,6 +833,12 @@ auto diag_translator::translate_at
                                      .message = primary.message});
         return;
     }
+    // A `= default` and a `[[nodiscard]]` in a Cpp2 declaration are generated.
+    const auto generated = own && own->range->role != piece_role::cpp1 && own_file->declaration_at(own_offset);
+    if (generated && (primary.id == diag::warn_defaulted_method_deleted ||
+                      primary.id == diag::warn_attribute_void_function_method)) {
+        return;
+    }
     // Clang's warning of a `throw` that `report_declared_noexcept` reports.
     if (primary.id == diag::warn_throw_in_noexcept_func && own_file && own_file->in_declared_noexcept(own_offset)) return;
     // Each expression that may throw is an error of its own.
@@ -862,7 +868,7 @@ auto diag_translator::translate_at
             if (at->position.line == place->position.line) continue;
             text = "instantiated here as '" + note.instantiated + "'";
         }
-        else if (!at || context_note(note.id)) {
+        else if (!at || context_note(note.id) || (generated && note.id == diag::note_replace_equals_default_to_delete)) {
             ++result_.counts.context_notes;
             continue;
         }
@@ -897,6 +903,17 @@ auto diag_translator::translate_at
 
 auto diag_translator::results() -> compiled_translation {
     for (; translated_ < groups_.size(); ++translated_) translate_group(groups_[translated_], nullptr);
+    // Clang warns of a constant that a braced initialization, an error, narrows.
+    const auto drop_narrowed = [](std::vector<diagnostic>& diagnostics) {
+        std::erase_if(diagnostics, [&](const diagnostic& value) {
+            return value.code == "compiler-warning" && value.message.starts_with("implicit conversion from ") &&
+                std::ranges::any_of(diagnostics, [&](const diagnostic& error) {
+                    return error.code == "narrowing-conversion" && error.span.begin == value.span.begin;
+                });
+        });
+    };
+    drop_narrowed(result_.diagnostics);
+    std::ranges::for_each(result_.headers, drop_narrowed);
     std::stable_sort(result_.diagnostics.begin(), result_.diagnostics.end(), compare_by_source);
     for (auto& diagnostics : result_.headers) std::stable_sort(diagnostics.begin(), diagnostics.end(), compare_by_source);
     return std::move(result_);

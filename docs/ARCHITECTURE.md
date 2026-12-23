@@ -30,8 +30,9 @@ source bytes
   -> run_checks(pre_clang): the registered checks, in registry order:
      check_constraints (`_ is C` constraints whose `C` is not a concept,
      and type template parameters that a base's member hides in Cpp1),
-     check_object_names (only without an earlier error), and the
-     experiments' check_inspect_patterns and check_try_operator
+     check_object_names (only without an earlier error),
+     check_upstream_meaning (`-upstream-warnings`), check_inspect_patterns,
+     and the experiment's check_try_operator
   -> emit_cpp1: Cpp1 text, safety rewrites, includes, and source map
   -> (command line, without -translate-only) compile_decided: Clang parses
      the lowered text, with each included `.h2` header's translation in place
@@ -46,9 +47,9 @@ source bytes
      file's program and each header's (`file_facts`), in each
      instantiation: check_pointer_safety (null, arithmetic and bitwise
      operations on pointers), check_operand_types, check_dangling_views,
-     check_invalidated_view, check_use_after_move, and the experiments'
-     check_inspect_exhaustiveness, check_try_return_type, check_typed_throws and
-     check_exclusivity
+     check_returned_views, check_inspect_exhaustiveness, the experiments'
+     check_try_return_type, check_typed_throws and check_exclusivity,
+     check_use_after_move and check_invalidated_view
 ```
 
 `translator::translate_source` runs the pipeline through `emit_cpp1` and
@@ -75,9 +76,11 @@ header without errors are copied, without function statements, into
 `symbol::included` and all at the position of the `#include` line through
 which the file first includes the header, outside `#if` groups if it does
 there; a header's own translation adds none of the headers it includes.
-No stage after `apply_reflection` changes the program, so the later stages
-share one `scope_model` of it. If any diagnostic has error severity,
-emission is skipped and `cpp1` is empty. A statement keeps only its first
+No stage after `name_named_return_types` changes the program's declarations
+or statements, so the later stages share one `scope_model` of it. If a
+diagnostic before emission has error severity, emission is skipped and
+`cpp1` is empty; an error that emission itself finds, as
+`no-declaration-order`, leaves the text in `cpp1`. A statement keeps only its first
 syntax error; the metafunctions' and flow analyses' diagnostics in a
 declaration that recovery from a syntax error left are dropped; after a
 lexical error other than a directive inside a declaration only the lexical
@@ -171,7 +174,7 @@ The project, its namespace, include paths and targets are named
 - `src/constraint_checker.cpp`: `check_constraints`, that a type constraint
   names a concept, and that a member of a base not dependent does not hide a
   type's template parameter.
-- `src/inspect_patterns.cpp`: the `patterns` experiment's exhaustiveness
+- `src/inspect_patterns.cpp`: the exhaustiveness
   of `inspect` over `@adt`, `@enum` and `@sealed` subjects:
   `check_inspect_patterns` defers the missing `is _` error, and the typed
   `check_inspect_exhaustiveness` decides it from the types in Clang's facts,
@@ -199,7 +202,7 @@ The project, its namespace, include paths and targets are named
   are all known).
 - `src/borrow_rules.*`: borrow rules files, which attach the borrow
   attributes to declarations by name; the binder applies them in
-  `marks_of`, so they are facts for every typed check.
+  `type_shape::marks`, so they are facts for every typed check.
 - `src/try_operator.cpp`: `check_try_operator`, where the `try-operator`
   experiment's `?` may appear, and the typed `check_try_return_type`, that
   the function's return type in Clang's facts is a `std::expected` or
@@ -383,9 +386,7 @@ The project, its namespace, include paths and targets are named
   of itself, as a function's recursive calls, are bound apart
   (`declaration_bindings::uses_of_itself`), which the dependency graph's
   waits read as other bindings; a function expression is located like a
-  name, by where it begins, and the table records the declarations whose
-  template head or signature holds one
-  (`signature_holds_function_expression`). A declaration a metafunction generated,
+  name, by where it begins. A declaration a metafunction generated,
   or whose value one replaced, is bound by lookup inside it: each of its
   texts (expressions, types, statements, member initializers) is tokenized
   at positions on line 0 and resolved where it is declared
@@ -465,8 +466,9 @@ The project, its namespace, include paths and targets are named
     share: the texts of a declaration, the node of an expression and the
     type Clang gives it, in each instantiation.
   - `operand_types.cpp`: `check_operand_types`, a registered typed check:
-    mixed-sign comparisons, narrowing literals, division by a literal zero,
-    `is std::nullopt_t` and pointers compared with string literals.
+    mixed-sign comparisons, narrowing literals and implicit narrowing,
+    division by a literal zero, shift counts, `is std::nullopt_t`, pointers
+    compared with string literals and calls of a pure virtual function.
   - `pointer_checks.cpp`: `check_pointer_safety` (`pointer_checker`), a
     registered typed check: null pointers, pointer arithmetic and `~`.
   - `dangling_views.cpp`: `check_dangling_views` (`dangling_checker`), a
@@ -821,7 +823,8 @@ The project, its namespace, include paths and targets are named
   `rootUri`, else in the working directory. The flags it takes are those that
   set what a translation is checked as or against: `-import-std`,
   `-include-std`, `-pure-cpp2`, `-std=`, `-fno-exceptions`, `-fno-rtti`,
-  `-experiment=name`, the `-no-*-checks`, `-checked-arithmetic`, the borrow
+  `-experiment=name`, the `-no-*-checks`, `-checked-arithmetic`,
+  `-upstream-warnings`, the borrow
   checks' flags and `-I`. A flag that the command-line driver alone uses
   (printing, outputs, the Cpp1 file's content, `-c`, `-exe`, `-g`, `-O`,
   `-library-hardening`, `-translate-only`, `-experiment=list`), an unknown
@@ -1006,7 +1009,7 @@ translator and Clang, and none of them includes Clang's:
   in the main file, so each failing `as` or held `move` argument has its own
   error. A `.h2` header's translation, parsed as the main file, gets
   `-Wno-pragma-once-outside-header`.
-  `compile_decided` runs the decision round (decisions 43 and 46): the
+  `compile_decided` runs the decision round (decisions 43, 46 and 48): the
   first lowering moves every definite last use and emits without `mutable`
   every function expression whose body only may change a capture
   (`translation_options::decided` engaged and empty), and while a parse
@@ -1022,6 +1025,9 @@ translator and Clang, and none of them includes Clang's:
   (`translation_options::decided` not engaged), so a program that compiles
   only as the round lowers it may not compile; such a port says
   `// decided-by: clang`, and its `ports-gcc` run only translates it.
+  The language server has no round either, so it reports an error that the
+  command line's round resolves, as of `std::advance(it, 1)` at the last use
+  of `it`.
   A function expression lowered without `mutable`
   (`lowered_file::assumed_const`) that holds an error, the innermost one
   around it, is `mutable` in the next parse.
@@ -1114,7 +1120,7 @@ translator and Clang, and none of them includes Clang's:
   binding, building the scope model again only when the phase has a check
   to run (`has_checks`), on the file's program and on each `.h2` header's,
   whose diagnostics are the header's. Without Clang, with `-translate-only`, and for a
-  translation the translator or Clang rejects, the typed checks do not run.
+  translation the translator itself rejects, the typed checks do not run.
 
 Unit tests of code that reads `facts` use `tests/support/fake_facts.hpp`,
 which answers from tables the test fills in. The pipeline above uses only
@@ -1153,7 +1159,7 @@ the example to copy.
   and facts. A check asks it whether a callee, type or object is declared
   in the unit, the file or a header, and finds its `ir_declaration` there:
   `check_exclusivity` which callees it checks, `check_operand_types` a
-  callee's parameters, `patterns` a sum type's cases. A
+  callee's parameters, `inspect-exhaustiveness` a sum type's cases. A
   `callee_info::cpp2_declaration` or `decl_info::cpp2` alone answers only
   for the checked file. The unit is null when a program is checked alone,
   as in unit tests.
@@ -1548,7 +1554,7 @@ translation test alone does not establish compatibility.
 - `using` declarations at file, namespace, type, and block scope. Qualified
   names use `using namespace::name;`; the `using namespace::_;` wildcard lowers
   to `using namespace namespace;`. The Cpp1 `using namespace` spelling is
-  rejected with a diagnostic.
+  rejected in Cpp2 code; at file scope it is a Cpp1 line.
 - Function parameters: `in`, `in_ref`, `copy`, `inout`, `out`, `move`, and
   `forward`. A typed `in T` lowers to `cpp2::impl::in<T>`, one whose type
   names a template parameter of the function, or of its class for a
@@ -1556,8 +1562,9 @@ translation test alone does not establish compatibility.
   `auto const&`; this matches upstream's use of its support type without
   copying its semantic analysis. `in_ref` always lowers to `T const&`.
   A non-dependent typed `out T` lowers to `cpp2::impl::out<T>`; an omitted or
-  `_` out type is `auto x_` with the prolog `auto x = cpp2::impl::out(x_);`,
-  or `auto x` in a constructor, whose member initializers may initialize it.
+  `_` out type is `cpp2::impl::out<__cpp2_type_x> x_`, of an invented template
+  parameter, with the prolog `auto x = cpp2::impl::out(x_);`, or
+  `cpp2::impl::out<__cpp2_type_x> x` in a constructor, whose member initializers may initialize it.
   `inout` lowers to `T&`, `move` to `&&`, and `forward` to `auto&&`. A typed
   `forward` parameter also emits upstream's convertibility constraint, except
   that one whose type names a template parameter of the function, or is marked
@@ -1570,7 +1577,8 @@ translation test alone does not establish compatibility.
 - Deduced parameter and return types are written `_`; an omitted parameter type
   is the same wildcard. Explicit Cpp2 `auto` is rejected with
   `cpp1-auto-type`: use `:=` for deduced objects and `-> _` for deduced
-  returns. An `auto` nested inside another type spelling is preserved.
+  returns. An `auto` nested in another type is rejected too, except as the
+  return type of a function type.
 - Explicit and deduced function returns; block bodies and single-expression
   bodies. A single-expression body defaults to `decltype(auto)`. An explicit
   `-> _` lowers to `auto`, `-> forward _` lowers to `decltype(auto)`, and
@@ -1602,11 +1610,13 @@ translation test alone does not establish compatibility.
   first direct assignment of a list constructs from the prvalue
   `std::type_identity_t<T>{elements}` with `.construct_from`, which needs no
   copy or move; of any value to a `T` spelled as an arithmetic type, with
-  `.construct(std::type_identity_t<T>{value})`; and with `.construct(value)`
-  otherwise; later reads use `.value()` and later assignments update `.value()`. Safety
+  `.construct(std::type_identity_t<T>{value})`; of a value to a `T` that may
+  have an initializer_list constructor, with `.construct_from` and
+  `cpp2::impl::braced<T>(value)`; and with `.construct(value)` otherwise; later reads use `.value()` and later assignments update `.value()`. Safety
   analysis tracks each declaration by symbol, requires initialization on every
   branch path and in declaration order, follows C++17 sequencing within an
-  expression, and rejects initialization inside loops. Reads are found in every expression a statement evaluates, including
+  expression, and rejects an initialization inside a loop from which a path
+  reaches the loop's next iteration (`initialization-in-loop`). Reads are found in every expression a statement evaluates, including
   conditions, statement-parameter initializers, interpolations and captures.
   A branch that returns does not join the merge after its `if`.
 - Function-local objects may begin with `static`, including typed and deduced
@@ -1664,8 +1674,9 @@ translation test alone does not establish compatibility.
   literal; `detail::read_interpolation` reads it for rendering, checks and
   function expressions alike. `$` without a preceding capture is
   literal text. `$R"(...)"` raw strings are interpolated the same way; other raw
-  strings are not rewritten. General `$` capture
-  syntax outside string interpolation is rejected.
+  strings are not rewritten. `$` captures are
+  also accepted in unnamed function expressions and postconditions, and
+  rejected elsewhere.
 - Whitespace is insignificant at token boundaries, including around qualified
   name separators, except where it changes tokenization (for example
   `- >` is not `->`). Comments, string literals, character literals, and raw
@@ -1818,9 +1829,9 @@ lists the rules shaped by lowering's types, which it reads before Clang.
   `$R` raw string, is tokenized at its own source position and extracted the
   same way; the literal then reads as the generated name.
 - `inspect` is supported as an expression with `is` alternatives and a `-> T`
-  result; statement-form `inspect` and `as` alternatives are diagnosed. The
-  `patterns` experiment (`docs/EXPERIMENTS.md`) adds destructuring, guards,
-  alternatives, bindings and exhaustiveness over `@adt`/`@enum` subjects.
+  result, with destructuring, guards, `|` alternatives, bindings and
+  exhaustiveness over `@adt`/`@enum` subjects ([language/patterns.md](language/patterns.md));
+  statement-form `inspect` and `as` alternatives are diagnosed.
 - `pre`/`post` contracts, with optional groups and flags and `$` captures in
   postconditions, lower to `if (group.is_active() && !(condition))` checks
   that call `report_violation`. Postconditions are added to a
@@ -1949,7 +1960,7 @@ documentation.
   whole recheck after it, measured in the same run and so at the same
   load; and, unless the 1-minute load average was at least the number of
   hardware threads, when an edit, from the change to its Clang check's
-  end, took 300 ms or more. It prints each edit's wall and CPU time, the
+  end, or a completion took 300 ms or more. It prints each edit's wall and CPU time, the
   core clock (a chain of dependent additions over the thread's CPU time),
   the first open's times and the memory held for a document. It also
   edits the first line of a function at each third of the program, adding
@@ -2117,6 +2128,12 @@ documentation.
     over-pin. `uaf-mutate.gaps` lists the moves documented as gaps. The test
     runs a fixed sample of the `*_last_use` ports; `--programs all` is the long mode, also with
     `--flags=-experiment=owning-last-use`.
+  - `uaf-api.py` builds cases from a catalog of standard APIs that refer into
+    an argument or object, its owner moved at its last use, and compiles
+    them with the sanitizers and runs them. The test runs a sample
+    (`--smoke`).
+  - `decision-rounds.sh` checks that Clang's decision round parses every port
+    once, except those that its `EXPECT` list names.
   - `wild-corpus.py` checks Cpp2 written outside the project: the
     repositories in `wild-corpus.json`, each at a pinned commit, and the code
     blocks of upstream's `docs/`. It fetches only the listed files into
@@ -2131,8 +2148,8 @@ documentation.
     keeps earlier checkouts.
 
   Each exits with a failure status on any regression, and CMake registers
-  them as tests with the `corpus` label, except `wild-corpus.py`, which
-  downloads; its `--check-manifest` mode is the `wild-corpus-manifest` test.
+  them as tests with the `corpus` label, except `self-host-poison.sh` and
+  `upstream-ports.sh`, run by hand, and `wild-corpus.py`, which downloads; its `--check-manifest` mode is the `wild-corpus-manifest` test.
   `tools/scaling.py` (the `scaling` test, label `scaling`) translates large
   generated inputs that once took quadratic time or worse, under a time
   limit.

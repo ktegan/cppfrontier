@@ -169,8 +169,7 @@ Diagnostics:
 - The test is `is T`, so a value whose type converts to `T` without being
   one (an `int` cast `as long`) runs the block.
 - Only `:=` declares; `name: T = value as T else { ... }` is not a let-else.
-- A name used in the block is not diagnosed by the translator; Cpp1
-  reports it as undeclared.
+- A binding used in the block is `undeclared-name`, from the typed checks.
 
 Tests: [`let_else.cpp2`](../../tests/ports/language/let_else.cpp2),
 [`let_else_error.cpp2`](../../tests/ports/language/let_else_error.cpp2);

@@ -182,8 +182,8 @@ p2.cpp2(8) unsigned int fnv1a(cpp2::impl::in<std::basic_string_view<char> >): Ar
   returns `x` unchanged. A literal argument, `int(2.5)`, is a
   constant, which the conversion check reports at compile time, and keeps
   the plain `static_cast`. An implicit floating-to-integer conversion, in
-  an assignment `i = d`, an argument or a return, is not checked:
-  initialization `i: int = d` and `as` already reject it.
+  an initialization, an assignment `i = d`, an argument or a return, is an
+  error with or without the flag; write `int(d)`, which is checked.
 - The result type is the plain operator's type after the usual arithmetic
   conversions. A compound assignment, `++` or `--` checks against the type
   of the object it stores to, so `c: i8 = 127; c++;` and
@@ -202,12 +202,14 @@ p2.cpp2(8) unsigned int fnv1a(cpp2::impl::in<std::basic_string_view<char> >): Ar
   `integer division overflow`, `integer remainder overflow`,
   `integer negation overflow`,
   `integer shift count is negative or not less than the width` or
+  `integer conversion out of range`,
   `floating-point to integer conversion out of range`,
   `conversion to an enumeration out of range` through
   `cpp2::arithmetic_safety`. After a handler that returns, the result is the
   wrapped value: `MIN` for `MIN / -1`, `0` for `MIN % -1`; a shift uses the
-  count modulo the width, and a conversion saturates to `T`'s minimum or
-  maximum, or is 0 for a NaN. The
+  count modulo the width, a conversion from floating point saturates to
+  `T`'s minimum or maximum, or is 0 for a NaN, one from an integer wraps, as
+  `static_cast` does, and one to an enumeration is 0. The
   translator adds no diagnostics.
 
 Implementation: `src/cpp1_expression_renderer.cpp` (`render_checked_arithmetic`,

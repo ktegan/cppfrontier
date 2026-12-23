@@ -13,7 +13,7 @@ or `optional` return type.
 
 Each `?` operand is hoisted into its own Cpp1 statement just before the
 statement that contains it:
-`auto&& __cpp2_try_N = cpp2::try_hold(e); if (!__cpp2_try_N) return cpp2::try_failure(...);`,
+`auto&& __cpp2_try_N = cpp2::try_hold(e); if (!__cpp2_try_N) { return cpp2::try_failure(...); }`,
 and the use reads `*CPP2_FORWARD(__cpp2_try_N)`. Both helpers come from
 `runtime/cpp2try.h`, which is included when lowering hoists an operand.
 
@@ -94,10 +94,10 @@ mappings and debugger steps still match the Cpp2 lines:
 
 ```cpp
     for (auto const& c : s) {
-        auto&& __cpp2_try_0 = cpp2::try_hold(digit(c)); if (!__cpp2_try_0) return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_0)); n = n * 10 + (*CPP2_FORWARD(__cpp2_try_0));
+        auto&& __cpp2_try_0 = cpp2::try_hold(digit(c)); if (!__cpp2_try_0) { return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_0)); } n = n * 10 + (*CPP2_FORWARD(__cpp2_try_0));
     }
     // ...
-    auto&& __cpp2_try_1 = cpp2::try_hold(number(CPP2_UFCS(substr)(s)(0, comma))); if (!__cpp2_try_1) return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_1)); auto&& __cpp2_try_2 = cpp2::try_hold(number(CPP2_UFCS(substr)(s)(comma + 1))); if (!__cpp2_try_2) return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_2)); return std::pair((*CPP2_FORWARD(__cpp2_try_1)), (*CPP2_FORWARD(__cpp2_try_2)));
+    auto&& __cpp2_try_1 = cpp2::try_hold(number(CPP2_UFCS(substr)(s)(0, comma))); if (!__cpp2_try_1) { return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_1)); } auto&& __cpp2_try_2 = cpp2::try_hold(number(CPP2_UFCS(substr)(s)(comma + 1))); if (!__cpp2_try_2) { return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_2)); } return std::pair((*CPP2_FORWARD(__cpp2_try_1)), (*CPP2_FORWARD(__cpp2_try_2)));
 ```
 
 Output:
@@ -157,7 +157,7 @@ experiment, a `?` right after an operand is a postfix operator that ends
 the operand (`roles_of` in `src/cpp2_validation.cpp` agrees), and there is
 no conditional-expression production. `c ? a : b` therefore reads as `c?`
 followed by `a`, a `juxtaposed-operands` parse error. A `?` that follows no
-operand, as in `return ? n;`, is `try-operator-context`.
+operand, as in `return ? n;`, is `incomplete-expression` and `try-operator-context`.
 
 ## Rules and diagnostics
 
@@ -165,9 +165,8 @@ operand, as in `return ? n;`, is `try-operator-context`.
   `cpp2::try_failure` has overloads for those two only. They are
   `constexpr`, so `?` may be evaluated at compile time, in a `==` function.
 - The enclosing function must declare its return type as
-  `std::expected<...>` or `std::optional<...>`, or as a Cpp2 type alias
-  of one (`result: type == std::expected<int, std::string>;`); a Cpp1
-  alias is not looked through. A deduced return type, `-> _`, no return
+  `std::expected<...>` or `std::optional<...>`, or as an alias of one,
+  Cpp2 (`result: type == std::expected<int, std::string>;`) or Cpp1. A deduced return type, `-> _`, no return
   type and named return values are rejected, except that a function declared
   `throws(E)` (experiment [`typed-throws`](typed-throws.md)) may name its
   return values. Whether the failure converts to the declared type is checked

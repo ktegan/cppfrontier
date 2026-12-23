@@ -33,9 +33,10 @@ specialization: an unknown type counts as possibly holding, so the last use
 copies, with `-translate-only` too, and no error is reported.
 
 The cost is fewer implicit moves where a Cpp1 class owns its data but is
-not specialized. A move-only object stays unmoved too, and
-`last_use_argument` asserts where the call needed the move until the
-argument is written `move x`.
+not specialized. A move-only object stays unmoved too, which
+is `move-only-held` as a `copy` parameter's argument and
+`move-argument-held`, as for any other value, as a `move` parameter's,
+until the argument is written `move x`.
 
 ## Prior art
 

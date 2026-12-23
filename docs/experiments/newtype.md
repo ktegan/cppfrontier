@@ -113,12 +113,12 @@ user 42 cancels order 1007
 10.4384
 ```
 
-Swapping the arguments, `cancel(o, u)`, is rejected by the Cpp1 compiler,
-and so is `(100.0 as Metres) + (9.58 as Seconds)`:
+Swapping the arguments, `cancel(o, u)`, is rejected, and so is
+`(100.0 as Metres) + (9.58 as Seconds)`:
 
 ```
-bad.cpp:73:22: error: invalid initialization of reference of type ‘cpp2::impl::in<UserId>’ {aka ‘const UserId&’} from expression of type ‘OrderId’
-bad3.cpp:8:46: error: no match for ‘operator+’ (operand types are ‘cpp2::quantity<double, cpp2::dims<1, 0, 0, 0, 0, 0, 0> >’ and ‘cpp2::quantity<double, cpp2::dims<0, 0, 1, 0, 0, 0, 0> >’)
+bad.cpp2(7,12): error: argument 1 of 'cancel' has type 'OrderId', which does not convert to 'const UserId' [argument-conversion]
+bad3.cpp2(4,27): error: no operator takes operands of types 'cpp2::quantity<double, cpp2::dims<1, 0, 0, 0, 0, 0, 0>>' and 'cpp2::quantity<double, cpp2::dims<0, 0, 1, 0, 0, 0, 0>>' [invalid-operands]
 ```
 
 Converting one distinct type to another is rejected by Clang's check of the
@@ -130,11 +130,10 @@ o := 1007 as OrderId;
 u := o as UserId;
 ```
 ```
-bad2.cpp2(5,12): error: no 'as' conversion from 'OrderId' to 'UserId'
+bad2.cpp2(5,12): error: no 'as' conversion from 'OrderId' to 'UserId' [as-no-conversion]
 ```
 
-Clang reports each conversion between two types once, at its first use.
-With `-translate-only`, the Cpp1 compiler rejects it instead.
+With `-translate-only`, the Cpp1 compiler rejects these instead.
 
 ## Rules and diagnostics
 
@@ -162,7 +161,7 @@ exponent-list:
   assignment to a `U`: `a + b` copies `a` and adds `b` with `+=`, `-a`
   multiplies a copy by `-1` with `*=`, and the ratio `a / b` divides a `U`
   holding `a.value` with `/=`. A `U` narrower than `int` therefore wraps
-  to `U` in every operator, and experiment
+  to `U` in every operator, and the flag
   [`-checked-arithmetic`](../language/checked-arithmetic.md) checks each against `U`,
   as it checks `+=`.
 - The `k * q` operator of a `@quantity` type is a Cpp2 function at

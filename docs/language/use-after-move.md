@@ -166,7 +166,7 @@ parameter reads its argument, so passing a moved name to one is a use.
 
 ## Rules and diagnostics
 
-- Followed: locals, destructuring bindings, and parameters other than
+- Followed: locals other than `static` ones, destructuring bindings, and parameters other than
   `in` (of functions, statements, range `for` loops and handlers), whose
   type Clang gives as not a scalar. Moving an `int` or a pointer leaves it unchanged, so those are
   not followed, and an `in` parameter is a const reference that a move
@@ -183,9 +183,12 @@ parameter reads its argument, so passing a moved name to one is a use.
   typed check, so it reports no move diagnostics.
 - A mention of a name that refers into a local reads that local: a
   let-else name ([`let-else`](let-else.md)), a condition binding
-  ([`condition-bindings`](../experiments/condition-bindings.md)) or a local whose type is
+  ([`condition-bindings`](condition-bindings.md)) or a local whose type is
   visibly a reference. So after `n := v as T else { ... }` and
   `take(move v);`, a use of `n` is `use-after-move` of `v`.
+- The later operands of a condition and its body run after the test and
+  the operands before them, so in `if v is T as n && take(move n) { use(n); }`
+  `n` is `use-after-move` in the body.
 - A move is an explicit `move x` argument, or `move xs...`, which moves
   each element of the pack `xs`. Cpp2's implicit moves at a
   definite last use need no check.
@@ -249,6 +252,7 @@ values, also with `-no-use-after-move`, and reports them as errors.
 
 Tests: [`use_after_move.cpp2`](../../tests/ports/safety/use_after_move.cpp2),
 [`use_after_move_warning.cpp2`](../../tests/ports/safety/use_after_move_warning.cpp2),
+[`use_after_move_condition_warning.cpp2`](../../tests/ports/safety/use_after_move_condition_warning.cpp2),
 [`use_after_move_refill.cpp2`](../../tests/ports/safety/use_after_move_refill.cpp2),
 [`use_after_move_capture.cpp2`](../../tests/ports/safety/use_after_move_capture.cpp2),
 [`use_after_move_capture_warning.cpp2`](../../tests/ports/safety/use_after_move_capture_warning.cpp2),

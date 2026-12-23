@@ -168,7 +168,7 @@ vector it is iterating over.
   their initializer binds. When that is a subscript path, and for a range
   `for` parameter that is not `copy` or `move`, a let-else name
   ([`let-else`](../language/let-else.md)) and a pattern test's binding
-  ([`condition-bindings`](condition-bindings.md)), the name is an element of
+  ([`condition-bindings`](../language/condition-bindings.md)), the name is an element of
   the path's object, the range or the value tested, which conflicts with
   any part of it and with its other elements, and whose distinct parts are
   disjoint. So
@@ -181,7 +181,7 @@ vector it is iterating over.
   one over an optional holds a value of its own, so in
   `r := for v do (x) yield x + 1;`, `for r do (e) { app(v, e); }`
   conflicts. A use of a name that an
-  inspect alternative binds ([`patterns`](patterns.md)) is a use of the
+  inspect alternative binds ([`patterns`](../language/patterns.md)) is a use of the
   inspect's subject: `inspect v -> int { is int as m = setv(v, m); ... }`
   conflicts, and so does a name that a nested `inspect m` binds.
 - The receiver of a member or UFCS call, `x.f()` or `(x).f()`, is the

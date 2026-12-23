@@ -19,10 +19,9 @@ auto run_checks(check_phase phase, const check_input& input, std::vector<diagnos
 
 // Removes from `compiled`, Clang's diagnostics, each one that restates a
 // typed error at its place: the runtime's mixed-sign check, and Clang's
-// narrowing error or warning on a narrowed literal. Removes from `typed` an
-// `escaping-borrow` of a return that Clang's `owned-address-return` (its
-// -Wreturn-stack-address) reports, which names the returned address as the
-// translator's own check of that code does.
+// narrowing error or warning on a narrowed literal, and Clang's
+// `owned-address-return` (its -Wreturn-stack-address) of a return that an
+// `escaping-borrow` reports.
 auto drop_restated(std::vector<diagnostic>& compiled, std::vector<diagnostic>& typed) -> void;
 
 }

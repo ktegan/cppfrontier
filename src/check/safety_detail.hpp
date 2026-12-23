@@ -127,18 +127,24 @@ private:
 };
 
 // What a statement, range or catch parameter refers to: the initializer or
-// range it names, looked up at `at`, or nothing for one that is an object of
-// its own, a `copy` parameter not of a type visibly a reference, one
-// constructed from a list `(x: T = (args))` or a caught exception.
+// range it names, looked up at `at`; `object` for one that is an object of
+// its own, a `copy` statement parameter not of a type visibly a reference, which
+// may be a pointer or view its initializer gives; and nothing for another such object, a
+// `copy` range parameter, one constructed from a list `(x: T = (args))` or a caught exception.
 struct parameter_referent final {
     const parsed_expression* text = nullptr;
     scope_point at;
+    bool object = false;
 };
 // The referents of a function's statement, range and catch parameters, and
 // the types known in the program, by which a dereference `o*` of an object
 // that owns its pointee refers into the object (`points_into_function`).
 struct parameter_referents final {
     std::map<const parameter*, parameter_referent> parameters;
+    // The locals and statement parameters that the function assigns, which
+    // are not followed to their initializers: `escaping-borrow` follows
+    // what they hold where they are returned.
+    std::set<const scope_model::entry*> assigned;
     const known_types* types = nullptr;
     // Whether the value of an expression whose type `types` does not know
     // holds its elements (`holds_elements`), by the compiler's types; null
@@ -232,7 +238,7 @@ auto visit_declaration_texts(const ir_declaration& declaration, const scope_mode
         }
         check(declaration.requires_clause, declaration.span);
         if (declaration.kind == declaration_kind::object && !declaration.alias.empty()) {
-            check(parsed_expression{declaration.alias, false, false, false,
+            check(parsed_expression{declaration.alias, false, false,
                                     declaration.alias_begin},
                   declaration.span);
         }
@@ -269,8 +275,8 @@ auto mention_span(const parsed_expression& text, const mention& value, source_sp
     -> source_span;
 
 // check/dangling.cpp
-auto add_parameter_referents(const statement_list& statements, const scope_model& scopes,
-                             parameter_referents& referents) -> void;
+auto referents_of(const ir_declaration& function, const scope_model& scopes, const known_types& types)
+    -> parameter_referents;
 auto bound_name(const scope_model::entry& entry, const scope_model& scopes) -> std::string_view;
 auto holds_elements(const type_id& type) -> bool;
 [[nodiscard]] auto iterated_object(const expression_text& tree, const expression& node)

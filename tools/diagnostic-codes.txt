@@ -154,7 +154,7 @@ enum-named-type an @enum or @flag_enum named `type`
 enum-requires-underlying-type a non-literal enumerator value without an underlying type
 enum-reserved-name an enumeration with a user-defined `operator=` or `operator<=>`
 enum-underlying-type an underlying type that is not an integer type
-escaping-borrow (Clang) a returned value, or one thrown outside every `try` block, that refers into an object that ends with the function, as a function expression capturing its address, or a view or holder of one (also one stored where it outlives the function, unless -no-escaping-store)
+escaping-borrow (Clang) a returned value or reference, or a value thrown outside every `try` block, that refers into an object that ends with the function, as a function expression capturing its address, or a view or holder of one (also one stored where it outlives the function, unless -no-escaping-store)
 exclusivity-violation (Clang) an object passed `inout` or `out` that another argument of the call mentions
 expansion-operand an operator, call or member access after a pack expansion `...`
 expansion-statement a pack expansion as a statement
@@ -179,7 +179,7 @@ fold-parentheses a fold expression without its parentheses
 forward-argument a `forward` argument that does not name a `forward` parameter
 forward-deduced-pointer a `forward` parameter of deduced pointer type
 forward-named-return a `forward` named return value
-forward-return-reference a `-> forward` return of a temporary, or of a reference into a local or an `in`, `copy` or `move` parameter
+forward-return-reference a `-> forward` return of a temporary, or of a reference into a local, a `copy` or `move` parameter, or an `in` parameter of a type passed by value
 function-expression-body a function expression without a body
 function-expression-call a `(` on the line after a function expression's `;`, which calls it
 function-parameter a parameter of function type

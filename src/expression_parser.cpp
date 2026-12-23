@@ -529,7 +529,7 @@ private:
     }
 
     // `is pattern = value;` or `as type = value;`, ending before `close`.
-    // An `is` alternative may have the `patterns` experiment's forms,
+    // An `is` alternative may have more than a pattern,
     // `is T(a, _) | U as c if g = value;`, which fill the slots between the
     // pattern and the value (see `expression_kind::alternative`).
     auto alternative(std::size_t close) -> std::optional<expression> {
@@ -615,6 +615,11 @@ private:
                 return std::nullopt;
             }
             position_ = *close + 1;
+            // `decltype(x)::member`.
+            if (at("::") && kind(position_ + 1) == expression_token_kind::identifier) {
+                ++position_;
+                if (!name()) return std::nullopt;
+            }
         }
         const auto end = position_;
         auto result = sequence(begin, end);

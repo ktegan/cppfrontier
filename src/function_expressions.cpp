@@ -1201,7 +1201,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             if (found != keys.end()) {
                 const auto existing = expression.captures.begin() +
                     static_cast<std::ptrdiff_t>(found->second);
-                if (begin) existing->expression = parsed_expression{text, false, false, false, begin};
+                if (begin) existing->expression = parsed_expression{text, false, false, begin};
                 sightings[static_cast<std::size_t>(existing - expression.captures.begin())] =
                     sighting++;
                 return existing->name;
@@ -1212,7 +1212,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             }
             taken.insert(name);
             expression.captures.push_back(
-                {name, parsed_expression{text, false, false, false, begin}, expanded});
+                {name, parsed_expression{text, false, false, begin}, expanded});
             keys.try_emplace({key, expanded}, expression.captures.size() - 1);
             sightings.push_back(sighting++);
             return name;

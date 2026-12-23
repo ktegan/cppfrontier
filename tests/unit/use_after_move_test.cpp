@@ -688,7 +688,7 @@ TEST_CASE("a let-else name or a condition binding reads the local it refers into
         "    std::cout << n;\n"                                                   // 16
         "    _ = take(move v);\n"                                                 // 17
         "    m := (move n);\n"                                                    // 18
-        "}\n", true, {"condition-bindings"});
+        "}\n", true);
     const auto* moved = diagnostic_at(result, "use-after-move", 6);
     REQUIRE(moved != nullptr);
     CHECK(moved->message == "v was moved on line 5 and is used here");
@@ -719,7 +719,7 @@ TEST_CASE("a move out of a condition binding is followed",
         "        std::cout << s;\n"                                              // 16
         "    }\n"
         "}\n"
-        "main: () = { g(V(\"a\")); }\n", true, {"condition-bindings"});
+        "main: () = { g(V(\"a\")); }\n", true);
     CHECK(has_diagnostic(result, "use-after-maybe-move", 6));
     CHECK(has_diagnostic(result, "use-after-move", 10));
     CHECK(has_diagnostic(result, "use-after-move", 16));
@@ -767,7 +767,7 @@ TEST_CASE("a use read before a move in the same statement is sequenced",
         "    _ = inspect k -> bool { is std::string as s = eat(move k) && s.empty(); is _ = false; };\n"  // 19
         "    m: std::string = \"m\";\n"                                          // 20
         "    _ = eat(move m) && eat(move m);\n"                                  // 21
-        "}\n", true, {"patterns"});
+        "}\n", true);
     for (const auto line : {13u, 15u, 17u, 19u, 21u}) {
         const auto* same = diagnostic_at(result, "use-after-move", line);
         REQUIRE(same != nullptr);
@@ -783,7 +783,7 @@ TEST_CASE("an out argument in a pattern after '|' does not initialize the altern
         "f: (x: int) -> int = {\n"
         "    a: int;\n"
         "    return inspect x -> int { is (0) | (init(out a)) = a; is _ = 0; };\n"
-        "}\n", false, {"patterns"});
+        "}\n", false);
     CHECK(has_diagnostic(result, "use-before-initialization", 4));
 }
 
@@ -799,7 +799,7 @@ TEST_CASE("an inspect subject is read again after a move in a pattern or guard",
         "    _ = inspect b -> int { is (eat(move b)) = 1; is _ = 2; };\n"        // 7
         "    c: std::string = \"c\";\n"                                          // 8
         "    _ = inspect c -> int { is \"c\" = eat(move c) as int; is _ = 2; };\n"  // 9
-        "}\n", true, {"patterns"});
+        "}\n", true);
     CHECK(has_diagnostic(result, "use-after-move", 5));
     CHECK(has_diagnostic(result, "use-after-move", 7));
     CHECK(count_of(result, "use-after") == 2);

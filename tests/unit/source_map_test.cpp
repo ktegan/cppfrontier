@@ -476,7 +476,6 @@ TEST_CASE("an inspect's subject, guards and values are on their lines", "[source
         "}\n"};                                    // 16
     auto options = cppfrontier::translation_options{};
     options.source_path = "input.cpp2";
-    REQUIRE(options.experiments.enable("patterns"));
     const auto result = cppfrontier::translator{}.translate_source(source, options);
     REQUIRE_FALSE(result.has_errors());
     const auto lines = split_lines(result.cpp1);
@@ -671,7 +670,6 @@ TEST_CASE("the copies in a list assignment and an inspect's tests and bindings a
         "}\n"};                                                // 13
     auto options = cppfrontier::translation_options{};
     options.source_path = "input.cpp2";
-    REQUIRE(options.experiments.enable("patterns"));
     const auto result = cppfrontier::translator{}.translate_source(source, options);
     REQUIRE_FALSE(result.has_errors());
     const auto lines = split_lines(result.cpp1);

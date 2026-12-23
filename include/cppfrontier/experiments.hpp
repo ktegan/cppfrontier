@@ -42,10 +42,6 @@ inline constexpr auto all_experiments = std::array{
                "adds the @adt metafunction, a sum type whose cases are nested types with fields, "
                "held in a std::variant",
                "none"},
-    experiment{"patterns",
-               "adds destructuring 'is T(a, _)', alternatives 'is A | B', bindings 'is T as c' "
-               "and guards 'if g' to inspect, and exhaustive @adt and @enum inspects",
-               "none"},
     experiment{"try-operator",
                "adds the postfix '?' operator, which unwraps a std::expected or std::optional or "
                "returns its failure from the function",
@@ -73,7 +69,7 @@ inline constexpr auto all_experiments = std::array{
                "exactly once on every path (linear-not-consumed, linear-consumed-twice)",
                "none"},
     experiment{"exclusivity",
-               "rejects a call that passes an object inout or out while another argument "
+               "rejects a call that passes an object inout, out or move while another argument "
                "mentions it (exclusivity-violation)",
                "none"},
     experiment{"interface-defaults",
@@ -83,8 +79,7 @@ inline constexpr auto all_experiments = std::array{
     experiment{"sealed",
                "adds the @sealed metafunction, which closes a polymorphic hierarchy to this "
                "translation unit so an inspect covering every derived type needs no 'is _'",
-               "none",
-               {"patterns"}},
+               "none"},
     experiment{"lazy",
                "adds 'name: lazy T = init;' at namespace or type scope, an object whose "
                "initializer runs on its first use, exactly once",
@@ -97,12 +92,6 @@ inline constexpr auto all_experiments = std::array{
                "makes 'A | B' a union type lowered to std::variant, and 'A & B' and 'A | B' "
                "a conjunction or disjunction of concepts in a constraint",
                "none"},
-    experiment{"condition-bindings",
-               "lets an operand of an if or while condition's top-level && chain be a pattern "
-               "test that binds, 'v is T as n', 'v is T(a, b)' or 'v is (a, b)', in scope in "
-               "the later operands and the guarded body",
-               "none",
-               {"patterns"}},
     experiment{"integer-narrowing",
                "rejects an implicit integer conversion that can lose a value in an assignment, a compound "
                "assignment, an argument or a return (narrowing-assignment), as braced initialization does",

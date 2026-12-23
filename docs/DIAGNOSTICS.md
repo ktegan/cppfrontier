@@ -22,7 +22,7 @@ that caused it.
 | `anonymous-object` | an object with both an anonymous name and an anonymous type | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Anonymous objects |
 | `argument-conversion` | (Clang) an argument that does not convert to its parameter's type |  |
 | `argument-count` | (Clang) a call with more or fewer arguments than the function takes |  |
-| `argument-not-lvalue` | (Clang) an argument to an `inout` or `out` parameter that is not an lvalue |  |
+| `argument-not-lvalue` | (Clang) an argument to an `inout` or `out` parameter that is not an lvalue | [UPSTREAM_DIFFERENCES.md, Initialization](UPSTREAM_DIFFERENCES.md#initialization) |
 | `argument-passing` | a passing marker (`out`, `move`, `forward`) not followed by an argument it can mark | [LANGUAGE.md, Moves and last use](LANGUAGE.md#moves-and-last-use): Explicit moves are `move x` |
 | `as-bool-integer` | (Clang) `as bool` of an integer |  |
 | `as-bool-pointer` | (Clang) `as bool` of a pointer |  |
@@ -58,13 +58,13 @@ that caused it.
 | `comparison-fold` | a fold over a comparison operator, which compares a bool with the next element | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Comparisons |
 | `comparison-return-type` | a comparison operator whose return type is not `bool` or an ordering | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Comparison operators |
 | `compiler-error` | (Clang) a Clang error with no Cpp2 phrasing, in Clang's words and Cpp2 type spellings |  |
-| `compiler-warning` | (Clang) a Clang warning with no Cpp2 phrasing, in Clang's words and Cpp2 type spellings |  |
+| `compiler-warning` | (Clang) a Clang warning with no Cpp2 phrasing, in Clang's words and Cpp2 type spellings | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Undefined behavior the compiler finds |
 | `comprehension-guard` | (Clang) a for-comprehension `if` guard on a source that is not optional |  |
 | `comprehension-yield` | a for-comprehension without `yield` | [experiments/comprehension.md, Rules and diagnostics](experiments/comprehension.md#rules-and-diagnostics) |
 | `concept-declaration-scope` | a concept declared outside namespace scope |  |
 | `concept-requires-expression` | a concept without an expression after `=` |  |
 | `concept-requires-template-parameters` | a concept without template parameters |  |
-| `condition-binding-position` | a binding pattern test outside the top-level `&&` chain of a condition | [experiments/condition-bindings.md, Rules and diagnostics](experiments/condition-bindings.md#rules-and-diagnostics) |
+| `condition-binding-position` | a binding pattern test outside the top-level `&&` chain of a condition | [LANGUAGE.md, Statements](LANGUAGE.md#statements): Condition bindings |
 | `const-parameter` | a parameter declared `const` that its passing style makes const or forbids | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): `const` parameters |
 | `constraint-not-concept` | a type constraint that is not a concept | [LANGUAGE.md, Types](LANGUAGE.md#types): Constraints |
 | `constraint-not-satisfied` | (Clang) a call whose arguments do not satisfy the function's constraints, or template arguments that do not satisfy the template's |  |
@@ -106,7 +106,7 @@ that caused it.
 | `cpp2-after-cpp1` | a Cpp2 declaration after Cpp1 code on its line | [LANGUAGE.md, Mixed files](LANGUAGE.md#mixed-files): Declaration ends |
 | `dangling-capture` | a function expression, returned or stored where it outlives the function, that captures the address of, an iterator into, or a view into, an object the function owns | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Escaping captures |
 | `dangling-reference` | (Clang) a reference initialized from a temporary |  |
-| `dangling-view` | a view or pointer that outlives the temporary it refers to | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Interpolation |
+| `dangling-view` | a view or pointer that outlives the temporary it refers to | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Returned addresses |
 | `data-member-template` | a data member with template parameters | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Templates |
 | `decision-round-bound` | (Clang) a translation whose decision round reached its bound of parses, lowered with every last use unmoved and every function expression `mutable` that may change a capture | [LANGUAGE.md, Moves and last use](LANGUAGE.md#moves-and-last-use): Reference parameters |
 | `deduced-base` | a deduced base type |  |
@@ -166,7 +166,7 @@ that caused it.
 | `enum-requires-underlying-type` | a non-literal enumerator value without an underlying type |  |
 | `enum-reserved-name` | an enumeration with a user-defined `operator=` or `operator<=>` |  |
 | `enum-underlying-type` | an underlying type that is not an integer type | [LANGUAGE.md, Metafunctions](LANGUAGE.md#metafunctions): `@enum` |
-| `escaping-borrow` | (Clang) a returned value, or one thrown outside every `try` block, that refers into an object that ends with the function, as a function expression capturing its address, or a view or holder of one (also one stored where it outlives the function, unless -no-escaping-store) | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Escaping captures |
+| `escaping-borrow` | (Clang) a returned value or reference, or a value thrown outside every `try` block, that refers into an object that ends with the function, as a function expression capturing its address, or a view or holder of one (also one stored where it outlives the function, unless -no-escaping-store) | [LANGUAGE.md, Returns](LANGUAGE.md#returns): What a return refers into |
 | `exclusivity-violation` | (Clang) an object passed `inout` or `out` that another argument of the call mentions | [experiments/exclusivity.md, Rules and diagnostics](experiments/exclusivity.md#rules-and-diagnostics) |
 | `expansion-operand` | an operator, call or member access after a pack expansion `...` | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): An expansion ends its list item |
 | `expansion-statement` | a pack expansion as a statement | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): An expansion ends its list item |
@@ -191,7 +191,7 @@ that caused it.
 | `forward-argument` | a `forward` argument that does not name a `forward` parameter | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): `forward` arguments |
 | `forward-deduced-pointer` | a `forward` parameter of deduced pointer type | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): `const` parameters |
 | `forward-named-return` | a `forward` named return value | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Named return values |
-| `forward-return-reference` | a `-> forward` return of a temporary, or of a reference into a local or an `in`, `copy` or `move` parameter | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Forwarding returns |
+| `forward-return-reference` | a `-> forward` return of a temporary, or of a reference into a local, a `copy` or `move` parameter, or an `in` parameter of a type passed by value | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Forwarding returns |
 | `function-expression-body` | a function expression without a body |  |
 | `function-expression-call` | a `(` on the line after a function expression's `;`, which calls it | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Function expressions |
 | `function-parameter` | a parameter of function type | [LANGUAGE.md, Types](LANGUAGE.md#types): Function types |
@@ -228,7 +228,7 @@ that caused it.
 | `initialization-order` | locals initialized out of declaration order | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): Initialization order |
 | `inout-last-use` | an `inout` argument at the local's last use, whose result is never read | [LANGUAGE.md, Moves and last use](LANGUAGE.md#moves-and-last-use): Never moved |
 | `inout-temporary` | an `inout` argument, `this` too, that is a temporary | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): `inout` arguments |
-| `inspect-not-exhaustive` | a pattern inspect that does not cover every case of its subject | [experiments/adt.md, Rules](experiments/adt.md#rules) |
+| `inspect-not-exhaustive` | a pattern inspect that does not cover every case of its subject | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): `inspect` patterns |
 | `int-to-string-base` | (Clang) `int_to_string` with a base it does not support |  |
 | `interface-copy-or-move` | an @interface with a copy or move function | [experiments/interface-defaults.md, Rules and diagnostics](experiments/interface-defaults.md#rules-and-diagnostics) |
 | `interface-data-member` | an @interface with a data member | [LANGUAGE.md, Metafunctions](LANGUAGE.md#metafunctions): `@interface` bases |
@@ -244,7 +244,7 @@ that caused it.
 | `invalid-borrow-rules` | a borrow rules file that cannot be read or parsed | [language/invalidated-view.md, Borrow rules files](language/invalidated-view.md#borrow-rules-files) |
 | `invalid-capture` | a `$` capture where no capture is allowed | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Interpolation |
 | `invalid-catch-parameter` | a malformed catch parameter | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Cpp1 declarations |
-| `invalid-condition-binding` | a binding pattern test that is malformed or binds a name twice | [experiments/condition-bindings.md, Rules and diagnostics](experiments/condition-bindings.md#rules-and-diagnostics) |
+| `invalid-condition-binding` | a binding pattern test that is malformed or binds a name twice | [language/condition-bindings.md, Rules and diagnostics](language/condition-bindings.md#rules-and-diagnostics) |
 | `invalid-constructor-name` | an `out this` function not named `operator=` |  |
 | `invalid-contract` | a malformed contract | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Contracts |
 | `invalid-declaration-initializer` | a typed local initialized without `=` |  |
@@ -328,7 +328,7 @@ that caused it.
 | `missing-return` | a function with a return type that returns a value or is visibly not `void` and does not return a value on every path | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Every path returns a value |
 | `missing-return-type` | a `->` without a return type |  |
 | `missing-semicolon` | a missing `;` |  |
-| `mixed-is-as` | `is` and `as` mixed without parentheses | [experiments/condition-bindings.md, Grammar](experiments/condition-bindings.md#grammar) |
+| `mixed-is-as` | `is` and `as` mixed without parentheses | [language/condition-bindings.md, Grammar](language/condition-bindings.md#grammar) |
 | `mixed-sign-comparison` | (Clang) a comparison of a signed and an unsigned integer | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Comparisons |
 | `move-argument-held` | a local passed `move` at its last mention while a holder of it is used later or in the same statement; where the holder's type decides, the runtime's `last_use_argument` asserts it when that type does not own its data | [LANGUAGE.md, Moves and last use](LANGUAGE.md#moves-and-last-use): Statement parameters |
 | `move-in-loop` | a local moved in a loop and used moved-from on the next iteration | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Use after a move |
@@ -405,7 +405,7 @@ that caused it.
 | `range-invalidated` | a change to the range of an enclosing for loop | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Invalidated borrows |
 | `recursive-assignment` | an assignment generated from a constructor that would call itself | [LANGUAGE.md, Types](LANGUAGE.md#types): Generated assignments |
 | `recursive-construction` | a copy or move constructor that constructs its own type from `that` with itself | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Constructing a constructor's own type from `that` |
-| `reference-without-initializer` | (Clang) a reference object declared without an initializer |  |
+| `reference-without-initializer` | (Clang) a reference object declared without an initializer | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): Deferred references |
 | `regex-metafunction` | an invalid @regex pattern |  |
 | `repeated-capture` | more than one `$` capture in a postfix expression | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Interpolation |
 | `repeated-is` | repeated `is` | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Values after `is` |
@@ -445,7 +445,7 @@ that caused it.
 | `statement-recovery-failed` | the statement parser did not reach the closing brace |  |
 | `statement-scope` | a statement outside a function body |  |
 | `static-alias` | a `static` alias |  |
-| `static-assertion` | (Clang) a failed `static_assert` |  |
+| `static-assertion` | (Clang) a failed `static_assert` | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `static-scope` | a `static` declaration other than a function-local object |  |
 | `struct-member-access` | a non-public @struct member |  |
 | `struct-operator-assign` | a @struct with a user-defined `operator=` |  |
@@ -496,12 +496,12 @@ that caused it.
 | `ufcs-no-viable` | (Clang) `obj.f(args)` that compiles neither as a member call nor as `f(obj, args)` |  |
 | `unbraced-body` | a body not enclosed in `{ }` |  |
 | `uncaptured-name` | a name of the enclosing function used in a function expression without a capture | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Function expressions |
-| `undeclared-name` | (Clang) a name that is not declared |  |
+| `undeclared-name` | (Clang) a name that is not declared | [language/let-else.md, Limits](language/let-else.md#limits) |
 | `undefined-behavior` | (Clang) a Clang warning of undefined behavior on a Cpp2 line (a warning) | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Undefined behavior the compiler finds |
 | `unexpected-for-next-clause` | a `next` clause not after the `for` range | [LANGUAGE.md, Statements](LANGUAGE.md#statements): A `next` clause is one expression or a list |
 | `unexpected-metafunction` | a metafunction separated by `,`, or a stray `@` | [LANGUAGE.md, Metafunctions](LANGUAGE.md#metafunctions): Placement |
 | `unexpected-token` | a token that does not begin a declaration |  |
-| `unexpected-type-token` | a token that cannot appear in a type | [UPSTREAM_DIFFERENCES.md, Rejected where upstream accepts](UPSTREAM_DIFFERENCES.md#rejected-where-upstream-accepts) |
+| `unexpected-type-token` | a token that cannot appear in a type | [experiments/type-operators.md, Rules and diagnostics](experiments/type-operators.md#rules-and-diagnostics) |
 | `uninitialized-namespace-object` | a namespace-scope object without an initializer |  |
 | `uninitialized-reference` | an `out` parameter of reference type | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): Deferred references |
 | `uninitialized-static` | a static local without an initializer | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): Static locals |

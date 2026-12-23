@@ -1,7 +1,7 @@
-// Experiment condition-bindings (docs/EXPERIMENTS.md), with adt: a pattern
+// Condition bindings (docs/language/condition-bindings.md), with adt: a pattern
 // test in an if or while condition's && chain binds names for the later
 // operands and the guarded body.
-// flags: -experiment=condition-bindings -experiment=adt
+// flags: -experiment=adt
 #include <iostream>
 #include <optional>
 #include <queue>

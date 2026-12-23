@@ -6,6 +6,7 @@
 // node invariants, and a word count keyed by std::string.
 // Upstream: an unnamed object at expression scope cannot have a deduced
 // type, for the destructuring declarations.
+// decided-by: clang
 #include <iostream>
 #include <vector>
 #include <string>

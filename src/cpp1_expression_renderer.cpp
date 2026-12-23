@@ -536,7 +536,7 @@ private:
     // The hoisted name of each temporary that a `?` operand refers into.
     std::map<const expression*, std::string> try_roots_;
     // The names bound by the for-comprehension generators and inspect
-    // alternatives (experiment `patterns`) enclosing the text being rendered.
+    // alternatives enclosing the text being rendered.
     std::vector<std::string> bound_names_;
     // The token of the name being rendered when template arguments follow it,
     // which a base's qualifier names with `template`: `this->template f<1>`.
@@ -2154,13 +2154,11 @@ private:
     // An immediately invoked lambda, capturing by reference in a function,
     // testing each alternative in order, as
     // independent `if`s: an alternative whose value is invalid or not
-    // convertible to the result type, or (with the `patterns` experiment) whose
-    // guard fails, falls through to the next. The lambda ends in
+    // convertible to the result type, or whose guard fails, falls through to the next. The lambda ends in
     // `std::terminate()` unless an alternative matches anything. The subject is
     // unused when every alternative is a wildcard. A subject that is visibly a
     // type is tested as the type, as `T is X` is.
     auto render_inspect(const expression& node) -> std::string {
-        const auto patterns = options_.lowering().experiments.enabled("patterns");
         const auto qualifier = std::string{token(node.first + 1) == "constexpr" ? "constexpr " : ""};
         const auto result_type = type_of(node.children[1]);
         const auto type = render_cpp1_expression_type(result_type, options_.context);
@@ -2235,7 +2233,7 @@ private:
             const auto& alternative = node.children[index];
             const auto& pattern = alternative.children[0];
             const auto parts = inspect_alternative_of(*tokens_, alternative);
-            const auto names = patterns ? bound_names(parts) : std::vector<std::string>{};
+            const auto names = bound_names(parts);
             bound_names_.insert(bound_names_.end(), names.begin(), names.end());
             result += leading(alternative.first);
             // The guard and the value begin on their lines.
@@ -2248,7 +2246,7 @@ private:
             };
             const auto on_value_line = [&] { on_line(parts.value->first); };
             if (pattern.kind == expression_kind::sequence && raw(pattern) == "_" &&
-                (!patterns || (parts.matches_anything() && names.empty()))) {
+                parts.matches_anything() && names.empty()) {
                 on_value_line();
                 result += returned_alternative(*parts.value, result_type);
                 bound_names_.resize(bound_names_.size() - names.size());
@@ -2267,26 +2265,14 @@ private:
             // out themselves. The tests and bindings, each a copy of the
             // patterns, are on one line.
             const auto test_qualifier = type_subject ? std::string{"constexpr "} : qualifier;
-            const auto is_token = token(alternative.first) == "is"
-                ? std::optional{alternative.first} : std::nullopt;
-            const auto applies = !test_qualifier.empty() ? std::string{}
-                : !patterns ? on_one_line(applicable({&pattern}, subject, is_token))
-                : parts.wildcard ? std::string{}
-                : on_one_line(applicable(parts.patterns, subject));
+            const auto is_token = parts.patterns.size() == 1 ? std::optional{alternative.first} : std::nullopt;
+            const auto applies = !test_qualifier.empty() || parts.wildcard ? std::string{}
+                : on_one_line(applicable(parts.patterns, subject, is_token));
             const auto open_applies = applies.empty()
                 ? std::string{} : "if constexpr( " + applies + " ) { ";
             const auto close_applies = open_applies.empty() ? "" : " }";
-            if (!patterns) {
-                result += open_applies + "if " + test_qualifier + "(" +
-                    on_one_line(render_is(subject, pattern, type_subject.has_value(), is_token)) +
-                    ") { ";
-                value_tags.release();
-                on_value_line();
-                result += returns + " }" + close_applies;
-                continue;
-            }
             const auto [condition, bindings] =
-                pattern_branch(parts, subject, type_subject.has_value());
+                pattern_branch(parts, subject, type_subject.has_value(), is_token);
             result += open_applies;
             result += condition.empty() ? "{ "
                 : "if " + test_qualifier + "(" + on_one_line(condition) + ") { ";
@@ -2479,18 +2465,18 @@ private:
         return result;
     }
 
-    // The condition and the bindings of an `is` alternative under the
-    // `patterns` experiment, `is T(a, _) | U as c`, testing the value that
+    // The condition and the bindings of an `is` alternative,
+    // `is T(a, _) | U as c`, testing the value that
     // `subject` names, or the type when `type_subject`; the condition is empty
-    // for `_` and a tuple pattern.
+    // for `_` and a tuple pattern. `is_token` is the `is` of a single pattern.
     auto pattern_branch(const inspect_alternative& parts, const std::string& subject,
-                        bool type_subject = false)
+                        bool type_subject = false, std::optional<std::size_t> is_token = std::nullopt)
         -> std::pair<std::string, std::string> {
         auto condition = std::string{};
         if (!parts.wildcard) {
             for (const auto* pattern : parts.patterns) {
                 condition += (condition.empty() ? "" : " || ") +
-                    render_is(subject, *pattern, type_subject);
+                    render_is(subject, *pattern, type_subject, is_token);
             }
         }
         auto bindings = std::string{};
@@ -3757,7 +3743,7 @@ auto render_cpp1_type_expression(const type_id& type, cpp1_expression_options op
     const auto& experiments = options.lowering().experiments;
     const auto written = type.written() ? std::optional{type.span.begin} : std::nullopt;
     auto parsed = parsed_expression{type.text, experiments.enabled("try-operator"),
-                                    experiments.enabled("comprehension"), false, written};
+                                    experiments.enabled("comprehension"), written};
     return render_cpp1_expression(parsed, std::move(options));
 }
 

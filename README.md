@@ -65,7 +65,7 @@ CMake looks for them in `/usr/lib/llvm-21`, or in the prefix given as
 Clang compiles against the system's libstdc++, its default on Linux. The
 tests compare against upstream cppfront, so check it out next to this
 repository, at `../cppfront` (the audit used commit `66eb614`). CMake fetches
-lexy, fmt and Catch2.
+lexy and Catch2.
 
 ```sh
 cmake -B build -G Ninja             # -DCPPFRONTIER_LLVM_ROOT=/opt/llvm-21 for another prefix
@@ -94,7 +94,7 @@ each without and with `CPP2_INCLUDE_STD` or `CPP2_IMPORT_STD`; a runtime
 header changed since then is reported, and `cmake --build build` precompiles
 it again. Each `.h2` header that an input includes is translated in memory in
 place of its `.h` file. Clang's diagnostics come back as Cpp2 diagnostics:
-each is placed on the Cpp2 token it is about, spells types in Cpp2, carries a
+each about Cpp2 code is placed on the token it is about, spells types in Cpp2, carries a
 code from `docs/DIAGNOSTICS.md`, and has no notes from inside the runtime.
 The typed checks then read the types and callees Clang found.
 
@@ -135,7 +135,8 @@ regression; those that compile the Cpp1 with g++ translate with
 
 - `corpus-pure2.sh` and `corpus-mixed.sh`: every upstream regression test
   translates, compiles and prints upstream's output, and every `*-error` test
-  is rejected.
+  is rejected, except the deliberate differences that `CMakeLists.txt` and
+  `tests/corpus/` list.
 - `diagnostics-parity.sh`: every `*-error` test is rejected with an error on
   each line upstream reports one.
 - `runtime-patches.sh`: the patches in `runtime/` reproduce its headers from
@@ -156,19 +157,23 @@ regression; those that compile the Cpp1 with g++ translate with
   no Clang, and the unit tests' programs.
 - `upstream-ports.sh`: upstream cppfront does with each program of
   `tests/ports/upstream/`, one small program per difference, what the
-  program's header says.
+  program's header says. No ctest test runs it.
+- `uaf-fuzz.py`, `uaf-mutate.py` and `uaf-api.py`: no last-use move leaves a
+  view into a moved object that is used later, in generated cases, mutated
+  ports and calls of standard APIs, under the sanitizers.
 - `poison-last-use.sh`: every program prints its expected output under
   AddressSanitizer and UBSan with each last-use move poisoned, the source
   reset with its storage released, so a view still into a moved local is
   caught (known false positives in `poison-last-use.skip`). The
   `poison-last-use` test runs the last-use and holder ports.
 - `decision-rounds.sh`: Clang's decision round (`docs/LANGUAGE.md`
-  "Reference parameters") parses every port once, except the three whose
-  last uses it must keep unmoved, which it parses twice; it reports the share
+  "Reference parameters") parses every port once, except those that
+  `CMakeLists.txt` lists, whose last uses it must keep unmoved or whose
+  function expressions it must make `mutable`; it reports the share
   and the mean time per port.
 - `self-host-poison.sh`: builds the self-hosted cppfront under
   AddressSanitizer, UBSan and `_GLIBCXX_DEBUG` as translated, with its
-  last-use moves poisoned, and as translated with
+  last-use moves poisoned, and so with
   `-experiment=owning-last-use`; each must translate the regression tests
   and the ports that apply a metafunction, and run the regex and autodiff
   tests, as a build of upstream's own headers does. It takes about an hour,

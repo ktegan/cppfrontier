@@ -1,7 +1,7 @@
-// Experiment patterns (docs/EXPERIMENTS.md) with linear: an alternative's
+// Patterns (docs/language/patterns.md) with linear: an alternative's
 // guard is evaluated only when its pattern matches, so a linear value it
 // consumes is not consumed on the path where the pattern fails.
-// flags: -experiment=patterns -experiment=linear
+// flags: -experiment=linear
 // errors-from: clang
 // expect-error: Conn c is not consumed on every path
 #include <variant>

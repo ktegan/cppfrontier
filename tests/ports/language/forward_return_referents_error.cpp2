@@ -9,23 +9,26 @@
 // returned `inspect` refers into each alternative's value
 // (`forward_return_pointees` port). Upstream accepts each and returns a
 // dangling reference.
-// expect-error: (29,49): error: a 'forward' return cannot return a reference into a local variable
-// expect-error: (31,64): error: a 'forward' return cannot return a reference into a local variable
-// expect-error: (32,67): error: a 'forward' return cannot return a reference into a local variable
-// expect-error: (35,5): error: a 'forward' return cannot return a reference into a local variable
-// expect-error: (39,5): error: a 'forward' return cannot return a reference into a local variable
-// expect-error: (41,58): error: a 'forward' return cannot return a reference into a local variable
-// expect-error: (43,48): error: a 'forward' return cannot return a reference into a local variable
-// expect-error: (44,57): error: a 'forward' return cannot return a reference into a local variable
-// expect-error: (45,38): error: a 'forward' return cannot return a reference into a local variable
-// expect-error: (46,65): error: a 'forward' return cannot return a reference into a local variable
-// expect-error: (47,54): error: a 'forward' return cannot return a reference into a local variable
-// expect-error: (48,72): error: a 'forward' return cannot return a reference into a local variable
-// expect-error: (49,80): error: a 'forward' return cannot return a reference into a local variable
-// expect-error: (50,95): error: a 'forward' return cannot return a reference into a local variable
-// expect-error: (51,64): error: a 'forward' return cannot return a reference into a local variable
-// expect-error: (52,66): error: a 'forward' return cannot return a reference into a local variable
-// expect-error: (53,79): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (32,49): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (34,64): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (35,67): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (38,5): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (42,5): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (44,58): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (46,48): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (47,57): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (48,38): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (49,65): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (50,54): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (51,72): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (52,80): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (53,95): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (54,64): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (55,66): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (56,79): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (57,64): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (58,93): error: a 'forward' return cannot return a reference into a local variable
+// expect-error: (59,67): error: a 'forward' return cannot return a reference into a local variable
 literal: () -> forward const int = { (e := 1) { return e; } }
 g: int = 1;
 sum: (x: int) -> forward const int = { for (x + 1, x) do (e) { return e; } return g; }
@@ -51,3 +54,6 @@ iterator_copy: () -> forward int = { v: std::vector<int> = (1, 2); it := v.begin
 iterator_direct: () -> forward char = { s: std::string = "ab"; return s.begin()*; }
 iterator_find: () -> forward int = { m: std::map<int, int> = (); return m.find(1)*.second; }
 iterator_data: (copy a: std::array<int, 2>) -> forward int = { p := a.data(); return p*; }
+statement_parameter: () -> forward int = { x := 1; (p := x&) { return p*; } }
+statement_iterator: () -> forward int = { v: std::vector<int> = (1, 2); (it := v.begin()) { return it*; } }
+iterator_range: () -> forward int = { m: std::map<int, int> = (); return m.equal_range(1).second*.second; }

@@ -187,8 +187,9 @@ a variable.
   guarded comprehension over a range is a `filter_view`, which Cpp1 cannot
   iterate through a `const` reference.
 - A capture `x$` of the bound name, in a function expression whose body
-  holds the comprehension, is `capture-own-name`: the capture is evaluated
-  where the function expression is written.
+  holds the comprehension, is `capture-own-name` unless the name is also
+  declared where the function expression is written, which is where the
+  capture is evaluated.
 - The element of an optional or expected source is passed to the guard
   and the value without being copied, so a move-only or
   non-default-constructible element works.

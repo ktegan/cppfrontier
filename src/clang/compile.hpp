@@ -110,7 +110,7 @@ struct decided_translation final {
     std::vector<decided_site> sites;
 };
 
-// The decision round (decisions 43 and 48): compiles `lower({})`, in which
+// The decision round (decisions 43, 46 and 48): compiles `lower({})`, in which
 // every definite last use is moved and every function expression whose body
 // only may change a capture is const, and, while a parse with errors finds
 // last uses to keep unmoved or function expressions to make `mutable`,

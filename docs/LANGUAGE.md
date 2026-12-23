@@ -49,7 +49,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   everywhere, in the experiments' declarations as well.
 - **Reserved names.** Names beginning with `__cpp2_` belong to the translator
   (`reserved-name`), and so does declaring `cpp2_<name>` for a name of the
-  escape set, such as `cpp2_class`, the Cpp1 spelling of `__identifier__class`. The runtime support names (`unchecked_*`, `finally`,
+  escape set, such as `cpp2_class`, the Cpp1 spelling of `__identifier__class`. The runtime support names (`unchecked_narrow` and the like, `finally`,
   `cpp1_ref`, `cpp1_rvalue_ref`) cannot be declared
   (`reserved-support-name`): the translator qualifies them unconditionally,
   so a user declaration would give one spelling two meanings. For the same
@@ -447,8 +447,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   that neither type needs the other complete. Clang does not evaluate a
   constant of a class template that is defined after the class, as
   `unit: V == ();` in `V: <T: type> type` or an enumerator of an `@enum`
-  nested in one is, in a constant expression, nor one that reads it,
-  `n: int == unit.x + 1;` ("initializer of 'unit' is unknown"); GCC does.
+  nested in one is, in a constant expression ("initializer of 'unit' is
+  unknown"), nor one that reads it, `n: int == unit.x + 1;`; GCC does.
   One defined after the type follows the constants its type and value name
   and the aliases of the nested types they name, as `pick: color ==
   color::green;` follows a later nested `@enum` `color`'s enumerators; a
@@ -672,7 +672,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `operator implicit T: ...`, are `conversion-function`, which
   suggests a named function or `operator=: (implicit out this, ...)`.
 - **Left to the Cpp1 compiler:** a parameter or local declared twice in one
-  scope, `t: _ = ();`, and a template `main`.
+  scope, and a template `main`.
 - **Beyond the documentation**, the features that upstream supports and its
   documentation omits, listed in ARCHITECTURE.md
   [Cpp2 Coverage](ARCHITECTURE.md#cpp2-coverage), are part of the language.
@@ -685,7 +685,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   template parameter's default, a type alias, a type operator's operand and a
   function type's parameter (`nested-wildcard`). The Cpp1 `auto` in its
   place, whole or under `*` and `const` (`* auto`), is `cpp1-auto-type`. An
-  operator constraint `_ is C` applies only to a whole `_`. The type-id after
+  operator constraint `_ is A & B` (experiment
+  [`type-operators`](experiments/type-operators.md)) applies only to a whole `_`. The type-id after
   `as` or `is` names a type, so a `_` or `auto` in it, as in `x as _`,
   `x as *_` or `x is std::vector<_>`, is `deduced-type-operand`; only a whole
   `is _` matches anything. A literal or a parenthesized expression after
@@ -847,8 +848,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   in the function types written in it, so `:(x: T) -> T = x` converts to
   `*(x: T) -> T`.
 - **Constraints.** For `_ is C<...>`, also as `*_ is C<...>` or
-  `const _ is C<...>`, and for a template parameter `T: C<...>`, `C` must be
-  a concept (`constraint-not-concept`): only a name can be one, so `_ is int`,
+  `const _ is C<...>`, `C` must be
+  a concept (`constraint-not-concept`; a template parameter `T: C<...>` whose
+  `C` is declared here as something else is a value parameter, see
+  "Templates"): only a name can be one, so `_ is int`,
   `_ is *T` and `_ is decltype(e)` are errors wherever the name is declared,
   as is a name this translation unit declares as something else. Whether `C`
   takes a type first and accepts the written arguments plus the constrained
@@ -968,8 +971,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `std::shared_timed_mutex`), `std::condition_variable(_any)`,
   `std::thread`, `std::jthread`, `std::atomic_flag`, `std::once_flag`,
   `std::latch`, `std::barrier`, a semaphore, `std::seed_seq`,
-  `std::random_device`, `std::stop_callback`, a `std::array` of one of these
-  or of `std::atomic<T>`, or a Cpp2 type without a copy assignment.
+  `std::random_device`, `std::stop_callback`, a `std::array` or `std::optional`
+  of one of these or of `std::atomic<T>`, or a Cpp2 type without a copy assignment.
   A `std::atomic<T>` member is set from its value, `cpp2::impl::assign_braced`
   above. A written converting assignment may leave such a member with
   `m = _;`.
@@ -1045,8 +1048,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `forward-argument`, since `forward` would move a local and leave an `in`
   parameter const.
 - **`inout` arguments** are objects whose changes the caller sees, so one
-  cannot be a temporary (`inout-temporary`): a construction `T(...)` or
-  `:T = ...`, or a call of functions of this program that each return a
+  cannot be a temporary (`inout-temporary`): a construction `T(...)` of a
+  type declared here or `:T = ...`, or a call of functions of this program that each return a
   value, not a reference, as `builder().with_name(s)` for
   `with_name: (inout this, s: std::string)` or `set(make(), s)` for
   `set: (inout b: builder, s: std::string)`. The check applies where
@@ -1063,15 +1066,16 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   subsumption.
 - **Constrained parameters.** `x: _ is C` lowers to `C auto` for `in`, `copy`
   and `inout`, so overloads are ordered by subsumption. Any other, a `move`
-  or `forward` one or one with an operator constraint (`_ is A & B`), takes
+  or `forward` one or one with an operator constraint (`_ is A & B`, experiment
+  [`type-operators`](experiments/type-operators.md)), takes
   its type from an invented template parameter, `__cpp2_type_x&& x`, and
   checks `C` on it in the `requires` clause, `C<std::remove_cvref_t<__cpp2_type_x>>`
   for a `forward` one, since `C auto&&` would check `C<T&>` for an lvalue;
   Cpp1 orders overloads by such a constraint, but not by one on
-  `decltype(x)`. Overloads that differ only in the constraints of `move`
-  parameters are still ambiguous, since each one's rvalue check is its own.
-  A pack, an `out` parameter, and a `forward` statement or loop parameter
-  check `C<CPP2_TYPEOF(x)>`, in a `requires` clause or a `static_assert`.
+  `decltype(x)`. An `out` parameter, `cpp2::impl::out<__cpp2_type_x> x_`,
+  checks `C<__cpp2_type_x>`. A pack and a `forward` statement or loop
+  parameter check `C<CPP2_TYPEOF(x)>`, in a `requires` clause or a
+  `static_assert`.
 - **Deduced defaults.** `y := 2` lowers to an invented template parameter
   `__cpp2_type_y` whose default is the default argument's type, so the
   argument can be omitted. With `*` and `const` around the `_`, it is the
@@ -1511,7 +1515,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   parameter of any passing style, whose type is visibly a reference refers
   into what its initializer or range refers into, and a function parameter
   of such a type is the caller's object; so do a let-else
-  name and a condition binding (experiment `condition-bindings`), into their
+  name and a condition binding, into their
   subject. One of these bound to what names nothing, as
   `r: cpp1_ref<const int> = 1;` or `(e := x + 1)`, which binds a temporary,
   is a local; one bound to a dereference `p*` refers into the pointee, which
@@ -1520,17 +1524,20 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `c.cend()`, `c.rbegin()`, `c.rend()`, `c.crbegin()`, `c.crend()`,
   `c.find(k)` (not of a string, whose `find` returns an index),
   `c.lower_bound(k)`, `c.upper_bound(k)`, `c.equal_range(k)`,
-  `c.data()` or `c.c_str()` returns, also the functions of `std` of these
-  names, `std::begin(c)`, or `std::next` or `std::prev` of one, or an
-  inserting iterator `std::back_inserter(c)`, `std::front_inserter(c)` or
+  `c.data()` or `c.c_str()` returns, also the functions of `std` and
+  `std::ranges` of these names, `std::begin(c)`, an offset `c.begin() + 1`,
+  `std::next` or `std::prev` of one, an iterator that `c.insert(x)`,
+  `c.emplace(x)`, `c.try_emplace(k, x)` or `c.insert_or_assign(k, x)`
+  returns, also as the `first` of its pair, one that an algorithm of `std`
+  returns, `std::find(c.begin(), c.end(), x)`, or an inserting iterator `std::back_inserter(c)`, `std::front_inserter(c)` or
   `std::inserter(c, i)`, or `c.get()` for a smart pointer `c`,
   for a `c` of a standard string or container type (other than `std::span`)
   that is a local, or a local or statement parameter initialized with such
   a pointer or with another such pointer, `q := p`, so
-  `it := v.begin(); return it*;` of a local `v` is rejected. A local is
-  followed through its initializer only, not a later assignment, so
-  `p := x&; p = g&; return p*;` is rejected and `p := g&; p = x&; return p*;`
-  is accepted. A dereference `o*` of a
+  `it := v.begin(); return it*;` of a local `v` is rejected. A local that
+  is assigned after its initialization is followed through the flow of the
+  function by the typed checks, so `p := x&; p = g&; return p*;` is accepted
+  and `p := g&; p = x&; return p*;` is `escaping-borrow`. A dereference `o*` of a
   `std::optional`, `std::expected` or `std::unique_ptr` of known type,
   which holds its value, refers into `o`, as `o.value()` does. A returned `inspect` refers into what each
   alternative's value refers into, where a name the alternative binds
@@ -1541,7 +1548,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   call that returns a value is rejected by the Cpp1 compiler. A returned
   member or element of a call's result, as `make().v` or `make_vec()[0]`,
   refers into a temporary when the call returns a value; the translator,
-  which does not know the call's return type, does not reject it.
+  which does not know the call's return type, does not reject it, and Clang
+  warns of `make().v` only.
 - **Forwarding returns.** A reference return may not refer into an object the
   function owns: a local or a `copy` or `move` parameter, but never `this`,
   which is the caller's object. A `-> forward T` or
@@ -1598,7 +1606,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   owned object; so is a return of such a `p` itself, `p := x&; return p;`
   (`owned_address_return_error`, `owned_address_returns` ports). In a
   function whose declared return type is a view type (a name ending in
-  `string_view` or `span`, or a type alias of one declared in Cpp2), a
+  `string_view`, the name `span`, or a type alias of one declared in Cpp2), a
   returned view of an object the function owns is `owned-address-return`
   too: a name of a standard string or container type (`std::array`
   included, `std::span` not) that is such an object, as
@@ -1609,10 +1617,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   member `x.name`, or the string `p.native()` of a `std::filesystem::path`,
   also such a part, through other parts, of the temporary
   that a call returns by value, not by `forward`, of a class other than a
-  standard view, `val().name` or `opt()*` (`view_part_return_error`,
-  `view_part_returns` ports), or a local or statement
+  standard view, `val().name` (`view_part_return_error`,
+  `view_part_returns` ports; one that needs the compiler's types, as
+  `opt()*` or `vec()[0]`, is `dangling-view`), or a local or statement
   parameter initialized with one, `v := std::string_view(s); return v;`,
-  followed through its initializer only, as a pointer is. The type of a
+  followed as a pointer is. The type of a
   part, as an element `v[0]` or the value `o*`, is the compiler's, so a
   typed check reports these after Clang's parse
   (`view_part_return_typed_error` port), and with `-translate-only` they
@@ -1688,9 +1697,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `y := (r += ... += xs);` is `chained-assignment`; as a statement it assigns
   to the operand of a unary fold and to the left operand of a binary fold,
   which are not moved from at their last use.
-- **`>=` and `>>=` after `<`** are operators, never the close of a template
-  argument list followed by `=`, so `f(a < b, c >= d)` is two comparisons and
+- **`>=` and `>>=` after `<`** in an expression are operators, never the close
+  of a template argument list followed by `=`, so `f(a < b, c >= d)` is two comparisons and
   `std::is_same_v<int, int>>=0` is rejected; write `> =` or parenthesize.
+  In a declared type they close it: `x: std::vector<int>= (1, 2);` declares `x`.
   Splitting them would make `a < b, c >= d` a template list or need
   whitespace-sensitive parsing, which functions.md rules out. A `<` after a
   name opens a template argument list only when an operand does not follow
@@ -1802,7 +1812,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `p + n` (`p - n` as a negative `n`, `p++` as `p = unchecked_offset(p, 1)`)
   and `unchecked_difference(p, q)` is `p - q`, for raw pointers; every
   pointer arithmetic lexically inside an `unsafe { }` block is permitted
-  (Safety checks, "Unsafe blocks"). The error names them.
+  (Safety checks, "Unsafe blocks"). The error names them, except for
+  `args.argv`, for which it names `args[i]`, and a string literal.
 - **Arithmetic on a string literal.** A string literal is an array, which
   decays to a pointer, so `"abc" + 1`, `1 + "abc"`, `"xyz" + 'c'` and
   `"abc" - n` for an integer `n` are `pointer-arithmetic`, and so is
@@ -1876,12 +1887,24 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   constant: for a constant `N`, it is `N is X`.
   An `inspect` on such a subject tests each alternative the same way. A value
   or predicate after `is`, as in `T is 0` or `is (0) = ...`, also after `|`,
-  is `type-subject-value`, and so is a binding or destructuring of the
-  `patterns` experiment, `is int as v` or `is (a, b)`, since a type has no
+  is `type-subject-value`, and so is a binding or destructuring,
+  `is int as v` or `is (a, b)`, since a type has no
   value, as is such a type before `as`, `T as U`. Any other subject is a
   value.
 - **`inspect` is an expression** whose value is used: one that begins a
   statement, `inspect x -> void { ... }`, is `invalid-inspect`.
+- **`inspect` patterns.** Besides testing a type or a value, an
+  alternative may destructure what it matched, `is T(a, _)`, or the subject,
+  `is (a, b)`; list patterns, `is A | B`; name the value, `is T as c`; and
+  have a guard, `is T(r) if r > 1.0`, which when false goes on to the next
+  alternative. The names are in scope in the guard and the value. An
+  `inspect` needs an alternative that matches anything, an unguarded `is _`
+  or `is (a, b)`, unless its subject is an `@enum` value (or that of an
+  `@adt` or `@sealed` type) and its unguarded alternatives name every case;
+  a missing one is `inspect-not-exhaustive`. The check needs Clang's types,
+  so with `-translate-only` it is not made, and an `inspect` that nothing
+  matches calls `std::terminate()`
+  ([language/patterns.md](language/patterns.md)).
 - **`inspect` result type.** Each alternative's value initializes the
   result type `T` as `:T = value` does (expressions.md), `T{value}` or
   `cpp2::impl::braced<T>(value)` (see "One initializer"), so explicit
@@ -1894,11 +1917,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   expression and no for-comprehension (a requires-expression cannot hold a
   lambda that captures, and Clang 21 crashes on one there whose body passes
   a lambda to a template, as a UFCS call does), and which outside a template
-  GCC reports as the error of the value itself. An alternative is left out only when its
+  the compiler reports as the error of the value itself. An alternative is left out only when its
   pattern cannot match a subject of its type: an `is` test that is
   statically `std::false_type`, which a value pattern is only in a template
   (see "Values after `is`"), or for a concept, a type subject or an
-  `inspect constexpr` one that is false; its guard (experiment `patterns`) and value are then not
+  `inspect constexpr` one that is false; its guard and value are then not
   checked. A value pattern holding a function expression that captures may
   always match. Leaving out takes effect where the `inspect` is generic: in
   a template, and where its subject holds a function expression, an
@@ -2037,11 +2060,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   type of `x` and no declaration here or standard class, as a Cpp1 class, so it
   is a class whose `f` may be static, the call is
   `CPP2_UFCS(N::f)(x)(args)`, which tries the member call first, as
-  upstream. Clang rejects its free-call test when `N::f` names a
+  upstream. Clang rejects its free-call test when every `N::f` is a
   non-static member ("call to non-static member function without an
-  object argument"), as for upstream's, also one beside the static overload
-  that the arguments select, so with Clang the free call compiles only
-  where every `f` is static (`qualified_member_call` port).
+  object argument"), as for upstream's, also where the member call would
+  compile, so for a Cpp1 class `N` write `x.f(args)`; with a static `f` among
+  the overloads the call compiles (`qualified_member_call` port).
 - **UFCS and subscript order.** The object of a UFCS call `x.f(args)` is
   evaluated before its arguments, as in a member call, whichever function
   the call finds, and the object of a checked subscript `x[i]` before its
@@ -2188,7 +2211,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   The `std::string` is a temporary made at run time, so a `==` constant
   cannot hold an interpolation, `k: std::string == "(x)$"`, nor can a
   `static_assert` message, `static_assert(c, "(x)$")`, and an object of
-  a view type, a name ending in `string_view` or `span` or a type alias of
+  a view type, a name ending in `string_view`, `span` or a type alias of
   one declared in Cpp2, a `std::optional` of one, or a `std::variant`
   with an alternative of one and none of a standard string, container,
   smart pointer, `std::function`, `std::any` or `std::filesystem::path`,
@@ -2210,7 +2233,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `(p := "(x)$".c_str())` is valid.
   Any other temporary is checked with the types and functions that Clang
   resolves, in each instantiation of a template (`dangling-view`), after
-  Clang's check of a translation without other errors; `-translate-only`
+  Clang's check of the translation, also when it reports other errors; `-translate-only`
   does not check it. A value stored past its full-expression cannot refer
   into a temporary that it outlives: a local's or object's initializer, a
   `copy` statement parameter (another holds the temporary it binds into),
@@ -2350,7 +2373,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   initializer refers into through member accesses, subscripts, member calls
   and `as` casts in an `auto&&` reference, so in `(s := mk()[1])` the
   vector `mk()` lives as long as `s`, as does a let-else value,
-  the subject of a condition binding (experiment `condition-bindings`) and a
+  the subject of a condition binding and a
   `?` operand (experiment `try-operator`).
 - **Destructuring.** `(a, b) := value;` in a function body declares a
   deduced local for each element of one tuple-like value, a pair, tuple,
@@ -2366,6 +2389,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   else { ... }` binds the elements. `name` refers into `value` and is in
   scope after the statement only, not in the block. No `;` follows the block
   ([language/let-else.md](language/let-else.md)).
+- **Condition bindings.** An operand of the top-level `&&` chain of an `if`,
+  `else if` or `while` condition may bind names as an `inspect` alternative
+  does: `v is T as n`, `v is T(a, _)` or `v is (a, b)`. They refer into `v`
+  and are in scope in the later operands and the guarded body only. Anywhere
+  else, as under `||`, `!` or parentheses, such a test is
+  `condition-binding-position`
+  ([language/condition-bindings.md](language/condition-bindings.md)).
 - **Statement parameter lists.** A parenthesized list that a block or loop
   follows is statement parameters, since it cannot be an expression: `()`
   declares none, and a name without an initializer, as in `(x) { }`, is
@@ -3390,7 +3420,9 @@ leaves open.
   `std::type_identity_t<T>{elements}` with `.construct_from`, as is one of a
   constant (see "One initializer") to a `T` not known to be arithmetic, such
   as a type parameter; of any value to an arithmetic `T`, with
-  `.construct(std::type_identity_t<T>{value})`; and otherwise with
+  `.construct(std::type_identity_t<T>{value})`; of one value to a `T` that may
+  have an initializer_list constructor ("One initializer"), with
+  `.construct_from` and `cpp2::impl::braced<T>(value)`; and otherwise with
   `.construct(value)`. The same holds for an `out` parameter and a named
   return value, and for a target in grouping parentheses, `(x) = value`. List initialization keeps narrowing
   diagnostics, and a constant such as `sizeof...(xs)` that fits `T` does not
@@ -3410,7 +3442,7 @@ leaves open.
   return 0; } else { x = 1; return x; }` is accepted. An `if` that
   initializes it on one joining branch and not the other is
   `initialization-branch-mismatch` ("must be initialized on both branches
-  or neither branch", at the local and at the `if`); one that is otherwise
+  or neither branch", at the local, naming the line of the `if`); one that is otherwise
   not initialized on a joining path, as when it is initialized only on a
   path that leaves, is `use-before-initialization` ("must be initialized on
   every path", or "is never initialized" when no path does). An `out` parameter and a named
@@ -3433,8 +3465,8 @@ leaves open.
   translation unit for one, is `uninitialized-reference`: a reference is
   bound where it is declared. So is an `out` parameter of such a type,
   which its function cannot bind. One whose type is a reference that the
-  translator cannot see, such as `x: decltype(v.front());`, is a static
-  assertion of the Cpp1 code with the same message.
+  translator cannot see, such as `x: decltype(v.front());`, is
+  `reference-without-initializer`, a static assertion of the Cpp1 code.
 - **Static locals.** A `static` local without an initializer, `static x: int;`,
   is `uninitialized-static`: it is initialized once, the first time its
   declaration runs (functions.md), so a later assignment would construct it
@@ -3601,7 +3633,7 @@ leaves open.
   array with a string literal compares addresses, so `p == "abc"`
   for `p: *const char`, for `p := "abc"` and `"abc" == "abc"` is
   `pointer-string-comparison`, whose message
-  suggests `std::string_view(p) == "abc"`, the view of the literal's
+  suggests `std::string_view(p)`, the view of the literal's
   character type (`std::u8string_view(p)` for `u8"abc"`); an interpolation is a
   `std::string`, which compares text.
 - **Null pointers.** A pointer initialized or assigned from `nullptr`, an
@@ -3624,12 +3656,13 @@ leaves open.
   `x: u8 = 300` is rejected: Cpp1's assignment would store a changed value.
   The type's range is its width on the target, as Clang gives it, so a
   64-bit `long` holds `0x1'0000'0000`, and `char`, signed or unsigned by the platform, holds what an
-  `i8` or a `u8` holds, so `c = 255` and `c = -128` are accepted and
+  `i8` or a `u8` holds, so `c = 255`, with Clang's warning, and `c = -128` are accepted and
   `c = 256` is not; `bool` holds 0 and 1, so `b = 2` is rejected. A floating-point literal assigned to an integer type, as
   `x = 2.5` or `x = 2.0` for an `int x`, is `narrowing-assignment` too, as
   `x: int = 2.0` is rejected, and so is one whose magnitude a
   floating-point type rounds to infinity, `f = 1e40` for a `float f`; one
-  that only loses precision, `f = 16777217` or `f = 0.1`, is accepted.
+  that only loses precision, `f = 16777217`, with Clang's warning, or
+  `f = 0.1`, is accepted.
   `x = unchecked_narrow<u8>(300)` assigns
   the truncated value. A literal returned from a function with a declared
   result type, `return 300;` or `= 300` for `-> u8`, a default argument,
@@ -3720,8 +3753,8 @@ leaves open.
 - **Pure virtual calls during construction.** In a constructor,
   `operator=: (out this, ...)`, or a destructor, `operator=: (move this)`, a
   call of a pure virtual function (one declared without a body, as
-  `f: (virtual this) -> int;`) on `this`, written `f()`, `this.f()` or
-  `f(this)`, is `pure-virtual-call` (a typed check): the object's own
+  `f: (virtual this) -> int;`) on `this`, written `f()` or `this.f()`,
+  is `pure-virtual-call` (a typed check): the object's own
   override does not run until construction ends or after destruction
   begins, so the call is undefined behavior. A call through another member
   function is not followed.
@@ -3773,7 +3806,10 @@ leaves open.
   (`-Wuninitialized`'s self-reference), a constant array index out of
   bounds (`-Warray-bounds`) and a reference bound to a dereferenced null
   pointer (`-Wnull-dereference`). When Clang warns is its own, so they are
-  warnings; the translator's rules with exact conditions are the errors:
+  warnings; those of a division and an array index appear where no run-time
+  check guards it, as in `unsafe`, since a checked division by a constant zero
+  gets none and a checked index is a `compiler-warning`. The translator's
+  rules with exact conditions are the errors:
   `missing-return` (Returns), `shift-count` (Shift counts),
   `division-by-zero` (Division by zero), `pure-virtual-call` (Pure virtual
   calls during construction) and
@@ -3818,7 +3854,8 @@ leaves open.
   `invalidated-view`, and one given to `std::free` or `std::destroy_at`
   points to no object, so `std::free(p); std::free(p);` is too.
   A returned value that refers into an object that ends with the function,
-  a local or a parameter taken by value, is `escaping-borrow`, and so is
+  a local or a parameter taken by value, is `escaping-borrow` (unless
+  `owned-address-return` or `dangling-capture` reports it), and so is
   such a thrown value outside every `try` block of the function: a function
   expression refers into what its captures do, so
   `return :() -> int = g$();` for `g := :() -> int = x&$*;` is, and a
@@ -3932,7 +3969,8 @@ leaves open.
 - **Diagnostics in generated members.** The safety checks do not report
   inside a member a metafunction generates from text, such as an `@autodiff`
   derivative or an `@enum`'s `from_string`: what it copies from a function
-  is reported in that function, and a combination error, as `@flag_enum
+  is reported in that function (a mixed-sign comparison again at the type, by
+  Clang), and a combination error, as `@flag_enum
   @linear`, is reported once at the type.
 - **`@interface` bases.** An `@interface`, like a `@polymorphic_base`, may
   have bases, such as another `@interface` (`this: a;`); a base is not a data
@@ -4004,9 +4042,10 @@ leaves open.
   member function's may, as upstream. A union generates
   its default, copy and move constructors and assignments and its destructor,
   so declaring one is `union-special-member`; converting ones are allowed.
-  An assignment, a written one or one generated from a converting
-  constructor, leaves the storage and discriminator to the `set_` function it
-  calls, which destroys the alternative it replaces; more generally, an
+  A written assignment leaves the storage and discriminator to the `set_`
+  function it calls, which destroys the alternative it replaces; one
+  generated from a converting constructor assigns a constructed value (Types,
+  "Generated assignments"). More generally, an
   assignment does not reset a data member a metafunction generated. A copy
   or move assignment from a union that holds no alternative destroys the
   one the target holds, leaving it empty.
@@ -4018,10 +4057,11 @@ leaves open.
   before it destroys the old one, so the arguments may refer into it, as in
   `u.set_v(u.s().begin(), u.s().end())`; that costs a move of the new value.
   The accessors reach the alternative through `std::launder`.
-  Any Cpp2 type can be an alternative, a pointer or function pointer
+  Any copyable Cpp2 type can be an alternative, a pointer or function pointer
   included. A move-only alternative keeps the generated copy members, since
-  constraining them without types would work only in
-  template unions. A union is not `@hashable`, nor `@ordered`, `@value` or
+  constraining them without types would work only in template unions, so it
+  compiles only in a union that is a template, whose copy members are
+  instantiated only when used. A union is not `@hashable`, nor `@ordered`, `@value` or
   one of their variants without an `operator<=>` from `that`, before or
   after `@union`, since its alternatives share storage
   (`union-memberwise`).
@@ -4042,7 +4082,7 @@ leaves open.
   of `@enum<U>` or `@flag_enum<U>` is an integer type, a character type as
   `char16_t` included: a fundamental type
   that is not one, as `double` or `bool`, `f32`, `f64`, a pointer, a
-  `const` type, which could not be assigned, a function type, `_` or an
+  `const` type, which could not be assigned, `_` or an
   argument that is no type, as `5`, is `enum-underlying-type`, and the enum
   is not generated; another name or a `decltype`, which may be an integer type, is
   left to Cpp1. An enum is not a structural type, since its value is private, so

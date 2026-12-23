@@ -19,6 +19,9 @@ auto preferred(node_kind kind) -> std::vector<binding_source> {
     case node_kind::local:
     case node_kind::declaration: return {declaration, name, type};
     case node_kind::operator_: return {operator_call};
+    // A name that declares an object may also be used in what lowering makes for
+    // the declaration, as the postfix form of `operator++`.
+    case node_kind::name: return {declaration, name, type, call, construct, operator_call, dereference, expression};
     default: return {name, declaration, type, call, construct, operator_call, dereference, expression};
     }
 }

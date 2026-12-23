@@ -151,7 +151,7 @@ log_and_drop: (move c: Conn) = {                // line 21
 }
 
 borrow: (inout slot: Conn) = {                  // line 25
-    slot.close();
+    (move slot).close();
 }
 
 main: (args) -> int = {
@@ -208,7 +208,7 @@ lcopy.cpp2:4:5: error: a @linear type cannot be copied: operator= must take 'mov
   as what it copies: the closure holds it for every call, so the body may
   read it but not consume it, and the closure destroys it. A
   let-else name or a condition binding
-  ([`condition-bindings`](condition-bindings.md)) is followed only when its
+  ([`condition-bindings`](../language/condition-bindings.md)) is followed only when its
   value is a temporary or is led
   by a local or a `copy`, `move` or `forward` parameter: one into an
   `in`, `inout` or `out` parameter (range `for` parameters and `this`
@@ -237,6 +237,8 @@ lcopy.cpp2:4:5: error: a @linear type cannot be copied: operator= must take 'mov
   error; assigning after it is consumed starts a new obligation.
 - An `inout` or `out` parameter belongs to the caller. It must not be left
   moved from: a consumption must be followed by a new value on every path.
+  Returning it from a `-> forward` function, or initializing a reference
+  member or local with it, does not consume it.
 - The analysis is the flow analysis of
   [`use-after-move`](../language/use-after-move.md), which runs for
   `@linear` values also with `-no-use-after-move`. A mention after

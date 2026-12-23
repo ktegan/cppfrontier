@@ -1,0 +1,15 @@
+// cppfrontier: a pattern test in an `if` or `while` condition names what it
+// matched, in the later operands of `&&` and the body.
+// upstream: rejects `is` followed by `as`.
+// upstream-error: mixed 'is' and 'as'
+#include <iostream>
+#include <variant>
+
+positive: (v: std::variant<int, char>) -> int = {
+    if v is int as n && n > 0 { return n; }
+    return 0;
+}
+
+main: () = {
+    std::cout << positive(std::variant<int, char>(4)) << positive(std::variant<int, char>(-4)) << "\n";
+}

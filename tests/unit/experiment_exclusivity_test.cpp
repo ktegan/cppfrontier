@@ -763,7 +763,7 @@ TEST_CASE("a let-else name and a pattern test's binding refer into their value",
         "    if v is int as m { setv(v, m); }\n"                                    // 9
         "    if w is int as k { setv(v, k); add(k, k); }\n"                         // 10
         "    return 1;\n"                                                           // 11
-        "}\n", true, {"condition-bindings"});
+        "}\n", true);
     const auto found = violations(result);
     for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
     CHECK(at(result, 7, 13));
@@ -796,7 +796,7 @@ TEST_CASE("a name an inspect alternative binds refers into the subject",
         "    y := inspect v -> int { is int as m = setv(w, m); is _ = 0; };\n"      // 6
         "    z := inspect v -> int { is int as m if m > 0 = setv(v, sizeof(m)); is _ = 0; };\n"
         "    return x + y + z;\n"
-        "}\n", true, {"patterns"});
+        "}\n", true);
     const auto found = violations(result);
     for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
     CHECK(at(result, 5, 51));
@@ -815,7 +815,7 @@ TEST_CASE("a name a nested inspect of an alternative's binding binds refers into
         "    c := inspect v -> int { is int as m = inspect m -> int { is _ as k = setv(w, k); }; is _ = 0; };\n"
         "    d := inspect v -> int { is int as m = inspect m -> int { is int as k if setv(v, k) > 0 = 1; is _ = 0; }; is _ = 0; };\n"
         "    return a + b + c + d;\n"
-        "}\n", true, {"patterns"});
+        "}\n", true);
     const auto found = violations(result);
     for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
     CHECK(at(result, 5, 82));

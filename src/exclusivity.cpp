@@ -175,9 +175,10 @@ private:
     // Whether the code is checked in instantiations too, of which a context
     // that does not know a fact leaves it to the one that does.
     bool instantiated_ = false;
-    // For each text, the tokens that begin the callee of a call of a member
-    // function on the implicit `this`, in this context.
-    mutable std::map<const expression_text*, std::set<std::size_t>> member_calls_;
+    // For each text, by its place, since an interpolated one is a temporary, the
+    // tokens that begin the callee of a call of a member function on the implicit
+    // `this`, in this context.
+    mutable std::map<cpp2_ref, std::set<std::size_t>> member_calls_;
     std::vector<diagnostic> diagnostics_;
     // The loop of each range parameter seen.
     std::unordered_map<const parameter*, const statement*> loops_;
@@ -237,7 +238,9 @@ private:
     // Whether token `index` of `text` begins the callee name of a call of a
     // member function on the implicit `this`.
     [[nodiscard]] auto calls_member(const expression_text& text, std::size_t index) const -> bool {
-        auto found = member_calls_.find(&text);
+        const auto place = expression_node(text, text.root);
+        if (!place) return false;
+        auto found = member_calls_.find(*place);
         if (found == member_calls_.end()) {
             auto tokens = std::set<std::size_t>{};
             const auto visit = [&](const auto& self, const expression& node) -> void {
@@ -249,7 +252,7 @@ private:
                 for (const auto& child : node.children) self(self, child);
             };
             visit(visit, text.root);
-            found = member_calls_.emplace(&text, std::move(tokens)).first;
+            found = member_calls_.emplace(*place, std::move(tokens)).first;
         }
         return found->second.contains(index);
     }
@@ -481,7 +484,7 @@ private:
     }
 
     // The subjects of the inspects whose alternatives bind each name
-    // (experiment `patterns`), which the name refers into.
+    //, which the name refers into.
     using bound_subjects = std::unordered_map<const scope_model::entry*, access_path>;
 
     // Adds the uses of the names that the alternatives of each inspect in

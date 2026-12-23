@@ -2511,7 +2511,6 @@ TEST_CASE("a mixed 'is' and 'as' or a missing 'is _' is not reported after a dro
                        "    return 0;\n}\n", "empty-template-parameter-list", 1, 8));
     auto options = cppfrontier::translation_options{};
     REQUIRE(options.experiments.enable("adt"));
-    REQUIRE(options.experiments.enable("patterns"));
     const auto result = cppfrontier::translator{}.translate_source(
         "Tree: requiresadt type = {\n    Leaf: (v: int);\n    Node: (n: int);\n}\n"
         "sum: (t: Tree) -> int = inspect t -> int {\n    is Tree::Leaf(v) = v;\n"
@@ -2524,7 +2523,6 @@ TEST_CASE("a missing 'is _' is not reported after a metafunction fails",
           "[validation][recovery][hunt]") {
     auto options = cppfrontier::translation_options{};
     REQUIRE(options.experiments.enable("adt"));
-    REQUIRE(options.experiments.enable("patterns"));
     const auto result = cppfrontier::translator{}.translate_source(
         "Shape: @adt type = {\n    Circle: (r: double);\n    Circle: (r: double);\n"
         "    Rect: (w: double);\n}\n"
@@ -2685,7 +2683,6 @@ TEST_CASE("a missing 'is _' is not reported after a syntax error in a member of 
           "[validation][recovery][hunt]") {
     auto options = cppfrontier::translation_options{};
     REQUIRE(options.experiments.enable("adt"));
-    REQUIRE(options.experiments.enable("patterns"));
     const auto result = cppfrontier::translator{}.translate_source(
         "Shape: @adt type = {\n    Circle: (r: double);\n    Rect: w: double, h: double);\n}\n"
         "area: (s: Shape) -> int = inspect s -> int {\n    is Shape::Circle = 1;\n"
@@ -2728,7 +2725,6 @@ TEST_CASE("an error in a nested inspect is not also reported at the enclosing in
 TEST_CASE("a malformed pattern is reported, not a type in an earlier pattern",
           "[validation][recovery][inspect][hunt]") {
     auto options = cppfrontier::translation_options{};
-    REQUIRE(options.experiments.enable("patterns"));
     const auto result = cppfrontier::translator{}.translate_source(
         "kind: (x: std::variant<int, double>) -> std::string = inspect x -> std::string {\n"
         "    is int | double = \"number\";\n    is _ _ = \"text\";\n};\n", options);
@@ -2740,7 +2736,6 @@ TEST_CASE("a malformed pattern is reported, not a type in an earlier pattern",
 TEST_CASE("a tuple pattern is not reported as a value when a later alternative does not parse",
           "[validation][recovery][inspect][hunt]") {
     auto options = cppfrontier::translation_options{};
-    REQUIRE(options.experiments.enable("patterns"));
     const auto result = cppfrontier::translator{}.translate_source(
         "first: <T> (t: T) -> std::string = inspect t -> std::string {\n"
         "    is (a, b, c) = \"triple\";\n    is (a, b) = \"pair \" + std::to_string[a + b);\n"
@@ -2839,19 +2834,8 @@ TEST_CASE("a form of an experiment that is not enabled names the experiment",
           "[validation][hunt]") {
     CHECK(rejects_once("f: (v: std::vector<int>) = { x := for v do (e) yield e * 2; }\n",
                        "experiment-form", 1, 35));
-    CHECK(rejects_once("f: (p: std::pair<int, int>) = { (a, b) := p; }\n",
-                       "experiment-form", 1, 33));
     CHECK(rejects_once("x: lazy int = 1;\n", "experiment-form", 1, 4));
     CHECK(rejects_once("f: () = { x: lazy int = 1; }\n", "experiment-form", 1, 14));
-    CHECK(rejects_once("f: (o: std::optional<int>) -> int = {\n"
-                       "    n := o as int else { return 0; }\n    return n;\n}\n",
-                       "experiment-form", 2, 19));
-    const auto bound = translates("f: (v: std::variant<int, double>) -> int = {\n"
-                                  "    if v is int as n { return n; }\n    return 0;\n}\n");
-    REQUIRE(bound.diagnostics.size() == 1);
-    CHECK(bound.diagnostics.front().message ==
-          "mixed 'is' and 'as' are not allowed; add parentheses, or enable "
-          "'-experiment=condition-bindings' to bind 'n'");
     CHECK(translates("f: (v: int) -> bool = v is int as bool;\n").diagnostics.front().message ==
           "mixed 'is' and 'as' are not allowed; add parentheses");
     // `for` without `yield`, `lazy` as a type name, and `else` without `as` keep their errors.

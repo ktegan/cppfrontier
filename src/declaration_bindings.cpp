@@ -886,7 +886,7 @@ private:
         // The `decltype` operands of a type alias, as that of `decltype(T().x)`,
         // and the types it holds whole.
         if (value.kind == declaration_kind::type && !value.alias.empty() && value.alias_begin) {
-            add_operands(parsed_expression{value.alias, false, false, false, value.alias_begin},
+            add_operands(parsed_expression{value.alias, false, false, value.alias_begin},
                          piece);
             add_type(parse_type(value.alias, {*value.alias_begin, value.span.end}), piece, true,
                      use_context::alias);

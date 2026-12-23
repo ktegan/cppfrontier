@@ -317,8 +317,8 @@ struct statement final : ast_node {
         statement_list body;
     };
 
-    // A name that a destructuring, a condition's pattern test (experiment
-    // `condition-bindings`) or a let-else declares.
+    // A name that a destructuring, a condition's pattern test or a
+    // let-else declares.
     struct binding final {
         std::string name;
         source_span span;
@@ -387,8 +387,7 @@ struct statement final : ast_node {
         // A plain `else` holds its statements; `else if` holds one if-statement
         // with `is_else_if` set.
         statement_list else_body;
-        // The names the condition's pattern tests bind (experiment
-        // `condition-bindings`), in order, in scope in the body.
+        // The names the condition's pattern tests bind, in order, in scope in the body.
         std::vector<binding> bindings;
         bool has_else = false;
         bool is_else_if = false;
@@ -403,8 +402,7 @@ struct statement final : ast_node {
         parsed_expression next;
         std::optional<parameter> range_parameter;
         statement_list body;
-        // The names a while condition's pattern tests bind (experiment
-        // `condition-bindings`), in order, in scope in the body.
+        // The names a while condition's pattern tests bind, in order, in scope in the body.
         std::vector<binding> bindings;
         // The number of earlier loops of the function with this label, which
         // gives each loop its own Cpp1 labels.

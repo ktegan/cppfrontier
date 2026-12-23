@@ -506,6 +506,14 @@ public:
         return true;
     }
 
+    // `__range` of a range `for` is located at the range, which it does not declare.
+    auto VisitCXXForRangeStmt(CXXForRangeStmt* value) -> bool {
+        if (const auto* range = dyn_cast_or_null<VarDecl>(value->getRangeStmt()->getSingleDecl())) {
+            seen_variables_.insert(range);
+        }
+        return true;
+    }
+
     auto VisitVarDecl(VarDecl* value) -> bool {
         if (!seen_variables_.insert(value).second) return true;
         auto entry = record{};

@@ -129,7 +129,7 @@ so an alias of the type is the type; when the given is complete, the
 mismatch is Clang's error:
 
 ```
-bad.cpp2(6,5): error: static assertion failed: the first parameter of a given function must have the type the given is for, 'long'
+bad.cpp2(6,5): error: static assertion failed: the first parameter of a given function must have the type the given is for, 'long' [static-assertion]
 ```
 
 In a namespace, the given is declared beside its trait, and a UFCS call
@@ -188,7 +188,8 @@ given-function:
     identifier ':' '(' parameter-of-type-id ( ',' parameter )* ')' ( '->' type-id )? '=' body
 ```
 
-The first parameter is spelled exactly as the given's `type-id`. For a
+The first parameter has the given's type, spelled as its `type-id` or
+through an alias. For a
 trait function taking `inout this`, it is an `inout` parameter.
 
 ### Rules

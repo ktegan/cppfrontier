@@ -290,8 +290,8 @@ add_executable(cppfrontier-tests
   tests/unit/experiment_given_test.cpp
   tests/unit/experiment_trait_test.cpp
   tests/unit/experiment_adt_test.cpp
-  tests/unit/experiment_patterns_test.cpp
-  tests/unit/experiment_condition_bindings_test.cpp
+  tests/unit/patterns_test.cpp
+  tests/unit/condition_bindings_test.cpp
   tests/unit/let_else_test.cpp
   tests/unit/next_list_test.cpp
   tests/unit/experiment_try_operator_test.cpp

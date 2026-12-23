@@ -332,3 +332,17 @@ main: () -> int = cpp1(1) + no_value(1).ssize() + shifted(1) + in_range(1);
         CHECK(value.severity == cppfrontier::diagnostic_severity::warning);
     }
 }
+
+TEST_CASE("a generated defaulted member and a void return written as an alias give no warning", "[clang-diag]") {
+    const auto compiled = cppfrontier::test::compile_phrased(R"(B: type = { v: int; operator=: (out this, x: int) = { v = x; } }
+t: type = { this: B; using B::operator=; }
+g: <T: type> () -> std::void_t<T> = { }
+v: @value type = { p: std::unique_ptr<int> = (); }
+main: () = { _ = :t = (1); g<int>(); }
+)", {});
+    for (const auto& value : compiled.diagnostics) UNSCOPED_INFO(value.message);
+    CHECK(compiled.diagnostics.empty());
+    const auto cpp1 = cppfrontier::test::compile_phrased(
+        "struct A { A(A const&) = default; std::unique_ptr<int> p; };\nmain: () = { }\n", {});
+    CHECK(cpp1.diagnostics.size() + cpp1.elsewhere.size() == 1);
+}

@@ -40,8 +40,7 @@ auto returned_name(const parsed_expression& text) -> std::string_view {
     return returned_name(text.tree(), whole_expression(text.tree()));
 }
 
-}  // namespace
-
+// Adds the referents of the statement, range and catch parameters of `statements`.
 auto add_parameter_referents(const statement_list& statements, const scope_model& scopes,
                              parameter_referents& referents) -> void {
     for (const auto& statement_ptr : statements) {
@@ -49,11 +48,11 @@ auto add_parameter_referents(const statement_list& statements, const scope_model
         if (const auto* block = std::get_if<statement::block_form>(&statement.form)) {
             for (const auto& parameter : block->parameters) {
                 const auto at = scopes.at(parameter);
-                referents.parameters[&parameter.value] =
-                    (parameter.value.passing == passing_style::copy &&
-                     !is_reference_type(parameter.value.type, scopes, at)) ||
-                        constructs_from_list(parameter)
-                    ? parameter_referent{} : parameter_referent{&parameter.initializer, at};
+                referents.parameters[&parameter.value] = constructs_from_list(parameter)
+                    ? parameter_referent{}
+                    : parameter_referent{&parameter.initializer, at,
+                                         parameter.value.passing == passing_style::copy &&
+                                             !is_reference_type(parameter.value.type, scopes, at)};
             }
             for (const auto& handler : block->handlers) referents.parameters[&handler.caught] = {};
         }
@@ -69,6 +68,22 @@ auto add_parameter_referents(const statement_list& statements, const scope_model
             add_parameter_referents(nested, scopes, referents);
         });
     }
+}
+
+}  // namespace
+
+auto referents_of(const ir_declaration& function, const scope_model& scopes, const known_types& types)
+    -> parameter_referents {
+    auto result = parameter_referents{{}, {}, &types};
+    add_parameter_referents(function.function_statements->statements, scopes, result);
+    auto checked = std::set<const function_body*>{};
+    visit_declaration_texts(function, scopes, [&](const parsed_expression& text, source_span, scope_point point) {
+        for_each_mention(text.tree(), scopes, [&](const mention& value) {
+            if (value.role != mention_role::assigned && value.role != mention_role::out) return;
+            if (const auto* entry = scopes.lookup(value.name(), point)) result.assigned.insert(entry);
+        });
+    }, checked);
+    return result;
 }
 
 namespace {
@@ -201,12 +216,16 @@ auto owns_pointee(const expression_text& tree, const expression& value,
 }
 
 // The initializer of the local or statement parameter `found`, with the point
-// it is looked up at; null for another name or one that is an object of its
-// own (`parameter_referent`).
+// it is looked up at; null for another name, one the function assigns or
+// one without an initializer to follow (`parameter_referent`).
 auto local_initializer(const scope_model::entry& found, const scope_model& scopes,
                        const parameter_referents& referents)
     -> std::pair<const parsed_expression*, scope_point> {
-    if (found.kind != scope_model::entry_kind::object || found.is_static_or_alias) return {};
+    if ((found.kind != scope_model::entry_kind::object &&
+         found.kind != scope_model::entry_kind::statement_parameter) || found.is_static_or_alias ||
+        referents.assigned.contains(&found)) {
+        return {};
+    }
     if (const auto referent = referents.parameters.find(found.declared_parameter);
         referent != referents.parameters.end()) {
         return {referent->second.text, referent->second.at};
@@ -230,7 +249,8 @@ constexpr auto iterator_algorithms = std::array<std::string_view, 19>{
 // The object that `node` of `tree` is an iterator or pointer into, or an
 // inserting iterator of: `x` of `x.begin()` or another of
 // `iterator_members` but `get`, of `inserting_members`, also the `first`
-// of a pair one returns, `std::begin(x)`, `std::ranges::begin(x)`,
+// of a pair one returns or either of `x.equal_range(k)` or
+// `std::minmax_element(x.begin(), x.end())`, `std::begin(x)`, `std::ranges::begin(x)`,
 // `std::next(x.begin())`, `x.begin() + 1`, `std::back_inserter(x)`,
 // `std::front_inserter(x)`, `std::inserter(x, i)` or a call of one of
 // `iterator_algorithms`, `std::find(x.begin(), x.end(), v)`; else null.
@@ -255,11 +275,19 @@ constexpr auto iterator_algorithms = std::array<std::string_view, 19>{
     const auto inserting = [](std::string_view name) {
         return std::ranges::find(inserting_members, name) != inserting_members.end();
     };
-    // The iterator of the pair an inserting member returns, `m.emplace(k, v).first`.
-    if (member_name(value) == "first") {
+    // The iterator of the pair an inserting member returns, `m.emplace(k, v).first`,
+    // either of the pair of `m.equal_range(k)`, or one of those an algorithm returns.
+    if (const auto part = member_name(value); part == "first" || part == "second") {
         const auto& pair = ungrouped(tree.tokens, value.children.front());
-        return pair.kind == expression_kind::call && tree.tokens[pair.op].text == "(" &&
-                inserting(member_name(pair.children.front()))
+        if (pair.kind != expression_kind::call || tree.tokens[pair.op].text != "(") return nullptr;
+        const auto algorithm = name_spelling(tree, pair.children.front());
+        if (pair.children.size() > 1 && (algorithm == "std::minmax_element" || algorithm == "std::equal_range" ||
+                                         (algorithm == "std::mismatch" && part == "first"))) {
+            const auto* first = iterated_object(tree, pair.children[1]);
+            return first != nullptr ? first : &pair.children[1];
+        }
+        const auto called = member_name(pair.children.front());
+        return called == "equal_range" || (part == "first" && inserting(called))
             ? &pair.children.front().children.front() : nullptr;
     }
     if (value.kind != expression_kind::call || tree.tokens[value.op].text != "(") return nullptr;
@@ -344,10 +372,7 @@ auto points_into_function(const expression_text& tree, const expression& pointer
     }
     const auto name = returned_name(tree, &value);
     const auto* found = name.empty() || !at.valid() ? nullptr : scopes.lookup(name, at);
-    if (found == nullptr || found->kind != scope_model::entry_kind::object ||
-        found->is_static_or_alias || !followed.insert(found).second) {
-        return false;
-    }
+    if (found == nullptr || !followed.insert(found).second) return false;
     const auto [initializer, point] = local_initializer(*found, scopes, referents);
     const auto* whole = initializer == nullptr ? nullptr : whole_expression(initializer->tree());
     return whole != nullptr && points_into_function(initializer->tree(), *whole, function,
@@ -410,10 +435,10 @@ auto refers_into_function(std::string_view name, const ir_declaration& function,
     }
     if (const auto referent = referents.parameters.find(found->declared_parameter);
         referent != referents.parameters.end()) {
-        const auto& [text, point] = referent->second;
+        const auto& [text, point, object] = referent->second;
         const auto& declared = *referent->first;
         // Each referent is followed once, so `(a := a)` ends.
-        return text == nullptr ||
+        return text == nullptr || object ||
             (reference && declared.passing == passing_style::in &&
              !declared.type.core().is_wildcard() &&
              !in_passes_by_reference(declared.type, scopes, point) &&
@@ -1347,7 +1372,7 @@ auto check_temporary_lifetimes(const ir_program& program, const known_types& typ
         const auto inside = scopes.inside(declaration.symbol);
         if (declaration.kind == declaration_kind::object) {
             if (!declaration.alias.empty()) {
-                report(parsed_expression{declaration.alias, false, false, false,
+                report(parsed_expression{declaration.alias, false, false,
                                          declaration.alias_begin},
                        declaration.span, inside, true, declaration.type, inside);
             }
@@ -1537,10 +1562,11 @@ auto check_returned_views(const check_input& input, std::vector<diagnostic>& dia
             declaration.deduction != return_deduction::none) {
             return;
         }
-        auto referents = parameter_referents{{}, &types, &holds};
+        auto referents = parameter_referents{{}, {}, &types, &holds};
         if (declaration.function_statements) {
             if (!body) return;
-            add_parameter_referents(declaration.function_statements->statements, input.scopes, referents);
+            referents = referents_of(declaration, input.scopes, types);
+            referents.holds = &holds;
             check_returns(declaration.function_statements->statements, declaration, input.scopes, referents,
                           output);
             std::erase_if(output, [](const diagnostic& value) { return value.code != "owned-address-return"; });

@@ -23,7 +23,7 @@ class scope_model;
 class name_table;
 
 // Pipeline stages, in order. Each is a pure function of its inputs. No stage
-// after `apply_reflection` changes the program's declarations or statements,
+// after `name_named_return_types` changes the program's declarations or statements,
 // so the later stages share one `scope_model` of the reflected program.
 
 // The tokens of lines [begin_line, end_line_exclusive), adding the errors for
@@ -100,8 +100,7 @@ struct parse_options final {
 struct parse_result final {
     ast tree;
     std::vector<diagnostic> diagnostics;
-    // The `as` of each binding `is T as name` parsed (experiment
-    // `condition-bindings`), which validation reports as `mixed-is-as`.
+    // The `as` of each binding `is T as name` parsed, which validation reports as `mixed-is-as`.
     std::vector<source_span> binding_operators;
 };
 

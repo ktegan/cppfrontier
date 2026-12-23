@@ -181,7 +181,6 @@ TEST_CASE("a position finds the innermost of overlapping scopes", "[scope-model]
 TEST_CASE("the names an inspect alternative or a for-comprehension binds are in scope in the rest of it",
           "[scope-model][hunt]") {
     auto options = cppfrontier::translation_options{};
-    REQUIRE(options.experiments.enable("patterns"));
     REQUIRE(options.experiments.enable("comprehension"));
     const auto result = cppfrontier::translator{}.translate_source(
         "n: int = 5;\n"
@@ -226,8 +225,6 @@ TEST_CASE("the names an inspect alternative or a for-comprehension binds are in 
 TEST_CASE("a binding is T as n of a pattern test has type T, and of a value pattern is deduced",
           "[scope-model][hunt]") {
     auto options = cppfrontier::translation_options{};
-    REQUIRE(options.experiments.enable("patterns"));
-    REQUIRE(options.experiments.enable("condition-bindings"));
     const auto result = cppfrontier::translator{}.translate_source(
         "f: (v: std::variant<int, double>) -> int = {\n"
         "    if v is int as n { return n; }\n"
@@ -247,9 +244,7 @@ TEST_CASE("a binding is T as n of a pattern test has type T, and of a value patt
 TEST_CASE("a name that a text binds is not a mention of it in the scope model",
           "[scope-model][hunt]") {
     auto options = cppfrontier::translation_options{};
-    REQUIRE(options.experiments.enable("patterns"));
     REQUIRE(options.experiments.enable("comprehension"));
-    REQUIRE(options.experiments.enable("condition-bindings"));
     const auto result = cppfrontier::translator{}.translate_source(
         "f: (v: std::variant<int, double>, w: std::vector<int>) -> int = {\n"
         "    n := 1;\n"

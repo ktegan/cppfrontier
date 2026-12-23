@@ -1,0 +1,15 @@
+// cppfrontier: a postcondition may read a named return value that the body
+// initializes, since it is checked when the function returns.
+// upstream: reports it as used before it was initialized.
+// upstream-error: used before it was initialized
+#include <iostream>
+
+twice: (x: int) -> (r: int)
+    post(r == x + x)
+= {
+    r = 2 * x;
+}
+
+main: () = {
+    std::cout << twice(4) << "\n";
+}

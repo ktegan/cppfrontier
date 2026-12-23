@@ -1,6 +1,6 @@
 # `sealed`
 
-Enable with `-experiment=sealed`. Builds on [`patterns`](patterns.md), which it enables.
+Enable with `-experiment=sealed`. Builds on [`patterns`](../language/patterns.md).
 Explores: a new feature.
 
 ## What it enables
@@ -135,6 +135,7 @@ Plain: @sealed type = { x: int = 0; }
 ```
 scope.cpp2:6:5: error: 'Wire' derives from the @sealed type 'Payment' but is not declared in the same scope [sealed-derived-scope]
 scope.cpp2:8:1: error: a @sealed type must also be @polymorphic_base or @interface [sealed-not-polymorphic]
+scope.cpp2:8:1: warning: nothing derives from the @sealed type 'Plain' in this translation unit [sealed-no-derived]
 ```
 
 A Cpp1 type written elsewhere, `struct Voucher : Payment { ... };`, fails
@@ -158,7 +159,7 @@ other.cpp:38:8: error: ‘constexpr Payment::Payment()’ is private within this
 - An `inspect` whose subject's type is the sealed type in Clang's facts,
   as for a name of it or the dereference `p*` of a pointer to it, `*T`,
   `std::unique_ptr<T>` or `std::shared_ptr<T>`, is exhaustive when it names
-  every case, as [`patterns`](patterns.md) checks it. A case that
+  every case, as [`patterns`](../language/patterns.md) checks it. A case that
   is itself `@sealed` is covered too when each of its own cases is. A class
   template case is named by no pattern, since `is Scaled<int>` matches one
   specialization and `is Scaled` the static type, so such an `inspect`

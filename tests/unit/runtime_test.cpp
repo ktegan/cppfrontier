@@ -1176,7 +1176,6 @@ TEST_CASE("an as or is downcast of a polymorphic type without RTTI says it canno
     const auto scratch = test_support::scratch_dir("cppfrontier-as-no-rtti");
     auto options = cppfrontier::translation_options{};
     options.rtti = false;
-    REQUIRE(options.experiments.enable("condition-bindings"));
     const auto source = std::string{
         "A: @polymorphic_base type = { f: (virtual this) -> int = 1; }\n"
         "B: type = { this: A = (); f: (override this) -> int = 2; }\n"
@@ -1199,8 +1198,7 @@ TEST_CASE("an as or is downcast of a polymorphic type without RTTI says it canno
         INFO("compiler output: " << compiled.output);
         CHECK(compiled.exit_status == 0);
     }
-    // A pattern's binding is `pa* as B` too (experiments `patterns` and
-    // `condition-bindings`).
+    // A pattern's binding is `pa* as B` too.
     for (const auto* cast : {"std::cout << (pa* as B).f();", "std::cout << (pa as *B)*.f();",
                              "std::cout << (pa* as const B).f();",
                              "std::cout << inspect pa* -> int { is B as c = c.f(); is _ = 0; };",

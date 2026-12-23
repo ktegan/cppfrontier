@@ -3346,7 +3346,7 @@ auto as( X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltype(auto) {
 }
 
 //  A type that a tuple pattern of N names `is (a, b)` takes apart with a
-//  structured binding (cppfrontier experiment `patterns`): tuple-like, an
+//  structured binding: tuple-like, an
 //  array or an aggregate of N elements. An aggregate has N elements when N
 //  values initialize it and N + 1 do not, each value given alone or, for an
 //  array member, in braces
@@ -4752,8 +4752,8 @@ constexpr auto as_() -> decltype(auto)
     }
 }
 
-//  The value that an inspect alternative `is P as c` or `is P(a, b)` binds
-//  (cppfrontier experiment `patterns`): `x as P` for a type `P`, and `x`
+//  The value that an inspect alternative `is P as c` or `is P(a, b)` binds:
+//  `x as P` for a type `P`, and `x`
 //  itself for a template `P`, whose `is` tests the type of `x`, or `nonesuch`
 //  when `x` is not a specialization of `P`
 template< typename C, typename X >

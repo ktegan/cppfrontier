@@ -88,7 +88,7 @@ ports/language/loop_jumps_nested -Wunused-variable: user text: an unused loop pa
 ports/language/loop_label_reuse -Wunused-variable: user text: an unused loop parameter
 ports/language/inspect_value_lambda_members -Wunused-private-field clang++: user text: an unused member
 ports/language/metafunction_nesting -Wmissing-braces clang++: user text: `(4)` is grouping, so the member's braces are elided
-ports/experiments/condition_bindings_templates -Wmissing-field-initializers: `as` initializes an aggregate as `C{x}`, as upstream's does
+ports/language/condition_bindings_templates -Wmissing-field-initializers: `as` initializes an aggregate as `C{x}`, as upstream's does
 ports/experiments/patterns_templates -Wmissing-field-initializers: `as` initializes an aggregate as `C{x}`, as upstream's does
 ports/language/move_this_inspect -Wsign-compare: user text: `is 5` compares an unsigned subject with a signed value, as `==` does
 ports/language/unchecked_subscript_calls -Wsign-compare: user text: `is 3` compares an unsigned subject with a signed value, as `==` does

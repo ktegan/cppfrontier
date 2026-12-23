@@ -2,7 +2,7 @@
 // expression is written, so it cannot name a name bound in the expression's
 // body, by an inspect alternative, a for-comprehension or a pattern test, unless
 // the name is also declared where the expression is written.
-// flags: -experiment=patterns -experiment=comprehension -experiment=condition-bindings
+// flags: -experiment=comprehension
 // expect-error: (14,57): error: 'n' is bound in this function expression, but a '$' capture is evaluated where the function expression is written - use 'n' without '$'
 // expect-error: (15,60): error: 'e' is bound in this function expression
 // expect-error: (16,52): error: 'k' is declared in this function expression

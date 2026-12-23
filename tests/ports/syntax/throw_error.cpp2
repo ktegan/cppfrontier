@@ -5,9 +5,10 @@
 // which in Cpp2 goes in the parentheses. An empty list `()` has no type.
 // expect-error: 'throw()' has no value: use 'throw(value)', or 'throw;' to rethrow the exception being handled
 // expect-error: 'throw' takes one value: use 'throw(value)'
-// expect-error: throw_error.cpp2(19,14): error: 'throw(value)' ends its statement: write the whole thrown value in its parentheses
-// expect-error: throw_error.cpp2(20,28): error: 'throw(value)' ends its statement: write the whole thrown value in its parentheses
-// expect-error: throw_error.cpp2(21,11): error: a list has no type to throw: name it, as in 'throw(T(a, b))'
+// expect-error: 'throw' takes one value, not an expansion
+// expect-error: throw_error.cpp2(20,14): error: 'throw(value)' ends its statement: write the whole thrown value in its parentheses
+// expect-error: throw_error.cpp2(21,28): error: 'throw(value)' ends its statement: write the whole thrown value in its parentheses
+// expect-error: throw_error.cpp2(22,11): error: a list has no type to throw: name it, as in 'throw(T(a, b))'
 main: () = {
     try {
         throw(1);
@@ -20,3 +21,5 @@ main: () = {
     throw(std::string("a")).size();
     throw(());
 }
+pack: (xs...: int) = { throw(xs...); }
+grouped: (xs...: int) = { throw((xs...)); }

@@ -70,14 +70,14 @@ Shape: @trait type = {
     name: (this) -> std::string;
 }
 
-Circle: @impl<Shape> @value type = {
+Circle: @impl<Shape> @partially_ordered_value type = {
     r: double = 0;
     operator=: (out this, r_: double) = { r = r_; }
     area: (this) -> double = 3.14159 * r * r;
     name: (this) -> std::string = "circle";
 }
 
-Rect: @value type = {
+Rect: @partially_ordered_value type = {
     w: double = 0;
     h: double = 0;
     operator=: (out this, w_: double, h_: double) = { w = w_; h = h_; }
@@ -164,19 +164,18 @@ rect: 6.000000
 total 9.14159
 ```
 
-Rejected: a body that uses more than its trait. This compiles in the
-translator, but the Cpp1 compiler reports it at the definition, with no
-caller:
+Rejected at the definition, with no caller: a body that uses more than its
+trait.
 
 ```cpp
 twice: <T: Shape> (x: T) -> double = x.area() + x.perimeter();
 ```
 
 ```
-bad_body.cpp:93:106: error: ‘const struct Shape_archetype’ has no member named ‘perimeter’
+bad_body.cpp2:2:51: error: no 'perimeter' can be called as 'obj.perimeter(...)' or 'perimeter(obj, ...)', where the object is 'const Shape_archetype' and the arguments are none [ufcs-no-viable]
 ```
 
-Rejected by the translator: a trait used as a type.
+Rejected: a trait used as a type.
 
 ```cpp
 total: (s: Shape) -> double = s.area();
@@ -218,12 +217,12 @@ than `forward`, and no default argument. A function without `->` returns
   with `Box: <T: Shape> type`. A free function it reaches is a Cpp2
   function declared anywhere, or, as for a Cpp2 concept, one in a Cpp1 line
   before the trait. A Cpp2 free function named like a trait function whose
-  signature needs such a check, as `area: (h: Holder)` for a `Holder` holding
-  a `Box<Circle>`, is a cycle that the Cpp1 compiler reports.
+  signature names such a type, as `area: (h: Box<Circle>)`, is a cycle:
+  `Circle` is reported not to satisfy the trait.
 - `@impl<Trait>` on a type, or `@impl<Trait, Type>` on an empty marker
   type, checks `Trait<Type>` with a `static_assert`. The trait is found by
-  name lookup, and `Type` is looked up in the marker's scope. The check is
-  in Cpp1, so a failure is a Cpp1 compile error naming the type. The type
+  name lookup, and `Type` is looked up in the marker's scope. A failure
+  is a `static-assertion` error naming the type. The type
   carrying `@impl` is not a template and is not in one.
 - A namespace-scope function template whose template parameters are all
   trait-constrained, with no `requires` clause, no overloads and no

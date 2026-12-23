@@ -32,13 +32,13 @@ auto check_pointer_safety(const check_input& input, std::vector<diagnostic>& dia
 // compared with string literals. (check/operand_types.cpp)
 auto check_operand_types(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
 
-// The `patterns` experiment: removes the `inspect_wildcard_message` error of
+// Removes the `inspect_wildcard_message` error of
 // each inspect whose coverage `check_inspect_exhaustiveness` decides.
 // (inspect_patterns.cpp)
 auto check_inspect_patterns(const check_input& input, std::vector<diagnostic>& diagnostics)
     -> void;
 
-// The `patterns` experiment: an inspect without `is _` whose subject's type,
+// An inspect without `is _` whose subject's type,
 // in each instantiation, is not an `@adt` or `@enum` type (or, with `sealed`,
 // a `@sealed` type) is `invalid-inspect`, and one whose unguarded
 // alternatives do not name every case of it is `inspect-not-exhaustive`.
@@ -107,12 +107,11 @@ constexpr auto checks = std::array{
     check{.name = "operand-types", .phase = check_phase::typed, .run = check_operand_types},
     check{.name = "dangling-views", .phase = check_phase::typed, .run = check_dangling_views},
     check{.name = "returned-views", .phase = check_phase::typed, .run = check_returned_views},
-    check{.name = "inspect-patterns", .phase = check_phase::pre_clang,
-          .experiment = experiment_id{"patterns"}, .run = check_inspect_patterns},
+    check{.name = "inspect-patterns", .phase = check_phase::pre_clang, .run = check_inspect_patterns},
     check{.name = "try-operator", .phase = check_phase::pre_clang,
           .experiment = experiment_id{"try-operator"}, .run = check_try_operator},
     check{.name = "inspect-exhaustiveness", .phase = check_phase::typed,
-          .experiment = experiment_id{"patterns"}, .run = check_inspect_exhaustiveness},
+          .run = check_inspect_exhaustiveness},
     check{.name = "try-return-type", .phase = check_phase::typed,
           .experiment = experiment_id{"try-operator"}, .run = check_try_return_type},
     check{.name = "typed-throws", .phase = check_phase::typed,
@@ -169,6 +168,13 @@ auto drop_restated(std::vector<diagnostic>& compiled, std::vector<diagnostic>& t
             (value.message.starts_with("cannot return 'std::nullopt_t'") ||
              value.message.starts_with("cannot return 'std::unexpected<"));
     };
+    // Clang's -Wstring-compare and -Wdeprecated-array-compare, placed at the operator.
+    const auto restates_comparison = [](const diagnostic& error, const diagnostic& value) {
+        return error.code == "pointer-string-comparison" && value.code == "compiler-warning" &&
+            value.span.begin.line == error.span.begin.line &&
+            (value.message.starts_with("result of comparison against a string literal") ||
+             value.message.starts_with("comparison between two arrays"));
+    };
     // Clang's -Wunused-result.
     const auto restates_ignored = [](const diagnostic& error, const diagnostic& value) {
         return error.code == "typed-throws-ignored" && value.code == "compiler-warning" &&
@@ -190,7 +196,7 @@ auto drop_restated(std::vector<diagnostic>& compiled, std::vector<diagnostic>& t
             return error.severity == diagnostic_severity::error &&
                 ((restates(error.code, value.code) && error.span.begin <= value.span.begin &&
                   value.span.begin <= error.span.end) ||
-                 restates_try(error, value) || restates_ignored(error, value) || restates_undefined(error, value));
+                 restates_try(error, value) || restates_comparison(error, value) || restates_ignored(error, value) || restates_undefined(error, value));
         });
     });
     // Clang's -Wreturn-stack-address of a return that a typed check reports.

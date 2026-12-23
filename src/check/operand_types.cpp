@@ -232,9 +232,10 @@ private:
         const auto name = spelled(text, pattern);
         if (name != "std::nullopt_t" && name != "::std::nullopt_t") return;
         const auto* type = texts_.type_at(text, subject);
-        if (type == nullptr || type->pointer) return;
-        const auto spelling = std::string_view{type->cpp1};
-        if (!spelling.substr(spelling.starts_with("const ") ? 6 : 0).starts_with("std::optional<")) return;
+        if (type == nullptr || type->pointer || !type->declaration ||
+            texts_.known().decl(*type->declaration).qualified_name != "std::optional") {
+            return;
+        }
         report("nullopt-test", token_at(text, pattern.first, span),
                "'is " + name + "' is never true for a std::optional; write 'is void' to test for no value");
     }
@@ -277,8 +278,7 @@ private:
                    "' divides an integer by zero, which is undefined behavior");
     }
 
-    // In a constructor or destructor, `f()`, `this.f()` or `f(this)` that
-    // calls a pure virtual function on `this`, which the object's type when
+    // In a constructor or destructor, `f()` or `this.f()` that calls a pure virtual function on `this`, which the object's type when
     // it runs does not override.
     auto check_pure_virtual_call(const expression_text& text, const expression& call, source_span span) -> void {
         if (special_.empty()) return;
@@ -292,9 +292,7 @@ private:
         const auto on_this = called.kind == expression_kind::member && called.children.size() == 2 &&
                 text.tokens[called.op].text == "."
             ? is_this(called.children.front())
-            : called.kind == expression_kind::name &&
-                (call.children.size() - 1 == callee->parameters.size() ||
-                 (call.children.size() > 1 && is_this(call.children[1])));
+            : called.kind == expression_kind::name;
         if (!on_this) return;
         report("pure-virtual-call", token_at(text, call.first, span),
                "'" + spelled(text, call) + "' calls the pure virtual function '" +
@@ -381,9 +379,9 @@ private:
         check_literal(text, node.children[1], *type, type->cpp2, target, "assigning it to " + target, "assign", span);
     }
 
-    // `f(300)` or `(300).f()` for a call of a function declared in the file
-    // or an included `.h2` header whose parameter of the argument is a `u8`;
-    // a `forward` parameter and a pack take the argument's own type.
+    // `f(300)` or `(300).f()` for a call of a function whose parameter of the
+    // argument is a `u8`, also a Cpp1 one, `v.push_back(300)`; a `forward`
+    // parameter and a pack take the argument's own type.
     auto check_literal_arguments(const expression_text& text, const expression& call, source_span span) -> void {
         // Argument 0 is the object of `x.f()`.
         const auto& function = call.children.front();
@@ -400,27 +398,32 @@ private:
         }
         if (!any) return;
         const auto callee = texts_.callee_at(expression_node(text, call));
-        const auto* found = callee ? declaration_of(callee->function) : nullptr;
-        if (found == nullptr) return;
+        if (!callee) return;
+        // The parameters of one declared in the file or an included `.h2` header.
+        const auto* found = declaration_of(callee->function);
         auto parameters = std::vector<const parameter*>{};
-        for (const auto& value : found->parameters) {
-            if (value.name != "this") parameters.push_back(&value);
+        if (found != nullptr) {
+            for (const auto& value : found->parameters) {
+                if (value.name != "this") parameters.push_back(&value);
+            }
         }
         // `x.f()` that calls a free `f` passes `x` first; otherwise argument 0
         // is the object or the callee.
         const auto object_first = !callee->object && member;
         for (auto index = std::size_t{object_first ? 0u : 1u}; index < call.children.size(); ++index) {
             const auto at = object_first ? index : index - 1;
-            if (at >= parameters.size() || at >= callee->parameter_types.size()) break;
-            const auto& parameter = *parameters[at];
-            if (parameter.is_variadic) break;
-            if (parameter.passing == passing_style::forward || !typed_detail::number_literal(text, argument(index))) {
+            if (at >= callee->parameter_types.size() || (found != nullptr && at >= parameters.size())) break;
+            const auto* parameter = found != nullptr ? parameters[at] : nullptr;
+            if (parameter != nullptr && parameter->is_variadic) break;
+            if (callee->parameters[at] == passing::forward || !typed_detail::number_literal(text, argument(index))) {
                 continue;
             }
             const auto& type = texts_.known().type(callee->parameter_types[at]);
             if (type.dependent) continue;
-            const auto target = "parameter " + parameter.name;
-            check_literal(text, argument(index), type, type.cpp2, target, "passing it to " + target, "pass", span);
+            const auto target = "parameter " + (parameter != nullptr ? parameter->name : std::to_string(at + 1));
+            // A Cpp1 parameter may be a `const u8&`.
+            const auto name = type.cpp2.starts_with("const ") ? type.cpp2.substr(6) : type.cpp2;
+            check_literal(text, argument(index), type, name, target, "passing it to " + target, "pass", span);
         }
     }
 

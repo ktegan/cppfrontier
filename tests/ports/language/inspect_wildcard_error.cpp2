@@ -1,6 +1,7 @@
 // Source: a Cpp1 `switch` over an int with no `default:` label, ported to
 // an `inspect` expression. expressions.md: an inspect expression requires a
 // catchall `is _` alternative.
+// errors-from: clang
 // expect-error: an inspect expression must have an `is _` match-anything wildcard alternative
 describe: (v: int) -> std::string = {
     return inspect v -> std::string {

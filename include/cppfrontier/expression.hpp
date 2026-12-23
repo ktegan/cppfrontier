@@ -56,7 +56,7 @@ enum class expression_kind {
     range,
     inspect,      // `op` is `inspect`; children are the subject, the result type and alternatives
     // `op` is `is` or `as`; children are the pattern and the value. An `is`
-    // alternative with the `patterns` experiment's forms, `is T(a, _) | U as c
+    // alternative with more than a pattern, `is T(a, _) | U as c
     // if g = value`, has the slots pattern, destructuring, a sequence of the
     // `|` patterns, binding, guard and value; an absent slot is an empty sequence.
     alternative,
@@ -79,7 +79,7 @@ enum class expression_kind {
     // `comprehension`); children are the range, the name, the guard when
     // written, and the value or inner comprehension; `op` is `yield` or `for`.
     comprehension,
-    // `subject is pattern` with bindings (experiment `condition-bindings`):
+    // `subject is pattern` with bindings, in a condition:
     // `v is T as n`, `v is T(a, _)` or `v is (a, b)`. `op` is `is`; children
     // are the subject and an `alternative` whose `|`, guard and value slots
     // are empty.
@@ -165,7 +165,7 @@ struct construction final {
     std::string name;
 };
 
-// The parts of an inspect `alternative` under the `patterns` experiment.
+// The parts of an inspect `alternative`.
 struct inspect_alternative final {
     // The pattern and each `| pattern`: a type-id (a sequence) or a value.
     // None for a tuple pattern.
@@ -209,8 +209,8 @@ struct inspect_alternative final {
 // stay in the root sequence, so rendering every token reproduces the input.
 // With `try_operator`, `?` is a postfix operator (the `try-operator` experiment);
 // with `comprehension`, `for` begins a for-comprehension (the `comprehension`
-// experiment); with `bindings`, an `is` may be a `pattern_test` (the
-// `condition-bindings` experiment).
+// experiment); with `bindings`, as in a `parsed_expression` but not in an
+// interpolation, an `is` may be a `pattern_test`.
 [[nodiscard]] auto parse_expression_text(std::string_view text, bool try_operator = false,
                                          bool comprehension = false, bool bindings = false)
     -> expression_text;
@@ -307,10 +307,10 @@ class parsed_expression final {
 public:
     parsed_expression() = default;
     explicit parsed_expression(std::string source, bool try_operator = false,
-                               bool comprehension = false, bool bindings = false,
+                               bool comprehension = false,
                                std::optional<source_position> begin = std::nullopt)
         : source_{std::move(source)},
-          tree_{parse_expression_text(source_, try_operator, comprehension, bindings)} {
+          tree_{parse_expression_text(source_, try_operator, comprehension, true)} {
         tree_.begin = begin;
     }
 

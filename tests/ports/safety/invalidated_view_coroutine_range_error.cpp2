@@ -1,0 +1,22 @@
+// The invalidated-view check (docs/language/invalidated-view.md): a range for
+// loop over a coroutine's result reads what the coroutine keeps by reference
+// or through a view while it runs, so the body may not change it.
+// errors-from: clang
+// expect-error: (15,33): error: 's.push_back(c)' changes s
+// expect-error: (19,25): error: 's.push_back(c)' changes s
+#include <generator>
+#include <string>
+#include <string_view>
+
+inline auto viewed(std::string_view s) -> std::generator<char> { for (char c : s) co_yield c; }
+inline auto letters(std::string const& s) -> std::generator<char> { for (char c : s) co_yield c; }
+
+by_view: (copy s: std::string) = {
+    for viewed(s) do (copy c) { s.push_back(c); }
+}
+by_name: (copy s: std::string) = {
+    k := letters(s);
+    for k do (copy c) { s.push_back(c); }
+}
+
+main: () = { }

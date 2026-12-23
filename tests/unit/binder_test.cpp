@@ -444,8 +444,7 @@ TEST_CASE("generated members and inspect bindings are declared by their own sour
         "    _ = inspect v -> int { is int as n = n + 1; is _ = 0; };\n"
         "    _ = c;\n"
         "    _ = x;\n"
-        "}\n",
-        {"patterns"}};
+        "}\n"};
     const auto declared = [&](const cpp2_ref& name) -> std::optional<cpp2_ref> {
         const auto declaration = program.facts().declaration(name, pattern_context);
         REQUIRE(declaration.has_value());

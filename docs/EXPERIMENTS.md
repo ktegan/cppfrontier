@@ -93,8 +93,8 @@ entry here is the reference for its exact rules and implementation.
   such a class may refer and the name stays unmoved; with Clang, where
   such a class may refer, the default reports `unknown-holder-last-use`
   instead, which the experiment never does. A move-only value kept
-  unmoved then fails `last_use_argument`'s static assertion until it is
-  written `move x`. Touches `src/cpp1_expression_renderer.cpp`
+  unmoved then fails a static assertion (`move-only-held`,
+  `move-argument-held`) until it is written `move x`. Touches `src/cpp1_expression_renderer.cpp`
   (`last_use_text`), `src/lowering.cpp` (`owned_data_list`, which lists
   every type's data under the experiment) and `runtime/cpp2util.h`
   (`known_owner`).
@@ -103,7 +103,7 @@ entry here is the reference for its exact rules and implementation.
   reverse order of registration. It lowers to a `cpp2::finally` guard holding
   a `[&]` lambda. A body that returns, or breaks or continues out of itself,
   is `defer-control-flow`; a `defer` outside a function body is `defer-scope`;
-  while enabled, `defer` cannot be declared (`defer-name`). Without the
+  while enabled, a local cannot be named `defer` (`defer-name`). Without the
   experiment, `defer` beginning a statement before a block or an operand,
   `defer { ... }` or `defer f();`, is `experiment-statement`, which names the
   experiment, and `defer` is otherwise an ordinary name. A name the body
@@ -185,54 +185,11 @@ entry here is the reference for its exact rules and implementation.
   and `metafunction-combination` for data members or cases an earlier
   metafunction generated (`@enum @adt`).
   Touches `src/reflection.cpp` (`apply_adt`) and `runtime/cpp2util.h`.
-- [`patterns`](experiments/patterns.md) (none): an `is` alternative of `inspect` may destructure,
-  `is T(a, _)` (a structured binding of `s as T`) or `is (a, b)` (of the
-  subject), list alternatives `is A | B` (types or values), bind `is T as c`,
-  and add a guard `is T(r) if r > 1.0`; the parser puts each part in a slot
-  of the alternative (`inspect_alternative_of`). A destructuring lists names
-  and `_` and is not combined with `|`, and `_` takes neither. The bound
-  names hide outer ones in the guard and the value, where name lookup
-  finds them (`scope_model`), so a function expression there captures them
-  as `n$`. Alternatives lower to
-  independent `if`s so a failed guard falls through, in a template an
-  alternative binding `s as T` (`cpp2::impl::bound_value` in
-  `runtime/cpp2util.h`, the subject itself for a template `T`) is left out
-  where that conversion is invalid or yields `nonesuch`, one binding the
-  subject itself (for a concept or a list `A | B`) where every test of its
-  types and concepts is statically false, a tuple pattern is left out
-  where the subject is not a tuple-like type, an array or an aggregate with
-  one element per name (`cpp2::impl::destructurable` in
-  `runtime/cpp2util.h`; outside a template Clang still checks its
-  structured binding, whose error is `invalid-inspect`), and a chain
-  without an alternative matching anything, other than such a tuple
-  pattern, ends in `std::terminate()`, after a `static_assert` that one
-  of its unguarded tuple patterns, if any, takes the subject apart. Only an
-  unguarded `_` or tuple pattern, with or without `as c`, matches anything;
-  `validate_cpp2` still requires one in every inspect, and
-  `check_inspect_patterns` defers that error to a typed check after Clang,
-  `check_inspect_exhaustiveness`. In each instantiation, it reads the type
-  of the subject (any expression: a name, `this`, a member, `p*` of a
-  pointer or smart pointer, a call) and the class or value each unguarded
-  pattern names from Clang's facts. When the subject's type is an `@adt`
-  or `@enum` type (the cases reflection records in `sum_cases`; a
-  `@flag_enum` has none), the inspect needs no `is _` if the patterns name
-  every case of that type, as `Opt<int>::none` is a case of an `Opt<int>`
-  and of no other `Opt`; otherwise it is `inspect-not-exhaustive` with the
-  missing ones. Another subject type, or one Clang's facts do not give
-  outside a template, is `invalid-inspect`; a template that is never
-  instantiated is not checked. With `-translate-only` there are no facts,
-  so an inspect without `is _` is not checked, and one that matches nothing
-  at run time calls `std::terminate()`. Without the experiment the new forms are `invalid-inspect`. Touches
-  `src/expression_parser.cpp`, `src/cpp2_validation.cpp`,
-  `src/cpp1_expression_renderer.cpp` (`render_inspect`), the checks in `src/check/`
-  (bindings are not mentions), `src/reflection.cpp` (`sum_cases`),
-  `src/inspect_patterns.cpp`, `src/check/runner.cpp`, `src/translator.cpp` and
-  `runtime/cpp2util.h`.
 - [`try-operator`](experiments/try-operator.md) (none): a postfix `e?` unwraps a `std::expected` or
   `std::optional` and returns `cpp2::try_failure(e)` (`std::unexpected` of
   the error, or `std::nullopt`) from the enclosing function when there is no
   value. Each operand is hoisted into `auto&& __cpp2_try_N =
-  cpp2::try_hold(e); if (!N) return ...;` before its statement, on the same
+  cpp2::try_hold(e); if (!N) { return ...; }` before its statement, on the same
   line, and the use reads `*N`; `try_hold` keeps an lvalue `e` a reference and
   moves an rvalue into a value, so an xvalue into a temporary, as in
   `std::get<0>(make())?`, does not dangle; each value that the operand refers
@@ -386,7 +343,7 @@ entry here is the reference for its exact rules and implementation.
   path leaving the value's scope without consuming it, assigning over it
   (`x = ...`, `out x`) before it is consumed, or passing it on without
   `move` in a defer body or a loop that does not declare it, or as a
-  let-else name, which refers into its value, which does not move it,
+  let-else name or condition binding, which refers into its value, which does not move it,
   is `linear-not-consumed`; an
   `inout` or `out` parameter instead must not be left moved from. A second
   consumption is `linear-consumed-twice`, and so is consuming a capture
@@ -422,14 +379,14 @@ entry here is the reference for its exact rules and implementation.
   `interface-function-this` with or without a body, and a constructor with a
   body is still `interface-function-body`, since it cannot be virtual.
   Touches `src/reflection.cpp` (`apply_interface`).
-- [`sealed`](experiments/sealed.md) (none; builds on `patterns`): metafunction `@sealed` on a
+- [`sealed`](experiments/sealed.md) (none): metafunction `@sealed` on a
   `@polymorphic_base` or `@interface` type at namespace scope closes its
   hierarchy to this translation unit. Its derived types are the types in its
   scope whose base names it; after reflection, `seal_hierarchies` makes every
   constructor of the base private and declares each derived type a friend
   (the generated member `__cpp2_sealed_friends`), and records the derived
   types as the base's `sum_cases`, so an `inspect` whose subject's type
-  is `Shape` in Clang's facts (as `patterns` checks it) and that covers
+  is `Shape` in Clang's facts (as [language/patterns.md](language/patterns.md) checks it) and that covers
   each needs no `is _` (a case that is itself
   `@sealed` is covered when each of its cases is, and a class template case
   is covered by no pattern), and `inspect-not-exhaustive`
@@ -514,7 +471,8 @@ entry here is the reference for its exact rules and implementation.
   parameter become `auto x` and a `static_assert`. Each operand is checked by
   `constraint-not-concept`. Diagnostics: `type-operator-single` (an operand
   missing; outside a constraint, `int&` stays `cpp1-reference-type`) and `type-operator-constraint` (`&` in a type position). Without
-  the experiment the operators stay Cpp1 text. Not covered: operators in
+  the experiment, `|` or `&` as a type operator is `type-operator-experiment`,
+  and in a template argument they stay Cpp1 operators. Not covered: operators in
   expressions (`x is (A | B)`, `as` targets), where `|` and `&` keep their
   meaning. Code a metafunction generates is parsed with the same
   experiments, so its members may have union types, as may the type of a
@@ -524,33 +482,6 @@ entry here is the reference for its exact rules and implementation.
   `template_parameters`, type aliases), `ast.hpp`
   (`template_parameter::constraint`), `src/cpp1_type_renderer.cpp`,
   `src/constraint_checker.cpp` and `src/lowering.cpp`.
-- [`condition-bindings`](experiments/condition-bindings.md) (none; builds on `patterns`): an operand of the
-  top-level `&&` chain of an `if`, `else if` or `while` condition may be a
-  pattern test that binds, `v is T as n`, `v is T(a, _)` or `v is (a, b)`,
-  with `patterns`' forms; the expression parser makes it a `pattern_test`
-  node whose second child is an `alternative`. The names are `auto&&`
-  references in scope in the later operands and the guarded body only
-  (`if_form::bindings`, `loop_form::bindings`; `scope_model::add_bound`).
-  As in an alternative, a test whose bindings are invalid for a template's
-  subject fails without them being compiled.
-  A pattern test anywhere else is `condition-binding-position`, including
-  under `||`, `!` or parentheses, and in `do`-`while`, `next`, `if
-  constexpr` and `for`; a binding that is not a name, `as _` and a name
-  bound twice are `invalid-condition-binding`. The subject is evaluated
-  once and never moved, after each temporary it refers into is held as a
-  statement parameter's are, so in `if make().get() is T as t` the
-  `make()` result lives as long as `t`, and while a binding is used the names the subject
-  mentions are not moved either; an `as` binding's definite last use
-  forwards it. A chain lowers to nested `if`s, with a flag when there is an
-  `else`; a `while` to `for (;; next) { ...; if (!(test)) break; ... }`.
-  Without the experiment the forms keep their errors (`mixed-is-as`,
-  `juxtaposed-operands`); a `mixed-is-as` whose `as` names a binding names the experiment. Touches `src/expression_parser.cpp`
-  (`pattern_test`), `src/parser_context.cpp` (`check_pattern_tests`),
-  `src/statement_parser.cpp`, `src/translator.cpp`, `src/ir_builder.cpp`,
-  `src/scope_model.cpp`, `src/mentions.hpp`, `src/check/holder_sites.cpp`
-  (`reachable`), `src/flow/last_use.cpp` (`find_local_last_uses`), `src/cpp1_expression_renderer.cpp`
-  (`render_cpp1_condition`) and `src/lowering.cpp` (`render_bound_if`,
-  `render_bound_while`).
 - [`integer-narrowing`](experiments/integer-narrowing.md) ([`LANGUAGE.md` "Safety checks"](LANGUAGE.md#safety-checks)):
   `narrowing-assignment`, which rejects a floating-point value converted
   implicitly to an integer by default, also rejects an integer converted

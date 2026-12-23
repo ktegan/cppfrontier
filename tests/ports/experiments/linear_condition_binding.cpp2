@@ -1,7 +1,7 @@
-// Experiments linear and condition-bindings: a binding refers into its
+// Experiment linear with a condition binding: a binding refers into its
 // subject, so one into a value the function owns is consumed with `move h`,
 // and one into an `in` parameter views a value that the caller consumes.
-// flags: -experiment=linear -experiment=condition-bindings
+// flags: -experiment=linear
 #include <iostream>
 #include <variant>
 

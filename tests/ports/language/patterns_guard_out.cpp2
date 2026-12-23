@@ -1,0 +1,65 @@
+// Patterns (docs/language/patterns.md): an alternative's pattern, guard
+// and value are evaluated in order, so an `out` argument in the guard
+// initializes its object for the value, and one in each alternative's value
+// initializes it on every path, as does one in an operand of `&&` that a true
+// guard evaluates, or ones on every path through a guard. An alternative
+// chosen ends the inspect, so an `out` argument in its value is exclusive
+// with one in a later guard.
+#include <iostream>
+#include <variant>
+
+parse: (v: int, out n: int) -> bool = {
+    n = v * 10;
+    return v > 0;
+}
+
+first: (v: std::variant<int, double>) -> int = {
+    n: int;
+    return inspect v -> int {
+        is int as i if parse(i, out n) = n + 1;
+        is _ = 0;
+    };
+}
+
+conjunction: (v: std::variant<int, double>) -> int = {
+    n: int;
+    return inspect v -> int {
+        is int as i if i > 0 && parse(i, out n) = n + 2;
+        is _ = 0;
+    };
+}
+
+every: (v: std::variant<int, double>) -> int = {
+    n: int;
+    r := inspect v -> int {
+        is int as i if i > 5 = parse(i, out n) as int;
+        is int as i = parse(-i, out n) as int;
+        is _ = parse(0, out n) as int;
+    };
+    return r + n;
+}
+
+nested: (v: std::variant<int, double>) -> int = {
+    n: int;
+    return inspect v -> int {
+        is int as i if inspect i -> bool { is 1 = parse(1, out n); is _ = parse(i, out n); } = n;
+        is _ = 0;
+    };
+}
+
+later_guard: (v: std::variant<int, double>) -> int = {
+    n: int;
+    return inspect v -> int {
+        is int as i = parse(i, out n) as int;
+        is double if parse(1, out n) = n;
+        is _ = 0;
+    };
+}
+
+main: () = {
+    std::cout << first(4) << " " << first(-4) << " " << first(2.5) << "\n";
+    std::cout << every(7) << " " << every(2) << " " << every(1.5) << "\n";
+    std::cout << conjunction(2) << " " << conjunction(-2) << "\n";
+    std::cout << nested(1) << " " << nested(5) << "\n";
+    std::cout << later_guard(3) << " " << later_guard(2.5) << "\n";
+}

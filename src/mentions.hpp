@@ -156,7 +156,7 @@ struct mention final {
     const expression* call = nullptr;
     std::size_t argument = 0;
     bool spread = false;
-    // In the subject of a pattern test (experiment `condition-bindings`),
+    // In the subject of a pattern test that binds,
     // which its bindings refer to.
     bool subject = false;
     // The inspect expressions whose alternative's value holds the mention,
@@ -186,12 +186,14 @@ struct mention final {
 };
 
 // Calls `visit` with each mention in `text`, in token order. A name that
-// `text` binds (`text_binding`) is not a mention.
+// `text` binds (`text_binding`) is not a mention, except with `tested`, one
+// that a pattern test of a condition binds, after the test.
 template<class Visit>
 auto for_each_mention(const expression_text& text, const scope_model& scopes, const Visit& visit,
                       const std::vector<function_expression>* expressions = nullptr,
                       const std::vector<std::size_t>& prefix = {}, bool compile_time = false,
-                      bool expanded = false, const parsed_expression* capture = nullptr)
+                      bool expanded = false, const parsed_expression* capture = nullptr,
+                      bool tested = false)
     -> void {
     const auto& tokens = text.tokens;
     struct context final {
@@ -241,6 +243,10 @@ auto for_each_mention(const expression_text& text, const scope_model& scopes, co
                       operands > 0, where.member_call, where.member_argument,
                       where.member_path, addresses > 0});
     };
+    const auto bound = [&](std::size_t index) {
+        const auto* found = text_binding(text, index, tokens[index].text, scopes);
+        return found != nullptr && (!tested || found->is_expression_binding);
+    };
     const auto walk = [&](const auto& self, const expression& node, const context& where) -> void {
         // A context that is not a whole argument, callee or assignment target.
         const auto plain = context{where.compile_time, where.expanded};
@@ -255,7 +261,7 @@ auto for_each_mention(const expression_text& text, const scope_model& scopes, co
         case expression_kind::name:
             if (tokens[node.first].kind == expression_token_kind::identifier &&
                 (node.last == node.first + 1 || tokens[node.first + 1].text == "<") &&
-                text_binding(text, node.first, tokens[node.first].text, scopes) == nullptr) {
+                !bound(node.first)) {
                 report(node.first, is_single_name(node) ? where : plain, false);
             }
             break;
@@ -424,7 +430,7 @@ auto for_each_mention(const expression_text& text, const scope_model& scopes, co
             }
             return;
         case expression_kind::alternative: {
-            // The names an inspect alternative binds (experiment `patterns`)
+            // The names an inspect alternative binds
             // are not mentions.
             const auto parts = inspect_alternative_of(tokens, node);
             if (!inspects.empty()) tests.push_back(inspects.back());
@@ -460,8 +466,7 @@ auto for_each_mention(const expression_text& text, const scope_model& scopes, co
     walk(walk, text.root, context{compile_time, expanded});
 }
 
-// The subject of the pattern test in `text` that binds `name` (experiment
-// `condition-bindings`), and whether it binds it by `as`, or null.
+// The subject of the pattern test in `text` that binds `name`, and whether it binds it by `as`, or null.
 inline auto bound_subject(const expression_text& text, const expression& node,
                           std::string_view name) -> std::pair<const expression*, bool> {
     if (node.kind == expression_kind::pattern_test) {
@@ -492,8 +497,7 @@ inline auto condition_of(const statement& value) -> const parsed_expression* {
     return nullptr;
 }
 
-// The initializer `value as T` of the let-else declaration `value`
-// or null.
+// The initializer `value as T` of the let-else declaration `value`, or null.
 inline auto let_else_initializer(const statement& value) -> const parsed_expression* {
     if (const auto* form = std::get_if<statement::declaration_form>(&value.form);
         form && form->is_let_else && form->declaration) {
@@ -513,7 +517,7 @@ inline auto contract_group_text(const contract_clause& clause) -> parsed_express
         clause.group == "unevaluated") {
         return {};
     }
-    return parsed_expression{clause.group, false, false, false, clause.group_begin};
+    return parsed_expression{clause.group, false, false, clause.group_begin};
 }
 
 // Whether a precondition of `function` names `this`, a data member of a

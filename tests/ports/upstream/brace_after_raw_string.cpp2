@@ -1,0 +1,12 @@
+// cppfrontier: a `}` may follow the end of a multi-line raw string on its line.
+// upstream: does not see that `}`, and reports a missing one.
+// upstream-error: missing }
+#include <iostream>
+
+usage: () = { std::cout << R"(one
+two
+)"; }
+
+main: () = {
+    usage();
+}

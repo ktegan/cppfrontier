@@ -1033,7 +1033,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes, const 
         }
         else if (forwards && expression_body && !discards &&
                  returns_into_function(declaration.body, declaration, program, scopes, {},
-                                       reference, {{}, &types})) {
+                                       reference, {{}, {}, &types})) {
             if (reference) {
                 diagnostics.push_back({"forward-return-reference", diagnostic_severity::error,
                     token_span(declaration.body, 0, declaration.span),
@@ -1044,7 +1044,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes, const 
             }
         }
         if (const auto message = expression_body && !discards
-                ? owned_return_message(declaration.body, declaration, scopes, {}, {{}, &types})
+                ? owned_return_message(declaration.body, declaration, scopes, {}, {{}, {}, &types})
                 : std::string_view{};
             !message.empty()) {
             diagnostics.push_back({"owned-address-return", diagnostic_severity::error,
@@ -1056,7 +1056,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes, const 
             if (whole != nullptr &&
                 captures_into_function(body.tree(), *whole, declaration,
                                        program.function_expressions, scopes, {},
-                                       {{}, &types})) {
+                                       {{}, {}, &types})) {
                 diagnostics.push_back({"dangling-capture", diagnostic_severity::error,
                     token_span(declaration.body, 0, declaration.span),
                     std::string{dangling_capture_message}});
@@ -1067,12 +1067,14 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes, const 
             return;
         }
         if (!expression_body) {
-            auto referents = parameter_referents{{}, &types};
-            add_parameter_referents(declaration.function_statements->statements, scopes,
-                                    referents);
+            const auto referents = referents_of(declaration, scopes, types);
             if (forwards) {
+                // `-> forward _` returns a value where the initializer of an
+                // assigned local refers into the function, which is always valid.
+                auto followed = referents;
+                if (!reference) followed.assigned.clear();
                 check_forward_returns(declaration.function_statements->statements, declaration,
-                                      program, scopes, referents, reference, output.plan,
+                                      program, scopes, followed, reference, output.plan,
                                       diagnostics);
             }
             check_returns(declaration.function_statements->statements, declaration, scopes,

@@ -1,4 +1,4 @@
-// The `patterns` experiment: inspects that need no `is _` because their
+// Inspects that need no `is _` because their
 // alternatives cover every case of their subject's `@adt`, `@enum` or
 // `@sealed` type.
 

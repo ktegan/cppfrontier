@@ -441,11 +441,10 @@ auto translate(const std::string& source_data, translation_options options,
     result.tokens = std::move(all_tokens);
     keep_first_error_per_statement(result.tokens, result.diagnostics, source_checks);
     drop_hidden_unused_labels(result.tokens, result.diagnostics);
-    // With `patterns`, a missing `is _` is checked after reflection.
+    // A missing `is _` is checked after reflection.
     const auto is_parse_error = [&](const diagnostic& value) {
         return value.severity == diagnostic_severity::error &&
-            !(result.options.experiments.enabled("patterns") &&
-              value.code == "invalid-inspect" && value.message == inspect_wildcard_message);
+            !(value.code == "invalid-inspect" && value.message == inspect_wildcard_message);
     };
     const auto parsed_without_errors = std::none_of(result.diagnostics.begin(),
         result.diagnostics.end(), is_parse_error);
@@ -577,9 +576,9 @@ auto translate(const std::string& source_data, translation_options options,
             return contains(span, value.span.begin);
         });
     };
-    // A mixed 'is' and 'as', and with `patterns` a missing `is _`, is
-    // confirmed by the parse and the metafunctions of the declarations it
-    // uses, so it is not reported when one may have been dropped or a
+    // A mixed 'is' and 'as' and a missing `is _` are
+    // confirmed by the parse and the metafunctions of the declarations they
+    // use, so they are not reported when one may have been dropped or a
     // metafunction failed, though on a declaration with a syntax error.
     const auto metafunction_failed = std::any_of(reflected.diagnostics.begin(),
         reflected.diagnostics.end(), [](const diagnostic& value) {
@@ -589,8 +588,7 @@ auto translate(const std::string& source_data, translation_options options,
     if (declaration_dropped || metafunction_failed) {
         std::erase_if(result.diagnostics, [&](const diagnostic& value) {
             return value.code == "mixed-is-as" ||
-                (result.options.experiments.enabled("patterns") &&
-                 value.code == "invalid-inspect" && value.message == inspect_wildcard_message);
+                (value.code == "invalid-inspect" && value.message == inspect_wildcard_message);
         });
     }
     result.diagnostics.insert(result.diagnostics.end(), reflected.diagnostics.begin(),
@@ -657,8 +655,6 @@ auto translate(const std::string& source_data, translation_options options,
         const auto pure = pure_cpp2_diagnostics(source);
         result.diagnostics.insert(result.diagnostics.end(), pure.begin(), pure.end());
     }
-    std::sort(result.diagnostics.begin(), result.diagnostics.end(), compare_by_source);
-
     if (!result.has_errors()) {
         auto emitted = emit_cpp1(result.program, scopes, names, source, result.tokens,
                                  result.options,
@@ -680,6 +676,7 @@ auto translate(const std::string& source_data, translation_options options,
             result.lowered.rules = std::move(loaded.rules);
         }
     }
+    std::stable_sort(result.diagnostics.begin(), result.diagnostics.end(), compare_by_source);
     return result;
 }
 

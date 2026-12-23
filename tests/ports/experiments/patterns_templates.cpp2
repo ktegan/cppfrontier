@@ -1,4 +1,4 @@
-// Experiment patterns (docs/EXPERIMENTS.md) in function templates: an
+// Patterns (docs/language/patterns.md) in function templates: an
 // alternative that binds `as T`, or destructures `T(a, b)`, is left out
 // where the subject does not convert to T, as its test fails there. A tuple
 // pattern `(a, b)` is left out where the subject is not a tuple-like type,
@@ -6,7 +6,7 @@
 // concept tests the subject's own type, so its binding is the subject; an
 // alternative that binds a list of types and concepts is left out where
 // every test fails statically.
-// flags: -experiment=patterns -experiment=adt
+// flags: -experiment=adt
 #include <iostream>
 #include <string>
 #include <variant>

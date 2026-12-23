@@ -1053,14 +1053,15 @@ public:
         case statement_kind::while_statement:
         case statement_kind::do_statement: {
             const auto& form = value.as<statement::loop_form>();
-            return probe(value, key(condition), form.condition, point) ||
-                probe(value, key(next), form.next, point) || loop_body(form, live) || live;
+            const auto tested = probe(value, key(condition), form.condition, point);
+            const auto stepped = probe(value, key(next), form.next, point);
+            return loop_body(form, live) || tested || stepped || live;
         }
         case statement_kind::for_statement: {
             const auto& form = value.as<statement::loop_form>();
             client_.enter_range_loop(value);
-            const auto mentioned = probe(value, key(next), form.next, point) ||
-                loop_body(form, live);
+            const auto stepped = probe(value, key(next), form.next, point);
+            const auto mentioned = loop_body(form, live) || stepped;
             if (client_.leave_range_loop() && mentioned) return true;
             return client_.text(value, key(condition), form.condition, point, live, nullptr);
         }

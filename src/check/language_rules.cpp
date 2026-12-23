@@ -807,7 +807,7 @@ auto check_own_initializers(const ir_program& program, const scope_model& scopes
         const auto* entry = point.valid() ? scopes.lookup(declaration.name, point) : nullptr;
         check(declaration.alias.empty()
                   ? declaration.body
-                  : parsed_expression{declaration.alias, false, false, false,
+                  : parsed_expression{declaration.alias, false, false,
                                       declaration.alias_begin},
               entry, point, declaration.span, deduced_type(declaration.type));
     }, [&](const statement& value) {

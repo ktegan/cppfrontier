@@ -1,0 +1,25 @@
+// Source: LANGUAGE.md "Returns": what a `-> forward` return through a local
+// pointer or iterator refers to is what each assignment of the local gives
+// it, so one assigned a place in the caller's object on every path is accepted.
+#include <iostream>
+#include <vector>
+
+pick: (inout v: std::vector<int>, last: bool) -> forward int = {
+    p := v.data();
+    if last { p = v.back()&; }
+    return p*;
+}
+found: (inout v: std::vector<int>, x: int) -> forward _ = {
+    it := v.begin();
+    for v do (e) { if e == x { break; } it++; }
+    return it*;
+}
+
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    pick(v, true) = 30;
+    pick(v, false) = 10;
+    found(v, 2) = 20;
+    for v do (e) { std::cout << e << " "; }
+    std::cout << "\n";
+}

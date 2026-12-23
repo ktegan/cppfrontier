@@ -2,7 +2,7 @@
 // such as a std::unique_ptr of the type itself, and the type moves as Cpp1
 // does. An @adt @value default-constructs to its first case and orders its
 // cases.
-// flags: -experiment=adt -experiment=patterns
+// flags: -experiment=adt
 #include <iostream>
 #include <memory>
 #include <utility>

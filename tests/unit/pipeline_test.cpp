@@ -2091,7 +2091,6 @@ TEST_CASE("inspect reports cppfront's restrictions", "[pipeline][inspect]") {
     CHECK(diagnosed("inspect x -> int { is _ = 1; };", "an inspect is an expression, whose value is used"));
     CHECK(diagnosed("_ = inspect(x);", "write '__identifier__inspect(...)' to call a function named 'inspect'"));
     CHECK(diagnosed("a := inspect x { is _ = 1; };", "explicit '-> result_type'"));
-    CHECK(diagnosed("a := inspect x -> int { is int = 1; };", "`is _` match-anything"));
     CHECK(diagnosed("a := inspect x -> int { };", "cannot be empty"));
     CHECK(diagnosed("a := inspect x -> int { as int = 1; is _ = 2; };", "simple 'is'"));
     CHECK(diagnosed("a := inspect x -> int { is int = { 1; } is _ = 2; };", "braced block"));

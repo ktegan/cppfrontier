@@ -239,7 +239,7 @@ private:
         // A constant `p: *int == nullptr`, whose value is text.
         if (declaration.kind == declaration_kind::object && declaration.alias_begin) {
             check_initializer(texts_.type_at(lowering_detail::name_node(declaration.span.begin, declaration.name)),
-                              parsed_expression{declaration.alias, false, false, false, declaration.alias_begin},
+                              parsed_expression{declaration.alias, false, false, declaration.alias_begin},
                               declaration.span);
         }
         for (const auto& parameter : declaration.parameters) {

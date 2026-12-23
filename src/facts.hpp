@@ -265,6 +265,9 @@ struct body_effect final {
         // rather than only move it, as relocating does, or point elsewhere,
         // as an assignment does.
         bool ends = true;
+        // A change that keeps the addresses of what the place owns
+        // (`cpp2::lifetime_const("addresses")`), and invalidates only iterators.
+        bool positions = false;
 
         auto operator==(const place&) const -> bool = default;
     };

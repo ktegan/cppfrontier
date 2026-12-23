@@ -66,7 +66,7 @@ It lowers to:
 ```cpp
 template<typename C> concept growable = requires (C& c, typename C::value_type const& v, typename C::value_type&& m) {
 // ...
-template<typename T> concept copies_named = requires (T&& a) { T(a); };
+template<typename T> concept copies_named = requires (T&& a) { static_cast<T>(a); };
 ```
 ```
 110

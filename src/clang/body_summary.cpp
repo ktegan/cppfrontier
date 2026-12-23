@@ -288,6 +288,74 @@ auto default_returns(type_shape& shapes, const FunctionDecl& function, bool assu
     }
 }
 
+// A public member function of an owner, whose body does not show where in the
+// object its result refers, refers into what the owner owns, as an element,
+// not into the members that hold it. One that returns the class itself is `*this`.
+auto refer_to_element(type_shape& shapes, const FunctionDecl& function, body_effect& into) -> void {
+    const auto* method = dyn_cast<CXXMethodDecl>(&function);
+    auto& at = into.returns_object;
+    if (!method || !at || at->known || at->depth > 0 || method->getAccess() != AS_public) return;
+    const auto* owner = method->getParent();
+    if (shapes.attribute(owner) != gsl_category::owner) return;
+    const auto* result = record_of(function.getReturnType().getNonReferenceType());
+    if (result && result->getCanonicalDecl() == owner->getCanonicalDecl()) return;
+    at = place{object_operand, 1};
+}
+
+// What the borrow markings of `function`, by a rule or attribute, say in place
+// of what its body does: which borrows a call invalidates, what its result
+// refers into and that it stores none.
+auto apply_marks(type_shape& shapes, const FunctionDecl& function, body_effect& into) -> void {
+    const auto marks = shapes.marks(&function);
+    const auto* method = dyn_cast<CXXMethodDecl>(&function);
+    const auto object = method && method->isImplicitObjectMemberFunction();
+    if (marks.stores_nothing) {
+        into.stores.clear();
+        into.stores_known = true;
+    }
+    if (marks.effect != borrow_effect::unset) {
+        if (!into.known) into.stores_known = marks.stores_nothing;
+        into.known = true;
+        into.changes.clear();
+        const auto all = marks.effect == borrow_effect::invalidates;
+        const auto add = [&](std::int32_t operand) {
+            into.changes.push_back({operand, 0, "", true, true, false, marks.effect != borrow_effect::keeps_handles,
+                                    marks.effect == borrow_effect::keeps_addresses});
+        };
+        if (object && marks.effect != borrow_effect::lifetime_const && (all || !method->isConst())) add(object_operand);
+        for (unsigned index = 0; index < function.getNumParams(); ++index) {
+            const auto type = function.getParamDecl(index)->getType();
+            if (marks.effect != borrow_effect::lifetime_const && type->isReferenceType() &&
+                (all || !type->getPointeeType().isConstQualified()) && owner_type(shapes, type->getPointeeType())) {
+                add(static_cast<std::int32_t>(index));
+            }
+        }
+    }
+    const auto of_object = object && (marks.this_bound || (marks.result != borrow_result::unset &&
+                                                           marks.result != borrow_result::nothing));
+    if (isa<CXXConstructorDecl>(function) ||
+        (marks.result != borrow_result::nothing && !of_object && marks.bound.empty())) {
+        return;
+    }
+    // Where in an operand the result refers is the body's, when it says so.
+    const auto object_place = std::exchange(into.returns_object, std::nullopt);
+    const auto places = std::exchange(into.returns_parameters, {});
+    into.returns_parameters.resize(function.getNumParams());
+    if (marks.result == borrow_result::nothing) return;
+    const auto marked = [](const std::optional<place>& body, std::int32_t operand, std::uint8_t depth) {
+        auto result = body.value_or(place{operand, depth, "", false});
+        result.assumed = false;
+        return result;
+    };
+    if (of_object) into.returns_object = marked(object_place, object_operand, 0);
+    for (const auto index : marks.bound) {
+        if (index >= function.getNumParams()) continue;
+        const auto reference = function.getParamDecl(static_cast<unsigned>(index))->getType()->isReferenceType();
+        into.returns_parameters[index] = marked(index < places.size() ? places[index] : std::nullopt,
+                                                static_cast<std::int32_t>(index), reference ? std::uint8_t{0} : std::uint8_t{1});
+    }
+}
+
 // What a call of `function`, which runs no body known here, may store
 // (assumed): a borrow of what each argument of a reference, pointer or
 // referring class parameter binds or refers to, into what each other
@@ -510,7 +578,7 @@ public:
             if (!effect.known) change(operands.object, true, true);
             for (const auto& changed : effect.changes) {
                 if (changed.operand == object_operand) {
-                    change(within(operands.object, changed), changed.owns, changed.assumed, changed.ends);
+                    change(within(operands.object, changed), changed.owns, changed.assumed, changed.ends, changed.positions);
                 }
             }
             given(operands.object, effect);
@@ -640,8 +708,10 @@ private:
     // that object may own anything, as the owner a place in one is does;
     // `assumed`: whether a call that runs no body known here is assumed to
     // change it; `ends`: whether the change may end the lifetime of what it
-    // owns, rather than only move it or point elsewhere.
-    auto change(const std::optional<reach>& found, bool owns = true, bool assumed = false, bool ends = true) -> void {
+    // owns, rather than only move it or point elsewhere; `positions`: whether
+    // it keeps the addresses of what it owns.
+    auto change(const std::optional<reach>& found, bool owns = true, bool assumed = false, bool ends = true,
+                bool positions = false) -> void {
         for (const auto& each : operands(found)) {
             if (each.depth >= 0 && ends) taken(place_of(each), false);
             if (each.depth < 0 || each.operand == global_operand) continue;
@@ -649,15 +719,18 @@ private:
             value.owns = owns || each.sealed;
             value.assumed = assumed || each.assumed;
             value.ends = ends;
+            value.positions = positions;
             const auto same = std::ranges::find_if(result_.changes, [&](place other) {
                 other.assumed = value.assumed;
                 other.ends = ends;
+                other.positions = positions;
                 return other == value;
             });
             if (same == result_.changes.end()) result_.changes.push_back(std::move(value));
             else {
                 same->assumed = same->assumed && value.assumed;
                 same->ends = same->ends || ends;
+                same->positions = same->positions && positions;
             }
         }
     }
@@ -774,7 +847,8 @@ private:
                 if (changed.operand != static_cast<std::int32_t>(index)) continue;
                 // At depth 0 of a pointer parameter, the end of what it points to.
                 const auto relocated = changed.depth == 0 && type->isPointerType() && moved(pointee_operand(argument));
-                change(mapped(changed, *callee, operands), changed.owns, changed.assumed, changed.ends && !relocated);
+                change(mapped(changed, *callee, operands), changed.owns, changed.assumed, changed.ends && !relocated,
+                       changed.positions);
             }
         }
         // A borrow of what is not an operand here, as a by-value argument, is not one the effect can say.
@@ -1385,6 +1459,8 @@ auto body_summaries::without_body(const FunctionDecl* function) -> const body_ef
     // Its result refers into what P1179's default says.
     default_returns(shapes_, *function, true, result);
     assumed_stores(shapes_, *function, result);
+    apply_marks(shapes_, *function, result);
+    refer_to_element(shapes_, *function, result);
     return fallbacks_[function] = std::move(result);
 }
 
@@ -1414,6 +1490,8 @@ auto body_summaries::of(const FunctionDecl* function) -> const body_effect& {
     auto reader = body_reader{*this, *definition, result};
     reader.TraverseDecl(const_cast<FunctionDecl*>(definition));
     reader.finish();
+    apply_marks(shapes_, *definition, result);
+    refer_to_element(shapes_, *definition, result);
     active_.erase(definition);
     return made_[definition] = std::move(result);
 }

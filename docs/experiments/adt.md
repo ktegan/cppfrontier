@@ -32,7 +32,7 @@ member, a constructor and an accessor pair per case, `==`, and `is`/`as`
 support for `inspect`. `@adt` writes all of it from one line per case, and
 the cases cannot drift out of sync with the variant.
 
-With the [`patterns`](patterns.md) experiment, an `inspect` of an `@adt`
+An `inspect` of an `@adt` ([`patterns`](../language/patterns.md))
 can bind a case's fields, `is Event::Click(x, y)`, and an `inspect` that
 names every case needs no `is _`; a missing case is reported by Clang's
 check of the translation, in each instantiation of a template.
@@ -221,8 +221,10 @@ A case is a function member with no `this`, no body and no return type.
   on an rvalue, `(move e) as E::Case`, moves the case out. `as` any other
   type is the general conversion. `as_Case()` on a value holding another
   case throws `std::bad_variant_access`, as `std::get` does.
-- A member may not be named `_value`, like a case's accessor (`is_Case`,
-  `as_Case`), or `cpp2_adt_value` (`metafunction-reserved-name`).
+- A member may not be named `_value`, and a case may not have the name of
+  another case's accessor (`is_Case`, `as_Case`) or `cpp2_adt_value`
+  (`metafunction-reserved-name`). A member function may overload an
+  accessor; one with the same parameters is a redeclaration.
 - A data member or a case-like function that an earlier metafunction
   generated, as in `@enum @adt`, is `metafunction-combination`.
 
@@ -235,7 +237,7 @@ Diagnostics:
 - `metafunction-reserved-name`: a member named as above.
 - `metafunction-combination`: `@adt` after a metafunction that generates
   data members or such functions.
-- `inspect-not-exhaustive` (with `patterns`): an `inspect` without `is _`
+- `inspect-not-exhaustive`: an `inspect` without `is _`
   that does not cover every case.
 
 Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).

@@ -553,12 +553,15 @@ auto validate_template_arguments(const token_list& tokens,
         else if (index > begin && tokens[index - 1].text.ends_with('*')) {
             const auto text = spelling();
             const auto base = text.find_last_not_of('*') + 1;
+            const auto operators = std::string_view{"+-/%&|^!=.()"};
+            const auto names_type = text.substr(0, base).find_first_of(operators) == std::string::npos &&
+                text.substr(0, base).find('*') == std::string::npos;
             diagnostics.push_back({
                 "postfix-star-in-template-argument", diagnostic_severity::error,
                 tokens[begin].span,
-                "'" + text + "' is a dereference in Cpp2; write '" + text.substr(base) +
-                text.substr(0, base) + "' for a pointer type, or '(" + text +
-                ")' for a dereference"});
+                "'" + text + "' is a dereference in Cpp2; write " +
+                (names_type ? "'" + text.substr(base) + text.substr(0, base) + "' for a pointer type, or "
+                            : std::string{}) + "'(" + text + ")' for a dereference"});
         }
     };
     for (auto open = std::size_t{1}; open + 1 < tokens.size(); ++open) {
@@ -1053,21 +1056,10 @@ auto validate_is_as_chains(const token_list& tokens, const token_roles& roles,
                                        tokens[index].span, "repeated 'is' are not allowed"});
             }
             else if ((current.is && text == "as") || (current.as && text == "is")) {
-                // `is T as name` binds `name` with the `condition-bindings`
-                // experiment, as its parser reads it.
-                const auto& name = index + 1 < tokens.size() ? tokens[index + 1] : tokens[index];
-                const auto after = index + 2 < tokens.size() ? std::string_view{tokens[index + 2].text}
-                                                             : std::string_view{};
-                const auto binding = text == "as" && &name != &tokens[index] &&
-                    name.kind == token_kind::identifier && !is_fundamental_type_name(name.text) &&
-                    name.text.find("::") == std::string::npos && after != "::" && after != "<";
+                // An `as name` binding of a condition is removed after its parse.
                 diagnostics.push_back({"mixed-is-as", diagnostic_severity::error,
                                        tokens[index].span,
-                                       std::string{"mixed 'is' and 'as' are not allowed; add "
-                                                   "parentheses"} +
-                                           (binding ? ", or enable '-experiment=condition-bindings'"
-                                                      " to bind '" + name.text + "'"
-                                                    : "")});
+                                       "mixed 'is' and 'as' are not allowed; add parentheses"});
             }
             (text == "is" ? current.is : current.as) = true;
         }
@@ -1150,6 +1142,11 @@ auto validate_throw(const token_list& tokens, std::vector<diagnostic>& diagnosti
                 "Cpp2 requires parentheses around a thrown value: use 'throw(value)'");
             continue;
         }
+        const auto value_end = top_level_end(tokens, position + 2, {")"});
+        if (value_end < tokens.size() && tokens[value_end - 1].text == "...") {
+            add(tokens[position], "invalid-throw", "'throw' takes one value, not an expansion");
+            continue;
+        }
         auto values = 0;
         for (auto index = position + 2; index < tokens.size() && tokens[index].text != ")";) {
             ++values;
@@ -1166,10 +1163,13 @@ auto validate_throw(const token_list& tokens, std::vector<diagnostic>& diagnosti
             add(tokens[position], "invalid-throw", "'throw' takes one value: use 'throw(value)'");
         }
         else if (tokens[position + 2].text == "(") {
-            // A list `(a, b)` or `()` lowers to a braced list, which has no type to throw.
+            // A list `(a, b)`, `(xs...)` or `()` lowers to a braced list, which has no type to
+            // throw; a fold `(... + xs)` or `(xs + ...)` is a value.
             const auto close = parser_detail::bracket_close(tokens, position + 2, tokens.size());
             if (close && *close + 1 < tokens.size() && tokens[*close + 1].text == ")" &&
-                (*close == position + 3 || top_level_end(tokens, position + 3, {","}) < *close)) {
+                (*close == position + 3 || top_level_end(tokens, position + 3, {","}) < *close ||
+                 (tokens[*close - 1].text == "..." &&
+                  (is_operand(tokens[*close - 2]) || tokens[*close - 2].text == ")" || tokens[*close - 2].text == "]")))) {
                 add(tokens[position + 2], "invalid-throw",
                     "a list has no type to throw: name it, as in 'throw(T(a, b))'");
             }
@@ -1205,9 +1205,9 @@ auto destructuring_after_bar(const token_list& tokens, std::size_t begin, std::s
     return false;
 }
 
-// The `patterns` experiment's alternative whose `is ... =` is tokens
-// [begin, end): what it matches, or why it is invalid. Its value is left to
-// the expression's diagnostics.
+// The alternative whose `is ... =` is tokens [begin, end): what it matches, or
+// why it is invalid, empty where the expression's diagnostics say so. Its value
+// is left to them too.
 auto pattern_alternative(const token_list& tokens, std::size_t begin, std::size_t end,
                          const experiment_set& experiments)
     -> std::variant<alternative_match, std::string> {
@@ -1215,6 +1215,10 @@ auto pattern_alternative(const token_list& tokens, std::size_t begin, std::size_
     const auto parsed = parse_inspect_alternative(text, experiments.enabled("try-operator"),
                                                   experiments.enabled("comprehension"));
     if (!parsed) {
+        // The expression's diagnostic reports a parenthesized value's problem.
+        if (tokens[begin + 1].text == "(" && top_level_end(tokens, begin + 2, {")"}) + 2 == end) {
+            return std::string{};
+        }
         return std::string{"expected 'is pattern [(names)] [| pattern]... [as name] [if guard] "
                            "= value;' in an inspect alternative"};
     }
@@ -1258,8 +1262,7 @@ auto pattern_alternative(const token_list& tokens, std::size_t begin, std::size_
 
 // cppfront accepts `inspect` only as an expression with a result type whose
 // alternatives are `is` alternatives with expression values, including an
-// `is _` wildcard. The `patterns` experiment's forms are rejected without it;
-// with it, each alternative must parse as one, and an alternative that
+// `is _` wildcard. Each alternative must parse as one, and an alternative that
 // matches anything, `_` or a tuple pattern without a guard, is the wildcard.
 // `check_inspect_patterns` removes the wildcard error from an inspect that
 // it proves exhaustive. An alternative after an unguarded `is _`, or whose
@@ -1268,7 +1271,6 @@ auto pattern_alternative(const token_list& tokens, std::size_t begin, std::size_
 // `expression` tokens are one expression, which no statement precedes.
 auto validate_inspect(const token_list& tokens, const experiment_set& experiments,
                       std::vector<diagnostic>& diagnostics, bool expression = false) -> void {
-    const auto patterns = experiments.enabled("patterns");
     const auto add = [&](const token& at, std::string message) {
         diagnostics.push_back({
             "invalid-inspect", diagnostic_severity::error, at.span, std::move(message)});
@@ -1423,47 +1425,15 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
                                          std::string{text(pattern)} + "'");
                 valid = false;
             }
-            else if (!patterns) {
-                // A value pattern and a `decltype` operand are parenthesized;
-                // a type pattern continues only with the experiment's forms,
-                // and so does a value that begins with a literal or `-`,
-                // `+` or `!`, whose calls are its own.
-                const auto operand = text(pattern) == "(" ? pattern
-                    : (text(pattern) == "decltype" || text(pattern) == "type_of") &&
-                            text(pattern + 1) == "(" ? pattern + 1 : index;
-                const auto& first = tokens[pattern];
-                const auto value = first.kind == token_kind::integer_literal ||
-                    first.kind == token_kind::string_literal ||
-                    first.kind == token_kind::character_literal ||
-                    first.text == "-" || first.text == "+" || first.text == "!";
-                auto at = operand < index ? top_level_end(tokens, operand + 1, {")"}) + 1
-                                          : pattern + 1;
-                at = value ? top_level_end(tokens, at, {"|", "as", "if"}, index)
-                           : top_level_end(tokens, at, {"(", "|", "as", "if"}, index);
-                // A tuple pattern `(a, b)` lists two or more items.
-                if (operand == pattern &&
-                    text(top_level_end(tokens, pattern + 1, {",", ")"}, index)) == ",") {
-                    at = pattern;
-                }
-                // A pattern that does not parse before them is reported below.
-                if (at < index && parser_detail::inspect_pattern_end(tokens, pattern, index,
-                        experiments.enabled("try-operator"),
-                        experiments.enabled("comprehension")) >= at) {
-                    add(tokens[at], "destructuring, alternatives, bindings and guards in an "
-                        "inspect alternative require '-experiment=patterns'");
-                    valid = false;
-                }
-            }
             // A pattern that does not parse, other than a parenthesized value,
             // whose problem the expression's diagnostic reports, before or in
-            // the experiment's forms.
+            // what follows it.
             const auto group_end = text(pattern) == "(" ? top_level_end(tokens, pattern + 1, {")"}) + 1
                                                         : pattern + 1;
             if (valid && (text(pattern) != "(" || group_end != index)) {
                 const auto stop = parser_detail::inspect_pattern_end(tokens, pattern, index,
                     experiments.enabled("try-operator"), experiments.enabled("comprehension"));
-                if (stop < index && experiments.enabled("patterns") &&
-                    destructuring_after_bar(tokens, pattern, index)) {
+                if (stop < index && destructuring_after_bar(tokens, pattern, index)) {
                     add(keyword, "a destructuring cannot be combined with '|' patterns");
                     valid = false;
                 }
@@ -1498,10 +1468,11 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
                     "expected ';' at the end of the inspect alternative");
                 valid = false;
             }
-            if (valid && patterns) {
+            if (valid) {
                 const auto parts = pattern_alternative(tokens, pattern - 1, index + 1, experiments);
                 if (std::holds_alternative<std::string>(parts)) {
-                    add(keyword, std::get<std::string>(parts));
+                    const auto& problem = std::get<std::string>(parts);
+                    if (!problem.empty()) add(keyword, problem);
                     valid = false;
                 }
                 else {
@@ -1514,10 +1485,6 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
                 }
             }
             ++alternatives;
-            if (!patterns && index == pattern + 1 && text(pattern) == "_") {
-                wildcard = true;
-                ended = true;
-            }
             index = end + 1;
         }
         if (!valid || text(index) != "}") continue;

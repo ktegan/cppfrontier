@@ -1019,7 +1019,7 @@
      }
      else {
          //  Found separately from `ptr`, since GCC cannot compare the address of a
-@@ -2694,6 +3314,73 @@
+@@ -2694,6 +3314,37 @@
      }
  }
  
@@ -1054,46 +1054,10 @@
 +    return as<C>(CPP2_FORWARD(x).cpp2_adt_value() CPP2_SOURCE_LOCATION_ARG_AS);
 +}
 +
-+//  A type that a tuple pattern of N names `is (a, b)` takes apart with a
-+//  structured binding (cppfrontier experiment `patterns`): tuple-like, an
-+//  array or an aggregate of N elements. An aggregate has N elements when N
-+//  values initialize it and N + 1 do not, each value given alone or, for an
-+//  array member, in braces
-+struct destructurable_element {
-+    template< typename U >
-+    operator U() const;
-+};
-+
-+template< std::size_t >
-+using destructurable_element_t = destructurable_element;
-+
-+template< typename T, std::size_t... I >
-+constexpr bool aggregate_size(std::index_sequence<I...>) {
-+    return (requires { T{ destructurable_element_t<I>{}... }; }
-+            && !requires { T{ destructurable_element_t<I>{}..., destructurable_element{} }; })
-+        || (requires { T{ {destructurable_element_t<I>{}}... }; }
-+            && !requires { T{ {destructurable_element_t<I>{}}..., {destructurable_element{}} }; });
-+}
-+
-+template< typename T, std::size_t N >
-+constexpr bool destructurable_size = std::is_aggregate_v<T> && !std::is_union_v<T>
-+    && aggregate_size<T>(std::make_index_sequence<N>{});
-+
-+template< typename T, std::size_t N >
-+    requires requires { std::tuple_size<T>::value; }
-+constexpr bool destructurable_size<T, N> = std::tuple_size<T>::value == N;
-+
-+template< typename T, std::size_t N >
-+    requires std::is_array_v<T>
-+constexpr bool destructurable_size<T, N> = std::extent_v<T> == N;
-+
-+template< typename T, std::size_t N >
-+concept destructurable = destructurable_size<T, N>;
-+
- //-------------------------------------------------------------------------------------------------------------
- //  std::any is and as
- //
-@@ -2810,9 +3497,9 @@
+ //  A type that a tuple pattern of N names `is (a, b)` takes apart with a
+ //  structured binding: tuple-like, an
+ //  array or an aggregate of N elements. An aggregate has N elements when N
+@@ -2846,9 +3497,9 @@
      if constexpr (!can_hold_as<T, std::remove_cvref_t<X>> && !optional_pointer_upcast<T, std::remove_cvref_t<X>>) {
          static_assert(
              dependent_false<T>::value,
@@ -1105,7 +1069,7 @@
      }
      else if constexpr (optional_pointer_upcast<T, std::remove_cvref_t<X>>) {
          if (!x.has_value()) { Throw( std::bad_optional_access(), "'as' cast failed for 'std::optional'" CPP2_SOURCE_LOCATION_ARG_AS); }
-@@ -2912,17 +3599,22 @@
+@@ -2948,17 +3599,22 @@
          is_expected_v<std::remove_cvref_t<X>> && !std::is_same_v<T, std::remove_cvref_t<X>>
          && !std::is_same_v<T, std::unexpected<typename std::remove_cvref_t<X>::error_type>>
      )
@@ -1132,7 +1096,7 @@
      }
  }
  
-@@ -2933,13 +3625,13 @@
+@@ -2969,13 +3625,13 @@
          std::is_same_v<T, std::unexpected<typename X::error_type>>
          && std::is_same_v<X, std::expected<typename X::value_type, typename X::error_type>>
      )
@@ -1148,7 +1112,7 @@
      }
  
      return std::unexpected<typename X::error_type>(x.error());
-@@ -3004,7 +3696,7 @@
+@@ -3040,7 +3696,7 @@
  constexpr auto is_value( auto const& x, auto&& value ) -> bool
  {
      static_assert(!std::is_same_v<decltype(is(x, CPP2_FORWARD(value))), std::false_type>,
@@ -1157,7 +1121,7 @@
      return is(x, CPP2_FORWARD(value));
  }
  
-@@ -3112,19 +3804,41 @@
+@@ -3148,19 +3804,41 @@
      }
  
      //  In compiled Cpp2 code, this function will be called
@@ -1208,7 +1172,7 @@
      }
  
      finally_presuccess(finally_presuccess const&) = delete;
-@@ -3132,7 +3846,19 @@
+@@ -3168,7 +3846,19 @@
      void operator=    (finally_presuccess &&)     = delete;
  
  private:
@@ -1228,7 +1192,7 @@
      int  ecount = 0;
      bool invoke = true;
  };
-@@ -3279,6 +4005,17 @@
+@@ -3315,6 +4005,17 @@
          if constexpr (std::is_arithmetic_v<T>) {
              if (last < first) { last = first; }
          }
@@ -1246,7 +1210,7 @@
      }
  
      //  The value of an iterator or subscript out of the range
-@@ -3470,12 +4207,18 @@
+@@ -3506,12 +4207,18 @@
  ) -> range<std::common_type_t<T, U>>;
  
  //  Whether t is in the half-open [first, last), which needs only `<` and
@@ -1267,7 +1231,7 @@
  }
  
  template<typename T>
-@@ -3636,6 +4379,21 @@
+@@ -3672,6 +4379,21 @@
      return CPP2_FORWARD(a)[b];
  }
  
@@ -1289,7 +1253,7 @@
  
  namespace impl {
  
-@@ -3655,7 +4413,7 @@
+@@ -3691,7 +4413,7 @@
      {
          static_assert(
              program_violates_type_safety_guarantee<T, U>,
@@ -1298,7 +1262,7 @@
              );
      }
      else if constexpr (
-@@ -3678,7 +4436,7 @@
+@@ -3714,7 +4436,7 @@
              //  static_assert to reject the comparison is the right way to go.
              static_assert(
                  program_violates_type_safety_guarantee<T, U>,
@@ -1307,7 +1271,7 @@
                  );
          }
      }
-@@ -3698,9 +4456,9 @@
+@@ -3734,9 +4456,9 @@
  {
      static_assert(
          program_violates_type_safety_guarantee<decltype(t), decltype(u)>,
@@ -1319,7 +1283,7 @@
  }
  
  
-@@ -3717,9 +4475,9 @@
+@@ -3753,9 +4475,9 @@
  {
      static_assert(
          program_violates_type_safety_guarantee<decltype(t), decltype(u)>,
@@ -1331,7 +1295,7 @@
  }
  
  
-@@ -3736,9 +4494,9 @@
+@@ -3772,9 +4494,9 @@
  {
      static_assert(
          program_violates_type_safety_guarantee<decltype(t), decltype(u)>,
@@ -1343,7 +1307,7 @@
  }
  
  
-@@ -3755,13 +4513,12 @@
+@@ -3791,13 +4513,12 @@
  {
      static_assert(
          program_violates_type_safety_guarantee<decltype(t), decltype(u)>,
@@ -1359,7 +1323,7 @@
  //  A comparison with a non-negative literal of a signed type, which converts
  //  to either signedness without changing its value, rejects only bool operands;
  //  so the mixed-sign comparison warning does not apply
-@@ -3837,6 +4594,7 @@
+@@ -3873,6 +4594,7 @@
          !std::is_arithmetic_v<C> && !std::is_same_v<C, std::string>
          && requires { as<C>(x); }
          && !std::is_same_v<CPP2_TYPEOF(as<C>(x)), nonesuch_>
@@ -1367,7 +1331,7 @@
      )
  constexpr auto as() -> auto
  {
-@@ -3863,17 +4621,35 @@
+@@ -3899,17 +4621,35 @@
  template< typename C >
  constexpr auto as_( auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltype(auto)
  {
@@ -1406,7 +1370,7 @@
      }
      //  An `@enum` or `@flag_enum` value converts to an integer type as its
      //  underlying value does, so `c as int` of an `@enum<u8>` widens
-@@ -3890,15 +4666,17 @@
+@@ -3926,15 +4666,17 @@
      else if constexpr (is_narrowing_v<C, CPP2_TYPEOF(x)>) {
          static_assert(
              program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
@@ -1426,7 +1390,7 @@
      }
  #endif
      else if constexpr (
-@@ -3908,20 +4686,39 @@
+@@ -3944,20 +4686,39 @@
      {
          static_assert(
              program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
@@ -1469,7 +1433,7 @@
      }
      //  else, with the caller's location for an 'as' that checks at run time
      else if constexpr (requires { as<C>(CPP2_FORWARD(x) CPP2_SOURCE_LOCATION_ARG_AS); }) {
-@@ -3942,16 +4739,146 @@
+@@ -3978,10 +4739,13 @@
          if constexpr( std::is_same_v< CPP2_TYPEOF((as<C, x>())), nonesuch_ > ) {
              static_assert(
                  program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
@@ -1485,55 +1449,10 @@
      }
      else {
          return as_<C>(x);
+@@ -4034,6 +4798,87 @@
      }
  }
  
-+//  The value that an inspect alternative `is P as c` or `is P(a, b)` binds
-+//  (cppfrontier experiment `patterns`): `x as P` for a type `P`, and `x`
-+//  itself for a template `P`, whose `is` tests the type of `x`, or `nonesuch`
-+//  when `x` is not a specialization of `P`
-+template< typename C, typename X >
-+    requires requires (X& x) { as<C>(x); }
-+constexpr auto bound_value( X& x ) -> decltype(auto) {
-+#ifdef CPP2_NO_RTTI
-+    static_assert(
-+        !is_polymorphic_downcast_v<C, X>,
-+        "cpp2:downcast-without-rtti: 'as' cannot check a downcast with -fno-rtti, which disables dynamic_cast - if you're sure you want this, use `unchecked_cast<T>()` to explicitly force the cast"
-+        );
-+#endif
-+    return as<C>(x);
-+}
-+
-+template< template <typename...> class C, typename X >
-+constexpr auto bound_value( X& x ) -> decltype(auto) {
-+    if constexpr (specialization_of_template<X, C>) {
-+        return (x);
-+    }
-+    else {
-+        return nonesuch;
-+    }
-+}
-+
-+template< template <typename, auto> class C, typename X >
-+constexpr auto bound_value( X& x ) -> decltype(auto) {
-+    if constexpr (specialization_of_template_type_and_nttp<X, C>) {
-+        return (x);
-+    }
-+    else {
-+        return nonesuch;
-+    }
-+}
-+
-+template< template <auto...> class C, typename X >
-+constexpr auto bound_value( X& x ) -> decltype(auto) {
-+    if constexpr (specialization_of_template_nttp<X, C>) {
-+        return (x);
-+    }
-+    else {
-+        return nonesuch;
-+    }
-+}
-+
 +//  A UFCS call CPP2_UFCS(f)(obj)(params...): ufcs_function holds the lambda
 +//  that CPP2_UFCS(f) generates, and ufcs_receiver the object, so the object
 +//  is evaluated before the arguments, as in a member call obj.f(params...).
@@ -1618,7 +1537,7 @@
  } // impl
  
  
-@@ -3971,7 +4898,6 @@
+@@ -4053,7 +4898,6 @@
  //-----------------------------------------------------------------------
  //
  
@@ -1626,7 +1545,7 @@
  #define CPP2_UFCS_IDENTITY(...)  __VA_ARGS__
  #define CPP2_UFCS_REMPARENS(...) __VA_ARGS__
  
-@@ -4001,68 +4927,42 @@
+@@ -4083,68 +4927,42 @@
      #endif
  #endif
  
@@ -1718,7 +1637,7 @@
  
  
  //  GCC 10 doesn't support 'requires' in forward declarations in some cases
-@@ -4070,7 +4970,7 @@
+@@ -4152,7 +4970,7 @@
  //  Diagnostic: static_assert the other cases that can't be worked around
  #if !defined(__clang__) && defined(__GNUC__) && __GNUC__ == 10
      #define CPP2_REQUIRES(...) /* empty */

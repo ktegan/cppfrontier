@@ -192,7 +192,8 @@ or `&` and past a `(` that follows one. There is no lexing change.
 Diagnostics:
 
 - `type-operator-single`: `|` or `&` with an operand missing, as in
-  `x: int | = ...`. Outside a constraint, a `&` that ends a type, as in
+  `x: int | = ...` (`unexpected-type-token` for a `|` in a template
+  parameter). Outside a constraint, a `&` that ends a type, as in
   `x: int& = ...`, is the default `cpp1-reference-type` instead, reported
   as without the experiment: `* int&` at `int&`.
 - `type-operator-constraint`: `&` in a type position.

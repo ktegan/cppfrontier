@@ -1,0 +1,33 @@
+// The invalidated-view check (docs/language/invalidated-view.md): what a
+// function's borrow rules and markings do not keep, a function that calls it
+// may invalidate too: an unordered map's iterators, an erased element, and a
+// container inside the element that a member function returns.
+// errors-from: clang
+// expect-error: (24,18): error: p refers into u, which 'put(u, 2)' on line 23 may invalidate
+// expect-error: (28,18): error: q refers into m, which 'drop(m)' on line 27 may invalidate
+// expect-error: (32,18): error: r refers into n, which 'grow(n)' on line 31 may invalidate
+#include <iostream>
+#include <map>
+#include <unordered_map>
+#include <vector>
+
+inline void put(std::unordered_map<int, int>& m, int k) { m[k] = k; }
+inline void drop(std::map<int, int>& m) { m.erase(m.begin()); }
+inline void grow(std::map<int, std::vector<int>>& m) { m[1].push_back(1); }
+
+main: () = {
+    u: std::unordered_map<int, int> = ();
+    m: std::map<int, int> = ();
+    n: std::map<int, std::vector<int>> = ();
+    p := u.begin();
+    put(u, 2);
+    std::cout << p*.second << "\n";
+    m[1] = 1;
+    q := m[1]&;
+    drop(m);
+    std::cout << q* << "\n";
+    n[1].push_back(0);
+    r := n[1][0]&;
+    grow(n);
+    std::cout << r* << "\n";
+}

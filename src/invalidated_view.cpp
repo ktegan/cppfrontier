@@ -379,6 +379,8 @@ struct summary final {
     loans certain;
     // Those a change may end the lifetimes in, not only move or point elsewhere.
     loans lifetimes;
+    // Those a change invalidates the addresses in, not only iterators.
+    loans addresses;
     referents result;
     // The borrows it stores into the parts of its object or parameters:
     // each part stored into, and what the stored values refer into.
@@ -533,13 +535,12 @@ public:
         if (statement.kind == statement_kind::for_statement && loop != nullptr && &text == &loop->condition) {
             // A coroutine's frame reads what it keeps while the loop iterates it.
             auto iterated = contents(tree, *whole, value);
-            for (const auto& each : value.to) {
-                if (each.frame) add(iterated, {each});
-            }
+            if (frame_of(tree, *whole, value)) add(iterated, value.to);
             ranges_[&statement] = {std::move(iterated), spelled(tree, *whole), elements_refer(tree, *whole, value)};
         }
         if (statement.kind == statement_kind::return_statement) {
             report_returned(tree, *whole, value, reader);
+            report_returned_reference(tree, *whole, value, reader);
             if (summary_ != nullptr) returned(tree, *whole, value);
         }
         if (kind == flow::text_kind::initializer || kind == flow::text_kind::binding) {
@@ -655,6 +656,7 @@ public:
             report_unsequenced(reader);
             if (summary_ != nullptr) returned(tree, *whole, value);
             report_returned(tree, *whole, value, reader);
+            report_returned_reference(tree, *whole, value, reader);
         }
         walk.leave_function(state, declaration.span, context, flow::function_exit::end);
     }
@@ -945,9 +947,13 @@ private:
         if (summary_ != nullptr && depth > 0 && structure) {
             for (const auto& object : objects) {
                 if (!summarized(object)) continue;
-                add(summary_->invalidated, {object});
-                if (why->assumed.empty()) add(summary_->certain, {object});
-                if (lifetimes) add(summary_->lifetimes, {object});
+                // The owner whose structure changes, `depth` - 1 owners into the object.
+                auto changed = loans{object};
+                for (auto count = 1; count < depth; ++count) changed = owned(changed, false);
+                add(summary_->invalidated, changed);
+                if (why->assumed.empty()) add(summary_->certain, changed);
+                if (lifetimes) add(summary_->lifetimes, changed);
+                if (!positions) add(summary_->addresses, changed);
             }
         }
         const auto ending_object = [&](const loan& value) {
@@ -1081,17 +1087,17 @@ private:
             const auto why = place.assumed ? assumed(known, reason(callee.function, callee.dispatched)) : known;
             if (is_owner) {
                 const auto objects = place.path.empty() ? value.in : member_of(value.in, place.path);
-                end(facts, objects, static_cast<std::uint8_t>(place.depth + 1), false, conditional,
+                end(facts, objects, static_cast<std::uint8_t>(place.depth + 1), place.positions, conditional,
                     why, through, place.ends);
             }
-            if (!place.known && place.owns) end(facts, value.in, 1, false, conditional, why, through, place.ends);
+            if (!place.known && place.owns) end(facts, value.in, 1, place.positions, conditional, why, through, place.ends);
             if (place.depth == 0 || value.to.empty() || (is_owner && place.known) || (!is_owner && place.known && !pointer)) {
                 continue;
             }
             auto referred = *why;
             referred.referred = true;
             end_through(facts, value.to, static_cast<std::uint8_t>(place.depth - 1), conditional,
-                        std::make_shared<const ending>(std::move(referred)), place.ends);
+                        std::make_shared<const ending>(std::move(referred)), place.ends, place.positions);
         }
     }
 
@@ -1131,10 +1137,11 @@ private:
     // own, each pointer followed either to what an object owns or to what a
     // followed borrow refers into.
     auto end_through(facts& facts, const loans& objects, std::uint8_t hops, bool conditional,
-                     const std::shared_ptr<const ending>& why, bool lifetimes) -> void {
-        end(facts, objects, static_cast<std::uint8_t>(hops + 1), false, conditional, why, nullptr, lifetimes);
+                     const std::shared_ptr<const ending>& why, bool lifetimes, bool positions) -> void {
+        end(facts, objects, static_cast<std::uint8_t>(hops + 1), positions, conditional, why, nullptr, lifetimes);
         if (hops > 0) {
-            end_through(facts, values_of(facts, objects), static_cast<std::uint8_t>(hops - 1), conditional, why, lifetimes);
+            end_through(facts, values_of(facts, objects), static_cast<std::uint8_t>(hops - 1), conditional, why, lifetimes,
+                        positions);
         }
     }
 
@@ -1696,8 +1703,9 @@ private:
                 if (std::ranges::find(summarized->certain, value) == summarized->certain.end()) {
                     why = assumed(why, reason(callee.function, false));
                 }
-                end(reader.state.facts, ended, 1, false, reader.conditional, why, nullptr,
-                    std::ranges::find(summarized->lifetimes, value) != summarized->lifetimes.end());
+                const auto among = [&](const loans& objects) { return std::ranges::find(objects, value) != objects.end(); };
+                end(reader.state.facts, ended, 1, !among(summarized->addresses), reader.conditional, why, nullptr,
+                    among(summarized->lifetimes));
             }
         }
         const auto positions = callee.invalidates == invalidation::positions;
@@ -2056,6 +2064,37 @@ private:
             (how == "thrown" ? "throw" : "return") + " a copy of what it refers to" + capture_hint(*value) + kept_hint(*value)});
     }
 
+    // Reports a reference that `-> forward T`, `-> forward_ref _` or, for `p*`,
+    // `-> forward _` returns to an object that ends with the function, as `p*`
+    // for a `p` assigned `x&`. The translator reports one that it can tell
+    // without the flow of the function.
+    auto report_returned_reference(const expression_text& text, const expression& node, const referents& returned,
+                                   const reading& reader) -> void {
+        if (summary_ != nullptr || function_ == nullptr) return;
+        const auto form = return_form_of(*function_);
+        const auto& value_node = ungrouped(text.tokens, node);
+        const auto dereference = value_node.kind == expression_kind::postfix && text.tokens[value_node.op].text == "*";
+        if (form != return_form::declared_forwarding && form != return_form::deduced_forwarding_ref &&
+            !(form == return_form::deduced_forwarding && dereference)) {
+            return;
+        }
+        const auto value = first_shown(returned.in, [&](const loan& found) {
+            return ends_with_function(found, reader.state.facts);
+        });
+        const auto asserted = [&] {
+            const auto types = known_types{in_.input.program, scopes_};
+            return returns_into_function(text, &node, *function_, in_.input.program, scopes_, reader.point, false,
+                                         referents_of(*function_, scopes_, types));
+        };
+        if (value == returned.in.end() || (form == return_form::deduced_forwarding && asserted()) ||
+            !first_report(value->root, reader.statement, "escaping-borrow", reader.context)) {
+            return;
+        }
+        reader.context.diagnostics->push_back({"escaping-borrow", severity_of(*value), reader.statement,
+            "the returned reference refers into " + value->root->name +
+            ", which ends with the function - return a value, as '-> T'" + kept_hint(*value)});
+    }
+
     // Whether a summary can name `value` to its callers: a loan of a
     // parameter, a capture or the object.
     [[nodiscard]] auto summarized(const loan& value) const -> bool {
@@ -2103,14 +2142,18 @@ private:
         };
         switch (node.kind) {
         case expression_kind::name: return accessed(read_name(text, node, reader, writes, part));
-        case expression_kind::literal:
+        case expression_kind::literal: {
+            // The accesses in an interpolation, whose text ends here, are not compared.
+            const auto accesses = reader.accesses.size();
             for (auto index = node.first; index < node.last; ++index) {
                 if (text.tokens[index].kind != expression_token_kind::string) continue;
                 for (const auto& nested : interpolated_texts(text, index)) {
                     for (const auto& child : nested.root.children) read(nested, child, reader);
+                    reader.accesses.resize(accesses);
                 }
             }
             return result;
+        }
         case expression_kind::group: {
             auto items = std::vector<referents>{};
             return read_list(text, node, reader, items);

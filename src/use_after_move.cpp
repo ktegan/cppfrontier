@@ -254,6 +254,8 @@ struct move_function_data final {
     std::vector<std::pair<const scope_entry*, source_span>> postcondition_reads;
     // A constructor's leading member statements `m = x;`, which initialize `m`.
     std::set<statement_id> member_initializations;
+    // Its result may be a reference, `-> forward T`.
+    bool forwards = false;
 };
 
 using move_context = flow::walk_context<move_facts, move_function_data>;
@@ -339,11 +341,44 @@ public:
         return {join_moves(before.moves, moves)};
     }
 
+    // Whether `value` declares a local of a reference type, `r: cpp1_ref<T> = x`.
+    [[nodiscard]] auto declares_reference(const statement& value) const -> bool {
+        const auto* form = std::get_if<statement::declaration_form>(&value.form);
+        return form != nullptr && form->declaration &&
+            is_reference_type(form->declaration->type, scopes_, scopes_.at(value));
+    }
+
+    // Whether `value` declares a local whose constructor takes its first argument by reference,
+    // `inout` or `in`, as `s: S = (x);` for an `S` that refers into `x`.
+    [[nodiscard]] auto constructs_from_reference(const statement& value) const -> bool {
+        const auto* entry = scopes_.declared_by(value);
+        if (entry == nullptr) return false;
+        auto end = entry->span.begin;
+        end.column += static_cast<std::uint32_t>(entry->name.size());
+        const auto callee = in_.known.callee({0, {entry->span.begin, end}, node_kind::name}, in_.context);
+        return callee && callee->constructor && !callee->parameters.empty() &&
+            !takes_value(callee->parameters.front());
+    }
+
+    // Whether `entry`, which refers into a `referent`, is followed as linear:
+    // it owns its value, or is an `inout` or `out` parameter. `that` is not: a
+    // move function hands its obligation to `this`.
+    [[nodiscard]] auto may_be_linear(const scope_entry& entry, const move_local& local,
+                                     binding_referent referent) const -> bool {
+        return !local.named_return && referent == binding_referent::owned &&
+            entry.name != "that" &&
+            (entry.declaring_statement == nullptr || !declares_reference(*entry.declaring_statement));
+    }
+
     // Declares the moves of the local or parameter `entry` at loop depth
     // `loop_depth`. The moves are followed of one that owns its value or is
     // an `inout` or `out` parameter, when its type is known: when it is
     // linear, and with `use_after_move` unless it is a scalar.
-    auto declare(facts& facts, const scope_entry& entry, int loop_depth) const -> void {
+    auto declare(facts& facts, const scope_entry& entry, int loop_depth) -> void {
+        if (const auto tested = tested_.extract(&entry)) {
+            facts.moves.insert(scopes_, entry) = tested.mapped();
+            return;
+        }
         const auto* parameter = entry.declared_parameter;
         const auto* form = entry.declaring_statement != nullptr
             ? std::get_if<statement::declaration_form>(&entry.declaring_statement->form)
@@ -383,9 +418,7 @@ public:
             local.undecided = true;
             return;
         }
-        // `that` is not followed as linear: a move function hands its obligation to `this`.
-        decide(local, *type, !local.named_return && referent == binding_referent::owned &&
-                                 entry.name != "that");
+        decide(local, *type, may_be_linear(entry, local, referent));
     }
 
     // Analyzes `text`, which `statement` evaluates at `point`, in the order of
@@ -393,12 +426,56 @@ public:
     auto evaluate(walk& walk, const statement& statement, const parsed_expression& text,
                   path& state, const move_context& context, int loop_depth, flow::text_kind kind,
                   scope_point point) -> void {
+        // The bindings of a condition, which its later operands may mention.
+        auto bound = std::vector<const scope_entry*>{};
+        for (const auto& binding : bindings_of(statement, text)) {
+            const auto* entry = scopes_.declared_by(binding);
+            if (entry == nullptr) continue;
+            tested_.erase(entry);
+            declare(state.facts, *entry, loop_depth);
+            bound.push_back(entry);
+        }
         auto uses = uses_of_locals(text, state.facts, context, point,
-                                   kind == flow::text_kind::initializer, loop_depth,
+                                   kind == flow::text_kind::initializer &&
+                                       !declares_reference(statement) && !constructs_from_reference(statement) &&
+                                       !(statement.kind == statement_kind::return_statement &&
+                                         returns_reference(state.facts, returned_name(text, point), context)),
+                                   loop_depth,
                                    context.function != nullptr &&
                                        context.function->member_initializations.contains(
                                            statement.id));
+        // The body, where a binding is in scope, is reached when each operand of the `&&` chain held.
+        for (const auto* entry : bound) {
+            const auto found = uses.find(entry);
+            if (found == uses.end()) continue;
+            for (auto& use : found->second) {
+                const auto* chain = use.choices.empty() ? nullptr : use.choices.front().first;
+                if (chain == nullptr || !flow::is_short_circuit(text.tree(), *chain) ||
+                    text.tree().tokens[chain->children.front().last].text != "&&") {
+                    continue;
+                }
+                use.choices.erase(use.choices.begin());
+                use.in_values.erase(use.in_values.begin());
+            }
+        }
         analyze_text_moves(walk, statement.span, text, std::move(uses), state, context, false);
+        for (const auto* entry : bound) {
+            tested_.insert_or_assign(entry, state.facts.moves.at(entry));
+            state.facts.moves.erase(entry);
+        }
+    }
+
+    // The bindings of the condition `text` of the `if` or `while` statement `value`.
+    [[nodiscard]] static auto bindings_of(const statement& value, const parsed_expression& text)
+        -> std::span<const statement::binding> {
+        if (const auto* branch = std::get_if<statement::if_form>(&value.form); branch && &branch->condition == &text) {
+            return branch->bindings;
+        }
+        if (const auto* loop = std::get_if<statement::loop_form>(&value.form);
+            loop && &loop->condition == &text && value.kind == statement_kind::while_statement) {
+            return loop->bindings;
+        }
+        return {};
     }
 
     // A contract may not be evaluated, and its mentions never consume a linear value.
@@ -484,7 +561,8 @@ public:
     }
 
     // The postconditions read the locals they name, `return name;` consumes
-    // `returned_name`, and each linear value must have been consumed. The
+    // `returned_name`, unless it returns a reference to the caller's object, an `inout` or
+    // `out` parameter, and each linear value must have been consumed. The
     // defers see the name intact, since such a return copies a name a defer
     // mentions.
     auto left(facts& facts, source_span at, flow::function_exit exit, const scope_entry* returned_name,
@@ -498,12 +576,19 @@ public:
             }
         }
         if (const auto* found = facts.moves.find(returned_name);
-            found != nullptr && found->tracks_moves) {
+            found != nullptr && found->tracks_moves && !returns_reference(facts, returned_name, context)) {
             auto& local = facts.moves.edit(returned_name);
             local.moved = move_state::moved;
             local.moved_at = at;
         }
         report_unconsumed(facts.moves, context, 0);
+    }
+
+    // Whether returning `name` returns a reference to the caller's object.
+    [[nodiscard]] static auto returns_reference(const facts& facts, const scope_entry* name, const move_context& context)
+        -> bool {
+        const auto* found = facts.moves.find(name);
+        return found != nullptr && found->borrowed && context.function != nullptr && context.function->forwards;
     }
 
     // The functions known not to return; a Cpp1 line's `[[noreturn]]` declarations are not.
@@ -528,7 +613,7 @@ public:
 
     // Declares the named return values, which the body declares first, so
     // that the postconditions see them.
-    auto declare_named_returns(const ir_declaration& declaration, facts& facts) const -> void {
+    auto declare_named_returns(const ir_declaration& declaration, facts& facts) -> void {
         if (!declaration.function_statements) return;
         for (const auto& statement : declaration.function_statements->statements) {
             const auto* form = std::get_if<statement::declaration_form>(&statement->form);
@@ -573,7 +658,8 @@ public:
         const auto& tokens = text.tree().tokens;
         if (!tokens.empty() && tokens.front().text == "throw") return;
         const auto at = token_span(text, 0, declaration.span);
-        analyze_text_moves(walk, at, text, uses_of_locals(text, state.facts, context, point, true),
+        const auto reference = returns_reference(state.facts, returned_name(text, point), context);
+        analyze_text_moves(walk, at, text, uses_of_locals(text, state.facts, context, point, !reference),
                            state, context, false);
         walk.leave_function(state, at, context, flow::function_exit::end, returned_name(text, point));
     }
@@ -582,6 +668,8 @@ private:
     const move_inputs& in_;
     const scope_model& scopes_;
     std::set<move_report> reported_;
+    // The bindings of the condition last evaluated, as it leaves them for its body.
+    std::map<const scope_entry*, move_local> tested_;
 
     // The local a name at token `index` of `text` names.
     [[nodiscard]] auto name_at(const expression_text& text, std::size_t index, scope_point point) const
@@ -804,7 +892,11 @@ private:
                    !is_list_group(text.tree().tokens, *value)) {
                 value = &value->children.front();
             }
-            if (member_initialization) return value;
+            if (member_initialization) {
+                const auto& member = whole->children.front();
+                const auto* entry = is_single_name(member) ? name_at(text.tree(), member.first, point) : nullptr;
+                return entry != nullptr && is_reference_type(entry->type, scopes_, entry->point()) ? nullptr : value;
+            }
             const auto& target = whole->children.front();
             if (!is_single_name(target)) return nullptr;
             const auto* entry = name_at(text.tree(), target.first, point);
@@ -835,7 +927,10 @@ private:
                 passes = passes || (initialized != nullptr && value.text == &text.tree() &&
                                     is_single_name(*initialized) &&
                                     initialized->first == value.token);
-                if (!passes) passes = passes_by_value(value);
+                // A member's initializer `m = x` calls no assignment.
+                const auto initializes = member_initialization && value.text == &text.tree() &&
+                    value.call == whole_expression(text.tree());
+                if (!passes && !initializes) passes = passes_by_value(value);
             }
             // A call that refills a name assigns it; a linear value it would drop.
             const auto role = value.role == mention_role::read && local.tracks_moves &&
@@ -878,7 +973,7 @@ private:
                 result[target].push_back(std::move(read));
                 from = target;
             }
-        }, &in_.expressions);
+        }, &in_.expressions, {}, false, false, nullptr, true);
         return result;
     }
 
@@ -894,8 +989,7 @@ private:
         auto& local = const_cast<move_facts&>(facts).moves.edit(&entry);
         const auto referent = local.refers ? binding_referent_of(entry, scopes_)
                                            : binding_referent::owned;
-        decide(local, *type, !local.named_return && referent == binding_referent::owned &&
-                                 entry.name != "that");
+        decide(local, *type, may_be_linear(entry, local, referent));
     }
 
     // A value moved from is valid to use, though unspecified; a consumed
@@ -1023,6 +1117,8 @@ private:
                     severity_of(local), at, local.name +
                     (linear ? " is consumed" : " is moved") + " in a comprehension, whose guard "
                     "and value are evaluated once per element"});
+                // A later use reports no more of this move.
+                static_cast<void>(first_report(*entry, "moved-use", moved_at, context));
             }
             // A move and another use that can both be evaluated, unless the
             // other is read before the move or after an assignment that
@@ -1135,6 +1231,9 @@ auto analyze_function(const ir_declaration& declaration, const move_inputs& inpu
     for (const auto& initializer : declaration.member_initializers) {
         if (initializer.source) data.member_initializations.insert(*initializer.source);
     }
+    const auto form = return_form_of(declaration);
+    data.forwards = form == return_form::declared_forwarding || form == return_form::deduced_forwarding ||
+        form == return_form::deduced_forwarding_ref;
     context.function = &data;
     if (!declaration.function_statements) {
         analysis.analyze_expression_body(walk, declaration, state, context);

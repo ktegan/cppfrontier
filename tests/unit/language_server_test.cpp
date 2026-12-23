@@ -626,7 +626,6 @@ TEST_CASE("language server resolves members of deduced objects and inspect bindi
         "    _ = inspect p -> int { is (x, y) = x; is _ = 0; };\n"
         "}\n"};
     auto options = cppfrontier::translation_options{};
-    REQUIRE(options.experiments.enable("patterns"));
     cppfrontier::language_server server{options};
     server.open_document({"file:///deduced.cpp2", 1, source});
     REQUIRE(server.diagnostics("file:///deduced.cpp2", 1).empty());

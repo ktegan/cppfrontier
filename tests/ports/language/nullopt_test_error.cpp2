@@ -2,9 +2,10 @@
 // std::nullopt_t, so testing for one is constant false; `is void` tests
 // for no value. Upstream emits the false test.
 // errors-from: clang
-// expect-error: (10,58): error: 'is std::nullopt_t' is never true for a std::optional; write 'is void' to test for no value
-// expect-error: (15,17): error: 'is std::nullopt_t' is never true for a std::optional; write 'is void' to test for no value
-// expect-error: (16,19): error: 'is ::std::nullopt_t' is never true for a std::optional; write 'is void' to test for no value
+// expect-error: (11,58): error: 'is std::nullopt_t' is never true for a std::optional; write 'is void' to test for no value
+// expect-error: (16,17): error: 'is std::nullopt_t' is never true for a std::optional; write 'is void' to test for no value
+// expect-error: (17,19): error: 'is ::std::nullopt_t' is never true for a std::optional; write 'is void' to test for no value
+// expect-error: (19,19): error: 'is std::nullopt_t' is never true for a std::optional; write 'is void' to test for no value
 #include <optional>
 O: type == std::optional<std::string>;
 f: (o: O) -> std::string = inspect o -> std::string { is std::nullopt_t = "none"; is _ = "some"; };
@@ -14,5 +15,7 @@ main: () = {
     n: std::nullopt_t = std::nullopt;
     a := opt is std::nullopt_t;
     b := (opt) is ::std::nullopt_t;
-    std::cout << a << b << (n is std::nullopt_t) << "\n";
+    alias: O = ();
+    c := alias is std::nullopt_t;
+    std::cout << a << b << c << (n is std::nullopt_t) << "\n";
 }

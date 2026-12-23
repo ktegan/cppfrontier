@@ -5,14 +5,17 @@ Part of the default language ([`LANGUAGE.md` "Returns"](../LANGUAGE.md#returns))
 ## What it enables
 
 A `-> forward` function returns a reference, so it must not return a
-reference into a local or an `in`, `copy` or `move` parameter, which die
-when the function returns. The translator follows the returned expression
+reference into a local, a `copy` or `move` parameter, or an `in` parameter
+of a type passed by value, as `int`, which die when the function returns.
+The translator follows the returned expression
 from its leading name through member accesses, subscripts, calls, postfix
 operators, `as` casts, parentheses and `move` and `forward`, up to a postfix `*`, which dereferences and so
-leaves the object. For a local `s` or `v`, `return s;`, `return s.x;`,
+leaves the object unless the pointer or iterator is known to refer into
+one that dies too. For a local `s` or `v`, `return s;`, `return s.x;`,
 `return v[0];` and `return s.get();` refer into it. `return it*.second;`,
-`return (p*).x;` and `return p*;` do not, so the result can be a reference
-through a local iterator or a pointer parameter.
+`return (p*).x;` and `return p*;` do not when `it` or `p` refers elsewhere, so
+the result can be a reference through a local iterator or a pointer
+parameter.
 
 Upstream cppfront checks the leading name only: it rejects every postfix
 chain that starts with a local or such a parameter, such as `it*.second`,
@@ -34,7 +37,8 @@ separates the two in the common cases: a dereference leaves the object,
 while a member access, subscript or call stays in it. The translator has no
 type information, so the rule is still an approximation: `return s[0];` for
 a local `std::span` `s` is rejected though the element outlives the
-function, and `return p*;` for a local pointer `p` to a local is accepted.
+function, and `return p*;` for a local pointer `p` assigned the address of a local
+after its declaration is accepted.
 
 ## Prior art
 
@@ -114,11 +118,23 @@ fv.cpp2:3:5: error: a 'forward' return cannot return a reference into a local va
   followed through member accesses, subscripts, calls, postfix operators,
   `as` casts, parentheses and `move` and `forward`, up to a postfix `*`.
 - In a `-> forward T` or `-> forward_ref _` function, a `return` statement
-  or an expression body that refers into a non-static local or an `in`,
-  `copy` or `move` parameter is rejected. Such a function also may not
+  or an expression body that refers into a non-static local, a `copy` or
+  `move` parameter, or an `in` parameter of a type passed by value, as
+  `int`, is rejected. An `in` parameter of a class or a template
+  parameter's type is a reference, so
+  `(x: std::string) -> forward const std::string = x` is accepted. Such a function also may not
   return a temporary: a list is rejected, and any other returned value is
   checked by `static_assert(std::is_reference_v<decltype((expr))>)` in the
   generated Cpp1.
+- Past a postfix `*`, a local pointer or iterator refers into what its
+  initializer does, `p := x&` or `it := v.begin()`, so `return p*;` is
+  rejected for a local `x` (`forward-return-reference`). The
+  typed checks follow one that is assigned later through the flow of the
+  function: `p := x&; p = g&; return p*;` is accepted for a namespace-scope `g`, and
+  `p := g&; p = x&; return p*;` is `escaping-borrow`, `the returned reference
+  refers into x, which ends with the function - return a value, as '-> T'`,
+  also when only some paths assign `x&`, and for a returned `p*` in a
+  `-> forward _` function.
 - In a `-> forward _` function or an expression body without a return
   type, which deduce a value or a reference from the returned expression's `decltype`, a return into a
   local or a `copy` or `move` parameter is checked by the generated Cpp1,
@@ -129,8 +145,8 @@ fv.cpp2:3:5: error: a 'forward' return cannot return a reference into a local va
 - `inout`, `out` and `forward` parameters and `this`, the caller's
   objects, can be returned.
 - `forward-return-reference`: a return in a `-> forward T` or
-  `-> forward_ref _` function refers into a local or an `in`, `copy` or
-  `move` parameter, or is a list.
+  `-> forward_ref _` function refers into a local, a `copy` or `move`
+  parameter, or an `in` parameter of a type passed by value, or is a list.
 
 Tests:
 [`forward_return_through_dereference.cpp2`](../../tests/ports/language/forward_return_through_dereference.cpp2),

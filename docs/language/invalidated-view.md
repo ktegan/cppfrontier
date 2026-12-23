@@ -153,8 +153,10 @@ The check follows what each local holder's borrows refer into:
 
 A use of a holder after what its borrows refer into is invalidated is
 reported as a use of a borrow is, except where it uses none of them: a
-member that is not a borrow, `h.count`, or a member function call whose
-result borrows nothing other than `operator()`, `views.size()` or `views.clear()`. Reading an
+member that is not a borrow, `h.count`, or, for a holder that is not itself
+a borrow (Inference), as a container of views, a member function call whose
+result borrows nothing other than `operator()`, `views.size()` or
+`views.clear()`. Reading an
 element, `views[0]`, iterating it, copying it, passing it and calling a
 closure, also through a `std::function`, `g()`, are uses. An element read from it, `sv := views[0]`, refers into
 what the holder's borrows do. A holder's part is stored into without
@@ -274,12 +276,18 @@ scope guard's does. The check follows no other use of that object.
 
 A call is decided by its rule in a borrow rules file, then the markings
 on its declaration (`gsl::lifetime_const`, `cpp2::invalidates`), then its
-body. Bodies cannot show what a library guarantees beyond the code, as a
+body, also where another body makes the call: a function whose body calls
+`m.insert(x)` on a `std::map&` keeps the map's borrows. Bodies cannot show what a library guarantees beyond the code, as a
 map's insertion keeping existing nodes in place; the rules file says it.
 A summary is made once per function, and only for a call on an owner
 that a live borrow refers into. A Cpp2 function of this program is
 summarized by the check itself, from its Cpp2 body, with the members it
-changes.
+changes and how many owners deep.
+
+A public member function of an owner may return a reference, pointer or
+iterator whose place its body does not show, as a hash table's `m[k]`. The
+result then refers to what the owner owns, an element, so `m[k] = x` in a
+body keeps the borrows of `m`'s other elements.
 
 Placement new, as `std::construct_at` does, initializes the object its
 address points to: a pointer it initializes stores a borrow there, so
@@ -769,7 +777,9 @@ The check trusts that:
   view onto a stack and pops it before returning, would have no fix.
 - A borrow stored into an object that is not a local (a namespace-scope
   object, an object reached through a pointer the function was not
-  given) is not followed. A holder's borrows are one set for all its
+  given) is not followed. `escaping-store` reports a store of a borrow
+  that ends with the function into a namespace-scope or `static` object,
+  but not one that a Cpp2 body makes into an object declared in Cpp1. A holder's borrows are one set for all its
   parts, and so are those of `this`'s pointer members in its methods, of
   a closure called away from where it was made and of a local holder in a
   Cpp1 body: a change through `a*` invalidates a borrow of `b*`'s
@@ -777,9 +787,8 @@ The check trusts that:
 - A borrow constructed from an owner by a constructor whose body is not
   known here, or that stores elsewhere than into its members and what
   they own, is taken to view the owner's elements, as `std::span` does.
-- A container of iterators and a parameter that keeps a borrow without
-  `lifetime_capture_by` are not followed, nor is a coroutine's result
-  stored into a container, `gens.push_back(chars(s))`.
+- A coroutine's result stored into a container, `gens.push_back(chars(s))`,
+  is not followed.
 - A Cpp1 body is followed through its pointers and references only: a
   view it makes, as `std::string_view(s)` stored into a namespace-scope
   container, and what a parameter taken by value refers into are not
@@ -801,7 +810,8 @@ The check trusts that:
 - `invalidated-view`: `p refers into v, which 'v.push_back(4)' on line 6
   may invalidate`, or `... declared on line N, whose scope has ended`, or
   `... which 'move v' on line N moves from`.
-  The object named is the local the borrow refers into, also when the
+  The object named is the local the borrow refers into, or the part of it
+  that the change names, `c.d`, also when the
   change reaches it through another name: `e refers into v, which
   'pp**.push_back(3)' on line 9 may invalidate`. For a coroutine's result,
   `k refers into s, which 's = "y"' on line 8 changes - the coroutine that
@@ -811,8 +821,9 @@ The check trusts that:
   refer into v, which ...` when the borrow may refer into another object
   that did not change.
 - `range-invalidated`: `'v.push_back(e)' changes v, the range of the
-  enclosing for loop over v, which invalidates its iteration`; with a
-  callee that only may change it, `may change`. For a coroutine,
+  enclosing for loop over v, which invalidates its iteration`; for a
+  change on some path only, or of an object that only may be the range,
+  `may change`. For a coroutine,
   `'s.push_back(c)' changes s, which the coroutine of the enclosing for
   loop over chars(s) reads - take that parameter of the coroutine by value,
   or change s after the loop`.
@@ -830,7 +841,7 @@ known here, ...`. One of a borrow assumed kept adds to its fix `; o is
 only assumed to keep v: the constructor that made it is not known here,
 stores elsewhere than into its object, or makes a class not marked
 'gsl::Pointer' - define the constructor where it is seen, take that
-parameter by const reference if it does not keep it, or mark the class
+parameter by value if it does not keep it, or mark the class
 'gsl::Pointer' if it does`.
 - `owned-borrow`: `'std::unique_ptr' takes ownership of what x& points
   to, in x, whose scope or owner ends it too - give it only a pointer that
@@ -844,7 +855,10 @@ parameter by const reference if it does not keep it, or mark the class
   given to a function that makes no owner, as `std::free(p)`, points to no
   object: a later use is `invalidated-view`, `p points to what
   'std::free(p)' on line 4 ended - give p a new value before this use`.
-- `escaping-borrow`: `the returned value refers into x, which ends with
+- `escaping-borrow`: `the returned reference refers into x, which ends with
+  the function - return a value, as '-> T'` for the result `p*` of a
+  `-> forward T` or `-> forward _` function where `p` was assigned `x&`, and `the returned
+  value refers into x, which ends with
   the function - return a copy of what it refers to` for a returned value
   of a type that may refer, or a function expression, that refers into a
   local or a parameter taken by value, other than into what it owns

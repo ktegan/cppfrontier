@@ -1,0 +1,41 @@
+// Experiment linear with a reference local: it refers into another object, so
+// it neither consumes that object nor has a value of its own to consume. So do
+// a reference member and the forward return of an `inout` parameter.
+// flags: -experiment=linear
+#include <iostream>
+
+Handle: @linear type = {
+    public id: int;
+    operator=: (out this, id_: int) = { id = id_; }
+    release: (move this) = { }
+}
+
+view: (v: Handle) = {
+    r: cpp1_ref<const Handle> = v;
+    std::cout << r.id;
+}
+
+change: (inout v: Handle) = {
+    r: cpp1_ref<Handle> = v;
+    r.id = 2;
+}
+
+same: (inout v: Handle) -> forward Handle = { return v; }
+
+View: type = {
+    r: cpp1_ref<Handle>;
+    operator=: (out this, inout v: Handle) = { r = v; }
+    shown: (this) -> int = r.id;
+}
+
+main: () = {
+    h := Handle(1);
+    view(h);
+    change(h);
+    r: cpp1_ref<const Handle> = h;
+    std::cout << r.id;
+    same(h).id = 3;
+    s: View = (h);
+    std::cout << s.shown() << "\n";
+    (move h).release();
+}

@@ -76,14 +76,17 @@ main: () = {
 ```
 
 Each declaration becomes a structured binding, the `_` becomes a generated
-name, and each name's last use is forwarded:
+name, and each name's last use is forwarded (`cpp2::impl::last_use_forward`,
+in full `last_use_forward<decltype(key), cpp2::impl::any_owner<...>>(key)`, where
+another value the statement uses may own what `key` refers into):
 
 ```cpp
     for (auto const& line : (std::vector<std::string>{"color=red", "size=10", "color=blue"})) {
         auto [key, value] = split(line);
         [[maybe_unused]] auto [__cpp2_unused_16_10, added] = CPP2_UFCS(try_emplace)(settings)(key, value);
         if (!CPP2_FORWARD(added)) {
-            std::cout << "ignored " << CPP2_FORWARD(key) << "=" << CPP2_FORWARD(value) << "\n";
+            std::cout << "ignored " << cpp2::impl::last_use_forward<...>(key)
+                      << "=" << cpp2::impl::last_use_forward<...>(value) << "\n";
         }
     }
     for (auto const& entry : CPP2_FORWARD(settings)) {
@@ -146,7 +149,8 @@ constructor.
 
 - The initializer is evaluated once into a hidden object, as with
   `auto [...] = e;`, and each name refers to one of its elements. The
-  hidden object is a copy of a named value, or the result itself when the
+  hidden object is a copy of a named value, moved from it at its definite
+  last use, or the result itself when the
   initializer is a call or other temporary.
 - Each name is a local of the enclosing block for lookup and
   initialization. Its definite last use, including `return a;`, is

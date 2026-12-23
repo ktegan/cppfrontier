@@ -3,7 +3,7 @@
 // is another type's case, which covers none of the subject's, also for the
 // subject `this` in the template. An inspect in a template is checked in each
 // instantiation, so `any<int>` covers its subject and `any<double>` does not.
-// flags: -experiment=adt -experiment=patterns
+// flags: -experiment=adt
 // errors-from: clang
 // expect-error: inspect of 'Opt<double>' does not cover Opt<double>::none - add alternatives or 'is _'
 // expect-error: inspect of 'Opt<double>' does not cover Opt<double>::some, Opt<double>::none - add alternatives or 'is _' (in `Opt<double>::or_else`)

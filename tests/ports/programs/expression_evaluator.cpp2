@@ -5,7 +5,7 @@
 // errors propagated by `?` from functions whose return type is a Cpp2
 // alias, a defer that restores a depth counter, and a comprehension.
 // Upstream: none of these experiments.
-// flags: -experiment=adt -experiment=patterns -experiment=condition-bindings -experiment=try-operator -experiment=defer -experiment=comprehension
+// flags: -experiment=adt -experiment=try-operator -experiment=defer -experiment=comprehension
 #include <expected>
 #include <iostream>
 #include <memory>

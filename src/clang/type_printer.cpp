@@ -175,6 +175,7 @@ private:
                 value->template_arguments()[0].getKind() == TemplateArgument::Type) {
                 return type(value->template_arguments()[0].getAsType());
             }
+            if (name == "std::type_identity_t") return type(value->getAliasedType());
             if (reserved(name) || name.empty()) return type(value->getAliasedType());
         }
         if (!value->isTypeAlias() && !value->isDependentType()) {

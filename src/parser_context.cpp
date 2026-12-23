@@ -1849,6 +1849,16 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
     const auto expanded = [&](const expression& node) {
         return node.kind == expression_kind::postfix && tree.tokens[node.op].text == "...";
     };
+    const auto inspected = [&](const auto& self, const expression& node) -> std::optional<std::size_t> {
+        if (node.kind == expression_kind::inspect && !node.children.empty() && expanded(node.children.front())) {
+            return node.children.front().op;
+        }
+        for (const auto& child : node.children) {
+            if (const auto found = self(self, child)) return found;
+        }
+        return std::nullopt;
+    };
+    if (const auto found = inspected(inspected, root)) return problem("expansion-value", *found);
     const auto* last = &root;
     auto value = !statement;
     while ((last->kind == expression_kind::binary || last->kind == expression_kind::prefix ||
@@ -2399,13 +2409,12 @@ auto token_cursor::expression_end(std::size_t begin, std::size_t end) const -> s
     return tree_token_position(tree, *found, begin, end).value_or(end);
 }
 
-// Experiment `condition-bindings`: each binding must be a name, bound once
+// Each binding of a condition must be a name, bound once
 // in the text, and its pattern test an operand of the top-level `&&` chain
 // of an `if` or `while` condition.
 auto token_cursor::check_pattern_tests(const parsed_expression& value, std::size_t begin,
                                        std::size_t end,
                                        std::vector<statement::binding>* bindings) -> void {
-    if (!experiment_enabled("condition-bindings")) return;
     const auto& tree = value.tree();
     const auto& tokens = tree.tokens;
     auto operands = std::vector<const cppfrontier::expression*>{};

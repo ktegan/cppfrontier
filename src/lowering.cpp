@@ -730,7 +730,7 @@ auto braced_call(const type_id& type, std::string_view value,
 
 // The value of the alias `declaration`, which knows where it is written.
 auto written_alias(const ir_declaration& declaration) -> parsed_expression {
-    return parsed_expression{declaration.alias, false, false, false, declaration.alias_begin};
+    return parsed_expression{declaration.alias, false, false, declaration.alias_begin};
 }
 
 // Where the value of the alias `declaration` is written, or nothing.
@@ -1735,8 +1735,7 @@ auto generated_suffix(const statement& statement) -> std::string {
         std::to_string(statement.span.begin.column);
 }
 
-// Whether a condition holds a pattern test (experiment `condition-bindings`),
-// which may bind no names, as in `v is T(_)`.
+// Whether a condition holds a pattern test, which may bind no names, as in `v is T(_)`.
 auto has_pattern_test(const expression& node) -> bool {
     return node.kind == expression_kind::pattern_test ||
         std::ranges::any_of(node.children, [](const expression& child) {
@@ -1807,7 +1806,7 @@ auto leaves(const statement_list& body) -> bool {
     }
 }
 
-// An `if` whose condition binds (experiment `condition-bindings`): a nested
+// An `if` whose condition binds: a nested
 // `if` for each pattern test and each run of other operands, and with an
 // `else`, a flag that the body sets. A body that `leaves` needs no flag: the
 // `else` body follows the nested `if`s, so the Cpp1 compiler sees when both end.
@@ -1883,7 +1882,7 @@ auto render_bound_if(const statement& statement, const cpp1_expression_options& 
     if (wrap) output += indent(depth) + "}\n";
 }
 
-// A `while` whose condition binds (experiment `condition-bindings`): a
+// A `while` whose condition binds: a
 // `for (;; next)` whose body tests each operand in turn, leaving the loop
 // when one fails, and declares the bindings of each pattern test.
 auto render_bound_while(const statement& statement,
@@ -2899,7 +2898,8 @@ auto function_return_type(const ir_declaration& declaration,
 // Whether the function's Cpp1 return type is `void`.
 auto returns_cpp1_void(const ir_declaration& declaration, const lowering_context* context) -> bool {
     const auto discarded = lowering_detail::discarded_tags{};
-    return function_return_type(declaration, context) == "void";
+    const auto type = function_return_type(declaration, context);
+    return type == "void" || type.starts_with("std::void_t<");
 }
 
 auto function_prolog(const ir_declaration& declaration) -> std::string {
@@ -3836,7 +3836,7 @@ auto initializer_value(const ir_declaration::member_initializer& base,
             begin = text.position_of(static_cast<std::size_t>(equals + 1 - text.tokens.begin()));
         }
     }
-    return parsed_expression{std::move(value), false, false, false, begin};
+    return parsed_expression{std::move(value), false, false, begin};
 }
 
 // Whether a base's value is `that` or `(that)`, a copy or move from `that`.
@@ -4339,7 +4339,7 @@ auto alias_decider::complete_in(const ir_declaration& scope, const ir_declaratio
 auto alias_decider::in_size_operand(const ir_declaration& member,
                                     const declaration_binding& binding) const -> bool {
     if (!member.alias_begin) return false;
-    const auto value = parsed_expression{member.alias, false, false, false, member.alias_begin};
+    const auto value = parsed_expression{member.alias, false, false, member.alias_begin};
     const auto& tokens = value.tree().tokens;
     const auto at = binding.name->span.begin;
     for (std::size_t index = 2; index + 1 < tokens.size(); ++index) {

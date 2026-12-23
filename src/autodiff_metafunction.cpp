@@ -1899,7 +1899,7 @@ private:
                       value.to_string());
         }
         if (ctx.is_reverse()) {
-            ctx.error("AD: Alpha limitiation now reverse mode for prefix operators.");
+            ctx.error("AD: Alpha limitation: no reverse mode for prefix operators.");
         }
         auto handler = expression_handler{ctx};
         handler.traverse(value.child(0));
@@ -1927,7 +1927,7 @@ private:
             return;
         }
         if (ctx.is_reverse()) {
-            ctx.error("AD: Alpha limitiation now reverse mode for member access: " +
+            ctx.error("AD: Alpha limitation: no reverse mode for member access: " +
                       value.to_string());
         }
         auto access = form.primary.to_string();
@@ -2070,7 +2070,7 @@ public:
             // The backprop pass follows the primal pass, so a reverse derivative
             // cannot return before the end.
             if (ctx.is_reverse() && &value != last) {
-                ctx.error("AD: Alpha limitiation now reverse mode for a return before the end "
+                ctx.error("AD: Alpha limitation: no reverse mode for a return before the end "
                           "of the function.");
             }
             const auto& text = value.as<statement::expression_form>().text;
@@ -2096,7 +2096,7 @@ public:
         case statement_kind::break_statement:
         case statement_kind::continue_statement: {
             if (ctx.is_reverse()) {
-                ctx.error("AD: Alpha limitiation now reverse mode for break or continue.");
+                ctx.error("AD: Alpha limitation: no reverse mode for break or continue.");
             }
             const auto& label = value.as<statement::jump_form>().label;
             diff += std::string{value.kind == statement_kind::break_statement ? "break" : "continue"} +
@@ -2531,7 +2531,7 @@ private:
         const auto is_while = value.kind == statement_kind::while_statement;
         const auto is_do = value.kind == statement_kind::do_statement;
         if (ctx.is_reverse()) {
-            ctx.error("AD: Alpha limitiation now reverse mode for while, do while or for.");
+            ctx.error("AD: Alpha limitation: no reverse mode for while, do while or for.");
         }
         const auto& next = form.next.source();
         const auto label = form.label.empty() ? std::string{} : form.label + ": ";

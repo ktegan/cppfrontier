@@ -8,7 +8,7 @@
 namespace cppfrontier {
 
 // Lowering choices that depend on what a callee is, which only a compile of
-// the lowered program can tell (decisions 43 and 48). The first round lowers
+// the lowered program can tell (decisions 43, 46 and 48). The first round lowers
 // with none: every definite last use is moved, and a function expression
 // whose body only may change a capture is not `mutable`. Each later round
 // lowers with the choices the rounds before it found; the last round the

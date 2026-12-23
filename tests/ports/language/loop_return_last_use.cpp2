@@ -1,7 +1,8 @@
 // Source: functions.md "definite last use": a mention inside a loop whose
 // paths all reach a `return` or `throw` without another mention is a last
 // use, as the loop does not run again; one followed by `break`, `continue` or
-// the end of the body is not. Upstream copies at each mention in a loop.
+// the end of the body is not. A mention in the loop's condition
+// changes neither. Upstream copies at each mention in a loop.
 Noisy: type = {
     operator=: (out this) = { }
     operator=: (out this, that) = { std::cout << "copy "; }
@@ -17,7 +18,16 @@ f: (copy n: Noisy, k: int) -> int = {
     }
     return -1;
 }
+sink: (move s: std::string) = { std::cout << s << " "; }
+in_condition: (copy s: std::string) -> int = {
+    while s.ssize() > 0 {
+        sink(s);
+        return 1;
+    }
+    return 0;
+}
 main: () = {
     n: Noisy = ();
     std::cout << f(n, 1) << "\n";
+    std::cout << in_condition("sunk") << "\n";
 }

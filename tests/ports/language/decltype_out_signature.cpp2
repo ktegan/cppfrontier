@@ -1,8 +1,17 @@
 // Source: declarations.md "deferred initialization": `decltype(x)` of an `out`
 // parameter is its declared type, also in the function's own signature: a
-// later parameter, the return type and the `requires` clause.
+// later parameter, the return type and the `requires` clause, and as the
+// scope of `decltype(x)::member`.
 f: (out x: int, y: std::vector<decltype(x)>) -> decltype(x) = { x = 1; return y[0] + x; }
 g: <T> (out x: T) -> T requires std::is_same_v<decltype(x), int> = { x = 2; return x; }
+k: (out v: std::vector<int>, n: decltype(v)::size_type) -> decltype(v)::value_type = {
+    v = (4, 5);
+    return v[n];
+}
+t: <T> (out v: T, n: std::vector<type decltype(v)::value_type>) -> decltype(v)::value_type = {
+    v = n;
+    return v[0];
+}
 main: () = {
     a: int;
     b: int;
@@ -12,5 +21,9 @@ main: () = {
     std::cout << f(out a, v);
     std::cout << g(out b);
     std::cout << h(out c);
-    std::cout << " " << a << b << c << "\n";
+    std::cout << " " << a << b << c;
+    d: std::vector<int>;
+    e: std::vector<int>;
+    w: std::vector<int> = (7);
+    std::cout << " " << k(out d, 1) << t(out e, w) << "\n";
 }

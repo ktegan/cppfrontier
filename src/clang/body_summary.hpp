@@ -66,7 +66,9 @@ namespace cppfrontier {
 // read as part of the body that writes it, a generic lambda's as its call
 // operator's specializations. Assigning a pointer
 // to an operand's object to a part of an operand, or initializing a member,
-// or by placement new an object, with one, stores a borrow.
+// or by placement new an object, with one, stores a borrow. What a
+// function's borrow markings say, by a rule or attribute, is taken in place of
+// what its body does.
 class body_summaries final {
 public:
     static constexpr std::size_t depth_limit = 24;

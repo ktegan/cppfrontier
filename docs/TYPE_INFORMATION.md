@@ -7,7 +7,7 @@ A type reaches a rule from one of three places.
   and resolved callees back to Cpp2 source (`src/facts.hpp`). The typed
   checks (`src/check/`, [Safety checks](#safety-checks)) read those facts in
   each instantiation, and Clang's own errors are reported at the Cpp2
-  tokens. Clang's decision round (decisions 43 and 46) lowers a
+  tokens. Clang's decision round (decisions 43, 46 and 48) lowers a
   translation again where a last-use move makes a call ill-formed or a
   function expression emitted without `mutable` changes a capture, until a
   parse makes no new decision, for at most five parses (`max_rounds`); the
@@ -58,8 +58,8 @@ an `@impl` or `@given` of a header's `@trait` is checked as one of the
 file's own. Clang's facts cover a header's code too: the typed checks run
 on each header's program in the translation that includes it, and report
 in the header. A typed check of the file reads a header's Cpp2 type as a
-Cpp2 type, as `dangling-view` a constructor's parameters, `patterns` a
-sum type's cases and `linear` a `@linear` type, and a header's function or
+Cpp2 type, as `dangling-view` a constructor's parameters,
+`inspect-exhaustiveness` a sum type's cases and `linear` a `@linear` type, and a header's function or
 constant as one of the file's: `dangling-view` follows a call into it,
 `exclusivity` checks a call of it, the pointer a call of it returns is no
 Cpp1 function's to offset (`pointer-arithmetic`), and `narrowing-assignment`
@@ -188,30 +188,35 @@ with `==`.
   `J(std::initializer_list<J>)`, makes `v` its one element; `x := v` copies
   it. An assignment `w = (v)` to any target is
   `cpp2::impl::assign_one(w, v)`, which tests the types in Cpp1 and copies a
-  `v` of `w`'s type.
+  `v` of `w`'s type, or `w = { v }` for a constant `v` and a target not
+  declared with a Cpp2 type.
 - **First assignment of a deferred local.** The construction form is chosen
   by syntax: a braced list is `construct_from` a lambda that returns
-  `std::type_identity_t<T>{...}`,
+  `std::type_identity_t<T>{...}`, as is a constant,
   a value of a `T` spelled as an arithmetic type (a fundamental type, or a
   Cpp2, `<cstdint>` or `<cstddef>` alias) is
-  `construct(std::type_identity_t<T>{value})`, and anything else is
-  `.construct(value)`. Narrowing and aggregate checks come
+  `construct(std::type_identity_t<T>{value})`, a value of a `T` that may have
+  an initializer_list constructor is `construct_from` a lambda that returns
+  `cpp2::impl::braced<T>(value)`, and anything else is `.construct(value)`. Narrowing and aggregate checks come
   from the Cpp1 compiler.
 - **Calls that do not return.** A call ends a path only for a fixed list of
   functions and a function a Cpp1 line of the file declares `[[noreturn]]`
   (LANGUAGE.md, "Every path returns a value"); the attribute of a function
   declared in a header is not visible, so a call of one joins the
-  following path. `let-else` counts only `return`, `throw`, `break`,
-  `continue` and the fixed list as leaving the block.
-- **Returning on every path** is checked without the result type: only a
-  function whose result type is written and whose body returns a value
-  somewhere, so an alias of `void` or `std::void_t<T>` with an empty body is
-  not checked.
+  following path. `let-else` counts the same calls as leaving the block, with
+  `return`, `throw`, `break`, `continue` and a `while true` loop that no
+  `break` leaves.
+- **Returning on every path** is checked without the result type from Clang:
+  a function whose result type is written is checked when its body returns a
+  value somewhere, or when the type is visibly not `void` (another
+  fundamental type, a pointer, a type declared here or `forward T`), so an
+  alias of `void` or `std::void_t<T>` with an empty body is not checked.
 - **Default constructibility** of a type (#1071) is not diagnosed.
-- **List assignments.** `v = ()` and `v = (a, b)` are `v = T{}` and
-  `v = T{a, b}` only for a `v` declared with its type `T`; to a deduced
-  local, `d := Box<int>(5);`, they are `d = {}` and `d = {a, b}`, which a
-  converting assignment takes (`()` as `0` for one from `int`).
+- **List assignments.** `v = ()` is `cpp2::impl::assign_default(v)` and
+  `v = (a, b)` is `v = CPP2_TYPEOF(v){a, b}`, for a declared and a deduced
+  `v`, so the Cpp1 compiler supplies the type; only a target of a type
+  declared here without an assignment from its own type takes `{a, b}` by a
+  converting assignment.
 
 ## Safety checks
 
@@ -220,8 +225,9 @@ The checks below are typed checks (`src/check/operand_types.cpp`,
 `check_returned_views` in `src/check/dangling.cpp`): they read the type Clang gives each operand,
 in each instantiation of a template, so they are exact where Clang binds the
 operand and silent where it does not, as in a dependent expression that no
-instantiation reaches. They run after Clang's check of the translation, so
-not with `-translate-only` and not on a translation with other errors.
+instantiation reaches. They run after Clang's check of the translation, also
+when it reports errors, but not with `-translate-only` and not after an error
+of the translator's own.
 
 - **Mixed-sign comparisons.** Every `<`, `<=`, `>`, `>=` lowers to
   `cpp2::impl::cmp_*`, whose `static_assert` rejects mixed-sign operands in
@@ -229,8 +235,8 @@ not with `-translate-only` and not on a translation with other errors.
   also reported at each comparison, `==`, `!=` and an `is` test or inspect
   pattern with a value included, whose operands are integers of different
   signedness: not `bool`, plain `char` or an unsigned type narrower than
-  `int`, and in an equality not an integer literal of a signed type without
-  a `-`. Where both report a comparison, only this error is shown, and
+  `int`, not an integer literal without a `-`, and in an equality not a name
+  of an `==` constant with such a value. Where both report a comparison, only this error is shown, and
   Clang's own narrowing error or warning at a narrowed literal gives way
   to `narrowing-assignment` the same way. With `-translate-only` only the
   Cpp1 compile's `static_assert` remains.
@@ -238,10 +244,13 @@ not with `-translate-only` and not on a translation with other errors.
   is reported when one operand of a comparison, `is` test or inspect pattern
   is a string literal and the other is a pointer or an array.
 - **Literal assignments.** `narrowing-assignment` (LANGUAGE.md) is reported
-  for an integer or floating-point literal assigned to, initializing,
-  returned as, passed as an argument for, or a default argument of, a number
-  type that cannot hold it, and for `T(300)` or `(300).T()` of a number type
-  `T`.
+  for an integer or floating-point literal assigned to, returned as, passed
+  as an argument for, or a default argument of, a number type that cannot
+  hold it, and for `T(300)` or `(300).T()` of a number type `T`; one that
+  initializes an object is Clang's `narrowing-conversion`. It is also
+  reported where a floating-point value converts implicitly to an integer
+  other than in an initialization, and an integer to a narrower one with
+  `-experiment=integer-narrowing`.
 - **Temporaries held by views.** `dangling-view` (LANGUAGE.md) is a typed
   check (`src/check/dangling_views.cpp`) that reads, in each
   instantiation, the type and value category Clang gives each expression,
@@ -321,7 +330,8 @@ not with `-translate-only` and not on a translation with other errors.
   declared here, a standard string, container, smart pointer, path or view among
   them (overloads with and without
   `this` give `CPP2_UFCS(N::f)`, which tries both). Another type from Cpp1 code
-  gets the free call. GCC and Clang each
+  gets `CPP2_UFCS(N::f)` where `N` names the declared type of `x`, else the
+  free call. GCC and Clang each
   reject one of the two spellings before choosing, so both cannot be
   emitted.
 - **Lookup** finds the first declaration in the innermost scope that has one,
@@ -414,11 +424,9 @@ not with `-translate-only` and not on a translation with other errors.
   `-> forward_ref _` reject returns into locals and `copy`/`move`/`in`
   parameters. `return s[0];` for a local `std::span` is rejected though the
   element outlives the function, and a pointer to a local reached through
-  `p*` is accepted, as is a deduced statement or range parameter bound to a
-  temporary, `(e := x + 1)` or `for make() do (e)`, which is taken to refer
-  into what its initializer or range names. A local reference bound through
-  a pointer, `r: cpp1_ref<int> = p*;`, names nothing, so returning it is
-  rejected. `-> forward _` and expression bodies emit
+  `p*` is accepted when the pointer was assigned after its declaration, as is a deduced statement or range parameter bound to a
+  temporary, `(e := f(x))` or `for make() do (e)`, which is taken to refer
+  into what its initializer or range names. `-> forward _` and expression bodies emit
   `static_assert(!std::is_reference_v<decltype(expr)>)` for a return into a
   local or a `copy` or `move` parameter, so the Cpp1 compiler decides. A
   returned address `x&` is checked by the same rules as a `-> forward T`
@@ -468,8 +476,8 @@ not with `-translate-only` and not on a translation with other errors.
 - **Calls through a function expression** see its parameters when it is
   called where it appears or through an object of a deduced type that it
   initializes, `f := :(inout t: T) = ...`. Through any other object, as
-  `f: std::function<void(T&)> = ...` or a copy `g := f;`, a last-use argument
-  to its `inout` parameter is moved (see "Callee parameters come from Clang").
+  `f: std::function<(inout t: T) -> void> = ...` or a copy `g := f;`, a last-use
+  argument to its `inout` parameter is moved unless the decision round keeps it (see "Callee parameters come from Clang").
 
 ## `is`, `as` and `inspect`
 
@@ -564,8 +572,9 @@ not with `-translate-only` and not on a translation with other errors.
 
 ## Parsing without lookup
 
-- **`<`.** `>=` and `>>=` after `<` are operators, since a template cannot
-  be told from a comparison.
+- **`<`.** `>=` and `>>=` after `<` in an expression are operators, since a
+  template cannot be told from a comparison there; in a declared type they
+  close the list.
 - **`*` and `&` in template arguments.** `std::vector<Foo*>` is
   `postfix-star-in-template-argument`, since `Foo` may be a type or a value.
   `|` and `&` in a template argument are Cpp1 operators unless the argument
@@ -580,8 +589,9 @@ not with `-translate-only` and not on a translation with other errors.
 
 ## Experiments
 
-The opt-in experiments ([EXPERIMENTS.md](EXPERIMENTS.md)) rely on what is
-known in this translation unit:
+The opt-in experiments ([EXPERIMENTS.md](EXPERIMENTS.md)), and `inspect`
+patterns and condition bindings, rely on what is known in this translation
+unit:
 
 - `linear` is a typed check, with `use-after-move`: they read each name's
   type and each callee's parameter passing from Clang, in each
@@ -613,8 +623,8 @@ known in this translation unit:
   type. A built-in operator over operands of known arithmetic type is of
   an arithmetic type whose name is not known, so the checks that need the
   name, as `mixed-sign-comparison`, skip it, as they do a floating
-  literal; a comparison or logical operator is a `bool`. Nothing else is
-  known: no result of a standard or Cpp1 function or member (`v.size()`,
+  literal; a comparison or logical operator is a `bool`, and `main`'s
+  `args` is a `cpp2::args`. Nothing else is known: no result of a standard or Cpp1 function or member (`v.size()`,
   `std::make_unique<T>()`, `std::get<0>(t)`, `o.value()`), no construction
   of a standard type, `std::string("x")`, no element or pointee of a
   standard type (`v[0]`, `it*`, `o*` of a `std::optional`), no range-for
@@ -634,7 +644,7 @@ known in this translation unit:
   ([`experiments/exclusivity.md`](experiments/exclusivity.md)).
 - `-checked-arithmetic` lowers every arithmetic operator to a helper whose
   overloads check integer operands and apply the plain operator to others.
-- `sealed` and `patterns` check exhaustiveness with the type Clang gives
+- `inspect` patterns, and `sealed`, check exhaustiveness with the type Clang gives
   the subject, in each instantiation, and the declaration Clang binds each
   pattern to, so `is Opt<int>::some` covers no case of an `Opt<double>`. A
   case that is a class template is never covered. With `-translate-only`
@@ -644,5 +654,5 @@ known in this translation unit:
   `try-operator` reads the function's return type from Clang and leaves the
   failure conversion to Cpp1.
 - `trait` checks satisfaction and the archetype with Cpp1 `static_assert`s.
-- `condition-bindings`: a binding is `auto&&`, so `use-after-move` and
-  `linear` do not track moves out of it.
+- A condition binding is `auto&&`, whose type `use-after-move` and `linear`
+  take from Clang to follow a move out of it.

@@ -1,7 +1,7 @@
-// Experiment patterns (docs/EXPERIMENTS.md), with adt: inspect alternatives
+// Patterns (docs/language/patterns.md), with adt: inspect alternatives
 // destructure, bind, guard and combine types, and an inspect of an @adt that
 // covers every case needs no `is _`.
-// flags: -experiment=patterns -experiment=adt
+// flags: -experiment=adt
 #include <iostream>
 #include <string>
 #include <utility>
