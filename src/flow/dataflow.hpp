@@ -408,6 +408,16 @@ struct walk_context final {
     const Function* function = nullptr;
 };
 
+// How a path returns from a function: it falls off the end of the body,
+// returns by `return`, or returns the error of a function declared
+// `throws(E)`, which returns no named return value and checks no postcondition.
+enum class function_exit : std::uint8_t { end, value, error };
+
+// How an operand `e?` returns early from `declaration`.
+[[nodiscard]] inline auto early_exit_of(const declaration_signature& declaration) -> function_exit {
+    return declaration.error_type.empty() ? function_exit::value : function_exit::error;
+}
+
 // Walks a function body forward for `Client`, which provides:
 //
 // - `facts`, a path's facts, and `function_data`, its data about the function;
@@ -435,10 +445,9 @@ struct walk_context final {
 // - `leave_loop(path, before)`: a path leaves a loop entered with `before`;
 // - `jump(facts, loop_depth, context)`: a `break` or `continue` leaves the
 //   locals declared at `loop_depth` or deeper;
-// - `leaving(facts, at, end, context)` and `left(facts, at, end, returned,
-//   context)`: a path returns from the function at `at`, before and after
-//   its defers run, returning the local `returned` by name, or with `end`
-//   falling off the end of the body;
+// - `leaving(facts, at, exit, context)` and `left(facts, at, exit, returned,
+//   context)`: a path returns from the function at `at`, as `exit` says,
+//   before and after its defers run, returning the local `returned` by name;
 // - `stops(text, point)`: an expression statement calls a function that
 //   does not return;
 // - `returned_name(text, point)`: the local a `return` statement names whole.
@@ -449,8 +458,10 @@ public:
     using path = path_state<facts>;
     using analysis_context = walk_context<facts, typename Client::function_data>;
 
-    forward_analysis(Client& client, const scope_model& scopes)
-        : client_{client}, scopes_{scopes} {}
+    // An operand `e?` returns early by `early_exit`.
+    forward_analysis(Client& client, const scope_model& scopes,
+                     function_exit early_exit = function_exit::value)
+        : client_{client}, scopes_{scopes}, early_exit_{early_exit} {}
 
     // Analyzes the body `statements` from `state`; a path that reaches its
     // end, `end`, returns, and must return a value with `returns_value`.
@@ -461,21 +472,23 @@ public:
         analyze_statements(statements, state, context, 0, &end);
     }
 
-    // A path that returns from the function at `at`, after evaluating the
-    // returned value, which names `returned_name` whole: the defers run. With
-    // `end`, the path falls off the end of the body.
+    // A path that returns from the function at `at`, as `exit` says, after
+    // evaluating the returned value, which names `returned_name` whole: the
+    // defers run.
     auto leave_function(path& state, source_span at, const analysis_context& context,
-                        bool end = false, const scope_entry* returned_name = nullptr) -> void {
-        client_.leaving(state.facts, at, end, context);
+                        function_exit exit = function_exit::value,
+                        const scope_entry* returned_name = nullptr) -> void {
+        client_.leaving(state.facts, at, exit, context);
         run_defers(state, 0, context);
-        client_.left(state.facts, at, end, returned_name, context);
+        client_.left(state.facts, at, exit, returned_name, context);
+        if (exit == function_exit::error) client_.end_path(state.facts);
         state.leaves = true;
     }
 
     // A path that may return from the function at `at` while `state` goes on.
     auto exit_early(const path& state, source_span at, const analysis_context& context) -> void {
         auto early = state;
-        leave_function(early, at, context);
+        leave_function(early, at, context, early_exit_);
     }
 
 private:
@@ -500,6 +513,7 @@ private:
 
     Client& client_;
     const scope_model& scopes_;
+    function_exit early_exit_;
     bool returns_value_ = false;
     // The loops enclosing the statement being analyzed, innermost last.
     std::vector<loop_frame> loops_;
@@ -871,7 +885,8 @@ private:
                 evaluate(statement, text, state, context, loop_depth, text_kind::initializer,
                          point);
                 record_throw();
-                leave_function(state, statement.span, context, false,
+                leave_function(state, statement.span, context,
+                               statement.is_failure ? function_exit::error : function_exit::value,
                                client_.returned_name(text, point));
             }
         }
@@ -880,7 +895,7 @@ private:
                                             *body_end, "not every path returns a value"});
         }
         if (!state.leaves) {
-            if (body_end != nullptr) leave_function(state, *body_end, context, true);
+            if (body_end != nullptr) leave_function(state, *body_end, context, function_exit::end);
             else run_defers(state, registered, context);
         }
         defers_.resize(registered);

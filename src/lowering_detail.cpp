@@ -631,6 +631,21 @@ auto line_text::append(line_text text) -> void {
                    std::make_move_iterator(pieces.end()));
 }
 
+auto line_text::insert(std::size_t offset, line_text text) -> void {
+    const auto last = pieces_.size() - 1;
+    const auto& inserted = text.pieces_.front().text;
+    for (auto& mark : marks_) {
+        if (mark.begin.piece == last && mark.begin.offset >= offset) mark.begin.offset += inserted.size();
+        if (mark.end.piece == last && mark.end.offset > offset) mark.end.offset += inserted.size();
+    }
+    for (auto mark : text.marks_) {
+        mark.begin = {last, mark.begin.offset + offset};
+        mark.end = {last, mark.end.offset + offset};
+        marks_.push_back(mark);
+    }
+    tail().insert(offset, inserted);
+}
+
 auto line_text::begin_line(std::uint32_t line, std::uint32_t end) -> void {
     pieces_.push_back({line, end, {}});
 }

@@ -1,0 +1,20 @@
+// experiment: typed-throws
+// expect-error: 9:5 [return-conversion]
+// expect-error: 12:9 [return-conversion]
+// expect-error: 17:15 [argument-conversion]
+#include <expected>
+#include <string>
+parse: (s: std::string) throws(std::string) -> int = { if s.empty() { throw("empty"); } return 1; }
+body: () throws(int) -> int = 1 +
+    parse("a")?;
+initializer: () throws(int) -> int = {
+    x := 1 +
+        parse("a")?;
+    return x;
+}
+operand: () throws(std::string) -> int = {
+    x := parse("a")? +
+        parse(1)?;
+    return x;
+}
+main: () = { }

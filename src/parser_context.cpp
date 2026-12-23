@@ -128,8 +128,8 @@ auto type_end(const token_list& tokens, std::size_t begin, std::size_t end, bool
     if (tokens[position].text == "(") {
         const auto close = bracket_close(tokens, position, end);
         if (!close) return end;
-        // A function type may declare `throws` or `noexcept`.
-        const auto arrow = *close + 1 + (*close + 1 < end && detail::is_exception_specifier(tokens[*close + 1].text));
+        // A function type may declare `throws`, `throws(E)` or `noexcept`.
+        const auto arrow = detail::exception_specifier_end(tokens, *close + 1, end);
         if (arrow < end && tokens[arrow].text == "->") {
             return type_end(tokens, arrow + 1, end, type_operators);
         }
@@ -200,8 +200,7 @@ auto type_grammar_end(const token_list& tokens, std::size_t begin, std::size_t e
     if (text(at) == "(") {
         const auto close = bracket_close(tokens, at, end);
         if (!close) return at;
-        at = *close + 1;
-        if (detail::is_exception_specifier(text(at))) ++at;
+        at = detail::exception_specifier_end(tokens, *close + 1, end);
         if (text(at) == "->") {
             ++at;
             if (text(at) == "forward" || text(at) == "forward_ref") ++at;
@@ -866,12 +865,31 @@ auto token_cursor::check_type_parts(const type_id& type, bool placeholder, bool 
                        parser_detail::experiment_message("noexcept", "a signature", "checked-noexcept"));
         return;
     }
-    if (type.is_function() && !type.children.empty() &&
-        type.children.back().text.starts_with('(')) {
+    if (type.throws_error && !experiment_enabled("typed-throws")) {
+        add_diagnostic("experiment-form", diagnostic_severity::error, type.span,
+                       parser_detail::experiment_message("throws(E)", "a signature", "typed-throws"));
+        return;
+    }
+    const auto* returned_type = !type.is_function() || type.children.empty() ? nullptr
+        : type.throws_error ? &type.children.back().components.back().arguments.front()
+                            : &type.children.back();
+    if (returned_type != nullptr && returned_type->text.starts_with('(')) {
         add_diagnostic("function-type-named-returns", diagnostic_severity::error,
-                       type.children.back().span,
+                       returned_type->span,
                        "a function type cannot have named return values");
         return;
+    }
+    if (type.throws_error) {
+        const auto& error = type.children.back().components.back().arguments.back();
+        const auto problem = std::string_view{
+            error.is_wildcard() || error.is_void() ? "'throws(E)' names the one error type of the function"
+            : type.returns_forward
+                ? "'throws(E)' cannot declare a function that returns by 'forward', since a std::expected holds no reference"
+            : returned_type->is_wildcard() ? "'throws(E)' cannot declare a function with a deduced return type" : ""};
+        if (!problem.empty()) {
+            add_diagnostic("typed-throws-signature", diagnostic_severity::error, type.span, std::string{problem});
+            return;
+        }
     }
     // A `forward_ref _` return, the only reference left, is a placeholder, as
     // is `_...`, which is reported as a pack.

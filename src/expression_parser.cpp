@@ -590,7 +590,7 @@ private:
             }
             position_ = *close + 1;
             // A function type, `(x: int) throws -> int`.
-            if (at("throws") || at("noexcept")) ++position_;
+            position_ = detail::exception_specifier_end(tokens_, position_, tokens_.size());
             if (at("->")) {
                 ++position_;
                 if (at("forward") || at("move")) ++position_;

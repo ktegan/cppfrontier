@@ -168,8 +168,11 @@ operand, as in `return ? n;`, is `try-operator-context`.
   `std::expected<...>` or `std::optional<...>`, or as a Cpp2 type alias
   of one (`result: type == std::expected<int, std::string>;`); a Cpp1
   alias is not looked through. A deduced return type, `-> _`, no return
-  type and named return values are rejected. Whether the failure converts to the declared type is checked by
-  the Cpp1 compiler.
+  type and named return values are rejected, except that a function declared
+  `throws(E)` (experiment [`typed-throws`](typed-throws.md)) may name its
+  return values. Whether the failure converts to the declared type is checked
+  by the Cpp1 compiler; an error about it, or in the operand, is reported at
+  the operand.
 - `?` may appear in an expression statement, a `_ =` discard, a `return`, a
   local object's initializer, a destructuring initializer, an
   expression-bodied function (`f: (a) -> std::expected<...> = g(a)? + 1;`)
@@ -226,7 +229,7 @@ Diagnostics:
   return value, a local function or type declaration, or an initializer
   outside a function; or a `?` that follows no operand.
 - `try-operator-return-type`: the function's return type is deduced or
-  named, or, after Clang, in an instantiation, its declared return type is
+  named (unless it is declared `throws(E)`), or, after Clang, in an instantiation, its declared return type is
   not a `std::expected` or `std::optional`, whatever alias names it. With
   `-translate-only` the latter is not checked, and the Cpp1 compiler
   rejects the early return unless the type converts from `std::unexpected`

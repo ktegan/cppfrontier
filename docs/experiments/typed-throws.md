@@ -107,12 +107,20 @@ as C++23. Output:
   expression in the body has its own meaning of `throw`.
 - A statement whose value is a `std::expected`, from any function, is
   `typed-throws-ignored`, also after Clang's types.
+- With named return values, `f: () throws(E) -> (a: A, b: B)`, the value of a
+  call is a `std::expected` of the values together: `f()?.a`. An early return
+  of an error, by `throw(e);` or `?`, needs none of them initialized.
+- A postcondition is checked only when the function returns a value: an
+  early return of an error does not check it, as leaving by a Cpp1 exception
+  does not. In a function that instead returns a `std::expected` by its
+  return type, an error is a value like any other, and the postcondition is
+  checked.
+- A function type declares its error in the same place, `*(x: int) throws(E)
+  -> int` or `std::function<(x: int) throws(E) -> void>`, and is the type of
+  a function that returns the `std::expected`.
 - `typed-throws-signature`: `throws(E)` cannot declare `main`, `operator=`
-  (constructors, assignments and destructors), a function with a deduced or
-  `forward` return, named return values or a postcondition, and `E` is one
-  type other than `void`.
-- A function type cannot declare `throws(E)`: write its return type,
-  `(x: int) -> std::expected<int, E>`.
+  (constructors, assignments and destructors), or a function or function type
+  with a deduced or `forward` return, and `E` is one type other than `void`.
 - `throws(E)` does not promise that no exception leaves the function: a Cpp1
   function that it calls may throw one, and the function is not `noexcept`.
 - Without the experiment, `throws(E)` is `experiment-form`, which names it.
@@ -120,6 +128,8 @@ as C++23. Output:
 Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 
 Tests: [`typed_throws.cpp2`](../../tests/ports/experiments/typed_throws.cpp2),
+[`typed_throws_postconditions.cpp2`](../../tests/ports/experiments/typed_throws_postconditions.cpp2),
+[`typed_throws_members.cpp2`](../../tests/ports/experiments/typed_throws_members.cpp2),
 [`typed_throws_error.cpp2`](../../tests/ports/experiments/typed_throws_error.cpp2),
 [`typed_throws_signature_error.cpp2`](../../tests/ports/experiments/typed_throws_signature_error.cpp2),
 [`experiment_typed_throws_test.cpp`](../../tests/unit/experiment_typed_throws_test.cpp).

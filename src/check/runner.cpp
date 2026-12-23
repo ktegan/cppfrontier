@@ -161,8 +161,8 @@ auto drop_restated(std::vector<diagnostic>& compiled, std::vector<diagnostic>& t
         if (typed_code == "dangling-view") return code == "compiler-warning";
         return typed_code == "narrowing-assignment" && (code == "narrowing-conversion" || code == "compiler-warning");
     };
-    // Clang reports the early return of a `?` at the start of its line's
-    // statement, "cannot return 'std::nullopt_t' from ...".
+    // Clang reports the early return of a `?` at the start of its operand,
+    // "cannot return 'std::nullopt_t' from ...".
     const auto restates_try = [](const diagnostic& error, const diagnostic& value) {
         return error.code == "try-operator-return-type" && value.code == "return-conversion" &&
             value.span.begin.line == error.span.begin.line && value.span.begin <= error.span.begin &&

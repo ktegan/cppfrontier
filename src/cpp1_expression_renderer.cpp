@@ -1194,8 +1194,8 @@ private:
         return result;
     }
 
-    // `e?` hoists `auto&& name = cpp2::try_hold(e); if (!name) return
-    // cpp2::try_failure(name);` before the statement, after the hoists of any
+    // `e?` hoists `auto&& name = cpp2::try_hold(e); if (!name) { return
+    // cpp2::try_failure(name); }` before the statement, after the hoists of any
     // `?` within `e`, and reads as `*name` forwarded. `try_hold` keeps an
     // lvalue a reference and moves an rvalue into a temporary that the
     // reference extends. Each value that `e` refers into (`try_roots`), as
@@ -1205,18 +1205,29 @@ private:
         auto& name = try_names_[{path_, node.op}];
         if (name.empty()) {
             auto& hoists = *options_.try_hoists;
+            // The text hoisted is tagged with what it is made for, as Clang's
+            // errors about it are reported there.
+            const auto hoist = [&](const expression& made_for, const auto& make) {
+                auto scope = lowering_detail::tag_scope{
+                    node_of(made_for.first, made_for.last, node_kind::expression)};
+                hoists.statements.append(scope.close(lowering_detail::line_text{make()}));
+            };
             for (const auto* root : try_roots(node.children.front())) {
-                const auto value = render(*root);
-                const auto held = std::string{generated_name_prefix} + "try_" +
-                    std::to_string(hoists.count++);
-                hoists.statements.push_back("auto&& " + held + " = " + value + ";");
-                try_roots_[root] = "CPP2_FORWARD(" + held + ")";
+                hoist(*root, [&] {
+                    const auto value = render(*root);
+                    const auto held = std::string{generated_name_prefix} + "try_" +
+                        std::to_string(hoists.count++);
+                    try_roots_[root] = "CPP2_FORWARD(" + held + ")";
+                    return "auto&& " + held + " = " + value + "; ";
+                });
             }
-            const auto operand = render(node.children.front());
-            name = std::string{generated_name_prefix} + "try_" + std::to_string(hoists.count++);
-            hoists.statements.push_back("auto&& " + name + " = cpp2::try_hold(" + operand +
-                "); if (!" + name +
-                ") return cpp2::try_failure(CPP2_FORWARD(" + name + "));");
+            hoist(node, [&] {
+                const auto operand = render(node.children.front());
+                name = std::string{generated_name_prefix} + "try_" + std::to_string(hoists.count++);
+                return "auto&& " + name + " = cpp2::try_hold(" + operand + "); if (!" + name + ") { " +
+                    std::string{options_.errors_skip_postconditions ? skip_postconditions : ""} +
+                    "return cpp2::try_failure(CPP2_FORWARD(" + name + ")); } ";
+            });
         }
         return "(*CPP2_FORWARD(" + name + "))";
     }

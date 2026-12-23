@@ -3,19 +3,20 @@
 // flags: -experiment=typed-throws
 // expect-error: 'throws(E)' names the one error type of the function
 // expect-error: 'throws(E)' cannot declare a function with a deduced return type
-// expect-error: 'throws(E)' cannot declare a function with named return values
-// expect-error: 'throws(E)' cannot declare a function with a postcondition
 // expect-error: 'throws(E)' cannot declare a function that returns by 'forward', since a std::expected holds no reference
 // expect-error: 'throws(E)' cannot declare a constructor, an assignment or a destructor, which returns no value
 // expect-error: 'throws(E)' cannot declare 'main', which has no caller to deal with it
+// expect-error: a function type cannot have named return values
+// expect-error: a function with named return values uses a bare 'return;'
 // expect-error: 'throw(value)' in a function declared 'throws(E)' returns the error, so the handlers of this 'try' would not catch it
 #include <expected>
 #include <string>
 a: () throws() -> int = 1;
 b: () throws(int, int) -> int = 1;
 c: () throws(int) -> _ = 1;
-d: () throws(int) -> (r: int) = { r = 1; }
-e: (x: int) throws(int) -> int post(x > 0) = 1;
+d: () throws(int) -> (r: int) = { r = 1; return 2; }
+e: (f: *() throws(int, int) -> int, g: *() throws(int) -> forward int, h: *() throws(int) -> _) = { _ = (f, g, h); }
+i: (f: *() throws(int) -> (r: int)) = { _ = f; }
 g: (x: int) throws(int) -> forward int = x;
 t: type = { operator=: (out this) throws(int) = { } }
 u: () throws(int) -> int = { try { throw(1); } catch (_) { return 1; } }

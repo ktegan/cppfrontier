@@ -460,15 +460,12 @@ private:
         const auto problem = std::string_view{
             output.name == "main" ? "'main', which has no caller to deal with it"
             : output.name == "operator=" ? "a constructor, an assignment or a destructor, which returns no value"
-            : !output.named_returns.empty() ? "a function with named return values"
             : output.deduction == return_deduction::by_forwarding_typed ||
                     output.deduction == return_deduction::by_forwarding ||
                     output.deduction == return_deduction::by_forwarding_ref
                 ? "a function that returns by 'forward', since a std::expected holds no reference"
             : output.deduction != return_deduction::none || (!output.type.empty() && output.type.is_wildcard())
                 ? "a function with a deduced return type"
-            : std::ranges::any_of(output.contracts, [](const auto& value) { return value.is_post; })
-                ? "a function with a postcondition"
                 : ""};
         if (!problem.empty()) {
             add_diagnostic("typed-throws-signature", output.error_type.span,
@@ -477,11 +474,7 @@ private:
             return;
         }
         auto value = output.type.empty() ? parse_type("void") : std::move(output.type);
-        const auto end = value.written() ? value.span.end : output.error_type.span.end;
-        output.type = parse_type("std::expected<int, int>");
-        output.type.span = {output.error_type.span.begin, end};
-        output.type.text = "std::expected<" + value.text + ", " + output.error_type.text + ">";
-        output.type.components.back().arguments = {std::move(value), output.error_type};
+        output.type = expected_type(std::move(value), output.error_type);
     }
 
     // Whether the function returns nothing on success.
@@ -1649,7 +1642,7 @@ private:
 
     auto reject_valued_returns(const statement_list& statements) -> void {
         for_each_return(statements, [&](const statement& current, bool valued) {
-            if (valued) {
+            if (valued && !current.is_failure) {
                 add_diagnostic("named-return-value", current.span,
                                "a function with named return values uses a bare 'return;'");
             }

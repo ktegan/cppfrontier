@@ -321,17 +321,21 @@ entry here is the reference for its exact rules and implementation.
   `f: () throws(E) -> T` returns a `std::expected<T, E>`, `throw(e);` in its
   body returns the error, and `f()?` passes it on. The parser gives the
   function that return type (`apply_error_type`), so every later stage reads
-  the type the function has, makes `throw(e);` a `return_statement` with
+  the type the function has (with named return values, a `std::expected` of
+  the generated struct), makes `throw(e);` a `return_statement` with
   `is_failure`, and ends a body without a value with `return ();`. It lowers
   to `return cpp2::try_error(e);`, a `std::unexpected` of the error, from
-  `runtime/cpp2try.h`. `throw(e);` in a `try` block is `typed-throws-try`, and
+  `runtime/cpp2try.h`, after dismissing the postconditions, and the analyses
+  walk it as leaving by `function_exit::error`, as they do a `?`. A function
+  type may declare `throws(E)` too. `throw(e);` in a `try` block is `typed-throws-try`, and
   a signature that cannot return a `std::expected` is
   `typed-throws-signature`. A typed check reports a statement whose value is
   a `std::expected` (`typed-throws-ignored`) and a returned `std::expected` or
   `std::unexpected` that is not the function's value (`typed-throws-return`).
   Without the experiment, `throws(E)` is `experiment-form`. Touches
-  `src/parser.cpp`, `src/statement_parser.cpp`, `src/lowering.cpp`,
-  `src/emitter.cpp`, `src/pretty_print.cpp`, `src/typed_throws.cpp` and
+  `src/parser.cpp`, `src/statement_parser.cpp`, `src/type_model.cpp`,
+  `src/lowering.cpp`, `src/emitter.cpp`, `src/flow/dataflow.hpp`,
+  `src/pretty_print.cpp`, `src/typed_throws.cpp` and
   `src/check/runner.cpp`.
 - [`checked-noexcept`](experiments/checked-noexcept.md) (none): `noexcept`
   after a function's or function type's parameters declares that no exception

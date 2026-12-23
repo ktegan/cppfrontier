@@ -617,9 +617,9 @@ public:
     }
 
     static auto jump(const facts&, int, const view_context&) -> void {}
-    static auto leaving(facts&, source_span, bool, const view_context&) -> void {}
+    static auto leaving(facts&, source_span, flow::function_exit, const view_context&) -> void {}
     // A borrow stored into what outlives the function and still there when it returns escapes.
-    auto left(facts& facts, source_span, bool, const scope_entry*, const view_context& context) -> void {
+    auto left(facts& facts, source_span, flow::function_exit, const scope_entry*, const view_context& context) -> void {
         for (const auto& each : facts.escapes) {
             const auto& name = each.value.root->name;
             if (!first_report(each.value.root, each.at, "escaping-borrow", context)) continue;
@@ -656,7 +656,7 @@ public:
             if (summary_ != nullptr) returned(tree, *whole, value);
             report_returned(tree, *whole, value, reader);
         }
-        walk.leave_function(state, declaration.span, context, true, nullptr);
+        walk.leave_function(state, declaration.span, context, flow::function_exit::end);
     }
 
 private:

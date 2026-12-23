@@ -142,14 +142,15 @@ public:
 
     static auto jump(const facts&, int, const flow_context&) -> void {}
 
-    static auto leaving(facts& facts, source_span at, bool end, const flow_context& context)
+    static auto leaving(facts& facts, source_span at, flow::function_exit exit, const flow_context& context)
         -> void {
-        flow::definite_init::leaving(facts.init, at, end, *context.diagnostics);
+        if (exit == flow::function_exit::error) return;
+        flow::definite_init::leaving(facts.init, at, exit == flow::function_exit::end, *context.diagnostics);
     }
 
-    static auto left(facts& facts, source_span at, bool end, const scope_entry*,
+    static auto left(facts& facts, source_span at, flow::function_exit exit, const scope_entry*,
                      const flow_context& context) -> void {
-        flow::definite_init::left(facts.init, at, end, *context.diagnostics);
+        flow::definite_init::left(facts.init, at, exit == flow::function_exit::end, *context.diagnostics);
     }
 
     auto stops(const parsed_expression& text, scope_point point) const -> bool {
@@ -1082,7 +1083,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes, const 
 
         auto analyses = flow_analyses{output.plan, scopes, program.function_expressions, callees,
                                       experiments.enabled("try-operator")};
-        auto walk = flow_analyses::walk{analyses, scopes};
+        auto walk = flow_analyses::walk{analyses, scopes, flow::early_exit_of(declaration)};
         auto context = flow_context{&diagnostics};
         auto state = flow_analyses::path{};
         for (const auto& parameter : declaration.parameters) {

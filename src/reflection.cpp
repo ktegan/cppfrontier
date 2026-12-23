@@ -4416,9 +4416,13 @@ auto make_forwarding_function(const ir_declaration& type, std::string_view membe
     forwarding.name = function.name;
     // A function with named return values returns the struct `source`
     // declares, which takes a function template's template parameters.
-    forwarding.type = function.named_returns.empty()
-        ? qualified(function.type)
-        : reparsed(qualified_name(path) + "::" + function.type.text + arguments);
+    if (function.named_returns.empty()) forwarding.type = qualified(function.type);
+    else {
+        forwarding.type = reparsed(qualified_name(path) + "::" + named_return_type(function).text + arguments);
+        if (!function.error_type.empty()) {
+            forwarding.type = expected_type(std::move(forwarding.type), qualified(function.error_type));
+        }
+    }
     forwarding.deduction = function.deduction;
     const auto qualify_expression = [&](parsed_expression& value) {
         if (auto text = qualify(value.source()); text != value.source()) {

@@ -4957,6 +4957,20 @@ TEST_CASE("a private module fragment is Cpp1", "[mixed][hunt]") {
     CHECK(fragment.find("module :private;") < fragment.find("int g() { return f(); }"));
 }
 
+TEST_CASE("@print prints what a function type throws", "[audit-gaps][print]") {
+    auto options = cppfrontier::translation_options{};
+    REQUIRE(options.experiments.enable("typed-throws"));
+    const auto result = cppfrontier::translator{}.translate_source(
+        "t: @print type = {\n"
+        "    f: *(x: int) throws(std::string) -> int;\n"
+        "    g: *(x: int) throws -> int;\n"
+        "}\n", options);
+    INFO(result.printed);
+    REQUIRE_FALSE(result.has_errors());
+    CHECK(result.printed.find(") throws(std::string) -> move int") != std::string::npos);
+    CHECK(result.printed.find(") throws -> move int") != std::string::npos);
+}
+
 TEST_CASE("@print pretty-prints declarations as upstream", "[audit-gaps][print]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "outer: @print type = {\n"

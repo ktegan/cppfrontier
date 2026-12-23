@@ -3818,6 +3818,9 @@ public:
         run_checks();
     }
 
+    //  A function that returns an error checks no postcondition
+    constexpr auto dismiss() -> void { invoke = false; }
+
     //  A return with a value leaves the checks to the destructor, which runs
     //  after the value is computed; a violation handler may throw from it
     constexpr ~finally_presuccess() noexcept(false) {

@@ -464,7 +464,8 @@ public:
     }
 
     // A named return value is read where the function returns.
-    auto leaving(facts& facts, source_span at, bool, const move_context& context) -> void {
+    auto leaving(facts& facts, source_span at, flow::function_exit exit, const move_context& context) -> void {
+        if (exit == flow::function_exit::error) return;
         for (const auto* entry : facts.moves.marked(move_local::named_return_moves)) {
             report_moved_use(*entry, facts.moves.at(entry), at, false, context);
         }
@@ -474,9 +475,9 @@ public:
     // `returned_name`, and each linear value must have been consumed. The
     // defers see the name intact, since such a return copies a name a defer
     // mentions.
-    auto left(facts& facts, source_span at, bool, const scope_entry* returned_name,
+    auto left(facts& facts, source_span at, flow::function_exit exit, const scope_entry* returned_name,
               const move_context& context) -> void {
-        if (context.function != nullptr) {
+        if (context.function != nullptr && exit != flow::function_exit::error) {
             for (const auto& [entry, mention] : context.function->postcondition_reads) {
                 const auto* found = facts.moves.find(entry);
                 if (found != nullptr && found->tracks_moves) {
@@ -562,7 +563,7 @@ public:
         const auto at = token_span(text, 0, declaration.span);
         analyze_text_moves(walk, at, text, uses_of_locals(text, state.facts, context, point, true),
                            state, context, false);
-        walk.leave_function(state, at, context, true, returned_name(text, point));
+        walk.leave_function(state, at, context, flow::function_exit::end, returned_name(text, point));
     }
 
 private:
@@ -1101,7 +1102,7 @@ auto analyze_function(const ir_declaration& declaration, const move_inputs& inpu
     const auto& scopes = inputs.scopes;
     auto diagnostics = std::vector<diagnostic>{};
     auto analysis = move_analysis{inputs};
-    auto walk = move_analysis::walk{analysis, scopes};
+    auto walk = move_analysis::walk{analysis, scopes, flow::early_exit_of(declaration)};
     auto context = move_context{&diagnostics};
     auto state = move_analysis::path{};
     for (const auto& parameter : declaration.parameters) {

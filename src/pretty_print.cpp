@@ -213,14 +213,7 @@ private:
                 function_type = parameter_list(indent, "(", ")", list_kind::function);
                 auto has_return = false;
                 for (;;) {
-                    if (accept("noexcept")) function_type += " noexcept";
-                    else if (accept("throws")) {
-                        function_type += " throws";
-                        if (accept("(")) {
-                            function_type += "(" + type_id(indent + 1) + ")";
-                            expect(")");
-                        }
-                    }
+                    if (at("noexcept") || at("throws")) function_type += exception_specifier(indent);
                     else if (accept("->")) {
                         has_return = true;
                         if (at("(")) {
@@ -839,6 +832,16 @@ private:
         return false;
     }
 
+    // ` noexcept`, ` throws` or ` throws(E)`, or nothing.
+    auto exception_specifier(int indent) -> std::string {
+        if (accept("noexcept")) return " noexcept";
+        if (!accept("throws")) return {};
+        if (!accept("(")) return " throws";
+        const auto error = type_id(indent + 1);
+        expect(")");
+        return " throws(" + error + ")";
+    }
+
     auto type_id(int indent) -> std::string {
         auto result = std::string{};
         while (at("const") || at("*") || at("&")) result += take() + " ";
@@ -847,6 +850,7 @@ private:
         }
         else if (at("(")) {
             result += parameter_list(indent, "(", ")", list_kind::function);
+            result += exception_specifier(indent);
             if (accept("->")) {
                 auto passing = std::string{"move"};
                 if (at("forward")) passing = take();

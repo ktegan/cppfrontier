@@ -1157,7 +1157,7 @@
      return is(x, CPP2_FORWARD(value));
  }
  
-@@ -3112,19 +3804,38 @@
+@@ -3112,19 +3804,41 @@
      }
  
      //  In compiled Cpp2 code, this function will be called
@@ -1184,6 +1184,9 @@
 -    constexpr ~finally_presuccess() noexcept {
 -        run();
 -        for (auto const* f : fs) { delete f; }
++    //  A function that returns an error checks no postcondition
++    constexpr auto dismiss() -> void { invoke = false; }
++
 +    //  A return with a value leaves the checks to the destructor, which runs
 +    //  after the value is computed; a violation handler may throw from it
 +    constexpr ~finally_presuccess() noexcept(false) {
@@ -1205,7 +1208,7 @@
      }
  
      finally_presuccess(finally_presuccess const&) = delete;
-@@ -3132,7 +3843,19 @@
+@@ -3132,7 +3846,19 @@
      void operator=    (finally_presuccess &&)     = delete;
  
  private:
@@ -1225,7 +1228,7 @@
      int  ecount = 0;
      bool invoke = true;
  };
-@@ -3279,6 +4002,17 @@
+@@ -3279,6 +4005,17 @@
          if constexpr (std::is_arithmetic_v<T>) {
              if (last < first) { last = first; }
          }
@@ -1243,7 +1246,7 @@
      }
  
      //  The value of an iterator or subscript out of the range
-@@ -3470,12 +4204,18 @@
+@@ -3470,12 +4207,18 @@
  ) -> range<std::common_type_t<T, U>>;
  
  //  Whether t is in the half-open [first, last), which needs only `<` and
@@ -1264,7 +1267,7 @@
  }
  
  template<typename T>
-@@ -3636,6 +4376,21 @@
+@@ -3636,6 +4379,21 @@
      return CPP2_FORWARD(a)[b];
  }
  
@@ -1286,7 +1289,7 @@
  
  namespace impl {
  
-@@ -3655,7 +4410,7 @@
+@@ -3655,7 +4413,7 @@
      {
          static_assert(
              program_violates_type_safety_guarantee<T, U>,
@@ -1295,7 +1298,7 @@
              );
      }
      else if constexpr (
-@@ -3678,7 +4433,7 @@
+@@ -3678,7 +4436,7 @@
              //  static_assert to reject the comparison is the right way to go.
              static_assert(
                  program_violates_type_safety_guarantee<T, U>,
@@ -1304,7 +1307,7 @@
                  );
          }
      }
-@@ -3698,9 +4453,9 @@
+@@ -3698,9 +4456,9 @@
  {
      static_assert(
          program_violates_type_safety_guarantee<decltype(t), decltype(u)>,
@@ -1316,7 +1319,7 @@
  }
  
  
-@@ -3717,9 +4472,9 @@
+@@ -3717,9 +4475,9 @@
  {
      static_assert(
          program_violates_type_safety_guarantee<decltype(t), decltype(u)>,
@@ -1328,7 +1331,7 @@
  }
  
  
-@@ -3736,9 +4491,9 @@
+@@ -3736,9 +4494,9 @@
  {
      static_assert(
          program_violates_type_safety_guarantee<decltype(t), decltype(u)>,
@@ -1340,7 +1343,7 @@
  }
  
  
-@@ -3755,12 +4510,34 @@
+@@ -3755,12 +4513,34 @@
  {
      static_assert(
          program_violates_type_safety_guarantee<decltype(t), decltype(u)>,
@@ -1377,7 +1380,7 @@
  
  //  The literal 0 as an operand of a checked comparison, which a comparison
  //  category, such as the result of <=>, compares with only as a literal; any
-@@ -3791,6 +4568,10 @@
+@@ -3791,6 +4571,10 @@
  CPP2_CMP_ZERO(cmp_less_eq, <=)
  CPP2_CMP_ZERO(cmp_greater, >)
  CPP2_CMP_ZERO(cmp_greater_eq, >=)
@@ -1388,7 +1391,7 @@
  #undef CPP2_CMP_ZERO
  
  
-@@ -3800,6 +4581,7 @@
+@@ -3800,6 +4584,7 @@
          !std::is_arithmetic_v<C> && !std::is_same_v<C, std::string>
          && requires { as<C>(x); }
          && !std::is_same_v<CPP2_TYPEOF(as<C>(x)), nonesuch_>
@@ -1396,7 +1399,7 @@
      )
  constexpr auto as() -> auto
  {
-@@ -3826,17 +4608,35 @@
+@@ -3826,17 +4611,35 @@
  template< typename C >
  constexpr auto as_( auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltype(auto)
  {
@@ -1435,7 +1438,7 @@
      }
      //  An `@enum` or `@flag_enum` value converts to an integer type as its
      //  underlying value does, so `c as int` of an `@enum<u8>` widens
-@@ -3853,15 +4653,17 @@
+@@ -3853,15 +4656,17 @@
      else if constexpr (is_narrowing_v<C, CPP2_TYPEOF(x)>) {
          static_assert(
              program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
@@ -1455,7 +1458,7 @@
      }
  #endif
      else if constexpr (
-@@ -3871,20 +4673,39 @@
+@@ -3871,20 +4676,39 @@
      {
          static_assert(
              program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
@@ -1498,7 +1501,7 @@
      }
      //  else, with the caller's location for an 'as' that checks at run time
      else if constexpr (requires { as<C>(CPP2_FORWARD(x) CPP2_SOURCE_LOCATION_ARG_AS); }) {
-@@ -3905,16 +4726,146 @@
+@@ -3905,16 +4729,146 @@
          if constexpr( std::is_same_v< CPP2_TYPEOF((as<C, x>())), nonesuch_ > ) {
              static_assert(
                  program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
@@ -1647,7 +1650,7 @@
  } // impl
  
  
-@@ -3934,7 +4885,6 @@
+@@ -3934,7 +4888,6 @@
  //-----------------------------------------------------------------------
  //
  
@@ -1655,7 +1658,7 @@
  #define CPP2_UFCS_IDENTITY(...)  __VA_ARGS__
  #define CPP2_UFCS_REMPARENS(...) __VA_ARGS__
  
-@@ -3964,68 +4914,42 @@
+@@ -3964,68 +4917,42 @@
      #endif
  #endif
  
@@ -1747,7 +1750,7 @@
  
  
  //  GCC 10 doesn't support 'requires' in forward declarations in some cases
-@@ -4033,7 +4957,7 @@
+@@ -4033,7 +4960,7 @@
  //  Diagnostic: static_assert the other cases that can't be worked around
  #if !defined(__clang__) && defined(__GNUC__) && __GNUC__ == 10
      #define CPP2_REQUIRES(...) /* empty */

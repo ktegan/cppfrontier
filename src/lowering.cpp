@@ -1724,12 +1724,8 @@ auto render_statement(const statement& statement, line_text& output, int depth,
 
 // The hoisted statements of the `?` operators rendered so far, taken, as one
 // line; see `try_hoisting`.
-auto take_try_hoists(const cpp1_expression_options& options) -> std::string {
-    auto result = std::string{};
-    if (options.try_hoists == nullptr) return result;
-    for (const auto& hoisted : options.try_hoists->statements) result += hoisted + " ";
-    options.try_hoists->statements.clear();
-    return result;
+auto take_try_hoists(const cpp1_expression_options& options) -> line_text {
+    return options.try_hoists == nullptr ? line_text{} : std::exchange(options.try_hoists->statements, {});
 }
 
 // A suffix naming the generated locals of `statement` uniquely.
@@ -1918,8 +1914,9 @@ auto render_let_else(const statement& statement, const parsed_expression& initia
     const auto indent = std::string(depth * 4, ' ');
     const auto name = std::string{generated_name_prefix} + "let_" + generated_suffix(statement);
     const auto parts = render_cpp1_let_else(initializer, initializer_options, name);
-    output += indent + take_try_hoists(initializer_options) + parts.roots + "auto&& " + name +
-        " = " +
+    output += indent;
+    output.append(take_try_hoists(initializer_options));
+    output += parts.roots + "auto&& " + name + " = " +
         breaks_before(statement, initializer) + parts.subject + "; if (!" + parts.test + ") {\n";
     auto else_options = expression_options;
     for (const auto& nested : else_body) {
@@ -2416,8 +2413,10 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         output += breaks;
         begin += breaks.size();
         output += indent +
-            (expression_options.run_postconditions && (text.empty() || !name.empty())
-                ? "cpp2_finally_presuccess.run(); " : "");
+            (statement.is_failure
+                 ? std::string{expression_options.errors_skip_postconditions ? skip_postconditions : ""}
+             : expression_options.run_postconditions && (text.empty() || !name.empty())
+                 ? std::string{"cpp2_finally_presuccess.run(); "} : std::string{});
         const auto options = text_options_for(text_key::part::text);
         const auto returned = [&](const std::string& value) {
             return value_return_check(expression_options, statement_key(statement), text, value) +
@@ -2466,8 +2465,8 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         break;
     }
     }
-    if (const auto hoisted = take_try_hoists(expression_options); !hoisted.empty()) {
-        output.tail().insert(begin + indent.size(), hoisted);
+    if (auto hoisted = take_try_hoists(expression_options); !hoisted.empty()) {
+        output.insert(begin + indent.size(), std::move(hoisted));
     }
 }
 
@@ -2851,11 +2850,16 @@ auto function_return_type(const ir_declaration& declaration,
     const auto named = !declaration.named_returns.empty() &&
         !is_function_expression_name(declaration.name);
     const auto arguments = named ? render_template_arguments(declaration) : std::string{};
+    const auto throws = named && !declaration.error_type.empty();
     // Qualified, since a header's function of the name has a struct of the
     // name in its own inline namespace.
     const auto space = named && declaration.scope == declaration_scope::namespace_scope
         ? named_return_qualifier(declaration, context) : std::string{};
-    return space + render_cpp1_type(declaration.type, context) + arguments;
+    const auto returned = space +
+        render_cpp1_type(throws ? named_return_type(declaration) : declaration.type, context) + arguments;
+    return throws ? "std::expected<" + returned + ", " +
+                        render_cpp1_type(declaration.error_type, context) + ">"
+                  : returned;
 }
 
 // Whether the function's Cpp1 return type is `void`.
@@ -3683,12 +3687,12 @@ auto render_named_return_struct(const ir_declaration& declaration, const lowerin
     // Each type, and member, is tagged with its named return.
     if (declaration.named_returns.size() == 1) {
         auto scope = lowering_detail::tag_scope{parameter_node(declaration.named_returns.front().value)};
-        result = head + "using " + declaration.type.text + " = " +
+        result = head + "using " + named_return_type(declaration).text + " = " +
             scope.close(render_cpp1_type(declaration.named_returns.front().value.type, context)) +
             "; ";
     }
     else {
-        result = head + "struct " + std::string{qualifier} + declaration.type.text;
+        result = head + "struct " + std::string{qualifier} + named_return_type(declaration).text;
         if (declared_only) return result + "; ";
         result += " {";
         // The values' types, for `cpp2::impl::owner` (see `owned_data_list`).
@@ -3715,8 +3719,10 @@ namespace {
 // `{ std::move(a.value()), std::move(b) }`; deferred values are unwrapped. A
 // single value returns as itself: `a`, or `std::move(a.value())` if deferred.
 // With `copy` (in a function with a defer, which may read them), the values
-// are copied rather than moved.
-auto render_named_return_value(const ir_declaration& declaration, bool copy) -> std::string {
+// are copied rather than moved. The several values of a function declared
+// `throws(E)` initialize the struct in its `std::expected`.
+auto render_named_return_value(const ir_declaration& declaration, bool copy,
+                               const lowering_context* context) -> std::string {
     const auto value = [&](const initialized_parameter& named) {
         const auto name = lowering_detail::tag_name(named.value.name_span.begin, named.value.name,
                                                     render_name(named.value.name));
@@ -3731,9 +3737,11 @@ auto render_named_return_value(const ir_declaration& declaration, bool copy) -> 
             : lowering_detail::tag_name(named.value.name_span.begin, named.value.name,
                                         render_name(named.value.name));
     }
-    auto result = std::string{"{ "};
+    const auto open = declaration.error_type.empty()
+        ? std::string{"{ "} : function_return_type(declaration, context) + "{ std::in_place, ";
+    auto result = open;
     for (const auto& named : declaration.named_returns) {
-        if (result.size() > 2) result += ", ";
+        if (result.size() > open.size()) result += ", ";
         result += value(named);
     }
     return result + " }";
@@ -4882,6 +4890,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         break;
     }
     auto expression_options_with_out = expression_options;
+    expression_options_with_out.errors_skip_postconditions =
+        !declaration.error_type.empty() && has_postconditions(declaration);
     for (const auto& parameter : declaration.parameters) {
         if (parameter.passing == passing_style::out && !is_this_parameter(parameter)) {
             expression_options_with_out.wrapped_parameters.push_back({parameter.name,
@@ -5177,7 +5187,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             };
             if (!declaration.named_returns.empty()) {
                 expression_options_with_out.named_return_value =
-                    render_named_return_value(declaration, defers);
+                    render_named_return_value(declaration, defers, context);
             }
             // An assignment operator's `return;` returns the assigned object.
             if (is_assignment_operator(declaration)) {
@@ -5291,16 +5301,16 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 : render_cpp1_expression(declaration.body, body_options);
             auto output = line_text{result + member_initializers + "{ "};
             output.append(std::move(prefix));
-            const auto hoisted = take_try_hoists(body_options);
+            if (is_assignment_operator(declaration)) output += that_assignments;
+            output.append(take_try_hoists(body_options));
             if (is_assignment_operator(declaration)) {
-                output += that_assignments + hoisted + body + "; return *this; }";
+                output += body + "; return *this; }";
             }
             else if (uses_expression_statement_body(declaration)) {
-                output += hoisted + body + "; }";
+                output += body + "; }";
             }
             else {
-                output += hoisted +
-                    value_return_check(body_options, {declaration.symbol, text_key::part::body},
+                output += value_return_check(body_options, {declaration.symbol, text_key::part::body},
                                        declaration.body, body) +
                     (has_postconditions(declaration) && !returned_name(declaration.body).empty()
                         ? "cpp2_finally_presuccess.run(); " : "") +

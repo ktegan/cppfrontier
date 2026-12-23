@@ -5,6 +5,7 @@
 
 #include "cpp1_type_renderer.hpp"
 #include "lowering_context.hpp"
+#include "lowering_detail.hpp"
 #include "scope_model.hpp"
 
 #include <initializer_list>
@@ -24,12 +25,15 @@ class name_table;
 struct name_resolution;
 
 // The statements that `e?` operands hoist before the statement being rendered
-// (the `try-operator` experiment): `auto&& name = e; if (!name) return ...;`.
+// (the `try-operator` experiment): `auto&& name = e; if (!name) { return ...; }`.
 struct try_hoisting final {
-    std::vector<std::string> statements;
+    lowering_detail::line_text statements;
     // Names issued so far in the translation unit.
     std::size_t count = 0;
 };
+
+// Before the return of an error; see `errors_skip_postconditions`.
+inline constexpr auto skip_postconditions = std::string_view{"cpp2_finally_presuccess.dismiss(); "};
 
 // A deferred local or `out` parameter, which rendered text uses through its wrapper.
 struct wrapped_parameter final {
@@ -173,6 +177,9 @@ struct cpp1_expression_options {
     const std::vector<construction>* constructions = nullptr;
     // The `try-operator` experiment: where `?` operands are hoisted.
     try_hoisting* try_hoists = nullptr;
+    // The function being rendered is declared `throws(E)` (experiment
+    // `typed-throws`) and has postconditions, which returning an error skips.
+    bool errors_skip_postconditions = false;
     // Where `render_cpp1_expression` declares each value that the whole text
     // refers into (see `cpp1_condition_operand::roots`), named after
     // `held_roots_name`, so that a reference bound to the text keeps it alive.

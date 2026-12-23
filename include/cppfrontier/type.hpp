@@ -81,6 +81,9 @@ struct type_id final {
     bool returns_forward = false;
     // Experiment `checked-noexcept`: a function type `(...) noexcept -> R`.
     bool is_noexcept = false;
+    // Experiment `typed-throws`: a function type `(...) throws(E) -> R`, whose
+    // return type, the last child, is `std::expected<R, E>`.
+    bool throws_error = false;
     // A value template argument written as a call without arguments, `pt()`,
     // of a Cpp2 template that takes a value there: Cpp1 reads it as a
     // function type unless it is parenthesized.
@@ -135,6 +138,9 @@ struct type_parse_options final {
 // Parses tokens [first, last) of an expression as a type-id.
 [[nodiscard]] auto parse_type(const std::vector<expression_token>& tokens, std::size_t first,
                               std::size_t last, type_parse_options options = {}) -> type_id;
+
+// `std::expected<value, error>`, which a function declared `throws(E)` returns.
+[[nodiscard]] auto expected_type(type_id value, const type_id& error) -> type_id;
 
 // Whether the type-id in tokens [first, last) begins with the `type` marker:
 // one before a name, as in an expression, or before a pointer to a name,

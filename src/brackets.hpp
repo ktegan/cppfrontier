@@ -94,6 +94,17 @@ auto bracket_close(const Tokens& tokens, std::size_t open, std::size_t end)
     return close;
 }
 
+// The index after the `throws`, `throws(E)` or `noexcept` at `at`, or `at`
+// where [at, end) begins with none.
+template<class Tokens>
+auto exception_specifier_end(const Tokens& tokens, std::size_t at, std::size_t end) -> std::size_t {
+    if (at >= end || !is_exception_specifier(tokens[at].text)) return at;
+    ++at;
+    if (tokens[at - 1].text != "throws" || at >= end || tokens[at].text != "(") return at;
+    const auto close = bracket_close(tokens, at, end);
+    return close ? *close + 1 : at;
+}
+
 // The `(`, `[` or `{` in [begin, close] matching the bracket at `close`, or nullopt.
 template<class Tokens>
 auto bracket_open(const Tokens& tokens, std::size_t begin, std::size_t close)

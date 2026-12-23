@@ -182,6 +182,13 @@ struct declaration_signature {
     std::vector<function_contract> contracts;
 };
 
+// The type that names the result struct `f_ret` of a function with named return values.
+[[nodiscard]] inline auto named_return_type(const declaration_signature& declaration) noexcept
+    -> const type_id& {
+    return declaration.error_type.empty() ? declaration.type
+                                          : declaration.type.components.back().arguments.front();
+}
+
 // The arguments of the first metaclass `name` of `declaration`, such as `f32`
 // in `@newtype<f32>`, or null when it has none named `name`.
 [[nodiscard]] inline auto metaclass_arguments_of(const declaration_signature& declaration,

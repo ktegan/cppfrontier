@@ -83,6 +83,33 @@ TEST_CASE("typed throws leaves an out parameter of an error uninitialized to the
           list{"use-before-initialization"});
 }
 
+TEST_CASE("typed throws: an error leaves the named return values uninitialized and postconditions unchecked",
+          "[experiments][typed-throws]") {
+    const auto result = translate(std::string{parse} +
+        "f: (s: std::string) throws(std::string) -> (a: int, b: int) post(a > 0) = {\n"
+        "    if s == \"x\" { throw(\"x\"); }\n"
+        "    a = parse(s)?;\n"
+        "    b = 2;\n"
+        "}\n");
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    const auto has = [&](std::string_view text) { return result.cpp1.find(text) != std::string::npos; };
+    CHECK(has("-> std::expected<f_ret, std::string>"));
+    CHECK(has("cpp2_finally_presuccess.dismiss(); return cpp2::try_error(\"x\");"));
+    CHECK(has("{ cpp2_finally_presuccess.dismiss(); return cpp2::try_failure("));
+    CHECK(codes(translate("f: (b: bool) throws(int) -> (a: int) = { if b { throw(1); } }\n")) ==
+          list{"use-before-initialization"});
+}
+
+TEST_CASE("typed throws: a function type declares its error", "[experiments][typed-throws]") {
+    const auto result = translate(std::string{parse} +
+        "f: (g: *(s: std::string) throws(std::string) -> int) throws(std::string) -> int = g(\"a\")?;\n"
+        "h: () throws(std::string) -> int = f(parse&)?;\n");
+    INFO(result.cpp1);
+    CHECK_FALSE(result.has_errors());
+    CHECK(codes(translate("f: (g: *(s: int) throws(int) -> int) = { _ = g; }\n", false)) == list{"experiment-form"});
+}
+
 TEST_CASE("throws(E) names its experiment", "[experiments][typed-throws]") {
     CHECK(codes(translate("f: () throws(int) -> int = 1;\n", false)) == list{"experiment-form"});
 }

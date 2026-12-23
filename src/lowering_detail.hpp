@@ -62,6 +62,8 @@ public:
     auto operator+=(std::string_view text) -> line_text&;
     // Appends `text`, whose first piece continues the last piece.
     auto append(line_text text) -> void;
+    // Inserts `text`, of one piece, at `offset` of the last piece.
+    auto insert(std::size_t offset, line_text text) -> void;
     // Begins a piece on source line `line`.
     auto begin_line(std::uint32_t line, std::uint32_t end = 0) -> void;
     // The text of the last piece.

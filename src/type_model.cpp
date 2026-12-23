@@ -187,10 +187,10 @@ private:
                                  : detail::bracket_close(tokens_, open, last);
     }
 
-    // The `->` after the parameter list closed at `close`, which `throws` or
-    // `noexcept` may precede, or `last`.
+    // The `->` after the parameter list closed at `close`, which `throws`,
+    // `throws(E)` or `noexcept` may precede, or `last`.
     [[nodiscard]] auto arrow(std::size_t close, std::size_t last) const -> std::size_t {
-        const auto at = close + 1 + (detail::is_exception_specifier(text(close + 1)) ? 1 : 0);
+        const auto at = detail::exception_specifier_end(tokens_, close + 1, last);
         return at < last && text(at) == "->" ? at : last;
     }
 
@@ -404,11 +404,14 @@ private:
         if (!is_expression) {
             auto result = parse(first, last);
             const auto end = text(last - 1);
+            // `(x: int) throws`, a function type without its `-> R`.
+            const auto close = text(first) == "(" ? matching(first, last) : std::nullopt;
+            const auto lacks_return = close && *close + 1 < last &&
+                detail::exception_specifier_end(tokens_, *close + 1, last) == last;
             if (!result.is_operator() &&
                 (result.kind != type_kind::cpp1 || result.core().has_type_marker || end == "*" ||
                  end == "&" || end == "&&" ||
-                 end == "]" || word(last - 1, "const") ||
-                 (text(first) == "(" && detail::is_exception_specifier(text(last - 1))))) {
+                 end == "]" || word(last - 1, "const") || lacks_return)) {
                 return result;
             }
         }
@@ -460,6 +463,15 @@ private:
         }
         result.is_noexcept = text(close + 1) == "noexcept";
         auto returns = arrow(close, last) + 1;
+        result.throws_error = text(close + 1) == "throws" && text(close + 2) == "(";
+        if (result.throws_error) {
+            const auto errors = split(close + 3, returns - 2);
+            result.returns_forward = word(returns, "forward") || word(returns, "forward_ref");
+            result.children.push_back(expected_type(
+                parse(returns + (result.returns_forward ? 1 : 0), last),
+                errors.size() == 1 ? parse(errors.front().first, errors.front().second) : type_id{}));
+            return result;
+        }
         if (word(returns, "forward") && returns + 1 < last) {
             result.returns_forward = true;
             ++returns;
@@ -518,6 +530,14 @@ auto type_id::core() const noexcept -> const type_id& {
 
 auto type_id::core() noexcept -> type_id& {
     return const_cast<type_id&>(static_cast<const type_id&>(*this).core());
+}
+
+auto expected_type(type_id value, const type_id& error) -> type_id {
+    auto result = parse_type("std::expected<int, int>");
+    result.span = {error.span.begin, value.written() ? value.span.end : error.span.end};
+    result.text = "std::expected<" + value.text + ", " + error.text + ">";
+    result.components.back().arguments = {std::move(value), error};
+    return result;
 }
 
 auto parse_type(std::string_view text, source_span span, type_parse_options options) -> type_id {

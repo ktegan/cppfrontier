@@ -1,0 +1,53 @@
+// Experiment typed-throws (docs/EXPERIMENTS.md): named return values and
+// function types in overloads, members, templates and constant evaluation.
+// flags: -experiment=typed-throws -experiment=delegate
+// cxx-std: c++23
+#include <expected>
+#include <functional>
+#include <iostream>
+#include <string>
+#include <vector>
+dig: (c: char) throws(std::string) -> int = { if c < '0' || c > '9' { throw("bad"); } return c - '0'; }
+// Overloads and namespaces.
+ns: namespace = {
+    e: type = { public m: int; operator=: (out this, x: int) = m = x; operator=: (out this, that) = { } }
+    f: (x: int) throws(e) -> (a: int, b: e = e(1)) = { if x == 0 { throw(e(3)); } a = x; }
+    f: (x: std::string) throws(e) -> (a: int, b: std::string) = { if x == "" { throw(e(4)); } a = 1; b = x; }
+    in: type = { operator=: (out this) = { } g: (this) throws(std::string) -> (q: int, r: int) = { q = dig('5')?; r = dig('x')?; } }
+}
+// Constant evaluation.
+sq: (x: int) throws(int) -> (r: int, s: int) post(r >= 0) == { if x < 0 { throw(-1); } r = x * x; s = x; }
+// Members, static members and templates of a class template.
+box: <T> type = {
+    v: T;
+    operator=: (out this, x: T) = v = x;
+    get: (this) throws(std::string) -> (a: T, b: T) = { if v == T() { throw("no"); } a = v; b = v; }
+    mk: <U> (x: U) throws(int) -> (a: T, b: U) post(true) = { if x == U() { throw(2); } a = T(); b = x; }
+    public cb: *(c: char) throws(std::string) -> int = dig&;
+}
+pick: () -> (f: *(c: char) throws(std::string) -> int) = { f = dig&; }
+ret: () -> *(c: char) throws(std::string) -> int = dig&;
+tab: std::vector<*(c: char) throws(std::string) -> int> = (dig&, dig&);
+loop: (s: std::string) throws(std::string) -> (sum: int = 0, n: int = 0) = {
+    for s next n++ do (c) { sum += dig(c)?; }
+}
+early: (x: int) throws(int) -> (r: int, s: int) = { r = 1; s = 2; if x == 1 { return; } if x == 2 { throw(5); } r = 9; }
+nothing: (x: int) throws(int) = { if x == 0 { throw(5); } }
+eng: type = {
+    operator=: (out this) = { }
+    f: (this, x: int) throws(std::string) -> (a: int, b: int) = { if x == 0 { throw("eng"); } a = x; b = x; }
+    g: <T> (this, x: T) throws(std::string) -> (a: T, b: int = 1) = { if x == T() { throw("engt"); } a = x; }
+}
+car: @delegate<engine> type = {
+    engine: eng = ();
+    operator=: (out this) = { }
+}
+main: () = {
+    r := car(); std::cout << r.f(3).value().a << r.f(0).error() << r.g(2).value().b << r.g(0).error() << "\n";
+    std::cout << ns::f(0).error().m << ns::f(2).value().a << ns::f("").error().m << ns::f("z").value().b << ns::in().g().error() << "\n";
+    c :== sq(3).value().r; std::cout << c << sq(-1).error() << "\n";
+    b: box<int> = (4); std::cout << b.get().value().b << box<int>(0).get().error() << box<int>::mk(1.5).value().b << box<int>::mk(0).error() << "\n";
+    fp := pick(); std::cout << fp('3').value() << ret()('4').value() << tab[1]('x').error() << b.cb('8').value() << "\n";
+    std::cout << loop("123").value().sum << loop("1x").error() << early(1).value().r << early(2).error() << early(3).value().r << "\n";
+    std::cout << nothing(0).error() << nothing(1).has_value() << "\n";
+}

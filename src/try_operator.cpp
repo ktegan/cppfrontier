@@ -333,7 +333,8 @@ private:
                   "`?` on the right of `&&` or `||` would be evaluated unconditionally");
             return;
         }
-        if (function.type.is_wildcard() || !function.named_returns.empty()) {
+        if (function.type.is_wildcard() ||
+            (!function.named_returns.empty() && function.error_type.empty())) {
             error("try-operator-return-type", span, return_type_message(
                 function.named_returns.empty() ? std::string{} : std::string{"(...)"}));
             return;

@@ -60,11 +60,11 @@ TEST_CASE("try operator hoists each operand before its statement", "[experiments
     CHECK(result.cpp1.find("#include \"cpp2try.h\"") != std::string::npos);
     CHECK(result.cpp1.find(
         "    auto&& __cpp2_try_0 = cpp2::try_hold(parse(a)); if (!__cpp2_try_0) "
-        "return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_0)); "
+        "{ return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_0)); } "
         "auto x = (*CPP2_FORWARD(__cpp2_try_0));\n") != std::string::npos);
     CHECK(result.cpp1.find(
         "    auto&& __cpp2_try_1 = cpp2::try_hold(parse(b)); if (!__cpp2_try_1) "
-        "return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_1)); "
+        "{ return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_1)); } "
         "return cpp2::move(x) + (*CPP2_FORWARD(__cpp2_try_1));\n") != std::string::npos);
 }
 
@@ -123,16 +123,16 @@ TEST_CASE("try operator hoists in evaluation order, inner first, and once per op
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find(
         "auto&& __cpp2_try_0 = cpp2::try_hold(half(n)); if (!__cpp2_try_0) "
-        "return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_0)); "
+        "{ return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_0)); } "
         "auto&& __cpp2_try_1 = cpp2::try_hold(half((*CPP2_FORWARD(__cpp2_try_0)))); "
         "if (!__cpp2_try_1) "
-        "return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_1)); "
+        "{ return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_1)); } "
         "auto x = (*CPP2_FORWARD(__cpp2_try_1)) * 2;") != std::string::npos);
     // A UFCS receiver is rendered more than once but hoisted once.
     CHECK(result.cpp1.find("__cpp2_try_3") == std::string::npos);
     CHECK(result.cpp1.find(
         "auto&& __cpp2_try_2 = cpp2::try_hold(cpp2::move(r)); if (!__cpp2_try_2) "
-        "return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_2)); "
+        "{ return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_2)); } "
         "return CPP2_UFCS(value_or)((*CPP2_FORWARD(__cpp2_try_2)))(0);") != std::string::npos);
 }
 
@@ -147,9 +147,9 @@ TEST_CASE("try operator applies to expression bodies and function expressions",
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find("{ auto&& __cpp2_try_0 = cpp2::try_hold(parse(a)); "
-                           "if (!__cpp2_try_0) return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_0)); "
+                           "if (!__cpp2_try_0) { return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_0)); } "
                            "return (*CPP2_FORWARD(__cpp2_try_0)) + 1; }") != std::string::npos);
-    CHECK(result.cpp1.find("return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_1)); "
+    CHECK(result.cpp1.find("return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_1)); } "
                            "return (*CPP2_FORWARD(__cpp2_try_1)); }") != std::string::npos);
 }
 

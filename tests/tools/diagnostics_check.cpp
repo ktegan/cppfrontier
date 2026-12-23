@@ -4,7 +4,7 @@
 // `// expect-warning: L:C [code]` lines, the warnings they list, exactly,
 // each placed on the Cpp2 token L:C, and none outside the file. A file that
 // expects no error must compile. `// cxx-std: c++26` selects
-// the standard. With -raw, Clang's own diagnostics are printed too.
+// the standard, and a first line `// experiment: name` enables one. With -raw, Clang's own diagnostics are printed too.
 #include <cppfrontier/translator.hpp>
 
 #include "../../src/clang/backend.hpp"
@@ -64,6 +64,10 @@ auto main(int argc, char** argv) -> int {
         std::cout << "== " << name << "\n";
         auto options = translation_options{};
         options.source_path = path.string();
+        if (constexpr auto prefix = std::string_view{"// experiment: "}; source.starts_with(prefix)) {
+            const auto experiment = source.substr(prefix.size(), source.find('\n') - prefix.size());
+            if (!options.experiments.enable(experiment)) std::cout << "  no experiment '" << experiment << "'\n";
+        }
         const auto translation = translator{}.translate_source(source, options);
         if (source.empty() || translation.has_errors()) {
             for (const auto& issue : translation.diagnostics) {

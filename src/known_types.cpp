@@ -612,6 +612,7 @@ auto known_types::compute_type_of(const expression_text& text, const expression&
         // one with several their result struct `f_ret`.
         const auto* function = functions.front();
         const auto inside = scopes_.inside(function->symbol);
+        if (!function->error_type.empty()) return known_type{function->type, inside};
         if (function->named_returns.size() == 1) {
             const auto& only = function->named_returns.front().value.type;
             return only.is_wildcard() ? std::nullopt : std::optional{known_type{only, inside}};
