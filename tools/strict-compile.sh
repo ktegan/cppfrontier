@@ -76,8 +76,7 @@ ports/language/postcondition_handler_throws wrong clang++: Clang does not destro
 ports/safety/division_check_location wrong clang++: the line of a macro invocation that spans lines is unspecified, and Clang reports its last line
 mixed-postexpression-with-capture -Wsign-compare: user text: a postcondition compares a `length()` with the signed literal `5`
 ports/compiletime/fold-operators -Wunused-value: user text: a discarded fold
-ports/experiments/move_only_to_known_callees -Wunused-parameter: user text: an unused named parameter
-ports/experiments/move_only_to_known_callees_default -Wunused-parameter: user text: an unused named parameter
+ports/language/call_argument_last_use -Wunused-parameter: user text: an unused named parameter
 ports/experiments/type_operators_metafunctions -Wunused-parameter: user text: an unused named parameter
 ports/language/is_type_subject_default -Wunused-parameter: user text: a parameter named only in a default argument
 ports/language/is_type_subject_requires -Wunused-parameter: user text: an unused named parameter
@@ -116,9 +115,6 @@ ports/safety/checked_arithmetic_captures -Wunused-parameter: user text: an unuse
 ports/experiments/defer_contract_groups -Wunused-parameter: user text: an unused named parameter
 ports/language/contract_group_reads -Wunused-parameter: user text: an unused named parameter
 ports/experiments/linear_default_constructor -Wpessimizing-move: user text: `(move Box<long>())` moves a temporary
-ports/experiments/move_only_to_known_callees_adl -Wunused-parameter: user text: an unused named parameter
-ports/experiments/move_only_to_known_callees_adl -Wunused-result: user text: a discarded result
-ports/experiments/move_only_to_known_callees_cpp1_overload -Wunused-parameter: user text: an unused named parameter
 pure2-last-use -Wunused-variable: user text: `min_value` is unused
 ports/language/autodiff_file_scope -Wunused-parameter: @autodiff gives a member's derivative a `this_d` parameter, as upstream's does
 ports/compiletime/concept-constrained-type -Wunused-parameter: user text: an unused named parameter

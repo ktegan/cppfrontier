@@ -75,27 +75,6 @@ public:
         return call == nullptr ? call_candidates{} : types_.callees(*value.text, *call, point);
     }
 
-    // Whether the call that `value` is a whole argument of passes it by
-    // `copy`, `move` or `forward`: every candidate of the call, and at least
-    // one, has such a parameter there, a parameter pack for `xs...`, and no
-    // Cpp1 line may declare another overload. The callee `f` of `f()` passes
-    // the implicit `this` of a member function.
-    [[nodiscard]] static auto passes_by_value(const mention& value,
-                                              const call_candidates& candidates) -> bool {
-        const auto by_value = [&](const parameter& found) {
-            return (found.is_variadic || !value.spread) &&
-                (found.passing == passing_style::copy ||
-                 found.passing == passing_style::move ||
-                 found.passing == passing_style::forward);
-        };
-        return !candidates.cpp1_named &&
-            candidates.all_bind(value.callee_of != nullptr ? 0 : value.argument, by_value);
-    }
-
-    [[nodiscard]] auto passes_by_value(const mention& value, scope_point point) const -> bool {
-        return passes_by_value(value, candidates(value, point));
-    }
-
     // Whether every candidate of the call that `value` is a whole argument
     // of, and at least one, takes it `inout`, other than as the `this` of a
     // virtual function, which has no ref-qualifier, and no unseen function may

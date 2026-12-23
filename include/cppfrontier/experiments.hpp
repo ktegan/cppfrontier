@@ -25,10 +25,6 @@ inline constexpr auto all_experiments = std::array{
                "allows an integer literal of a signed type in a mixed-sign <, <=, > or >=, "
                "so 's > 0' is accepted for an unsigned 's'",
                "LANGUAGE.md Comparisons"},
-    experiment{"move-only-to-known-callees",
-               "moves a definite last use that is a call argument only when the callee is a "
-               "function of this program taking it by 'copy', 'move' or 'forward'",
-               "LANGUAGE.md Moves and last use"},
     experiment{"owning-last-use",
                "does not move a definite last use while a later-used local made from it may "
                "refer to it, unless the local's type is known to own its data",

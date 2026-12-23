@@ -22,19 +22,17 @@ struct decided final {
     decided_translation round;
     std::string cpp1;
 
-    explicit decided(const std::string& source, bool with_decisions = true, bool move_only = false) {
+    explicit decided(const std::string& source, bool with_decisions = true) {
         const auto lower = [&](const decisions& unmoved) {
             auto options = translation_options{};
             options.source_path = "decision.cpp2";
-            if (move_only) REQUIRE(options.experiments.enable("move-only-to-known-callees"));
             if (with_decisions) options.decided = unmoved;
             auto result = translator{}.translate_source(source, options);
             REQUIRE_FALSE(result.has_errors());
             cpp1 = result.cpp1;
             return lowered_input{.lowered = result.lowered};
         };
-        round = compile_decided(session(), "decision.cpp", lower,
-                                {.move_only_to_known_callees = move_only});
+        round = compile_decided(session(), "decision.cpp", lower, {});
     }
 
     [[nodiscard]] auto errors() const -> std::size_t {
@@ -191,52 +189,4 @@ main: () = {
     const auto program = decided{source};
     CHECK(program.round.rounds == 2);
     CHECK(program.has("bump(a)"));
-}
-
-TEST_CASE("move-only-to-known-callees moves a call argument only where the call as written takes it by value",
-          "[decision-round]") {
-    const auto source = std::string{R"(
-T: type = {
-    operator=: (out this) = { }
-    operator=: (out this, that) = { }
-    operator=: (out this, move that) = { }
-    eat: (move this) = { }
-    look: (this) = { }
-}
-void f(T& t, int x) { }
-f: (copy t: T, x: double) = { }
-g: (copy t: T) = { }
-v: (copy t: T) = { }
-main: () = {
-    a: T = ();
-    f(a, 1);
-    b: T = ();
-    g(b);
-    c: T = ();
-    c.eat();
-    d: T = ();
-    d.look();
-    e: T = ();
-    w: std::vector<T> = ();
-    w.push_back(e);
-    p: T = ();
-    q := (p);
-}
-)"};
-    const auto program = decided{source, true, true};
-    INFO(program.cpp1);
-    CHECK(program.errors() == 0);
-    CHECK(program.speculative() == 0);
-    // The Cpp1 `f(T&, int)` takes `a` unmoved, `g` copies, `eat` takes `move this`.
-    CHECK(program.has("f(a, 1)"));
-    CHECK(program.has("g(cpp2::move(b))"));
-    CHECK(program.has("(cpp2::move(c))"));
-    // `look` takes `this` as const, and `push_back` its lvalue as `const T&`.
-    CHECK(program.has("CPP2_UFCS(look)(d)"));
-    CHECK(program.has("(e)"));
-    CHECK_FALSE(program.has("cpp2::move(e)"));
-    // An initializer is not a call argument.
-    CHECK(program.has("cpp2::move(p)"));
-    const auto without = decided{source, true, false};
-    CHECK(without.has("cpp2::move(e)"));
 }

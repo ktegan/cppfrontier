@@ -47,7 +47,6 @@ public:
                  bool known_lvalue_callees)
         : program_{program}, scopes_{scopes}, callees_{callees},
           known_lvalue_callees_{known_lvalue_callees},
-          move_only_to_known_callees_{experiments.enabled("move-only-to-known-callees")},
           comprehension_{experiments.enabled("comprehension")} {
         for (const auto& declaration : program.declarations) {
             function_expressions_.emplace(declaration.name, declaration.symbol);
@@ -332,11 +331,6 @@ private:
     // non-const lvalue reference (`binds_lvalue_reference`), which without a
     // compile only the translator can tell; see `analyze_safety`.
     bool known_lvalue_callees_;
-    // Experiment `move-only-to-known-callees`: without a compile, a call
-    // argument is kept unmoved unless the callee is known to take it by value;
-    // with one, the decision round decides that, and the plan keeps unmoved
-    // only an argument known to be passed `inout`.
-    bool move_only_to_known_callees_;
     bool comprehension_;
     std::unordered_map<std::string, symbol_id> function_expressions_;
     // For each statement list, its joining locals (`joined_in`).
@@ -555,9 +549,6 @@ private:
                                   value.function_name, false,
                                   value.subject || indexed || value.operand ||
                                       ranges_argument(value) ||
-                                      (move_only_to_known_callees_ &&
-                                       (known_lvalue_callees_ || inout) &&
-                                       unmoved(value, target, candidates(value))) ||
                                       (!inout && known_callees::may_take_inout_this(
                                                      value, candidates(value))) ||
                                       binds_holder(value, target, candidates(value)) ||
@@ -774,23 +765,6 @@ private:
         return type.core().kind == type_kind::name && names.size() == 3 &&
             names[0].identifier == "std" && names[1].identifier == "ranges" &&
             !names[2].identifier.ends_with("_view");
-    }
-
-    // Whether a mention is a whole argument of a call whose callee is not
-    // known to take it by value or rvalue reference: a function or type of
-    // this program whose viable overloads or constructors all have a `copy`,
-    // `move` or `forward` parameter there. A typed value `:T = x` is not a
-    // call. The receiver of a UFCS call `x.f()` is its first
-    // argument, which a `move this` member function takes by value, and so
-    // is the implicit `this` of an unqualified member call `f()`.
-    [[nodiscard]] static auto unmoved(const mention& value, const scope_entry* target,
-                                      const call_candidates& candidates) -> bool {
-        if (value.callee_of != nullptr) {
-            return target != nullptr && target->kind == scope_model::entry_kind::function &&
-                !known_callees::passes_by_value(value, candidates);
-        }
-        return value.call != nullptr && value.call->kind == expression_kind::call &&
-            !known_callees::passes_by_value(value, candidates);
     }
 
     // The used referents reachable from `root` through the names its

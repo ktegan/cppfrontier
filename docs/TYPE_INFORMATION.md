@@ -107,11 +107,7 @@ with `==`.
   argument of a Cpp1 type may convert to the constructed type and be
   copied, so its last use passed to such a constructor is moved and Cpp1
   rejects the binding. A later mention (`_ = x;`) is
-  the workaround. The `move-only-to-known-callees`
-  experiment moves only into callees that take the argument by value or
-  rvalue reference, as Clang's decision round finds; with
-  `-translate-only` those are functions of this program, so it copies into
-  library calls instead.
+  the workaround.
 - **Member copies.** The `member-copied-not-moved` warning (`p.m` copied out
   of a `move` parameter) is limited to a whole initializer, an `=` source or
   a returned value, since a callee may not copy, so `p.a + p.b` is not
@@ -634,11 +630,7 @@ known in this translation unit:
   `std::optional<n::mutex>`, is that type wherever the checks recognize
   standard types, and so are `n::invoke(f, x)` and `n::apply(f, t)`.
   `std::getline(in, line)` counts as a read.
-- `move-only-to-known-callees` with `-translate-only` sees the passing
-  styles of functions declared here and skips calls it cannot resolve,
-  including UFCS calls on library types. Overloads must agree. With Clang,
-  the decision round asks the call itself.
-  `exclusivity` reads the passing of the function Clang chose instead
+- `exclusivity` reads the passing of the function that Clang chose
   ([`experiments/exclusivity.md`](experiments/exclusivity.md)).
 - `-checked-arithmetic` lowers every arithmetic operator to a helper whose
   overloads check integer operands and apply the plain operator to others.

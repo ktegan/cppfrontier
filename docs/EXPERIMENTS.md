@@ -97,26 +97,6 @@ entry here is the reference for its exact rules and implementation.
   A hexadecimal, octal or binary literal of an unsigned type, as
   `0xFFFF'FFFF`, keeps the check; `s > 0x7` is accepted. Touches `src/check/operand_types.cpp` and
   `src/cpp1_expression_renderer.cpp` (`either_sign_literal`).
-- [`move-only-to-known-callees`](experiments/move-only-to-known-callees.md) ([`LANGUAGE.md` "Moves and last use"](LANGUAGE.md#moves-and-last-use), the alternative to moving
-  into a callee whose parameter is not known): a definite last use that is a
-  whole call argument, `f(x)`, is moved only when the callee takes it by
-  value or rvalue reference. With Clang's check, the decision round decides
-  it (`decide`, `call_oracle::takes_unmoved`): every parse rebuilds each
-  call with its last-use arguments unmoved, and keeps unmoved in the next
-  round a last use that the call so binds to neither a parameter taken by
-  value or by rvalue reference (a `copy`, `move` or `forward` parameter of
-  a Cpp2 function) nor the object of a `move this` member function, Cpp1
-  functions, overloads and argument-dependent lookup included; a call that
-  is ill-formed unmoved keeps the move. The object of a UFCS call `x.f()` is
-  the first argument, and an explicit construction `T(x)` is a call. With
-  `-translate-only` and in the language server, the translator decides from what it knows: `f` names
-  functions of this program whose overloads viable for the argument count
-  all have a `copy`, `move` or `forward` parameter there.
-  Otherwise, as for `std::exchange(x, 0)`, `v.push_back(x)` and `x.size()`,
-  the mention is a use that is not moved, and `move x` asks for the move. A
-  last use in another position (`x + y`, `y := x;`, `:T = x`, `return x;`)
-  still moves. Touches `src/clang/decide.cpp`, `src/clang/oracle.cpp` and
-  `src/check/holder_sites.cpp` (`holder_sites::unmoved`).
 - [`owning-last-use`](experiments/owning-last-use.md) ([`LANGUAGE.md` "Moves and last use"](LANGUAGE.md#moves-and-last-use)):
   a last use that a local used later may refer to moves only when the
   local's type owns its data, which the runtime's `cpp2::impl::owner`

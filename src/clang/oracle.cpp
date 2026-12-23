@@ -119,9 +119,7 @@ auto call_oracle::parameter(const FunctionDecl* function, unsigned index) -> arg
         if (type->isRValueReferenceType()) {
             if (auto inner = through()) return *inner;
         }
-        auto result = fate(argument_binding::other, described);
-        result.takes_value = true;
-        return result;
+        return fate(argument_binding::other, described);
     }
     // A forwarding reference `T&&` of the function template's own `T`, deduced as `U&`.
     if (const auto* pattern = function->getTemplateInstantiationPattern();
@@ -137,9 +135,7 @@ auto call_oracle::parameter(const FunctionDecl* function, unsigned index) -> arg
                 if (parameter && !pointee.hasQualifiers() &&
                     parameter->getDepth() == described_template->getTemplateParameters()->getDepth()) {
                     if (auto inner = through()) return *inner;
-                    auto result = fate(argument_binding::other, "forwarding " + described);
-                    result.takes_value = true;
-                    return result;
+                    return fate(argument_binding::other, "forwarding " + described);
                 }
             }
         }
@@ -204,10 +200,7 @@ auto call_oracle::ufcs_target(const CallExpr* outer, int index) -> argument_fate
         (target.how == form::operator_ && method);
     if (index < 0) {
         if (object) {
-            auto result = fate(argument_binding::other, "object of " + target.function->getQualifiedNameAsString());
-            const auto* member = dyn_cast<CXXMethodDecl>(target.function);
-            result.takes_value = member && member->getRefQualifier() == RQ_RValue;
-            return result;
+            return fate(argument_binding::other, "object of " + target.function->getQualifiedNameAsString());
         }
         return parameter(target.function, 0);
     }
@@ -250,9 +243,7 @@ auto call_oracle::requery_ufcs(const CallExpr* inner, llvm::ArrayRef<const Expr*
     if (!outer || !outer->getDirectCallee()) return fate(argument_binding::unknown, "UFCS query: no call", true);
     // Not moving does not make it work either: the call is wrong as written.
     if (is_ufcs_failure(outer->getDirectCallee())) {
-        auto result = fate(argument_binding::other, "UFCS query: fails unmoved too", true);
-        result.fails_unmoved = true;
-        return result;
+        return fate(argument_binding::other, "UFCS query: fails unmoved too", true);
     }
     auto result = ufcs_target(outer, index);
     result.ill_formed = true;
@@ -260,105 +251,7 @@ auto call_oracle::requery_ufcs(const CallExpr* inner, llvm::ArrayRef<const Expr*
     return result;
 }
 
-namespace {
-
-// Keeps a query of a well-formed translation from reporting: the
-// instantiations it makes at once, as of a constexpr function, are outside
-// the trap of its tentative analysis, and so are those it queues, which
-// would run after it; the UFCS failure overload's assertion is an error.
-class quiet_query final {
-public:
-    explicit quiet_query(Sema& sema)
-        : sema_{sema}, pending_{sema.PendingInstantiations.size()},
-          local_{sema.PendingLocalImplicitInstantiations.size()},
-          suppressed_{sema.getDiagnostics().getSuppressAllDiagnostics()} {
-        sema.getDiagnostics().setSuppressAllDiagnostics(true);
-    }
-    quiet_query(const quiet_query&) = delete;
-    auto operator=(const quiet_query&) -> quiet_query& = delete;
-    ~quiet_query() {
-        sema_.PendingInstantiations.resize(pending_);
-        sema_.PendingLocalImplicitInstantiations.resize(local_);
-        sema_.getDiagnostics().setSuppressAllDiagnostics(suppressed_);
-    }
-
-private:
-    Sema& sema_;
-    std::size_t pending_;
-    std::size_t local_;
-    bool suppressed_;
-};
-
-// `value` as the call wrote it: an argument without the construction of a
-// by-value parameter from it and without implicit conversions.
-auto as_written(const Expr* value) -> const Expr* {
-    while (true) {
-        value = value->IgnoreImplicit();
-        const auto* construct = dyn_cast<CXXConstructExpr>(value);
-        if (!construct || isa<CXXTemporaryObjectExpr>(construct) || construct->getNumArgs() != 1) break;
-        value = construct->getArg(0);
-    }
-    return value;
-}
-
-}
-
-auto call_oracle::construct_takes_unmoved(const CXXConstructExpr* construct, unsigned index, const FunctionDecl* in)
-    -> std::optional<bool> {
-    const auto quiet = quiet_query{sema_};
-    auto arguments = llvm::SmallVector<const Expr*>{};
-    for (const auto* value : construct->arguments()) arguments.push_back(as_written(value));
-    const auto found = this->construct(construct->getType(), arguments, index, in);
-    // A construction ill-formed with its last uses unmoved needs the move.
-    if (!found) return true;
-    if (found->binding == argument_binding::unknown) return std::nullopt;
-    return found->takes_value;
-}
-
-auto call_oracle::takes_unmoved(const CallExpr* call, int index, const FunctionDecl* in) -> std::optional<bool> {
-    const auto quiet = quiet_query{sema_};
-    auto found = std::optional<argument_fate>{};
-    if (is_ufcs_member(call->getDirectCallee(), "ufcs_receiver")) {
-        const auto* inner = dyn_cast_or_null<CallExpr>(idioms::strip(idioms::called(call)));
-        if (!inner || inner->getNumArgs() < 2) return std::nullopt;
-        auto arguments = std::vector<const Expr*>{};
-        for (unsigned at = 1; at < call->getNumArgs(); ++at) arguments.push_back(call->getArg(at));
-        found = requery_ufcs(inner, arguments, index, in);
-    }
-    else if (const auto* operator_call = dyn_cast<CXXOperatorCallExpr>(call)) {
-        if (operator_call->getOperator() != OO_Call || index < 0) return std::nullopt;
-        auto parts = llvm::SmallVector<const Expr*>{};
-        for (const auto* argument : call->arguments()) parts.push_back(as_written(argument));
-        found = requery(parts, index, in);
-    }
-    else if (const auto* member_call = dyn_cast<CXXMemberCallExpr>(call)) {
-        const auto* member = dyn_cast<MemberExpr>(member_call->getCallee()->IgnoreParens());
-        if (!member || index < 0) return std::nullopt;
-        auto trap = Sema::TentativeAnalysisScope{sema_};
-        auto scope = std::optional<Sema::ContextRAII>{};
-        if (in) scope.emplace(sema_, const_cast<FunctionDecl*>(in));
-        // `x.f` again, whose overloads the rebuilt call resolves.
-        auto qualifier = CXXScopeSpec{};
-        qualifier.Adopt(member->getQualifierLoc());
-        auto written = TemplateArgumentListInfo{};
-        if (member->hasExplicitTemplateArgs()) member->copyTemplateArgumentsInto(written);
-        auto* base = const_cast<Expr*>(member->getBase());
-        const auto callee = sema_.BuildMemberReferenceExpr(
-            base, base->getType(), member->getOperatorLoc(), member->isArrow(), qualifier, SourceLocation{},
-            nullptr, member->getMemberNameInfo(), member->hasExplicitTemplateArgs() ? &written : nullptr, nullptr);
-        if (callee.isInvalid()) return std::nullopt;
-        auto parts = llvm::SmallVector<const Expr*>{callee.get()};
-        for (const auto* argument : call->arguments()) parts.push_back(as_written(argument));
-        found = requery(parts, index, in);
-    }
-    else if (index >= 0) {
-        found = requery_call(call, static_cast<unsigned>(index), in, true);
-    }
-    if (!found || found->binding == argument_binding::unknown) return std::nullopt;
-    return found->fails_unmoved || found->takes_value;
-}
-
-auto call_oracle::requery_call(const CallExpr* call, unsigned index, const FunctionDecl* in, bool adl)
+auto call_oracle::requery_call(const CallExpr* call, unsigned index, const FunctionDecl* in)
     -> std::optional<argument_fate> {
     if (isa<CXXOperatorCallExpr>(call)) return std::nullopt;
     const auto* reference = dyn_cast<DeclRefExpr>(idioms::strip(call->getCallee()));
@@ -381,11 +274,11 @@ auto call_oracle::requery_call(const CallExpr* call, unsigned index, const Funct
         reference->copyTemplateArgumentsInto(written);
         callee = sema_.BuildTemplateIdExpr(qualifier, SourceLocation{}, found, false, &written);
     } else {
-        callee = sema_.BuildDeclarationNameExpr(qualifier, found, adl && !qualifier.isSet());
+        callee = sema_.BuildDeclarationNameExpr(qualifier, found, false);
     }
     if (callee.isInvalid()) return std::nullopt;
     auto parts = llvm::SmallVector<const Expr*>{callee.get()};
-    for (const auto* argument : call->arguments()) parts.push_back(adl ? as_written(argument) : argument);
+    for (const auto* argument : call->arguments()) parts.push_back(argument);
     return requery(parts, static_cast<int>(index), in);
 }
 
@@ -434,11 +327,7 @@ auto call_oracle::requery(llvm::ArrayRef<const Expr*> parts, int index, const Fu
     }
     const auto call = sema_.BuildCallExpr(nullptr, unmoved(parts[0]), location, arguments, location);
     // Ill-formed with its last uses unmoved too: the moves are not why.
-    if (call.isInvalid()) {
-        auto result = fate(argument_binding::other, "query: fails unmoved too", true);
-        result.fails_unmoved = true;
-        return result;
-    }
+    if (call.isInvalid()) return fate(argument_binding::other, "query: fails unmoved too", true);
     const auto* rebuilt = dyn_cast<CallExpr>(idioms::strip(call.get()));
     if (!rebuilt || !rebuilt->getDirectCallee()) return fate(argument_binding::unknown, "query: no callee", true);
     const auto* function = rebuilt->getDirectCallee();

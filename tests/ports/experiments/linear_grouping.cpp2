@@ -1,9 +1,9 @@
-// Experiments linear and move-only-to-known-callees with grouping parentheses:
+// Experiment linear with grouping parentheses:
 // `(x)` is `x` (LANGUAGE.md "(x) is grouping"), so `close((h))` and
 // `x := (h);` consume a @linear value as `close(h)` and `x := h;` do, and
-// a grouped argument of an unknown callee, `std::exchange((s), "b")`, is not
-// moved.
-// flags: -experiment=linear -experiment=move-only-to-known-callees
+// a grouped argument for an lvalue reference, `std::exchange((s), "b")`, is
+// not moved.
+// flags: -experiment=linear
 #include <iostream>
 #include <string>
 #include <utility>

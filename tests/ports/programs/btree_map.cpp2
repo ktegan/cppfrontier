@@ -6,7 +6,7 @@
 // node invariants, and a word count keyed by std::string.
 // Upstream: an unnamed object at expression scope cannot have a deduced
 // type, for the destructuring declarations.
-// flags: -experiment=move-only-to-known-callees -experiment=destructuring
+// flags: -experiment=destructuring
 #include <iostream>
 #include <vector>
 #include <string>

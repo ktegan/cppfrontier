@@ -26,7 +26,7 @@ OUTPUT = os.path.join(repo, 'docs', 'DIAGNOSTICS.md')
 NOT_CODES = set('''
 access-specifier address-of member-calls
 checked-arithmetic checked-noexcept condition-bindings escaping-store integer-narrowing interface-defaults let-else
-move-only-to-known-callees owning-last-use nonnegative-literal-comparisons try-operator typed-throws
+owning-last-use nonnegative-literal-comparisons try-operator typed-throws
 type-operators
 clean-cpp1 emit-cppfront-info fno-exceptions fno-rtti format-colon-errors import-std
 include-std line-paths no-comparison-checks no-div-zero-checks no-null-checks

@@ -41,18 +41,6 @@ struct argument_fate final {
     // In a template's pattern, where the call is not resolved.
     bool dependent = false;
     argument_binding binding = argument_binding::other;
-    // A parameter taken by value or by rvalue reference, forwarding ones
-    // included, or the object of an rvalue-ref-qualified member function.
-    bool takes_value = false;
-    // An argument of a call or construction, or the object of a UFCS call,
-    // not an operator's operand.
-    bool call_argument = false;
-    // For a query: the call is ill-formed with the last uses unmoved too.
-    bool fails_unmoved = false;
-    // Under `move-only-to-known-callees`: a well-formed call argument that the
-    // call rebuilt with its last uses unmoved binds neither by value nor by
-    // rvalue reference, so the move picks what the call as written does not.
-    bool binds_unmoved = false;
     // Why, for reports.
     std::string reason;
 };
@@ -90,23 +78,8 @@ public:
     // name called in `in` with every last use among the arguments unmoved,
     // and the fate of argument `index` there; none when the callee is not a
     // function's name.
-    // With `adl`, an unqualified name adds the functions that
-    // argument-dependent lookup finds, and the arguments are as written,
-    // without their conversions to the parameters.
     [[nodiscard]] auto requery_call(const clang::CallExpr* call, unsigned index,
-                                    const clang::FunctionDecl* in, bool adl = false)
-        -> std::optional<argument_fate>;
-
-    // A well-formed call `call` rebuilt in `in` with every last use among its
-    // arguments unmoved: whether it takes argument `index` (-1 for a UFCS
-    // call's object) by value or rvalue reference, forwarding references and
-    // `move this` included, or is ill-formed that way; none when it cannot be
-    // rebuilt or the binding is not known.
-    [[nodiscard]] auto takes_unmoved(const clang::CallExpr* call, int index, const clang::FunctionDecl* in)
-        -> std::optional<bool>;
-    // Likewise for argument `index` of the explicit construction `construct`.
-    [[nodiscard]] auto construct_takes_unmoved(const clang::CXXConstructExpr* construct, unsigned index,
-                                               const clang::FunctionDecl* in) -> std::optional<bool>;
+                                    const clang::FunctionDecl* in) -> std::optional<argument_fate>;
 
     // A construction of `type` from `arguments` that failed, `T(x)`: rebuilt
     // in `in` with every last use among them unmoved, and the fate of

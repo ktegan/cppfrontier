@@ -34,9 +34,6 @@ struct compile_options final {
     // with errors also finds the decisions of another round
     // (`compiled_translation::next`).
     const decisions* decided = nullptr;
-    // Experiment `move-only-to-known-callees`: with `decided`, every parse
-    // also keeps unmoved a last use whose callee does not take it by value.
-    bool move_only_to_known_callees = false;
 };
 
 // A definite last use that the decision round keeps unmoved, and why: the

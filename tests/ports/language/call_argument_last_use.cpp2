@@ -1,7 +1,6 @@
-// Source: LANGUAGE.md "Moves and last use" without experiment
-// move-only-to-known-callees (move_only_to_known_callees.cpp2): every definite
-// last use moves, including into `push_back`; `std::exchange(s, ...)` would
-// not compile without a later `_ = s;`, so `replaced` has one.
+// Source: LANGUAGE.md "Moves and last use": every definite last use that is a
+// call argument moves, including into `push_back`, unless a later mention,
+// `_ = s;`, keeps it.
 #include <iostream>
 #include <string>
 #include <utility>
@@ -32,7 +31,7 @@ swapped: <T...: type> (copy xs...: T) = { std::swap(xs...); _ = (xs + ...); }
 // `consume` takes `move this`, so the receiver's last use moves.
 finish: (copy n: noisy) = n.consume();
 
-// `push_back` takes an lvalue as `const T&`, so its last use moves only by default.
+// `push_back` takes an lvalue as `const T&`, but its last use moves, which calls the overload for an rvalue.
 unknown: (copy n: noisy, inout v: std::vector<noisy>) = v.push_back(n);
 
 // `std::exchange` takes `s` by lvalue reference, so `_ = s;` keeps it from moving.

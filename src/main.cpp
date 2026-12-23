@@ -394,9 +394,7 @@ auto compile_translation(const command_line& values, const clang_session& sessio
                                    {.object = object,
                                     .debug_info = values.debug_info,
                                     .optimization = values.optimization,
-                                    .analyze = analyze,
-                                    .move_only_to_known_callees = translation.options.experiments.enabled(
-                                        "move-only-to-known-callees")});
+                                    .analyze = analyze});
     outcome.rounds = decided.rounds;
     outcome.unmoved = decided.decided.unmoved().size();
     outcome.made_mutable = decided.decided.mutable_lambdas().size();

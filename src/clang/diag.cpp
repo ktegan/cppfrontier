@@ -941,12 +941,9 @@ auto compile_lowered(const clang_session& session, const lowered_unit& lowered, 
         .begin = [&](ASTContext& context) { translator.begin(context); },
         .analyze = [&](ASTContext& context, Sema& sema) {
             translator.translate(context, sema);
-            // A parse without errors decides nothing, since every last use it moves
-            // compiles, except under `move-only-to-known-callees`.
-            if (options.decided &&
-                (context.getDiagnostics().hasErrorOccurred() || options.move_only_to_known_callees)) {
-                auto decided = decide(context, sema, lowered, translator.error_places(), *options.decided,
-                                      options.move_only_to_known_callees, sites);
+            // A parse without errors decides nothing, since every last use it moves compiles.
+            if (options.decided && context.getDiagnostics().hasErrorOccurred()) {
+                auto decided = decide(context, sema, lowered, translator.error_places(), *options.decided, sites);
                 if (decided != *options.decided) {
                     next = std::move(decided);
                     return;

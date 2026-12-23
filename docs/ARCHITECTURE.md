@@ -36,8 +36,7 @@ source bytes
   -> (command line, without -translate-only) compile_decided: Clang parses
      the lowered text, with each included `.h2` header's translation in place
      of its `.h`, syntax only or to an object file; its diagnostics come back
-     as Cpp2 diagnostics. The decision round: a parse with errors, or any
-     parse under move-only-to-known-callees, finds the definite last uses to
+     as Cpp2 diagnostics. The decision round: a parse with errors finds the definite last uses to
      keep unmoved and the function expressions to make `mutable` (`decide`),
      and the file and its headers are lowered with them and parsed again, to
      a fixed point, for at most `max_rounds` (5) parses
@@ -439,10 +438,7 @@ The project, its namespace, include paths and targets are named
 - `src/safety.cpp`: `analyze_safety`, which runs the safety analyses in
   order and fills the plan, and its flow analyses (`flow_analyses`):
   initialization, every path returning a value and unsequenced increments,
-  clients of `flow::forward_analysis`. Under `move-only-to-known-callees`
-  with Clang's check, the plan keeps unmoved only a call argument known to
-  be passed `inout` (`holder_sites`), which moving would make ill-formed,
-  and the decision round decides the other call arguments. Also `member_copy_checker`
+  clients of `flow::forward_analysis`. Also `member_copy_checker`
   (`member-copied-not-moved`) and `check_recursive_construction`. The checks
   it runs are in `src/check/`, sharing `src/check/safety_detail.hpp`
   (namespace `safety_detail`: `known_callees`, the text visitors and the
@@ -1040,13 +1036,7 @@ translator and Clang, and none of them includes Clang's:
   overload asserts `cpp2:inout-last-use`, is kept unmoved; so is,
   speculatively, one whose binding is not known, or one with no resolved
   use on a line with an error that no decided last use explains, as in a
-  pattern whose instantiation failed. Under the experiment
-  `move-only-to-known-callees` every parse is decided, and a well-formed
-  call that the Cpp2 source writes (the lowered map's innermost node around
-  the last use is a call, not an operator the lowering calls) is asked too (`call_oracle::takes_unmoved`, rebuilt with
-  argument-dependent lookup, or as an explicit construction `T(x)`): a
-  last use that the call unmoved binds neither by value, by rvalue
-  reference nor as the object of a `move this` member is kept unmoved.
+  pattern whose instantiation failed.
   `src/clang/phrasing.*` gives each Clang diagnostic ID its code and
   message, and a runtime static assertion (`cpp2:<code>: `) the code it
   names, with the function, object, argument and `as` types read from its

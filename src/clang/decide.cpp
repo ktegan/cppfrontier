@@ -28,9 +28,6 @@ struct site final {
     std::uint32_t end = 0;
     std::uint32_t line = 0;
     std::vector<argument_fate> uses;
-    // Whether the Cpp2 source has it as a call's argument, `f(x)`, `x.f()` or
-    // `T(x)`, rather than as an operand that lowering calls with, `x < 0`.
-    bool call_argument = false;
 };
 
 // The last uses of one lowered file, by offset, and its lines.
@@ -52,35 +49,13 @@ struct file_sites final {
             if (file.text[at] == '\n') line_starts.push_back(at + 1);
         }
         const auto text = std::string_view{file.text};
-        auto open = std::vector<const lowered_range*>{};
         for (const auto& range : file.map) {
-            while (!open.empty() && open.back()->end <= range.begin) open.pop_back();
-            open.push_back(&range);
             if (range.node.kind != node_kind::last_use) continue;
             // `cpp2::move(*this).x` moves a member through its object, which no name holds.
             if (text.substr(range.begin, range.end - range.begin).starts_with("cpp2::move(*this)")) continue;
             sites.push_back({range.node, range.begin, range.end, line(range.begin), {}});
-            sites.back().call_argument = whole_argument(open, range.node);
         }
         std::ranges::sort(sites, {}, &site::begin);
-    }
-
-    // Whether the innermost Cpp2 node that `open`, the output ranges around
-    // `name`'s, makes `name` part of is a call, or the member `x.f` of a call.
-    static auto whole_argument(const std::vector<const lowered_range*>& open, const cpp2_ref& name) -> bool {
-        auto inner = name;
-        auto member = false;
-        for (auto at = open.rbegin(); at != open.rend(); ++at) {
-            const auto& node = (*at)->node;
-            const auto contains = node.file == inner.file && node.span.begin <= inner.span.begin &&
-                inner.span.end <= node.span.end && node.span != inner.span;
-            if (!contains) continue;
-            if (node.kind == node_kind::call) return true;
-            if (node.kind != node_kind::member || member) return false;
-            member = true;
-            inner = node;
-        }
-        return false;
     }
 
     [[nodiscard]] auto line(std::uint32_t offset) const -> std::uint32_t {
@@ -107,9 +82,8 @@ public:
     }
 
     auto run(const std::vector<std::pair<std::uint32_t, std::uint32_t>>& errors, const decisions& current,
-             bool move_only_to_known_callees, std::vector<decided_site>& added) -> decisions {
+             std::vector<decided_site>& added) -> decisions {
         auto next = current;
-        move_only_ = move_only_to_known_callees;
         decide_mutable(errors, next);
         if (std::ranges::none_of(files_, [](const file_sites& file) { return !file.sites.empty(); })) return next;
         // The traversal, and the parent map with it, covers the declarations of the unit's files.
@@ -132,7 +106,6 @@ public:
             auto& own = decided.emplace_back();
             for (const auto& value : files_[file].sites) {
                 own.push_back(decide_site(value));
-                if (!own.back() && move_only_to_known_callees) own.back() = decide_argument(value);
                 if (own.back()) error_lines.erase({file, value.line});
             }
         }
@@ -198,7 +171,6 @@ private:
         auto VisitDeclRefExpr(DeclRefExpr* reference) -> bool {
             if (!seen_.insert(reference).second) return true;
             if (auto* found = owner_.site_of(reference)) {
-                owner_.ask_ = owner_.move_only_ && found->call_argument;
                 owner_.site_ = found;
                 if (auto use = owner_.classify(reference)) found->uses.push_back(std::move(*use));
             }
@@ -327,41 +299,23 @@ private:
                 }
                 if (is_ufcs_member(function, "ufcs_function")) return ufcs_object(call);
                 if (is_ufcs_member(function, "ufcs_receiver")) {
-                    const auto position = static_cast<int>(index) - 1;
-                    return argument(oracle_.ufcs(call, position, enclosing_function(call)), call, position);
+                    return oracle_.ufcs(call, static_cast<int>(index) - 1, enclosing_function(call));
                 }
                 if (function->isInvalidDecl() || function->isDeleted()) {
                     if (auto fate = oracle_.requery_call(call, index, enclosing_function(call))) return *fate;
                 }
                 auto position = index;
-                const auto* operator_call = dyn_cast<CXXOperatorCallExpr>(call);
-                if (operator_call && isa<CXXMethodDecl>(function) && !cast<CXXMethodDecl>(function)->isStatic()) {
+                if (isa<CXXOperatorCallExpr>(call) && isa<CXXMethodDecl>(function) &&
+                    !cast<CXXMethodDecl>(function)->isStatic()) {
                     if (index == 0) return other("object");
                     position = index - 1;
                 }
-                // An operator's operand is not a call argument, unless the operator is `()`.
-                auto result = oracle_.parameter(function, position);
-                if (operator_call && operator_call->getOperator() != OO_Call) return result;
-                return argument(std::move(result), call, static_cast<int>(position));
+                return oracle_.parameter(function, position);
             }
             if (const auto* construct = dyn_cast<CXXConstructExpr>(above)) {
-                // The initialization of a by-value parameter: the call's argument.
-                if (move_only_ && initializes_argument(construct)) {
-                    current = construct;
-                    continue;
-                }
                 unsigned index = 0;
                 while (index < construct->getNumArgs() && construct->getArg(index) != current) ++index;
-                auto result = oracle_.parameter(construct->getConstructor(), index);
-                // `T(x)` and `new<T>(x)` call a constructor; `:T = x`, `T{x}`, and a
-                // member's initializer initialize.
-                result.call_argument = !construct->isListInitialization() && explicit_construction(construct);
-                if (ask_ && result.call_argument && !result.ill_formed && index < construct->getNumArgs() &&
-                    !construct->isTypeDependent()) {
-                    const auto takes = oracle_.construct_takes_unmoved(construct, index, enclosing_function(construct));
-                    result.binds_unmoved = takes && !*takes;
-                }
-                return result;
+                return oracle_.parameter(construct->getConstructor(), index);
             }
             if (const auto* member = dyn_cast<MemberExpr>(above)) {
                 // A let-else name's `x.value()`: the last use is the whole call.
@@ -411,7 +365,7 @@ private:
             if (!above) break;
             if (const auto* outer = dyn_cast<CallExpr>(above);
                 outer && is_ufcs_member(outer->getDirectCallee(), "ufcs_receiver")) {
-                return argument(oracle_.ufcs(outer, -1, enclosing_function(outer)), outer, -1);
+                return oracle_.ufcs(outer, -1, enclosing_function(outer));
             }
             if (const auto* recovery = dyn_cast<RecoveryExpr>(above)) {
                 return oracle_.requery(recovery->subExpressions(), -1, enclosing_function(recovery));
@@ -420,46 +374,6 @@ private:
             current = cast<Expr>(above);
         }
         return {.binding = argument_binding::other, .reason = "UFCS call not found"};
-    }
-
-    // Whether `construct` is written as a construction, `T(x, y)`, `T(x)` or `new T(x)`.
-    auto explicit_construction(const CXXConstructExpr* construct) -> bool {
-        if (isa<CXXTemporaryObjectExpr>(construct)) return true;
-        const Stmt* value = construct;
-        while (true) {
-            const auto* above = parent(value);
-            if (!above) return false;
-            if (!isa<ImplicitCastExpr, MaterializeTemporaryExpr, CXXBindTemporaryExpr>(above)) {
-                return isa<CXXFunctionalCastExpr, CXXNewExpr>(above);
-            }
-            value = above;
-        }
-    }
-
-    // Whether `construct` initializes a parameter from an argument of the call above it.
-    auto initializes_argument(const CXXConstructExpr* construct) -> bool {
-        if (isa<CXXTemporaryObjectExpr>(construct)) return false;
-        const Stmt* value = construct;
-        while (true) {
-            const auto* above = parent(value);
-            if (!above) return false;
-            if (!isa<ImplicitCastExpr, MaterializeTemporaryExpr, CXXBindTemporaryExpr>(above)) {
-                return isa<CallExpr, CXXConstructExpr>(above);
-            }
-            value = above;
-        }
-    }
-
-    // `fate`, of argument `index` of the call `call` (-1 for a UFCS call's
-    // object), as a call argument; under `move-only-to-known-callees`, with
-    // what the call does unmoved when it is well-formed.
-    auto argument(argument_fate fate, const CallExpr* call, int index) -> argument_fate {
-        fate.call_argument = true;
-        if (ask_ && !fate.ill_formed && !fate.dependent && !call->isTypeDependent()) {
-            const auto takes = oracle_.takes_unmoved(call, index, enclosing_function(call));
-            fate.binds_unmoved = takes && !*takes;
-        }
-        return fate;
     }
 
     // Policy M, from the uses of `value`: whether it is kept unmoved next round, and why.
@@ -477,27 +391,12 @@ private:
         return std::nullopt;
     }
 
-    // Experiment `move-only-to-known-callees`: a last use that is an argument
-    // of a well-formed call that, in some context, binds it neither by value
-    // nor by rvalue reference with its last uses unmoved, is kept unmoved.
-    static auto decide_argument(const site& value) -> std::optional<decided_site> {
-        for (const auto& use : value.uses) {
-            if (use.call_argument && use.binds_unmoved) {
-                return decided_site{value.node, false, "move-only-to-known-callees: " + use.reason};
-            }
-        }
-        return std::nullopt;
-    }
-
     ASTContext& context_;
     const SourceManager& sources_;
     const lowered_unit& lowered_;
     std::vector<file_sites> files_;
     std::map<FileID, std::optional<std::uint32_t>> headers_;
     call_oracle oracle_;
-    bool move_only_ = false;
-    // Whether the call of the use being classified is asked about with it unmoved.
-    bool ask_ = false;
     // The site of the use being classified.
     const site* site_ = nullptr;
 };
@@ -506,8 +405,8 @@ private:
 
 auto decide(ASTContext& context, Sema& sema, const lowered_unit& lowered,
             const std::vector<std::pair<std::uint32_t, std::uint32_t>>& errors, const decisions& current,
-            bool move_only_to_known_callees, std::vector<decided_site>& sites) -> decisions {
-    return analysis{context, sema, lowered}.run(errors, current, move_only_to_known_callees, sites);
+            std::vector<decided_site>& sites) -> decisions {
+    return analysis{context, sema, lowered}.run(errors, current, sites);
 }
 
 auto compile_decided(const clang_session& session, const std::string& path,

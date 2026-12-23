@@ -42,11 +42,9 @@ struct use_site final {
     bool function_name = false;
     // In a compile-time context, where a mention is not a use.
     bool compile_time = false;
-    // A use that is not moved: with experiment `move-only-to-known-callees`,
-    // a call argument not known to be taken by value or rvalue reference; a
-    // pattern test's subject, or a mention of a name its bindings refer to;
-    // a pack indexed, `xs...[i]`, whose other elements remain; a mention in
-    // the operand of a postfix `&`, `++` or `--`.
+    // A use that is not moved: a pattern test's subject, or a mention of a
+    // name its bindings refer to; a pack indexed, `xs...[i]`, whose other
+    // elements remain; a mention in the operand of a postfix `&`, `++` or `--`.
     bool unmoved_argument = false;
     // The inspect alternatives whose value holds the mention; see `mention`.
     std::vector<std::pair<const expression*, const expression*>> alternatives;
