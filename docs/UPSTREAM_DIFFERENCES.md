@@ -2739,6 +2739,11 @@ these differences.
   as a `@value`'s `operator<=>` or a deleted copy constructor, is also on the
   type's line, after a `#line` of its own, so a compiler note on it names the
   type; upstream's run on to the lines after the type's last member.
+  Code that runs past the last line of its declaration, such as the `}` of a
+  function whose statements lower to several lines or the members of a
+  `@union`, is on that last line, with a `#line` for each such line; in
+  upstream's it runs on to the lines of the next declaration, where a
+  debugger and a compiler note place it.
   A `requires` clause on a later line than its declaration's head, in each
   declaration and definition that copies it (a type template's out-of-line
   members included), a base on a later line than its type's head, and a

@@ -120,8 +120,9 @@ struct lowered_file final {
 
     // Each output line, at column 1, with the source line it renders, in
     // order. A piece's lines are the lines from its source line on, through
-    // the last line of the declaration it is part of; its text counts one
-    // line per line break, and one for text after the last.
+    // the last line of the declaration it is part of, or its own source line
+    // if later; its text counts one line per line break, and one for text
+    // after the last.
     [[nodiscard]] auto line_map() const -> std::vector<std::pair<source_position, source_position>>;
 };
 

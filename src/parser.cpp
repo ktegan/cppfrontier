@@ -543,8 +543,8 @@ private:
             break;
         }
         if (!has_lambda) context_.diagnose_juxtaposition(output.requires_clause, begin, index_);
+        output.requires_span = {token_at(begin).span.begin, token_at(index_ - 1).span.end};
         if (is_keyword(token_at(index_), "else")) {
-            output.requires_span = {token_at(begin).span.begin, token_at(index_ - 1).span.end};
             ++index_;
             auto message = detail::message_text(token_at(index_).text);
             if (!message) {

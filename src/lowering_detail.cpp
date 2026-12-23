@@ -1,4 +1,5 @@
 #include "lowering_detail.hpp"
+#include "cpp1_text.hpp"
 #include "generated_members.hpp"
 #include "ir_walk.hpp"
 #include <cppfrontier/include_policy.hpp>
@@ -759,7 +760,68 @@ auto output_builder::take() -> line_text {
     return std::move(output_);
 }
 
-auto output_builder::finish(const line_text& text, bool line_directives) const -> lowered_file {
+namespace {
+
+// `text` with each line of code past the last source line of its declaration,
+// such as the `}` of a function whose statements lower to several lines, in a
+// piece on that last line. No such piece begins in parentheses opened in the
+// piece before it, where its `#line` could be in a macro argument; no piece of
+// `text` begins in one.
+auto within_declarations(const line_text& text) -> line_text {
+    auto result = line_text{};
+    auto runs = std::vector<line_text::copied_run>{};
+    // The source line of the next output line, the declaration's last, and
+    // the last that the piece's lines may have, or 0.
+    auto line = std::uint32_t{0};
+    auto last = std::uint32_t{0};
+    auto limit = std::uint32_t{0};
+    auto parentheses = std::size_t{0};
+    for (std::size_t index = 0; index < text.pieces().size(); ++index) {
+        const auto& piece = text.pieces()[index];
+        const auto& source = piece.text;
+        if (piece.line != 0) {
+            result.begin_line(piece.line, piece.end);
+            line = piece.line;
+            parentheses = 0;
+        }
+        if (piece.end != 0) last = piece.end;
+        limit = std::max(last, piece.line);
+        auto copied = std::size_t{0};
+        const auto copy_to = [&](std::size_t end) {
+            if (copied == end) return;
+            runs.push_back({{index, copied}, end - copied, result.end_position()});
+            result += std::string_view{source}.substr(copied, end - copied);
+            copied = end;
+        };
+        for (std::size_t position = 0; position < source.size();) {
+            if (limit != 0 && line > limit && parentheses == 0 && position > 0 && source[position - 1] == '\n') {
+                const auto code = std::string_view{source}.substr(
+                    std::min(source.find_first_not_of(" \t", position), source.size()));
+                if (!code.empty() && code.front() != '\n' && code.front() != '#' && !code.starts_with("//")) {
+                    copy_to(position);
+                    result.begin_line(limit);
+                    line = limit;
+                }
+            }
+            const auto end = std::max(detail::lexeme_at(source, position).end, position + 1);
+            if (source[position] == '(' && !std::string_view{source}.substr(0, position).ends_with("decltype")) {
+                ++parentheses;
+            }
+            else if (source[position] == ')' && parentheses > 0) --parentheses;
+            line += static_cast<std::uint32_t>(std::count(source.begin() + static_cast<std::ptrdiff_t>(position),
+                                                          source.begin() + static_cast<std::ptrdiff_t>(end), '\n'));
+            position = end;
+        }
+        copy_to(source.size());
+    }
+    result.add_marks(text, runs);
+    return result;
+}
+
+}
+
+auto output_builder::finish(const line_text& written, bool line_directives) const -> lowered_file {
+    const auto text = within_declarations(written);
     // The path as a string literal, as `\\` and `"` may appear in it.
     auto file = std::string{" \""};
     for (const auto character : source_path_.empty() ? std::string{"input.cpp2"} : source_path_) {

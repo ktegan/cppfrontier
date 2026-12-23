@@ -616,7 +616,7 @@ TEST_CASE("CLI writes only the Cpp1 to stdout when an output goes there", "[cli]
         const auto result = stdout_of(command);
         CHECK(result.exit_status == 0);
         CHECK(result.output.starts_with("#include \"cpp2util.h\""));
-        CHECK(result.output.ends_with("auto main() -> int  {\n}\n"));
+        CHECK(result.output.ends_with("auto main() -> int  {\n#line 2\n}\n"));
         CHECK(result.output.find("@print") == std::string::npos);
         CHECK(result.output.find(" ok ") == std::string::npos);
     }

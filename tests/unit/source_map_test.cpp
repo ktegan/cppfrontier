@@ -97,6 +97,9 @@ auto check_source_map(const std::string& name, std::uint32_t source_lines,
             stripped.push_back(entry->second);
         }
         else {
+            // Only blank lines, comments and directives have no source line.
+            const auto text = lines[index].substr(std::min(lines[index].find_first_not_of(" \t"), lines[index].size()));
+            CHECK((text.empty() || text.starts_with("//") || text.starts_with("#") || text == "module;"));
             stripped.push_back(0);
         }
         if (implied != 0) ++implied;
@@ -347,6 +350,32 @@ TEST_CASE("a function with named returns is declared on its source line", "[sour
     CHECK(lines_of("auto g(") == std::vector<std::uint32_t>{6});
     CHECK(lines_of("auto A::g(") == std::vector<std::uint32_t>{6});
     check_source_map("named returns", 8, result, translate(source, false));
+}
+
+TEST_CASE("generated lines past a declaration's end are on its last line", "[source-map]") {
+    const auto source = std::string{
+        "shape: @union type = {\n"        // 1
+        "    side: int;\n"                // 2
+        "    name: std::string;\n"        // 3
+        "}\n"                             // 4
+        "N: namespace = {\n"              // 5
+        "    pair: type = {\n"            // 6
+        "        a: int; operator=: (out this, x: int) = { a = x; }\n"  // 7
+        "    }\n"                         // 8
+        "}\n"                             // 9
+        "after: () -> int = 1;\n"};       // 10
+    const auto result = translate(source, true);
+    REQUIRE_FALSE(result.has_errors());
+    const auto lines = split_lines(result.cpp1);
+    auto returns = 0;
+    for (const auto& [generated, original] : result.source_map) {
+        const auto text = lines[generated.line - 1];
+        CAPTURE(generated.line, original.line, text);
+        if (text.find("return *this;") != std::string_view::npos) ++returns;
+        CHECK((original.line == 10) == (text.find("after") != std::string_view::npos));
+    }
+    CHECK(returns > 0);
+    check_source_map("past the end", 10, result, translate(source, false));
 }
 
 TEST_CASE("the members generated in a type body are on the type's line", "[source-map][hunt]") {
@@ -1073,7 +1102,7 @@ TEST_CASE("a copied requires clause, base or helper default keeps its line", "[s
     // The forward declarations' and the definitions' copies, the type's
     // out-of-line members' included, are mapped.
     CHECK(lines_of("sizeof(T),2") == std::vector<std::uint32_t>{2, 2});
-    CHECK(lines_of("sizeof(T),5") == std::vector<std::uint32_t>{5, 5, 5, 5});
+    CHECK(lines_of("sizeof(T),5") == std::vector<std::uint32_t>{5, 5, 5, 5, 5});
     CHECK(lines_of("R<T>::R(") == std::vector<std::uint32_t>{8});
     CHECK(lines_of("R<T>::g()") == std::vector<std::uint32_t>{11});
     CHECK(lines_of("int[15]") == std::vector<std::uint32_t>{15});

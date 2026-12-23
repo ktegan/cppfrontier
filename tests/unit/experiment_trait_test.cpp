@@ -133,7 +133,7 @@ TEST_CASE("@impl emits a static_assert after every definition", "[experiments][t
     CHECK(circle_check < square_check);
     // The marker type of the external form names the type it checks, so
     // that the type is looked up in the marker's scope.
-    CHECK(cpp1.find("using __cpp2_type = Square;\n};") != std::string::npos);
+    CHECK(cpp1.find("using __cpp2_type = Square;\n#line") != std::string::npos);
 }
 
 TEST_CASE("a trait-constrained function template is checked against the archetype",

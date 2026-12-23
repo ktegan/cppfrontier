@@ -223,7 +223,7 @@ TEST_CASE("@delegate forwards through this, with the source's types and template
     REQUIRE_FALSE(result.has_errors());
     const auto& cpp1 = result.cpp1;
     CHECK(contains(cpp1, "auto Service::add(cpp2::impl::in<::lib::Counter::Kind> counter)& "
-                         "-> void  {\n#line 11\n    (*this).counter.add(counter);\n}"));
+                         "-> void  {\n#line 11\n    (*this).counter.add(counter);\n#line 11\n}"));
     CHECK(contains(cpp1, "auto Service::at(cpp2::impl::in<::lib::Point> p) const& -> ::lib::Point"));
     CHECK(contains(cpp1, "auto Service::pair() const& -> ::lib::Counter::pair_ret"));
     CHECK(contains(cpp1, "return (*this).counter.template conv<T>();"));

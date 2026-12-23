@@ -1319,11 +1319,17 @@ for a loop's `next` clause, which follows the body, for an inspect's
 subject and an alternative's value after its copy, for a member's
 declared initializer that a function copies, which may precede the function,
 and for the text after a copy that `on_copied_line` marks; a type's out-of-line
-members start at their own source lines. A `#line` without the file name is
-emitted only where it changes the implied line.
+members start at their own source lines. A line of code past the last source line of
+its declaration, such as a generated `return *this;` or the `}` of a function
+whose statements lower to several lines, is on that last line
+(`within_declarations`), except in parentheses opened since the last `#line`,
+which may enclose a macro argument. So every line of code but such a one has
+a source line. A `#line` without the file name is emitted only where it
+changes the implied line.
 `-source-map file` writes it as
 `{"version":1,"source":path,"output":path,"lines":[...]}`, where `lines` has a
-source line or `null` for each output line.
+source line for each output line, or `null` for a blank line, a comment, a
+directive or code without one.
 
 Restricted-runtime output must be compiled with matching `-fno-exceptions` and
 `-fno-rtti` flags. These options configure the support header; they do not

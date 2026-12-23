@@ -102,6 +102,7 @@ TEST_CASE("an if condition's pattern tests lower to nested ifs",
         "            }\n"
         "        }\n"
         "        {\n"
+        "#line 6\n"
         "            {\n"
         "#line 4\n"
         "                if (auto&& __cpp2_subject_4_10_0 = v;"));

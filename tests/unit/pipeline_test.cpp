@@ -1232,8 +1232,8 @@ TEST_CASE("expression-bodied constructors do not return a value",
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("holder(int& v) : view{&(v)} {\n}") != std::string::npos);
-    CHECK(result.cpp1.find("{\n#line 4\n    view = &(v); \n    return *this;\n}") != std::string::npos);
+    CHECK(result.cpp1.find("holder(int& v) : view{&(v)} {\n#line 3\n}") != std::string::npos);
+    CHECK(result.cpp1.find("{\n#line 4\n    view = &(v); \n#line 4\n    return *this;\n#line 4\n}") != std::string::npos);
 }
 
 TEST_CASE("concepts reject scopes and missing template parameters",
@@ -1529,10 +1529,10 @@ TEST_CASE("a single named return value returns its type",
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
     CHECK(result.cpp1.find("using f_ret = int; [[nodiscard]] auto f() -> f_ret;") != std::string::npos);
-    CHECK(result.cpp1.find("    int ri {0};\n#line 1\n    ri = 42;\n    return ri;\n}") !=
+    CHECK(result.cpp1.find("    int ri {0};\n#line 1\n    ri = 42;\n#line 1\n    return ri;\n#line 1\n}") !=
           std::string::npos);
     CHECK(result.cpp1.find("using g_ret = int;") != std::string::npos);
-    CHECK(result.cpp1.find("return std::move(ri.value());\n    }") != std::string::npos);
+    CHECK(result.cpp1.find("return std::move(ri.value());\n#line 2\n    }") != std::string::npos);
     CHECK(result.cpp1.find("using h_ret = std::string;") != std::string::npos);
     CHECK(result.cpp1.find("using get_ret = int; [[nodiscard]] auto get() const& -> get_ret") !=
           std::string::npos);
@@ -2192,7 +2192,7 @@ TEST_CASE("memberwise base copies cast that to the base", "[pipeline][misc-fixes
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("Base([[maybe_unused]] Base const& that)  {\n    std::cout << \"copy\\n\";") !=
+    CHECK(result.cpp1.find("Base([[maybe_unused]] Base const& that)  {\n#line 3\n    std::cout << \"copy\\n\";") !=
           std::string::npos);
     CHECK(result.cpp1.find(": Base{static_cast<Base const&>(that)}") != std::string::npos);
     // The move constructor generated from the memberwise copy is `= default`.
@@ -4605,9 +4605,9 @@ TEST_CASE("last uses in loop conditions, next clauses and loop parameters", "[la
         "}\n");
     INFO(cpp1);
     CHECK(cpp1.find("while (CPP2_UFCS(empty)(x)())") != std::string::npos);
-    CHECK(cpp1.find("g(x);\n    }") != std::string::npos);
-    CHECK(cpp1.find("    }\n#line 4\n    while (cpp2::impl::cmp_less(i,x));") != std::string::npos);
-    CHECK(cpp1.find("while (cpp2::impl::cmp_less(i,x)) {\n#line 6\n        ++i;\n    }\n"
+    CHECK(cpp1.find("g(x);\n#line 5\n    }") != std::string::npos);
+    CHECK(cpp1.find("#line 4\n    }\n#line 4\n    while (cpp2::impl::cmp_less(i,x));") != std::string::npos);
+    CHECK(cpp1.find("while (cpp2::impl::cmp_less(i,x)) {\n#line 6\n        ++i;\n#line 6\n    }\n"
                     "#line 6\n    g(cpp2::move(x));") !=
           std::string::npos);
     CHECK(cpp1.find("for (auto e : v) {\n#line 8\n        g(cpp2::move(e));") != std::string::npos);
@@ -4643,7 +4643,7 @@ TEST_CASE("last uses through pointers, lambdas and the guard prefix", "[last-use
     CHECK(cpp1.find("g(guardian);") != std::string::npos);
     CHECK(cpp1.find("g(guard_x);\n#line 8\n    g(guard_y);") != std::string::npos);
     CHECK(cpp1.find("g(CPP2_FORWARD(guard_x));") == std::string::npos);
-    CHECK(cpp1.find("{\n#line 9\n    g(guard_x);\n}") != std::string::npos);
+    CHECK(cpp1.find("{\n#line 9\n    g(guard_x);\n#line 9\n}") != std::string::npos);
     CHECK(cpp1.find("g(cpp2::move(unguarded));") != std::string::npos);
 }
 
@@ -4707,12 +4707,12 @@ TEST_CASE("last uses in contracts, inspect and statement parameters", "[last-use
           std::string::npos);
     // A postcondition is checked after the body, so it is the last use.
     CHECK(cpp1.find("!(cpp2::impl::cmp_greater(x,cpp2::impl::zero)) ) { cpp2::cpp2_default.report_violation(\"\"); }} );\n"
-                    "#line 3\n    g(x);\n}") !=
+                    "#line 3\n    g(x);\n#line 3\n}") !=
           std::string::npos);
     // A returned name is checked before it is moved into the result.
     CHECK(cpp1.find("report_violation(\"\"); }} );\n#line 4\n    cpp2_finally_presuccess.run(); return x; }") !=
           std::string::npos);
-    CHECK(cpp1.find("g(cpp2::move(y));\n}") != std::string::npos);
+    CHECK(cpp1.find("g(cpp2::move(y));\n#line 5\n}") != std::string::npos);
     // A mention in an assertion is a use that is never moved.
     CHECK(cpp1.find("g(x);\n#line 6\n"
                     "    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater(x,cpp2::impl::zero)) )") !=
@@ -5019,7 +5019,7 @@ TEST_CASE("statements that share a source line keep its line number", "[review]"
     const auto one_line = cppfrontier::translator{}.translate_source(
         "main: () = { a := 0; b := a; }\n");
     INFO(one_line.cpp1);
-    CHECK(one_line.cpp1.find(" {\n#line 1\n    auto a = 0;\n#line 1\n    auto b = cpp2::move(a);\n}") !=
+    CHECK(one_line.cpp1.find(" {\n#line 1\n    auto a = 0;\n#line 1\n    auto b = cpp2::move(a);\n#line 1\n}") !=
           std::string::npos);
     // A `next` clause follows the body, so its `#line` goes back.
     const auto loop = cppfrontier::translator{}.translate_source(
@@ -6401,9 +6401,9 @@ TEST_CASE("a function whose member initializers come from earlier lines ends on 
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("derived::derived()\n#line 6\n    : base{\"b\"}\n\n\n {\n}") !=
+    CHECK(result.cpp1.find("derived::derived()\n#line 6\n    : base{\"b\"}\n\n\n {\n#line 9\n}") !=
           std::string::npos);
-    CHECK(result.cpp1.find("#line 8\n    m = 2;\n\n\n    return *this;") != std::string::npos);
+    CHECK(result.cpp1.find("#line 8\n    m = 2;\n\n\n#line 10\n    return *this;") != std::string::npos);
     const auto compiler = std::string{CPPFRONTIER_GXX};
     if (compiler.empty()) SKIP("g++ is unavailable");
     const auto scratch = test_support::scratch_dir("cppfrontier-coverage-lines");

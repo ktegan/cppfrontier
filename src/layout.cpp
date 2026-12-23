@@ -2076,7 +2076,8 @@ auto declaration_forms::type_declarations(const ir_declaration& declaration, typ
         for (const auto& piece : text.pieces()) {
             lines += static_cast<std::uint32_t>(std::ranges::count(piece.text, '\n'));
         }
-        result.begin_line(declaration.span.begin.line, declaration.span.begin.line + lines);
+        result.begin_line(declaration.span.begin.line,
+                          std::max(declaration.span.begin.line + lines, declaration.requires_span.end.line));
         result.append(std::move(text));
         result += "\n";
         return result;
@@ -2094,10 +2095,14 @@ auto declaration_forms::type_declarations(const ir_declaration& declaration, typ
         return on_line(render_function_declaration(declaration, &context_, &scopes_, returns_space_));
     }
     if (!is_namespace(declaration) || !namespace_contains(declaration, in_stage)) return {};
-    auto result = lowering_detail::tagged_text(namespace_head(declaration.name) + " {",
-                                               declaration_node(declaration));
+    const auto& [begin, end] = declaration.span;
+    auto result = line_text{};
+    result.begin_line(begin.line, begin.line);
+    result.append(lowering_detail::tagged_text(namespace_head(declaration.name) + " {",
+                                               declaration_node(declaration)));
     result += "\n";
     for (const auto& member : declaration.members) result.append(type_declarations(member, stage));
+    result.begin_line(end.line, end.line);
     result.append(lowering_detail::tagged_text("}", declaration_node(declaration)));
     result += "\n";
     return result;

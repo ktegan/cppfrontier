@@ -40,15 +40,18 @@ auto lowered_file::line_map() const -> std::vector<std::pair<source_position, so
     // The source line of the next output line (0 if none), the last source
     // line of the current declaration, and the output line.
     auto line = std::uint32_t{0};
-    auto limit = std::uint32_t{0};
+    auto last = std::uint32_t{0};
     auto generated = std::uint32_t{0};
     const auto view = std::string_view{text};
     for (std::size_t index = 0; index < lines.size(); ++index) {
         const auto& mark = lines[index];
         if (mark.line != 0) {
             line = mark.line;
-            if (mark.last != 0) limit = mark.last;
+            if (mark.last != 0) last = mark.last;
         }
+        // A piece may begin on a line outside the declaration, as for a
+        // member's declared initializer that a function copies.
+        const auto limit = std::max(last, mark.line);
         if (mark.directive != 0) ++generated;
         // The piece ends where the next one's directive begins.
         const auto end = index + 1 < lines.size()

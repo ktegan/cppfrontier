@@ -765,7 +765,10 @@ private:
         for (const auto& declaration : declarations_) {
             if (is_namespace(declaration)) namespaces += declare(declare, declaration);
         }
-        if (!namespaces.empty()) output_.add_raw(namespaces + "\n");
+        if (!namespaces.empty()) {
+            const auto first = std::ranges::find_if(declarations_, [](const auto& value) { return is_namespace(value); });
+            write_line((*first).span.begin.line, line_text{namespaces});
+        }
         const auto write_directives = [&](const auto& self, const ir_declaration& declaration,
                                           std::vector<const ir_declaration*>& path) -> void {
             if (layout_.early_directives.contains(&declaration)) {
