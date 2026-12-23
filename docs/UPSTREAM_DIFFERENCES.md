@@ -1267,11 +1267,12 @@ the Cpp1 compiler reports remains.
   rejects it. So are `==`, `!=` and an
   `is` test or inspect pattern with a value, as `u == -1` and `u is (-1)`
   for an unsigned `u`, and `i == 0xFFFF'FFFF` for a signed `i`, which
-  upstream compiles as Cpp1's `==`; a literal of a signed type that is not
-  negated compares with either signedness there, so `u == 0` is accepted,
-  as is a name of an object declared `==` to one, `u == N` for
-  `N: i32 == 10;` (`mixed_sign_less_error`, `mixed_sign_equal_error` and
-  `unsigned_char_comparison` ports).
+  upstream compiles as Cpp1's `==`. A literal of a signed type that is not
+  negated compares with either signedness, so `u > 0` is accepted, where
+  upstream requires `0u`; in an equality, so does a name of an object
+  declared `==` to one, `u == N` for `N: i32 == 10;`
+  (`mixed_sign_less_error`, `mixed_sign_equal_error`, `mixed_sign_literal`
+  and `unsigned_char_comparison` ports).
 - A fold over a comparison, as `(xs < ...)` or `(xs == ...)`, is
   `comparison-fold`, since it compares the `bool` result of one comparison
   with the next element; upstream emits `cmp_less(xs,...)`, which does not
@@ -3197,9 +3198,6 @@ cppfrontier has opt-in language experiments, all off by default, so the
 default language above does not depend on them. Enable one with
 `-experiment=name` (repeated for each), all with `-experiment=all`, and list
 them with `-experiment=list`; unlike upstream's flags, this flag is matched in
-full rather than by unique prefix. For example, `nonnegative-literal-comparisons`
-lets a literal of a signed type compare with either signedness, so `u < 5`
-with an unsigned `u` compiles; by default it is rejected, as upstream rejects
-it. [EXPERIMENTS.md](EXPERIMENTS.md) describes each experiment.
+full rather than by unique prefix. [EXPERIMENTS.md](EXPERIMENTS.md) describes each experiment.
 `-checked-arithmetic` checks integer overflow at run time (LANGUAGE.md,
 "Integer overflow").

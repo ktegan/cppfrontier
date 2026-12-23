@@ -3549,20 +3549,22 @@ leaves open.
   `w == i` for a `wchar_t w` is not; `char`'s signedness depends on the
   platform. The translator reports a mixed-sign comparison itself at each
   comparison, by the types Clang gives the operands, in each instantiation
-  of a template (`mixed-sign-comparison`; TYPE_INFORMATION.md). An integer literal, possibly parenthesized,
-  has its Cpp1 type's signedness, like any other operand: an unsuffixed
-  decimal one is signed, so `s > 0` and `s > (0)` for an unsigned `s` need
-  `0u`; the message says so. A hexadecimal, octal or binary one without `u`
+  of a template (`mixed-sign-comparison`; TYPE_INFORMATION.md). An integer literal of
+  a signed type, possibly parenthesized, is non-negative, so it keeps its
+  value in either signedness and compares with both: `s > 0`, `0 <= s < (10)`
+  and `i > 0` are accepted for an unsigned `s` and a signed `i`, and lower to
+  `cpp2::impl::cmp_*_literal`, which rejects only `bool` operands. Any other
+  operand is checked, as the negated literal of `s > -1` and the unsigned one
+  of `i < 5u`. A literal has its Cpp1 type: an unsuffixed decimal one is
+  signed, and a hexadecimal, octal or binary one without `u`
   is signed when its value fits the signed type its suffix allows first, for
   a 32-bit `int` and 64-bit `long long`, so `0x7FFF'FFFF` is signed and
   `0xFFFF'FFFF` unsigned; one whose type depends on the size of `long`, as
-  `0xFFFF'FFFFl`, has the type Clang gives it. A negated
-  literal, `-1`, has the literal's signedness. `==`, `!=` and an `is` test
+  `0xFFFF'FFFFl`, has the type Clang gives it. `==`, `!=` and an `is` test
   or inspect pattern with a value lower to Cpp1's comparison, and the
-  translator reports a mixed-sign one by the same rule, except that a literal
-  of a signed type, being non-negative, compares by value with either
-  signedness, as does a name of an object declared `==` to one, `N` for
-  `N: i32 == 10;`: for an unsigned `u`, `u == 0`, `u == 0x7`, `u == N` and
+  translator reports a mixed-sign one by the same rule, except that a name of
+  an object declared `==` to a literal, `N` for `N: i32 == 10;`, compares as
+  the literal there: for an unsigned `u`, `u == 0`, `u == 0x7`, `u == N` and
   `u is (0)` are accepted, and `u == -1`, `u == -0x1`, `u is (-1)` and `u == i` for a
   signed `i` are `mixed-sign-comparison`, as is `i == 0xFFFF'FFFF`,
   whose message suggests `std::cmp_equal` or `std::cmp_not_equal`.

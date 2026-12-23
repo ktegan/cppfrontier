@@ -21,10 +21,6 @@ struct experiment final {
 
 // Every experiment, each off by default. With none, this is `std::array<experiment, 0>{}`.
 inline constexpr auto all_experiments = std::array{
-    experiment{"nonnegative-literal-comparisons",
-               "allows an integer literal of a signed type in a mixed-sign <, <=, > or >=, "
-               "so 's > 0' is accepted for an unsigned 's'",
-               "LANGUAGE.md Comparisons"},
     experiment{"owning-last-use",
                "does not move a definite last use while a later-used local made from it may "
                "refer to it, unless the local's type is known to own its data",

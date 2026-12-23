@@ -73,8 +73,8 @@ TEST_CASE("a for-comprehension lowers to cpp2::comprehend over lambdas",
     // A lambda copies only the enclosing bound names its body uses.
     CHECK(result.cpp1.find(
         "auto guarded = cpp2::comprehend_bind(xs, [&](auto const& x) { return "
-        "cpp2::impl::cmp_greater(x,cpp2::impl::zero); }, [&](auto const& x) { return cpp2::comprehend(a, "
-        "[&](auto const& y) { return cpp2::impl::cmp_greater(y,cpp2::impl::zero); }, "
+        "cpp2::impl::cmp_greater_literal(x,cpp2::impl::zero); }, [&](auto const& x) { return cpp2::comprehend(a, "
+        "[&](auto const& y) { return cpp2::impl::cmp_greater_literal(y,cpp2::impl::zero); }, "
         "[&, x](auto const& y) { return x * y; }); });") != std::string::npos);
 }
 
@@ -305,7 +305,7 @@ TEST_CASE("a for-comprehension's bound name hides an outer local",
         "}\n");
     for (const auto& issue : result.diagnostics) INFO(issue.message);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(result.cpp1.find("(auto const& x) { return cpp2::impl::cmp_greater(x,1); }") !=
+    CHECK(result.cpp1.find("(auto const& x) { return cpp2::impl::cmp_greater_literal(x,1); }") !=
           std::string::npos);
     CHECK(result.cpp1.find("(auto const& x) { return x + 1; }") != std::string::npos);
 }

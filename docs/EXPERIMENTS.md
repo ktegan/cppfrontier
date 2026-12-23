@@ -84,19 +84,6 @@ With no experiments left the table is `std::array<experiment, 0>{}`.
 Each name links to a page that explains the experiment with an example; the
 entry here is the reference for its exact rules and implementation.
 
-- [`nonnegative-literal-comparisons`](experiments/nonnegative-literal-comparisons.md) (`LANGUAGE.md` Comparisons): an integer
-  literal of a signed type, possibly parenthesized, may be compared with `<`, `<=`, `>` or `>=`
-  against an unsigned operand, as it may with `==`, `!=` and `is` by default,
-  so `s > 0` is accepted for `s: std::size_t`; a negated one, `-1`, keeps the
-  check.
-  Such a literal is non-negative and converts to either signedness without
-  changing its value. The typed check `operand-types` treats it as compatible with both,
-  and the comparison is emitted as `cpp2::impl::cmp_less_literal` and its
-  siblings instead of `cpp2::impl::cmp_*`; they reject `bool` operands as
-  `cmp_*` does, but not mixed signedness (`runtime/experiments.patch`).
-  A hexadecimal, octal or binary literal of an unsigned type, as
-  `0xFFFF'FFFF`, keeps the check; `s > 0x7` is accepted. Touches `src/check/operand_types.cpp` and
-  `src/cpp1_expression_renderer.cpp` (`either_sign_literal`).
 - [`owning-last-use`](experiments/owning-last-use.md) ([`LANGUAGE.md` "Moves and last use"](LANGUAGE.md#moves-and-last-use)):
   a last use that a local used later may refer to moves only when the
   local's type owns its data, which the runtime's `cpp2::impl::owner`

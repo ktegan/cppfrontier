@@ -421,7 +421,7 @@ TEST_CASE("a joined '>=' or '>>=' is an operator, never a template list's close"
     CHECK(cppfrontier::render_cpp1_expression("f(a < b, c >= d)") ==
           "f(cpp2::impl::cmp_less(a,b), cpp2::impl::cmp_greater_eq(c,d))");
     CHECK(cppfrontier::render_cpp1_expression("std::is_same_v<int, long> >= 0") ==
-          "cpp2::impl::cmp_greater_eq(std::is_same_v<int, long>,cpp2::impl::zero)");
+          "cpp2::impl::cmp_greater_eq_literal(std::is_same_v<int, long>,cpp2::impl::zero)");
     CHECK(cppfrontier::render_cpp1_expression("a<b>>=c").find("a<b>") == std::string::npos);
 }
 
@@ -449,7 +449,7 @@ TEST_CASE("typed values lower only in expression position",
     CHECK(cppfrontier::render_cpp1_expression("v: std::vector<int> = (3, 1, 2)") ==
           "v: std::vector<int> = (3, 1, 2)");
     CHECK(cppfrontier::render_cpp1_expression("v is (:(x) = x>3;)") ==
-          "v is (:(x) = cpp2::impl::cmp_greater(x,3);)");
+          "v is (:(x) = cpp2::impl::cmp_greater_literal(x,3);)");
 }
 
 TEST_CASE("postfix increments lower to Cpp1 prefix operators",

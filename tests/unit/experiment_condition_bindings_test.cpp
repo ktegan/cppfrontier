@@ -83,7 +83,7 @@ TEST_CASE("an if condition's pattern tests lower to nested ifs",
         "if constexpr (!std::is_same_v<CPP2_TYPEOF((cpp2::impl::bound_value<int>(__cpp2_subject_2_5_1))), "
         "cpp2::nonesuch_>) { "
         "[[maybe_unused]] auto&& n = cpp2::impl::bound_value<int>(__cpp2_subject_2_5_1); "
-        "if (cpp2::impl::cmp_greater(n,cpp2::impl::zero)) {\n"
+        "if (cpp2::impl::cmp_greater_literal(n,cpp2::impl::zero)) {\n"
         "#line 2\n"
         "                    return CPP2_FORWARD(n);\n"));
     // A body that returns needs no flag: the else, or an else-if chain, follows it.

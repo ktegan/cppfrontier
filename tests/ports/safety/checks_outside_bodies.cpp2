@@ -1,9 +1,7 @@
-// docs/EXPERIMENTS.md: an experiment applies to every expression of the
-// program, also outside function bodies. Checked arithmetic, the wrapping
-// functions and non-negative literal comparisons apply in a default argument
-// of a function, a member function and a function expression, and in a
-// requires clause, as in a body.
-// flags: -checked-arithmetic -experiment=nonnegative-literal-comparisons
+// Checked arithmetic, the wrapping functions and comparisons with a
+// non-negative literal apply in a default argument of a function, a member
+// function and a function expression, and in a requires clause, as in a body.
+// flags: -checked-arithmetic
 #include <limits>
 big: i32 = std::numeric_limits<i32>::max();
 n: u8 = 200;

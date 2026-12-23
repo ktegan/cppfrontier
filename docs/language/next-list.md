@@ -99,7 +99,7 @@ A `do` loop runs them in the lambda that its single `next` expression uses,
 before the condition:
 
 ```cpp
-} while ([&]{ n += 1; static_cast<void>(n); return true; }() && cpp2::impl::cmp_less(n,2));
+} while ([&]{ n += 1; static_cast<void>(n); return true; }() && cpp2::impl::cmp_less_literal(n,2));
 ```
 
 A range `for` loop runs them as statements after the body, where a single

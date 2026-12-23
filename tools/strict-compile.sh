@@ -40,7 +40,7 @@ FAST="pure2-hello pure2-types-basics pure2-types-inheritance pure2-types-orderin
   pure2-bugfix-for-memberwise-base-assignment pure2-inspect-fallback-with-variant-any-optional
   pure2-contracts pure2-bounds-safety-span pure2-union mixed-parameter-passing mixed-bounds-check
   mixed-string-interpolation ports/basics/hello ports/experiments/condition_bindings
-  ports/experiments/comprehension ports/experiments/nonnegative_literal_comparisons"
+  ports/experiments/comprehension ports/safety/nonnegative_literal_comparisons"
 
 # Known results, one per line: "<name> <kind>[ <compiler>]: <reason>", where the kind
 # is tfail, cfail, wrong, sanitizer, or a new warning's flag (-Wname, or "warning"

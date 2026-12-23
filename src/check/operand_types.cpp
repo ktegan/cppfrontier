@@ -56,7 +56,7 @@ auto is_array_literal(const expression_text& text, const expression& node) -> bo
 // pattern with a value reject signed/unsigned integer operands, at each
 // comparison, where `cpp2::impl::cmp_*` rejects the first of `<`, `<=`, `>`
 // and `>=` for a pair of types in the Cpp1 compile. An integer literal of a
-// signed type without a `-` compares with either signedness in an equality.
+// signed type without a `-` compares with either signedness.
 // A literal that a number type cannot hold, assigned, passed to a function
 // declared in the file or an included `.h2` header, returned, a default
 // argument, or converted by `T(x)`, narrows (narrowing-assignment).
@@ -64,7 +64,6 @@ class operand_checker final {
 public:
     explicit operand_checker(const check_input& input)
         : input_{input}, texts_{input}, check_signedness_{input.options.check_comparisons},
-          literals_either_sign_{input.options.experiments.enabled("nonnegative-literal-comparisons")},
           integer_narrowing_{input.options.experiments.enabled("integer-narrowing")},
           unsafe_blocks_{ir_detail::unsafe_spans(input.program.declarations)} {}
 
@@ -89,7 +88,6 @@ private:
     const check_input& input_;
     typed_detail::typed_texts texts_;
     bool check_signedness_;
-    bool literals_either_sign_;
     bool integer_narrowing_;
     std::vector<source_span> unsafe_blocks_;
     // The declarations of each file of the unit read, by node.
@@ -174,10 +172,10 @@ private:
 
     // Whether `operand` is signed, as an integer that a comparison with
     // another of the other signedness rejects: not `bool`, a plain `char`, an
-    // unsigned type narrower than `int`, which promotes to `int`, or with
-    // `either` a literal of a signed type without a `-`, being non-negative,
-    // or with `equality` a name of such a literal constant.
-    auto signedness(const expression_text& text, const expression& operand, bool either, bool equality) const
+    // unsigned type narrower than `int`, which promotes to `int`, a literal of
+    // a signed type without a `-`, being non-negative, or with `equality` a
+    // name of such a literal constant.
+    auto signedness(const expression_text& text, const expression& operand, bool equality) const
         -> std::optional<bool> {
         const auto& written = ungrouped(text.tokens, operand);
         const auto literal = written.kind == expression_kind::literal && written.last == written.first + 1 &&
@@ -188,11 +186,11 @@ private:
         // type is its spelling's.
         if (type == nullptr && literal) {
             const auto is_signed = detail::integer_literal_signedness(text.tokens[written.first].text);
-            return is_signed && *is_signed && either ? std::nullopt : is_signed;
+            return is_signed && *is_signed ? std::nullopt : is_signed;
         }
         if (type == nullptr || !type->integral || type->boolean || type->plain_char) return std::nullopt;
         if (!type->is_signed && type->bits < 32) return std::nullopt;
-        if (type->is_signed && ((literal && either) || (equality && literal_constant(text, written)))) return std::nullopt;
+        if (type->is_signed && (literal || (equality && literal_constant(text, written)))) return std::nullopt;
         return type->is_signed;
     }
 
@@ -211,14 +209,9 @@ private:
     auto check_signedness(const expression_text& text, const expression& left, const expression& right,
                           const std::string& op, source_span span) -> void {
         if (unchecked_) return;
-        // A literal, or a constant declared as one, compares with either
-        // signedness in an equality, and a literal with
-        // experiment `nonnegative-literal-comparisons`, which lowers the
-        // comparison to `cmp_*_literal`, in every comparison.
         const auto equality = op == "==" || op == "!=" || op == "is";
-        const auto either = equality || literals_either_sign_;
-        const auto lhs = signedness(text, left, either, equality);
-        const auto rhs = signedness(text, right, either, equality);
+        const auto lhs = signedness(text, left, equality);
+        const auto rhs = signedness(text, right, equality);
         if (!lhs || !rhs || *lhs == *rhs) return;
         const auto* opt_out = op == "<" ? "unchecked_cmp_less to opt out"
             : op == "<=" ? "unchecked_cmp_less_eq to opt out"
@@ -226,14 +219,9 @@ private:
             : op == ">=" ? "unchecked_cmp_greater_eq to opt out"
             : op == "!=" ? "std::cmp_not_equal to compare the values"
             : "std::cmp_equal to compare the values";
-        // A signed literal operand, as `0` in `s > 0`, is made unsigned with a `u` suffix.
-        const auto& literal = ungrouped(text.tokens, *lhs ? left : right);
-        const auto suffix = literal.kind == expression_kind::literal && literal.last == literal.first + 1 &&
-                text.tokens[literal.first].kind == expression_token_kind::number
-            ? "write '" + text.tokens[literal.first].text + "u' for an unsigned literal, " : std::string{};
         report("mixed-sign-comparison", token_at(text, left.first, span),
                "'" + spelled(text, left) + " " + op + " " + spelled(text, right) +
-                   "' is a mixed signed/unsigned comparison, which is unsafe - " + suffix +
+                   "' is a mixed signed/unsigned comparison, which is unsafe - "
                    "use 'as' to change the signedness of one operand, or " + opt_out);
     }
 

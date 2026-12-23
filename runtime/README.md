@@ -104,8 +104,11 @@ Differences from upstream in `cpp2util.h`. The first fifty are collected in
   `0` operand: a comparison category, such as the result of `<=>`, is
   compared with the literal `0`, and any other operand with `0` as usual, so
   `(a <=> b) < 0` compiles; upstream passes the `0` as an `int`, which a
-  comparison category does not compare with. `experiments.patch` adds the
-  same overloads for `cmp_less_literal` and its siblings.
+  comparison category does not compare with.
+- `cmp_less_literal` and its siblings, which lowering emits for a comparison
+  with a non-negative literal of a signed type (`s > 0`), reject `bool`
+  operands as `cmp_less` does, but not mixed signedness, since such a literal
+  converts to either signedness without changing its value.
 - An integer or character literal `as` a type other than an arithmetic type
   or `std::string` converts as an object of its type does, so `5 as S`
   constructs `S` as `x as S` does for an `int x`; upstream has no such
@@ -360,12 +363,6 @@ Differences from upstream in `cpp2util.h`. The first fifty are collected in
   `cpp2_newtype_rep` and an arithmetic `C`, it is `as_<C>` of that
   conversion, so `c as i64` of a `@newtype<i32>` widens and a narrowing
   `as` is rejected.
-- `cmp_less_literal` and its siblings, which experiment
-  `nonnegative-literal-comparisons` emits for a comparison with a
-  non-negative decimal literal (`s > 0`): they reject `bool` operands as
-  `cmp_less` does, but not mixed signedness, since such a literal converts to
-  either signedness without changing its value, and `-Wsign-compare` is off
-  inside them.
 - `finally_presuccess`'s destructor is `noexcept(false)`: a `return` with a
   value checks the postconditions there, after the value is computed, so a
   violation handler that throws, as contracts.md allows, throws from the

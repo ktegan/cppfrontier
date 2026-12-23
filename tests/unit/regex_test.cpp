@@ -147,7 +147,7 @@ TEST_CASE("next is an ordinary name outside a loop's next clause", "[regex][stat
         "}\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(result.cpp1.find("for (; cpp2::impl::cmp_less(i,3); ++i)") != std::string::npos);
+    CHECK(result.cpp1.find("for (; cpp2::impl::cmp_less_literal(i,3); ++i)") != std::string::npos);
     CHECK(result.cpp1.find("if (next != CPP2_UFCS(end)(s)()) {") != std::string::npos);
     CHECK(result.cpp1.find("for (; next != CPP2_UFCS(end)(s)(); ++next)") != std::string::npos);
 }

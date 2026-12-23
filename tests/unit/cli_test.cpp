@@ -508,7 +508,7 @@ TEST_CASE("CLI applies upstream's output flags", "[cli][options]") {
     const auto scratch = test_support::scratch_dir("cppfrontier-cli");
     const auto input = scratch / "input.cpp2";
     const auto output = scratch / "output.cpp";
-    test_support::write_file(input, "f: () -> bool = 1 < 2 <= 3;\n");
+    test_support::write_file(input, "f: (a: int, b: int, c: int) -> bool = a < b <= c;\n");
     const auto translate = [&](std::vector<std::string> flags) {
         flags.insert(flags.end(), {"-q", input.string(), "-o", output.string()});
         const auto result = run_cli(scratch, flags);
@@ -537,7 +537,7 @@ TEST_CASE("CLI applies upstream's output flags", "[cli][options]") {
 
     const auto to_stdout = run_cli(scratch, {input.string(), "-o", "stdout"});
     CHECK(to_stdout.exit_status == 0);
-    CHECK(to_stdout.output.find("auto f() -> bool") != std::string::npos);
+    CHECK(to_stdout.output.find("auto f(") != std::string::npos);
     CHECK(to_stdout.output.find("... ok") == std::string::npos);
 }
 

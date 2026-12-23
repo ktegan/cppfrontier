@@ -647,7 +647,7 @@ main: () -> int = {
         return issue.code == "unexpected-token";
     }));
     CHECK(result.diagnostics.empty());
-    CHECK(result.cpp1.find("for (; cpp2::impl::cmp_less(i,4); ++i)") != std::string::npos);
+    CHECK(result.cpp1.find("for (; cpp2::impl::cmp_less_literal(i,4); ++i)") != std::string::npos);
     CHECK(result.cpp1.find("++i") != std::string::npos);
     CHECK(result.cpp1.find("do {") == std::string::npos);
     CHECK(result.cpp1.find("while (false)") == std::string::npos);
@@ -1099,7 +1099,7 @@ TEST_CASE("loop clauses use the full expression renderer", "[pipeline][loops][di
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find(
-        "for (; cpp2::impl::cmp_less(i / CPP2_ASSERT_NOT_ZERO_OP(CPP2_TYPEOF(i),/,divisor),4); "
+        "for (; cpp2::impl::cmp_less_literal(i / CPP2_ASSERT_NOT_ZERO_OP(CPP2_TYPEOF(i),/,divisor),4); "
         "i += 1) {") != std::string::npos);
 }
 
@@ -1613,7 +1613,7 @@ TEST_CASE("assert statements check their contract group",
     INFO(result.cpp1);
     CHECK(result.cpp1.find("if (cpp2::cpp2_default.is_active() && !(i == 42) ) "
                            "{ cpp2::cpp2_default.report_violation(\"\"); }") != std::string::npos);
-    CHECK(result.cpp1.find("if (true && cpp2::testing.is_active() && !(cpp2::impl::cmp_less(i,43)) ) "
+    CHECK(result.cpp1.find("if (true && cpp2::testing.is_active() && !(cpp2::impl::cmp_less_literal(i,43)) ) "
                            "{ cpp2::testing.report_violation(CPP2_CONTRACT_MSG(\"small\")); }") !=
           std::string::npos);
     CHECK(result.cpp1.find("anything") == std::string::npos);
@@ -1860,7 +1860,7 @@ TEST_CASE("a function expression body may end in a less-than comparison",
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
     CHECK(result.cpp1.find("{ return cpp2::impl::cmp_less(y,x); })") != std::string::npos);
-    CHECK(result.cpp1.find("-> bool { return cpp2::impl::cmp_less(i,7); });") != std::string::npos);
+    CHECK(result.cpp1.find("-> bool { return cpp2::impl::cmp_less_literal(i,7); });") != std::string::npos);
 }
 
 TEST_CASE("the address of a qualified member name is a pointer to member",
@@ -2268,7 +2268,7 @@ TEST_CASE("preconditions are checked on function entry", "[pipeline][misc-fixes]
                            "{ cpp2::bounds_safety.report_violation(\"\"); }") !=
           std::string::npos);
     CHECK(result.cpp1.find("auto f(cpp2::impl::in<int> x) -> int  {\n#line 4\n    if (cpp2::cpp2_default"
-                           ".is_active() && !(cpp2::impl::cmp_greater(x,cpp2::impl::zero)) ) { cpp2::cpp2_default.report_violation("
+                           ".is_active() && !(cpp2::impl::cmp_greater_literal(x,cpp2::impl::zero)) ) { cpp2::cpp2_default.report_violation("
                            "CPP2_CONTRACT_MSG(\"positive\")); }\n#line 4\n    return x;") != std::string::npos);
 }
 
@@ -2830,10 +2830,10 @@ TEST_CASE("mixed programs keep source lines, chained comparisons, and contracts"
     CHECK(result.cpp1.find("cpp2_finally_presuccess.add([&, _0 = CPP2_UFCS(ssize)(vec)()]{") !=
           std::string::npos);
     CHECK(result.cpp1.find("[](auto&& _1){ return [&](auto&& _2){ return "
-                           "cpp2::impl::cmp_less_eq(cpp2::impl::zero,_1) && "
+                           "cpp2::impl::cmp_less_eq_literal(cpp2::impl::zero,_1) && "
                            "cpp2::impl::cmp_less_eq(_1,_2); }; }(where)(CPP2_UFCS(ssize)(vec)())") !=
           std::string::npos);
-    CHECK(result.cpp1.find("cpp2::impl::cmp_greater_eq(_0,_1) && cpp2::impl::cmp_greater(_1,_2)") !=
+    CHECK(result.cpp1.find("cpp2::impl::cmp_greater_eq_literal(3,3) && cpp2::impl::cmp_greater_literal(3,1)") !=
           std::string::npos);
     CHECK(result.cpp1.find("cpp2_finally_presuccess.run(); return s;") != std::string::npos);
     // `twice` names the Cpp1 type X, so it is declared after X.
@@ -3292,7 +3292,7 @@ TEST_CASE("last uses follow branches and stop at loops", "[last-use]") {
         "}\n"
         "inner: () = { while true { z := 1; g(z); } }\n");
     INFO(cpp1);
-    CHECK(cpp1.find("g(y);\n    if (cpp2::impl::cmp_greater(x,cpp2::impl::zero)) {\n#line 4\n"
+    CHECK(cpp1.find("g(y);\n    if (cpp2::impl::cmp_greater_literal(x,cpp2::impl::zero)) {\n#line 4\n"
                     "        g(cpp2::move(x));") != std::string::npos);
     CHECK(cpp1.find("g(x);\n#line 4\n        g(cpp2::move(x));\n#line 4\n"
                     "        g(cpp2::move(y));") !=
@@ -3489,7 +3489,7 @@ TEST_CASE("UFCS outside function bodies calls through the nonlocal macros", "[uf
     CHECK(cpp1.find("int n {__cpp2_ufcs_size(v)()};") != std::string::npos);
     CHECK(cpp1.find("int auto_3_1 {__cpp2_ufcs_size(v)()};") != std::string::npos);
     CHECK(cpp1.find("a = (__cpp2_ufcs_size(v)())") != std::string::npos);
-    CHECK(cpp1.find("requires ((cpp2::impl::cmp_greater(__cpp2_ufcs_size(x)(),cpp2::impl::zero)))") != std::string::npos);
+    CHECK(cpp1.find("requires ((cpp2::impl::cmp_greater_literal(__cpp2_ufcs_size(x)(),cpp2::impl::zero)))") != std::string::npos);
     CHECK(cpp1.find("int m {CPP2_UFCS(size)(v)()};") != std::string::npos);
     CHECK(cpp1.find("a {__cpp2_ufcs_size(v)()}") != std::string::npos);
 }
@@ -3702,7 +3702,7 @@ TEST_CASE("pure2-last-use lowering details", "[misc-remaining][last-use]") {
     CHECK(cpp1.find("S([[maybe_unused]] S&& that) noexcept") != std::string::npos);
     CHECK(cpp1.find("operator=") == std::string::npos);
     CHECK(cpp1.find("cpp2::impl::is<decltype(f)>(cpp2::move(f))") != std::string::npos);
-    CHECK(cpp1.find("}\n#line 12\n    while (cpp2::impl::cmp_greater(i,cpp2::impl::zero));\n") !=
+    CHECK(cpp1.find("}\n#line 12\n    while (cpp2::impl::cmp_greater_literal(i,cpp2::impl::zero));\n") !=
           std::string::npos);
     CHECK(cpp1.find("while (while") == std::string::npos);
     CHECK(cpp1.find(": { cpp2::move(i) + 1, 2 })") != std::string::npos);
@@ -4459,10 +4459,10 @@ TEST_CASE("postconditions are checked after a returned value is computed", "[rev
 TEST_CASE("a UFCS template argument's qualified name does not qualify the call", "[review][ufcs]") {
     const auto cpp1 = last_use_output(
         "f: <B: bool, T> (x: int) -> int = x + B;\n"
-        "g: (x: int) -> int = x.f<(cpp2::impl::cmp_greater(1,0)), std::string>() + x.N::f<(cpp2::impl::cmp_greater(1,0)), std::string>();\n");
+        "g: (x: int) -> int = x.f<(cpp2::impl::cmp_greater_literal(1,0)), std::string>() + x.N::f<(cpp2::impl::cmp_greater_literal(1,0)), std::string>();\n");
     INFO(cpp1);
-    CHECK(cpp1.find("CPP2_UFCS_TEMPLATE(f<(cpp2::impl::cmp_greater(1,0)), std::string>)(x)()") != std::string::npos);
-    CHECK(cpp1.find("N::f<(cpp2::impl::cmp_greater(1,0)), std::string>(x)") != std::string::npos);
+    CHECK(cpp1.find("CPP2_UFCS_TEMPLATE(f<(cpp2::impl::cmp_greater_literal(1,0)), std::string>)(x)()") != std::string::npos);
+    CHECK(cpp1.find("N::f<(cpp2::impl::cmp_greater_literal(1,0)), std::string>(x)") != std::string::npos);
 }
 
 TEST_CASE("a returned expression list is list-initialized", "[review]") {
@@ -4702,11 +4702,11 @@ TEST_CASE("last uses in contracts, inspect and statement parameters", "[last-use
         "    (inout t := x) g(t);\n"
         "}\n");
     INFO(cpp1);
-    CHECK(cpp1.find("!(cpp2::impl::cmp_greater(x,cpp2::impl::zero)) ) { cpp2::cpp2_default.report_violation(\"\"); }\n"
+    CHECK(cpp1.find("!(cpp2::impl::cmp_greater_literal(x,cpp2::impl::zero)) ) { cpp2::cpp2_default.report_violation(\"\"); }\n"
                     "#line 2\n    g(cpp2::move(x));") !=
           std::string::npos);
     // A postcondition is checked after the body, so it is the last use.
-    CHECK(cpp1.find("!(cpp2::impl::cmp_greater(x,cpp2::impl::zero)) ) { cpp2::cpp2_default.report_violation(\"\"); }} );\n"
+    CHECK(cpp1.find("!(cpp2::impl::cmp_greater_literal(x,cpp2::impl::zero)) ) { cpp2::cpp2_default.report_violation(\"\"); }} );\n"
                     "#line 3\n    g(x);\n#line 3\n}") !=
           std::string::npos);
     // A returned name is checked before it is moved into the result.
@@ -4715,7 +4715,7 @@ TEST_CASE("last uses in contracts, inspect and statement parameters", "[last-use
     CHECK(cpp1.find("g(cpp2::move(y));\n#line 5\n}") != std::string::npos);
     // A mention in an assertion is a use that is never moved.
     CHECK(cpp1.find("g(x);\n#line 6\n"
-                    "    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater(x,cpp2::impl::zero)) )") !=
+                    "    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater_literal(x,cpp2::impl::zero)) )") !=
           std::string::npos);
     CHECK(cpp1.find("return int{0}; }(CPP2_FORWARD(x));") != std::string::npos);
     // An alternative that binds no name follows the subject, so it may move it.
@@ -5611,7 +5611,7 @@ TEST_CASE("each contract check keeps the line of its clause", "[pipeline][contra
     // The precondition is on line 2, the named return value it precedes on
     // line 1, the postcondition on line 3, and the statement on line 5.
     const auto pre = result.cpp1.find("#line 2\n    if (cpp2::cpp2_default.is_active() && "
-                                      "!(cpp2::impl::cmp_greater(x,cpp2::impl::zero))");
+                                      "!(cpp2::impl::cmp_greater_literal(x,cpp2::impl::zero))");
     REQUIRE(pre != std::string::npos);
     CHECK(result.cpp1.find("#line 1\n    cpp2::impl::deferred_init<int> r;\n", pre) !=
           std::string::npos);

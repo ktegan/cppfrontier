@@ -145,7 +145,7 @@ TEST_CASE("intersection and union constraints lower to requires clauses",
     CHECK(contains(result.cpp1, "template<typename T> requires (std::integral<T> && small<T>) "
                                 "struct Box"));
     CHECK(contains(result.cpp1, "template<typename T> requires ((std::integral<T> && small<T>) && "
-                                "cpp2::impl::cmp_greater_eq(sizeof(T),2)) struct Pair"));
+                                "cpp2::impl::cmp_greater_eq_literal(sizeof(T),2)) struct Pair"));
 }
 
 TEST_CASE("constrained templates instantiate for the types that satisfy them",

@@ -121,7 +121,7 @@ TEST_CASE("while loop lowers to Cpp1 while", "[corpus][upstream][statements]") {
         INFO(diagnostic.message);
     }
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("for (; cpp2::impl::cmp_less(i,4); ++i)") != std::string::npos);
+    CHECK(result.cpp1.find("for (; cpp2::impl::cmp_less_literal(i,4); ++i)") != std::string::npos);
 }
 
 TEST_CASE("for with next and range parameter lowers to a range-for", "[corpus][upstream][statements]") {
@@ -461,7 +461,7 @@ TEST_CASE("while loop clauses dereference pointer suffix variables", "[corpus][u
         "}\n"};
     const auto result = cppfrontier::translator{}.translate_source(source);
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("for (; cpp2::impl::cmp_less(*cpp2::impl::assert_not_null(i),4); ++*cpp2::impl::assert_not_null(i))") !=
+    CHECK(result.cpp1.find("for (; cpp2::impl::cmp_less_literal(*cpp2::impl::assert_not_null(i),4); ++*cpp2::impl::assert_not_null(i))") !=
           std::string::npos);
 }
 
@@ -476,7 +476,7 @@ TEST_CASE("do-loop next clauses dereference pointer suffix variables", "[corpus]
     const auto result = cppfrontier::translator{}.translate_source(source);
     INFO(result.cpp1);
     CHECK(result.cpp1.find("--*cpp2::impl::assert_not_null(i)") != std::string::npos);
-    CHECK(result.cpp1.find("cpp2::impl::cmp_greater(*cpp2::impl::assert_not_null(i),cpp2::impl::zero)") != std::string::npos);
+    CHECK(result.cpp1.find("cpp2::impl::cmp_greater_literal(*cpp2::impl::assert_not_null(i),cpp2::impl::zero)") != std::string::npos);
 }
 
 TEST_CASE("local declarations with parentheses retain their initializer", "[parser][statements]") {

@@ -3282,16 +3282,12 @@ private:
         return result;
     }
 
-    // Whether `node`, with experiment `nonnegative-literal-comparisons`, is an integer
-    // literal of a signed type, possibly parenthesized, which converts to either
-    // signedness without changing its value.
+    // Whether `node` is an integer literal of a signed type, possibly
+    // parenthesized, which converts to either signedness without changing its value.
     [[nodiscard]] auto either_sign_literal(const expression& node) const -> bool {
         const auto& literal = ungrouped(*tokens_, node);
-        if (!options_.lowering().experiments.enabled("nonnegative-literal-comparisons") ||
-            literal.kind != expression_kind::literal || literal.last != literal.first + 1) {
-            return false;
-        }
-        return detail::integer_literal_signedness(token(literal.first)) == true;
+        return literal.kind == expression_kind::literal && literal.last == literal.first + 1 &&
+            detail::integer_literal_signedness(token(literal.first)) == true;
     }
 
     // `a < b` is `cpp2::impl::cmp_less(a,b)`, which rejects mixed-sign integers (safety.md).
@@ -3359,8 +3355,7 @@ private:
         // A literal operand is compared as itself: `0`, or a constant the compiler
         // knows is non-negative.
         const auto literal = [&](std::size_t index) {
-            return zero(node.children[index], texts[index]) ||
-                either_sign_literal(node.children[index]);
+            return either_sign_literal(node.children[index]);
         };
         // Each operand is the argument of a call that the call before it, which
         // returns the next lambda, is sequenced before.

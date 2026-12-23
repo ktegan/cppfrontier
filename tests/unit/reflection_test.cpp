@@ -1737,13 +1737,13 @@ TEST_CASE("a constructor checks its preconditions before its member initializers
           std::string::npos);
     CHECK(result.cpp1.find("name{}, v{([& CPP2_SOURCE_LOCATION_CAPTURE]{ "
                            "if (cpp2::cpp2_default.is_active() && "
-                           "!(cpp2::impl::cmp_greater(a,cpp2::impl::zero)) ) { cpp2::impl::report_violation_at("
+                           "!(cpp2::impl::cmp_greater_literal(a,cpp2::impl::zero)) ) { cpp2::impl::report_violation_at("
                            "cpp2::cpp2_default, \"\" CPP2_SOURCE_LOCATION_CAPTURED); } }(), r.construct(std::type_identity_t<int>{a}), a), 2}") !=
           std::string::npos);
     // With no member initializer, the body checks them first.
     const auto bare = result.cpp1.find("X::X(cpp2::impl::in<int> a)  {\n");
     REQUIRE(bare != std::string::npos);
-    CHECK(result.cpp1.find("cmp_greater(a,1)", bare) < result.cpp1.find("\n}", bare));
+    CHECK(result.cpp1.find("cmp_greater_literal(a,1)", bare) < result.cpp1.find("\n}", bare));
     // The generated assignments check them before they assign the members.
     for (const auto* signature : {"auto X::operator=(std::string&& n) -> X&",
                                   "auto X::operator=(cpp2::impl::in<int> a) -> X&"}) {

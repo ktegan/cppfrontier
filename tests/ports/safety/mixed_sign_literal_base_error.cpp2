@@ -6,11 +6,11 @@
 // expect-error: 'i != 037777777777' is a mixed signed/unsigned comparison
 // expect-error: 'u == -0x1' is a mixed signed/unsigned comparison
 // expect-error: 'u is (-0b1)' is a mixed signed/unsigned comparison
-// expect-error: 'u < 0x7' is a mixed signed/unsigned comparison, which is unsafe - write '0x7u' for an unsigned literal
+// expect-error: 'u < -0x7' is a mixed signed/unsigned comparison
 all_ones: (i: i32) -> bool = i == 0xFFFF'FFFF;
 not_all_ones: (i: i32) -> bool = i != 037777777777;
 minus_one: (u: u32) -> bool = u == -0x1;
 test_minus_one: (u: u32) -> bool = u is (-0b1);
-small: (u: u32) -> bool = u < 0x7;
+small: (u: u32) -> bool = u < -0x7;
 
 main: () = { }

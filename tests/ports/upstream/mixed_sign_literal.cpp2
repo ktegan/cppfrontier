@@ -1,0 +1,12 @@
+// cppfrontier: an integer literal that is not negated has a value that both
+// signednesses hold, so it compares with an unsigned operand.
+// upstream: the literal is an `int`, and a `static_assert` in the Cpp1 rejects
+// the comparison, unless it is written `0u`.
+// upstream-cpp1-error: static assertion failed: mixed signed/unsigned comparison is unsafe
+#include <iostream>
+#include <vector>
+
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    std::cout << (v.size() > 0) << (0 <= v.size() < 3) << "\n";
+}

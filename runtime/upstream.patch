@@ -217,9 +217,7 @@
  
 -template<typename NumType>
 +template<typename NumType, division Op>
- constexpr auto assert_not_zero(auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
--    requires (!std::is_integral_v<CPP2_TYPEOF(arg)>
--              || !std::is_integral_v<NumType>)
++constexpr auto assert_not_zero(auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
 +    requires (!std::is_integral_v<CPP2_TYPEOF(arg)> && integer_division<NumType, CPP2_TYPEOF(arg), Op>)
 +{
 +    if constexpr (requires { CPP2_TYPEOF(arg)::zero(); }) {
@@ -239,7 +237,9 @@
 +}
 +
 +template<typename NumType, division Op>
-+constexpr auto assert_not_zero(auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
+ constexpr auto assert_not_zero(auto&& arg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> decltype(auto)
+-    requires (!std::is_integral_v<CPP2_TYPEOF(arg)>
+-              || !std::is_integral_v<NumType>)
 +    requires (!integer_division<NumType, CPP2_TYPEOF(arg), Op>)
  {
      return CPP2_FORWARD(arg);
@@ -658,15 +658,15 @@
 +    //  Else customize char (before int), also char8_t as its code unit
 +    else if constexpr (std::is_same_v<X, char> || std::is_same_v<X, char8_t>) {
 +        return std::string(1, char(x));
-+    }
-+
-+    //  Else the other character types as their character
-+    else if constexpr (is_any<X, wchar_t, char16_t, char32_t>) {
-+        return char_to_utf8(char32_t(x));
      }
  
 -    //  Else prefer string_view if available
 -    if constexpr (std::is_convertible_v<CPP2_TYPEOF(x), std::string_view>) {
++    //  Else the other character types as their character
++    else if constexpr (is_any<X, wchar_t, char16_t, char32_t>) {
++        return char_to_utf8(char32_t(x));
++    }
++
 +    //  Else prefer string_view if available, which includes char*
 +    else if constexpr (std::is_convertible_v<X, std::string_view>) {
          return std::string{ x };
@@ -1997,10 +1997,43 @@
      }
  }
  
-@@ -2907,6 +3762,51 @@
+@@ -2907,6 +3762,88 @@
  
  
  
++//  A comparison with a non-negative literal of a signed type, which converts
++//  to either signedness without changing its value, rejects only bool operands;
++//  so the mixed-sign comparison warning does not apply
++#pragma GCC diagnostic push
++#pragma GCC diagnostic ignored "-Wsign-compare"
++#define CPP2_CMP_LITERAL(name, op) \
++CPP2_FORCE_INLINE constexpr auto name(auto&& t, auto&& u) \
++    -> decltype(auto) \
++    requires requires {CPP2_FORWARD(t) op CPP2_FORWARD(u);} \
++{ \
++    static_assert( \
++        !std::is_same_v<CPP2_TYPEOF(t), bool> && !std::is_same_v<CPP2_TYPEOF(u), bool>, \
++        "cpp2:bool-ordering: comparing bool values using < <= >= > is unsafe and not allowed - are you missing parentheses?" \
++        ); \
++    return CPP2_FORWARD(t) op CPP2_FORWARD(u); \
++} \
++CPP2_FORCE_INLINE constexpr auto name(auto&& t, auto&& u) \
++    -> decltype(auto) \
++{ \
++    static_assert( \
++        program_violates_type_safety_guarantee<decltype(t), decltype(u)>, \
++        "cpp2:incompatible-comparison: attempted to compare '" #op "' for incompatible types" \
++        ); \
++    return false; \
++}
++CPP2_CMP_LITERAL(cmp_less_literal, <)
++CPP2_CMP_LITERAL(cmp_less_eq_literal, <=)
++CPP2_CMP_LITERAL(cmp_greater_literal, >)
++CPP2_CMP_LITERAL(cmp_greater_eq_literal, >=)
++#undef CPP2_CMP_LITERAL
++#pragma GCC diagnostic pop
++
++
 +//  The literal 0 as an operand of a checked comparison, which a comparison
 +//  category, such as the result of <=>, compares with only as a literal; any
 +//  other operand is compared with 0 as usual
@@ -2030,6 +2063,10 @@
 +CPP2_CMP_ZERO(cmp_less_eq, <=)
 +CPP2_CMP_ZERO(cmp_greater, >)
 +CPP2_CMP_ZERO(cmp_greater_eq, >=)
++CPP2_CMP_ZERO(cmp_less_literal, <)
++CPP2_CMP_ZERO(cmp_less_eq_literal, <=)
++CPP2_CMP_ZERO(cmp_greater_literal, >)
++CPP2_CMP_ZERO(cmp_greater_eq_literal, >=)
 +#undef CPP2_CMP_ZERO
 +
 +
@@ -2049,7 +2086,7 @@
  //-----------------------------------------------------------------------
  //
  //  A static-asserting "as" for better diagnostics than raw 'nonesuch'
-@@ -2924,50 +3824,95 @@
+@@ -2924,50 +3861,95 @@
  //-----------------------------------------------------------------------
  //
  template< typename C >

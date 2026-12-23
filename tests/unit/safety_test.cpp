@@ -894,6 +894,41 @@ TEST_CASE("mixed-sign comparisons are rejected in a contract's group",
     CHECK(spans == std::vector<std::pair<std::uint32_t, std::uint32_t>>{{2, 30}, {3, 37}});
 }
 
+TEST_CASE("an integer literal of a signed type compares with either signedness unless negated",
+          "[safety][comparisons]") {
+    const auto cpp1 = [](const std::string& source) {
+        auto result = test_support::translate_checked(source);
+        INFO(result.cpp1);
+        CHECK(result.diagnostics.empty());
+        return result.cpp1;
+    };
+    const auto accepted = cpp1("f: (s: std::size_t, n: int) -> bool = {\n"
+                               "    a := s > 0;\n"
+                               "    b := 0 <= s < 10;\n"
+                               "    c := n >= 1;\n"
+                               "    d := s < (3);\n"
+                               "    e := s > 0x10;\n"
+                               "    return a && b && c && d && e;\n"
+                               "}\n");
+    for (const auto* text : {"auto a = cpp2::impl::cmp_greater_literal(s,cpp2::impl::zero);",
+                             "[](auto&& _1){ return cpp2::impl::cmp_less_eq_literal(cpp2::impl::zero,_1) && "
+                             "cpp2::impl::cmp_less_literal(_1,10); }(s)",
+                             "auto c = cpp2::impl::cmp_greater_eq_literal(n,1);",
+                             "cpp2::impl::cmp_less_literal(s,(3))", "cpp2::impl::cmp_greater_literal(s,0x10)"}) {
+        CAPTURE(text);
+        CHECK(accepted.find(text) != std::string::npos);
+    }
+    // A negated literal is checked as any operand, also a parenthesized one.
+    CHECK(cpp1("f: (n: int) -> bool = n > (-1);\n").find("cpp2::impl::cmp_greater(n,(-1))") != std::string::npos);
+    for (const auto* rejected : {"s > n", "n > 1u", "n > 0xFFFF'FFFF", "s > -1", "s != -1"}) {
+        CAPTURE(rejected);
+        const auto result = test_support::translate_checked(
+            "f: (s: std::size_t, n: int) -> bool = " + std::string{rejected} + ";\n");
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics.front().code == "mixed-sign-comparison");
+    }
+}
+
 TEST_CASE("mixed-sign relational comparisons of known integer types are rejected",
           "[safety][comparisons]") {
     const auto source = std::string{
@@ -910,19 +945,15 @@ TEST_CASE("mixed-sign relational comparisons of known integer types are rejected
         }
         return found;
     }();
-    REQUIRE(messages.size() == 6);
+    REQUIRE(messages.size() == 4);
     CHECK(messages[0] == "'i < u' is a mixed signed/unsigned comparison, which is unsafe - use "
                          "'as' to change the signedness of one operand, or unchecked_cmp_less "
                          "to opt out");
     CHECK(messages[1].starts_with("'s >= i' "));
     CHECK(messages[1].ends_with("unchecked_cmp_greater_eq to opt out"));
-    CHECK(messages[2].starts_with("'0 <= s' "));
-    CHECK(messages[2].find("write '0u' for an unsigned literal") != std::string::npos);
-    CHECK(messages[0].find("unsigned literal") == std::string::npos);
-    CHECK(messages[3].starts_with("'n > i' "));
-    CHECK(messages[4].starts_with("'k <= n' "));
-    CHECK(messages[5].starts_with("'1 < u' "));
-    CHECK(result.diagnostics.size() == 6);
+    CHECK(messages[2].starts_with("'n > i' "));
+    CHECK(messages[3].starts_with("'k <= n' "));
+    CHECK(result.diagnostics.size() == 4);
 
     auto options = cppfrontier::translation_options{};
     options.check_comparisons = false;
@@ -959,8 +990,8 @@ TEST_CASE("a literal's signedness is its Cpp1 type's, from its suffix and value"
     for (const auto& diagnostic : result.diagnostics) {
         if (diagnostic.code == "mixed-sign-comparison") lines.push_back(diagnostic.span.begin.line);
     }
-    CHECK(lines == std::vector<std::uint32_t>{6, 7, 8, 9, 11, 12, 13, 14, 18, 19});
-    CHECK(result.diagnostics.size() == 10);
+    CHECK(lines == std::vector<std::uint32_t>{7, 8, 11, 12, 13, 18});
+    CHECK(result.diagnostics.size() == 6);
 }
 
 TEST_CASE("mixed-sign equality comparisons and is tests of known integer types are rejected",
@@ -1009,7 +1040,7 @@ TEST_CASE("an equality of an unsigned operand and a non-negative decimal literal
         "    _ = u is (0);\n"
         "    _ = 7 != u;\n"
         "    _ = inspect u -> int { is 0 = 1; is _ = 0; };\n"
-        "    _ = u > 0;\n"
+        "    _ = u > -1;\n"
         "    return u == -1;\n"
         "}\n");
     auto lines = std::vector<std::uint32_t>{};
@@ -1292,7 +1323,7 @@ TEST_CASE("the initialization plan applies to a copy of the program",
     result.program = {};
     const auto emitted = cppfrontier::emit_cpp1(copy, source, result.tokens, result.options, plan);
     CHECK(emitted.cpp1 == result.cpp1);
-    for (const auto* expected : {"t.construct(CPP2_FORWARD(s));", "cmp_less(n,10)",
+    for (const auto* expected : {"t.construct(CPP2_FORWARD(s));", "cmp_less_literal(n,10)",
                                  "[_0 = cpp2::move(t.value())]", "return cpp2::move(g)();",
                                  "{ return x; }", "name{cpp2::move(that).name}"}) {
         INFO(expected);
@@ -1394,16 +1425,16 @@ TEST_CASE("a mixed-sign comparison is reported at its left operand",
         return result;
     };
     CHECK(columns("f: (s: std::size_t) -> bool = {\n"
-                  "    return s > 0 &&\n"
-                  "        s < 10;\n"
+                  "    return s > -1 &&\n"
+                  "        s < -10;\n"
                   "}\n") == "2:12 3:9 ");
     // In an interpolation, also in a string literal there, at the operand.
-    CHECK(columns("f: (s: std::size_t) = std::cout << \"(s > 0)$\";\n") == "1:38 ");
-    CHECK(columns("f: (s: std::size_t) = std::cout << \"a (\\\"b (s > 0)$\\\")$\";\n") ==
+    CHECK(columns("f: (s: std::size_t) = std::cout << \"(s > -1)$\";\n") == "1:38 ");
+    CHECK(columns("f: (s: std::size_t) = std::cout << \"a (\\\"b (s > -1)$\\\")$\";\n") ==
           "1:45 ");
-    CHECK(columns("f: (s: std::size_t) = std::cout << \"(:() -> int = 1;())$ (s > 0)$\";\n") ==
+    CHECK(columns("f: (s: std::size_t) = std::cout << \"(:() -> int = 1;())$ (s > -1)$\";\n") ==
           "1:59 ");
-    CHECK(columns("f: (s: std::size_t) pre(s >= 1) = { }\n") == "1:25 ");
+    CHECK(columns("f: (s: std::size_t) pre(s >= -1) = { }\n") == "1:25 ");
 }
 
 TEST_CASE("a read in an interpolation is reported at its name",
