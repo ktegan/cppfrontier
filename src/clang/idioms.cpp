@@ -241,6 +241,13 @@ auto is_as_function(const FunctionDecl* function) -> bool {
     return scope && scope->getIdentifier() && (scope->getName() == "impl" || scope->getName() == "cpp2");
 }
 
+auto is_binding_function(const FunctionDecl* function) -> bool {
+    if (is_as_function(function)) return function->getName().starts_with("as");
+    if (!function || !function->getIdentifier() || function->getName() != "bound_value") return false;
+    const auto* scope = dyn_cast<NamespaceDecl>(function->getDeclContext());
+    return scope && scope->getIdentifier() && scope->getName() == "impl";
+}
+
 auto braced_construction(const Expr* value) -> const CXXConstructExpr* {
     const auto* call = dyn_cast_or_null<CallExpr>(strip(value));
     const auto* function = call ? call->getDirectCallee() : nullptr;

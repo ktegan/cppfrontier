@@ -2002,7 +2002,8 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             }
             if (form.is_let_else) {
                 render_let_else(statement, data.initializer, form.else_body,
-                                "auto&& " + render_name(data.name),
+                                "auto&& " + lowering_detail::tag_name(statement.span.begin, data.name,
+                                                                      render_name(data.name)),
                                 text_options_for(text_key::part::initializer), output, depth,
                                 expression_options, loop);
                 break;
@@ -2081,7 +2082,7 @@ auto render_statement_text(const statement& statement, line_text& output, int de
                     std::to_string(binding.span.begin.line) + "_" +
                     std::to_string(binding.span.begin.column);
             }
-            else names += render_name(binding.name);
+            else names += lowering_detail::tag_name(binding.span.begin, binding.name, render_name(binding.name));
         }
         if (form.is_let_else) {
             render_let_else(statement, form.initializer, form.else_body,

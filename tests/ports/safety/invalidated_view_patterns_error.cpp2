@@ -1,0 +1,124 @@
+// The invalidated-view check (docs/language/invalidated-view.md, "Names
+// bound by patterns"): a name bound by a condition, an inspect alternative or
+// a let-else refers into its subject, and a destructured borrow into what the
+// borrow does.
+// errors-from: clang
+// expect-error: s refers into v, which 'v = 1' on line 47 may invalidate
+// expect-error: written refers into v, which 'v = 1' on line 51 may invalidate
+// expect-error: in_and refers into v, which 'change(v)' on line 54 may invalidate
+// expect-error: in_loop refers into v, which 'change(v)' on line 56 may invalidate
+// expect-error: guarded refers into v, which 'change(v)' on line 63 may invalidate
+// expect-error: view refers into v, which 'v = 2' on line 70 may invalidate
+// expect-error: text refers into v, which 'v.emplace<int>(3)' on line 76 may invalidate
+// expect-error: view refers into n, which 'a = "other"' on line 83 may invalidate
+// expect-error: held refers into o, which 'o.reset()' on line 90 may invalidate
+// expect-error: boxed refers into any, which 'any = 1' on line 94 may invalidate
+// expect-error: down refers into p, which 'p.reset()' on line 99 may invalidate
+// expect-error: seen refers into s, which 's = "x"' on line 108 may invalidate
+// expect-error: it refers into m, which 'm.clear()' on line 113 may invalidate
+#include <any>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+
+value: type == std::variant<std::string, int>;
+
+names: @struct type = { first: std::string; last: std::string; }
+
+entry: @struct type = { text: std::string_view; count: int; }
+
+base: @polymorphic_base type = {
+    operator=: (out this) = {}
+}
+derived: type = {
+    this: base = ();
+    public text: std::string = "derived";
+    operator=: (out this) = {}
+}
+
+change: (inout v: value) -> bool = { v = 1; return true; }
+
+in_condition: (copy v: value) = {
+    if v is std::string as s {
+        v = 1;
+        std::cout << s;
+    }
+    if v is std::string as written {
+        v = 1;
+        written = "x";
+    }
+    if v is std::string as in_and && change(v) && !in_and.empty() { std::cout << "changed"; }
+    while v is std::string as in_loop {
+        _ = change(v);
+        std::cout << in_loop;
+    }
+}
+
+in_inspect: (copy v: value) = {
+    r := inspect v -> std::string {
+        is std::string as guarded if change(v) = guarded;
+        is _ = "";
+    };
+    view := inspect v -> std::string_view {
+        is std::string as t = t;
+        is _ = "";
+    };
+    v = 2;
+    std::cout << r << view;
+}
+
+in_let_else: (copy v: value) = {
+    text := v as std::string else { return; }
+    _ = v.emplace<int>(3);
+    std::cout << text;
+}
+
+elements: (copy n: names) = {
+    if n is (a, b) {
+        view: std::string_view = a;
+        a = "other";
+        std::cout << view << b;
+    }
+}
+
+holders: (copy o: std::optional<std::string>, copy any: std::any) = {
+    if o is std::string as held {
+        o.reset();
+        std::cout << held;
+    }
+    if any is std::string as boxed {
+        any = 1;
+        std::cout << boxed;
+    }
+    p: std::unique_ptr<base> = std::make_unique<derived>();
+    if p* is derived as down {
+        p.reset();
+        std::cout << down.text;
+    }
+}
+
+borrows: () = {
+    s: std::string = "a string long enough to live on the heap";
+    e: entry = (s, 1);
+    if e is (seen, count) {
+        s = "x";
+        std::cout << seen << count;
+    }
+    m: std::map<int, int> = ();
+    (it, added) := m.insert(std::make_pair(1, 2));
+    m.clear();
+    std::cout << it*.second << added;
+}
+
+main: () = {
+    in_condition(std::string("a"));
+    in_inspect(std::string("a"));
+    in_let_else(std::string("a"));
+    elements(names("a", "b"));
+    holders(std::string("a"), std::any(std::string("a")));
+    borrows();
+}

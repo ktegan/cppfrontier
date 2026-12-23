@@ -534,7 +534,10 @@ public:
             entry.parameter = true;
             entry.fact.in_pack = parameter->isParameterPack() || expanded(parameter);
         }
-        else entry.fact.callee = constructor_called(value->getAnyInitializer());
+        else {
+            entry.fact.callee = constructor_called(value->getAnyInitializer());
+            if (!entry.fact.callee) entry.fact.callee = binding_called(value->getAnyInitializer());
+        }
         add(std::move(entry), value->getLocation(), {});
         return true;
     }
@@ -569,6 +572,9 @@ public:
         return true;
     }
 
+    // Without the member or `get` call that the name stands for, which is not in the source.
+    auto TraverseBindingDecl(BindingDecl* value) -> bool { return VisitBindingDecl(value); }
+
     auto VisitBindingDecl(BindingDecl* value) -> bool {
         // The binding of an invalid structured binding declaration has no type.
         if (value->getType().isNull()) return true;
@@ -578,6 +584,9 @@ public:
         entry.fact.declaration = decl_ref_of(value);
         entry.fact.entity = simple_name(value);
         entry.fact.signature = value->getType().getCanonicalType().getAsString();
+        if (const auto* whole = dyn_cast_or_null<VarDecl>(value->getDecomposedDecl())) {
+            entry.fact.callee = binding_called(whole->getInit());
+        }
         entry.fact.text = "BindingDecl " + value->getNameAsString() + " : " + value->getType().getAsString();
         add(std::move(entry), value->getLocation(), {});
         return true;
@@ -1066,6 +1075,14 @@ private:
         return callee_of(construct->getConstructor(), true, {});
     }
 
+    // The callee of the `bound_value<T>(x)` or `as<T>(x)` that a name a pattern binds is initialized with.
+    auto binding_called(const Expr* initializer) -> std::optional<std::uint32_t> {
+        const auto* call = dyn_cast_or_null<CallExpr>(idioms::strip(initializer));
+        const auto* function = call ? call->getDirectCallee() : nullptr;
+        if (!idioms::is_binding_function(function)) return std::nullopt;
+        return callee_of(function, false, {});
+    }
+
     auto add_construct(const Expr* value, const CXXConstructorDecl* constructor, TypeLoc written) -> void {
         auto entry = record{};
         entry.fact.source = binding_source::construct;
@@ -1406,11 +1423,28 @@ private:
         }
         if (const auto* parent = dyn_cast<TagDecl>(declaration->getDeclContext())) entry.parent = decl_ref_of(parent);
         entry.field = isa<FieldDecl>(declaration);
+        if (const auto* bound = dyn_cast<BindingDecl>(declaration)) entry.element = element_of(bound);
         if (const auto at = offset(location)) declarations_.emplace_back(result_.decls_.size(), *at);
         result_.decls_.push_back(std::move(entry));
         const auto reference = static_cast<decl_ref>(result_.decls_.size() - 1);
         decls_.emplace(declaration, reference);
         return reference;
+    }
+
+    // The member that a structured binding names.
+    static auto element_of(const BindingDecl* binding) -> std::string {
+        if (const auto* member = dyn_cast_or_null<MemberExpr>(idioms::strip(binding->getBinding()))) {
+            return member->getMemberDecl()->getNameAsString();
+        }
+        const auto* whole = dyn_cast_or_null<VarDecl>(binding->getDecomposedDecl());
+        if (whole == nullptr) return {};
+        const auto names = cast<DecompositionDecl>(whole)->bindings();
+        const auto index = std::ranges::find(names, binding) - names.begin();
+        const auto* record = whole->getType().getNonReferenceType()->getAsCXXRecordDecl();
+        if (record && record->isInStdNamespace() && record->getIdentifier() && record->getName() == "pair") {
+            return index == 0 ? "first" : "second";
+        }
+        return "get<" + std::to_string(index) + ">";
     }
 
     // The type of the `value_type` that `record` or a base of it declares.

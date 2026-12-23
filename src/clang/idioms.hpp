@@ -87,6 +87,10 @@ private:
 // Whether `function` is the runtime's `is`, `as`, `as_`, `is_value` or `type_is`.
 [[nodiscard]] auto is_as_function(const clang::FunctionDecl* function) -> bool;
 
+// Whether `function` makes the value that a pattern binds from its subject:
+// the runtime's `bound_value`, or `as` for a let-else.
+auto is_binding_function(const clang::FunctionDecl* function) -> bool;
+
 // The construction that `cpp2::impl::braced<T>(x)`, which `value` is,
 // runs in its instantiation, `T{x}` or `T(x)`; null for another value or a
 // reference `T`.

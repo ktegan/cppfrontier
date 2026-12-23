@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -494,6 +495,35 @@ inline auto condition_of(const statement& value) -> const parsed_expression* {
     if (const auto* form = std::get_if<statement::if_form>(&value.form)) return &form->condition;
     if (const auto* form = std::get_if<statement::loop_form>(&value.form)) return &form->condition;
     return nullptr;
+}
+
+// The bindings of the condition `text` of the `if` or `while` statement `value`.
+inline auto bindings_of(const statement& value, const parsed_expression& text) -> std::span<const statement::binding> {
+    if (const auto* branch = std::get_if<statement::if_form>(&value.form); branch && &branch->condition == &text) {
+        return branch->bindings;
+    }
+    if (const auto* loop = std::get_if<statement::loop_form>(&value.form);
+        loop && &loop->condition == &text && value.kind == statement_kind::while_statement) {
+        return loop->bindings;
+    }
+    return {};
+}
+
+// The names that an inspect alternative `parts` of `text` binds.
+inline auto alternative_bindings(const expression_text& text, const inspect_alternative& parts,
+                                 const scope_model& scopes) -> std::vector<const scope_model::entry*> {
+    auto result = std::vector<const scope_model::entry*>{};
+    const auto at = text.position_of(parts.value->first);
+    if (!at) return result;
+    const auto add = [&](const expression& name) {
+        const auto* entry = scopes.lookup(text.tokens[name.first].text, scopes.at(*at));
+        if (entry != nullptr && entry->is_expression_binding) result.push_back(entry);
+    };
+    if (parts.binding != nullptr) add(*parts.binding);
+    if (parts.destructuring != nullptr) {
+        for (const auto& name : parts.destructuring->children) add(name);
+    }
+    return result;
 }
 
 // The initializer `value as T` of the let-else declaration `value`, or null.

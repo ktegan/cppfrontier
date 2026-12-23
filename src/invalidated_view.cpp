@@ -458,6 +458,11 @@ public:
     // for loop also follows the loop's range.
     auto declare(facts& facts, const scope_entry& entry, int) -> void {
         auto& local = facts.locals.insert(scopes_, entry);
+        if (const auto found = bound_.find(&entry); found != bound_.end()) {
+            local = found->second;
+            initializer_.reset();
+            return;
+        }
         local.declaration = entry.span;
         local.name = flow::local_name(entry);
         const auto type = declared_type(entry);
@@ -504,9 +509,22 @@ public:
         }
     }
 
-    auto evaluate(walk& walk, const statement& statement, const parsed_expression& text, path& state,
+    auto evaluate(walk&, const statement& statement, const parsed_expression& text, path& state,
                   const view_context& context, int, flow::text_kind kind, scope_point point) -> void {
-        static_cast<void>(walk);
+        tested_ = bindings_of(statement, text);
+        evaluate_text(statement, text, state, context, kind, point);
+        // The bindings of a condition are declared again for its body.
+        for (const auto& binding : std::exchange(tested_, {})) {
+            const auto* entry = scopes_.declared_by(binding);
+            const auto* local = entry != nullptr ? state.facts.locals.find(entry) : nullptr;
+            if (local == nullptr) continue;
+            bound_.insert_or_assign(entry, *local);
+            state.facts.locals.erase(entry);
+        }
+    }
+
+    auto evaluate_text(const statement& statement, const parsed_expression& text, path& state,
+                       const view_context& context, flow::text_kind kind, scope_point point) -> void {
         initializer_.reset();
         if (text.empty()) {
             check_range(statement, text, state, context);
@@ -528,9 +546,26 @@ public:
             report_unsequenced(reader);
             return;
         }
+        if (let_else_initializer(statement) == &text && whole->kind == expression_kind::is_as) {
+            const auto& subject = whole->children.front();
+            reader.naming = true;
+            const auto value = read(tree, subject, reader);
+            report_unsequenced(reader);
+            for (const auto* entry : declared_names(statement)) {
+                bound_.insert_or_assign(entry, bound_local(*entry, tree, subject, value));
+            }
+            return;
+        }
         auto items = std::vector<referents>{};
         auto value = read_list(tree, *whole, reader, items);
         report_unsequenced(reader);
+        if (std::holds_alternative<statement::destructuring_form>(statement.form)) {
+            const auto names = declared_names(statement);
+            for (std::size_t index = 0; index < names.size(); ++index) {
+                bound_.insert_or_assign(names[index],
+                                        element_local(*names[index], items.size() == names.size() ? items[index] : value));
+            }
+        }
         const auto* loop = std::get_if<statement::loop_form>(&statement.form);
         if (statement.kind == statement_kind::for_statement && loop != nullptr && &text == &loop->condition) {
             // A coroutine's frame reads what it keeps while the loop iterates it.
@@ -696,6 +731,10 @@ private:
         source_span statement;
     };
     std::optional<initialized> initializer_;
+    // The bindings of the condition being evaluated.
+    std::span<const statement::binding> tested_;
+    // The locals that a condition, a let-else or a destructuring binds, as evaluating it leaves them.
+    std::map<const scope_entry*, view_local> bound_;
 
     // An operand that accesses the objects `in`, a glvalue, which `++` or
     // `--` (`op`) changes.
@@ -720,6 +759,8 @@ private:
         source_span statement;
         // Inside an operand that may not be evaluated, as a `&&`'s second.
         bool conditional = false;
+        // The target of the assignment being read, whose old borrows are not used.
+        const expression* assigned = nullptr;
         // How the next operand read is used.
         use part = use::whole;
         // The next operand read names an object for a member, a subscript, a
@@ -1894,17 +1935,10 @@ private:
                 if (refers && pointer && pointee && result_pointee && !in_.known.same(*pointee, *result_pointee)) {
                     for (auto& each : from) each.placed = true;
                 }
-                if (!through && !refers && !at.path.empty()) from = member_of(from, at.path);
                 if (!refers) {
                     // The first level is what the operand, or what it points to, owns: a handle's object.
                     const auto* holder = through ? &info(*pointee) : operand_type ? &info(*operand_type) : nullptr;
-                    const auto depth = at.depth - (through ? 1 : 0);
-                    const auto levels = through || !at.known || (operand_type && owner(*operand_type)) ? std::max(1, depth)
-                                                                                                       : depth;
-                    const auto handle = holder != nullptr && holder->handle;
-                    for (auto count = 0; count < levels; ++count) {
-                        from = owned(from, !address, count == 0 ? index : "", count == 0 && handle);
-                    }
+                    from = reached(std::move(from), holder, operand_type && owner(*operand_type), at, through, !address, index);
                 }
                 if (glvalue && operand_type && !borrow(*operand_type) && type && info(*type).may_refer) also = value.to;
             }
@@ -1927,6 +1961,22 @@ private:
             borrowed(arguments[index], values[index], same || (bound && glvalue), *origin.parameters[index]);
         }
         return result;
+    }
+
+    // What a body reaches at `place` in the objects `values`, of the type
+    // `holder`, or with `through`, that a pointer to it points to: a place
+    // in an owner (`owns`) or not known exactly is at least one owner deep,
+    // the first of them element `index`.
+    [[nodiscard]] static auto reached(loans values, const type_info* holder, bool owns, const body_effect::place& place,
+                                      bool through, bool position, std::string_view index = {}) -> loans {
+        if (!through && !place.path.empty()) values = member_of(values, place.path);
+        const auto depth = place.depth - (through ? 1 : 0);
+        const auto levels = through || !place.known || owns ? std::max(1, depth) : depth;
+        const auto handle = holder != nullptr && holder->handle;
+        for (auto count = 0; count < levels; ++count) {
+            values = owned(values, position, count == 0 ? index : "", count == 0 && handle);
+        }
+        return values;
     }
 
     // What `this` refers into: the object, and what its borrows refer into.
@@ -2197,7 +2247,28 @@ private:
             }
             break;
         }
-        case expression_kind::inspect:
+        case expression_kind::pattern_test: {
+            const auto& subject = node.children.front();
+            reader.naming = true;
+            const auto value = read(text, subject, reader);
+            const auto parts = inspect_alternative_of(text.tokens, node.children.back());
+            for (const auto* pattern : parts.patterns) read(text, *pattern, reader);
+            const auto binds = [&](const expression* name) {
+                if (name == nullptr) return;
+                for (const auto& binding : tested_) {
+                    if (binding.name != text.tokens[name->first].text) continue;
+                    if (const auto* entry = scopes_.declared_by(binding)) {
+                        reader.state.facts.locals.insert(scopes_, *entry) = bound_local(*entry, text, subject, value);
+                    }
+                }
+            };
+            binds(parts.binding);
+            if (parts.destructuring != nullptr) {
+                for (const auto& name : parts.destructuring->children) binds(&name);
+            }
+            return result;
+        }
+        case expression_kind::inspect: return read_inspect(text, node, reader);
         case expression_kind::alternative:
         case expression_kind::comprehension:
         case expression_kind::conditional:
@@ -2329,6 +2400,98 @@ private:
         return result;
     }
 
+    // An inspect: its subject, then of each alternative the patterns, guard
+    // and value, where the names it binds refer into the subject. The result
+    // refers into what the values do.
+    auto read_inspect(const expression_text& text, const expression& node, reading& reader) -> referents {
+        const auto& subject = node.children.front();
+        reader.naming = true;
+        const auto value = read(text, subject, reader);
+        const auto type = type_of(text, node);
+        const auto category = category_of(text, node);
+        const auto glvalue = category && *category != value_category::prvalue;
+        auto result = referents{};
+        const auto outer = std::exchange(reader.conditional, true);
+        for (const auto& child : node.children) {
+            if (child.kind != expression_kind::alternative) continue;
+            const auto parts = inspect_alternative_of(text.tokens, child);
+            for (const auto* pattern : parts.patterns) read(text, *pattern, reader);
+            const auto names = alternative_bindings(text, parts, scopes_);
+            for (const auto* entry : names) {
+                reader.state.facts.locals.insert(scopes_, *entry) = bound_local(*entry, text, subject, value);
+            }
+            if (parts.guard != nullptr) read(text, *parts.guard, reader);
+            auto items = std::vector<referents>{};
+            const auto chosen = read_list(text, *parts.value, reader, items);
+            if (glvalue) add(result.in, chosen.in);
+            if (type) add(result.to, stored(*type, initialized{chosen, &text, parts.value}));
+            for (const auto* entry : names) reader.state.facts.locals.erase(entry);
+        }
+        reader.conditional = outer;
+        return result;
+    }
+
+    // The names that `statement`, a declaration or a destructuring, declares.
+    [[nodiscard]] auto declared_names(const statement& statement) const -> std::vector<const scope_entry*> {
+        auto result = std::vector<const scope_entry*>{};
+        const auto declares = [&](const scope_entry* entry) {
+            if (entry != nullptr) result.push_back(entry);
+        };
+        if (const auto* form = std::get_if<statement::destructuring_form>(&statement.form)) {
+            for (const auto& binding : form->bindings) declares(scopes_.declared_by(binding));
+        }
+        else declares(scopes_.declared_by(statement));
+        return result;
+    }
+
+    // The local `entry` that a destructuring `(a, b) := value` declares, or a
+    // pattern that binds a temporary, an object of its own whose borrows refer into what those of `value` do.
+    [[nodiscard]] auto element_local(const scope_entry& entry, const referents& value) const -> view_local {
+        auto local = view_local{};
+        local.declaration = entry.span;
+        local.name = flow::local_name(entry);
+        const auto type = declared_type(entry);
+        if (!type || info(*type).dependent) return local;
+        const auto object = info(*type).reference ? info(*type).pointee : type;
+        if (!object) return local;
+        local.borrow = borrow(*object);
+        local.holder = !local.borrow && info(*object).may_refer;
+        if (local.borrow || local.holder) local.held = value.to;
+        return local;
+    }
+
+    // The local `entry` that a pattern binds to `subject`, whose value is
+    // `value`: a reference to the subject, to what the `as` that makes the
+    // bound value returns, as a variant's alternative, or to an element of
+    // it. A value that `as` converts is an object of its own.
+    [[nodiscard]] auto bound_local(const scope_entry& entry, const expression_text& text, const expression& subject,
+                                   const referents& value) const -> view_local {
+        auto local = view_local{};
+        local.declaration = entry.span;
+        local.name = flow::local_name(entry);
+        const auto type = declared_type(entry);
+        if (!type || info(*type).dependent) return local;
+        local.reference = true;
+        local.held = value.in;
+        if (const auto callee = in_.known.callee(declared_node(entry), context_)) {
+            const auto origin = origin_of(in_.known, *callee);
+            const auto place = origin.parameters.empty() ? std::nullopt : origin.parameters.front();
+            const auto subject_type = type_of(text, subject);
+            local.held = place ? reached(value.in, subject_type ? &info(*subject_type) : nullptr,
+                                         subject_type && owner(*subject_type), *place, false, false)
+                               : loans{};
+        }
+        // The subject is a temporary, or the value is one that `as` converts it to.
+        if (local.held.empty()) return element_local(entry, value);
+        const auto declared = in_.known.declaration(declared_node(entry), context_);
+        if (declared && !in_.known.decl(*declared).element.empty()) {
+            local.held = member_of(local.held, in_.known.decl(*declared).element);
+        }
+        const auto object = info(*type).reference ? info(*type).pointee : type;
+        if (object && info(*object).may_refer) local.to = value.to;
+        return local;
+    }
+
     // `target = value`: the value first, then the target's invalidation or
     // new loans; a part of a followed object, as `h.target = v&`, holds
     // the value's borrows too.
@@ -2338,16 +2501,23 @@ private:
         const auto& value = node.children.back();
         const auto& op = text.tokens[node.children[0].last].text;
         const auto* entry = target.kind == expression_kind::name ? local_entry(text, target, reader) : nullptr;
-        const auto assigns = op == "=" && entry != nullptr;
+        const auto* local = entry != nullptr ? reader.state.facts.locals.find(entry) : nullptr;
+        const auto refers = local != nullptr && local->reference && !local->held.empty();
+        const auto assigns = op == "=" && entry != nullptr && !refers;
         const auto keep = [&](const loans& parts, const referents& right) {
             const auto type = type_of(text, target);
             if (op == "=" && !reader.conditional) take_escapes(reader.state.facts, parts, 0, true);
-            if (op == "=" && type) store(parts, stored(*type, initialized{right, &text, &value}), reader);
+            if (op != "=" || !type) return;
+            const auto held = stored(*type, initialized{right, &text, &value});
+            store(parts, held, reader);
+            if (refers) add(reader.state.facts.locals.edit(entry).to, held);
         };
         auto result = referents{};
         if (callee && !assigns) {
             auto values = call_values{};
+            const auto* outer = std::exchange(reader.assigned, op == "=" ? &target : nullptr);
             result = read_call(text, node, *callee, reader, &values);
+            reader.assigned = outer;
             if (!values.arguments.empty()) keep(values.object.in, values.arguments.back());
             write(values.object.in, text, node, target, reader);
         }
@@ -2368,7 +2538,9 @@ private:
         }
         else {
             const auto right = read(text, value, reader);
+            const auto* outer = std::exchange(reader.assigned, op == "=" ? &target : nullptr);
             const auto left = read(text, target, reader, true);
+            reader.assigned = outer;
             keep(left.in, right);
             write(left.in, text, node, target, reader);
             if (entry != nullptr) result.in = {loan{entry, "", 0}};
@@ -2414,12 +2586,13 @@ private:
             // A use of a holder's borrows, or of a borrow other than a part that is not one.
             const auto uses = local->reference || (local->borrow && part != use::field) ||
                 (local->holder && part == use::whole);
-            if (!writes && uses && local->state != validity::valid) {
+            // Writing to a reference is a use of the object it binds.
+            const auto needs = uses && (!writes || local->reference);
+            if (needs && (local->state != validity::valid ||
+                          (local->carried && reader.context.loop_diagnostics != nullptr))) {
                 report_use(entry, *local, token_at(text, node.first, reader.statement), reader.context);
             }
-            else if (!writes && uses && local->carried && reader.context.loop_diagnostics != nullptr) {
-                report_use(entry, *local, token_at(text, node.first, reader.statement), reader.context);
-            }
+            else if (&node != reader.assigned && local->reference) report_referred(entry, *local, text, node, reader, part);
             if (local->reference) {
                 result.in = local->held;
                 if (result.in.empty()) result.in.push_back(loan{entry, "", 0});
@@ -2441,6 +2614,24 @@ private:
         }
         if (entry->kind == scope_model::entry_kind::object) result.in = {loan{entry, "", 0}};
         return result;
+    }
+
+    // Reports the use `node` of the reference `entry` to a borrow, or to an
+    // object with borrows, of a followed local whose borrows are not valid.
+    auto report_referred(const scope_entry* entry, const view_local& local, const expression_text& text,
+                         const expression& node, const reading& reader, use part) -> void {
+        const auto type = declared_type(*entry);
+        if (!type) return;
+        const auto object = info(*type).reference ? info(*type).pointee : type;
+        if (!object || (borrow(*object) ? part == use::field : !info(*object).may_refer || part != use::whole)) return;
+        for (const auto& value : local.held) {
+            const auto* owner = value.referent == 0 ? reader.state.facts.locals.find(value.root) : nullptr;
+            if (owner == nullptr || !(owner->borrow || owner->holder) || owner->state == validity::valid) continue;
+            auto referred = *owner;
+            referred.name = local.name;
+            report_use(entry, referred, token_at(text, node.first, reader.statement), reader.context);
+            return;
+        }
     }
 
     // A function expression: its closure's borrows refer into what the

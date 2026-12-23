@@ -323,6 +323,8 @@ struct decl_info final {
     std::optional<decl_ref> parent;
     // A non-static data member.
     bool field = false;
+    // The member that a structured binding names, as `first`, or `get<1>`.
+    std::string element;
 };
 
 // Each query answers `std::nullopt` (or an empty list) for what is unknown or

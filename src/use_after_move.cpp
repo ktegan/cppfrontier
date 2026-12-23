@@ -493,36 +493,17 @@ public:
                 const auto point = scopes_.at(*at);
                 const auto* into = lead.kind == expression_kind::name
                     ? scopes_.lookup(text.tokens[lead.first].text, point) : nullptr;
-                const auto declare_name = [&](const expression& name) {
-                    const auto* entry = scopes_.lookup(text.tokens[name.first].text, point);
-                    if (entry == nullptr || !entry->is_expression_binding ||
-                        referent_of(*entry, text, subject, point, scopes_) == binding_referent::constant ||
+                for (const auto* entry : alternative_bindings(text, parts, scopes_)) {
+                    if (referent_of(*entry, text, subject, point, scopes_) == binding_referent::constant ||
                         (into != nullptr && into->is_expression_binding && !facts.moves.contains(into))) {
-                        return;
+                        continue;
                     }
                     declare(facts, *entry, loop_depth);
                     inspected_.emplace(entry, into);
-                };
-                if (parts.binding != nullptr) declare_name(*parts.binding);
-                if (parts.destructuring != nullptr) {
-                    for (const auto& name : parts.destructuring->children) declare_name(name);
                 }
             }
         }
         for (const auto& child : node.children) declare_inspected(facts, text, child, loop_depth);
-    }
-
-    // The bindings of the condition `text` of the `if` or `while` statement `value`.
-    [[nodiscard]] static auto bindings_of(const statement& value, const parsed_expression& text)
-        -> std::span<const statement::binding> {
-        if (const auto* branch = std::get_if<statement::if_form>(&value.form); branch && &branch->condition == &text) {
-            return branch->bindings;
-        }
-        if (const auto* loop = std::get_if<statement::loop_form>(&value.form);
-            loop && &loop->condition == &text && value.kind == statement_kind::while_statement) {
-            return loop->bindings;
-        }
-        return {};
     }
 
     // A contract may not be evaluated, and its mentions never consume a linear value.

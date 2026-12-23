@@ -2483,6 +2483,9 @@ private:
         if (parts.destructuring == nullptr && parts.binding == nullptr) return {condition, bindings};
         const auto matched = matched_value(parts, subject);
         if (parts.destructuring != nullptr) {
+            // Tagged as the destructuring, where Clang reports a type it cannot take apart.
+            const auto& list = *parts.destructuring;
+            auto scope = lowering_detail::tag_scope{node_of(list.first, list.last, node_kind_of(list))};
             auto names = std::string{};
             auto unused = 0;
             for (const auto& item : parts.destructuring->children) {
@@ -2491,12 +2494,7 @@ private:
                     (name == "_" ? "__cpp2_unused_" + std::to_string(unused++)
                                  : tagged_name(item.first, cpp1_identifier(name)));
             }
-            // Tagged as the destructuring, where Clang reports a type it cannot take apart.
-            const auto& list = *parts.destructuring;
-            bindings += "[[maybe_unused]] auto&& " +
-                lowering_detail::tag_scope{node_of(list.first, list.last, node_kind_of(list))}.close(
-                    "[" + names + "]") +
-                " = " + matched + "; ";
+            bindings += "[[maybe_unused]] auto&& " + scope.close("[" + names + "]") + " = " + matched + "; ";
         }
         if (parts.binding != nullptr) {
             bindings += "[[maybe_unused]] auto&& " +
