@@ -457,7 +457,7 @@ TRANSFERS = [
     T('capture_ref', ['f := :() -> int = {r&$*};'], None, use=['std::cout << f() << "\\n";']),
     T('statement_param', [], 'h2', wrap=('(copy h2 := h) {', '}')),
     T('statement_param_in', [], 'h2', wrap=('(h2 := h) {', '}')),
-    T('destructure', ['(h2, _) := std::pair(h, 0);'], 'h2', experiment='destructuring'),
+    T('destructure', ['(h2, _) := std::pair(h, 0);'], 'h2'),
     T('try_operator', ['oh: std::optional<decltype(h)> = h;', 'h2 := oh?;'], 'h2', experiment='try-operator'),
 ]
 

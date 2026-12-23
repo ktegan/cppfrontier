@@ -493,7 +493,7 @@ inline auto condition_of(const statement& value) -> const parsed_expression* {
 }
 
 // The initializer `value as T` of the let-else declaration `value`
-// (experiment `let-else`), or null.
+// or null.
 inline auto let_else_initializer(const statement& value) -> const parsed_expression* {
     if (const auto* form = std::get_if<statement::declaration_form>(&value.form);
         form && form->is_let_else && form->declaration) {

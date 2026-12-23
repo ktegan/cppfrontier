@@ -131,11 +131,11 @@ that caused it.
 | `deleted-copy` | (Clang) a copy of a value whose type cannot be copied |  |
 | `deleted-function` | (Clang) a call of a deleted function or operator |  |
 | `destructor-template` | a destructor with template parameters | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): `operator=` and `that` |
-| `destructuring-arity` | a destructuring declaration with fewer than two names | [experiments/destructuring.md, Rules and diagnostics](experiments/destructuring.md#rules-and-diagnostics) |
-| `destructuring-duplicate-name` | a name bound twice in a destructuring declaration | [experiments/destructuring.md, Rules and diagnostics](experiments/destructuring.md#rules-and-diagnostics) |
-| `destructuring-initializer` | a destructuring initializer that is a list | [experiments/destructuring.md, Rules and diagnostics](experiments/destructuring.md#rules-and-diagnostics) |
-| `destructuring-scope` | a destructuring declaration outside a function body | [experiments/destructuring.md, Rules and diagnostics](experiments/destructuring.md#rules-and-diagnostics) |
-| `destructuring-type` | a destructuring declaration with a written type | [experiments/destructuring.md, Rules and diagnostics](experiments/destructuring.md#rules-and-diagnostics) |
+| `destructuring-arity` | a destructuring declaration with fewer than two names | [language/destructuring.md, Rules and diagnostics](language/destructuring.md#rules-and-diagnostics) |
+| `destructuring-duplicate-name` | a name bound twice in a destructuring declaration | [language/destructuring.md, Rules and diagnostics](language/destructuring.md#rules-and-diagnostics) |
+| `destructuring-initializer` | a destructuring initializer that is a list | [LANGUAGE.md, Statements](LANGUAGE.md#statements): Destructuring |
+| `destructuring-scope` | a destructuring declaration outside a function body | [language/destructuring.md, Rules and diagnostics](language/destructuring.md#rules-and-diagnostics) |
+| `destructuring-type` | a destructuring declaration with a written type | [LANGUAGE.md, Statements](LANGUAGE.md#statements): Destructuring |
 | `division-by-zero` | (Clang) an integer divided by the literal 0 | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Division by zero |
 | `do-next-after-condition` | a `do` loop's `next` clause after its `while` condition |  |
 | `downcast-not-polymorphic` | (Clang) `is` of a derived type, from a class that is not polymorphic |  |
@@ -149,7 +149,7 @@ that caused it.
 | `empty-interpolation` | a string interpolation `()$` without an expression | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Interpolation |
 | `empty-list` | an empty list `()` where no type is known for it | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): `()` is a default value |
 | `empty-metaclass-argument` | an empty argument to a metafunction | [experiments/delegate.md, Accepted form](experiments/delegate.md#accepted-form) |
-| `empty-statement` | an empty statement `;` | [experiments/let-else.md, Grammar](experiments/let-else.md#grammar) |
+| `empty-statement` | an empty statement `;` | [language/let-else.md, Grammar](language/let-else.md#grammar) |
 | `empty-template-argument` | an empty template argument |  |
 | `empty-template-parameter-list` | an empty template parameter list |  |
 | `encapsulated-public-data` | a public data member of an @encapsulated type |  |
@@ -281,8 +281,8 @@ that caused it.
 | `lazy-initializer` | a lazy object without an initializer | [experiments/lazy.md, Rules and diagnostics](experiments/lazy.md#rules-and-diagnostics) |
 | `lazy-scope` | a lazy object outside namespace or type scope | [experiments/lazy.md, Grammar](experiments/lazy.md#grammar) |
 | `lazy-type` | a lazy object without a declared type | [experiments/lazy.md, Rules and diagnostics](experiments/lazy.md#rules-and-diagnostics) |
-| `let-else-falls-through` | a let-else `else` block that may complete normally | [experiments/let-else.md, Rules and diagnostics](experiments/let-else.md#rules-and-diagnostics) |
-| `let-else-initializer` | a let-else declared without `:=` | [experiments/let-else.md, Rules and diagnostics](experiments/let-else.md#rules-and-diagnostics) |
+| `let-else-falls-through` | a let-else `else` block that may complete normally | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Every path returns a value |
+| `let-else-initializer` | a let-else declared without `:=` | [language/let-else.md, Rules and diagnostics](language/let-else.md#rules-and-diagnostics) |
 | `lexer` | text the lexer cannot read |  |
 | `linear-consumed-twice` | a linear value consumed more than once | [experiments/linear.md, Rules and diagnostics](experiments/linear.md#rules-and-diagnostics) |
 | `linear-copy` | a @linear type with a copy `operator=` | [experiments/linear.md, Rules and diagnostics](experiments/linear.md#rules-and-diagnostics) |
@@ -318,7 +318,7 @@ that caused it.
 | `missing-declaration-separator` | a declaration name not followed by `:` | [LANGUAGE.md, Metafunctions](LANGUAGE.md#metafunctions): `@enum` |
 | `missing-equal-before-body` | a body `{` not preceded by `=` |  |
 | `missing-function-body` | a function without a body that is neither virtual nor defaultable | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Comparison operators |
-| `missing-initializer` | a `:=` without an initializer | [experiments/destructuring.md, Rules and diagnostics](experiments/destructuring.md#rules-and-diagnostics) |
+| `missing-initializer` | a `:=` without an initializer | [language/destructuring.md, Rules and diagnostics](language/destructuring.md#rules-and-diagnostics) |
 | `missing-member-name` | a `.` or `..` not followed by a member name |  |
 | `missing-metaclass` | an `@` not followed by a metafunction name |  |
 | `missing-next-expression` | a `next` without an expression |  |

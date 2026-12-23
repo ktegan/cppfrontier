@@ -1,8 +1,7 @@
-// Experiment let-else (docs/EXPERIMENTS.md): the #line mapping of a let-else
+// Let-else (docs/language/let-else.md): the #line mapping of a let-else
 // declaration. Each `z(__LINE__, n)` is on source line n, so the line the
 // Cpp1 compiler counts there must be n: in a value on a later line than its
 // name, in the else block, in the declaration after it, and after it.
-// flags: -experiment=let-else -experiment=destructuring
 #include <iostream>
 #include <tuple>
 #include <variant>
@@ -13,11 +12,11 @@ z: (got: int, want: int) -> int = {
 }
 pick: (v: std::variant<int, double>) -> int = {
     n :=
-        v as int else { return z(__LINE__, 16) - 1; }
-    (a, b) := std::tuple<int, int>(n, z(__LINE__, 17)) as std::tuple<int, int> else {
-        return z(__LINE__, 18);
+        v as int else { return z(__LINE__, 15) - 1; }
+    (a, b) := std::tuple<int, int>(n, z(__LINE__, 16)) as std::tuple<int, int> else {
+        return z(__LINE__, 17);
     }
-    return a + b + z(__LINE__, 20);
+    return a + b + z(__LINE__, 19);
 }
 main: () = {
     std::cout << pick(std::variant<int, double>(3)) << pick(std::variant<int, double>(1.5)) << "\n";

@@ -2176,8 +2176,7 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
     return step::next;
 }
 
-// `(a, b) := initializer;` with the `destructuring` experiment, which is named
-// when it is not enabled. Anything that is not a name list followed by `:=`
+// `(a, b) := initializer;`. Anything that is not a name list followed by `:=`
 // or `:` is left to the expression parser.
 auto block_parser::parse_destructuring(const token& current) -> step {
     const auto close = destructuring_names_end(tokens, index);
@@ -2197,12 +2196,6 @@ auto block_parser::parse_destructuring(const token& current) -> step {
         saw_expression_start = false;
         return step::next;
     };
-    if (!context.experiment_enabled("destructuring")) {
-        context.add_diagnostic("experiment-form", diagnostic_severity::error, current.span,
-                               experiment_message("(a, b) := value", "a declaration",
-                                                  "destructuring"));
-        return finish();
-    }
     if (tokens[separator].text == ":") {
         context.add_diagnostic("destructuring-type", diagnostic_severity::error,
                                tokens[separator].span,
@@ -2259,16 +2252,14 @@ auto block_parser::parse_destructuring(const token& current) -> step {
     return finish();
 }
 
-// Experiment `let-else`: `name := value as T else { ... }`, and with
-// `destructuring`, `(a, b) := value as T else { ... }`. The declaration
-// before `else` is parsed as a statement of its own; no `;` follows the
-// block, as after any statement that ends in a block. Without the
-// experiment, the form with an `as` before the `else` names it.
+// `name := value as T else { ... }` or `(a, b) := value as T else { ... }`.
+// The declaration before `else` is parsed as a statement of its own; no `;`
+// follows the block, as after any statement that ends in a block.
 auto block_parser::parse_let_else(const token& current) -> step {
     auto separator = index + 1;
     if (current.text == "(") {
         const auto close = destructuring_names_end(tokens, index);
-        if (!close || !context.experiment_enabled("destructuring")) return step::unhandled;
+        if (!close) return step::unhandled;
         separator = *close + 1;
     }
     else if (!is_declaration_name(current)) {
@@ -2290,20 +2281,6 @@ auto block_parser::parse_let_else(const token& current) -> step {
     }
     const auto close = bracket_close(tokens, keyword + 1, end);
     if (!close) return step::unhandled;
-    if (!context.experiment_enabled("let-else")) {
-        if (context.find_top_level(separator + 1, keyword, angle_rule::expression,
-                [&](std::size_t position) { return tokens[position].text == "as"; }) == keyword) {
-            return step::unhandled;
-        }
-        context.add_diagnostic("experiment-form", diagnostic_severity::error,
-                               tokens[keyword].span,
-                               experiment_message("name := value as T else { ... }",
-                                                  "a declaration", "let-else"));
-        index = *close + 1;
-        statement_begin = index;
-        saw_expression_start = false;
-        return step::next;
-    }
     if (tokens[separator].text == ":") {
         context.add_diagnostic("let-else-initializer", diagnostic_severity::error,
                                tokens[separator].span,

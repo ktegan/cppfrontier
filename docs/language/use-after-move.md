@@ -182,7 +182,7 @@ parameter reads its argument, so passing a moved name to one is a use.
 - A translation with errors before Clang (the translator's own) runs no
   typed check, so it reports no move diagnostics.
 - A mention of a name that refers into a local reads that local: a
-  let-else name ([`let-else`](../experiments/let-else.md)), a condition binding
+  let-else name ([`let-else`](let-else.md)), a condition binding
   ([`condition-bindings`](../experiments/condition-bindings.md)) or a local whose type is
   visibly a reference. So after `n := v as T else { ... }` and
   `take(move v);`, a use of `n` is `use-after-move` of `v`.

@@ -364,6 +364,13 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 
 ### Statements and expressions
 
+- `(a, b) := value;` declares a local for each element of a tuple-like value
+  ([language/destructuring.md](language/destructuring.md)). Upstream has no
+  such declaration (`destructuring_declaration` port).
+- `name := value as T else { ... }` declares `name` when `value is T` and
+  otherwise runs a block that must leave
+  ([language/let-else.md](language/let-else.md)). Upstream has no such
+  declaration (`let_else_declaration` port).
 - A `<<` in a template argument list, `f<1 << 2>()`, is a shift in the
   argument; upstream reads a comparison chain and rejects it
   (`shift_in_function_template_argument` port).

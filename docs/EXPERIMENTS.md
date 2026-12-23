@@ -128,24 +128,6 @@ entry here is the reference for its exact rules and implementation.
   classifier (`src/source.cpp`), the parser (`parse_defer`), `ast.hpp`
   (`defer_statement`), `src/ir_builder.cpp`, `src/safety.cpp` (last uses) and
   `src/lowering.cpp`.
-- [`destructuring`](experiments/destructuring.md) (none): `(a, b) := value;` binds the elements of a
-  tuple-like value to deduced locals, lowering to `auto [a, b] = value;`; `_`
-  binds a `[[maybe_unused]]` generated name. It is its own statement form,
-  `destructuring_statement`, and each name is an ordinary local for name
-  lookup and initialization. A name's definite last use, including
-  `return a;`, is `CPP2_FORWARD(a)`: it moves an element held by value and
-  copies one bound by reference, as through `std::tie`, which a move would
-  empty; passing one of a known object type to an `inout` parameter there is
-  `inout-last-use`. A name refers to what the initializer does when the
-  initializer holds an iterator or a view as a local's would ("Never moved"
-  in LANGUAGE.md), so after `(lo, hi) := std::minmax_element(v.begin(),
-  v.end());` a later mention of `lo` keeps `v` from being moved. Rejected at file, namespace and
-  type scope, with fewer than two names, duplicate names, a declared type or
-  a list initializer. Without the experiment, the statement in a function
-  body is `experiment-form`, which names the experiment. Touches the line classifier (`src/source.cpp`), the
-  parser, `ast.hpp`, `src/ir_builder.cpp`, `src/scope_model.cpp`,
-  `src/safety.cpp` and `src/check/`, `src/lowering.cpp`, `src/pretty_print.cpp` and the
-  statement walks of the metafunctions.
 - [`trait`](experiments/trait.md) (none): metafunctions `@trait` and `@impl`. A `@trait` type of
   bodyless `this` or `inout this` functions, declared at namespace scope
   (`trait-scope`), becomes a C++20 concept, all generated as Cpp2: `Trait`
@@ -569,33 +551,6 @@ entry here is the reference for its exact rules and implementation.
   (`reachable`), `src/flow/last_use.cpp` (`find_local_last_uses`), `src/cpp1_expression_renderer.cpp`
   (`render_cpp1_condition`) and `src/lowering.cpp` (`render_bound_if`,
   `render_bound_while`).
-- [`let-else`](experiments/let-else.md) (none): a local declaration
-  `name := value as T else { ... }`, or with `destructuring`
-  `(a, b) := value as T else { ... }`, declares `name` when `value is T`
-  and otherwise runs the block. No `;` follows the block. The statement
-  parser (`parse_let_else`) parses the part before `else` as the
-  declaration it spells and stores the block in the form's `else_body`
-  (`is_let_else`), which `for_each_nested_list` visits, so the `defer` and
-  `try-operator` rules apply in it. The initializer must be one `value as
-  T` (`let-else-initializer`), and the safety pass checks that the block
-  does not complete normally, by the paths and the calls that do not
-  return of the missing-return check (LANGUAGE.md, "Every path returns a
-  value"): `return`, `throw`, `break`, `continue`, a call of a function
-  that does not return, or a `while true` loop that no `break` leaves, on
-  every path (`let-else-falls-through`). The names
-  are declared at a scope item after the statement, so they are not in
-  scope in the initializer or the block. The flow analyses treat the block
-  as a path that leaves; the names are references into the value, which is
-  not moved while they are used, `name` is forwarded at its last use and
-  destructured names are never moved. It lowers to `auto&& __cpp2_let_L_C =
-  value; if (!cpp2::impl::is<T>(...)) { ... } auto&& name =
-  cpp2::impl::as<T>(...);`, after each temporary `value` refers into is held
-  as a statement parameter's are. Without the experiment a declaration
-  whose initializer holds an `as` before `else {` is `experiment-form`,
-  which names the experiment. Touches `src/statement_parser.cpp`,
-  `ast.hpp`, `src/ir_builder.cpp`, `src/scope_model.cpp`, `src/safety.cpp`, `src/check/dangling.cpp`,
-  `src/check/holder_sites.cpp` (`let_else_initializer`), `src/cpp1_expression_renderer.cpp`
-  (`render_cpp1_let_else`) and `src/lowering.cpp` (`render_let_else`).
 - [`integer-narrowing`](experiments/integer-narrowing.md) ([`LANGUAGE.md` "Safety checks"](LANGUAGE.md#safety-checks)):
   `narrowing-assignment`, which rejects a floating-point value converted
   implicitly to an integer by default, also rejects an integer converted

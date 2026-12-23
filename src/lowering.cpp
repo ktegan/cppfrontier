@@ -1902,7 +1902,7 @@ auto render_bound_while(const statement& statement,
     }
 }
 
-// A let-else declaration (experiment `let-else`): the value held in a
+// A let-else declaration: the value held in a
 // reference and tested on its line, the `else` block run unless it is a `T`,
 // then `declared`, the names, as references to `value as T`, on the
 // statement's line.

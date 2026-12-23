@@ -1,8 +1,8 @@
-// Experiments condition-bindings and let-else (docs/EXPERIMENTS.md), with
+// Experiment condition-bindings (docs/EXPERIMENTS.md) and let-else, with
 // LANGUAGE.md "Forwarding returns": a condition binding or let-else name of
 // a local refers into the local, so a `-> forward` return or the address of
 // one is rejected.
-// flags: -experiment=condition-bindings -experiment=let-else
+// flags: -experiment=condition-bindings
 // expect-error: forward_return_bindings_error.cpp2(14,32): error: a 'forward' return cannot return a reference into a local variable
 // expect-error: forward_return_bindings_error.cpp2(20,5): error: a 'forward' return cannot return a reference into a local variable
 // expect-error: forward_return_bindings_error.cpp2(24,24): error: a return cannot return the address of a local variable

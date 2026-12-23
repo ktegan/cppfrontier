@@ -1,0 +1,15 @@
+// cppfrontier: `n := o as int else { ... }` declares `n` when `o is int` and
+// otherwise runs the block, which must leave.
+// upstream: has no such declaration.
+// upstream-error: ill-formed initializer
+#include <iostream>
+#include <optional>
+
+value_or_zero: (o: std::optional<int>) -> int = {
+    n := o as int else { return 0; }
+    return n;
+}
+
+main: () = {
+    std::cout << value_or_zero(std::optional<int>(4)) << value_or_zero(std::nullopt) << "\n";
+}

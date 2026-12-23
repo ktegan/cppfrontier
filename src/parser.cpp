@@ -128,12 +128,11 @@ private:
 
     // Reports and skips a destructuring declaration, a `defer` statement or an
     // `unsafe` block where a declaration or function body is expected
-    // (experiments `destructuring`, `defer`).
+    // (`defer` is an experiment).
     auto skip_misplaced_statement() -> bool {
         if (at_eof()) return false;
         const auto& current = token_at(index_);
-        if (context_.experiment_enabled("destructuring") &&
-            parser_detail::destructuring_names_end(tokens_, index_)) {
+        if (parser_detail::destructuring_names_end(tokens_, index_)) {
             add_diagnostic("destructuring-scope", current.span,
                            "a destructuring declaration must be in a function body");
             skip_declaration();

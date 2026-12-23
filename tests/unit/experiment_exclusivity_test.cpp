@@ -524,7 +524,7 @@ TEST_CASE("destructuring and named return initializers are checked once",
         "g: (inout n: int) -> int = {\n"                                          // 7
         "    (a, b) := std::pair(addr(n, n), 1);\n"                               // 8
         "    return a + b;\n"                                                     // 9
-        "}\n", true, {"destructuring"});
+        "}\n", true);
     CHECK(at(result, 6, 40));
     CHECK(at(result, 8, 33));
     CHECK(violations(result).size() == 2);
@@ -763,7 +763,7 @@ TEST_CASE("a let-else name and a pattern test's binding refer into their value",
         "    if v is int as m { setv(v, m); }\n"                                    // 9
         "    if w is int as k { setv(v, k); add(k, k); }\n"                         // 10
         "    return 1;\n"                                                           // 11
-        "}\n", true, {"let-else", "condition-bindings"});
+        "}\n", true, {"condition-bindings"});
     const auto found = violations(result);
     for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
     CHECK(at(result, 7, 13));

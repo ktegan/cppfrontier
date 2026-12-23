@@ -1,7 +1,7 @@
-// Experiments condition-bindings, let-else, destructuring, defer,
-// comprehension and try-operator (docs/EXPERIMENTS.md) together, in
+// Experiments condition-bindings, defer, comprehension and try-operator
+// (docs/EXPERIMENTS.md) together with let-else and destructuring, in
 // function templates, loops with labels, and function expressions.
-// flags: -experiment=condition-bindings -experiment=let-else -experiment=destructuring -experiment=defer -experiment=comprehension -experiment=try-operator
+// flags: -experiment=condition-bindings -experiment=defer -experiment=comprehension -experiment=try-operator
 #include <iostream>
 #include <optional>
 #include <string>

@@ -434,7 +434,7 @@ TEST_CASE("every binding form is followed", "[use-after-move]") {
         "    take(a);\n"                                                    // 9
         "    take(b);\n"                                                    // 10
         "    try { } catch (e: std::string) { take(move e); take(e); }\n"   // 11
-        "}\n", true, {"destructuring"});
+        "}\n", true);
     CHECK(has_diagnostic(result, "use-after-move", 5));
     CHECK(has_diagnostic(result, "use-after-move", 6));
     CHECK(has_diagnostic(result, "use-after-move", 9));
@@ -473,7 +473,7 @@ TEST_CASE("only a name whose type is not a scalar is followed",
         "    s := :std::string = \"s\";\n"                                    // 13
         "    t := s;\n"                                                       // 14
         "    take(move t); _ = t;\n"                                          // 15
-        "}\n", true, {"destructuring"});
+        "}\n", true);
     CHECK(has_diagnostic(result, "use-after-move", 12));
     CHECK(has_diagnostic(result, "use-after-move", 15));
     CHECK(count_of(result, "use-after") == 2);
@@ -688,7 +688,7 @@ TEST_CASE("a let-else name or a condition binding reads the local it refers into
         "    std::cout << n;\n"                                                   // 16
         "    _ = take(move v);\n"                                                 // 17
         "    m := (move n);\n"                                                    // 18
-        "}\n", true, {"let-else", "condition-bindings"});
+        "}\n", true, {"condition-bindings"});
     const auto* moved = diagnostic_at(result, "use-after-move", 6);
     REQUIRE(moved != nullptr);
     CHECK(moved->message == "v was moved on line 5 and is used here");
@@ -809,7 +809,7 @@ TEST_CASE("the bindings of a constructed std::tuple or std::pair are followed",
         "    take(move e); _ = e;\n"                                          // 10
         "    t := std::tuple<std::string, int>(\"x\", 1);\n"                  // 11
         "    take(move t); _ = t;\n"                                          // 12
-        "}\n", true, {"destructuring"});
+        "}\n", true);
     CHECK(has_diagnostic(result, "use-after-move", 6));
     CHECK(has_diagnostic(result, "use-after-move", 8));
     CHECK(has_diagnostic(result, "use-after-move", 12));

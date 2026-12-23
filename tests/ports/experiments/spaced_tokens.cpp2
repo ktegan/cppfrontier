@@ -1,6 +1,6 @@
 // Source: common.md: whitespace between tokens has no meaning, so `: =` is
 // `:=` and `std ::optional` is `std::optional` in the experiments' forms too.
-// flags: -experiment=destructuring -experiment=let-else -experiment=defer -experiment=try-operator
+// flags: -experiment=defer -experiment=try-operator
 #include <iostream>
 #include <optional>
 #include <tuple>

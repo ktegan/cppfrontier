@@ -1,7 +1,7 @@
 # `destructuring`
 
-Enable with `-experiment=destructuring`.
-Explores: a new feature.
+Part of the default language ([`LANGUAGE.md` "Statements"](../LANGUAGE.md#statements)),
+with no flag to turn it off.
 
 ## What it enables
 
@@ -23,8 +23,8 @@ Cpp2 has no spelling for a structured binding. Without one, a function that
 returns two values through a pair or a named-return struct makes the caller
 write `r := f();` and then `r.first` or `r.key`, or copy each element into a
 local by hand. A Cpp1 structured binding `auto [a, b] = f();` in Cpp2 code
-is reported (`cpp1-declaration`); with the experiment, the message gives the
-`(a, b) :=` spelling.
+is reported (`cpp1-declaration`), and the message gives the `(a, b) :=`
+spelling.
 
 The cost is small. The form is a statement, not an expression, and the
 types are always deduced: there is no `(a, b): T = ...` and no binding by
@@ -33,7 +33,7 @@ reference. To bind references, destructure a tuple of references, such as
 
 ## Prior art
 
-- **C++17 structured bindings** (P0144) are the semantics: the experiment is
+- **C++17 structured bindings** (P0144) are the semantics: this is
   a Cpp2 spelling of `auto [a, b] = e;`, with the same tuple-like protocol
   (`std::tuple_size` and `get`, arrays, and public data members).
 - **Go's short variable declaration** `q, r := divmod(17, 5)` is the closest
@@ -42,7 +42,7 @@ reference. To bind references, destructure a tuple of references, such as
   multiple-value call rather than a tuple object.
 - **Rust's `let (a, b) = pair;`** and **Swift's `let (a, b) = pair`** use a
   tuple pattern with `_` as a wildcard. Their patterns can nest and bind by
-  reference; this experiment's name list is flat.
+  reference; the name list here is flat.
 - **P2169** (C++26) makes `_` a placeholder that may be repeated in a
   structured binding. Here `_` lowers to a generated name and the
   declaration gets `[[maybe_unused]]`, so it works in C++20 and C++23.
@@ -137,9 +137,10 @@ matches only a list of plain names followed by `:=` or `:`, so
 single name parses but is diagnosed, as is `:` with a type.
 
 There is no lexing change. The line classifier (`src/source.cpp`) also
-treats a line beginning `(a, b) :=` or `(a, b):` as Cpp2, so a destructuring
-declaration at file scope is diagnosed instead of being passed through as
-Cpp1.
+treats a line beginning `(a, b) :=` as Cpp2, so a destructuring declaration
+at file scope is diagnosed instead of being passed through as Cpp1. A line
+beginning `(A, B):` stays Cpp1, where it may hold the parameters of a
+constructor.
 
 ## Rules and diagnostics
 
@@ -154,9 +155,6 @@ Cpp1.
   `s` instead of emptying it.
 - `_` may appear more than once and binds a `[[maybe_unused]]` generated
   name.
-- Without the experiment, the statement in a function body is
-  `experiment-form`, which names the experiment, and a file-scope line is
-  Cpp1.
 
 Diagnostics:
 
@@ -168,8 +166,6 @@ Diagnostics:
 - `destructuring-initializer`: the initializer is a parenthesized list.
 - `missing-initializer`: nothing after `:=`.
 
-Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
-
-Tests: [`destructuring.cpp2`](../../tests/ports/experiments/destructuring.cpp2),
+Tests: [`destructuring.cpp2`](../../tests/ports/language/destructuring.cpp2),
 [`try_operator_destructuring.cpp2`](../../tests/ports/experiments/try_operator_destructuring.cpp2),
-[`experiment_destructuring_test.cpp`](../../tests/unit/experiment_destructuring_test.cpp).
+[`destructuring_test.cpp`](../../tests/unit/destructuring_test.cpp).

@@ -646,7 +646,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `int f(int x) { ... }`, a class or enumeration, `struct S : B { ... };`
   (`S: type = { ... }`) or `enum class E { ... };` (`E: @enum type`), and the
   structured binding `auto [a, b] = v;`
-  (`(a, b) := v;` under `-experiment=destructuring`); so is a Cpp1 class-key
+  (`(a, b) := v;`); so is a Cpp1 class-key
   before a body after a declaration's `:`, as `X: class = { ... }` or
   `E: enum class { ... }`, while a type that Cpp2 names `class` is a type, as
   in `c: class = ();`; so is a Cpp1 parameter, in a function, function
@@ -1510,9 +1510,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   return, as an `in` parameter is. A local, or a statement or range
   parameter of any passing style, whose type is visibly a reference refers
   into what its initializer or range refers into, and a function parameter
-  of such a type is the caller's object; so do a condition binding
-  and a let-else name, into their subject (experiments `condition-bindings`
-  and `let-else`). One of these bound to what names nothing, as
+  of such a type is the caller's object; so do a let-else
+  name and a condition binding (experiment `condition-bindings`), into their
+  subject. One of these bound to what names nothing, as
   `r: cpp1_ref<const int> = 1;` or `(e := x + 1)`, which binds a temporary,
   is a local; one bound to a dereference `p*` refers into the pointee, which
   is a local only where `p` is the address `x&` of one (so `x&*` is `x`),
@@ -2349,9 +2349,23 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `copy` nor constructed from a list, first holds each temporary its
   initializer refers into through member accesses, subscripts, member calls
   and `as` casts in an `auto&&` reference, so in `(s := mk()[1])` the
-  vector `mk()` lives as long as `s`, as does the subject of a condition
-  binding and a let-else value (experiments `condition-bindings` and
-  `let-else`) and a `?` operand (experiment `try-operator`).
+  vector `mk()` lives as long as `s`, as does a let-else value,
+  the subject of a condition binding (experiment `condition-bindings`) and a
+  `?` operand (experiment `try-operator`).
+- **Destructuring.** `(a, b) := value;` in a function body declares a
+  deduced local for each element of one tuple-like value, a pair, tuple,
+  array, aggregate or the result of a function with named returns, as Cpp1's
+  `auto [a, b] = value;`; `_` skips an element. A name's last use moves an
+  element held by value and leaves one bound by reference, as through
+  `std::tie`. It has no written type (`destructuring-type`), and its
+  initializer is not a list, `(1, 2)` (`destructuring-initializer`)
+  ([language/destructuring.md](language/destructuring.md)).
+- **Let-else.** `name := value as T else { ... }` declares `name` as
+  `value as T` when `value is T`, and otherwise runs the block, which must
+  not complete normally (`let-else-falls-through`); `(a, b) := value as T
+  else { ... }` binds the elements. `name` refers into `value` and is in
+  scope after the statement only, not in the block. No `;` follows the block
+  ([language/let-else.md](language/let-else.md)).
 - **Statement parameter lists.** A parenthesized list that a block or loop
   follows is statement parameters, since it cannot be an expression: `()`
   declares none, and a name without an initializer, as in `(x) { }`, is

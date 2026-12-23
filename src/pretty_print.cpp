@@ -479,7 +479,7 @@ private:
         return false;
     }
 
-    // `(a, b) :=`, a destructuring declaration (experiment `destructuring`);
+    // `(a, b) :=`, a destructuring declaration;
     // `:=` is the two tokens `:` `=`.
     [[nodiscard]] auto destructuring_follows() const -> bool {
         const auto is_name = [](const expression_token& value) {

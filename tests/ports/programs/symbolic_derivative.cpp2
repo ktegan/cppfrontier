@@ -6,7 +6,7 @@
 // evaluation with `?`, a defer that restores a depth counter, and
 // destructuring of named returns.
 // Upstream: none of these experiments.
-// flags: -experiment=defer -experiment=destructuring -experiment=given -experiment=adt -experiment=try-operator -experiment=condition-bindings -experiment=let-else
+// flags: -experiment=defer -experiment=given -experiment=adt -experiment=try-operator -experiment=condition-bindings
 #include <iostream>
 #include <memory>
 #include <string>

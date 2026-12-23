@@ -2,7 +2,7 @@
 // also a destructured one, refers into its value, so its last use leaves it
 // a reference, and passing a @linear one on there does not move or consume
 // it; `move h` does (linear_let_else.cpp2).
-// flags: -experiment=linear -experiment=let-else -experiment=destructuring
+// flags: -experiment=linear
 // errors-from: clang
 // expect-error: linear_let_else_error.cpp2(20,11): error: h refers into its let-else value, so passing it on does not consume it - write 'move h'
 // expect-error: linear_let_else_error.cpp2(24,11): error: a refers into its let-else value, so passing it on does not consume it - write 'move a'

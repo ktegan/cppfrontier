@@ -10,14 +10,8 @@
 
 namespace {
 
-auto with_destructuring() -> cppfrontier::translation_options {
-    auto options = cppfrontier::translation_options{};
-    REQUIRE(options.experiments.enable("destructuring"));
-    return options;
-}
-
 auto translate(const std::string& source) -> cppfrontier::translation_result {
-    return cppfrontier::translator{}.translate_source(source, with_destructuring());
+    return cppfrontier::translator{}.translate_source(source);
 }
 
 auto has_diagnostic(const cppfrontier::translation_result& result, std::string_view code,
@@ -52,7 +46,7 @@ auto run(const cppfrontier::translation_result& translation, std::string_view na
 }
 
 TEST_CASE("destructuring declarations lower to structured bindings",
-          "[experiments][destructuring]") {
+          "[destructuring]") {
     const auto result = translate(
         "make: () -> std::tuple<int, int, int> = std::tuple(1, 2, 3);\n"
         "main: () = {\n"
@@ -69,7 +63,7 @@ TEST_CASE("destructuring declarations lower to structured bindings",
 }
 
 TEST_CASE("destructured names are locals in the IR and scope model",
-          "[experiments][destructuring]") {
+          "[destructuring]") {
     const auto result = translate(
         "main: () = {\n"
         "    (a, _) := std::pair(1, 2);\n"
@@ -107,7 +101,7 @@ TEST_CASE("destructured names are locals in the IR and scope model",
 }
 
 TEST_CASE("destructured names are forwarded at their definite last use and are initialized",
-          "[experiments][destructuring][runtime]") {
+          "[destructuring][runtime]") {
     const auto result = translate(
         "#include <iostream>\n"
         "#include <string>\n"
@@ -131,7 +125,7 @@ TEST_CASE("destructured names are forwarded at their definite last use and are i
 }
 
 TEST_CASE("destructuring a pair, a tuple and an array runs",
-          "[experiments][destructuring][runtime]") {
+          "[destructuring][runtime]") {
     const auto result = translate(
         "#include <array>\n"
         "#include <iostream>\n"
@@ -158,7 +152,7 @@ TEST_CASE("destructuring a pair, a tuple and an array runs",
     CHECK(run(result, "shapes") == "1 2.5\n1 3.5\n7 9\n4 4 3\n");
 }
 
-TEST_CASE("destructuring diagnostics", "[experiments][destructuring][diagnostics]") {
+TEST_CASE("destructuring diagnostics", "[destructuring][diagnostics]") {
     SECTION("outside a function body") {
         const auto result = translate(
             "(a, b) := std::pair(1, 2);\n"
@@ -207,39 +201,23 @@ TEST_CASE("destructuring diagnostics", "[experiments][destructuring][diagnostics
 }
 
 TEST_CASE("a Cpp1 structured binding is reported with the destructuring spelling",
-          "[experiments][destructuring][hunt]") {
+          "[destructuring][hunt]") {
     CHECK(has_diagnostic(translate("main: () = {\n    const auto& [a, b] = std::pair(1, 2);\n}\n"),
                          "cpp1-declaration", 2, 5,
                          "a structured binding is Cpp1 - write '(a, b) := /* initializer */'"));
 }
 
-TEST_CASE("destructuring names its experiment in a function body unless it is enabled",
-          "[experiments][destructuring][review]") {
-    // A Cpp1 line at file scope.
-    const auto source = std::string{
-        "(a, b) := std::pair(1, 2);\n"
-        "main: () = {\n"
-        "    (c, d) := std::pair(1, 2);\n"
-        "}\n"};
-    const auto result = cppfrontier::translator{}.translate_source(source);
-    CHECK(result.has_errors());
-    REQUIRE(result.diagnostics.size() == 1);
-    CHECK(result.diagnostics.front().code == "experiment-form");
-    CHECK(result.diagnostics.front().span.begin.line == 3);
-
-    const auto file_scope = cppfrontier::translator{}.translate_source(
-        "(a, b) := std::pair(1, 2);\nmain: () = { }\n");
-    REQUIRE_FALSE(file_scope.has_errors());
-    CHECK(file_scope.cpp1.find("\n(a, b) := std::pair(1, 2);\n") != std::string::npos);
-    CHECK(file_scope.cpp1.find("auto [") == std::string::npos);
-
-    const auto enabled = translate(source);
-    CHECK(enabled.has_errors());
-    CHECK(has_diagnostic(enabled, "destructuring-scope", 1, 1,
-                         "a destructuring declaration must be in a function body"));
+TEST_CASE("a Cpp1 constructor's parameters on a line of their own are Cpp1", "[destructuring][mixed]") {
+    const auto result = translate("struct A { }; struct B { };\n"
+                                  "struct X { int n; X(A, B); };\n"
+                                  "X::X\n"
+                                  "(A, B): n(5) { }\n"
+                                  "main: () = { }\n");
+    CHECK(result.diagnostics.empty());
+    CHECK(result.cpp1.find("\n(A, B): n(5) { }\n") != std::string::npos);
 }
 
-TEST_CASE("@print shows a destructuring declaration", "[experiments][destructuring][print]") {
+TEST_CASE("@print shows a destructuring declaration", "[destructuring][print]") {
     const auto result = translate(
         "t: @print type = {\n"
         "    f: () = {\n"

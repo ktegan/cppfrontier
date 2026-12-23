@@ -1348,12 +1348,8 @@ auto token_cursor::diagnose_cpp1_declaration(std::size_t begin, std::size_t end,
         const auto& after = close ? text(*close + 1) : std::string_view{};
         if (!(after == "=" || after == "{" || after == "(")) return std::nullopt;
         add_diagnostic("cpp1-declaration", diagnostic_severity::error, token_at(begin).span,
-                       "a structured binding is Cpp1 - " +
-                           (experiment_enabled("destructuring")
-                                ? "write '(" + syntax_text(name + 1, *close) +
-                                      ") := /* initializer */'"
-                                : std::string{"declare one object, as 'value := /* initializer "
-                                              "*/', and use its elements"}));
+                       "a structured binding is Cpp1 - write '(" + syntax_text(name + 1, *close) +
+                           ") := /* initializer */'");
         return name;
     }
     if (name >= end || !is_declaration_name(token_at(name)) ||

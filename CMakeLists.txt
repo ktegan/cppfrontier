@@ -286,13 +286,13 @@ add_executable(cppfrontier-tests
   tests/unit/escaping_store_test.cpp
   tests/unit/experiment_exclusivity_test.cpp
   tests/unit/unsafe_test.cpp
-  tests/unit/experiment_destructuring_test.cpp
+  tests/unit/destructuring_test.cpp
   tests/unit/experiment_given_test.cpp
   tests/unit/experiment_trait_test.cpp
   tests/unit/experiment_adt_test.cpp
   tests/unit/experiment_patterns_test.cpp
   tests/unit/experiment_condition_bindings_test.cpp
-  tests/unit/experiment_let_else_test.cpp
+  tests/unit/let_else_test.cpp
   tests/unit/next_list_test.cpp
   tests/unit/experiment_try_operator_test.cpp
   tests/unit/experiment_typed_throws_test.cpp

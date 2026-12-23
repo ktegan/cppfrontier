@@ -8,8 +8,7 @@
 
 namespace {
 
-auto translate(const std::string& source, std::initializer_list<std::string_view> experiments =
-                                              {"let-else"}) -> cppfrontier::translation_result {
+auto translate(const std::string& source, std::initializer_list<std::string_view> experiments = {}) -> cppfrontier::translation_result {
     auto options = cppfrontier::translation_options{};
     for (const auto name : experiments) REQUIRE(options.experiments.enable(name));
     return cppfrontier::translator{}.translate_source(source, options);
@@ -30,16 +29,7 @@ auto contains(const cppfrontier::translation_result& result, std::string_view te
 
 }
 
-TEST_CASE("let-else names its experiment unless it is enabled", "[experiments][let-else]") {
-    const auto result = translate(
-        "f: (o: std::optional<int>) -> int = {\n"
-        "    n := o as int else { return 0; }\n"
-        "    return n;\n"
-        "}\n", {});
-    CHECK(has_diagnostic(result, "experiment-form", 2, 19));
-}
-
-TEST_CASE("let-else lowers to a test of a held value", "[experiments][let-else]") {
+TEST_CASE("let-else lowers to a test of a held value", "[let-else]") {
     const auto result = translate(
         "f: (o: std::optional<int>) -> int = {\n"
         "    n := o as int else { return 0; }\n"
@@ -57,13 +47,13 @@ TEST_CASE("let-else lowers to a test of a held value", "[experiments][let-else]"
     CHECK(contains(result, "    return CPP2_FORWARD(n);\n"));
 }
 
-TEST_CASE("let-else destructures with the destructuring experiment",
-          "[experiments][let-else]") {
+TEST_CASE("let-else destructures",
+          "[let-else]") {
     const auto result = translate(
         "f: (p: std::optional<std::pair<int, int>>) -> int = {\n"
         "    (a, _) := p as std::pair<int, int> else { std::terminate(); }\n"
         "    return a;\n"
-        "}\n", {"let-else", "destructuring"});
+        "}\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
     CHECK(contains(result, "    [[maybe_unused]] auto&& [a, __cpp2_unused_2_9] = "
@@ -72,7 +62,7 @@ TEST_CASE("let-else destructures with the destructuring experiment",
 }
 
 TEST_CASE("a let-else initializer is a cast and its else block leaves",
-          "[experiments][let-else]") {
+          "[let-else]") {
     const auto result = translate(
         "f: (o: std::optional<int>, k: bool) -> int = {\n"
         "    a := o as int else { return 0; }\n"
@@ -101,7 +91,7 @@ TEST_CASE("a let-else initializer is a cast and its else block leaves",
 }
 
 TEST_CASE("a let-else else block may end in a try whose body and handlers leave",
-          "[experiments][let-else][hunt]") {
+          "[let-else][hunt]") {
     const auto result = translate(
         "f: (o: std::optional<int>) -> int = {\n"
         "    a := o as int else { try { return 0; } catch (_) { throw; } }\n"
@@ -115,7 +105,7 @@ TEST_CASE("a let-else else block may end in a try whose body and handlers leave"
 }
 
 TEST_CASE("a let-else else block leaves by the rule of a missing return",
-          "[experiments][let-else][hunt]") {
+          "[let-else][hunt]") {
     const auto result = translate(
         "[[noreturn]] void die();\n"
         "abort: () = { }\n"
@@ -134,7 +124,7 @@ TEST_CASE("a let-else else block leaves by the rule of a missing return",
           == 1);
 }
 
-TEST_CASE("a let-else name is in scope after the statement only", "[experiments][let-else]") {
+TEST_CASE("a let-else name is in scope after the statement only", "[let-else]") {
     const auto result = translate(
         "f: (o: std::optional<int>) -> int = {\n"
         "    n := o as int else {\n"
@@ -155,7 +145,7 @@ TEST_CASE("a let-else name is in scope after the statement only", "[experiments]
     CHECK(scopes.lookup("n", scopes.at(*statements[1])) == declared);
 }
 
-TEST_CASE("a let-else else block is a path that leaves", "[experiments][let-else]") {
+TEST_CASE("a let-else else block is a path that leaves", "[let-else]") {
     const auto uninitialized = translate(
         "f: (o: std::optional<int>) -> int = {\n"
         "    x: int;\n"
@@ -174,7 +164,7 @@ TEST_CASE("a let-else else block is a path that leaves", "[experiments][let-else
     CHECK(contains(result, "return CPP2_FORWARD(s) + std::to_string(CPP2_FORWARD(n));"));
 }
 
-TEST_CASE("a let-else value is not moved while its name is used", "[experiments][let-else]") {
+TEST_CASE("a let-else value is not moved while its name is used", "[let-else]") {
     const auto result = translate(
         "use: (s: std::string) = { std::cout << s; }\n"
         "f: () = {\n"
@@ -188,16 +178,16 @@ TEST_CASE("a let-else value is not moved while its name is used", "[experiments]
     CHECK(contains(result, "use(CPP2_FORWARD(s));"));
 }
 
-TEST_CASE("defer and try-operator rules apply in a let-else block", "[experiments][let-else]") {
+TEST_CASE("defer and try-operator rules apply in a let-else block", "[let-else]") {
     const auto result = translate(
         "f: (o: std::optional<int>) = {\n"
         "    defer { n := o as int else { return; } std::cout << n; }\n"
-        "}\n", {"let-else", "defer"});
+        "}\n", {"defer"});
     CHECK(has_diagnostic(result, "defer-control-flow", 2, 34));
 }
 
 TEST_CASE("let-else holds each temporary its value refers into",
-          "[experiments][let-else][hunt]") {
+          "[let-else][hunt]") {
     const auto result = translate(
         "S: @struct type = { v: std::vector<int> = (1, 2); }\n"
         "f: () -> int = {\n"
@@ -210,7 +200,7 @@ TEST_CASE("let-else holds each temporary its value refers into",
                            "CPP2_ASSERT_IN_BOUNDS_LITERAL(CPP2_FORWARD(__cpp2_let_3_5_root_0).v, 1);"));
 }
 
-TEST_CASE("a let-else with a declared type is told to use ':='", "[experiments][let-else][hunt]") {
+TEST_CASE("a let-else with a declared type is told to use ':='", "[let-else][hunt]") {
     const auto result = translate("f: (o: std::optional<int>) -> int = {\n"
                                   "    n: int = o as int else { return 0; }\n"
                                   "    return 1;\n}\n");

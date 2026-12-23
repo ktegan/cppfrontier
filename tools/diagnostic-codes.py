@@ -25,7 +25,7 @@ OUTPUT = os.path.join(repo, 'docs', 'DIAGNOSTICS.md')
 # of the flow analysis and the binding-shadow tool's categories.
 NOT_CODES = set('''
 access-specifier address-of member-calls
-checked-arithmetic checked-noexcept condition-bindings escaping-store integer-narrowing interface-defaults let-else
+checked-arithmetic checked-noexcept condition-bindings escaping-store integer-narrowing interface-defaults
 owning-last-use try-operator typed-throws
 type-operators
 clean-cpp1 emit-cppfront-info fno-exceptions fno-rtti format-colon-errors import-std

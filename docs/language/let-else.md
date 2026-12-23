@@ -1,7 +1,7 @@
 # `let-else`
 
-Enable with `-experiment=let-else`.
-Explores: a new feature.
+Part of the default language ([`LANGUAGE.md` "Statements"](../LANGUAGE.md#statements)),
+with no flag to turn it off.
 
 ## What it enables
 
@@ -18,7 +18,8 @@ Guard clauses are where most `optional`, `variant` and `@adt` checks live:
 `is` and `as` they repeat the test and the conversion, and written with an
 `if` they nest the rest of the function. A let-else names the value once,
 at the level of the code that uses it, and the translator checks that the
-`else` path really leaves. The [`try-operator`](try-operator.md) covers
+`else` path really leaves. The
+[`try-operator`](../experiments/try-operator.md) experiment covers
 propagating a failure; a let-else covers doing something else: return a
 default, log and `continue` a loop, or throw.
 
@@ -72,7 +73,7 @@ main: () = {
 }
 ```
 
-(with `-experiment=let-else -experiment=destructuring -experiment=adt`)
+(with `-experiment=adt`, for the `@adt` type)
 
 Output:
 
@@ -117,7 +118,7 @@ statement:
 
 let-else-declaration:
     identifier ':=' let-else-value 'else' compound-statement
-    destructuring-names ':=' let-else-value 'else' compound-statement   // with destructuring
+    destructuring-names ':=' let-else-value 'else' compound-statement
 
 let-else-value:
     prefix-expression 'as' type-id
@@ -150,8 +151,6 @@ declaration it spells, and parses the block as a nested body.
   initialized only in the block is uninitialized after the statement, a
   move in the block does not reach the code after it, and a definite last
   use in the block moves.
-- Without the experiment, a declaration whose initializer holds an `as`
-  before `else {` is `experiment-form`, which names the experiment.
 
 Diagnostics:
 
@@ -173,9 +172,6 @@ Diagnostics:
 - A name used in the block is not diagnosed by the translator; Cpp1
   reports it as undeclared.
 
-Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
-
-Tests: [`let_else.cpp2`](../../tests/ports/experiments/let_else.cpp2),
-[`let_else_error.cpp2`](../../tests/ports/experiments/let_else_error.cpp2),
-[`let_else_default.cpp2`](../../tests/ports/experiments/let_else_default.cpp2);
-[`experiment_let_else_test.cpp`](../../tests/unit/experiment_let_else_test.cpp).
+Tests: [`let_else.cpp2`](../../tests/ports/language/let_else.cpp2),
+[`let_else_error.cpp2`](../../tests/ports/language/let_else_error.cpp2);
+[`let_else_test.cpp`](../../tests/unit/let_else_test.cpp).

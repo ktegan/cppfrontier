@@ -29,10 +29,6 @@ inline constexpr auto all_experiments = std::array{
                "adds 'defer statement;' and 'defer { ... }', which run when the enclosing block "
                "exits",
                "none"},
-    experiment{"destructuring",
-               "adds '(a, b) := value;', which binds the elements of a tuple-like value to "
-               "deduced locals",
-               "none"},
     experiment{"trait",
                "adds the @trait and @impl metafunctions: a trait becomes a concept, an archetype "
                "and a dyn_ type-erased value",
@@ -107,10 +103,6 @@ inline constexpr auto all_experiments = std::array{
                "the later operands and the guarded body",
                "none",
                {"patterns"}},
-    experiment{"let-else",
-               "adds 'name := value as T else { ... }', which declares 'name' when 'value is T' "
-               "and otherwise runs a block that must not complete normally",
-               "none"},
     experiment{"integer-narrowing",
                "rejects an implicit integer conversion that can lose a value in an assignment, a compound "
                "assignment, an argument or a return (narrowing-assignment), as braced initialization does",

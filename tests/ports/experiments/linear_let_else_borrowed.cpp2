@@ -2,7 +2,7 @@
 // into a value the function does not own, an `in`, `inout` or range `for`
 // parameter, a member or a pointer's target, or into one through a local that
 // refers into it, need not be consumed (linear_let_else.cpp2).
-// flags: -experiment=linear -experiment=let-else -experiment=destructuring
+// flags: -experiment=linear
 #include <iostream>
 
 Conn: @linear type = {

@@ -1,7 +1,7 @@
 // Experiment linear (docs/EXPERIMENTS.md) with let-else: `move h` consumes
 // a @linear let-else name, also a destructured one, which refers into its
 // value (linear_let_else_error.cpp2).
-// flags: -experiment=linear -experiment=let-else -experiment=destructuring
+// flags: -experiment=linear
 #include <iostream>
 
 Handle: @linear type = {

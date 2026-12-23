@@ -1,11 +1,10 @@
-// Experiment destructuring (docs/EXPERIMENTS.md): `(a, b) := value;` binds
+// Destructuring (docs/language/destructuring.md): `(a, b) := value;` binds
 // the elements of a pair, tuple or array to deduced locals; `_` discards one.
 // A name's last use, including `return`, is forwarded: it moves an element
 // held by value and leaves one bound by reference, as through std::tie.
 // A name bound from iterators into `v`, or from a pair holding a view of
 // `s`, keeps `v` or `s` from being moved before it.
 // A destructuring after a function expression's `;` begins a new statement.
-// flags: -experiment=destructuring
 #include <algorithm>
 #include <array>
 #include <iostream>

@@ -6,7 +6,6 @@
 // return.
 // Upstream: an unnamed object at expression scope cannot have a deduced
 // type, for the destructuring declaration.
-// flags: -experiment=destructuring
 #include <iostream>
 #include <vector>
 #include <string>

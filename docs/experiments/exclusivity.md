@@ -167,7 +167,7 @@ vector it is iterating over.
   statement parameter whose type is a reference, are the object
   their initializer binds. When that is a subscript path, and for a range
   `for` parameter that is not `copy` or `move`, a let-else name
-  ([`let-else`](let-else.md)) and a pattern test's binding
+  ([`let-else`](../language/let-else.md)) and a pattern test's binding
   ([`condition-bindings`](condition-bindings.md)), the name is an element of
   the path's object, the range or the value tested, which conflicts with
   any part of it and with its other elements, and whose distinct parts are

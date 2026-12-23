@@ -36,14 +36,17 @@ auto trimmed(std::string_view text) -> std::string_view {
     return text;
 }
 
-// `(a, b) :=` or `(a, b):`, a destructuring declaration (experiment
-// `destructuring`), which the parser rejects outside a function body.
+// `(a, b) :=`, a destructuring declaration, which the parser rejects outside
+// a function body. `(A, B):` may be a Cpp1 constructor's parameters.
 auto begins_destructuring_declaration(std::string_view text) -> bool {
     if (!starts_with(text, "(")) return false;
     const auto tokens = parse_expression_text(text).tokens;
-    return detail::destructuring_names_end(tokens, 0, [](const expression_token& value) {
+    const auto close = detail::destructuring_names_end(tokens, 0, [](const expression_token& value) {
         return value.kind == expression_token_kind::identifier;
-    }).has_value();
+    });
+    // This lexer reads `:=` as one token or as `:` and `=`.
+    return close && (tokens[*close + 1].text == ":=" ||
+                     (*close + 2 < tokens.size() && tokens[*close + 2].text == "="));
 }
 
 auto is_identifier_character(char value) -> bool {
@@ -70,7 +73,7 @@ auto is_cpp2_using(std::string_view text) -> bool {
 // as `using a = b;`, `using namespace n;` and `using enum E;`, are Cpp1.
 auto begins_cpp2_declaration(std::string_view text, const experiment_set& experiments) -> bool {
     text = trimmed(text);
-    if (experiments.enabled("destructuring") && begins_destructuring_declaration(text)) return true;
+    if (begins_destructuring_declaration(text)) return true;
     // A `defer` statement (experiment `defer`) or an `unsafe` block, which
     // the parser rejects outside a function body.
     const auto word = text.substr(0, std::min(text.find_first_not_of(

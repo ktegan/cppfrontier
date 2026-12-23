@@ -1,5 +1,4 @@
-// Experiment let-else: the else block must not complete normally.
-// flags: -experiment=let-else
+// Let-else (docs/language/let-else.md): the else block must not complete normally.
 // expect-error: the 'else' block of a let-else declaration may complete normally; end it in 'return', 'throw', 'break', 'continue', a call of a function that does not return, such as 'std::abort', or a 'while true' loop that no 'break' leaves
 #include <iostream>
 #include <optional>

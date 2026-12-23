@@ -352,7 +352,7 @@ auto find_top_level(const Tokens& tokens, std::size_t begin, std::size_t end,
 }
 
 // The `)` of the name list `(a, b)` at `begin` when `:` or `:=` follows it:
-// the start of a destructuring declaration (experiment `destructuring`).
+// the start of a destructuring declaration.
 // `is_name(token)` holds for each name, a declaration name or `_`.
 template<class Tokens, class IsName>
 auto destructuring_names_end(const Tokens& tokens, std::size_t begin, IsName is_name)

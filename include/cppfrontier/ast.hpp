@@ -318,7 +318,7 @@ struct statement final : ast_node {
     };
 
     // A name that a destructuring, a condition's pattern test (experiment
-    // `condition-bindings`) or a let-else (experiment `let-else`) declares.
+    // `condition-bindings`) or a let-else declares.
     struct binding final {
         std::string name;
         source_span span;
@@ -335,20 +335,20 @@ struct statement final : ast_node {
         // `name = initializer;`, or the statement text when it declares nothing.
         parsed_expression text;
         std::optional<declaration_data> declaration;
-        // Experiment `let-else`: `name := value as T else { ... }`, whose
+        // A let-else, `name := value as T else { ... }`, whose
         // initializer is `value as T`, runs `else_body` unless `value is T`.
         statement_list else_body;
         source_span else_keyword;
         bool is_let_else = false;
     };
 
-    // `(a, b) := initializer;` (experiment `destructuring`): a deduced local
+    // `(a, b) := initializer;`: a deduced local
     // for each element of the initializer, in order; `_` discards an element.
     struct destructuring_form final {
         using binding = statement::binding;
         std::vector<binding> bindings;
         parsed_expression initializer;
-        // Experiment `let-else`: `(a, b) := value as T else { ... }`.
+        // A let-else, `(a, b) := value as T else { ... }`.
         statement_list else_body;
         source_span else_keyword;
         bool is_let_else = false;

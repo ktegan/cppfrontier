@@ -6,7 +6,6 @@
 // addresses, and destructuring of named returns.
 // Upstream: an unnamed object at expression scope cannot have a deduced
 // type, for the destructuring declarations.
-// flags: -experiment=destructuring
 #include <iostream>
 #include <vector>
 #include <string>

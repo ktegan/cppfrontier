@@ -635,7 +635,7 @@ private:
         return result;
     }
 
-    // Experiment `let-else`: the `else` block, which ended in `after`, leaves
+    // A let-else: the `else` block, which ended in `after`, leaves
     // the scope, as a function body that returns a value leaves on every path.
     static auto check_let_else(const path& after, const statement_list& body,
                                source_span keyword, const analysis_context& context) -> void {

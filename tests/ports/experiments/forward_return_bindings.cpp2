@@ -1,9 +1,9 @@
-// Experiments condition-bindings and let-else (docs/EXPERIMENTS.md), with
+// Experiment condition-bindings (docs/EXPERIMENTS.md) and let-else, with
 // LANGUAGE.md "What a return refers into": a condition binding and a
 // let-else name are references into their subject, so a `-> forward`
 // return of one, or its address, refers into what the subject names, here
 // an `inout` parameter.
-// flags: -experiment=condition-bindings -experiment=let-else -experiment=destructuring
+// flags: -experiment=condition-bindings
 #include <iostream>
 #include <string>
 #include <utility>

@@ -1,0 +1,11 @@
+// cppfrontier: `(a, b) := value;` declares a deduced local per element of a
+// tuple-like value; `_` skips one.
+// upstream: has no such declaration.
+// upstream-error: an unnamed object at expression scope currently cannot have a deduced type
+#include <iostream>
+#include <utility>
+
+main: () = {
+    (quotient, _) := std::pair(17 / 5, 17 % 5);
+    std::cout << quotient << "\n";
+}

@@ -1,6 +1,6 @@
-// Experiments try-operator and destructuring (docs/EXPERIMENTS.md): a `?` in a
+// Experiment try-operator (docs/EXPERIMENTS.md) with destructuring: a `?` in a
 // destructuring initializer returns the failure before the names are bound.
-// flags: -experiment=try-operator -experiment=destructuring
+// flags: -experiment=try-operator
 // cxx-std: c++23
 #include <expected>
 
