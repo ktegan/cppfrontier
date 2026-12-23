@@ -1899,8 +1899,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   have a guard, `is T(r) if r > 1.0`, which when false goes on to the next
   alternative. The names are in scope in the guard and the value. An
   `inspect` needs an alternative that matches anything, an unguarded `is _`
-  or `is (a, b)`, unless its subject is an `@enum` value (or that of an
-  `@adt` or `@sealed` type) and its unguarded alternatives name every case;
+  or `is (a, b)`, unless its subject is of an `@enum`,
+  `@adt` or `@sealed` type and its unguarded alternatives name every case;
   a missing one is `inspect-not-exhaustive`. The check needs Clang's types,
   so with `-translate-only` it is not made, and an `inspect` that nothing
   matches calls `std::terminate()`
@@ -4092,6 +4092,16 @@ leaves open.
   `as` an integer type `T` other than `bool` is `e.get_raw_value() as T`, so
   `c as int` of an `@enum<u8>` widens, a narrowing `as` is rejected and a
   change of signedness is checked at run time, as for the underlying integer.
+- **`@adt`** declares a sum type, whose cases are bodyless functions with
+  the case's fields as parameters: `Shape: @adt type = { Circle: (r: double);
+  Empty: (); }`. Each case is a nested `@struct`, `Shape::Circle`, from which
+  a `Shape` converts implicitly, and `is`, `as` and `inspect` see the case a
+  value holds ([language/adt.md](language/adt.md)).
+- **`@sealed`** on a `@polymorphic_base` or `@interface` type at namespace
+  scope closes its hierarchy to the types of the same scope and file that
+  derive from it: a type elsewhere that derives from it is
+  `sealed-derived-scope`, and its constructors are private to Cpp1 code
+  ([language/sealed.md](language/sealed.md)).
 - **`@regex`** follows Perl's documented rules and diagnoses what Perl
   rejects. Where Perl's result depends on its optimizer, a group in a loop
   keeps its last successful match, as PCRE and Python do; a result perlre does

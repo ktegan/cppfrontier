@@ -79,8 +79,6 @@ main: () = {
 }
 ```
 
-(with `-experiment=adt`)
-
 Output:
 
 ```
@@ -200,7 +198,9 @@ arguments and names no fundamental type, such as `bool` or `i32`, so
   definite last use of an `as` binding forwards it (`CPP2_FORWARD(n)`);
   destructured names are never moved. A binding refers into the subject, so
   one passed to a `move` parameter needs an explicit `move`, which
-  [`use-after-move`](use-after-move.md) follows.
+  [`use-after-move`](use-after-move.md) follows, and a change of the subject
+  that ends the bound value is reported at the binding's next use
+  ([`invalidated-view`](invalidated-view.md#names-bound-by-patterns)).
 - A move of a binding in the condition, `if v is T as n && take(move n)`,
   is followed into the condition's later operands and into the body.
 - The flow analyses see a binding as initialized where it is declared and
@@ -217,7 +217,7 @@ Diagnostics:
   names and `_`, or no names; a binding is not a name, is `_`, or is bound
   twice.
 
-Tests: [`condition_bindings.cpp2`](../../tests/ports/experiments/condition_bindings.cpp2),
+Tests: [`condition_bindings.cpp2`](../../tests/ports/language/condition_bindings.cpp2),
 [`condition_bindings_error.cpp2`](../../tests/ports/language/condition_bindings_error.cpp2),
 [`condition_bindings_returns.cpp2`](../../tests/ports/language/condition_bindings_returns.cpp2),
 [`condition_bindings_templates.cpp2`](../../tests/ports/language/condition_bindings_templates.cpp2);

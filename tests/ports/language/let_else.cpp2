@@ -1,7 +1,6 @@
 // Let-else (docs/language/let-else.md), also of an @adt:
 // 'name := value as T else { ... }' declares 'name' when 'value is T' and
 // otherwise runs a block that leaves the scope.
-// flags: -experiment=adt
 #include <iostream>
 #include <optional>
 #include <stdexcept>

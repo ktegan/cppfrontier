@@ -16,8 +16,8 @@ An `is` alternative of `inspect` can do more than test a type or a value:
   otherwise falls through to the next alternative.
 
 `is _` is not always required. An `inspect` whose subject is an
-[`@adt`](../experiments/adt.md) or `@enum` value (or, with [`sealed`](../experiments/sealed.md), a sealed
-hierarchy) may instead list every case, and Clang's check of the
+[`@adt`](adt.md) or `@enum` value, or of a [`@sealed`](sealed.md)
+hierarchy, may instead list every case, and Clang's check of the
 translation reports a missing one.
 
 ## Why it is useful
@@ -247,7 +247,7 @@ read as the binding only after a pattern.
   whatever expression the subject is (a name, `this`, a member, `p*` of a
   pointer or smart pointer, a capture `x$`, a call), with `const`,
   references and aliases looked through, must be an `@adt` or `@enum` type,
-  or a `@sealed` base type with that experiment, and the unguarded
+  or a `@sealed` base type, and the unguarded
   alternatives must name every case: a type case as a type, `is Event::Key`
   or `is const Event::Key`, an enumerator as a value, `is (Light::red)`,
   or the type itself, as `is Payment`. A case is a member of the subject's
@@ -270,14 +270,14 @@ Diagnostics:
   destructuring outside a template whose value is not a tuple-like type, an
   array or an aggregate with one element per name.
 
-Tests: [`patterns.cpp2`](../../tests/ports/experiments/patterns.cpp2),
+Tests: [`patterns.cpp2`](../../tests/ports/language/patterns.cpp2),
 [`patterns_error.cpp2`](../../tests/ports/language/patterns_error.cpp2),
 [`patterns_coverage_error.cpp2`](../../tests/ports/language/patterns_coverage_error.cpp2),
 [`patterns_expressions.cpp2`](../../tests/ports/language/patterns_expressions.cpp2),
 [`patterns_guards.cpp2`](../../tests/ports/language/patterns_guards.cpp2),
 [`patterns_nonlocal.cpp2`](../../tests/ports/language/patterns_nonlocal.cpp2),
-[`patterns_subjects.cpp2`](../../tests/ports/experiments/patterns_subjects.cpp2),
-[`patterns_templates.cpp2`](../../tests/ports/experiments/patterns_templates.cpp2),
-and through `sealed`, [`sealed.cpp2`](../../tests/ports/experiments/sealed.cpp2)
-and [`sealed_error.cpp2`](../../tests/ports/experiments/sealed_error.cpp2);
+[`patterns_subjects.cpp2`](../../tests/ports/language/patterns_subjects.cpp2),
+[`patterns_templates.cpp2`](../../tests/ports/language/patterns_templates.cpp2),
+and through `@sealed`, [`sealed.cpp2`](../../tests/ports/language/sealed.cpp2)
+and [`sealed_error.cpp2`](../../tests/ports/language/sealed_error.cpp2);
 [`patterns_test.cpp`](../../tests/unit/patterns_test.cpp).

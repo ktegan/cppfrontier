@@ -4,7 +4,6 @@
 // `this.m`, `(this)`, the dereference `p*` of a pointer to the type or of
 // an alias of a smart pointer to it, or an object named qualified,
 // `N::kept`, or by a using-declaration.
-// flags: -experiment=adt
 Shape: @adt type = {
     Circle: (r: double);
     Rect: (w: double, h: double);

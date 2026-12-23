@@ -1,7 +1,7 @@
 # `sealed`
 
-Enable with `-experiment=sealed`. Builds on [`patterns`](../language/patterns.md).
-Explores: a new feature.
+Part of the default language ([`LANGUAGE.md` "Metafunctions"](../LANGUAGE.md#metafunctions)),
+with no flag to turn it off.
 
 ## What it enables
 
@@ -34,7 +34,7 @@ in `std::terminate()` in the Cpp1, for a value that matches none.
 
 - **Kotlin's sealed classes** require direct subclasses to be in the same
   package, and a `when` expression over one that covers every subclass
-  needs no `else`. This experiment's boundary is narrower: the base's own
+  needs no `else`. The boundary here is narrower: the base's own
   scope in one translation unit.
 - **Scala's `sealed` traits and classes** restrict direct subclasses to the
   same source file, and the compiler warns when a `match` is not
@@ -159,7 +159,7 @@ other.cpp:38:8: error: ‘constexpr Payment::Payment()’ is private within this
 - An `inspect` whose subject's type is the sealed type in Clang's facts,
   as for a name of it or the dereference `p*` of a pointer to it, `*T`,
   `std::unique_ptr<T>` or `std::shared_ptr<T>`, is exhaustive when it names
-  every case, as [`patterns`](../language/patterns.md) checks it. A case that
+  every case, as [`patterns`](patterns.md) checks it. A case that
   is itself `@sealed` is covered too when each of its own cases is. A class
   template case is named by no pattern, since `is Scaled<int>` matches one
   specialization and `is Scaled` the static type, so such an `inspect`
@@ -175,16 +175,16 @@ Diagnostics:
 - `sealed-template`: the type is a template.
 - `sealed-scope`: the type is nested in another type, where a friend
   declaration could not name derived types declared after it.
-- `sealed-derived-scope`: a type in another scope derives from it.
+- `sealed-derived-scope`: a type in another scope, or in a file that
+  includes the header it is declared in, derives from it.
 - `sealed-no-derived` (warning): nothing derives from it in this
   translation unit.
 
-Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
-
-Tests: [`sealed.cpp2`](../../tests/ports/experiments/sealed.cpp2),
-[`sealed_nested.cpp2`](../../tests/ports/experiments/sealed_nested.cpp2),
-[`sealed_error.cpp2`](../../tests/ports/experiments/sealed_error.cpp2),
+Tests: [`sealed_header_derived_error.cpp2`](../../tests/ports/language/sealed_header_derived_error.cpp2),
+[`sealed.cpp2`](../../tests/ports/language/sealed.cpp2),
+[`sealed_nested.cpp2`](../../tests/ports/language/sealed_nested.cpp2),
+[`sealed_error.cpp2`](../../tests/ports/language/sealed_error.cpp2),
 [`sealed_inspect_checks_error.cpp2`](../../tests/ports/experiments/sealed_inspect_checks_error.cpp2),
-[`sealed_template_case_error.cpp2`](../../tests/ports/experiments/sealed_template_case_error.cpp2),
-[`sealed_templates.cpp2`](../../tests/ports/experiments/sealed_templates.cpp2),
-[`experiment_sealed_test.cpp`](../../tests/unit/experiment_sealed_test.cpp).
+[`sealed_template_case_error.cpp2`](../../tests/ports/language/sealed_template_case_error.cpp2),
+[`sealed_templates.cpp2`](../../tests/ports/language/sealed_templates.cpp2),
+[`sealed_test.cpp`](../../tests/unit/sealed_test.cpp).

@@ -1497,9 +1497,7 @@ TEST_CASE("@copyable generates the copy and move functions", "[reflection][copya
 TEST_CASE("A metafunction reserves the names it generates",
           "[reflection][review]") {
     const auto diagnosed = [](const std::string& source) {
-        auto options = cppfrontier::translation_options{};
-        REQUIRE(options.experiments.enable("adt"));
-        const auto result = cppfrontier::translator{}.translate_source(source, options);
+        const auto result = cppfrontier::translator{}.translate_source(source);
         auto messages = std::vector<std::string>{};
         for (const auto& diagnostic : result.diagnostics) {
             if (diagnostic.code == "metafunction-reserved-name") {
@@ -1613,10 +1611,7 @@ TEST_CASE("A member cannot have its type's name", "[reflection][hunt]") {
     CHECK(named_type_at("T: type = { T: int = 0; }\n") == std::vector<std::uint32_t>{13});
     CHECK(named_type_at("B: <X> type = { B: type = { } }\n") == std::vector<std::uint32_t>{17});
     CHECK(named_type_at("N: namespace = { N: int = 0; }\n").empty());
-    auto options = cppfrontier::translation_options{};
-    REQUIRE(options.experiments.enable("adt"));
-    const auto adt = cppfrontier::translator{}.translate_source("X: @adt type = { X: (x: int); }\n",
-                                                                options);
+    const auto adt = cppfrontier::translator{}.translate_source("X: @adt type = { X: (x: int); }\n");
     REQUIRE(adt.diagnostics.size() == 1);
     CHECK(adt.diagnostics.front().code == "member-named-type");
 }

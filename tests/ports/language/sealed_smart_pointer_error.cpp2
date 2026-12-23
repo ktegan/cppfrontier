@@ -1,6 +1,5 @@
-// Experiment sealed (docs/experiments/sealed.md): an inspect of the dereference
+// @sealed (docs/language/sealed.md): an inspect of the dereference
 // of a std::unique_ptr of a @sealed type that misses a derived type names it.
-// flags: -experiment=sealed
 // errors-from: clang
 Shape: @sealed @polymorphic_base type = {
     area: (virtual this) -> int;

@@ -171,20 +171,6 @@ entry here is the reference for its exact rules and implementation.
   inside that namespace, through a `using`, or through argument-dependent
   lookup for a class type; elsewhere, `n.show()` on an `int` does not find
   `lib::show`. Touches `src/trait_metafunction.cpp` and `src/reflection.cpp`.
-- [`adt`](experiments/adt.md) (none): metafunction `@adt`, a sum type whose cases are bodyless
-  functions `Circle: (r: double);`. Each case becomes a nested `@struct`
-  with those fields and `==` (and `<=>` in an ordered type such as
-  `@value`), built as `Circle(1.0)`; the type holds a `std::variant` of the
-  cases, converts implicitly from each, and has `is_Case()` and `as_Case()`
-  accessors. Unless it declares `(out this, that)` or is `@copyable` or a
-  value, its copy and move are Cpp1's, so a case may hold a move-only field
-  such as `std::unique_ptr` of the type itself; a `@value` default-constructs
-  to the first case. The runtime overloads `is` and `as` for such types
-  (`runtime/experiments.patch`), so `inspect` and `x as Case` work
-  unchanged. Diagnostics: `adt-case-form`, `adt-duplicate-case`, `adt-empty`,
-  and `metafunction-combination` for data members or cases an earlier
-  metafunction generated (`@enum @adt`).
-  Touches `src/reflection.cpp` (`apply_adt`) and `runtime/cpp2util.h`.
 - [`try-operator`](experiments/try-operator.md) (none): a postfix `e?` unwraps a `std::expected` or
   `std::optional` and returns `cpp2::try_failure(e)` (`std::unexpected` of
   the error, or `std::nullopt`) from the enclosing function when there is no
@@ -379,22 +365,6 @@ entry here is the reference for its exact rules and implementation.
   `interface-function-this` with or without a body, and a constructor with a
   body is still `interface-function-body`, since it cannot be virtual.
   Touches `src/reflection.cpp` (`apply_interface`).
-- [`sealed`](experiments/sealed.md) (none): metafunction `@sealed` on a
-  `@polymorphic_base` or `@interface` type at namespace scope closes its
-  hierarchy to this translation unit. Its derived types are the types in its
-  scope whose base names it; after reflection, `seal_hierarchies` makes every
-  constructor of the base private and declares each derived type a friend
-  (the generated member `__cpp2_sealed_friends`), and records the derived
-  types as the base's `sum_cases`, so an `inspect` whose subject's type
-  is `Shape` in Clang's facts (as [language/patterns.md](language/patterns.md) checks it) and that covers
-  each needs no `is _` (a case that is itself
-  `@sealed` is covered when each of its cases is, and a class template case
-  is covered by no pattern), and `inspect-not-exhaustive`
-  lists the missing ones. Diagnostics:
-  `sealed-not-polymorphic`, `sealed-template`, `sealed-scope` (nested in a
-  type), `sealed-derived-scope` (a derived type in another scope) and the
-  warning `sealed-no-derived`. Touches `src/reflection.cpp` (`apply_sealed`,
-  `seal_hierarchies`, `sealed_derived_types`) and `src/inspect_patterns.cpp`.
 - [`lazy`](experiments/lazy.md) (none): `name: lazy T = init;` at namespace or type scope declares an
   object whose initializer runs on its first use, exactly once
   (`std::call_once`), which avoids the static initialization order problem.

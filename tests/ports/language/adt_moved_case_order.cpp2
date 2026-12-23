@@ -1,7 +1,6 @@
-// Experiment adt (docs/EXPERIMENTS.md): a function before an @adt type's
+// @adt (docs/language/adt.md): a function before an @adt type's
 // definition moves a case out of it with `as`, which reads the variant of a
 // moved @adt.
-// flags: -experiment=adt
 #include <iostream>
 #include <memory>
 

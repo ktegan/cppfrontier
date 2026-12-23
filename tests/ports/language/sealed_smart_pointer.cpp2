@@ -1,7 +1,6 @@
-// Experiment sealed (docs/experiments/sealed.md): the dereference `p*` of a
+// @sealed (docs/language/sealed.md): the dereference `p*` of a
 // std::unique_ptr or std::shared_ptr of a @sealed type is the sealed type, so
 // an inspect of it that covers each derived type needs no `is _`.
-// flags: -experiment=sealed
 #include <iostream>
 #include <memory>
 #include <string>

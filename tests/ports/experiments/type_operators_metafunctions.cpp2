@@ -3,7 +3,7 @@
 // a union type works in what they declare. A template @union's dependent
 // alternative, `C::value_type`, is named `typename` in its storage. The type of
 // a @given or an @impl marker may be a union type.
-// flags: -experiment=type-operators -experiment=given -experiment=adt -experiment=newtype
+// flags: -experiment=type-operators -experiment=given -experiment=newtype
 Tr: @trait type = { get: (this) -> int | std::string; ref: (inout this) -> forward *int | long; cref: (inout this) -> forward int | long; }
 S: type = {
   public v: int | long = 3;

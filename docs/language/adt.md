@@ -1,7 +1,7 @@
 # `adt`
 
-Enable with `-experiment=adt`.
-Explores: a new feature.
+Part of the default language ([`LANGUAGE.md` "Metafunctions"](../LANGUAGE.md#metafunctions)),
+with no flag to turn it off.
 
 ## What it enables
 
@@ -32,7 +32,7 @@ member, a constructor and an accessor pair per case, `==`, and `is`/`as`
 support for `inspect`. `@adt` writes all of it from one line per case, and
 the cases cannot drift out of sync with the variant.
 
-An `inspect` of an `@adt` ([`patterns`](../language/patterns.md))
+An `inspect` of an `@adt` ([`patterns`](patterns.md))
 can bind a case's fields, `is Event::Click(x, y)`, and an `inspect` that
 names every case needs no `is _`; a missing case is reported by Clang's
 check of the translation, in each instantiation of a template.
@@ -118,8 +118,8 @@ quit
 111
 ```
 
-With `-experiment=adt -experiment=patterns`, the same function binds the
-fields and covers every case, so it needs no `is _`:
+With [`patterns`](patterns.md), the same function binds the fields and
+covers every case, so it needs no `is _`:
 
 ```cpp
 describe: (e: Event) -> std::string = inspect e -> std::string {
@@ -136,8 +136,7 @@ describe: (e: Event) -> std::string = inspect e -> std::string {
 event3.cpp2:7:39: error: inspect of 'Event' does not cover Event::Click - add alternatives or 'is _' [inspect-not-exhaustive]
 ```
 
-A recursive expression tree, with `-experiment=adt -experiment=patterns`.
-The cases hold `std::unique_ptr<Expr>`, so `Expr` is move-only:
+A recursive expression tree. The cases hold `std::unique_ptr<Expr>`, so `Expr` is move-only:
 
 ```cpp
 #include <iostream>
@@ -240,11 +239,9 @@ Diagnostics:
 - `inspect-not-exhaustive`: an `inspect` without `is _`
   that does not cover every case.
 
-Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
-
-Tests: [`adt.cpp2`](../../tests/ports/experiments/adt.cpp2),
-[`adt_as.cpp2`](../../tests/ports/experiments/adt_as.cpp2),
-[`adt_move.cpp2`](../../tests/ports/experiments/adt_move.cpp2),
-[`adt_moved_case_order.cpp2`](../../tests/ports/experiments/adt_moved_case_order.cpp2),
-[`patterns.cpp2`](../../tests/ports/experiments/patterns.cpp2),
-[`experiment_adt_test.cpp`](../../tests/unit/experiment_adt_test.cpp).
+Tests: [`adt.cpp2`](../../tests/ports/language/adt.cpp2),
+[`adt_as.cpp2`](../../tests/ports/language/adt_as.cpp2),
+[`adt_move.cpp2`](../../tests/ports/language/adt_move.cpp2),
+[`adt_moved_case_order.cpp2`](../../tests/ports/language/adt_moved_case_order.cpp2),
+[`patterns.cpp2`](../../tests/ports/language/patterns.cpp2),
+[`adt_test.cpp`](../../tests/unit/adt_test.cpp).

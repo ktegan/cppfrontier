@@ -1,9 +1,8 @@
-// Experiment adt (docs/EXPERIMENTS.md): `is` and `as` see an @adt value's
+// @adt (docs/language/adt.md): `is` and `as` see an @adt value's
 // case outside `inspect` too. `as` a type other than a case is the general
 // conversion, here a converting constructor, and `as` a case of an rvalue
 // moves the case out. `x is T` for the @adt type `T` itself is statically
 // true, so the type query `T is T` is too.
-// flags: -experiment=adt
 #include <memory>
 
 Event: @adt type = {

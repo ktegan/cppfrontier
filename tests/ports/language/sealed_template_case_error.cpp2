@@ -1,11 +1,10 @@
-// Experiment sealed: a derived class template is a case that no pattern
+// @sealed (docs/language/sealed.md): a derived class template is a case that no pattern
 // covers, since `is Scaled<int>` matches one specialization and `is Scaled`
 // tests the static type, so an inspect of the base needs `is _`; otherwise
 // it would terminate on a `Scaled<double>`. sealed_templates.cpp2 is the
 // accepted hierarchy.
-// flags: -experiment=sealed
 // errors-from: clang
-// expect-error: (20,35): error: inspect of 'Shape' does not cover Scaled - add alternatives or 'is _'
+// expect-error: (19,35): error: inspect of 'Shape' does not cover Scaled - add alternatives or 'is _'
 Shape: @sealed @polymorphic_base type = {
     area: (virtual this) -> int;
 }

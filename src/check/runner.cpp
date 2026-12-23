@@ -41,8 +41,8 @@ auto check_inspect_patterns(const check_input& input, std::vector<diagnostic>& d
     -> void;
 
 // An inspect without `is _` whose subject's type,
-// in each instantiation, is not an `@adt` or `@enum` type (or, with `sealed`,
-// a `@sealed` type) is `invalid-inspect`, and one whose unguarded
+// in each instantiation, is not an `@adt`, `@enum` or `@sealed` type is
+// `invalid-inspect`, and one whose unguarded
 // alternatives do not name every case of it is `inspect-not-exhaustive`.
 // (inspect_patterns.cpp)
 auto check_inspect_exhaustiveness(const check_input& input, std::vector<diagnostic>& diagnostics)

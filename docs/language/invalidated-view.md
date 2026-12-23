@@ -828,7 +828,8 @@ The check trusts that:
   followed, nor is a store by a Cpp1 function that forwards a pack to an
   insertion, `put(v, s)` with `v.emplace_back(std::forward<A>(a)...)`.
   A library constructor that stores through internal helpers, as
-  `std::tuple<int, std::string_view>(1, s)`, `std::make_shared` or
+  `std::tuple<int, std::string_view>(1, s)`, a
+  `std::variant<std::string_view, int>` made from `s`, `std::make_shared` or
   `std::bind` with `std::ref`, keeps nothing the check sees.
 - A thrown value is checked against the innermost `try` block only: a
   borrow of a local of an outer `try` block thrown from an inner one that

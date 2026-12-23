@@ -1,8 +1,7 @@
-// Experiments adt, sealed and patterns (docs/EXPERIMENTS.md): the sum types of
+// @adt and @sealed (docs/language/adt.md, docs/language/sealed.md): the sum types of
 // an included `.h2` header are sum types, as those declared in the file: an
 // inspect that names every case needs no `is _`, and one that misses a case
 // is not exhaustive.
-// flags: -experiment=adt -experiment=sealed
 // errors-from: clang
 // expect-error: inspect of 'Opt' does not cover Opt::none - add alternatives or 'is _'
 // expect-error: inspect of 'Shape' does not cover Square - add alternatives or 'is _'

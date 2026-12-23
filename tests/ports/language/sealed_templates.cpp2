@@ -1,7 +1,6 @@
-// Experiment sealed: a derived type may be a class template, which the base
+// @sealed (docs/language/sealed.md): a derived type may be a class template, which the base
 // befriends through its template head, so each specialization can construct
 // the base.
-// flags: -experiment=sealed
 #include <iostream>
 
 Shape: @sealed @polymorphic_base type = {

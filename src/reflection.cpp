@@ -4145,10 +4145,45 @@ auto apply_sealed(metafunction_context& context) -> void {
     }
 }
 
+// The declarations from file scope to `target`, outermost first, or empty
+// when `target` is not among `declarations` and their members.
+auto declaration_path(const std::vector<ir_declaration>& declarations,
+                      const ir_declaration& target) -> std::vector<const ir_declaration*> {
+    for (const auto& declaration : declarations) {
+        if (&declaration == &target) return {&declaration};
+        auto path = declaration_path(declaration.members, target);
+        if (!path.empty()) {
+            path.insert(path.begin(), &declaration);
+            return path;
+        }
+    }
+    return {};
+}
+
 // The `@sealed` lowering: the base's constructors become private and each
 // derived type a friend, so a type in another translation unit cannot
 // construct its base.
 auto seal_hierarchies(ir_program& program, std::vector<diagnostic>& diagnostics) -> void {
+    const auto outside_header = [&](const auto& self, const std::vector<ir_declaration>& declarations,
+                                    const ir_declaration* parent) -> void {
+        for (const auto& declaration : declarations) {
+            self(self, declaration.members, &declaration);
+            if (declaration.kind != declaration_kind::type) continue;
+            for (const auto& member : declaration.members) {
+                const auto* base = is_base_member(member)
+                    ? find_type_declaration(program, declaration, parent, member.type) : nullptr;
+                if (base == nullptr || !has_metaclass(*base, "sealed") ||
+                    declaration_path(program.included, *base).empty()) {
+                    continue;
+                }
+                diagnostics.push_back({
+                    "sealed-derived-scope", diagnostic_severity::error, declaration.span,
+                    "'" + declaration.name + "' derives from the @sealed type '" + base->name +
+                        "' but is not declared in its header"});
+            }
+        }
+    };
+    if (!program.included.empty()) outside_header(outside_header, program.declarations, nullptr);
     auto sealed = std::vector<ir_declaration*>{};
     ir_detail::visit_declarations(program.declarations, [&](ir_declaration& declaration) {
         if (declaration.kind == declaration_kind::type && has_metaclass(declaration, "sealed")) {
@@ -4219,21 +4254,6 @@ auto is_delegatable(const ir_declaration& member) -> bool {
         (member.access == access_kind::public_access ||
          member.access == access_kind::default_access) &&
         (self->passing == passing_style::in || self->passing == passing_style::inout);
-}
-
-// The declarations from file scope to `target`, outermost first, or empty
-// when `target` is not among `declarations` and their members.
-auto declaration_path(const std::vector<ir_declaration>& declarations,
-                      const ir_declaration& target) -> std::vector<const ir_declaration*> {
-    for (const auto& declaration : declarations) {
-        if (&declaration == &target) return {&declaration};
-        auto path = declaration_path(declaration.members, target);
-        if (!path.empty()) {
-            path.insert(path.begin(), &declaration);
-            return path;
-        }
-    }
-    return {};
 }
 
 // The same among the file's declarations and then its included headers'.
@@ -4743,7 +4763,7 @@ constexpr auto metafunctions = std::to_array<metafunction>({
     {"union", [](metafunction_context& context) {
         apply_union(context.program, context.type, context.experiments, context.diagnostics);
     }},
-    {"adt", apply_adt, experiment_id{"adt"}},
+    {"adt", apply_adt},
     {"regex", [](metafunction_context& context) {
         add_generated_members(context.program, context.type,
                               apply_regex(context.type, context.diagnostics),
@@ -4789,7 +4809,7 @@ constexpr auto metafunctions = std::to_array<metafunction>({
         context.lower(member_generation::none);
     }, experiment_id{"given"}, any_arguments},
     {"delegate", apply_delegate, experiment_id{"delegate"}, any_arguments},
-    {"sealed", apply_sealed, experiment_id{"sealed"}},
+    {"sealed", apply_sealed},
     {"autodiff", nullptr, std::nullopt, any_arguments},
     {"print", nullptr},
 });
@@ -5583,7 +5603,7 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
         }
     });
     mark_free_postfix_counterparts(program);
-    if (experiments.enabled("sealed")) seal_hierarchies(program, result.diagnostics);
+    seal_hierarchies(program, result.diagnostics);
     if (experiments.enabled("trait")) check_trait_uses(program, traits, result.diagnostics);
     return result;
 }

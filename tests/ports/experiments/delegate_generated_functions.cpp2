@@ -3,7 +3,7 @@
 // as @union's and @adt's accessors or another @delegate's forwarding
 // functions, are forwarded wherever the type is declared, also later in the
 // file or nested in a type declared later.
-// flags: -experiment=delegate -experiment=adt
+// flags: -experiment=delegate
 #include <iostream>
 #include <string>
 

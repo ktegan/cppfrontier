@@ -13,13 +13,6 @@
 
 namespace {
 
-// The tests' sources use `@adt`, an experiment.
-auto adt_options() -> cppfrontier::translation_options {
-    auto options = cppfrontier::translation_options{};
-    REQUIRE(options.experiments.enable("adt"));
-    return options;
-}
-
 // Compiles and runs `cpp1`, returning the program's output, or "compile failed: ...".
 auto compile_and_run(const std::string& cpp1, const std::string& name) -> std::string {
     const auto scratch = test_support::scratch_dir("cppfrontier-" + name);
@@ -73,8 +66,7 @@ TEST_CASE("patterns lower bindings, guards and alternatives into the inspect cha
         "sum: (p: std::pair<int, int>) -> int = inspect p -> int {\n"
         "    is (a, b) if a > b = a - b;\n"
         "    is (a, b) = a + b;\n"
-        "};\n",
-        adt_options());
+        "};\n");
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
@@ -141,8 +133,7 @@ TEST_CASE("patterns match, bind and guard at runtime", "[patterns]") {
         "    for shapes do (s) { std::cout << describe(s) << \" \" << kind(s) << \"\\n\"; }\n"
         "    std::cout << name(Color::red) << name(Color::green) << sum(std::pair(3, 1))"
         " << sum(std::pair(1, 3)) << \"\\n\";\n"
-        "}\n",
-        adt_options());
+        "}\n");
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
@@ -165,8 +156,7 @@ TEST_CASE("patterns require every case or a wildcard", "[patterns]") {
         "    _ = inspect s -> int { is Shape::Empty = 0; };\n"
         "    t: Shape = Shape::Empty();\n"
         "    _ = inspect t -> int { is Shape::Empty = 0; is Shape::Circle | Shape::Rect = 1; };\n"
-        "}\n",
-        adt_options());
+        "}\n");
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE(result.diagnostics.size() == 4);
     const auto* shape = find_diagnostic(result, "inspect-not-exhaustive");
@@ -195,8 +185,7 @@ TEST_CASE("a value written as a type-id after is is pointed to its value form",
         "g: (c: Color, d: Color) -> int = inspect c -> int {\n"
         "    is Color::red = 1; is (Color::green) = 2; is d = 3; is pred = 4; is _ = 0;\n"
         "};\n"
-        "h: (c: Color, d: Color) -> bool = c is d || c is Color || c is (d);\n",
-        adt_options());
+        "h: (c: Color, d: Color) -> bool = c is d || c is Color || c is (d);\n");
     auto found = std::vector<std::string>{};
     for (const auto& value : result.diagnostics) {
         CHECK(value.code == "value-after-is");
@@ -216,7 +205,7 @@ TEST_CASE("an inspect with a wildcard needs no std::terminate", "[patterns]") {
         "f: (s: Shape) -> int = inspect s -> int {\n"
         "    is Shape::Circle = 1;\n"
         "    is _ = 0;\n"
-        "};\n", adt_options());
+        "};\n");
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find("\n    static_assert(requires { int{0}; }") != std::string::npos);
     CHECK(result.cpp1.find("std::terminate") == std::string::npos);
@@ -236,8 +225,7 @@ TEST_CASE("patterns need a wildcard wherever an inspect may match nothing",
         "};\n"
         "k: (s: Shape) -> int = inspect s -> int {\n"
         "    is Shape::Circle | Shape::Rect = 1; is Shape::Empty if true = 0;\n"
-        "};\n",
-        adt_options());
+        "};\n");
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE(result.diagnostics.size() == 6);
     for (auto index = std::size_t{0}; index < 5; ++index) {
@@ -263,14 +251,13 @@ TEST_CASE("patterns prove an inspect exhaustive wherever it appears", "[patterns
         "    return l(x);\n"
         "}\n"
         "h: (x: int) -> int = inspect x -> int { is _ as v = v; };\n"
-        "i: (p: std::pair<int, int>) -> int = inspect p -> int { is (a, b) as q = a + b; };\n",
-        adt_options());
+        "i: (p: std::pair<int, int>) -> int = inspect p -> int { is (a, b) as q = a + b; };\n");
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     CHECK(result.diagnostics.empty());
 }
 
 TEST_CASE("patterns bindings hide outer names", "[patterns]") {
-    auto options = adt_options();
+    auto options = cppfrontier::translation_options{};
     options.checked_arithmetic = true;
     const auto result = cppfrontier::test::translate_typed(
         "main: () = {\n"
@@ -295,7 +282,7 @@ TEST_CASE("@print prints beside an exhaustive inspect without a wildcard",
         "V: @print type = { x: int = 0; }\n"
         "E: @enum type = { a; b; }\n"
         "f: (e: E) -> int = inspect e -> int { is (E::a) = 1; is (E::b) = 2; };\n"};
-    const auto result = cppfrontier::translator{}.translate_source(source, adt_options());
+    const auto result = cppfrontier::translator{}.translate_source(source);
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.printed.find("V:/* @print */ type =") != std::string::npos);
 }
@@ -312,7 +299,7 @@ TEST_CASE("patterns prove an inspect of this exhaustive in a type with construct
         "    red; green;\n"
         "    go: (this) -> bool = inspect this -> bool { is (light::red) = false; is (light::green) = true; };\n"
         "}\n"};
-    const auto result = cppfrontier::test::translate_typed(source, adt_options());
+    const auto result = cppfrontier::test::translate_typed(source);
     CHECK(result.diagnostics.empty());
 }
 
@@ -323,8 +310,7 @@ TEST_CASE("an inspect of a subject declared with an alias of a sum type can be e
         "N: namespace = { C: type == Color; }\n"
         "S: type == Shape;\n"
         "f: (c: N::C) -> int = inspect c -> int { is (Color::red) = 1; is (Color::green) = 2; };\n"
-        "g: (s: S) -> int = inspect s -> int { is Shape::Empty = 0; };\n",
-        adt_options());
+        "g: (s: S) -> int = inspect s -> int { is Shape::Empty = 0; };\n");
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(result.diagnostics[0].code == "inspect-not-exhaustive");
@@ -335,7 +321,7 @@ TEST_CASE("an inspect of a subject declared with an alias of a sum type can be e
 
 TEST_CASE("a type subject's alternative tests every pattern and binds nothing",
           "[patterns][hunt]") {
-    auto options = adt_options();
+    auto options = cppfrontier::translation_options{};
     const auto source = [](std::string_view body) {
         return "#include <utility>\nf: <T> () -> int = " + std::string{body} + (body[0] == '{' ? "\n" : ";\n");
     };
@@ -369,8 +355,7 @@ TEST_CASE("an inspect of a name an enclosing alternative binds needs a wildcard"
     for (const auto* outer : {"is std::pair<int, int> as k", "is (k, _)", "is (_, k) if k > 0",
                               "is std::pair<int, int>(k, j)"}) {
         INFO(outer);
-        const auto result = cppfrontier::translator{}.translate_source(source(outer),
-                                                                      adt_options());
+        const auto result = cppfrontier::translator{}.translate_source(source(outer));
         REQUIRE(result.diagnostics.size() == 1);
         CHECK(result.diagnostics[0].code == "invalid-inspect");
         CHECK(result.diagnostics[0].span.begin.line == 8);
@@ -381,14 +366,14 @@ TEST_CASE("an inspect of a name an enclosing alternative binds needs a wildcard"
     // A binding of another name, and the alternative's pattern, keep the outer `k`.
     for (const auto* outer : {"is std::pair<int, int> as j", "is (j, _)"}) {
         INFO(outer);
-        CHECK(cppfrontier::translator{}.translate_source(source(outer), adt_options())
+        CHECK(cppfrontier::translator{}.translate_source(source(outer))
                   .diagnostics.empty());
     }
 }
 
 TEST_CASE("an inspect of a name a for-comprehension binds needs a wildcard",
           "[patterns][hunt]") {
-    auto options = adt_options();
+    auto options = cppfrontier::translation_options{};
     REQUIRE(options.experiments.enable("comprehension"));
     const auto source = [](const std::string& generators) {
         return std::string{types_source} + "f: (k: Color, xs: std::vector<int>) -> int = {\n"
@@ -414,22 +399,21 @@ TEST_CASE("a list pattern is a tuple pattern, which lists names and '_'",
         return "#include <utility>\nf: (p: std::pair<int, int>, b: int) -> int = inspect p -> int {\n"
                "    " + std::string{alternative} + "\n    is _ = 0;\n};\n";
     };
-    const auto only = [&](std::string_view alternative,
-                          const cppfrontier::translation_options& options) {
-        const auto result = cppfrontier::translator{}.translate_source(source(alternative), options);
+    const auto only = [&](std::string_view alternative) {
+        const auto result = cppfrontier::translator{}.translate_source(source(alternative));
         REQUIRE(result.diagnostics.size() == 1);
         return result.diagnostics[0];
     };
     for (const auto* alternative : {"is (1, 2) = 1;", "is (p.first, b) = 1;"}) {
         INFO(alternative);
-        CHECK(only(alternative, adt_options()).message ==
+        CHECK(only(alternative).message ==
               "a destructuring lists names and '_', as in 'is T(a, _)'");
     }
-    CHECK(only("is int | (1, b) = 1;", adt_options()).message ==
+    CHECK(only("is int | (1, b) = 1;").message ==
           "a destructuring cannot be combined with '|' patterns");
-    CHECK(only("is (a, b) if (a, b) = 1;", adt_options()).code == "comma-operator");
+    CHECK(only("is (a, b) if (a, b) = 1;").code == "comma-operator");
     for (const auto* alternative : {"is (a, b) = 1;", "is (a, _) = 1;"}) {
-        CHECK(cppfrontier::translator{}.translate_source(source(alternative), adt_options())
+        CHECK(cppfrontier::translator{}.translate_source(source(alternative))
                   .diagnostics.empty());
     }
 }
@@ -453,8 +437,7 @@ TEST_CASE("a binding 'as _' in an inspect pattern is not a deduced conversion ty
           "[patterns][hunt]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "f: (v: std::variant<int, long>) -> int = inspect v -> int {\n"
-        "    is int | long as _ = 1; is _ = 0; };\n",
-        adt_options());
+        "    is int | long as _ = 1; is _ = 0; };\n");
     for (const auto& issue : result.diagnostics) UNSCOPED_INFO(issue.code << ": " << issue.message);
     CHECK_FALSE(result.has_errors());
 }
@@ -464,8 +447,7 @@ TEST_CASE("an inspect with a syntax error in an alternative is not reported as m
     const auto result = cppfrontier::translator{}.translate_source(
         "Tree: @adt type = {\n    Leaf: (v: int);\n    Node: (l: int, r: int);\n}\n"
         "sum: (t: Tree) -> int = inspect t -> int {\n    is Tree::Leaf(v) = v;\n"
-        "    is Tree::Node(l, r) = l + (*);\n};\n",
-        adt_options());
+        "    is Tree::Node(l, r) = l + (*);\n};\n");
     for (const auto& issue : result.diagnostics) UNSCOPED_INFO(issue.message);
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(result.diagnostics.front().span.begin.line == 7);
@@ -478,8 +460,7 @@ TEST_CASE("patterns: an alternative naming the sum type itself covers every case
         "Light: @enum type = { red; green; }\n"
         "f: (e: E) -> int = inspect e -> int { is E::A = 1; is E = 2; };\n"
         "g: (l: Light) -> int = inspect l -> int { is (Light::red) = 1; is Light = 2; };\n"
-        "h: (e: E) -> int = inspect e -> int { is E::A = 1; };\n",
-        adt_options());
+        "h: (e: E) -> int = inspect e -> int { is E::A = 1; };\n");
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(result.diagnostics[0].code == "inspect-not-exhaustive");
@@ -496,8 +477,7 @@ TEST_CASE("patterns: an inspect of a capture of a sum type may list every case",
         "    n := :() -> int = inspect (e$) -> int { is E::A = 1; is E::B = 0; };\n"
         "    k := :() -> int = inspect e$ -> int { is E::A = 1; };\n"
         "    _ = m() + n() + k();\n"
-        "}\n",
-        adt_options());
+        "}\n");
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(result.diagnostics[0].code == "inspect-not-exhaustive");
@@ -512,8 +492,7 @@ TEST_CASE("patterns: a const type alternative covers as the type does",
         "f: (e: E) -> int = inspect e -> int { is E::A = 1; is const E = 2; };\n"
         "g: (e: E) -> int = inspect e -> int { is const E::A = 1; is const E::B = 2; };\n"
         "h: (l: Light) -> int = inspect l -> int { is (Light::red) = 1; is const Light = 2; };\n"
-        "k: (e: E) -> int = inspect e -> int { is const E::A = 1; };\n",
-        adt_options());
+        "k: (e: E) -> int = inspect e -> int { is const E::A = 1; };\n");
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(result.diagnostics[0].code == "inspect-not-exhaustive");
@@ -544,8 +523,7 @@ TEST_CASE("a destructuring after '|' is reported as one", "[patterns][hunt]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "A: type = { public a: int = 1; }\nB: type = { public a: int = 2; }\n"
         "main: () = {\n    v: std::variant<A, B> = A();\n"
-        "    x := inspect v -> int { is A | B(a) = a; is _ = 0; };\n}\n",
-        adt_options());
+        "    x := inspect v -> int { is A | B(a) = a; is _ = 0; };\n}\n");
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(result.diagnostics.front().message ==
           "a destructuring cannot be combined with '|' patterns");
@@ -578,8 +556,7 @@ TEST_CASE("an inspect covered by tuple patterns takes its subject apart, or does
             std::string{call} + "; }\n";
     };
     const auto run = [&](std::string_view call) {
-        const auto result = cppfrontier::translator{}.translate_source(source(call),
-                                                                       adt_options());
+        const auto result = cppfrontier::translator{}.translate_source(source(call));
         REQUIRE_FALSE(result.has_errors());
         return compile_and_run(result.cpp1, "patterns-tuple-coverage");
     };
@@ -598,8 +575,7 @@ TEST_CASE("outside a template, a tuple pattern whose subject cannot be taken apa
         "    is (x, y) = 1;\n"
         "    is _ = 0;\n"
         "};\n"
-        "main: () = { std::cout << f(1); }\n",
-        adt_options()).diagnostics;
+        "main: () = { std::cout << f(1); }\n").diagnostics;
     REQUIRE(diagnostics.size() == 1);
     CHECK(diagnostics.front().code == "invalid-inspect");
     CHECK(diagnostics.front().span.begin.line == 3);
@@ -615,15 +591,14 @@ TEST_CASE("an alternative's binding hides an outer name of the same name in its 
         "f: (x: std::variant<int, std::string>) -> int = {\n"
         "    m := 5;\n"
         "    return inspect x -> int { is int as m = :() -> int = m$ + 1;(); is _ = 0; };\n"
-        "}\n", adt_options());
+        "}\n");
     REQUIRE(captured.diagnostics.empty());
     INFO(captured.cpp1);
     CHECK(captured.cpp1.find("[_0 = m]") != std::string::npos);
     // A function expression that names the binding without capturing it is reported.
     const auto uncaptured = cppfrontier::translator{}.translate_source(
         "f: (x: std::variant<int, std::string>) -> int =\n"
-        "    inspect x -> int { is int as k = :() -> int = k;(); is _ = 0; };\n",
-        adt_options());
+        "    inspect x -> int { is int as k = :() -> int = k;(); is _ = 0; };\n");
     REQUIRE(uncaptured.diagnostics.size() == 1);
     CHECK(uncaptured.diagnostics[0].message.starts_with(
         "'k' is declared outside this function expression, which does not capture it"));

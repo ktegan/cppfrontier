@@ -1,0 +1,15 @@
+// @sealed (docs/language/sealed.md): a hierarchy is closed to the header that
+// declares it, so a type of a file that includes it cannot derive from it.
+// expect-error: 'Triangle' derives from the @sealed type 'Shape' but is not declared in its header
+#include "sealed_header_derived_error.h2"
+
+Triangle: type = {
+    this: Shape = ();
+    operator=: (out this) = {}
+    area: (override this) -> int = 3;
+}
+
+main: () = {
+    t: Triangle = ();
+    _ = t.area();
+}

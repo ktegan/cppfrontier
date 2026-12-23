@@ -381,7 +381,7 @@ collected in `upstream.patch` for submission upstream, the rest in
   also then. A check that `run()` makes before a `return` holds what the
   handler throws for the destructor to throw, so that it leaves the
   function rather than reaching a handler of a `try` in its body.
-- `is` and `as` for an `@adt` type (experiment `adt`), a type with a
+- `is` and `as` for an `@adt` type, a type with a
   `cpp2_adt_value()` returning a `std::variant`, look through it to that
   variant; `as` only to one of the variant's alternatives, so any other
   conversion is the general `as`, and `is` the type itself or a base is

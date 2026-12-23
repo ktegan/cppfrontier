@@ -1,6 +1,5 @@
-// Experiment sealed: an inspect of a @sealed type that misses a derived type,
+// @sealed (docs/language/sealed.md): an inspect of a @sealed type that misses a derived type,
 // and one that misses a case of a @sealed derived type.
-// flags: -experiment=sealed
 // errors-from: clang
 // expect-error: inspect of 'Shape' does not cover Square - add alternatives or 'is _'
 // expect-error: inspect of 'Node' does not cover Branch - add alternatives or 'is _'

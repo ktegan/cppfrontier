@@ -27,10 +27,8 @@ auto compile_and_run(const std::string& cpp1, const std::string& name) -> std::s
                                      std::chrono::seconds{10}).output;
 }
 
-auto translate(std::string_view source, bool enabled = true) -> cppfrontier::translation_result {
-    auto options = cppfrontier::translation_options{};
-    if (enabled) REQUIRE(options.experiments.enable("adt"));
-    return cppfrontier::translator{}.translate_source(std::string{source}, options);
+auto translate(std::string_view source) -> cppfrontier::translation_result {
+    return cppfrontier::translator{}.translate_source(std::string{source});
 }
 
 auto find_diagnostic(const cppfrontier::translation_result& result, std::string_view code)
@@ -54,7 +52,7 @@ constexpr auto shape_source = std::string_view{
 
 }
 
-TEST_CASE("@adt lowers cases to nested structs held in a variant", "[experiments][adt]") {
+TEST_CASE("@adt lowers cases to nested structs held in a variant", "[adt]") {
     const auto result = translate(shape_source);
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     INFO(result.cpp1);
@@ -77,7 +75,7 @@ TEST_CASE("@adt lowers cases to nested structs held in a variant", "[experiments
     CHECK(has("Shape::Shape(Rect _case) : _value(cpp2::impl::braced<std::variant<Circle, Rect, Empty>>(cpp2::move(_case))) {"));
 }
 
-TEST_CASE("@adt values are built, copied, compared and inspected", "[experiments][adt]") {
+TEST_CASE("@adt values are built, copied, compared and inspected", "[adt]") {
     const auto result = translate(
         std::string{shape_source} +
         "describe: (s: Shape) -> std::string = inspect s -> std::string {\n"
@@ -105,7 +103,7 @@ TEST_CASE("@adt values are built, copied, compared and inspected", "[experiments
           "circle 1.000000 3\nrect 6\nother 0\n110111110\n");
 }
 
-TEST_CASE("@adt diagnoses malformed, duplicate and missing cases", "[experiments][adt]") {
+TEST_CASE("@adt diagnoses malformed, duplicate and missing cases", "[adt]") {
     SECTION("a data member is not a case") {
         const auto result = translate("S: @adt type = {\n    x: int;\n}\n");
         const auto* found = find_diagnostic(result, "adt-case-form");
@@ -148,18 +146,11 @@ TEST_CASE("@adt diagnoses malformed, duplicate and missing cases", "[experiments
     }
 }
 
-TEST_CASE("@adt is unsupported unless the experiment is enabled", "[experiments][adt]") {
-    const auto result = translate(shape_source, false);
-    const auto* unsupported = find_diagnostic(result, "unsupported-metaclass");
-    REQUIRE(unsupported != nullptr);
-    CHECK(unsupported->message == "'@adt' requires '-experiment=adt'");
-}
-
-TEST_CASE("the cases of an unsupported @adt are not reported as missing bodies",
-          "[experiments][adt][hunt]") {
-    const auto result = translate("S: @adt type = {\n    A: (x: int);\n    B: ();\n}\n"
-                                  "T: @unknown type = { f: (this) -> int; }\n", false);
+TEST_CASE("the functions of an unsupported @trait are not reported as missing bodies",
+          "[adt][hunt]") {
+    const auto result = translate("S: @trait type = {\n    a: (this) -> int;\n    b: (this);\n}\n"
+                                  "T: @unknown type = { f: (this) -> int; }\n");
     REQUIRE(result.diagnostics.size() == 2);
-    CHECK(result.diagnostics[0].message == "'@adt' requires '-experiment=adt'");
+    CHECK(result.diagnostics[0].message == "'@trait' requires '-experiment=trait'");
     CHECK(result.diagnostics[1].message == "'@unknown' is not supported");
 }

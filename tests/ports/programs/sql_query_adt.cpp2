@@ -5,7 +5,7 @@
 // std::expected errors propagated by `?`, let-else and condition bindings,
 // a query plan as an @enum list, and a comprehension over rows.
 // Upstream: none of these experiments.
-// flags: -experiment=adt -experiment=try-operator -experiment=newtype -experiment=comprehension -experiment=type-operators
+// flags: -experiment=try-operator -experiment=newtype -experiment=comprehension -experiment=type-operators
 #include <iostream>
 #include <vector>
 #include <string>

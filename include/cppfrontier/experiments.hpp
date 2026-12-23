@@ -38,10 +38,6 @@ inline constexpr auto all_experiments = std::array{
                "that type",
                "none",
                {"trait"}},
-    experiment{"adt",
-               "adds the @adt metafunction, a sum type whose cases are nested types with fields, "
-               "held in a std::variant",
-               "none"},
     experiment{"try-operator",
                "adds the postfix '?' operator, which unwraps a std::expected or std::optional or "
                "returns its failure from the function",
@@ -75,10 +71,6 @@ inline constexpr auto all_experiments = std::array{
     experiment{"interface-defaults",
                "lets an @interface function have a body, which makes it virtual with that body "
                "as its default instead of pure virtual",
-               "none"},
-    experiment{"sealed",
-               "adds the @sealed metafunction, which closes a polymorphic hierarchy to this "
-               "translation unit so an inspect covering every derived type needs no 'is _'",
                "none"},
     experiment{"lazy",
                "adds 'name: lazy T = init;' at namespace or type scope, an object whose "

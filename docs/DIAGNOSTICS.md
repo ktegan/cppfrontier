@@ -15,9 +15,9 @@ that caused it.
 | Code | Reports | Rule |
 | --- | --- | --- |
 | `abstract-base-assignment` | (Clang) an abstract base set from one value with no assignment it declares from that value |  |
-| `adt-case-form` | an @adt case that is not a list of typed fields | [experiments/adt.md, Rules](experiments/adt.md#rules) |
-| `adt-duplicate-case` | an @adt case declared twice | [experiments/adt.md, Rules](experiments/adt.md#rules) |
-| `adt-empty` | an @adt with no case | [experiments/adt.md, Rules](experiments/adt.md#rules) |
+| `adt-case-form` | an @adt case that is not a list of typed fields | [language/adt.md, Rules](language/adt.md#rules) |
+| `adt-duplicate-case` | an @adt case declared twice | [language/adt.md, Rules](language/adt.md#rules) |
+| `adt-empty` | an @adt with no case | [language/adt.md, Rules](language/adt.md#rules) |
 | `ambiguous-call` | (Clang) a call that more than one overload matches equally well |  |
 | `anonymous-object` | an object with both an anonymous name and an anonymous type | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Anonymous objects |
 | `argument-conversion` | (Clang) an argument that does not convert to its parameter's type |  |
@@ -422,11 +422,11 @@ that caused it.
 | `return-value-mismatch` | a `return` with or without a value against the function's return type |  |
 | `rule-of-zero-base-initializer` | a @cpp1_rule_of_zero member before a base whose initializer cannot be held | [UPSTREAM_DIFFERENCES.md, Rejected where upstream accepts](UPSTREAM_DIFFERENCES.md#rejected-where-upstream-accepts) |
 | `rule-of-zero-special-member` | a @cpp1_rule_of_zero type with a copy, move or destructor |  |
-| `sealed-derived-scope` | a type derived from a @sealed type in another scope | [experiments/sealed.md, Rules and diagnostics](experiments/sealed.md#rules-and-diagnostics) |
-| `sealed-no-derived` | a @sealed type that nothing derives from | [experiments/sealed.md, Rules and diagnostics](experiments/sealed.md#rules-and-diagnostics) |
-| `sealed-not-polymorphic` | a @sealed type that is neither @polymorphic_base nor @interface | [experiments/sealed.md, Rules and diagnostics](experiments/sealed.md#rules-and-diagnostics) |
-| `sealed-scope` | a @sealed type outside namespace scope | [experiments/sealed.md, Rules and diagnostics](experiments/sealed.md#rules-and-diagnostics) |
-| `sealed-template` | a @sealed template | [experiments/sealed.md, Rules and diagnostics](experiments/sealed.md#rules-and-diagnostics) |
+| `sealed-derived-scope` | a type derived from a @sealed type in another scope | [LANGUAGE.md, Metafunctions](LANGUAGE.md#metafunctions): `@sealed` |
+| `sealed-no-derived` | a @sealed type that nothing derives from | [language/sealed.md, Rules and diagnostics](language/sealed.md#rules-and-diagnostics) |
+| `sealed-not-polymorphic` | a @sealed type that is neither @polymorphic_base nor @interface | [language/sealed.md, Rules and diagnostics](language/sealed.md#rules-and-diagnostics) |
+| `sealed-scope` | a @sealed type outside namespace scope | [language/sealed.md, Rules and diagnostics](language/sealed.md#rules-and-diagnostics) |
+| `sealed-template` | a @sealed template | [language/sealed.md, Rules and diagnostics](language/sealed.md#rules-and-diagnostics) |
 | `shift-count` | (Clang) a shift by an integer literal that is negative or not less than the width of the promoted left operand | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Shift counts |
 | `signature-on-object` | a contract or `throws` on an object | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Signature order |
 | `signature-order` | `throws`, `->` or a contract out of order in a function signature | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Signature order |

@@ -12,15 +12,9 @@
 
 namespace {
 
-auto sealed_options() -> cppfrontier::translation_options {
-    auto options = cppfrontier::translation_options{};
-    REQUIRE(options.experiments.enable("sealed"));
-    return options;
-}
-
 // The translation of `source`, with the typed checks when it has no errors.
 auto translate(const std::string& source) -> cppfrontier::translation_result {
-    return cppfrontier::test::translate_typed(source, sealed_options());
+    return cppfrontier::test::translate_typed(source);
 }
 
 struct compile_result final {
@@ -90,7 +84,7 @@ constexpr auto main_source = std::string_view{
 }
 
 TEST_CASE("@sealed makes the base's constructors private with its derived types as friends",
-          "[experiments][sealed]") {
+          "[sealed]") {
     const auto result = translate(std::string{shapes_source});
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     INFO(result.cpp1);
@@ -136,10 +130,9 @@ TEST_CASE("@sealed makes the base's constructors private with its derived types 
 }
 
 TEST_CASE("@sealed hierarchies run with an exhaustive inspect and reject outside derivation",
-          "[experiments][sealed]") {
+          "[sealed]") {
     const auto result = cppfrontier::translator{}.translate_source(
-        std::string{shapes_source} + std::string{describe_source} + std::string{main_source},
-        sealed_options());
+        std::string{shapes_source} + std::string{describe_source} + std::string{main_source});
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     INFO(result.cpp1);
     REQUIRE(result.diagnostics.empty());
@@ -161,7 +154,7 @@ TEST_CASE("@sealed hierarchies run with an exhaustive inspect and reject outside
 }
 
 TEST_CASE("@sealed inspect lists the missing derived types",
-          "[experiments][sealed]") {
+          "[sealed]") {
     const auto source = std::string{shapes_source} +
         "name: (s: Shape) -> std::string = inspect s -> std::string {\n"
         "    is Circle = \"circle\";\n"
@@ -180,24 +173,8 @@ TEST_CASE("@sealed inspect lists the missing derived types",
     CHECK(on.diagnostics[1].span.begin.line == 20);
 }
 
-TEST_CASE("@sealed is unsupported without the experiment", "[experiments][sealed]") {
-    const auto off = cppfrontier::translator{}.translate_source(std::string{shapes_source});
-    REQUIRE(off.has_errors());
-    CHECK(find_diagnostic(off, "unsupported-metaclass") != nullptr);
-    CHECK(off.cpp1.empty());
-
-    // Without it a @sealed type is not a sum type, and the missing
-    // `is _` that follows from it is not reported.
-    auto options = cppfrontier::translation_options{};
-    const auto patterns = cppfrontier::translator{}.translate_source(
-        std::string{shapes_source} + std::string{describe_source}, options);
-    CHECK(find_diagnostic(patterns, "unsupported-metaclass") != nullptr);
-    CHECK(find_diagnostic(patterns, "inspect-not-exhaustive") == nullptr);
-    CHECK(find_diagnostic(patterns, "invalid-inspect") == nullptr);
-}
-
 TEST_CASE("@sealed counts a derived type spelling its base qualified",
-          "[experiments][sealed]") {
+          "[sealed]") {
     // `this: geo::Shape` in Shape's scope is a case and a friend.
     const auto result = translate(
         "geo: namespace = {\n"
@@ -218,7 +195,7 @@ TEST_CASE("@sealed counts a derived type spelling its base qualified",
 }
 
 TEST_CASE("@sealed diagnoses non-polymorphic, template, childless and misplaced types",
-          "[experiments][sealed]") {
+          "[sealed]") {
     const auto result = translate(
         std::string{shapes_source} +
         "Plain: @sealed type = { x: int; }\n"
@@ -255,7 +232,7 @@ TEST_CASE("@sealed diagnoses non-polymorphic, template, childless and misplaced 
 }
 
 TEST_CASE("@sealed finds a derived type whose base a using-declaration names",
-          "[experiments][sealed][hunt]") {
+          "[sealed][hunt]") {
     const auto result = translate(
         "lib: namespace = {\n"
         "    Shape: @sealed @polymorphic_base type = { area: (virtual this) -> double; }\n"
@@ -270,7 +247,7 @@ TEST_CASE("@sealed finds a derived type whose base a using-declaration names",
     CHECK(odd->span.begin.line == 7);
 }
 
-TEST_CASE("@sealed rejects a type nested in a type", "[experiments][sealed]") {
+TEST_CASE("@sealed rejects a type nested in a type", "[sealed]") {
     // `friend Circle;` in `Outer::Shape` could not name the later `Outer::Circle`.
     const auto result = translate(
         "Outer: type = {\n"
@@ -284,7 +261,7 @@ TEST_CASE("@sealed rejects a type nested in a type", "[experiments][sealed]") {
 }
 
 TEST_CASE("@sealed inspect is covered by an alternative of the sealed base itself",
-          "[experiments][sealed][hunt]") {
+          "[sealed][hunt]") {
     const auto result = translate(
         "Shape: @sealed @polymorphic_base type = { }\n"
         "Circle: type = { this: Shape = (); }\n"

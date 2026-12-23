@@ -3,7 +3,6 @@
 // arguments, in a template and in a specialization; inside the template its
 // own parameters, Opt<T>, or its name alone name the subject `this`'s type,
 // and an alias names the specialization it aliases.
-// flags: -experiment=adt
 #include <iostream>
 
 Opt: @adt <T> type = {

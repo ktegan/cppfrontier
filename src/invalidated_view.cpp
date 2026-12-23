@@ -2592,7 +2592,7 @@ private:
                           (local->carried && reader.context.loop_diagnostics != nullptr))) {
                 report_use(entry, *local, token_at(text, node.first, reader.statement), reader.context);
             }
-            else if (&node != reader.assigned && local->reference) report_referred(entry, *local, text, node, reader, part);
+            else if (&node != reader.assigned && local->reference) report_referred(*entry, *local, text, node, reader, part);
             if (local->reference) {
                 result.in = local->held;
                 if (result.in.empty()) result.in.push_back(loan{entry, "", 0});
@@ -2617,10 +2617,11 @@ private:
     }
 
     // Reports the use `node` of the reference `entry` to a borrow, or to an
-    // object with borrows, of a followed local whose borrows are not valid.
-    auto report_referred(const scope_entry* entry, const view_local& local, const expression_text& text,
+    // object with borrows, of a followed local whose borrows are not valid,
+    // unless a use of that local is reported.
+    auto report_referred(const scope_entry& entry, const view_local& local, const expression_text& text,
                          const expression& node, const reading& reader, use part) -> void {
-        const auto type = declared_type(*entry);
+        const auto type = declared_type(entry);
         if (!type) return;
         const auto object = info(*type).reference ? info(*type).pointee : type;
         if (!object || (borrow(*object) ? part == use::field : !info(*object).may_refer || part != use::whole)) return;
@@ -2629,7 +2630,7 @@ private:
             if (owner == nullptr || !(owner->borrow || owner->holder) || owner->state == validity::valid) continue;
             auto referred = *owner;
             referred.name = local.name;
-            report_use(entry, referred, token_at(text, node.first, reader.statement), reader.context);
+            report_use(value.root, referred, token_at(text, node.first, reader.statement), reader.context);
             return;
         }
     }

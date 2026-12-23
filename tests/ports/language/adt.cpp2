@@ -1,7 +1,6 @@
-// Experiment adt (docs/EXPERIMENTS.md): an @adt type's bodyless function
+// @adt (docs/language/adt.md): an @adt type's bodyless function
 // members are its cases, nested types held in a std::variant, which `is`,
 // `as` and `inspect` see through.
-// flags: -experiment=adt
 #include <iostream>
 #include <string>
 #include <vector>

@@ -6,7 +6,6 @@
 // concept tests the subject's own type, so its binding is the subject; an
 // alternative that binds a list of types and concepts is left out where
 // every test fails statically.
-// flags: -experiment=adt
 #include <iostream>
 #include <string>
 #include <variant>

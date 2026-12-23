@@ -73,8 +73,6 @@ main: () = {
 }
 ```
 
-(with `-experiment=adt`, for the `@adt` type)
-
 Output:
 
 ```
@@ -146,7 +144,9 @@ declaration it spells, and parses the block as a nested body.
 - The names are references into the value, as condition and `inspect`
   bindings are: the value is not moved while a name is used, a definite
   last use of `name` forwards it (`CPP2_FORWARD(n)`), and destructured
-  names are never moved.
+  names are never moved. A change that ends the value is reported at the
+  next use of a name
+  ([`invalidated-view`](invalidated-view.md#names-bound-by-patterns)).
 - The flow analyses see the block as a path that leaves the scope: a local
   initialized only in the block is uninitialized after the statement, a
   move in the block does not reach the code after it, and a definite last

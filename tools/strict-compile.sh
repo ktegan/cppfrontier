@@ -39,7 +39,7 @@ OUT=${OUT:-$REPO/build/corpus/strict-$(basename "$CXX")${STDLIB:+-$STDLIB}}
 FAST="pure2-hello pure2-types-basics pure2-types-inheritance pure2-types-ordering-via-meta-functions
   pure2-bugfix-for-memberwise-base-assignment pure2-inspect-fallback-with-variant-any-optional
   pure2-contracts pure2-bounds-safety-span pure2-union mixed-parameter-passing mixed-bounds-check
-  mixed-string-interpolation ports/basics/hello ports/experiments/condition_bindings
+  mixed-string-interpolation ports/basics/hello ports/language/condition_bindings
   ports/experiments/comprehension ports/safety/nonnegative_literal_comparisons"
 
 # Known results, one per line: "<name> <kind>[ <compiler>]: <reason>", where the kind
@@ -89,7 +89,7 @@ ports/language/loop_label_reuse -Wunused-variable: user text: an unused loop par
 ports/language/inspect_value_lambda_members -Wunused-private-field clang++: user text: an unused member
 ports/language/metafunction_nesting -Wmissing-braces clang++: user text: `(4)` is grouping, so the member's braces are elided
 ports/language/condition_bindings_templates -Wmissing-field-initializers: `as` initializes an aggregate as `C{x}`, as upstream's does
-ports/experiments/patterns_templates -Wmissing-field-initializers: `as` initializes an aggregate as `C{x}`, as upstream's does
+ports/language/patterns_templates -Wmissing-field-initializers: `as` initializes an aggregate as `C{x}`, as upstream's does
 ports/language/move_this_inspect -Wsign-compare: user text: `is 5` compares an unsigned subject with a signed value, as `==` does
 ports/language/unchecked_subscript_calls -Wsign-compare: user text: `is 3` compares an unsigned subject with a signed value, as `==` does
 ports/compiletime/constexpr-deferred -Wignored-qualifiers: user text: a `const int` named return value

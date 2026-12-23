@@ -2279,6 +2279,11 @@ these differences.
 
 ## Metafunctions
 
+- `@adt` declares a sum type whose cases have fields
+  ([language/adt.md](language/adt.md)), and `@sealed` closes a polymorphic
+  hierarchy, so an `inspect` that names every derived type needs no `is _`
+  ([language/sealed.md](language/sealed.md)). Upstream has neither
+  (`adt_metafunction` and `sealed_metafunction` ports).
 - An argument a metafunction does not read is `metafunction-argument`, as
   the `T` of `@value<T> type` written for `@value <T> type`, or `@enum<u8,
   i32>`'s `i32`, and `@struct` takes only `noforward`; upstream ignores it

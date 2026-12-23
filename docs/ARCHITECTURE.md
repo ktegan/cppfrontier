@@ -231,7 +231,7 @@ The project, its namespace, include paths and targets are named
   visitor framework.
 - `src/reflection.cpp`: the metafunction registry (a table of name and
   applier) and the built-in metafunctions. `@enum`, `@flag_enum`, `@union`
-  and `@adt` (experiment `adt`) generate their members as Cpp2 text like
+  and `@adt` generate their members as Cpp2 text like
   upstream, parsed into ordinary IR members, and unregistered metaclasses are
   diagnosed. `@newtype`, `@quantity` and `@unit` (experiment `newtype`) do the
   same; `@unit` makes its type an alias of `cpp2::quantity` from

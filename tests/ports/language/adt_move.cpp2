@@ -1,8 +1,7 @@
-// Experiment adt: cases are @structs, so a case may hold a move-only field,
+// @adt (docs/language/adt.md): cases are @structs, so a case may hold a move-only field,
 // such as a std::unique_ptr of the type itself, and the type moves as Cpp1
 // does. An @adt @value default-constructs to its first case and orders its
 // cases.
-// flags: -experiment=adt
 #include <iostream>
 #include <memory>
 #include <utility>

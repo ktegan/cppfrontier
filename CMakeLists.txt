@@ -289,7 +289,7 @@ add_executable(cppfrontier-tests
   tests/unit/destructuring_test.cpp
   tests/unit/experiment_given_test.cpp
   tests/unit/experiment_trait_test.cpp
-  tests/unit/experiment_adt_test.cpp
+  tests/unit/adt_test.cpp
   tests/unit/patterns_test.cpp
   tests/unit/condition_bindings_test.cpp
   tests/unit/let_else_test.cpp
@@ -304,7 +304,7 @@ add_executable(cppfrontier-tests
   tests/unit/experiment_integer_narrowing_test.cpp
   tests/unit/invalidated_view_test.cpp
   tests/unit/experiment_interface_defaults_test.cpp
-  tests/unit/experiment_sealed_test.cpp
+  tests/unit/sealed_test.cpp
   tests/unit/experiment_lazy_test.cpp
   tests/unit/experiment_comprehension_test.cpp
   tests/unit/experiment_type_operators_test.cpp

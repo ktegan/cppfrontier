@@ -2509,25 +2509,21 @@ TEST_CASE("a mixed 'is' and 'as' or a missing 'is _' is not reported after a dro
     CHECK(rejects_once("total: <> (xs: std::vector<int>) -> int = {\n    i := 0;\n"
                        "    while i < xs.ssize() && xs[i] is int as o next i++ { }\n"
                        "    return 0;\n}\n", "empty-template-parameter-list", 1, 8));
-    auto options = cppfrontier::translation_options{};
-    REQUIRE(options.experiments.enable("adt"));
     const auto result = cppfrontier::translator{}.translate_source(
         "Tree: requiresadt type = {\n    Leaf: (v: int);\n    Node: (n: int);\n}\n"
         "sum: (t: Tree) -> int = inspect t -> int {\n    is Tree::Leaf(v) = v;\n"
-        "    is Tree::Node(n) = n;\n};\n", options);
+        "    is Tree::Node(n) = n;\n};\n");
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(result.diagnostics.front().span.begin.line == 1);
 }
 
 TEST_CASE("a missing 'is _' is not reported after a metafunction fails",
           "[validation][recovery][hunt]") {
-    auto options = cppfrontier::translation_options{};
-    REQUIRE(options.experiments.enable("adt"));
     const auto result = cppfrontier::translator{}.translate_source(
         "Shape: @adt type = {\n    Circle: (r: double);\n    Circle: (r: double);\n"
         "    Rect: (w: double);\n}\n"
         "a: (s: Shape) -> int = inspect s -> int { is Shape::Circle = 1; is Shape::Rect = 2; };\n"
-        "b: (s: Shape) -> int = inspect s -> int { is Shape::Rect = 2; };\n", options);
+        "b: (s: Shape) -> int = inspect s -> int { is Shape::Rect = 2; };\n");
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(result.diagnostics.front().code == "adt-duplicate-case");
 }
@@ -2681,12 +2677,10 @@ TEST_CASE("a missing ';' after a function expression is reported at its end",
 
 TEST_CASE("a missing 'is _' is not reported after a syntax error in a member of an @adt",
           "[validation][recovery][hunt]") {
-    auto options = cppfrontier::translation_options{};
-    REQUIRE(options.experiments.enable("adt"));
     const auto result = cppfrontier::translator{}.translate_source(
         "Shape: @adt type = {\n    Circle: (r: double);\n    Rect: w: double, h: double);\n}\n"
         "area: (s: Shape) -> int = inspect s -> int {\n    is Shape::Circle = 1;\n"
-        "    is Shape::Rect = 2;\n};\n", options);
+        "    is Shape::Rect = 2;\n};\n");
     for (const auto& issue : result.diagnostics) UNSCOPED_INFO(issue.message);
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(result.diagnostics.front().span.begin.line == 3);

@@ -644,7 +644,7 @@ unit:
   ([`experiments/exclusivity.md`](experiments/exclusivity.md)).
 - `-checked-arithmetic` lowers every arithmetic operator to a helper whose
   overloads check integer operands and apply the plain operator to others.
-- `inspect` patterns, and `sealed`, check exhaustiveness with the type Clang gives
+- `inspect` patterns check exhaustiveness with the type Clang gives
   the subject, in each instantiation, and the declaration Clang binds each
   pattern to, so `is Opt<int>::some` covers no case of an `Opt<double>`. A
   case that is a class template is never covered. With `-translate-only`

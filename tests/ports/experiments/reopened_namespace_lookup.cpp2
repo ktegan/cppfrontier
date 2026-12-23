@@ -4,7 +4,7 @@
 // from it, and a non-member `++` the type of its operand, which cannot be
 // copied, so it gets no postfix form. `outer::inner` is found the same way
 // when each of its declarations is in a separate declaration of `outer`.
-// flags: -experiment=delegate -experiment=sealed
+// flags: -experiment=delegate
 #include <iostream>
 #include <string>
 

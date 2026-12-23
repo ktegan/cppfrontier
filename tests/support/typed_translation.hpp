@@ -21,7 +21,7 @@ inline auto clang_session_for_tests() -> const clang_session& {
 
 // The translation of `source` with, when it has no errors, the typed checks'
 // diagnostics on Clang's facts of it added in source order.
-inline auto translate_typed(const std::string& source, translation_options options) -> translation_result {
+inline auto translate_typed(const std::string& source, translation_options options = {}) -> translation_result {
     auto result = translator{}.translate_source(source, options);
     if (result.has_errors()) return result;
     const auto bound = bind_translation(clang_session_for_tests(), result.lowered, "typed.cpp");
@@ -40,7 +40,7 @@ inline auto translate_typed(const std::string& source, translation_options optio
 
 // Clang's diagnostics on the translation of `source`, phrased for Cpp2, as
 // the CLI reports them for the file `path` (`x.cpp2`, or `x.h2` for a header).
-inline auto compile_phrased(const std::string& source, translation_options options, const std::string& path = "typed.cpp2")
+inline auto compile_phrased(const std::string& source, translation_options options = {}, const std::string& path = "typed.cpp2")
     -> compiled_translation {
     options.source_path = path;
     if (path.ends_with(".h2")) options.header_guard = "TYPED_H_CPP2";
