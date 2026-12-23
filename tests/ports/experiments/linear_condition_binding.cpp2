@@ -1,0 +1,33 @@
+// Experiments linear and condition-bindings: a binding refers into its
+// subject, so one into a value the function owns is consumed with `move h`,
+// and one into an `in` parameter views a value that the caller consumes.
+// flags: -experiment=linear -experiment=condition-bindings
+#include <iostream>
+#include <variant>
+
+Handle: @linear type = {
+    public id: int;
+    operator=: (out this, id_: int) = { id = id_; }
+    release: (move this) = { }
+}
+
+V: type == std::variant<int, Handle>;
+
+close: (move h: Handle) = {
+    std::cout << "close (h.id)$\n";
+    h.release();
+}
+
+view: (v: V) = {
+    if v is Handle as h { std::cout << "view (h.id)$\n"; }
+}
+
+owned: (move v: V) = {
+    if v is Handle as h { close(move h); }
+}
+
+main: () = {
+    v: V = Handle(3);
+    view(v);
+    owned(move v);
+}

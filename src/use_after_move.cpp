@@ -51,7 +51,7 @@ struct move_local final {
     // An `inout` or `out` parameter, whose value is the caller's: a linear
     // one must not be left moved from.
     bool borrowed = false;
-    // A let-else name, a reference into its value, which only `move` moves.
+    // A let-else name or a condition binding, a reference into its value, which only `move` moves.
     bool refers = false;
     // A capture `x$` of the function expression being analyzed, which its
     // closure holds for every call: a linear one is not consumed in the body.
@@ -176,26 +176,42 @@ auto same_position(const source_span& left, const source_span& right) -> bool {
     return left.begin.line == right.begin.line && left.begin.column == right.begin.column;
 }
 
-// What the let-else name `entry` refers into, by the name its value leads
-// with: an object the function owns (a temporary, a local, or a `copy`,
-// `move` or `forward` parameter), a const one (an `in` parameter, `this`
+// The value that `entry` refers into when it is a let-else name or a
+// condition binding, or null.
+auto referred_value(const scope_entry& entry)
+    -> std::pair<const expression_text*, const expression*> {
+    if (entry.declaring_statement == nullptr || entry.declared_parameter != nullptr) return {};
+    if (const auto* initializer = let_else_initializer(*entry.declaring_statement)) {
+        const auto& tree = initializer->tree();
+        return {&tree, &tree.root.children.front().children[0]};
+    }
+    const auto* condition = condition_of(*entry.declaring_statement);
+    if (condition == nullptr || condition->empty()) return {};
+    const auto& tree = condition->tree();
+    return {&tree, bound_subject(tree, tree.root, entry.name).first};
+}
+
+// What `entry`, a let-else name or a condition binding, refers into, by the
+// name its value leads with: an object the function owns (a temporary, a
+// local, or a `copy`, `move` or `forward` parameter), a const one (an `in` parameter, `this`
 // included), or another the function does not own, such as a dereferenced
 // pointer's. A local that refers into another object, a let-else name, a
 // condition binding or a reference, refers into what that object is.
-enum class let_else_referent : std::uint8_t { owned, constant, borrowed };
+enum class binding_referent : std::uint8_t { owned, constant, borrowed };
 
-auto let_else_referent_of(const scope_entry& entry, const scope_model& scopes)
-    -> let_else_referent {
+auto binding_referent_of(const scope_entry& entry, const scope_model& scopes)
+    -> binding_referent {
     const auto& declaring = *entry.declaring_statement;
-    const auto& tree = let_else_initializer(declaring)->tree();
-    const auto* value = &tree.root.children.front().children[0];
+    const auto referred = referred_value(entry);
+    const auto& tree = *referred.first;
+    const auto* value = referred.second;
     while (value->kind == expression_kind::member || value->kind == expression_kind::subscript ||
            (value->kind == expression_kind::postfix && tree.tokens[value->op].text != "*") ||
            (value->kind == expression_kind::group && value->children.size() == 1)) {
         value = &value->children.front();
     }
-    if (value->kind == expression_kind::postfix) return let_else_referent::borrowed;
-    if (value->kind != expression_kind::name) return let_else_referent::owned;
+    if (value->kind == expression_kind::postfix) return binding_referent::borrowed;
+    if (value->kind != expression_kind::name) return binding_referent::owned;
     auto name = tree.tokens[value->first].text;
     const auto* found = scopes.lookup(name, scopes.at(declaring));
     for (const auto* from = &entry; found != nullptr && found != from &&
@@ -206,19 +222,19 @@ auto let_else_referent_of(const scope_entry& entry, const scope_model& scopes)
         found = scopes.lookup(name, scopes.at(*found->declaring_statement));
     }
     if (found == nullptr) {
-        return name == "this" ? let_else_referent::borrowed : let_else_referent::owned;
+        return name == "this" ? binding_referent::borrowed : binding_referent::owned;
     }
     if (const auto* parameter = found->declared_parameter) {
         if (is_this_parameter(*parameter) || parameter->passing == passing_style::in) {
-            return let_else_referent::constant;
+            return binding_referent::constant;
         }
         return parameter->passing == passing_style::inout ||
                 parameter->passing == passing_style::out
-            ? let_else_referent::borrowed : let_else_referent::owned;
+            ? binding_referent::borrowed : binding_referent::owned;
     }
     return found->kind == scope_model::entry_kind::object &&
             found->declaring_statement != nullptr && !found->is_static_or_alias
-        ? let_else_referent::owned : let_else_referent::borrowed;
+        ? binding_referent::owned : binding_referent::borrowed;
 }
 
 // Whether `passing` hands the argument's value to the callee.
@@ -337,11 +353,7 @@ public:
         local.captured = entry.declared_capture != nullptr;
         local.name = flow::local_name(entry);
         local.loop_depth = loop_depth;
-        const auto* destructuring = entry.declaring_statement != nullptr
-            ? std::get_if<statement::destructuring_form>(&entry.declaring_statement->form)
-            : nullptr;
-        local.refers = (form != nullptr && form->is_let_else) ||
-            (destructuring != nullptr && destructuring->is_let_else);
+        local.refers = referred_value(entry).second != nullptr;
         local.named_return = flow::is_named_return(entry);
         const auto passing = parameter != nullptr ? parameter->passing : passing_style::move;
         // A statement parameter has an initializer.
@@ -350,12 +362,12 @@ public:
                 (form != nullptr && form->declaration && form->declaration->initializer.empty())
             ? value_state::empty : value_state::assigned;
         // An `in` parameter is a const reference, which a move copies; so is a
-        // let-else name into a const value. Only a let-else name into an owned
-        // value must be consumed.
-        const auto referent = local.refers ? let_else_referent_of(entry, scopes_)
-                                           : let_else_referent::owned;
+        // let-else name or a condition binding into a const value. Only one into
+        // an owned value must be consumed.
+        const auto referent = local.refers ? binding_referent_of(entry, scopes_)
+                                           : binding_referent::owned;
         if (entry.is_static_or_alias || passing == passing_style::in ||
-            referent == let_else_referent::constant) {
+            referent == binding_referent::constant) {
             return;
         }
         local.borrowed = passing == passing_style::inout || passing == passing_style::out;
@@ -372,7 +384,7 @@ public:
             return;
         }
         // `that` is not followed as linear: a move function hands its obligation to `this`.
-        decide(local, *type, !local.named_return && referent == let_else_referent::owned &&
+        decide(local, *type, !local.named_return && referent == binding_referent::owned &&
                                  entry.name != "that");
     }
 
@@ -880,9 +892,9 @@ private:
         if (!type) return;
         // The facts of a path are shared until edited; the decision holds on every path.
         auto& local = const_cast<move_facts&>(facts).moves.edit(&entry);
-        const auto referent = local.refers ? let_else_referent_of(entry, scopes_)
-                                           : let_else_referent::owned;
-        decide(local, *type, !local.named_return && referent == let_else_referent::owned &&
+        const auto referent = local.refers ? binding_referent_of(entry, scopes_)
+                                           : binding_referent::owned;
+        decide(local, *type, !local.named_return && referent == binding_referent::owned &&
                                  entry.name != "that");
     }
 
@@ -969,7 +981,7 @@ private:
                 const auto deferred = context.defer_entry != nullptr &&
                     context.defer_entry->moves.contains(entry);
                 const auto reason = !deferred && local.refers
-                    ? local.name + " refers into its let-else value"
+                    ? local.name + " refers into the value it was bound to"
                     : std::string{deferred ? "a defer body" : "a loop"} + " does not move " +
                         local.name + ", which is declared outside it";
                 context.diagnostics->push_back({"linear-not-consumed", diagnostic_severity::error,

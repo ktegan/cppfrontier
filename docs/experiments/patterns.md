@@ -212,6 +212,8 @@ read as the binding only after a pattern.
   pattern, or a destructuring `is T(a, b)` of a `T` that is none of these,
   is `invalid-inspect` (reported by Clang, which checks the structured
   binding even where it is left out).
+- `use-after-move` and `linear` do not follow a move out of an
+  alternative's binding, whose scope is one guard and value.
 - `is A | B` matches if either test does. Each part is a type or a value,
   read by the same rule as the first pattern, so `is (1) | (2) | 3` lists
   values. With `as c` it binds the subject itself, since there is no single

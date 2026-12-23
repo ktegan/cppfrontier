@@ -25,6 +25,7 @@
 #include "declaration_order.hpp"
 #include "generated_members.hpp"
 #include "mentions.hpp"
+#include "no_return.hpp"
 #include "operator_calls.hpp"
 #include "parser_context.hpp"
 
@@ -1768,11 +1769,48 @@ auto begin_condition_operand(const lowering_options& options, line_text& output,
     line = operand_line;
 }
 
+// Whether `body` never completes normally: it ends with a jump, a `throw`, a
+// call of a standard function that does not return, or a block, `try` or `if`
+// whose every branch does.
+auto leaves(const statement_list& body) -> bool {
+    if (body.empty()) return false;
+    const auto& last = *body.back();
+    switch (last.kind) {
+    case statement_kind::return_statement:
+    case statement_kind::break_statement:
+    case statement_kind::continue_statement:
+        return true;
+    case statement_kind::expression: {
+        const auto& text = last.as<statement::expression_form>().text;
+        if (text.empty()) return false;
+        const auto& tree = text.tree();
+        // A name that `std::` begins is no declaration of the program.
+        return (!tree.tokens.empty() && tree.tokens.front().text == "throw") ||
+            calls_no_return(tree, {}, [](std::string name) {
+                return name.starts_with("std::") || name.starts_with("::std::")
+                    ? std::optional{std::move(name)} : std::nullopt;
+            });
+    }
+    case statement_kind::block:
+    case statement_kind::try_statement:
+    case statement_kind::unsafe_block: {
+        const auto& block = last.as<statement::block_form>();
+        return leaves(block.body) &&
+            std::ranges::all_of(block.handlers, [](const auto& handler) { return leaves(handler.body); });
+    }
+    case statement_kind::if_statement: {
+        const auto& branch = last.as<statement::if_form>();
+        return leaves(branch.body) && leaves(branch.else_body);
+    }
+    default:
+        return false;
+    }
+}
+
 // An `if` whose condition binds (experiment `condition-bindings`): a nested
 // `if` for each pattern test and each run of other operands, and with an
-// `else`, a flag that the body sets. A body that ends with `return`, `break` or
-// `continue` needs no flag: the `else` body follows the nested `if`s, so the Cpp1
-// compiler sees when both end.
+// `else`, a flag that the body sets. A body that `leaves` needs no flag: the
+// `else` body follows the nested `if`s, so the Cpp1 compiler sees when both end.
 auto render_bound_if(const statement& statement, const cpp1_expression_options& condition_options,
                      line_text& output, int depth, lowering_options& expression_options,
                      const loop_context* loop) -> void {
@@ -1784,11 +1822,7 @@ auto render_bound_if(const statement& statement, const cpp1_expression_options& 
         form.condition, condition_options,
         std::string{generated_name_prefix} + "subject_" + suffix + "_");
     const auto has_else = !form.else_body.empty();
-    const auto body_jumps = !form.body.empty() &&
-        (form.body.back()->kind == statement_kind::return_statement ||
-         form.body.back()->kind == statement_kind::break_statement ||
-         form.body.back()->kind == statement_kind::continue_statement);
-    const auto flagged = has_else && !body_jumps;
+    const auto flagged = has_else && !leaves(form.body);
     // An else-if continues the enclosing `} else ` line. The temporaries a
     // subject refers into live in the wrapping block.
     const auto wrap = has_else || form.is_else_if ||

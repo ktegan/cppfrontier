@@ -124,10 +124,20 @@ TEST_CASE("an else runs when the body's flag is unset, and needs none after a ju
         "    else { r = 1; }\n"
         "    return r;\n"
         "}\n"
-        "main: () = { std::cout << f(3) << g(4) << g(\"x\"); }\n");
+        "h: (v: std::variant<int, std::string>, b: bool) -> int = {\n"
+        "    if v is int as n { if b { return n; } else { throw(1); } }\n"
+        "    else { return 0; }\n"
+        "}\n"
+        "k: (v: std::variant<int, std::string>) -> int = {\n"
+        "    if v is int as n { { std::exit(n); } }\n"
+        "    else { return 0; }\n"
+        "}\n"
+        "main: () = { std::cout << f(3) << g(4) << g(\"x\") << h(5, true) << k(\"x\"); }\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
     CHECK_FALSE(contains(result, "__cpp2_matched_4_5"));
+    CHECK_FALSE(contains(result, "__cpp2_matched_14_5"));
+    CHECK_FALSE(contains(result, "__cpp2_matched_18_5"));
     CHECK(contains(result,
         "        bool __cpp2_matched_9_5 = false;\n"));
     CHECK(contains(result,
@@ -137,7 +147,7 @@ TEST_CASE("an else runs when the body's flag is unset, and needs none after a ju
         "            }\n"
         "        }\n"
         "        if (!__cpp2_matched_9_5) {\n"));
-    // Both branches of `f` return, which -Wreturn-type sees.
+    // Both branches of `f`, `h` and `k` leave, which -Wreturn-type sees.
     const auto compiler = std::string{CPPFRONTIER_GXX};
     if (compiler.empty()) SKIP("g++ is unavailable");
     const auto scratch = test_support::scratch_dir("cppfrontier-condition-bindings");
@@ -148,7 +158,7 @@ TEST_CASE("an else runs when the body's flag is unset, and needs none after a ju
         scratch, std::chrono::seconds{60});
     INFO("compiler output: " << compiled.output);
     CHECK(compiled.exit_status == 0);
-    CHECK(run(result, "else-after-jump") == "341");
+    CHECK(run(result, "else-after-jump") == "34150");
 }
 
 TEST_CASE("a while condition's pattern tests leave the loop when one fails",

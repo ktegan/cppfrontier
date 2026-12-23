@@ -207,7 +207,9 @@ lcopy.cpp2:4:5: error: a @linear type cannot be copied: operator= must take 'mov
   capture `c$` in a function expression's body is followed there, typed
   as what it copies: the closure holds it for every call, so the body may
   read it but not consume it, and the closure destroys it. A
-  let-else name is followed only when its value is a temporary or is led
+  let-else name or a condition binding
+  ([`condition-bindings`](condition-bindings.md)) is followed only when its
+  value is a temporary or is led
   by a local or a `copy`, `move` or `forward` parameter: one into an
   `in`, `inout` or `out` parameter (range `for` parameters and `this`
   included), a member, a namespace object or a dereferenced pointer `p*`
@@ -257,7 +259,7 @@ Diagnostics:
   before it is consumed, an `inout` or `out` parameter is left moved
   from, or a defer body or a loop passes on a value declared outside it
   without `move`, which is not its definite last use there, or a let-else
-  name is passed on without `move`, whose last use leaves it a reference
+  name or condition binding is passed on without `move`, whose last use leaves it a reference
   into its value.
 - `linear-consumed-twice`: a consumption after one on every path, or
   after one on some path ("may have been consumed"), one in the guard

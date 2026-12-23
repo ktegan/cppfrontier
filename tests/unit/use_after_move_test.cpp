@@ -698,6 +698,34 @@ TEST_CASE("a let-else name or a condition binding reads the local it refers into
     CHECK(count_of(result, "use-after") == 3);
 }
 
+TEST_CASE("a move out of a condition binding is followed",
+          "[use-after-move][condition-bindings]") {
+    const auto result = translate(
+        "V: type == std::variant<int, std::string, std::pair<std::string, int>>;\n"  // 1
+        "take: (move s: std::string) = { std::cout << s; }\n"                    // 2
+        "f: (copy v: V, b: bool) = {\n"                                          // 3
+        "    if v is std::string as s {\n"                                       // 4
+        "        if b { take(move s); }\n"                                       // 5
+        "        std::cout << s;\n"                                              // 6
+        "    }\n"
+        "    if v is std::pair<std::string, int>(a, n) {\n"                      // 8
+        "        take(move a);\n"                                                // 9
+        "        std::cout << a << n;\n"                                         // 10
+        "    }\n"
+        "}\n"
+        "g: <T> (copy v: T) = {\n"                                               // 13
+        "    if v is std::string as s {\n"                                       // 14
+        "        take(move s);\n"                                                // 15
+        "        std::cout << s;\n"                                              // 16
+        "    }\n"
+        "}\n"
+        "main: () = { g(V(\"a\")); }\n", true, {"condition-bindings"});
+    CHECK(has_diagnostic(result, "use-after-maybe-move", 6));
+    CHECK(has_diagnostic(result, "use-after-move", 10));
+    CHECK(has_diagnostic(result, "use-after-move", 16));
+    CHECK(count_of(result, "use-after") == 3);
+}
+
 TEST_CASE("a standard class made by a constructor call is followed",
           "[use-after-move][hunt]") {
     const auto result = translate(

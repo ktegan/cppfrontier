@@ -134,9 +134,10 @@ result, and the `else` runs when it is unset:
 }
 ```
 
-A body that ends with `return`, `break` or `continue` needs no flag: the
-`else` follows the nested `if`s in a plain block, which only a failed test
-reaches, so the Cpp1 compiler sees that both branches return.
+A body whose every path leaves it, by a `return`, `break`, `continue`,
+`throw` or a call of a standard function that does not return, needs no flag:
+the `else` follows the nested `if`s in a plain block, which only a failed test
+reaches, so the Cpp1 compiler sees that both branches leave.
 
 A `while` tests each operand in turn and leaves the loop when one fails,
 or where its bindings are invalid; the `next` clause becomes the `for`'s
@@ -196,7 +197,9 @@ arguments and names no fundamental type, such as `bool` or `i32`, so
   binding; a use of a binding counts as a use of the names the subject
   mentions, so the subject is not moved while a binding is still used. The
   definite last use of an `as` binding forwards it (`CPP2_FORWARD(n)`);
-  destructured names are never moved.
+  destructured names are never moved. A binding refers into the subject, so
+  one passed to a `move` parameter needs an explicit `move`, which
+  [`use-after-move`](../language/use-after-move.md) follows.
 - The flow analyses see a binding as initialized where it is declared and
   the guarded body as a branch, so a move in the body is a maybe-move after
   the statement.
@@ -212,16 +215,6 @@ Diagnostics:
 - `invalid-condition-binding`: a destructuring lists something other than
   names and `_`, or no names; a binding is not a name, is `_`, or is bound
   twice.
-
-## Limits
-
-- A binding's type is not known to the translator (it is `auto&&`), so
-  `use-after-move` and `linear` do not track moves out of a binding, and a
-  binding passed to a `move` parameter needs an explicit `move`.
-- An `if` with an `else` whose body returns only inside a nested
-  statement, rather than ending with `return`, `break` or `continue`, ends
-  in Cpp1 that `g++ -Wreturn-type` cannot see through, since the `else` is
-  behind the flag.
 
 Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 
