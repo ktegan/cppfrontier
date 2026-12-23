@@ -1025,9 +1025,11 @@ translator and Clang, and none of them includes Clang's:
   (`translation_options::decided` not engaged), so a program that compiles
   only as the round lowers it may not compile; such a port says
   `// decided-by: clang`, and its `ports-gcc` run only translates it.
-  The language server has no round either, so it reports an error that the
-  command line's round resolves, as of `std::advance(it, 1)` at the last use
-  of `it`.
+  The language server makes the same rounds (`decision_rounds`) in each check
+  of a document. A whole check decides afresh and keeps the headers as it
+  lowered them; a check of some bodies starts from those headers and decides
+  for the bodies it parses, so that only an edit of a function that needs
+  another round takes one.
   A function expression lowered without `mutable`
   (`lowered_file::assumed_const`) that holds an error, the innermost one
   around it, is `mutable` in the next parse.

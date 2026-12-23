@@ -121,6 +121,12 @@ struct decided_translation final {
 // `decision-round-bound` warning; its errors are the program's.
 // `options.decided` is ignored.
 inline constexpr std::size_t max_rounds = 5;
+// The rounds from the decisions `first`, each `compile` of the decisions so
+// far, which gives those of another round in `compiled_translation::next`;
+// nothing once it gives nothing.
+[[nodiscard]] auto decision_rounds(
+    decisions first, const std::function<std::optional<compiled_translation>(const decisions&)>& compile)
+    -> std::optional<decided_translation>;
 [[nodiscard]] auto compile_decided(const clang_session& session, const std::string& path,
                                    const std::function<lowered_input(const decisions&)>& lower,
                                    const compile_options& options = {}) -> decided_translation;

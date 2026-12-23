@@ -186,7 +186,8 @@ private:
     auto file_of(SourceLocation location) -> std::optional<std::uint32_t> {
         if (location.isInvalid()) return std::nullopt;
         const auto file = sources_.getFileID(location);
-        if (file == sources_.getMainFileID()) return 0;
+        // A preamble of the main file is a file of its own.
+        if (file == sources_.getMainFileID() || file == sources_.getPreambleFileID()) return 0;
         if (lowered_.headers.empty()) return std::nullopt;
         const auto [at, inserted] = headers_.try_emplace(file, std::nullopt);
         if (!inserted) return at->second;
@@ -409,15 +410,14 @@ auto decide(ASTContext& context, Sema& sema, const lowered_unit& lowered,
     return analysis{context, sema, lowered}.run(errors, current, sites);
 }
 
-auto compile_decided(const clang_session& session, const std::string& path,
-                     const std::function<lowered_input(const decisions&)>& lower, const compile_options& options)
-    -> decided_translation {
-    auto result = decided_translation{};
+auto decision_rounds(decisions first,
+                     const std::function<std::optional<compiled_translation>(const decisions&)>& compile)
+    -> std::optional<decided_translation> {
+    auto result = decided_translation{.compiled = {}, .decided = std::move(first)};
     for (;;) {
-        const auto input = lower(result.decided);
-        auto round = options;
-        round.decided = &result.decided;
-        result.compiled = compile_lowered(session, input.lowered, path, input.files, round);
+        auto compiled = compile(result.decided);
+        if (!compiled) return std::nullopt;
+        result.compiled = std::move(*compiled);
         ++result.rounds;
         result.sites.insert(result.sites.end(), result.compiled.sites.begin(), result.compiled.sites.end());
         if (!result.compiled.next || result.decided.at_bound()) break;
@@ -432,6 +432,17 @@ auto compile_decided(const clang_session& session, const std::string& path,
                  "expression whose body may change a capture is mutable"});
     }
     return result;
+}
+
+auto compile_decided(const clang_session& session, const std::string& path,
+                     const std::function<lowered_input(const decisions&)>& lower, const compile_options& options)
+    -> decided_translation {
+    return *decision_rounds({}, [&](const decisions& decided) -> std::optional<compiled_translation> {
+        const auto input = lower(decided);
+        auto round = options;
+        round.decided = &decided;
+        return compile_lowered(session, input.lowered, path, input.files, round);
+    });
 }
 
 }

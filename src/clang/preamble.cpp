@@ -1,6 +1,7 @@
 #include "preamble.hpp"
 
 #include "binder.hpp"
+#include "decide.hpp"
 #include "declared_noexcept.hpp"
 #include "delete_through_base.hpp"
 #include "unknown_holder.hpp"
@@ -55,6 +56,9 @@ struct parse_outcome final {
     // Whether the lines of a moved preamble could not be placed, so that
     // nothing was parsed.
     bool unplaced = false;
+    // The decisions of another round (`document_check_options::decided`).
+    std::optional<decisions> next;
+    std::vector<decided_site> sites;
 };
 
 // A line of lowered text, with its line break, from `at`.
@@ -296,6 +300,15 @@ public:
     void HandleTranslationUnit(ASTContext& context) override {
         if (stop()) return;
         contain_exception(error_, [&] {
+            if (options_.decided && context.getDiagnostics().hasErrorOccurred()) {
+                translator_.translate(context, instance_.getSema());
+                auto decided = decide(context, instance_.getSema(), lowered_, translator_.error_places(),
+                                      *options_.decided, outcome_.sites);
+                if (decided != *options_.decided) {
+                    outcome_.next = std::move(decided);
+                    return;
+                }
+            }
             report_unknown_holders(context, lowered_);
             report_declared_noexcept(instance_.getSema(), lowered_);
             report_delete_through_base(context, lowered_);
@@ -400,6 +413,14 @@ auto declarations_end(std::string_view text, std::uint32_t offset) -> std::uint3
         end = begin;
     }
     return static_cast<std::uint32_t>(end);
+}
+
+// The leading comments and directives of `buffer`. Clang takes the text after
+// them not to start a line when its first directive follows a comment on its line.
+auto directive_bounds(const LangOptions& options, const llvm::MemoryBuffer& buffer) -> PreambleBounds {
+    auto bounds = ComputePreambleBounds(options, buffer, 0);
+    if (bounds.Size > 0 && buffer.getBuffer()[bounds.Size - 1] == '\n') bounds.PreambleEndsAtStartOfLine = true;
+    return bounds;
 }
 
 // The files of a preamble, which the file system serves without a
@@ -519,7 +540,7 @@ auto document_checker::check(const lowered_unit& lowered, const std::string& pat
     invocation->getLangOpts().PCHInstantiateTemplates = true;
     const auto main = std::filesystem::absolute(path).string();
     auto buffer = llvm::MemoryBuffer::getMemBufferCopy(lowered.main.text, main);
-    auto bounds = ComputePreambleBounds(invocation->getLangOpts(), *buffer, 0);
+    auto bounds = directive_bounds(invocation->getLangOpts(), *buffer);
     // The declarations' preamble, when the text starts with its text, or
     // with it but for the lines it moves; it is built only by `prepare`.
     const PrecompiledPreamble* used = nullptr;
@@ -596,6 +617,8 @@ auto document_checker::check(const lowered_unit& lowered, const std::string& pat
     state.declared_files = files;
     auto result = reporter.results();
     result.compiled = compiled;
+    result.next = std::move(outcome.next);
+    result.sites = std::move(outcome.sites);
     return result;
 }
 
@@ -619,7 +642,7 @@ auto document_checker::prepare(const lowered_unit& lowered, const std::string& p
     }
     invocation->getLangOpts().PCHInstantiateTemplates = true;
     auto buffer = llvm::MemoryBuffer::getMemBufferCopy(state.declared, std::filesystem::absolute(path).string());
-    if (state.declared.size() <= ComputePreambleBounds(invocation->getLangOpts(), *buffer, 0).Size ||
+    if (state.declared.size() <= directive_bounds(invocation->getLangOpts(), *buffer).Size ||
         !lowered.main.text.starts_with(state.declared)) {
         state.refused = state.declared;
         return;

@@ -39,6 +39,8 @@ struct document_check_options final {
     std::vector<std::pair<std::uint32_t, std::uint32_t>> bodies;
     // Runs on the facts of the parse.
     std::function<void(const clang_facts&)> analyze;
+    // As `compile_options::decided`, for the bodies that are parsed.
+    const decisions* decided = nullptr;
     // Asked after each top-level declaration that the parse reads, and
     // before the facts are bound: once it is true, the parse ends, and the
     // check returns nothing.

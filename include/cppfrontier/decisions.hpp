@@ -51,6 +51,17 @@ public:
         }
         return result;
     }
+    // Adds the decisions of file `file`'s own translation, which `of_file` gives.
+    auto add_file(std::uint32_t file, const decisions& own) -> void {
+        for (auto use : own.unmoved_) {
+            use.file = file;
+            unmove(use);
+        }
+        for (auto lambda : own.mutable_) {
+            lambda.file = file;
+            make_mutable(lambda);
+        }
+    }
     auto operator==(const decisions&) const -> bool = default;
 
 private:

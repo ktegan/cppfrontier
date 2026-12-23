@@ -947,6 +947,110 @@ TEST_CASE("language server reports Clang's diagnostics after a check", "[languag
     CHECK_FALSE(server.hover("file:///checked.cpp2", 3, {1, 1}).found);
 }
 
+// As the command line, a check parses again with a last use unmoved, or a
+// function expression `mutable`, that the first parse finds must be.
+TEST_CASE("language server checks a document through the decision round", "[language-server][decision-round]") {
+    const auto blank = std::string(40, '\n');
+    const auto text = [&](const std::string& before, const std::string& body) {
+        return before + "other: () = { std::cout << \"other\"; }\nmain: () = {\n" + body + "}\n" + blank;
+    };
+    const auto advance = std::string{"    v: std::vector<int> = (1, 2);\n    it := v.begin();\n    std::advance(it, 1);\n"};
+    const auto counter = std::string{"    n: std::atomic<int> = 0;\n    f := :() = { _ = n&$*.fetch_add(1); };\n    f();\n"
+                                     "    q: std::queue<int> = ();\n    g := :() = { q$.push(1); };\n    g();\n"};
+    const auto uri = std::string{"file:///decided.cpp2"};
+    cppfrontier::language_server server;
+    auto version = std::uint64_t{0};
+    const auto codes = [&](const std::string& source, bool partial) {
+        server.translate_document({uri, ++version, source});
+        server.check_document(uri);
+        CHECK(server.recheck_pending(uri) == partial);
+        auto result = std::vector<std::string>{};
+        for (const auto& value : server.diagnostics(uri, version)) {
+            result.push_back(std::to_string(value.span.begin.line) + " " + value.code + " " + value.message);
+        }
+        return result;
+    };
+    using none = std::vector<std::string>;
+    CHECK(codes(text("", advance), false) == none{});
+    CHECK(codes(text("", counter), true) == none{});
+    server.recheck_document(uri);
+    CHECK(server.diagnostics(uri, version).empty());
+    // After the declarations' preamble, and with its lines moved.
+    server.prepare_document(uri);
+    server.finish_preparing(uri);
+    CHECK(codes(text("", advance), true) == none{});
+    CHECK(codes(text("\n", advance + "    std::cout << \"moved\";\n"), true) == none{});
+    // An error that no round resolves is reported once, at its own line.
+    const auto errors = codes(text("\n", advance + "    s: std::string = \"a\";\n    i: int = s;\n    std::cout << i;\n"), true);
+    REQUIRE(errors.size() == 1);
+    CHECK(errors[0].starts_with("8 "));
+    server.recheck_document(uri);
+    CHECK(server.diagnostics(uri, version).size() == 1);
+}
+
+TEST_CASE("language server checks a document whose first conditional follows a comment on its line",
+          "[language-server][preamble]") {
+    cppfrontier::language_server server;
+    server.translate_document({"file:///conditional.cpp2", 1,
+                               "#include <iostream>\n/* one */ #ifdef NOT_DEFINED\nvalue: () -> int = 1;\n#else\n"
+                               "value: () -> int = 2;\n#endif\nmain: () = { std::cout << value(); }\n"});
+    server.check_document("file:///conditional.cpp2");
+    CHECK(server.diagnostics("file:///conditional.cpp2", 1).empty());
+}
+
+TEST_CASE("language server checks an included header through the decision round",
+          "[language-server][headers][decision-round]") {
+    const auto root = test_support::scratch_dir("cppfrontier-language-server-header-decided");
+    const auto decided = std::string{"h: () -> int = {\n    v: std::vector<int> = (1, 2);\n    it := v.begin();\n"
+                                     "    std::advance(it, 1);\n    return 0;\n}\n"};
+    test_support::write_file(root / "h.h2", decided);
+    const auto main = "file://" + (root / "main.cpp2").string();
+    const auto header = "file://" + std::filesystem::canonical(root / "h.h2").string();
+    cppfrontier::language_server server;
+    const auto text = [](const std::string& result) {
+        return "#include \"h.h2\"\nmain: () -> int = h() + " + result + ";\nother: () -> int = 1;\n" + std::string(12, '\n');
+    };
+    const auto clean = [&](std::uint64_t version) {
+        return server.diagnostics(main, version).empty() && server.diagnostics(header, 0).empty();
+    };
+    server.translate_document({main, 1, text("1")});
+    server.check_document(main);
+    CHECK(clean(1));
+    CHECK(server.goto_definition(main, 1, {2, 19}).uri == header);
+    // An edit is checked after the preamble of the header as decided, and
+    // stays so once a whole check is made or stopped.
+    server.prepare_document(main);
+    server.finish_preparing(main);
+    server.translate_document({main, 2, text("2")});
+    server.check_document(main);
+    CHECK(server.recheck_pending(main));
+    CHECK(server.last_preamble(main) == cppfrontier::check_preamble::declarations);
+    CHECK(clean(2));
+    server.recheck_document(main, [] { return true; });
+    CHECK(server.recheck_pending(main));
+    server.recheck_document(main);
+    CHECK(clean(2));
+    server.translate_document({main, 3, text("3")});
+    server.check_document(main);
+    CHECK(server.recheck_pending(main));
+    CHECK(server.last_preamble(main) == cppfrontier::check_preamble::declarations);
+    CHECK(clean(3));
+    // A changed header is decided afresh.
+    test_support::write_file(root / "h.h2", "h: () -> int = {\n    s: std::string = \"a\";\n    return s;\n}\n");
+    server.translate_document({main, 4, text("4")});
+    server.check_document(main);
+    CHECK(server.diagnostics(main, 4).empty());
+    CHECK(server.diagnostics(header, 0).size() == 1);
+    test_support::write_file(root / "h.h2", decided);
+    server.translate_document({main, 5, text("5")});
+    server.check_document(main);
+    CHECK(clean(5));
+    // The header open as a document is checked as one.
+    server.translate_document({header, 1, test_support::read_file(root / "h.h2")});
+    server.check_document(header);
+    CHECK(server.diagnostics(header, 1).empty());
+}
+
 TEST_CASE("language server parses an edited generic function's body on a partial check",
           "[language-server][facts]") {
     cppfrontier::language_server server;
