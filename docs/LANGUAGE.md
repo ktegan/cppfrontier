@@ -3943,7 +3943,7 @@ leaves open.
   follow a space (`@value <T> type`), or the `i32` of `@enum<u8, i32>`.
   `@enum`, `@flag_enum`, `@newtype` and `@quantity` read one argument, and
   `@struct` only upstream's `noforward`, which changes nothing here;
-  `@unit`, `@impl`, `@given`, `@delegate` and `@autodiff` check their own.
+  `@unit`, `@impl`, `@delegate` and `@autodiff` check their own.
 - **Repeated metafunctions.** A metafunction written twice on one type with
   the same arguments is `metafunction-repeated`, since it would generate its
   members twice; `@autodiff<"suffix=_d2">` after `@autodiff` is another use.

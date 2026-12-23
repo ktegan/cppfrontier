@@ -901,7 +901,10 @@ private:
         const auto next = token(index + 1);
         const auto member = previous == "." || previous == ".." || previous == "->";
         if (value.type_marker) return "typename";
-        if (keyword && value.text == "this" && !member) return "(*this)";
+        if (keyword && value.text == "this" && !member) {
+            const auto object = options_.lowering().this_object;
+            return object.empty() || next == "." ? "(*this)" : std::string{object};
+        }
         // A name bound by an enclosing for-comprehension is the lambda's parameter.
         if (!member && previous != "::" && std::find(bound_names_.begin(), bound_names_.end(),
                                                      value.text) != bound_names_.end()) {
@@ -2960,7 +2963,8 @@ private:
             }
         }
         const auto decided = call_of(node);
-        const auto hidden = decided && decided->hidden != nullptr && options_.scopes != nullptr;
+        const auto fallbacks = decided && options_.scopes != nullptr
+            ? fallback_functions(*decided, *options_.scopes) : std::vector<const scope_model::entry*>{};
         if (is_allocation(member) || has_template_arguments(member)) macro += "_TEMPLATE";
         if (macro == "CPP2_UFCS" && calls_object(node)) macro += "_OBJECT";
         else if (options_.nonlocal || requirements_ > 0) macro += "_NONLOCAL";
@@ -2971,15 +2975,16 @@ private:
         }
         auto call = ufcs_macro(callee, std::move(macro)) + "(" + name + ")(" + object + ")(" +
             call_arguments(node, true) + ")";
-        // The fallback finds a namespace's function that a member hides
-        // through a using-declaration in a block around the call.
-        if (hidden) {
-            const auto hidden = hidden_function_name(*decided->hidden, *options_.scopes);
-            const auto nonlocal = options_.nonlocal || requirements_ > 0;
-            return std::string{nonlocal ? "[]" : "[&]"} + "() -> decltype(auto) { using " +
-                hidden + "; return " + call + "; }()";
+        // The fallback finds a namespace's function that a member hides, or a
+        // trait's, through a using-declaration in a block around the call.
+        if (fallbacks.empty()) return call;
+        auto names = std::string{};
+        for (const auto* function : fallbacks) {
+            names += "using " + hidden_function_name(*function, *options_.scopes) + "; ";
         }
-        return call;
+        const auto nonlocal = options_.nonlocal || requirements_ > 0;
+        return std::string{nonlocal ? "[]" : "[&]"} + "() -> decltype(auto) { " + names + "return " +
+            call + "; }()";
     }
 
     // A UFCS macro, tagged with the `.` of the member access `callee` it calls.

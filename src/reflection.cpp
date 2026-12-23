@@ -3095,7 +3095,7 @@ enum class member_generation : std::uint8_t {
     all,             // the value set, implicit special members and member initialization
     initialization,  // member initialization only, for the Cpp1 defaults of `@cpp1_rule_of_zero` and `@enum`
     memberwise,      // for `@struct`: member initialization, or all when a later metafunction copies it
-    none,            // nothing: the concept a `@trait` becomes, `@impl`/`@given` markers, the alias a `@unit` becomes
+    none,            // nothing: the concept a `@trait` becomes, `@impl<Trait, Type>` markers, the alias a `@unit` becomes
 };
 
 // types.md: a memberwise `operator<=>` from `that`, without a body and not
@@ -3361,7 +3361,7 @@ struct metafunction_context final {
     std::vector<std::pair<symbol_id, surrounding_declarations>>& surrounding;
     // The types reflected or being reflected.
     std::set<symbol_id>& reflected;
-    // The `@trait` types of the program, for `@given`.
+    // The `@trait` types of the program, for `@impl`.
     const trait_table& traits;
     // The names of the program's type aliases.
     const alias_names& aliases;
@@ -4776,7 +4776,7 @@ constexpr auto metafunctions = std::to_array<metafunction>({
     {"sample_traverser", apply_sample_traverser},
     {"trait", [](metafunction_context& context) {
         auto generated = apply_trait(context.program, context.type, context.parent,
-                                     context.experiments, context.diagnostics);
+                                     context.traits, context.experiments, context.diagnostics);
         // A trait that failed becomes no Cpp1, so its bodyless functions are not checked.
         if (context.type.kind != declaration_kind::concept_declaration) {
             context.type.members.clear();
@@ -4797,17 +4797,13 @@ constexpr auto metafunctions = std::to_array<metafunction>({
             [&](const ir_declaration* enclosing) {
                 return enclosing != &context.type && !enclosing->template_parameters.empty();
             });
-        if (apply_impl(context.program, context.type, in_template, context.traits,
-                       context.experiments, context.diagnostics)) {
+        if (auto functions = apply_impl(context.program, context.type, context.parent,
+                                        context.index, in_template, context.traits,
+                                        context.experiments, context.diagnostics)) {
+            context.surrounding.emplace_back(context.type.symbol, std::move(*functions));
             context.lower(member_generation::none);
         }
     }, experiment_id{"trait"}, any_arguments},
-    {"given", [](metafunction_context& context) {
-        context.surrounding.emplace_back(context.type.symbol,
-            apply_given(context.program, context.type, context.parent, context.traits,
-                        context.experiments, context.diagnostics));
-        context.lower(member_generation::none);
-    }, experiment_id{"given"}, any_arguments},
     {"delegate", apply_delegate, experiment_id{"delegate"}, any_arguments},
     {"sealed", apply_sealed},
     {"autodiff", nullptr, std::nullopt, any_arguments},

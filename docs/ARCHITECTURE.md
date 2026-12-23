@@ -242,10 +242,12 @@ The project, its namespace, include paths and targets are named
   IR and maps diagnostics in them back to the source.
 - `src/regex_metafunction.cpp`: the `@regex` pattern parser and the Cpp2
   matcher generator for upstream's `cpp2regex.h` runtime.
-- `src/trait_metafunction.cpp`: `@trait`, `@impl` and `@given` (experiments
-  `trait` and `given`), which replace a trait type with a concept and
-  generate, as Cpp2, its requirements type, an archetype and a `dyn_`
-  type-erasing value type; move a given's functions out as free functions;
+- `src/trait_metafunction.cpp`: `@trait` and `@impl` (experiment `trait`),
+  which replace a trait type with a concept and generate, as Cpp2, the types
+  that check and call its functions, an archetype, a `dyn_` type-erasing value
+  type and function templates for calls `x.f()`; add the functions a trait
+  provides to a type that implements it; declare each implementation
+  (`__cpp2_implements`), which `piece_graph` puts before the trait's concept;
   and add `static_assert` checks as trailing Cpp1 text
   (`ir_declaration::trailing_cpp1`), which lowering emits after every
   function definition.

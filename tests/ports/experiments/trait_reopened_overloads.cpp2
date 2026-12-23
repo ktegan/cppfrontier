@@ -4,7 +4,7 @@
 // flags: -experiment=trait
 #include <iostream>
 Shape: @trait type = { area: (this) -> double; }
-C: @value type = { area: (this) -> double = 2; }
+C: @impl<Shape> @value type = { area: (this) -> double = 2; }
 N: namespace = {
     f: <T: Shape> (x: T) -> double = x.area();
     g: <T: Shape> (x: T) -> double = x.area() + 1;

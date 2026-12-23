@@ -57,8 +57,8 @@ ports/compiletime/concept-order -Wunused-parameter: user text: an unused named p
 ports/compiletime/concept-overloads -Wunused-parameter: user text: an unused named parameter
 ports/compiletime/constraint-overloads -Wunused-parameter: user text: an unused named parameter
 ports/compiletime/dependent-type-marker -Wunused-parameter: user text: an unused named parameter
-ports/experiments/given_namespaces -Wunused-parameter: user text: an unused named parameter
-ports/experiments/given_types -Wunused-parameter: user text: an unused named parameter
+ports/experiments/trait_same_name -Wunused-parameter: user text: an unused named parameter
+ports/experiments/trait_external_types -Wunused-parameter: user text: an unused named parameter
 ports/language/function_type_returns -Wunused-parameter: user text: an unused named parameter
 ports/language/requires_parameters -Wunused-parameter: user text: an unused named parameter
 ports/language/autodiff_passive_loops -Wunused-variable: user text: an unused loop parameter `i`
@@ -122,6 +122,10 @@ ports/compiletime/requires-unchecked -Wunused-parameter: user text: an unused na
 ports/experiments/delegate_signature_names -Wunused-parameter: user text: an unused named parameter
 ports/experiments/type_operators -Wunused-parameter: user text: an unused named parameter
 ports/language/constrained_forward -Wunused-parameter: user text: an unused named parameter
+ports/experiments/trait_pattern_plugins -Wunused-parameter: user text: an unused named parameter
+ports/experiments/trait_pattern_state -Wunused-parameter: user text: an unused named parameter
+ports/experiments/trait_provided -Wunused-parameter: user text: an unused named parameter
+ports/experiments/trait_anonymous_namespace -Wunneeded-internal-declaration clang++: @impl's `__cpp2_implements` for a type in an anonymous namespace is named only in unevaluated expressions
 ports/experiments/trait_parameter_passing -Wunused-parameter: user text: an unused named parameter, and @trait's archetype names an `out` parameter, as Cpp2 requires, that its body does not set
 ports/language/pack_capture_ranges -Wsign-compare: user text: `is 2` compares an unsigned subject with a signed value, as `==` does
 ports/language/autodiff_reverse_shadows -Wunused-variable: @autodiff's reverse mode declares an adjoint for each local, as upstream's does

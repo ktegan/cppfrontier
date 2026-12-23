@@ -689,11 +689,15 @@ auto resolve_all(const ir_program& program, const scope_model& scopes,
                 }
                 if (found != nullptr) use = lacks ? name_use::ufcs : name_use::maybe_ufcs;
             }
-            const auto* target = found != nullptr ? scopes.resolve(*found) : nullptr;
             const auto call = dots == 1 && !dereference ? call_at(position, point) : member_call{};
+            if (!call.trait_functions.empty() && (found == nullptr || use == name_use::ufcs || use == name_use::maybe_ufcs)) {
+                found = call.trait_functions.front();
+                use = name_use::maybe_ufcs;
+            }
+            const auto* target = found != nullptr ? scopes.resolve(*found) : nullptr;
             auto function_object = false;
             if ((call.kind == call_kind::ufcs || call.kind == call_kind::free) &&
-                call.hidden == nullptr && name.find("::") == std::string_view::npos &&
+                call.hidden == nullptr && call.trait_functions.empty() && name.find("::") == std::string_view::npos &&
                 position + 1 < tokens.size() && tokens[position + 1].text == "(" &&
                 !is_fundamental_type_keyword(name)) {
                 const auto* callee = scopes.lookup(name, point);

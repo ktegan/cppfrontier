@@ -74,6 +74,8 @@ struct lowering_context final {
     // structs of its namespace functions; see `render_named_return_struct`.
     const ir_program* program = nullptr;
     std::string_view named_return_space;
+    // `ir_declaration::this_object` of the function being rendered.
+    std::string_view this_object;
 
     // This context without the runtime checks, as inside an `unsafe` block.
     [[nodiscard]] auto unchecked() const -> lowering_context {

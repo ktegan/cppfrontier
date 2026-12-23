@@ -369,45 +369,34 @@ auto piece_graph::add_directive_edges() -> void {
 }
 
 auto piece_graph::add_trait_edges() -> void {
-    // The declarations a trait generates, which check by unqualified calls
-    // that a type has its functions, need the functions of its givens.
-    {
-        auto at = std::map<std::pair<std::uint32_t, std::uint32_t>, std::vector<std::size_t>>{};
-        for (std::size_t index = 0; index < pieces.size(); ++index) {
-            if (pieces[index].declaration != nullptr && !pieces[index].is_definition()) {
-                at[line_column(pieces[index].declaration->span.begin)].push_back(index);
-            }
+    // A trait's concept and `Trait_calls`, by which it checks a type, need the
+    // function `__cpp2_implements` of each `@impl<Trait, Type>`, whose signature
+    // names the trait's archetype, which begins where they do, and the type
+    // that declares it, complete.
+    auto users = std::map<std::pair<std::uint32_t, std::uint32_t>, std::vector<std::size_t>>{};
+    for (std::size_t index = 0; index < pieces.size(); ++index) {
+        if (pieces[index].declaration != nullptr && !pieces[index].is_definition() &&
+            !pieces[index].declaration->template_parameters.empty()) {
+            users[line_column(pieces[index].declaration->span.begin)].push_back(index);
         }
-        // The functions at namespace scope by where they are written, which
-        // for those of a given is in it.
-        auto functions = std::vector<std::pair<std::pair<std::uint32_t, std::uint32_t>, std::size_t>>{};
-        for (const auto& [declaration, leaf] : leaf_of_) {
-            if (declaration == leaf && declaration->kind == declaration_kind::function) {
-                const auto index = provider(*declaration, binding_need::declared);
-                if (index != dependency_graph::none) {
-                    functions.emplace_back(line_column(declaration->span.begin), index);
-                }
-            }
+    }
+    for (const auto& [declaration, leaf] : leaf_of_) {
+        if (declaration != leaf || !declaration->is_generated || declaration->name != "__cpp2_implements") {
+            continue;
         }
-        std::ranges::sort(functions);
-        for (const auto& [declaration, leaf] : leaf_of_) {
-            if (declaration != leaf || !is_type(*declaration) ||
-                metaclass_arguments_of(*declaration, "given") == nullptr) {
-                continue;
+        const auto function = provider(*declaration, binding_need::declared);
+        if (function == dependency_graph::none) continue;
+        for (const auto& binding : bindings_.of(declaration->symbol)) {
+            const auto target = binding.target == nullptr ? declaration_of_.end()
+                                                          : declaration_of_.find(binding.target->symbol);
+            if (target == declaration_of_.end() || binding.piece != binding_piece::signature) continue;
+            if (has_metaclass(*target->second, "impl") &&
+                line_column(target->second->span.begin) == line_column(declaration->span.begin)) {
+                add_edge(function, provider(*target->second, binding_need::complete), binding_need::complete);
             }
-            const auto* trait = [&]() -> const ir_declaration* {
-                for (const auto& binding : bindings_.of(declaration->symbol)) {
-                    if (binding.target == nullptr) continue;
-                    const auto found = declaration_of_.find(binding.target->symbol);
-                    if (found != declaration_of_.end() && is_concept(*found->second)) return found->second;
-                }
-                return nullptr;
-            }();
-            const auto users = trait == nullptr ? at.end() : at.find(line_column(trait->span.begin));
-            if (users == at.end()) continue;
-            for (auto function = std::ranges::lower_bound(functions, std::pair{line_column(declaration->span.begin), std::size_t{0}});
-                 function != functions.end() && function->first <= line_column(declaration->span.end); ++function) {
-                for (const auto user : users->second) add_edge(user, function->second, binding_need::declared);
+            else if (const auto found = users.find(line_column(target->second->span.begin));
+                     found != users.end() && target->second->is_generated) {
+                for (const auto user : found->second) add_edge(user, function, binding_need::declared);
             }
         }
     }
@@ -2070,6 +2059,12 @@ auto piece_graph::add_bound_edges(std::size_t from, const ir_declaration& value,
     for (const auto& binding : bindings_.of(value.symbol)) {
         if (!all && binding.piece != binding_piece::template_head &&
             binding.piece != binding_piece::signature && binding.piece != binding_piece::type) {
+            continue;
+        }
+        // The trait an `@impl` names, which the checks after the type need.
+        if (value.kind == declaration_kind::type && binding.piece == binding_piece::body &&
+            binding.target != nullptr && has_metaclass(value, "impl") &&
+            binding.target->kind == scope_model::entry_kind::concept_declaration) {
             continue;
         }
         if (binding.function_object &&

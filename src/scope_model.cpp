@@ -9,6 +9,7 @@
 #include <iterator>
 #include <set>
 #include <unordered_set>
+#include <utility>
 
 namespace cppfrontier {
 
@@ -394,7 +395,7 @@ scope_model::scope_model(const ir_program& program) {
         const auto* found = lookup(value.type.text, value.point());
         if (found != nullptr) found = resolve(*found);
         if (found == nullptr || found->kind != entry_kind::concept_declaration) continue;
-        value.type = {};
+        value.concept_type = std::exchange(value.type, {});
         value.is_constant = false;
     }
     unseen_bases_.assign(scopes_.size(), false);
@@ -648,6 +649,7 @@ auto scope_model::add_declaration(const ir_declaration& declaration, std::size_t
         value.included = true;
     }
     const auto index = add_entry(std::move(value));
+    if (!declaration.trait_functions.empty()) traits_.emplace_back(index, &declaration.trait_functions);
     const auto inner = entries_[index].inner;
     if (declaration.symbol != invalid_symbol) {
         declaration_entries_.try_emplace(declaration.symbol, index);
@@ -1025,6 +1027,41 @@ auto scope_model::lookup_overloads(std::string_view name, scope_point point) con
         static_cast<void>(unqualified(name, point, finds::any, &result));
     } else if (const auto* found = lookup(name, point)) {
         result = overloads(*found);
+    }
+    return result;
+}
+
+auto scope_model::trait_functions(std::string_view name, scope_point point) const
+    -> std::vector<const entry*> {
+    auto result = std::vector<const entry*>{};
+    const auto names = [&](const type_id& type, scope_point at, const entry& trait) {
+        const auto* found = type.kind == type_kind::name ? lookup(type.text, at) : nullptr;
+        return found != nullptr && resolve(*found) == &trait;
+    };
+    // Whether `trait` constrains a template parameter, or a parameter
+    // `x: _ is Trait`, of a scope around `point`.
+    const auto constrains = [&](const entry& trait) {
+        for (auto scope = point.scope; scope != none; scope = scopes_[scope].parent) {
+            if (scopes_[scope].kind == scope_kind::namespace_scope) break;
+            for (const auto& [_, indexes] : scopes_[scope].names) {
+                for (const auto index : indexes) {
+                    const auto& value = entries_[index];
+                    const auto* constraint = value.kind == entry_kind::template_parameter ? &value.concept_type
+                        : value.kind == entry_kind::parameter ? value.type.constraint() : nullptr;
+                    if (constraint != nullptr && names(*constraint, value.point(), trait)) return true;
+                }
+            }
+        }
+        return false;
+    };
+    for (const auto& [index, functions] : traits_) {
+        const auto function = std::ranges::find(*functions, name, &trait_function::name);
+        if (function == functions->end()) continue;
+        const auto& trait = entries_[index];
+        const auto* visible = lookup(trait.name, point);
+        if ((visible == nullptr || resolve(*visible) != &trait) && !constrains(trait)) continue;
+        const auto* found = lookup(function->trait + "_functions::" + std::string{name}, point);
+        if (found != nullptr && std::ranges::find(result, found) == result.end()) result.push_back(found);
     }
     return result;
 }
@@ -1785,7 +1822,7 @@ auto scope_model::namespace_functions(std::string_view name) const -> std::vecto
     for (const auto& value : entries_) {
         if (value.kind == entry_kind::function && value.name == name && value.scope != 0 &&
             value.scope < scopes_.size() && scopes_[value.scope].kind == scope_kind::namespace_scope &&
-            spaces.insert(value.scope).second) {
+            !scopes_[value.scope].generated && spaces.insert(value.scope).second) {
             result.push_back(&value);
         }
     }

@@ -548,6 +548,35 @@ public:
     std::vector<const CallExpr*> found;
 };
 
+// The traits of this program that have a function `name`, by the function
+// templates `@trait` generates in `Trait_functions`.
+auto traits_with(const ASTContext& context, const std::string& name) -> std::vector<std::string> {
+    auto result = std::vector<std::string>{};
+    const auto visit = [&](const auto& self, const DeclContext& scope) -> void {
+        for (const auto* declaration : scope.noload_decls()) {
+            const auto* space = dyn_cast<NamespaceDecl>(declaration);
+            if (space == nullptr) continue;
+            constexpr auto suffix = std::string_view{"_functions"};
+            auto trait = space->getQualifiedNameAsString();
+            if (!trait.ends_with(suffix)) {
+                self(self, *space);
+                continue;
+            }
+            trait.resize(trait.size() - suffix.size());
+            const auto has_function = std::ranges::any_of(space->noload_decls(), [&](const Decl* member) {
+                const auto* function = dyn_cast<FunctionTemplateDecl>(member);
+                return function != nullptr && function->getNameAsString() == name;
+            });
+            const auto short_name = space->getName().drop_back(suffix.size());
+            const auto has_concept = std::ranges::any_of(
+                scope.lookup(&context.Idents.get(short_name)), [](const NamedDecl* member) { return isa<ConceptDecl>(member); });
+            if (has_function && has_concept && std::ranges::find(result, trait) == result.end()) result.push_back(trait);
+        }
+    };
+    visit(visit, *context.getTranslationUnitDecl());
+    return result;
+}
+
 auto has_constraint_messages(const lowered_unit& lowered) -> bool {
     return !lowered.main.constraint_messages.empty() ||
         std::ranges::any_of(lowered.headers, [](const auto& header) { return !header.constraint_messages.empty(); });
@@ -710,6 +739,15 @@ auto diag_translator::translate_at
             if (phrasing.code == "constraint-not-satisfied") phrasing.message.resize(phrasing.message.find(": "));
             phrasing.message += ": " + messages.front();
             for (const auto& other : std::span{messages}.subspan(1)) phrasing.message += "; " + other;
+        }
+        else if (phrasing.code == "ufcs-no-viable" && context != nullptr) {
+            // The message begins `no 'f'`.
+            const auto name = std::string{phrasing.message, 4, phrasing.message.find('\'', 4) - 4};
+            if (const auto traits = traits_with(*context, name); !traits.empty()) {
+                phrasing.message += "; the trait " + quoted_names(traits) + " has a function '" + name +
+                    "', which a call finds where the trait is in scope, as after 'using " + traits.front() +
+                    ";', and the type implements it";
+            }
         }
     }
     // `, on line N`: the first use of one of `holders` after `end`, the end

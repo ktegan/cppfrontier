@@ -3,7 +3,7 @@
 // flags: -experiment=trait
 #include <iostream>
 Shape: @trait type = { area: (this) -> double; }
-C: type = {
+C: @impl<Shape> type = {
     public a: double = 2;
     area: (this) -> double = a;
     operator=: (out this) = { }

@@ -30,14 +30,9 @@ inline constexpr auto all_experiments = std::array{
                "exits",
                "none"},
     experiment{"trait",
-               "adds the @trait and @impl metafunctions: a trait becomes a concept, an archetype "
-               "and a dyn_ type-erased value",
+               "adds the @trait and @impl metafunctions: a trait declares functions, and may "
+               "provide bodies, for the types that implement it",
                "none"},
-    experiment{"given",
-               "adds the @given metafunction, which implements a @trait for a type outside "
-               "that type",
-               "none",
-               {"trait"}},
     experiment{"try-operator",
                "adds the postfix '?' operator, which unwraps a std::expected or std::optional or "
                "returns its failure from the function",

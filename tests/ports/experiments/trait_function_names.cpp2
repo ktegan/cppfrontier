@@ -16,14 +16,14 @@ Taking: @trait type = {
     get: (this, x: T) -> int;
 }
 
-Square: @value type = {
+Square: @impl<Named> @value type = {
     operator=: (out this) = { }
     T: (this) -> int = 1;
     self: (this) -> int = 2;
     satisfied: (this) -> int = 3;
 }
 
-Circle: @value type = {
+Circle: @impl<Taking> @value type = {
     operator=: (out this) = { }
     get: (this, x: T) -> int = x.n;
 }

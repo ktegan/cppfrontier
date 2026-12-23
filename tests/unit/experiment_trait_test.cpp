@@ -85,26 +85,33 @@ TEST_CASE("@trait generates a concept, an archetype and a dyn type", "[experimen
     // The concept follows the type forward declarations.
     const auto concept_at = cpp1.find("\n#line 2 \"input.cpp2\"\n"
                                       "template<typename __cpp2_T> concept Shape = "
+                                      "Shape_calls<__cpp2_T>::__cpp2_implemented() && "
                                       "Shape_calls<__cpp2_T>::__cpp2_satisfied();\n");
     CHECK(concept_at != std::string::npos);
     CHECK(cpp1.find("template<typename __cpp2_T> struct Shape_calls;\n") < concept_at);
-    // Each function is a member or a free function that UFCS reaches.
+    // Each function is a member, or a function of the `@impl<Shape, T>`.
     CHECK(cpp1.find("requires (__cpp2_T const& __cpp2_self) { "
-                    "{ CPP2_UFCS_NONLOCAL(area)(__cpp2_self)() } -> std::convertible_to<double>; }")
+                    "{ __cpp2_self.area() } -> std::convertible_to<double>; }")
           != std::string::npos);
     CHECK(cpp1.find("requires (__cpp2_T& __cpp2_self, double const& __cpp2_arg0) { "
-                    "CPP2_UFCS_NONLOCAL(scale)(__cpp2_self)(__cpp2_arg0); }") != std::string::npos);
-    // The requirements are defined before the types that use the trait.
+                    "__cpp2_self.scale(__cpp2_arg0); }") != std::string::npos);
+    CHECK(cpp1.find("{ decltype(__cpp2_implements(__cpp2_trait, __cpp2_type))::type::area(__cpp2_self) }")
+          != std::string::npos);
+    // The implementations are declared before the code that looks for them.
     const auto calls = cpp1.find("template<typename __cpp2_T> struct Shape_calls {");
+    const auto implements = cpp1.find("-> std::type_identity<Square_is_Shape>;");
     REQUIRE(calls != std::string::npos);
-    CHECK(calls < cpp1.find("struct Square_is_Shape {"));
+    REQUIRE(implements != std::string::npos);
+    CHECK(implements < calls);
+    CHECK(cpp1.find("[[maybe_unused]] friend auto __cpp2_implements(::Shape_archetype const*, Circle const*) -> void {}")
+          != std::string::npos);
     CHECK(cpp1.find("struct Shape_archetype {\n#line 2\n[[nodiscard]] auto area() const& -> double;")
           != std::string::npos);
     CHECK(cpp1.find("template<Shape __cpp2_T> struct __cpp2_model : public __cpp2_interface {")
           != std::string::npos);
     CHECK(cpp1.find("[[nodiscard]] virtual auto area() const -> double = 0;") != std::string::npos);
     CHECK(cpp1.find("auto dyn_Shape::__cpp2_model<__cpp2_T>::area() const -> double "
-                    "{ return Shape_calls<__cpp2_T>::__cpp2_call_area(__cpp2_value); }") != std::string::npos);
+                    "{ return ::Shape_calls<__cpp2_T>::__cpp2_call_0(__cpp2_value); }") != std::string::npos);
     CHECK(cpp1.find("dyn_Shape::dyn_Shape([[maybe_unused]] dyn_Shape const& that) : "
                     "__cpp2_self(cpp2::impl::braced<std::unique_ptr<__cpp2_interface>>(CPP2_UFCS(__cpp2_clone)(") != std::string::npos);
     CHECK(cpp1.find("auto dyn_Shape::area() const& -> double "
@@ -122,17 +129,18 @@ TEST_CASE("@impl emits a static_assert after every definition", "[experiments][t
     const auto& cpp1 = result.cpp1;
     const auto main = cpp1.find("auto main() -> int  {");
     const auto circle_check =
-        cpp1.find("static_assert(::Shape<::Circle>, \"Circle does not satisfy Shape\");");
+        cpp1.find("static_assert(::Shape_calls<::Circle>::__cpp2_has_0(), "
+                  "\"'Circle' does not have the function 'area' of the trait 'Shape'\");");
     const auto square_check =
-        cpp1.find("static_assert(::Shape<::Square_is_Shape::__cpp2_type>, "
-                  "\"Square does not satisfy Shape\");");
+        cpp1.find("static_assert(::Shape_calls<::Square_is_Shape::__cpp2_type>::__cpp2_has_0(), "
+                  "\"'Square' does not have the function 'area' of the trait 'Shape'\");");
     REQUIRE(main != std::string::npos);
     REQUIRE(circle_check != std::string::npos);
     REQUIRE(square_check != std::string::npos);
     CHECK(main < circle_check);
     CHECK(circle_check < square_check);
-    // The marker type of the external form names the type it checks, so
-    // that the type is looked up in the marker's scope.
+    // The external form names the type it implements the trait for, so that
+    // the type is looked up in its scope.
     CHECK(cpp1.find("using __cpp2_type = Square;\n#line") != std::string::npos);
 }
 
@@ -173,7 +181,7 @@ TEST_CASE("a trait inside a namespace checks types and functions there", "[exper
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find(
-              "static_assert(::geo::Shape<::geo::Circle>, \"Circle does not satisfy Shape\");")
+              "static_assert(::geo::Shape_calls<::geo::Circle>::__cpp2_has_0(), ")
           != std::string::npos);
     CHECK(result.cpp1.find("static_cast<void>(&twice<::geo::Shape_archetype>)") !=
           std::string::npos);
@@ -184,17 +192,17 @@ TEST_CASE("@trait and @impl diagnose malformed traits and uses", "[experiments][
     const auto result = translate(
         "Shape: @trait type = {\n"                       // 1
         "    area: (this) -> double;\n"                  // 2
-        "    bad: (this) -> double = 1.0;\n"             // 3
+        "    ok: (this) -> double = 1.0;\n"              // 3
         "    x: int = 0;\n"                              // 4
         "    stat: () -> int;\n"                         // 5
         "    ded: (this) -> _;\n"                        // 6
         "}\n"                                            // 7
-        "Empty: @trait type = { }\n"                     // 8
+        "Marker: @trait type = { }\n"                    // 8
         "Tpl: @trait <T> type = { f: (this) -> T; }\n"   // 9
         "C: @impl type = { }\n"                          // 10
         "D: @impl<Shape, Shape, Shape> type = { }\n"     // 11
         "E: @impl<Shape, C> type = { y: int = 0; }\n"    // 12
-        "F: @impl<Shape> <T> type = { }\n"               // 13
+        "F: @impl<Shape, C> <T> type = { }\n"            // 13
         "use: (s: Shape) -> Shape = s;\n"                // 14
         "main: () = { v: Shape = (); }\n"               // 15
         "G: @impl<std::regular> type = { }\n"           // 16
@@ -202,15 +210,13 @@ TEST_CASE("@trait and @impl diagnose malformed traits and uses", "[experiments][
         "    Inner: @trait type = { f: (this); }\n"     // 18
         "}\n"                                           // 19
         "H: @impl<C> type = { }\n");                    // 20
-    CHECK(has_diagnostic(result, "trait-function-body", 3));
     CHECK(has_diagnostic(result, "trait-member-kind", 4));
     CHECK(has_diagnostic(result, "trait-function-this", 5));
     CHECK(has_diagnostic(result, "trait-deduced-return", 6));
-    CHECK(has_diagnostic(result, "trait-empty", 8));
     CHECK(has_diagnostic(result, "trait-template", 9));
     CHECK(has_diagnostic(result, "impl-arguments", 10));
     CHECK(has_diagnostic(result, "impl-arguments", 11));
-    CHECK(has_diagnostic(result, "impl-external-member", 12));
+    CHECK(has_diagnostic(result, "impl-member-kind", 12));
     CHECK(has_diagnostic(result, "impl-template-type", 13));
     CHECK(has_diagnostic(result, "trait-as-type", 14));
     CHECK(has_diagnostic(result, "trait-as-type", 15));
@@ -270,16 +276,18 @@ TEST_CASE("a trait within a type is not a type", "[experiments][trait][hunt]") {
     CHECK(result.diagnostics.size() == 4);
 }
 
-TEST_CASE("a type in a template cannot be checked against a trait", "[experiments][trait][hunt]") {
+TEST_CASE("an @impl<Trait, Type> cannot be in a template, nor a template checked against a concept",
+          "[experiments][trait][hunt]") {
     const auto result = translate(
         "Shape: @trait type = { area: (this) -> double; }\n"                        // 1
         "Outer: <T> type = {\n"                                                     // 2
         "    Inner: @impl<Shape> @value type = { area: (this) -> double = 3; }\n"  // 3
         "    Marker: @impl<Shape, Inner> type = { }\n"                              // 4
+        "    Regular: @impl<std::regular> @value type = { }\n"                      // 5
         "}\n"
         "main: () = { }\n");
-    CHECK(has_diagnostic(result, "impl-template-type", 3));
     CHECK(has_diagnostic(result, "impl-template-type", 4));
+    CHECK(has_diagnostic(result, "impl-template-type", 5));
     CHECK(result.diagnostics.size() == 2);
 }
 
@@ -324,7 +332,8 @@ TEST_CASE("a type claiming @impl without the trait's functions fails to compile"
     INFO(compiled.output);
     REQUIRE_FALSE(compiled.timed_out);
     CHECK(compiled.exit_status != 0);
-    CHECK(compiled.output.find("Blob does not satisfy Shape") != std::string::npos);
+    CHECK(compiled.output.find("'Blob' does not have the function 'area' of the trait 'Shape'") !=
+          std::string::npos);
 }
 
 TEST_CASE("a generic body using more than its trait fails to compile", "[experiments][trait][runtime]") {
@@ -353,7 +362,7 @@ TEST_CASE("a trait is resolved by name lookup", "[experiments][trait]") {
         "}\n");
     INFO(result.cpp1);
     CHECK_FALSE(result.has_errors());
-    CHECK(result.cpp1.find("static_assert(::a::Shape<::b::Unit>, \"Unit does not satisfy Shape\");")
+    CHECK(result.cpp1.find("static_assert(::a::Shape_calls<::b::Unit>::__cpp2_has_0(), ")
           != std::string::npos);
 }
 
@@ -364,4 +373,76 @@ TEST_CASE("@trait and @impl are unsupported unless the experiment is enabled",
     CHECK(has_diagnostic(result, "unsupported-metaclass", 7));
     CHECK_FALSE(has_diagnostic(result, "trait-as-type", 1));
     CHECK(result.cpp1.find("concept Shape") == std::string::npos);
+}
+
+TEST_CASE("@impl<Trait, Type> diagnoses malformed implementations", "[experiments][trait]") {
+    const auto result = translate(
+        "Show: @trait type = { show: (this) -> std::string; }\n"  // 1
+        "C: @impl<Show, int> type = {\n"                          // 2
+        "    show: (this) -> std::string = \"\";\n"               // 3
+        "    x: int = 0;\n"                                       // 4
+        "    other: () -> int = 0;\n"                             // 5
+        "    any: (_) -> int = 0;\n"                              // 6
+        "}\n"                                                     // 7
+        "D: @impl<Show, int> type = { }\n"                        // 8
+        "E: @impl<C, int> type = { }\n"                           // 9
+        "F: @impl<Show, long> @value type = { }\n"                // 10
+        "G: type = { H: @impl<Show, short> type = { } }\n");      // 11
+    CHECK(has_diagnostic(result, "impl-this", 3));
+    CHECK(has_diagnostic(result, "impl-member-kind", 4));
+    CHECK(has_diagnostic(result, "impl-instance-parameter", 5));
+    CHECK(has_diagnostic(result, "impl-instance-parameter", 6));
+    CHECK(has_diagnostic(result, "impl-repeated", 8));
+    CHECK(has_diagnostic(result, "impl-not-trait", 9));
+    CHECK(has_diagnostic(result, "impl-arguments", 10));
+    CHECK(has_diagnostic(result, "impl-scope", 11));
+    CHECK(result.diagnostics.size() == 8);
+}
+
+TEST_CASE("the first parameter of an @impl<Trait, Type> function has the type, through aliases",
+          "[experiments][trait][runtime]") {
+    const auto result = translate(
+        "Show: @trait type = { show: (this) -> std::string; }\n"
+        "L: type == long;\n"
+        "Show_long: @impl<Show, L> type = { show: (x: long) -> std::string = \"long\"; }\n"
+        "Show_int: @impl<Show, int> type = { show: (x: short) -> std::string = \"short\"; }\n"
+        "main: () = { }\n");
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    // The compiler compares the types, since the Cpp2 names may be aliases.
+    CHECK(result.cpp1.find("static_assert(std::is_same_v<long, L>, \"the first parameter of this "
+                           "function must have the type the trait is implemented for, 'L'\");") !=
+          std::string::npos);
+    if (std::string{CPPFRONTIER_GXX}.empty()) SKIP("g++ is unavailable");
+    const auto compiled = compile(result.cpp1, "impl-instance", false);
+    INFO(compiled.output);
+    REQUIRE_FALSE(compiled.timed_out);
+    CHECK(compiled.exit_status != 0);
+    CHECK(compiled.output.find("static assertion failed: the first parameter of this function must "
+                               "have the type the trait is implemented for, 'int'") != std::string::npos);
+    CHECK(compiled.output.find("'L'\"") == std::string::npos);
+}
+
+TEST_CASE("a call names the functions of a trait only where the trait is in scope",
+          "[experiments][trait]") {
+    const auto result = translate(
+        "io: namespace = {\n"
+        "    Write: @trait type = { put: (this); }\n"
+        "    Own: @impl<Write> type = { put: (this) = { } }\n"
+        "}\n"
+        "bound: <W: io::Write> (w: W) = { w.put(); }\n"
+        "outside: (w: std::string) = { w.put(); }\n"
+        "member: (w: io::Own) = { using io::Write; w.put(); }\n");
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    const auto body = [&](const std::string& head) {
+        const auto begin = result.cpp1.find(head + " -> void  {");
+        REQUIRE(begin != std::string::npos);
+        return result.cpp1.substr(begin, result.cpp1.find("\n}", begin) - begin);
+    };
+    const auto trait_call = std::string{"using ::io::Write_functions::put; return CPP2_UFCS(put)(w)();"};
+    CHECK(body("auto bound(W const& w)").find(trait_call) != std::string::npos);
+    CHECK(body("auto outside(cpp2::impl::in<std::string> w)").find(trait_call) == std::string::npos);
+    // The type visibly has the member.
+    CHECK(body("auto member(cpp2::impl::in<io::Own> w)").find(trait_call) == std::string::npos);
 }

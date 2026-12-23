@@ -4817,6 +4817,12 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                                         std::string_view qualifier = {}) -> line_text {
     if (!declaration.cpp1_text.empty()) return declaration.cpp1_text;
     const auto* scopes = expression_options.scopes;
+    auto provided = lowering_context{};
+    if (!declaration.this_object.empty()) {
+        provided = context_or_default(expression_options.context);
+        provided.this_object = declaration.this_object;
+        expression_options.context = &provided;
+    }
     const auto* context = expression_options.context;
     const auto lambda_head = std::exchange(expression_options.lambda_head, {});
     if (declaration.kind == declaration_kind::function && mode != member_mode::inline_body &&

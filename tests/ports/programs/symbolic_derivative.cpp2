@@ -2,11 +2,11 @@
 // features. Exercises: symbolic differentiation and simplification
 // of an @adt expression tree of std::shared_ptr nodes reached through a type
 // alias, exhaustive inspects of `e*`, a @trait implemented for the alias by
-// @given and used as a concept and as a dyn_ value, let-else, std::expected
+// an @impl and used as a concept and as a dyn_ value, let-else, std::expected
 // evaluation with `?`, a defer that restores a depth counter, and
 // destructuring of named returns.
 // Upstream: none of these experiments.
-// flags: -experiment=defer -experiment=given -experiment=try-operator
+// flags: -experiment=defer -experiment=trait -experiment=try-operator
 #include <iostream>
 #include <memory>
 #include <string>
@@ -43,7 +43,7 @@ Show: @trait type = {
     show: (this) -> std::string;
 }
 
-ShowExpr: @given<Show, E> type = {
+ShowExpr: @impl<Show, E> type = {
     show: (e: E) -> std::string = inspect e* -> std::string {
         is Expr::Num(v) = std::to_string(v);
         is Expr::Var(n) = n;
@@ -176,12 +176,12 @@ main: () = {
     y := var("y");
     // f = 3x^3 + 2xy - (x + 4)
     f := add(add(mul(num(3), pow(x, 3)), mul(mul(num(2), x), y)), neg(add(x, num(4))));
-    std::cout << "f      = " << show(f) << "\n";
+    std::cout << "f      = " << f.show() << "\n";
     df := derive(f, "x");
-    std::cout << "df/dx  = " << show(df) << "\n";
+    std::cout << "df/dx  = " << df.show() << "\n";
     sdf := simplify(df);
-    std::cout << "simpl. = " << show(sdf) << "\n";
-    std::cout << "df/dy  = " << show(simplify(derive(f, "y"))) << "\n";
+    std::cout << "simpl. = " << sdf.show() << "\n";
+    std::cout << "df/dy  = " << simplify(derive(f, "y")).show() << "\n";
     std::cout << "depth after simplify " << trace_depth << "\n";
 
     env: std::map<std::string, i64> = (("x", 2), ("y", 5));
@@ -197,5 +197,5 @@ main: () = {
     shows: std::vector<dyn_Show> = (x, neg(num(1)));
     for shows do (s) { std::cout << s.show() << " "; }
     std::cout << "\n";
-    std::cout << show(simplify(pow(add(num(1), num(2)), 4))) << " " << show(simplify(neg(neg(x)))) << "\n";
+    std::cout << simplify(pow(add(num(1), num(2)), 4)).show() << " " << simplify(neg(neg(x))).show() << "\n";
 }

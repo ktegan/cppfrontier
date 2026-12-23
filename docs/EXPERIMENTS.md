@@ -15,8 +15,8 @@ default, so the default language never changes.
   `initializationOptions: {"flags": ["-experiment=name", ...]}` applies to
   every document of the session. An unknown name fails `initialize` with
   `Invalid params`.
-- An experiment that builds on another, such as `@given` on `@trait`, enables
-  it: `-experiment=given` also enables `trait`. Experiments are independent
+- An experiment that builds on another, such as `typed-throws` on `try-operator`,
+  enables it. Experiments are independent
   otherwise, and new metafunctions are experiments like any other, so without
   the flag `@name` stays `unsupported-metaclass`.
 
@@ -128,49 +128,36 @@ entry here is the reference for its exact rules and implementation.
   classifier (`src/source.cpp`), the parser (`parse_defer`), `ast.hpp`
   (`defer_statement`), `src/ir_builder.cpp`, `src/safety.cpp` (last uses) and
   `src/lowering.cpp`.
-- [`trait`](experiments/trait.md) (none): metafunctions `@trait` and `@impl`. A `@trait` type of
-  bodyless `this` or `inout this` functions, declared at namespace scope
-  (`trait-scope`), becomes a C++20 concept, all generated as Cpp2: `Trait`
-  calls `Trait_calls<T>::__cpp2_satisfied()`, which requires each function
-  as a member or as a free function that UFCS reaches (`x.f()` tries
-  `f(x)`); `Trait_archetype` has exactly the trait's functions; and
-  `dyn_Trait` is a type-erased value holding any type that satisfies the
-  trait, through an inner `@interface` and a model template that calls each
-  function through `Trait_calls`. `Trait_calls` is an ordinary generated type,
-  defined after the Cpp2 functions it names are declared, so it sees a
-  function given anywhere, and before the declarations that name the trait's
-  concept, so a constrained type template such as `Box<Circle>` may be named
-  in a signature, a data member or a namespace-scope object. A trait function returns
-  void (a non-void implementation's result is discarded), `-> T` or
-  `-> forward T`, and has no default arguments, contracts, or `forward` or
-  deduced parameters. A declaration named like a generated one in the
-  trait's scope is `trait-generated-name`. `@impl<Trait>` on a type, or a
-  marker `M: @impl<Trait, Type> type = {}`, adds `static_assert(Trait<Type>)`.
+- [`trait`](experiments/trait.md) (none): metafunctions `@trait` and `@impl`, modeled on
+  Rust's traits. A `@trait` type at namespace scope declares functions of `this`
+  or `inout this`, may provide their bodies, and may require other traits
+  (`this: Named;`). A type implements it only by `@impl<Trait>`, with its members
+  and the provided functions it does not declare, or by a namespace-scope
+  `X: @impl<Trait, Type> type = { f: (x: Type, ...) = ...; }`, whose functions
+  take the instance first. Each implementation declares a function
+  `__cpp2_implements` of the trait's archetype and the type, which overload
+  resolution finds by argument-dependent lookup, so an implementation is in
+  the namespace of the trait or of the type.
+  All else is generated as Cpp2: the concept `Trait` asks `Trait_calls<T>`
+  whether `T` implements the trait and has its functions; `Trait_calls` also
+  calls them, a member first; `Trait_types` names the types in the trait's
+  signatures; `Trait_defaults` holds the provided bodies, looked up where the
+  trait is; `Trait_archetype` has exactly the trait's functions;
+  `dyn_Trait` is a type-erased value, through an inner `@interface` and a model
+  template; and the namespace `Trait_functions` has a function template for
+  each trait function, which a call `x.f()` names where the trait is in scope
+  (`scope_model::trait_functions`) and the type is not known to have a member
+  `f`. A declaration named like a generated one in the trait's scope is
+  `trait-generated-name`.
   A namespace-scope function template whose template parameters are all
   traits gets a `static_assert` that instantiates it with the archetypes, so
-  its body is checked against the trait. These checks are trailing Cpp1 text
+  its body is checked against the trait. The checks are trailing Cpp1 text
   (`ir_declaration::trailing_cpp1`), emitted after every function definition,
-  since Cpp2 has no namespace-scope `static_assert`. Traits are resolved by
-  name lookup where `@impl` and `@given` name them, and a trait used as a
+  since Cpp2 has no namespace-scope `static_assert`. A trait used as a
   type, or within one, of an object, parameter, return value or type alias is
-  `trait-as-type`. Touches
-  `src/trait_metafunction.cpp`, `src/reflection.cpp` and `src/emitter.cpp`.
-- [`given`](experiments/given.md) (none; builds on `trait`): metafunction `@given`.
-  `G: @given<Trait, Type> type = { f: (x: Type, ...) = ...; }` implements a
-  trait for a type from outside it: its functions take the instance first
-  instead of `this`, and become free functions following `G`, which is left
-  an empty marker. A function's first parameter is written with a type
-  (`given-instance-parameter` otherwise, or when it names the function's
-  own template parameters); when it is spelled otherwise than the given's
-  type, a `static_assert` after the function has the compiler check that it
-  is that type, as through an alias. A given
-  defines every function of its trait
-  (`given-missing-function`) and is declared in the namespace that declares
-  the trait (`given-scope`), so the trait's concept and `dyn_Trait` find its
-  functions. UFCS reaches them where ordinary lookup finds a free function:
-  inside that namespace, through a `using`, or through argument-dependent
-  lookup for a class type; elsewhere, `n.show()` on an `int` does not find
-  `lib::show`. Touches `src/trait_metafunction.cpp` and `src/reflection.cpp`.
+  `trait-as-type`. Touches `src/trait_metafunction.cpp`, `src/reflection.cpp`,
+  `src/scope_model.cpp`, `src/member_calls.cpp`, `src/piece_graph.cpp`
+  (`add_trait_edges`) and `src/cpp1_expression_renderer.cpp`.
 - [`try-operator`](experiments/try-operator.md) (none): a postfix `e?` unwraps a `std::expected` or
   `std::optional` and returns `cpp2::try_failure(e)` (`std::unexpected` of
   the error, or `std::nullopt`) from the enclosing function when there is no
@@ -445,8 +432,8 @@ entry here is the reference for its exact rules and implementation.
   and in a template argument they stay Cpp1 operators. Not covered: operators in
   expressions (`x is (A | B)`, `as` targets), where `|` and `&` keep their
   meaning. Code a metafunction generates is parsed with the same
-  experiments, so its members may have union types, as may the type of a
-  `@given` or an `@impl` marker. Touches
+  experiments, so its members may have union types, as may the type of an
+  `@impl<Trait, Type>`. Touches
   `src/type_model.cpp` (`union_type`, `intersection_type`,
   `type_parse_options`), the parser (`type_end`, `syntax_type`,
   `template_parameters`, type aliases), `ast.hpp`

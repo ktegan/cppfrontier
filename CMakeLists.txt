@@ -287,7 +287,6 @@ add_executable(cppfrontier-tests
   tests/unit/experiment_exclusivity_test.cpp
   tests/unit/unsafe_test.cpp
   tests/unit/destructuring_test.cpp
-  tests/unit/experiment_given_test.cpp
   tests/unit/experiment_trait_test.cpp
   tests/unit/adt_test.cpp
   tests/unit/patterns_test.cpp

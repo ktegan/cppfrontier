@@ -54,7 +54,7 @@ The declarations of an included `.h2` header are declarations of this
 translation unit ([LANGUAGE.md](LANGUAGE.md) "Included `.h2` headers"), so
 "declared here" below includes them. The translator reads them without
 their function bodies' statements, before the file's metafunctions run, so
-an `@impl` or `@given` of a header's `@trait` is checked as one of the
+an `@impl` of a header's `@trait` is checked as one of the
 file's own. Clang's facts cover a header's code too: the typed checks run
 on each header's program in the translation that includes it, and report
 in the header. A typed check of the file reads a header's Cpp2 type as a
@@ -649,10 +649,10 @@ unit:
   pattern to, so `is Opt<int>::some` covers no case of an `Opt<double>`. A
   case that is a class template is never covered. With `-translate-only`
   they do not check.
-- `newtype`, `delegate` and `given` match declared types by spelling.
+- `newtype`, `delegate` and `trait` match declared types by spelling.
   `delegate` forwards only members of a non-template type declared here.
   `try-operator` reads the function's return type from Clang and leaves the
   failure conversion to Cpp1.
-- `trait` checks satisfaction and the archetype with Cpp1 `static_assert`s.
+- `trait` checks implementations and the archetype with Cpp1 `static_assert`s.
 - A condition binding is `auto&&`, whose type `use-after-move` and `linear`
   take from Clang to follow a move out of it.

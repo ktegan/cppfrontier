@@ -41,6 +41,32 @@ struct symbol_reference final {
     source_span span;
 };
 
+// One function of a `@trait`.
+struct trait_function final {
+    struct parameter final {
+        passing_style passing = passing_style::in;
+        std::string type;
+        // Its Cpp1 declaration as a parameter of a requires-expression.
+        std::string cpp1;
+    };
+    std::string name;
+    // `inout this`; `this` otherwise.
+    bool is_inout = false;
+    // `-> forward T`.
+    bool returns_forward = false;
+    // Empty for void.
+    std::string return_type;
+    // The return type has a type operator, `A | B` (experiment `type-operators`).
+    bool return_combines = false;
+    std::vector<parameter> parameters;
+    // It has a body, which a type implementing the trait may replace.
+    bool is_provided = false;
+    // The qualified name of the trait that declares it, `::geo::Shape`, and
+    // its position among that trait's functions.
+    std::string trait;
+    std::size_t index = 0;
+};
+
 struct ir_declaration final : declaration_signature {
     enum class special_member_kind : std::uint8_t {
         none,
@@ -121,9 +147,13 @@ struct ir_declaration final : declaration_signature {
     // `is _`: the case types of an `@adt`, the enumerators of an `@enum`, or
     // the derived types of a `@sealed` type.
     std::vector<symbol_id> sum_cases;
-    // The functions of the `@trait` that a concept was, which a `@given` of
-    // it defines.
-    std::vector<std::string> trait_functions;
+    // The functions of the `@trait` that a concept was, and of the traits it
+    // requires, whose qualified names are `required_traits`.
+    std::vector<trait_function> trait_functions;
+    std::vector<std::string> required_traits;
+    // The object that `this` names in a body that a `@trait` provides, which
+    // is not `*this`; empty in any other function.
+    std::string this_object;
     // The declared types of the data members a metafunction replaced, which
     // the type still holds whole, as a `@union`'s alternatives.
     std::vector<type_id> held_types;

@@ -1,5 +1,5 @@
 // Experiment trait: a trait, an @impl type and a trait-constrained function
-// in an anonymous namespace (`_`), and an @impl claim from the enclosing
+// in an anonymous namespace (`_`), and an @impl<Trait, Type> in the enclosing
 // namespace. The generated checks name them from the global namespace
 // without the anonymous namespace, which has no name, as qualified lookup in
 // the enclosing namespace finds its names.

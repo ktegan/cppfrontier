@@ -1,7 +1,7 @@
-// Experiment given (docs/EXPERIMENTS.md), which builds on trait: @given
-// implements a trait for a type from outside it, here `int`, and UFCS calls,
-// constrained templates and dyn_Show all find it.
-// flags: -experiment=given
+// Experiment trait: an @impl<Trait, Type> implements a trait for a type from
+// outside it, here `int`, and calls `x.f()`, constrained templates and
+// dyn_Show all find its functions.
+// flags: -experiment=trait
 #include <iostream>
 #include <string>
 #include <vector>
@@ -10,7 +10,7 @@ Show: @trait type = {
     show: (this) -> std::string;
 }
 
-Show_int: @given<Show, int> type = {
+Show_int: @impl<Show, int> type = {
     show: (x: int) -> std::string = "int " + std::to_string(x);
 }
 

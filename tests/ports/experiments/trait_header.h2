@@ -3,6 +3,8 @@ geo: namespace = {
     Shape: @trait type = {
         area: (this) -> double;
         name: (this) -> std::string;
+        unit: (this) -> std::string = " cm" + square();
+        square: (this) -> std::string = "2";
     }
     Plain: type = { }
 }

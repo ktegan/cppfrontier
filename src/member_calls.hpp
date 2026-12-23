@@ -7,6 +7,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "scope_model.hpp"
 
@@ -64,6 +65,9 @@ struct member_call final {
     // What unqualified lookup of `f` finds at the call, through a
     // using-declaration: what the fallback `f(x, args)` names.
     const scope_model::entry* function = nullptr;
+    // For `ufcs` and `free`, the functions `f` of the traits in scope, which
+    // the fallback names through using-declarations.
+    std::vector<const scope_model::entry*> trait_functions;
 };
 
 // Whether `value` is an object or parameter that no call can name: one of
@@ -79,7 +83,7 @@ struct member_call final {
 // an object, which is not a template (#889), or when `f` finds member
 // functions with `this` of an enclosing type or a base that is not
 // dependent, none of which takes `x, args`: `f(x, args)` could only call
-// one of them. Only `f(x, args)` can be meant when `x` visibly has no
+// one of them; unless a trait in scope has a function `f`. Only `f(x, args)` can be meant when `x` visibly has no
 // member `f`: a literal, an object of fundamental type, or one of a type
 // declared here without bases and without such a member, or `this` or
 // `that` in one.
@@ -94,7 +98,11 @@ struct member_call final {
                                       const scope_model& scopes, scope_point point)
     -> const scope_model::entry*;
 
-// The qualified name of a hidden function, as the fallback's using-declaration names it.
+// The functions a fallback `f(x, args)` names through using-declarations.
+[[nodiscard]] auto fallback_functions(const member_call& call, const scope_model& scopes)
+    -> std::vector<const scope_model::entry*>;
+
+// The qualified name of such a function, as the fallback's using-declaration names it.
 [[nodiscard]] auto hidden_function_name(const scope_model::entry& hidden,
                                         const scope_model& scopes) -> std::string;
 

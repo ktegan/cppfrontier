@@ -1,13 +1,12 @@
-// Experiment given: a given's functions are free functions in the trait's
-// namespace, which UFCS finds where ordinary lookup does; a trait with the
-// same name in another namespace is a different trait.
-// flags: -experiment=given
+// Experiment trait: a trait with the same name in another namespace is a
+// different trait, whose functions a call `x.f()` finds where it is in scope.
+// flags: -experiment=trait
 #include <iostream>
 #include <string>
 
 a: namespace = {
     Show: @trait type = { show: (this) -> std::string; }
-    Show_int: @given<Show, int> type = {
+    Show_int: @impl<Show, int> type = {
         show: (x: int) -> std::string = "int " + std::to_string(x);
     }
     print: () = { n := 3; std::cout << n.show() << "\n"; }
@@ -15,7 +14,7 @@ a: namespace = {
 
 b: namespace = {
     Show: @trait type = { describe: (this) -> std::string; }
-    Show_int: @given<Show, int> type = {
+    Show_int: @impl<Show, int> type = {
         describe: (x: int) -> std::string = "b int";
     }
 }

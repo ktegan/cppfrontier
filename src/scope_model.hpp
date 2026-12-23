@@ -75,6 +75,8 @@ public:
         // parameter; empty for a type template parameter. A binding
         // `is T as n` of an inspect alternative or a pattern test has type `T`.
         type_id type;
+        // The concept constraining a type template parameter `T: C`.
+        type_id concept_type;
         // The qualified name a using-declaration or namespace alias names.
         std::string target;
         // The type a type alias names.
@@ -161,6 +163,11 @@ public:
     // the alias itself, as the outer `N` in `N: namespace == N;` inside `N`;
     // the alias when nothing else is found.
     [[nodiscard]] auto alias_target(const entry& alias) const -> const entry*;
+    // The functions `name` of the traits in scope at `point`, those that lookup
+    // finds and those that constrain a template parameter there, each in the
+    // namespace `Trait_functions` of the trait that declares it.
+    [[nodiscard]] auto trait_functions(std::string_view name, scope_point point) const
+        -> std::vector<const entry*>;
     // The entries of the overload set that `lookup` finds `name` in: those
     // declared with its name in its scope and, for an unqualified name found
     // at namespace scope, the members of the namespaces nominated there.
@@ -387,6 +394,8 @@ private:
 
     std::vector<scope> scopes_;
     std::vector<entry> entries_;
+    // Each trait's entry, and the functions it and those it requires declare.
+    std::vector<std::pair<std::size_t, const std::vector<trait_function>*>> traits_;
     // The entries of the Cpp1 declarations, and their indexes by qualified
     // name without a leading `::`.
     std::vector<entry> cpp1_entries_;

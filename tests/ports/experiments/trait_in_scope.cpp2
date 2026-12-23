@@ -1,0 +1,14 @@
+// Experiment trait: a call `x.f()` finds a function of a trait that is in scope
+// by its name, also through a using-declaration, or constrains a template
+// parameter or a parameter `x: _ is Trait` there.
+// flags: -experiment=trait
+#include <iostream>
+io: namespace = {
+    Write: @trait type = { w: (this); }
+    Int: @impl<Write, int> type = { w: (x: int) = { std::cout << x; } }
+}
+a: <W: io::Write> (v: W) = { v.w(); }
+b: (v: _ is io::Write) = { v.w(); }
+C: <W: io::Write> type = { public m: W = (); f: (this) = { m.w(); } }
+d: (v: int) = { using io::Write; v.w(); }
+main: () = { a(1); b(2); d(3); c: C<int> = (); c.m = 4; c.f(); std::cout << "\n"; }

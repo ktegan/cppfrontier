@@ -62,6 +62,16 @@ auto declaration_of(const type_id& type, const scope_model& scopes, scope_point 
     return found != nullptr ? scopes.resolve(*found) : nullptr;
 }
 
+// The type declared here that the receiver of `site` is of: an object's
+// declared type, or the type a construction `T(...)` constructs.
+auto declared_receiver_type(const member_call_site& site, const scope_model& scopes,
+                            scope_point point) -> const scope_model::entry* {
+    if (site.receiver.kind == call_receiver::form::constructed) return site.receiver.entry;
+    if (site.receiver.kind != call_receiver::form::object || site.receiver.type == nullptr) return nullptr;
+    return declaration_of(*site.receiver.type, scopes,
+                          site.receiver.point.valid() ? site.receiver.point : point);
+}
+
 // The function the members of an enclosing type hide from the fallback of the
 // call `site` of `found`; see `member_call::hidden`.
 auto hidden_function(const member_call_site& site, const scope_model::entry& found,
@@ -72,14 +82,9 @@ auto hidden_function(const member_call_site& site, const scope_model::entry& fou
         site.receiver.kind == call_receiver::form::this_object) {
         return nullptr;
     }
-    // The type declared here that `x` is of: an object's declared type, or
-    // the type a construction `T(...)` constructs.
     const auto* type = site.receiver.kind == call_receiver::form::object ? site.receiver.type
                                                                          : nullptr;
-    const auto* declared = site.receiver.kind == call_receiver::form::constructed
-        ? site.receiver.entry
-        : type == nullptr ? nullptr
-        : declaration_of(*type, scopes, site.receiver.point.valid() ? site.receiver.point : point);
+    const auto* declared = declared_receiver_type(site, scopes, point);
     if (declared != nullptr) {
         const auto* own = scopes.member(*declared, site.name);
         if (own != nullptr && own->kind == kind::function) return nullptr;
@@ -160,9 +165,20 @@ auto decide_member_call(const member_call_site& site, const scope_model& scopes,
     const auto ufcs = [&](const scope_model::entry* hidden) {
         return member_call{lacks_member(site.receiver, site.name, scopes, point) ? call_kind::free
                                                                                  : call_kind::ufcs,
-                           hidden, function};
+                           hidden, function, {}};
     };
-    const auto member = member_call{call_kind::member, nullptr, function};
+    const auto member = member_call{call_kind::member, nullptr, function, {}};
+    const auto* receiver = site.receiver.kind == call_receiver::form::this_object
+        ? scopes.enclosing_type(point) : declared_receiver_type(site, scopes, point);
+    const auto has_member = receiver != nullptr && scopes.member(*receiver, site.name) != nullptr;
+    if (auto trait_functions = has_member ? std::vector<const scope_model::entry*>{}
+                                          : scopes.trait_functions(site.name, point);
+        !trait_functions.empty()) {
+        auto call = ufcs(found != nullptr && function != nullptr && function->kind == kind::function
+            ? hidden_function(site, *function, site.operands(), scopes, point) : nullptr);
+        call.trait_functions = std::move(trait_functions);
+        return call;
+    }
     if (found == nullptr) return ufcs(nullptr);
     if (scopes.under_initialization(*found, point) ||
         scopes.outside_function_expression(*found, point)) {
@@ -205,6 +221,19 @@ auto namespace_function(const scope_model::entry& declared, std::string_view nam
     const auto* found = scopes.lookup(qualified.substr(0, separator + 2) + std::string{name}, point);
     const auto* function = found == nullptr ? nullptr : scopes.resolve(*found);
     return function != nullptr && function->kind == kind::function ? found : nullptr;
+}
+
+auto fallback_functions(const member_call& call, const scope_model& scopes)
+    -> std::vector<const scope_model::entry*> {
+    auto result = call.trait_functions;
+    if (call.hidden != nullptr) result.push_back(call.hidden);
+    // A function of a namespace, which the using-declarations of the trait
+    // functions would hide.
+    else if (!result.empty() && call.function != nullptr && call.function->kind == kind::function &&
+             scopes.enclosing_type(call.function->point()) == nullptr) {
+        result.push_back(call.function);
+    }
+    return result;
 }
 
 auto hidden_function_name(const scope_model::entry& hidden, const scope_model& scopes)

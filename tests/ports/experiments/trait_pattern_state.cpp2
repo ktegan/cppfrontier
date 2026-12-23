@@ -1,0 +1,36 @@
+// Experiment trait, a Rust pattern: states that produce the next state as a
+// dyn_ value, where a provided function returns the state itself.
+// flags: -experiment=trait
+#include <iostream>
+#include <string>
+#include <vector>
+State: @trait type = {
+    name: (this) -> std::string;
+    review: (this) -> dyn_State = this;
+    approve: (this) -> dyn_State = this;
+    content: (this, text: std::string) -> std::string = "";
+}
+Draft: @basic_value @impl<State> type = {
+    name: (this) -> std::string = "draft";
+    review: (this) -> dyn_State = Pending();
+}
+Pending: @basic_value @impl<State> type = {
+    name: (this) -> std::string = "pending";
+    approve: (this) -> dyn_State = Published();
+}
+Published: @basic_value @impl<State> type = {
+    name: (this) -> std::string = "published";
+    content: (this, text: std::string) -> std::string = text;
+}
+Post: type = {
+    state: dyn_State = Draft();
+    text: std::string;
+    operator=: (out this, t: std::string) = { text = t; }
+    review: (inout this) = { state = state.review(); }
+    approve: (inout this) = { state = state.approve(); }
+    show: (this) = { std::cout << state.name() << ":" << state.content(text) << "\n"; }
+}
+main: () = {
+    p: Post = ("lunch");
+    p.show(); p.approve(); p.show(); p.review(); p.show(); p.approve(); p.show();
+}

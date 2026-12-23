@@ -1,0 +1,64 @@
+// Experiment trait, a Rust pattern: an iterator trait with one required
+// function, provided consumers, and adapters that are iterators themselves.
+// flags: -experiment=trait
+#include <iostream>
+#include <optional>
+#include <string>
+#include <vector>
+Numbers: @trait type = {
+    next: (inout this) -> std::optional<int>;
+    sum: (inout this) -> int = {
+        total := 0;
+        value := next();
+        while value.has_value() next value = next() { total += value*; }
+        return total;
+    }
+    nth: (inout this, n: int) -> std::optional<int> = {
+        i := 0;
+        while i < n next i++ { if !next().has_value() { return std::nullopt; } }
+        return next();
+    }
+    collect: (inout this) -> std::vector<int> = {
+        result: std::vector<int> = ();
+        value := next();
+        while value.has_value() next value = next() { result.push_back(value*); }
+        return result;
+    }
+}
+Count: @basic_value @impl<Numbers> type = {
+    public i: int = 0;
+    next: (inout this) -> std::optional<int> = { i++; return i; }
+}
+Take: @basic_value @impl<Numbers> <T: Numbers> type = {
+    public inner: T = ();
+    public left: int = 0;
+    operator=: (out this, copy value: T, n: int) = { inner = value; left = n; }
+    next: (inout this) -> std::optional<int> = {
+        if left == 0 { return std::nullopt; }
+        left--;
+        return inner.next();
+    }
+}
+Squares: @basic_value @impl<Numbers> <T: Numbers> type = {
+    public inner: T = ();
+    operator=: (out this, copy value: T) = { inner = value; }
+    next: (inout this) -> std::optional<int> = {
+        value := inner.next();
+        if value.has_value() { return value* * value*; }
+        return std::nullopt;
+    }
+    // Overrides a provided function.
+    sum: (inout this) -> int = -1;
+}
+take: <T: Numbers> (copy x: T, n: int) -> Take<T> = Take<T>(x, n);
+squares: <T: Numbers> (copy x: T) -> Squares<T> = Squares<T>(x);
+main: () = {
+    a := Count().take(4);
+    std::cout << a.sum() << "\n"; _ = a;
+    b := Count().squares().take(3);
+    for b.collect() do (x) std::cout << x << " "; _ = b;
+    c := Count().take(3).squares();
+    std::cout << c.sum() << " " << c.nth(1).value() << " " << c.nth(5).has_value() << "\n"; _ = c;
+    d: dyn_Numbers = Count().squares().take(3);
+    std::cout << d.sum() << "\n"; _ = d;
+}

@@ -201,22 +201,19 @@ that caused it.
 | `function-type-return` | a function type without `-> R` | [LANGUAGE.md, Types](LANGUAGE.md#types): Function types |
 | `gcc-version` | (Clang) a `requires` clause on a variable or type-scope function, with GCC 10 or earlier |  |
 | `generated-assignment-member` | a generated assignment that cannot assign a base or member | [LANGUAGE.md, Types](LANGUAGE.md#types): Generated assignments |
-| `given-arguments` | an @given without a trait and a type | [experiments/given.md, Rules](experiments/given.md#rules) |
-| `given-instance-parameter` | a given function whose first parameter is not of the given's type | [experiments/given.md, Rules](experiments/given.md#rules) |
-| `given-member-kind` | a given member that is not a function | [experiments/given.md, Rules](experiments/given.md#rules) |
-| `given-missing-function` | a given that does not define a function of its trait | [experiments/given.md, Rules](experiments/given.md#rules) |
-| `given-not-trait` | an @given of a name that is not a trait declared here | [experiments/given.md, Rules](experiments/given.md#rules) |
-| `given-scope` | a given declared outside its trait's namespace | [experiments/given.md, Rules](experiments/given.md#rules) |
-| `given-template-type` | a given that is a template | [experiments/given.md, Rules](experiments/given.md#rules) |
-| `given-this` | a given function with a `this` parameter | [experiments/given.md, Rules](experiments/given.md#rules) |
 | `global-fundamental-type` | a fundamental type qualified with `::` | [UPSTREAM_DIFFERENCES.md, Statements and expressions](UPSTREAM_DIFFERENCES.md#statements-and-expressions) |
 | `hashable-untyped-member` | an @hashable member without a type | [LANGUAGE.md, Metafunctions](LANGUAGE.md#metafunctions): Combinations |
 | `hashable-without-members` | an @hashable type without data members |  |
 | `hidden-named-return` | a bare `return;` where a local or parameter hides a named return value | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Named return values |
-| `impl-arguments` | an @impl without a trait, or with more than a trait and a type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `impl-external-member` | an @impl for another type that declares members | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `impl-arguments` | an @impl without a trait, with more than a trait and a type, or for another type with another metafunction | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `impl-function-conflict` | a type that implements two traits with the same function, which one of them provides | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `impl-instance-parameter` | a function of an @impl for another type whose first parameter is not of that type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `impl-member-kind` | a member of an @impl for another type that is not a function | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-not-trait` | an @impl of a name that is not a trait declared here | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `impl-template-type` | an @impl on a template type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `impl-repeated` | a second @impl of a trait for a type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `impl-scope` | an @impl for another type outside namespace scope | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `impl-template-type` | an @impl for another type that is a template, or a template checked against a Cpp1 concept | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `impl-this` | a function with a `this` parameter in an @impl for another type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `include-cycle` | a header that needs a declaration of a header that includes it | [LANGUAGE.md, Mixed files](LANGUAGE.md#mixed-files): Included `.h2` headers |
 | `include-error` | an included Cpp2 header that has errors or is nested too deep | [LANGUAGE.md, Mixed files](LANGUAGE.md#mixed-files): Included `.h2` headers |
 | `include-not-found` | an included Cpp2 header that is not found | [LANGUAGE.md, Mixed files](LANGUAGE.md#mixed-files): Included `.h2` headers |
@@ -464,15 +461,15 @@ that caused it.
 | `trait-as-type` | a trait used as a type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-deduced-return` | a trait function with a deduced return type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-default-argument` | a trait function parameter with a default argument | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `trait-empty` | a trait without functions | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `trait-function-body` | a trait function with a body | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `trait-function-conflict` | a trait with two functions of the same name from different traits | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-function-contract` | a trait function with contracts | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-function-form` | a trait function that is a template or an operator | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-function-this` | a trait function without `this` or `inout this` | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-generated-code` | (internal) an @trait that generated code that is not valid Cpp2 |  |
 | `trait-generated-name` | a declaration with a name a trait generates | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-generic-parameter` | a trait function parameter without a type, or `forward` | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `trait-member-kind` | a trait member that is not a function | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `trait-member-kind` | a trait member that is not a function or a required trait | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `trait-requirement` | a required trait that is not a trait, or that requires this one | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-scope` | a trait outside namespace scope | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-template` | a trait that is a template | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `try-operator-context` | a `?` where it cannot return early | [experiments/try-operator.md, Rules and diagnostics](experiments/try-operator.md#rules-and-diagnostics) |

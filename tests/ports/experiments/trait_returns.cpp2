@@ -1,7 +1,7 @@
 // Experiment trait: a void trait function may be implemented by one that
 // returns a value, which dyn_Tick discards; a '-> forward T' function returns
-// a reference, const for 'this', which a function returning a value does not
-// satisfy; dyn_Peek holds only copyable types; and the generated declarations
+// a reference, const for 'this', which a function returning a value is not (see
+// trait_implementation_error); dyn_Peek holds only copyable types; and the generated declarations
 // do not clash with a namespace scope object named like a trait function.
 // flags: -experiment=trait
 #include <iostream>
@@ -25,16 +25,12 @@ Peek: @trait type = {
     peek: (this) -> forward int;
 }
 
-Cell: @value type = {
+Cell: @impl<Peek> @value type = {
     public v: int = 3;
     peek: (this) -> forward int = v;
 }
 
-Number: @value type = {
-    peek: (this) -> int = 4;
-}
-
-Handle: type = {
+Handle: @impl<Peek> type = {
     p: std::unique_ptr<int> = std::make_unique<int>(5);
     operator=: (out this) = { }
     operator=: (out this, move that) = { p = that.p; }
@@ -50,6 +46,6 @@ main: () = {
     d.count() += 10;
     std::cout << d.name() << " " << d.count() << " " << name << "\n";
     c: dyn_Peek = Cell();
-    std::cout << c.peek() << " " << Peek<Cell> << Peek<Number> << Peek<Handle>
+    std::cout << c.peek() << " " << Peek<Cell> << Peek<Handle>
               << std::constructible_from<dyn_Peek, Handle> << "\n";
 }

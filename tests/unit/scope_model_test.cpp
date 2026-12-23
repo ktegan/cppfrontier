@@ -165,17 +165,17 @@ TEST_CASE("lookup_cpp1 finds the namespace-scope declarations of Cpp1 lines", "[
 }
 
 TEST_CASE("a position finds the innermost of overlapping scopes", "[scope-model][hunt]") {
-    // A given's functions move out to its namespace, inside the given's span.
+    // A function the trait provides moves to a generated type, inside the trait's span.
     auto options = cppfrontier::translation_options{};
-    REQUIRE(options.experiments.enable("given"));
+    REQUIRE(options.experiments.enable("trait"));
     const auto result = cppfrontier::translator{}.translate_source(
-        "Show: @trait type = { show: (this) -> int; }\n"
-        "Show_int: @given<Show, int> type = {\n"
-        "    show: (x: int) -> int = x + 1;\n"
+        "Show: @trait type = {\n"
+        "    show: (this) -> int;\n"
+        "    more: (this, x: int) -> int = show() + x;\n"
         "}\n", options);
     REQUIRE_FALSE(result.has_errors());
     const auto scopes = scope_model{result.program};
-    CHECK(line_of(scopes, "x", scopes.at(cppfrontier::source_position{3, 29})) == 3);
+    CHECK(line_of(scopes, "x", scopes.at(cppfrontier::source_position{3, 44})) == 3);
 }
 
 TEST_CASE("the names an inspect alternative or a for-comprehension binds are in scope in the rest of it",
