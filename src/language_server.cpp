@@ -2274,6 +2274,20 @@ struct language_server::state final {
                                         {.bodies = bodies, .analyze = analyze, .decided = &decided, .stop = stop});
         });
         if (!checked) return {};
+        auto& compiled = checked->compiled;
+        result.diagnostics = std::move(compiled.diagnostics);
+        drop_restated(result.diagnostics, typed, translations.front()->program);
+        result.diagnostics.insert(result.diagnostics.end(), typed.begin(), typed.end());
+        for (const auto& other : compiled.elsewhere) result.diagnostics.push_back(placed(other, value.path));
+        std::stable_sort(result.diagnostics.begin(), result.diagnostics.end(), compare_by_source);
+        compiled.headers.resize(value.header_paths.size());
+        for (auto index = std::size_t{0}; index < value.header_paths.size(); ++index) {
+            auto& list = compiled.headers[index];
+            drop_restated(list, header_typed[index], translations[index + 1]->program);
+            list.insert(list.end(), header_typed[index].begin(), header_typed[index].end());
+            std::stable_sort(list.begin(), list.end(), compare_by_source);
+            if (!list.empty()) result.headers[value.header_paths[index]] = std::move(list);
+        }
         if (whole && !checked->decided.at_bound()) {
             value.decided_headers.clear();
             for (auto& [file, translated] : redone) {
@@ -2285,20 +2299,6 @@ struct language_server::state final {
             value.files = std::move(files);
         }
         result.files = value.files;
-        auto& compiled = checked->compiled;
-        result.diagnostics = std::move(compiled.diagnostics);
-        drop_restated(result.diagnostics, typed);
-        result.diagnostics.insert(result.diagnostics.end(), typed.begin(), typed.end());
-        for (const auto& other : compiled.elsewhere) result.diagnostics.push_back(placed(other, value.path));
-        std::stable_sort(result.diagnostics.begin(), result.diagnostics.end(), compare_by_source);
-        compiled.headers.resize(value.header_paths.size());
-        for (auto index = std::size_t{0}; index < value.header_paths.size(); ++index) {
-            auto& list = compiled.headers[index];
-            drop_restated(list, header_typed[index]);
-            list.insert(list.end(), header_typed[index].begin(), header_typed[index].end());
-            std::stable_sort(list.begin(), list.end(), compare_by_source);
-            if (!list.empty()) result.headers[value.header_paths[index]] = std::move(list);
-        }
         if (!whole && value.checked) result = merged(*value.checked, value.change, bodies, std::move(result));
         auto changed = std::vector<std::string>{uri};
         const auto add_headers = [&](const check_result& checked) {

@@ -232,7 +232,7 @@ lcopy.cpp2:4:5: error: a @linear type cannot be copied: operator= must take 'mov
   checked. An expression body is checked as the block body
   `{ return body; }` is.
 - The alternatives of an `inspect` are separate paths, so each may consume
-  the value.
+  the value. A name that an alternative binds need not be consumed.
 - Assigning over a value, `x = ...` or `out x`, before it is consumed is an
   error; assigning after it is consumed starts a new obligation.
 - An `inout` or `out` parameter belongs to the caller. It must not be left

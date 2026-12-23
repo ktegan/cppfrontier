@@ -91,6 +91,8 @@ public:
         // An object declared with `==`, or a value template parameter: a
         // constant expression.
         bool is_constant = false;
+        // An object declared `==` to an integer literal, as `N: i32 == 10;`.
+        bool is_literal_constant = false;
         // A function declared with `==`.
         bool is_constexpr_function = false;
         // A name that an inspect alternative or a for-comprehension binds,

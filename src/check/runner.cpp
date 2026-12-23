@@ -1,5 +1,7 @@
 #include "runner.hpp"
 
+#include "../ir_walk.hpp"
+
 #include <algorithm>
 #include <array>
 
@@ -152,7 +154,22 @@ auto run_checks(check_phase phase, const check_input& input, std::vector<diagnos
     }
 }
 
-auto drop_restated(std::vector<diagnostic>& compiled, std::vector<diagnostic>& typed) -> void {
+auto drop_restated(std::vector<diagnostic>& compiled, std::vector<diagnostic>& typed, const ir_program& program)
+    -> void {
+    // The functions that hold a typed error, by where they begin.
+    auto functions = std::vector<source_span>{};
+    if (!typed.empty()) {
+        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
+            if (value.kind == declaration_kind::function && !value.is_generated) functions.push_back(value.span);
+        });
+    }
+    const auto in_copy = [&](const diagnostic& error, const diagnostic& value) {
+        return value.severity == diagnostic_severity::error &&
+            std::ranges::any_of(functions, [&](const source_span& function) {
+                return function.begin == value.span.begin && function.begin <= error.span.begin &&
+                    error.span.end <= function.end;
+            });
+    };
     const auto restates = [](std::string_view typed_code, std::string_view code) {
         if (typed_code == "mixed-sign-comparison") return code == typed_code;
 
@@ -194,8 +211,9 @@ auto drop_restated(std::vector<diagnostic>& compiled, std::vector<diagnostic>& t
     std::erase_if(compiled, [&](const diagnostic& value) {
         return std::ranges::any_of(typed, [&](const diagnostic& error) {
             return error.severity == diagnostic_severity::error &&
-                ((restates(error.code, value.code) && error.span.begin <= value.span.begin &&
-                  value.span.begin <= error.span.end) ||
+                ((restates(error.code, value.code) &&
+                  ((error.span.begin <= value.span.begin && value.span.begin <= error.span.end) ||
+                   in_copy(error, value))) ||
                  restates_try(error, value) || restates_comparison(error, value) || restates_ignored(error, value) || restates_undefined(error, value));
         });
     });

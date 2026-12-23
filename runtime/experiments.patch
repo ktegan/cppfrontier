@@ -1322,8 +1322,8 @@
 -
  //  A comparison with a non-negative literal of a signed type, which converts
  //  to either signedness without changing its value, rejects only bool operands;
- //  so the mixed-sign comparison warning does not apply
-@@ -3873,6 +4594,7 @@
+ //  so the mixed-sign comparison warning does not apply. So does one with a
+@@ -3880,6 +4601,7 @@
          !std::is_arithmetic_v<C> && !std::is_same_v<C, std::string>
          && requires { as<C>(x); }
          && !std::is_same_v<CPP2_TYPEOF(as<C>(x)), nonesuch_>
@@ -1331,7 +1331,7 @@
      )
  constexpr auto as() -> auto
  {
-@@ -3899,17 +4621,35 @@
+@@ -3906,17 +4628,35 @@
  template< typename C >
  constexpr auto as_( auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltype(auto)
  {
@@ -1370,7 +1370,7 @@
      }
      //  An `@enum` or `@flag_enum` value converts to an integer type as its
      //  underlying value does, so `c as int` of an `@enum<u8>` widens
-@@ -3926,15 +4666,17 @@
+@@ -3933,15 +4673,17 @@
      else if constexpr (is_narrowing_v<C, CPP2_TYPEOF(x)>) {
          static_assert(
              program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
@@ -1390,7 +1390,7 @@
      }
  #endif
      else if constexpr (
-@@ -3944,20 +4686,39 @@
+@@ -3951,20 +4693,39 @@
      {
          static_assert(
              program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
@@ -1433,7 +1433,7 @@
      }
      //  else, with the caller's location for an 'as' that checks at run time
      else if constexpr (requires { as<C>(CPP2_FORWARD(x) CPP2_SOURCE_LOCATION_ARG_AS); }) {
-@@ -3978,10 +4739,13 @@
+@@ -3985,10 +4746,13 @@
          if constexpr( std::is_same_v< CPP2_TYPEOF((as<C, x>())), nonesuch_ > ) {
              static_assert(
                  program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
@@ -1449,7 +1449,7 @@
      }
      else {
          return as_<C>(x);
-@@ -4034,6 +4798,87 @@
+@@ -4041,6 +4805,87 @@
      }
  }
  
@@ -1537,7 +1537,7 @@
  } // impl
  
  
-@@ -4053,7 +4898,6 @@
+@@ -4060,7 +4905,6 @@
  //-----------------------------------------------------------------------
  //
  
@@ -1545,7 +1545,7 @@
  #define CPP2_UFCS_IDENTITY(...)  __VA_ARGS__
  #define CPP2_UFCS_REMPARENS(...) __VA_ARGS__
  
-@@ -4083,68 +4927,42 @@
+@@ -4090,68 +4934,42 @@
      #endif
  #endif
  
@@ -1637,7 +1637,7 @@
  
  
  //  GCC 10 doesn't support 'requires' in forward declarations in some cases
-@@ -4152,7 +4970,7 @@
+@@ -4159,7 +4977,7 @@
  //  Diagnostic: static_assert the other cases that can't be worked around
  #if !defined(__clang__) && defined(__GNUC__) && __GNUC__ == 10
      #define CPP2_REQUIRES(...) /* empty */

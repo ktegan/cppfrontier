@@ -125,8 +125,10 @@ auto runtime_assertion(const clang_report_group& group, std::string_view code, s
             {{"cmp_less", "<"}, {"cmp_less_eq", "<="}, {"cmp_greater", ">"}, {"cmp_greater_eq", ">="}}};
         const auto* types = instantiation_of(group, "cpp2::cmp_mixed_signedness_check");
         for (const auto& [name, op] : comparisons) {
+            const auto function = "cpp2::" + std::string{name};
             if (types == nullptr || types->types.size() != 2 ||
-                instantiation_of(group, "cpp2::" + std::string{name}) == nullptr) {
+                (instantiation_of(group, function) == nullptr &&
+                 instantiation_of(group, function + "_literal") == nullptr)) {
                 continue;
             }
             result.message = "comparing " + types->types[0] + " with " + types->types[1] + " by '" + std::string{op} +

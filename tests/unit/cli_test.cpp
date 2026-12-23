@@ -376,18 +376,37 @@ TEST_CASE("CLI accepts arithmetic on a class's iterator that the library makes a
     CHECK(run.output.find("error", run.output.find("error") + 1) == std::string::npos);
 }
 
-TEST_CASE("CLI compares a constant declared as a non-negative literal for equality with either signedness",
+TEST_CASE("CLI compares a constant declared as a non-negative literal with either signedness",
           "[cli][clang][comparisons]") {
     const auto scratch = test_support::scratch_dir("cppfrontier-cli");
     test_support::write_file(scratch / "constant.cpp2",
                              "N: i32 == 10;\nM: i32 == -1;\n"
-                             "f: (u: u32) -> bool = u == N || u == M || u < N;\nmain: () = { }\n");
+                             "f: (u: u32) -> bool = u == N || u == M || u < N || u < M;\nmain: () = { }\n");
     const auto result = run_cli(scratch, {"-cwd", scratch.string(), "constant.cpp2"});
     INFO(result.output);
     CHECK(result.exit_status == 1);
     CHECK(result.output.find("'u == N'") == std::string::npos);
+    CHECK(result.output.find("'u < N'") == std::string::npos);
     CHECK(result.output.find("constant.cpp2(3,33): error: 'u == M' is a mixed signed/unsigned") != std::string::npos);
-    CHECK(result.output.find("constant.cpp2(3,43): error: 'u < N' is a mixed signed/unsigned") != std::string::npos);
+    CHECK(result.output.find("constant.cpp2(3,52): error: 'u < M' is a mixed signed/unsigned") != std::string::npos);
+}
+
+TEST_CASE("CLI reports a mixed-sign comparison in an @autodiff function once", "[cli][clang][comparisons]") {
+    const auto scratch = test_support::scratch_dir("cppfrontier-cli");
+    test_support::write_file(scratch / "derived.cpp2",
+                             "ad: @autodiff type = {\n"
+                             "    f: (x: double, u: u32, i: i32) -> double = {\n"
+                             "        if u < i { return x; }\n"
+                             "        return x * x;\n"
+                             "    }\n"
+                             "}\n"
+                             "main: () = { _ = ad::f(1.0, 2, 3); }\n");
+    const auto result = run_cli(scratch, {"-cwd", scratch.string(), "derived.cpp2"});
+    INFO(result.output);
+    CHECK(result.exit_status == 1);
+    const auto first = result.output.find("error: ");
+    CHECK(result.output.find("derived.cpp2(3,12): error: 'u < i' is a mixed signed/unsigned") != std::string::npos);
+    CHECK(result.output.find("error: ", first + 1) == std::string::npos);
 }
 
 TEST_CASE("CLI -O sets the optimization level of -c and -exe", "[cli][backend]") {

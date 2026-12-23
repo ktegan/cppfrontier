@@ -1,0 +1,27 @@
+// Source: safety.md "Integer mixed-sign <, <=, >, and >=": of the constants
+// declared with `==`, only one of a signed type and a non-negative integer
+// literal compares with either signedness: not an unsigned one, a negative
+// one, an object declared with `=` or a template parameter. A `bool` is still
+// not ordered with one.
+// errors-from: clang
+// expect-error: 'i < U' is a mixed signed/unsigned comparison
+// expect-error: 'i < H' is a mixed signed/unsigned comparison
+// expect-error: 'u < Negative' is a mixed signed/unsigned comparison
+// expect-error: 'u < n' is a mixed signed/unsigned comparison
+// expect-error: 'u < V' is a mixed signed/unsigned comparison
+// expect-error: comparing bool values using < <= >= > is unsafe and not allowed
+#include <iostream>
+U: u32 == 10;
+H :== 0xFFFF'FFFF;
+Negative: i32 == -10;
+One: i32 == 1;
+f: (i: i32, u: u32, b: bool) = {
+    n: i32 = 10;
+    std::cout << (i < U) << (i < H) << (u < Negative) << (u < n);
+    std::cout << (b < One);
+}
+g: <V: i32> (u: u32) -> bool = u < V;
+main: () = {
+    f(1, 2, true);
+    std::cout << g<5>(3);
+}

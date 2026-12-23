@@ -1,0 +1,33 @@
+// Check use-after-move (docs/language/use-after-move.md): a move of a name
+// that an inspect alternative binds is followed in the alternative's guard and
+// value, and a use of the name reads the subject. Each alternative is a path
+// of its own. Upstream cppfront reports nothing.
+// expect-warning: (25,61): warning: s is moved and used again in the same statement
+// expect-warning: (27,62): warning: s is moved and used again in the same statement
+// expect-warning: (29,51): warning: a is moved and used again in the same statement
+#include <iostream>
+#include <string>
+#include <utility>
+#include <variant>
+
+V: type == std::variant<std::string, int>;
+
+take: (move s: std::string) -> i64 = {
+    t := s;
+    return t.ssize();
+}
+size: (s: std::string) -> i64 = s.ssize();
+
+main: () = {
+    v: V = "abc";
+    x := inspect v -> i64 { is std::string as s if s.empty() = take(move s); is std::string as s = take(move s); is _ = 0; };
+    v = "abc";
+    y := inspect v -> i64 { is std::string as s = take(move s) * 0 + size(s) * 0; is _ = 1; };
+    v = "abc";
+    z := inspect v -> i64 { is std::string as s if take(move s) > 0 = size(s); is _ = 1; };
+    p: std::pair<std::string, std::string> = ("a", "bc");
+    w := inspect p -> i64 { is (a, b) = take(move a) * 0 + size(a) * 0 + size(b); };
+    q: std::pair<std::string, std::string> = ("a", "bc");
+    r := inspect q -> i64 { is (a, b) = take(move a) + take(move b); };
+    std::cout << x << y << z << w << r << "\n";
+}

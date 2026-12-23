@@ -3276,9 +3276,18 @@ private:
             detail::integer_literal_signedness(token(literal.first)) == true;
     }
 
+    // Whether `node` names a constant declared `==` to an integer literal, as `N: i32 == 10;`.
+    [[nodiscard]] auto literal_constant(const expression& node) const -> bool {
+        const auto& name = ungrouped(*tokens_, node);
+        if (name.kind != expression_kind::name || options_.scopes == nullptr || !options_.point.valid()) return false;
+        const auto* found = options_.scopes->lookup(raw(name), options_.point);
+        return found != nullptr && options_.scopes->resolve(*found)->is_literal_constant;
+    }
+
     // `a < b` is `cpp2::impl::cmp_less(a,b)`, which rejects mixed-sign integers (safety.md).
     // A comparison with an `either_sign_literal` is `cmp_less_literal(a,b)`, which
-    // rejects only `bool` operands.
+    // rejects only `bool` operands, and one with a `literal_constant` `N` is
+    // `cmp_less_literal<decltype(N)>(a,N)`, which does so when `N` is signed.
     // `a < b <= c` evaluates each operand once, in order, and copies none:
     // `[](auto&& _0){ return [&](auto&& _1){ return [&](auto&& _2){ return
     // cmp_less(_0,_1) && cmp_less_eq(_1,_2); }; }; }(a)(b)(c)`,
@@ -3313,13 +3322,20 @@ private:
             }
             const auto literal = either_sign_literal(node.children[index - 1]) ||
                 either_sign_literal(node.children[index]);
+            auto constants = std::string{};
+            for (const auto operand : {index - 1, index}) {
+                if (literal || !literal_constant(node.children[operand])) continue;
+                constants += (constants.empty() ? "decltype(" : ", decltype(") +
+                    render(ungrouped(*tokens_, node.children[operand])) + ")";
+            }
             auto left = lhs;
             auto right = rhs;
             if (zero(node.children[index], rhs)) right = "cpp2::impl::zero";
             else if (zero(node.children[index - 1], lhs)) left = "cpp2::impl::zero";
             return std::string{op == "<" ? "cpp2::impl::cmp_less" : op == "<=" ? "cpp2::impl::cmp_less_eq"
                 : op == ">" ? "cpp2::impl::cmp_greater" : "cpp2::impl::cmp_greater_eq"} +
-                (literal ? "_literal(" : "(") + left + "," + breaks + right + ")";
+                (literal ? "_literal" : constants.empty() ? "" : "_literal<" + constants + ">") +
+                "(" + left + "," + breaks + right + ")";
         };
         if (node.children.size() == 2) {
             if (kinds == "e" || !checks(options_.lowering().checks.comparisons)) {

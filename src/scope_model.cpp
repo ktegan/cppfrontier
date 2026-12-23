@@ -587,6 +587,7 @@ auto scope_model::add_declaration(const ir_declaration& declaration, std::size_t
         receiver(declaration) != nullptr;
     value.is_static_or_alias = !declaration.alias.empty();
     value.is_constant = declaration.kind == declaration_kind::object && !declaration.alias.empty();
+    value.is_literal_constant = value.is_constant && detail::integer_literal_value(declaration.alias).has_value();
     value.is_constexpr_function =
         declaration.kind == declaration_kind::function && declaration.is_constexpr;
     value.holds_generic_function =
@@ -732,6 +733,8 @@ auto scope_model::add_statement(const statement& value, std::size_t scope, bool 
             local.is_template = !data.template_parameters.empty();
             local.is_static_or_alias = data.is_static || data.is_alias;
             local.is_constant = data.kind == declaration_kind::object && data.is_alias;
+            local.is_literal_constant = local.is_constant &&
+                detail::integer_literal_value(data.alias.empty() ? data.initializer.source() : data.alias).has_value();
             local.holds_generic_function =
                 holds_generic_function(data.kind, data.type,
                                        data.is_alias ? data.alias : data.initializer.source());

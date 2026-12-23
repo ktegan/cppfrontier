@@ -133,7 +133,7 @@ TEST_CASE("Clang's diagnostics that restate a typed error at its place are dropp
         {.code = "narrowing-conversion", .span = at(2, 10)},
         {.code = "compiler-warning", .severity = cppfrontier::diagnostic_severity::warning, .span = at(2, 10)},
         {.code = "compiler-warning", .severity = cppfrontier::diagnostic_severity::warning, .span = at(1, 6)}};
-    cppfrontier::drop_restated(compiled, typed);
+    cppfrontier::drop_restated(compiled, typed, {});
     REQUIRE(compiled.size() == 2);
     CHECK(compiled[0].span == at(3, 5));
     CHECK(compiled[1].span == at(1, 6));
@@ -155,7 +155,7 @@ TEST_CASE("Clang's error at a `?`'s early return gives way to the typed return-t
          .message = "cannot return 'std::nullopt_t' from a function whose return type is 'int'"},
         {.code = "return-conversion", .span = at(6, 5),
          .message = "cannot return 'const char *' from a function whose return type is 'int'"}};
-    cppfrontier::drop_restated(compiled, typed);
+    cppfrontier::drop_restated(compiled, typed, {});
     REQUIRE(compiled.size() == 2);
     CHECK(compiled[0].span == at(4, 5));
     CHECK(compiled[1].message.starts_with("cannot return 'const char *'"));
@@ -174,7 +174,7 @@ TEST_CASE("Clang's -Wreturn-stack-address of a return a typed error reports give
     auto compiled = std::vector<diagnostic>{
         {.code = "owned-address-return", .severity = diagnostic_severity::warning, .span = at(3, 43)},
         {.code = "owned-address-return", .severity = diagnostic_severity::warning, .span = at(5, 12)}};
-    cppfrontier::drop_restated(compiled, typed);
+    cppfrontier::drop_restated(compiled, typed, {});
     REQUIRE(compiled.size() == 1);
     CHECK(compiled.front().span.begin.line == 5);
     CHECK(typed.size() == 2);

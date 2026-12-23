@@ -4521,10 +4521,13 @@ CPP2_FORCE_INLINE constexpr auto cmp_greater_eq(auto&& t, auto&& u)
 
 //  A comparison with a non-negative literal of a signed type, which converts
 //  to either signedness without changing its value, rejects only bool operands;
-//  so the mixed-sign comparison warning does not apply
+//  so the mixed-sign comparison warning does not apply. So does one with a
+//  constant initialized with such a literal, whose type is in Constants, if a
+//  constant is signed
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wsign-compare"
 #define CPP2_CMP_LITERAL(name, op) \
+template<typename... Constants> \
 CPP2_FORCE_INLINE constexpr auto name(auto&& t, auto&& u) \
     -> decltype(auto) \
     requires requires {CPP2_FORWARD(t) op CPP2_FORWARD(u);} \
@@ -4533,8 +4536,12 @@ CPP2_FORCE_INLINE constexpr auto name(auto&& t, auto&& u) \
         !std::is_same_v<CPP2_TYPEOF(t), bool> && !std::is_same_v<CPP2_TYPEOF(u), bool>, \
         "cpp2:bool-ordering: comparing bool values using < <= >= > is unsafe and not allowed - are you missing parentheses?" \
         ); \
+    if constexpr (sizeof...(Constants) > 0 && !(std::is_signed_v<Constants> || ...)) { \
+        cmp_mixed_signedness_check<CPP2_TYPEOF(t), CPP2_TYPEOF(u)>(); \
+    } \
     return CPP2_FORWARD(t) op CPP2_FORWARD(u); \
 } \
+template<typename... Constants> \
 CPP2_FORCE_INLINE constexpr auto name(auto&& t, auto&& u) \
     -> decltype(auto) \
 { \

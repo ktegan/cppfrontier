@@ -399,14 +399,17 @@ auto compile_translation(const command_line& values, const clang_session& sessio
     outcome.unmoved = decided.decided.unmoved().size();
     outcome.made_mutable = decided.decided.mutable_lambdas().size();
     auto& compiled = decided.compiled;
-    const auto add_typed = [](std::vector<diagnostic>& list, std::vector<diagnostic>& found) {
-        drop_restated(list, found);
+    const auto add_typed = [](std::vector<diagnostic>& list, std::vector<diagnostic>& found,
+                              const ir_program& program) {
+        drop_restated(list, found, program);
         list.insert(list.end(), found.begin(), found.end());
         std::stable_sort(list.begin(), list.end(), compare_by_source);
     };
-    add_typed(compiled.diagnostics, typed);
+    add_typed(compiled.diagnostics, typed, translation.program);
     compiled.headers.resize(headers.size());
-    for (std::size_t index = 0; index < headers.size(); ++index) add_typed(compiled.headers[index], header_typed[index]);
+    for (std::size_t index = 0; index < headers.size(); ++index) {
+        add_typed(compiled.headers[index], header_typed[index], header_result(index).program);
+    }
     const auto error = [](const diagnostic& value) { return value.severity == diagnostic_severity::error; };
     outcome.failed = !compiled.compiled || std::ranges::any_of(typed, error) ||
         std::ranges::any_of(header_typed, [&](const auto& list) { return std::ranges::any_of(list, error); });

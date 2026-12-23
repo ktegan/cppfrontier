@@ -73,7 +73,8 @@ public:
             diagnostics_ = &found;
             special_ = special_member(declaration);
             typed_detail::declaration_texts(input_, declaration, body,
-                [&](const parsed_expression& text, source_span span, scope_point) {
+                [&](const parsed_expression& text, source_span span, scope_point point) {
+                    point_ = point;
                     // Inside an `unsafe` block, as with `-no-comparison-checks`, a
                     // mixed-sign comparison is not rejected.
                     unchecked_ = !check_signedness_ || ir_detail::inside_any(unsafe_blocks_, span);
@@ -94,6 +95,8 @@ private:
     mutable std::map<const ir_program*, std::map<cpp2_ref, const ir_declaration*>> declarations_;
     std::vector<diagnostic>* diagnostics_ = nullptr;
     bool unchecked_ = false;
+    // Where the text being read is.
+    scope_point point_;
     // "a constructor" or "a destructor" while one's body is read, else empty.
     std::string_view special_;
 
@@ -173,9 +176,8 @@ private:
     // Whether `operand` is signed, as an integer that a comparison with
     // another of the other signedness rejects: not `bool`, a plain `char`, an
     // unsigned type narrower than `int`, which promotes to `int`, a literal of
-    // a signed type without a `-`, being non-negative, or with `equality` a
-    // name of such a literal constant.
-    auto signedness(const expression_text& text, const expression& operand, bool equality) const
+    // a signed type without a `-`, being non-negative, or a name of a constant of such a literal.
+    auto signedness(const expression_text& text, const expression& operand) const
         -> std::optional<bool> {
         const auto& written = ungrouped(text.tokens, operand);
         const auto literal = written.kind == expression_kind::literal && written.last == written.first + 1 &&
@@ -190,7 +192,7 @@ private:
         }
         if (type == nullptr || !type->integral || type->boolean || type->plain_char) return std::nullopt;
         if (!type->is_signed && type->bits < 32) return std::nullopt;
-        if (type->is_signed && (literal || (equality && literal_constant(text, written)))) return std::nullopt;
+        if (type->is_signed && (literal || literal_constant(text, written))) return std::nullopt;
         return type->is_signed;
     }
 
@@ -199,19 +201,15 @@ private:
     // `N: i32 == 10;`, which compares as the literal does.
     [[nodiscard]] auto literal_constant(const expression_text& text, const expression& name) const -> bool {
         if (name.kind != expression_kind::name) return false;
-        const auto node = expression_node(text, name);
-        const auto declared = node ? texts_.known().declaration(*node, texts_.context()) : std::nullopt;
-        const auto* found = declared ? declaration_of(*declared) : nullptr;
-        return found != nullptr && found->kind == declaration_kind::object &&
-            detail::integer_literal_value(found->alias).has_value();
+        const auto* found = input_.scopes.lookup(spelled(text, name), point_);
+        return found != nullptr && input_.scopes.resolve(*found)->is_literal_constant;
     }
 
     auto check_signedness(const expression_text& text, const expression& left, const expression& right,
                           const std::string& op, source_span span) -> void {
         if (unchecked_) return;
-        const auto equality = op == "==" || op == "!=" || op == "is";
-        const auto lhs = signedness(text, left, equality);
-        const auto rhs = signedness(text, right, equality);
+        const auto lhs = signedness(text, left);
+        const auto rhs = signedness(text, right);
         if (!lhs || !rhs || *lhs == *rhs) return;
         const auto* opt_out = op == "<" ? "unchecked_cmp_less to opt out"
             : op == "<=" ? "unchecked_cmp_less_eq to opt out"

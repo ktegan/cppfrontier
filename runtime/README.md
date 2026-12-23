@@ -109,7 +109,10 @@ collected in `upstream.patch` for submission upstream, the rest in
 - `cmp_less_literal` and its siblings, which lowering emits for a comparison
   with a non-negative literal of a signed type (`s > 0`), reject `bool`
   operands as `cmp_less` does, but not mixed signedness, since such a literal
-  converts to either signedness without changing its value.
+  converts to either signedness without changing its value. For a constant
+  `N` declared `==` to an integer literal lowering emits
+  `cmp_less_literal<decltype(N)>(s, N)`, which is `cmp_less` when `N` is
+  unsigned.
 - An integer or character literal `as` a type other than an arithmetic type
   or `std::string` converts as an object of its type does, so `5 as S`
   constructs `S` as `x as S` does for an `int x`; upstream has no such

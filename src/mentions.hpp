@@ -186,14 +186,14 @@ struct mention final {
 };
 
 // Calls `visit` with each mention in `text`, in token order. A name that
-// `text` binds (`text_binding`) is not a mention, except with `tested`, one
-// that a pattern test of a condition binds, after the test.
+// `text` binds (`text_binding`) is not a mention, except with `with_bindings`,
+// after it is bound.
 template<class Visit>
 auto for_each_mention(const expression_text& text, const scope_model& scopes, const Visit& visit,
                       const std::vector<function_expression>* expressions = nullptr,
                       const std::vector<std::size_t>& prefix = {}, bool compile_time = false,
                       bool expanded = false, const parsed_expression* capture = nullptr,
-                      bool tested = false)
+                      bool with_bindings = false)
     -> void {
     const auto& tokens = text.tokens;
     struct context final {
@@ -244,8 +244,7 @@ auto for_each_mention(const expression_text& text, const scope_model& scopes, co
                       where.member_path, addresses > 0});
     };
     const auto bound = [&](std::size_t index) {
-        const auto* found = text_binding(text, index, tokens[index].text, scopes);
-        return found != nullptr && (!tested || found->is_expression_binding);
+        return !with_bindings && text_binding(text, index, tokens[index].text, scopes) != nullptr;
     };
     const auto walk = [&](const auto& self, const expression& node, const context& where) -> void {
         // A context that is not a whole argument, callee or assignment target.

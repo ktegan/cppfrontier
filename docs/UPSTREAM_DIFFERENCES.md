@@ -1291,10 +1291,10 @@ the Cpp1 compiler reports remains.
   for an unsigned `u`, and `i == 0xFFFF'FFFF` for a signed `i`, which
   upstream compiles as Cpp1's `==`. A literal of a signed type that is not
   negated compares with either signedness, so `u > 0` is accepted, where
-  upstream requires `0u`; in an equality, so does a name of an object
-  declared `==` to one, `u == N` for `N: i32 == 10;`
-  (`mixed_sign_less_error`, `mixed_sign_equal_error`, `mixed_sign_literal`
-  and `unsigned_char_comparison` ports).
+  upstream requires `0u`, and so does a name of an object declared `==` to
+  one, as `u < N` for `N: i32 == 10;`
+  (`mixed_sign_less_error`, `mixed_sign_equal_error`, `mixed_sign_literal`,
+  `mixed_sign_constant` and `unsigned_char_comparison` ports).
 - A fold over a comparison, as `(xs < ...)` or `(xs == ...)`, is
   `comparison-fold`, since it compares the `bool` result of one comparison
   with the next element; upstream emits `cmp_less(xs,...)`, which does not

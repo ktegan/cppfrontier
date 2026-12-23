@@ -199,21 +199,25 @@ auto referred_value(const scope_entry& entry)
 // condition binding or a reference, refers into what that object is.
 enum class binding_referent : std::uint8_t { owned, constant, borrowed };
 
-auto binding_referent_of(const scope_entry& entry, const scope_model& scopes)
-    -> binding_referent {
-    const auto& declaring = *entry.declaring_statement;
-    const auto referred = referred_value(entry);
-    const auto& tree = *referred.first;
-    const auto* value = referred.second;
-    while (value->kind == expression_kind::member || value->kind == expression_kind::subscript ||
-           (value->kind == expression_kind::postfix && tree.tokens[value->op].text != "*") ||
-           (value->kind == expression_kind::group && value->children.size() == 1)) {
-        value = &value->children.front();
+// The name or other operand that `value` leads with, as `x` of `(x.m)[i]`.
+auto leading_operand(const expression_text& tree, const expression& value) -> const expression& {
+    const auto* lead = &value;
+    while (lead->kind == expression_kind::member || lead->kind == expression_kind::subscript ||
+           (lead->kind == expression_kind::postfix && tree.tokens[lead->op].text != "*") ||
+           (lead->kind == expression_kind::group && lead->children.size() == 1)) {
+        lead = &lead->children.front();
     }
-    if (value->kind == expression_kind::postfix) return binding_referent::borrowed;
-    if (value->kind != expression_kind::name) return binding_referent::owned;
-    auto name = tree.tokens[value->first].text;
-    const auto* found = scopes.lookup(name, scopes.at(declaring));
+    return *lead;
+}
+
+// What `entry` refers into, which is bound to `value` of `tree`, written at `at`.
+auto referent_of(const scope_entry& entry, const expression_text& tree, const expression& bound,
+                 scope_point at, const scope_model& scopes) -> binding_referent {
+    const auto& value = leading_operand(tree, bound);
+    if (value.kind == expression_kind::postfix) return binding_referent::borrowed;
+    if (value.kind != expression_kind::name) return binding_referent::owned;
+    auto name = tree.tokens[value.first].text;
+    const auto* found = scopes.lookup(name, at);
     for (const auto* from = &entry; found != nullptr && found != from &&
              found->kind == scope_model::entry_kind::object &&
              found->declared_parameter == nullptr && found->declaring_statement != nullptr &&
@@ -235,6 +239,11 @@ auto binding_referent_of(const scope_entry& entry, const scope_model& scopes)
     return found->kind == scope_model::entry_kind::object &&
             found->declaring_statement != nullptr && !found->is_static_or_alias
         ? binding_referent::owned : binding_referent::borrowed;
+}
+
+auto binding_referent_of(const scope_entry& entry, const scope_model& scopes) -> binding_referent {
+    const auto referred = referred_value(entry);
+    return referent_of(entry, *referred.first, *referred.second, scopes.at(*entry.declaring_statement), scopes);
 }
 
 // Whether `passing` hands the argument's value to the callee.
@@ -366,7 +375,7 @@ public:
     [[nodiscard]] auto may_be_linear(const scope_entry& entry, const move_local& local,
                                      binding_referent referent) const -> bool {
         return !local.named_return && referent == binding_referent::owned &&
-            entry.name != "that" &&
+            entry.name != "that" && !entry.is_expression_binding &&
             (entry.declaring_statement == nullptr || !declares_reference(*entry.declaring_statement));
     }
 
@@ -435,6 +444,8 @@ public:
             declare(state.facts, *entry, loop_depth);
             bound.push_back(entry);
         }
+        inspected_.clear();
+        declare_inspected(state.facts, text.tree(), text.tree().root, loop_depth);
         auto uses = uses_of_locals(text, state.facts, context, point,
                                    kind == flow::text_kind::initializer &&
                                        !declares_reference(statement) && !constructs_from_reference(statement) &&
@@ -463,6 +474,42 @@ public:
             tested_.insert_or_assign(entry, state.facts.moves.at(entry));
             state.facts.moves.erase(entry);
         }
+        for (const auto& [entry, subject] : inspected_) state.facts.moves.erase(entry);
+    }
+
+    // Declares the names that the inspect alternatives in `node` of `text`
+    // bind to a value that is not const, whose moves are followed in their
+    // guard and value; those of a `@linear` type are followed as others are.
+    auto declare_inspected(facts& facts, const expression_text& text, const expression& node, int loop_depth)
+        -> void {
+        if (node.kind == expression_kind::inspect) {
+            const auto& subject = node.children.front();
+            const auto& lead = leading_operand(text, subject);
+            for (const auto& child : node.children) {
+                if (child.kind != expression_kind::alternative) continue;
+                const auto parts = inspect_alternative_of(text.tokens, child);
+                const auto at = text.position_of(parts.value->first);
+                if (!at) continue;
+                const auto point = scopes_.at(*at);
+                const auto* into = lead.kind == expression_kind::name
+                    ? scopes_.lookup(text.tokens[lead.first].text, point) : nullptr;
+                const auto declare_name = [&](const expression& name) {
+                    const auto* entry = scopes_.lookup(text.tokens[name.first].text, point);
+                    if (entry == nullptr || !entry->is_expression_binding ||
+                        referent_of(*entry, text, subject, point, scopes_) == binding_referent::constant ||
+                        (into != nullptr && into->is_expression_binding && !facts.moves.contains(into))) {
+                        return;
+                    }
+                    declare(facts, *entry, loop_depth);
+                    inspected_.emplace(entry, into);
+                };
+                if (parts.binding != nullptr) declare_name(*parts.binding);
+                if (parts.destructuring != nullptr) {
+                    for (const auto& name : parts.destructuring->children) declare_name(name);
+                }
+            }
+        }
+        for (const auto& child : node.children) declare_inspected(facts, text, child, loop_depth);
     }
 
     // The bindings of the condition `text` of the `if` or `while` statement `value`.
@@ -670,6 +717,9 @@ private:
     std::set<move_report> reported_;
     // The bindings of the condition last evaluated, as it leaves them for its body.
     std::map<const scope_entry*, move_local> tested_;
+    // The names that the inspect alternatives of the text being evaluated bind,
+    // each with the local that its subject leads with, or null.
+    std::map<const scope_entry*, const scope_entry*> inspected_;
 
     // The local a name at token `index` of `text` names.
     [[nodiscard]] auto name_at(const expression_text& text, std::size_t index, scope_point point) const
@@ -942,6 +992,8 @@ private:
                 ((context.defer_entry != nullptr && context.defer_entry->moves.contains(entry)) ||
                  loop_depth > local.loop_depth || local.refers);
             flow::locate_use(text.tree(), value.path.front(), use);
+            // An inspect in a comprehension binds its names anew for each element.
+            if (entry->is_expression_binding) use.repeated = false;
             if (value.capture == nullptr && value.path.size() >= 3) use.interpolated = &text;
             use.span = captured;
             // A local that a for-comprehension initializes, a view, reads the
@@ -960,12 +1012,16 @@ private:
                     result[target].push_back(std::move(read));
                 });
             }
-            // A name that refers into a local, a let-else name, a condition
-            // binding or a reference, reads that local where it is used.
-            for (const auto* from = entry; from->declaring_statement != nullptr;) {
-                const auto name = bound_name(*from, scopes_);
-                const auto* target = name.empty() ? nullptr
-                    : scopes_.lookup(name, scopes_.at(*from->declaring_statement));
+            // A name that refers into a local, a let-else name, a condition or
+            // inspect binding or a reference, reads that local where it is used.
+            const auto referred_local = [&](const scope_entry& from) -> const scope_entry* {
+                if (const auto found = inspected_.find(&from); found != inspected_.end()) return found->second;
+                if (from.declaring_statement == nullptr) return nullptr;
+                const auto name = bound_name(from, scopes_);
+                return name.empty() ? nullptr : scopes_.lookup(name, scopes_.at(*from.declaring_statement));
+            };
+            for (const auto* from = entry;;) {
+                const auto* target = referred_local(*from);
                 if (target == nullptr || target == from || !facts.moves.contains(target)) break;
                 auto read = use;
                 read.role = mention_role::read;

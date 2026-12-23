@@ -183,12 +183,15 @@ parameter reads its argument, so passing a moved name to one is a use.
   typed check, so it reports no move diagnostics.
 - A mention of a name that refers into a local reads that local: a
   let-else name ([`let-else`](let-else.md)), a condition binding
-  ([`condition-bindings`](condition-bindings.md)) or a local whose type is
-  visibly a reference. So after `n := v as T else { ... }` and
+  ([`condition-bindings`](condition-bindings.md)), a name that an `inspect`
+  alternative binds or a local whose type is visibly a reference. So after `n := v as T else { ... }` and
   `take(move v);`, a use of `n` is `use-after-move` of `v`.
 - The later operands of a condition and its body run after the test and
   the operands before them, so in `if v is T as n && take(move n) { use(n); }`
   `n` is `use-after-move` in the body.
+- A name that an `inspect` alternative binds, by `as s` or a destructuring
+  `is (a, b)`, is followed in the alternative's guard and value, unless the
+  subject is const, which a move copies.
 - A move is an explicit `move x` argument, or `move xs...`, which moves
   each element of the pack `xs`. Cpp2's implicit moves at a
   definite last use need no check.
