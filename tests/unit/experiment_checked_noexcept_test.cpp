@@ -77,6 +77,7 @@ TEST_CASE("the runtime's checks and a contract's report do not throw", "[experim
     CHECK(errors("g: () -> bool = true;\n"
                  "f: () noexcept pre(g()) post(g()) = { }\n") ==
           list{"2:20 noexcept-throws", "2:30 noexcept-throws"});
+    CHECK(errors("f: (x: int) noexcept -> std::string = \"(x)$ and (x + 1)$\";\n") == list{"1:39 noexcept-throws"});
     CHECK(errors("g: () = { }\n"
                  "f: (x: bool) noexcept = { if x { g(); cpp2::type_safety.report_violation(\"\"); } }\n") ==
           list{"2:34 noexcept-throws"});

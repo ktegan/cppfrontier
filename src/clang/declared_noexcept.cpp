@@ -40,6 +40,11 @@ auto is_named(const FunctionDecl* function, StringRef name) -> bool {
     return function && function->getIdentifier() && function->getName() == name;
 }
 
+// Whether `function` is what an interpolated string literal calls.
+auto makes_text(const FunctionDecl* function) -> bool {
+    return function && in_runtime(function) && (is_named(function, "to_string") || is_named(function, "concat"));
+}
+
 // The name of the function or member that `call` calls, also in a template.
 auto called_name(const CallExpr* call) -> StringRef {
     const auto* callee = call->getCallee()->IgnoreParenImpCasts();
@@ -272,7 +277,7 @@ private:
             const auto at = value->getBeginLoc().isMacroID() ? value->getBeginLoc() : value->getExprLoc();
             // A `throw` or cast of the runtime's own is what the function called does.
             const auto* call = dyn_cast<CallExpr>(value);
-            if (call && !runtime_ && throws->function == nullptr) add(at, {cause::kind::call, call->getDirectCallee()});
+            if (call && !runtime_ && (throws->function == nullptr || makes_text(call->getDirectCallee()))) add(at, {cause::kind::call, call->getDirectCallee()});
             else add(at, *throws);
         }
         auto add(SourceLocation at, const cause& throws) -> void {
@@ -397,6 +402,7 @@ private:
             name = "its constructor";
         }
         else if (idioms::is_as_function(function)) what = "this 'as'";
+        else if (makes_text(function)) what = "converting a value to text";
         else {
             what = "'" + function->getQualifiedNameAsString() + "'";
             name = "'" + function->getNameAsString() + "'";
