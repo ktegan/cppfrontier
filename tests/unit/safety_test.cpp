@@ -628,7 +628,8 @@ TEST_CASE("empty member initializers are diagnosed", "[safety][types][initialize
     }));
 }
 
-TEST_CASE("uninitialized locals cannot be initialized inside a loop",
+TEST_CASE("uninitialized locals cannot be initialized here, where the loop's next iteration would initialize it again - "
+          "leave the loop after it, as by 'break', or initialize it before the loop",
           "[safety][initializers][loops]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "f: () = {\n"
@@ -641,6 +642,42 @@ TEST_CASE("uninitialized locals cannot be initialized inside a loop",
     CHECK(result.cpp1.empty());
     CHECK(std::any_of(result.diagnostics.begin(), result.diagnostics.end(),
         [](const auto& diagnostic) { return diagnostic.code == "initialization-in-loop"; }));
+}
+
+TEST_CASE("a loop initializes a local that no next iteration would initialize again",
+          "[safety][initializers][loops]") {
+    const auto codes = [](const std::string& body) {
+        auto result = std::vector<std::string>{};
+        for (const auto& issue : cppfrontier::translator{}.translate_source(
+                 "g: (out n: int) throws -> bool = { n = 1; return true; }\n"
+                 "f: (c: bool) -> int = { x: int; " + body + " return x; }\n").diagnostics) {
+            result.push_back(issue.code);
+        }
+        return result;
+    };
+    using list = std::vector<std::string>;
+    // Every path from it leaves the loop.
+    CHECK(codes("while true { if c { x = 1; break; } }").empty());
+    CHECK(codes("while true { if c { continue; } x = 1; break; }").empty());
+    CHECK(codes("while true { if c { x = 1; return x; } }").empty());
+    CHECK(codes("while true { if c { x = 1; } else { x = 2; } break; }").empty());
+    CHECK(codes("while true { try { _ = g(out x); break; } catch (_) { } }").empty());
+    CHECK(codes("a: while true { while true { if c { x = 1; break a; } } }").empty());
+    CHECK(codes("while true { while true { x = 1; break; } break; }").empty());
+    CHECK(codes("do { x = 1; break; } while true;").empty());
+    // One reaches the next iteration.
+    CHECK(codes("while true { x = 1; if c { break; } }") == list{"initialization-in-loop"});
+    CHECK(codes("while true { if g(out x) { break; } }") == list{"initialization-in-loop"});
+    CHECK(codes("while true { if c && g(out x) { break; } }") == list{"initialization-in-loop"});
+    CHECK(codes("while g(out x) { }") == list{"initialization-in-loop"});
+    CHECK(codes("while true next x = 2 { if c { break; } }") == list{"initialization-in-loop"});
+    CHECK(codes("a: while true { while true { x = 1; if c { continue a; } break a; } }") ==
+          list{"initialization-in-loop"});
+    CHECK(codes("while true { while true { x = 1; break; } }") == list{"initialization-in-loop"});
+    CHECK(codes("do { x = 1; } while c;") == list{"initialization-in-loop"});
+    // The loop may end without it.
+    CHECK(codes("while c { x = 1; break; }") == list{"use-before-initialization"});
+    CHECK(codes("for (1, 2) do (e) { if e == 1 { x = e; break; } }") == list{"use-before-initialization"});
 }
 
 TEST_CASE("an initialized local can be assigned inside a loop", "[safety][initializers][loops]") {
@@ -1399,7 +1436,8 @@ TEST_CASE("an uninitialized local is reported once, whichever path reports it",
     CHECK(messages("x: int; if n > 0 { std::cout << x; } std::cout << x; x = 1; return x;") ==
           "local variable x is used before it was initialized; ");
     CHECK(messages("x: int; while n > 0 { x = 1; } return x;") ==
-          "local variable x cannot be initialized inside a loop; ");
+          "local variable x cannot be initialized here, where the loop's next iteration would initialize it again - "
+          "leave the loop after it, as by 'break', or initialize it before the loop; ");
     // A handler may be reached before or after the try block initializes it.
     CHECK(messages("x: int; try { x = 1; std::cout << x; } catch (_) { x = 2; } return x;") ==
           "local variable x cannot be initialized here, where it is initialized on some "
@@ -1565,8 +1603,7 @@ TEST_CASE("an out argument in a returned value initializes", "[safety][initializ
     CHECK(messages("f: (out x: int) -> int = { return set(out x); }\n").empty());
     CHECK(messages("f: () -> int = { z: int; return set(out z) + set(out z); }\n") ==
           "z is passed as 'out' more than once in one expression; ");
-    CHECK(messages("f: () -> int = { z: int; while true { return set(out z); } }\n") ==
-          "local variable z cannot be initialized inside a loop; ");
+    CHECK(messages("f: () -> int = { z: int; while true { return set(out z); } }\n").empty());
 }
 
 TEST_CASE("a null pointer value in grouping parentheses is diagnosed",
@@ -1642,7 +1679,8 @@ TEST_CASE("an assignment in a next clause is an initialization inside a loop",
         INFO(body);
         REQUIRE(result.diagnostics.size() == 1);
         CHECK(result.diagnostics.front().message ==
-              "local variable x cannot be initialized inside a loop");
+              "local variable x cannot be initialized here, where the loop's next iteration would initialize it again - "
+              "leave the loop after it, as by 'break', or initialize it before the loop");
     }
 }
 
@@ -1780,7 +1818,9 @@ TEST_CASE("an out argument in a condition initializes in the branch where it is 
     CHECK(messages("if !s.empty() || parse(s, out y) { return y; } return -1;") ==
           not_evaluated);
     CHECK(messages("for (1, 2) do (e) { if s.empty() || !parse(s, out y) { continue; } } "
-                   "return 0;") == "local variable y cannot be initialized inside a loop; ");
+                   "return 0;") ==
+          "local variable y cannot be initialized here, where the loop's next iteration would initialize it again - "
+          "leave the loop after it, as by 'break', or initialize it before the loop; ");
 }
 
 TEST_CASE("a local of deduced type spelled with a type takes its initializer's pointer",

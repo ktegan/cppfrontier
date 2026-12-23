@@ -3401,6 +3401,19 @@ leaves open.
   path that leaves, is `use-before-initialization` ("must be initialized on
   every path", or "is never initialized" when no path does). An `out` parameter and a named
   return value are checked at each `return` and at the end of the body.
+- **Initialization in a loop.** A loop may initialize a deferred local, `out`
+  parameter or named return value declared outside it where no path from
+  there reaches the loop's next iteration, which would initialize it again:
+  `s: int; while true { if c { s = 1; break; } } use(s);` and a retry,
+  `while true { try { s = f(); break; } catch (_) { } }`. Paths are
+  followed whatever the conditions on them are; a path that leaves by
+  `break`, `return`, `throw` or a jump to an outer label does not reach the
+  next iteration, and one that reaches the end of the body, a `continue`,
+  the `next` clause or a `do` loop's condition does. Otherwise it is
+  `initialization-in-loop`, at the first initialization that does. After the
+  loop the ways out of it join as branches do, and a `for` loop, and a
+  `while` loop whose condition is not `true`, may also end before its body
+  runs (`loop_initializes_local`, `loop_initialization_error` ports).
 - **Deferred references.** A local without an initializer whose type is
   visibly a reference, `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of this
   translation unit for one, is `uninitialized-reference`: a reference is
@@ -3444,11 +3457,9 @@ leaves open.
   condition's `out` argument after one initializes in the branch that this
   outcome selects, through `!`, parentheses and the values of every
   alternative of an inspect:
-  `if !ok || !parse(out n) { return; } use(n);`. Inside a loop, an `out`
-  argument of a local declared outside it is `initialization-in-loop`,
-  whether or not it is evaluated on every path, and so is one in the guard
-  or value of a for-comprehension (experiment `comprehension`), which are
-  evaluated once per element. Within one expression, the initialization analysis
+  `if !ok || !parse(out n) { return; } use(n);`. An `out` argument in the
+  guard or value of a for-comprehension (experiment `comprehension`), which
+  are evaluated once per element, is `initialization-in-loop`. Within one expression, the initialization analysis
   follows C++17 sequencing: the operands of `<<`, `>>`, `&&` and `||` and
   the elements of a list `(a, b)` are evaluated left to right, an
   assignment's right operand before its left, and an `inspect` subject

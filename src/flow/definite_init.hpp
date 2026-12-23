@@ -3,7 +3,8 @@
 // Definite initialization, a client of the forward analysis: a deferred
 // local, `out` parameter or named return value is initialized on every path
 // before it is read and before the function returns, in declaration order,
-// once (not inside a loop), by the first assignment `name = value` or `out`
+// once (no path from it reaches the next iteration of a loop that the local
+// is declared outside of), by the first assignment `name = value` or `out`
 // argument that every path through its statement evaluates. The first
 // assignment of each deferred local constructs it (`initialization_plan`).
 
@@ -52,8 +53,8 @@ struct init_local final {
     bool named_return = false;
     // Initialized on a path that left the scope, as by `return`.
     bool initialized_before_leaving = false;
-    // The number of loops enclosing the declaration.
-    int loop_depth = 0;
+    // The last assignment or `out` argument that initialized it, on every path or some.
+    source_span initialized_at;
 
     [[nodiscard]] auto marks() const -> std::uint8_t;
 };
@@ -73,8 +74,8 @@ public:
     definite_init(initialization_plan& plan, const scope_model& scopes)
         : plan_{plan}, scopes_{scopes} {}
 
-    // Declares the local or parameter `entry` at loop depth `loop_depth`.
-    auto declare(locals& locals, const scope_entry& entry, int loop_depth) const -> init_local&;
+    // Declares the local or parameter `entry`.
+    auto declare(locals& locals, const scope_entry& entry) const -> init_local&;
     // Makes `entry` deferred, not yet initialized, or initialized and not deferred.
     static auto set_deferred(locals& locals, const scope_entry* entry, bool deferred) -> void;
 
@@ -92,7 +93,7 @@ public:
     // `out` arguments initialize a deferred local.
     auto analyze(const statement& statement, const parsed_expression& text,
                  const local_uses& uses, locals& locals, std::vector<diagnostic>& diagnostics,
-                 int loop_depth, text_kind kind, scope_point point) -> void;
+                 text_kind kind, scope_point point) -> void;
     // Initializes, in `when_true` and `when_false`, the deferred locals that
     // `condition`, evaluated from `entered`, with `uses`, passes as `out`
     // arguments evaluated whenever it is true or false, as in
@@ -104,6 +105,10 @@ public:
     // partial branch was already reported by the nested `if` that produced it.
     static auto check_branches(locals& before, const locals& first, const locals& second,
                                source_span span, std::vector<diagnostic>& diagnostics) -> void;
+    // A loop entered with `before` reaches its next iteration with `next`,
+    // which would initialize again the locals that this iteration did.
+    static auto check_next_iteration(locals& before, const locals& next,
+                                     std::vector<diagnostic>& diagnostics) -> void;
     // Reports and removes the locals of `inner` that a nested body declared
     // after `outer`; a path that `leaves` reports fewer.
     static auto close_scope(const locals& outer, locals& inner, bool leaves,

@@ -188,8 +188,7 @@ auto is_named_return(const scope_entry& entry) -> bool {
     return form != nullptr && form->declaration && form->declaration->is_named_return;
 }
 
-auto definite_init::declare(locals& locals, const scope_entry& entry, int loop_depth) const
-    -> init_local& {
+auto definite_init::declare(locals& locals, const scope_entry& entry) const -> init_local& {
     const auto* parameter = entry.declared_parameter;
     const auto* form = entry.declaring_statement != nullptr
         ? std::get_if<statement::declaration_form>(&entry.declaring_statement->form) : nullptr;
@@ -205,7 +204,6 @@ auto definite_init::declare(locals& locals, const scope_entry& entry, int loop_d
     local.initialization = initialized ? initialization_state::initialized
                                        : initialization_state::uninitialized;
     local.deferred = !initialized;
-    local.loop_depth = loop_depth;
     local.named_return = is_named_return(entry);
     local.returned = local.named_return || (parameter != nullptr && !initialized);
     return local;
@@ -237,8 +235,12 @@ auto definite_init::join(const locals& before, const paths& paths) -> locals {
             if (run.first) {
                 local.initialization = found.initialization;
                 local.conditional_out = found.conditional_out;
+                local.initialized_at = found.initialized_at;
             }
             else {
+                if (local.initialization == initialization_state::uninitialized) {
+                    local.initialized_at = found.initialized_at;
+                }
                 local.initialization = merge_initialization(local.initialization,
                                                             found.initialization);
                 local.conditional_out = local.conditional_out || found.conditional_out;
@@ -270,7 +272,7 @@ auto definite_init::restore(locals& thrown, const locals& before) -> void {
 
 auto definite_init::analyze(const statement& statement, const parsed_expression& text,
                             const local_uses& uses, locals& locals,
-                            std::vector<diagnostic>& diagnostics, int loop_depth, text_kind kind,
+                            std::vector<diagnostic>& diagnostics, text_kind kind,
                             scope_point point) -> void {
     const auto constructs = kind == text_kind::statement;
     const auto condition = kind == text_kind::condition;
@@ -332,11 +334,7 @@ auto definite_init::analyze(const statement& statement, const parsed_expression&
                 "and value are evaluated once per element");
         }
         else if (access.assignment || access.out_argument) {
-            if (loop_depth > local.loop_depth) {
-                report_once(local, diagnostics, "initialization-in-loop", at(access.position),
-                    described(local) + " cannot be initialized inside a loop");
-            }
-            else if (local.initialization == initialization_state::uninitialized) {
+            if (local.initialization == initialization_state::uninitialized) {
                 initialized.push_back(&local);
                 initialized_entries.push_back(entry);
                 positions.push_back(access.position);
@@ -367,12 +365,8 @@ auto definite_init::analyze(const statement& statement, const parsed_expression&
                     out_hint(local));
         }
         else if (access.conditional_out && !access.assignment && !access.out_argument) {
-            if (loop_depth > local.loop_depth) {
-                report_once(local, diagnostics, "initialization-in-loop",
-                    at(access.position),
-                    described(local) + " cannot be initialized inside a loop");
-            }
-            else if (local.initialization == initialization_state::uninitialized) {
+            if (local.initialization == initialization_state::uninitialized) {
+                local.initialized_at = at(access.position);
                 local.initialization = initialization_state::partial;
                 local.conditional_out = true;
             }
@@ -423,8 +417,9 @@ auto definite_init::analyze(const statement& statement, const parsed_expression&
                 " (local variables must be initialized in the order they are declared)");
         }
     }
-    for (const auto* entry : initialized_entries) {
-        locals.edit(entry).initialization = initialization_state::initialized;
+    for (auto index = std::size_t{0}; index < initialized.size(); ++index) {
+        initialized[index]->initialization = initialization_state::initialized;
+        initialized[index]->initialized_at = token_span(text, positions[index], statement.span);
     }
 }
 
@@ -481,6 +476,21 @@ auto definite_init::check_branches(locals& before, const locals& first, const lo
                     " initializes it on one branch but not the other"});
             before.edit(symbol).reported = true;
         }
+    }
+}
+
+auto definite_init::check_next_iteration(locals& before, const locals& next,
+                                         std::vector<diagnostic>& diagnostics) -> void {
+    for (const auto* entry : locals::differences(before, next)) {
+        const auto* found = next.find(entry);
+        if (found == nullptr || found->reported || !before.contains(entry) ||
+            found->initialization == initialization_state::uninitialized ||
+            before.at(entry).initialization != initialization_state::uninitialized) {
+            continue;
+        }
+        report_once(before.edit(entry), diagnostics, "initialization-in-loop", found->initialized_at,
+            described(*found) + " cannot be initialized here, where the loop's next iteration would initialize it "
+                "again - leave the loop after it, as by 'break', or initialize it before the loop");
     }
 }
 

@@ -224,7 +224,7 @@ that caused it.
 | `incomplete-expression` | an expression missing an operand | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): `operator->*` |
 | `increment-parameters` | an `operator++` or `operator--` without a single `inout` parameter | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): `operator++` and `operator--` |
 | `initialization-branch-mismatch` | a local initialized on one branch of an `if` but not the other | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): Deferred initialization paths |
-| `initialization-in-loop` | a local initialized inside a loop or comprehension body | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): `out` arguments |
+| `initialization-in-loop` | a local initialized where a loop's next iteration would initialize it again, or in a comprehension body | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): Initialization in a loop |
 | `initialization-order` | locals initialized out of declaration order | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): Initialization order |
 | `inout-last-use` | an `inout` argument at the local's last use, whose result is never read | [LANGUAGE.md, Moves and last use](LANGUAGE.md#moves-and-last-use): Never moved |
 | `inout-temporary` | an `inout` argument, `this` too, that is a temporary | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): `inout` arguments |

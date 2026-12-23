@@ -1,10 +1,10 @@
 // Source: Cpp1 tutorial examples of reading an uninitialized local, a
-// variable assigned on one branch only, and one assigned inside a loop.
+// variable assigned on one branch only, and one assigned on each iteration.
 // objects.md: a local declared without a value must be initialized before
-// use, on every branch, and not in a loop.
+// use, on every branch, and once.
 // expect-error: local variable a is used before it was initialized
 // expect-error: local variable b must be initialized on both branches or neither branch - the "if" on line
-// expect-error: local variable c cannot be initialized inside a loop
+// expect-error: local variable c cannot be initialized here, where the loop's next iteration would initialize it again
 flip: () -> bool = true;
 
 main: () = {

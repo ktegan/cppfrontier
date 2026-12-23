@@ -62,14 +62,14 @@ public:
         return {flow::definite_init::join(before.init, init)};
     }
 
-    auto declare(facts& facts, const scope_entry& entry, int loop_depth) const -> void {
-        init_.declare(facts.init, entry, loop_depth);
+    auto declare(facts& facts, const scope_entry& entry, int) const -> void {
+        init_.declare(facts.init, entry);
     }
 
     // Analyzes `text`, which `statement` evaluates at `point`, in the order of
     // `flow::evaluation_groups`.
     auto evaluate(walk& walk, const statement& statement, const parsed_expression& text,
-                  path& state, const flow_context& context, int loop_depth, flow::text_kind kind,
+                  path& state, const flow_context& context, int, flow::text_kind kind,
                   scope_point point) -> void {
         auto uses = uses_of_locals(text, state.facts, point);
         for (const auto& [entry, local_uses] : uses) {
@@ -78,7 +78,7 @@ public:
         const auto groups = flow::evaluation_groups(text, std::move(uses), try_operator_);
         for (auto index = std::size_t{0}; index < groups.size(); ++index) {
             init_.analyze(statement, text, groups[index], state.facts.init, *context.diagnostics,
-                          loop_depth, kind, point);
+                          kind, point);
             if (index + 1 < groups.size()) walk.exit_early(state, statement.span, context);
         }
     }
@@ -133,7 +133,10 @@ public:
         flow::definite_init::restore(thrown.init, before.init);
     }
 
-    static auto carry(const facts&, facts&) -> bool { return false; }
+    static auto carry(facts& before, const facts& next, const flow_context& context) -> bool {
+        flow::definite_init::check_next_iteration(before.init, next.init, *context.diagnostics);
+        return false;
+    }
 
     static auto leave_loop(facts&, const facts&) -> void {}
 

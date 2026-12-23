@@ -590,7 +590,7 @@ public:
     }
 
     // A borrow ended in an iteration reaches the next, where a second pass finds its uses.
-    static auto carry(const facts& before, facts& next) -> bool {
+    static auto carry(const facts& before, facts& next, const view_context&) -> bool {
         auto carries = false;
         for (const auto* entry : view_map::differences(before.locals, next.locals)) {
             const auto* entered = before.locals.find(entry);

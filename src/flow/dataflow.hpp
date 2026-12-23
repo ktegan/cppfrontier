@@ -429,9 +429,9 @@ struct walk_context final {
 //   or an endless loop;
 // - `restore(thrown, before)`: a statement that began with `before` throws,
 //   leaving `thrown`, first the facts after it;
-// - `carry(before, next)`: a loop entered with `before` reaches its next
-//   iteration with `next`, which changes what needs a second pass; whether
-//   one is needed;
+// - `carry(before, next, context)`: a loop entered with `before` reaches its
+//   next iteration with `next`, which changes what needs a second pass;
+//   whether one is needed;
 // - `leave_loop(path, before)`: a path leaves a loop entered with `before`;
 // - `jump(facts, loop_depth, context)`: a `break` or `continue` leaves the
 //   locals declared at `loop_depth` or deeper;
@@ -643,7 +643,8 @@ private:
         // either set on a path or left as it was, so inside the second pass
         // of an enclosing loop, whose first pass ran this loop's second, one
         // pass is enough.
-        if (context.loop_diagnostics == nullptr && client_.carry(state.facts, paths.next.facts)) {
+        if (context.loop_diagnostics == nullptr && !paths.next.leaves &&
+            client_.carry(state.facts, paths.next.facts, context)) {
             auto dropped = std::vector<diagnostic>{};
             auto again = analysis_context{&dropped, context.diagnostics,
                                                             context.throws, context.throw_defers};

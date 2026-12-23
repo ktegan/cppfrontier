@@ -1,0 +1,14 @@
+// cppfrontier: prints 3. Each path that initializes `n` leaves the loop, so no
+//   iteration initializes it again.
+// upstream: rejects every initialization of an outer local in a loop.
+// upstream-error: local variable n cannot be initialized inside a loop
+#include <iostream>
+f: (limit: int) -> int = {
+    n: int;
+    i := 0;
+    while true next i++ {
+        if i * i >= limit { n = i; break; }
+    }
+    return n;
+}
+main: () = { std::cout << f(7) << "\n"; }

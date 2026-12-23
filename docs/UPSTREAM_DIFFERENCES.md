@@ -2101,6 +2101,10 @@ these differences.
   `try { n = f(); } catch (_) { n = -1; }`;
   upstream emits a handler assignment that does not compile
   (`catch_initializes_local` port).
+- A loop may initialize a local declared outside it where no path from there
+  reaches the next iteration, `while true { if c { s = 1; break; } }`;
+  upstream rejects every initialization in a loop
+  (`loop_initializes_local` port).
 - A local named like an uninitialized local of the same function is accepted
   and does not initialize the outer one, since lookup tells the two apart;
   upstream rejects it (`shadow_uninitialized_local` port).

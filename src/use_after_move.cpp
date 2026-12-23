@@ -430,7 +430,7 @@ public:
 
     // A move made in an iteration reaches the next, where a second pass
     // finds its uses.
-    static auto carry(const facts& before, facts& next) -> bool {
+    static auto carry(const facts& before, facts& next, const move_context&) -> bool {
         auto carries = false;
         // A local the iteration leaves as it was is not carried.
         for (const auto* entry : move_map::differences(before.moves, next.moves)) {
