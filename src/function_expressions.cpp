@@ -190,7 +190,7 @@ auto function_expression_extent(const Tokens& tokens, std::size_t begin)
     if (position >= end) return std::nullopt;
     // `:(x) x + 1` has no `=`, which the declaration parser reports.
     if (const auto& next = tokens[position].text; next != "->" && next != "=" && next != "==" &&
-        next != "requires" && next != "throws" && next != "pre" && next != "post") {
+        next != "requires" && !detail::is_exception_specifier(next) && next != "pre" && next != "post") {
         if (is_close_bracket(next) || next == ";" || next == "," || next == ">" || next == ">>") {
             return std::nullopt;
         }

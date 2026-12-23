@@ -724,7 +724,7 @@ auto mark_type_operands(const token_list& tokens,
                 (at == begin ? group || combines(*close + 1)
                              : previous == "*" || previous == "const" || combines(at - 1)) &&
                 !(*close + 1 < end &&
-                  (tokens[*close + 1].text == "->" || tokens[*close + 1].text == "throws"));
+                  (tokens[*close + 1].text == "->" || detail::is_exception_specifier(tokens[*close + 1].text)));
             if (operand) roles.in_type[at + 1] = true;
             else at = *close;
         }
@@ -960,7 +960,7 @@ auto check_named_pattern(const token_list& tokens, std::size_t op,
         if (first.text == "(") {
             const auto close = parser_detail::bracket_close(tokens, begin, tokens.size());
             value = close && *close > begin + 1 && *close + 1 < tokens.size() &&
-                tokens[*close + 1].text != "->" && tokens[*close + 1].text != "throws";
+                tokens[*close + 1].text != "->" && !detail::is_exception_specifier(tokens[*close + 1].text);
         }
         if (value) {
             diagnostics.push_back({"value-after-as", diagnostic_severity::error, first.span,

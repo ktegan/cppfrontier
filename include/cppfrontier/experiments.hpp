@@ -67,6 +67,11 @@ inline constexpr auto all_experiments = std::array{
                "a std::expected: 'throw(e);' returns the error, and an ignored one is an error",
                "none",
                {"try-operator"}},
+    experiment{"checked-noexcept",
+               "adds 'noexcept' after a function's parameters, which declares that no exception "
+               "leaves it: a call in its body that may throw, outside a 'try' that handles "
+               "every exception, is an error",
+               "none"},
     experiment{"newtype",
                "adds the @newtype, @quantity and @unit metafunctions: distinct value types over "
                "an underlying type that do not convert implicitly",

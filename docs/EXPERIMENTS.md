@@ -333,6 +333,21 @@ entry here is the reference for its exact rules and implementation.
   `src/parser.cpp`, `src/statement_parser.cpp`, `src/lowering.cpp`,
   `src/emitter.cpp`, `src/pretty_print.cpp`, `src/typed_throws.cpp` and
   `src/check/runner.cpp`.
+- [`checked-noexcept`](experiments/checked-noexcept.md) (none): `noexcept`
+  after a function's or function type's parameters declares that no exception
+  leaves it, and is emitted as Cpp1's `noexcept`. Each expression in the body
+  that may throw by the rule of C++'s `noexcept` operator, and is not in a
+  `try` with a `catch (_)`, is `noexcept-throws`. The emitter lists the
+  functions (`lowered_file::declared_noexcept`), and after a parse
+  `report_declared_noexcept` reads their bodies, with Sema's answer for each
+  callee; a runtime function is read in its instantiation rather than judged
+  by its declaration, a lambda that lowering writes is read in place, and a
+  contract's report of a violation is skipped. `noexcept(c)` is
+  `noexcept-condition`. With `-translate-only` the body is not checked.
+  Without the experiment, `noexcept` is `experiment-form`. Touches
+  `src/parser.cpp`, `src/type_model.cpp`, `src/lowering.cpp`,
+  `src/cpp1_type_renderer.cpp`, `src/emitter.cpp`,
+  `src/clang/declared_noexcept.cpp` and `src/clang/diag.cpp`.
 - [`newtype`](experiments/newtype.md) (none): `@newtype<U>` makes a distinct value type holding one `U`
   in the private member `value`, with an explicit constructor from `U` and no
   assignment from it, copy, `<=>` and an explicit conversion to `U` (the

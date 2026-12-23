@@ -1,6 +1,7 @@
 #include "preamble.hpp"
 
 #include "binder.hpp"
+#include "declared_noexcept.hpp"
 #include "delete_through_base.hpp"
 #include "unknown_holder.hpp"
 #include "diag.hpp"
@@ -296,6 +297,7 @@ public:
         if (stop()) return;
         contain_exception(error_, [&] {
             report_unknown_holders(context, lowered_);
+            report_declared_noexcept(instance_.getSema(), lowered_);
             report_delete_through_base(context, lowered_);
             translator_.translate(context, instance_.getSema());
             if (options_.analyze) options_.analyze(*bind_facts(lowered_, context));

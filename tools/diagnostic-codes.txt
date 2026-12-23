@@ -342,6 +342,8 @@ no-conversion (Clang) an initialization from a type that does not convert to the
 no-declaration-order declarations whose needs no order meets, or a declaration that evaluates what its incomplete type defines later
 no-member (Clang) a member access that names no member of the type
 no-viable-call (Clang) a call that no overload of the function accepts
+noexcept-condition `noexcept(condition)` after a function's parameters
+noexcept-throws (Clang) an expression that may throw in a function declared `noexcept`
 non-class-base a base that is not a class type
 non-public-base a non-public base
 noncopyable-copy-or-move a @noncopyable type with a copy or move `operator=`
@@ -361,6 +363,7 @@ out-argument an `out` argument that is not an object
 out-argument-twice an object passed `out` more than once in one expression
 out-parameter-default an `out` parameter with a default argument
 out-parameter-pack an `out` parameter pack
+override-noexcept (Clang) an override that is not `noexcept` of a function that is
 own-initializer a name used in its own initializer
 owned-address-return a returned pointer or view to a local or temporary
 owned-borrow a pointer into an object of the program given to a function that takes ownership of what it points to, or ends its lifetime

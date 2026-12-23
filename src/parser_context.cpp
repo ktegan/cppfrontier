@@ -128,8 +128,8 @@ auto type_end(const token_list& tokens, std::size_t begin, std::size_t end, bool
     if (tokens[position].text == "(") {
         const auto close = bracket_close(tokens, position, end);
         if (!close) return end;
-        // A function type may declare `throws`, which, as for a function, changes nothing.
-        const auto arrow = *close + 1 + (*close + 1 < end && tokens[*close + 1].text == "throws");
+        // A function type may declare `throws` or `noexcept`.
+        const auto arrow = *close + 1 + (*close + 1 < end && detail::is_exception_specifier(tokens[*close + 1].text));
         if (arrow < end && tokens[arrow].text == "->") {
             return type_end(tokens, arrow + 1, end, type_operators);
         }
@@ -161,8 +161,8 @@ auto type_end(const token_list& tokens, std::size_t begin, std::size_t end, bool
         const auto is_contract = (value.text == "pre" || value.text == "post") &&
             value.kind == token_kind::identifier && tokens[at - 1].text != "::" &&
             at + 1 < end && (tokens[at + 1].text == "(" || tokens[at + 1].text == "<");
-        // A misplaced `throws` after a return type is reported as out of order.
-        const auto is_throws = value.text == "throws" && tokens[at - 1].text != "::";
+        // A misplaced `throws` or `noexcept` after a return type is reported as out of order.
+        const auto is_throws = detail::is_exception_specifier(value.text) && tokens[at - 1].text != "::";
         const auto operand = type_operators &&
             (tokens[at - 1].text == "|" || tokens[at - 1].text == "&");
         return value.text == "," || value.text == "=" || value.text == "==" ||
@@ -201,7 +201,7 @@ auto type_grammar_end(const token_list& tokens, std::size_t begin, std::size_t e
         const auto close = bracket_close(tokens, at, end);
         if (!close) return at;
         at = *close + 1;
-        if (text(at) == "throws") ++at;
+        if (detail::is_exception_specifier(text(at))) ++at;
         if (text(at) == "->") {
             ++at;
             if (text(at) == "forward" || text(at) == "forward_ref") ++at;
@@ -821,8 +821,9 @@ auto token_cursor::check_type_parts(const type_id& type, bool placeholder, bool 
     }
     // `(x: int)` or `(x: int) throws` without `-> R` is not a function type.
     auto parameters = std::string_view{type.text};
-    if (parameters.ends_with("throws")) {
-        parameters.remove_suffix(6);
+    for (const auto specifier : {std::string_view{"throws"}, std::string_view{"noexcept"}}) {
+        if (!parameters.ends_with(specifier)) continue;
+        parameters.remove_suffix(specifier.size());
         while (parameters.ends_with(' ')) parameters.remove_suffix(1);
     }
     if (type.kind == type_kind::cpp1 && parameters.starts_with('(') && parameters.ends_with(')')) {
@@ -859,6 +860,11 @@ auto token_cursor::check_type_parts(const type_id& type, bool placeholder, bool 
                            "'(xs...: Ts) -> int'");
             return;
         }
+    }
+    if (type.is_noexcept && !experiment_enabled("checked-noexcept")) {
+        add_diagnostic("experiment-form", diagnostic_severity::error, type.span,
+                       parser_detail::experiment_message("noexcept", "a signature", "checked-noexcept"));
+        return;
     }
     if (type.is_function() && !type.children.empty() &&
         type.children.back().text.starts_with('(')) {
@@ -1197,10 +1203,10 @@ auto token_cursor::diagnose_function_only(std::size_t index) -> bool {
     const auto contract = found.kind == token_kind::identifier &&
         (found.text == "pre" || found.text == "post") && index + 1 < token_count() &&
         (token_at(index + 1).text == "(" || token_at(index + 1).text == "<");
-    if (found.text != "throws" && !contract) return false;
+    if (!detail::is_exception_specifier(found.text) && !contract) return false;
     add_diagnostic("signature-on-object", diagnostic_severity::error, found.span,
                    contract ? "only a function can have a contract"
-                            : "only a function can be declared 'throws'");
+                            : "only a function can be declared '" + found.text + "'");
     return true;
 }
 

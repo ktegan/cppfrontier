@@ -93,6 +93,9 @@ struct lowered_file final {
     // dereference. The decision round makes one `mutable` when its parse has
     // an error there (decision 48).
     std::vector<cpp2_ref> assumed_const;
+    // The spans of the declarations' nodes of the functions declared
+    // `noexcept` (experiment `checked-noexcept`), sorted.
+    std::vector<source_span> declared_noexcept;
     // Where each `C` of a `requires C else "message"` is written, and the message.
     std::vector<std::pair<source_span, std::string>> constraint_messages;
 
@@ -107,6 +110,25 @@ struct lowered_file final {
             if (offset < at->end) return &*at;
         }
         return nullptr;
+    }
+
+    // The innermost range of a declaration that contains `offset`, or null.
+    [[nodiscard]] auto declaration_at(std::uint32_t offset) const -> const lowered_range* {
+        auto at = std::upper_bound(map.begin(), map.end(), offset,
+                                   [](std::uint32_t value, const lowered_range& range) {
+                                       return value < range.begin;
+                                   });
+        while (at != map.begin()) {
+            --at;
+            if (offset < at->end && at->node.kind == node_kind::declaration) return &*at;
+        }
+        return nullptr;
+    }
+
+    // Whether the innermost function around `offset` is declared `noexcept`.
+    [[nodiscard]] auto in_declared_noexcept(std::uint32_t offset) const -> bool {
+        const auto* range = declared_noexcept.empty() ? nullptr : declaration_at(offset);
+        return range && std::binary_search(declared_noexcept.begin(), declared_noexcept.end(), range->node.span);
     }
 
     // The ranges made for `node`, in output order.

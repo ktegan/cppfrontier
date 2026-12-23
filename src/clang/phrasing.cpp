@@ -377,6 +377,11 @@ auto table() -> const std::map<unsigned, phrase_function>& {
                     .message = "no operator takes operands of types " + shown(group.primary, 0) + " and " +
                         shown(group.primary, 1)};
         }},
+        {diag::err_override_exception_spec, [](const clang_report_group&, node_kind) -> phrased {
+            return {.code = "override-noexcept",
+                    .message = "this overrides a noexcept function, so it must be declared 'noexcept' after its "
+                               "parameters, which experiment 'checked-noexcept' adds"};
+        }},
         {diag::err_typecheck_assign_const, [](const clang_report_group& group, node_kind) -> phrased {
             return {.code = "assign-to-const",
                     .message = "cannot assign to '" + quoted(group.primary.message) + "': it is const",

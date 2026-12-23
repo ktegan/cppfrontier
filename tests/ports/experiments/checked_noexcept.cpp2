@@ -1,0 +1,59 @@
+// Experiment checked-noexcept (docs/EXPERIMENTS.md): a function declared
+// `noexcept` is noexcept, and what may throw in its body is in a `try` that
+// handles everything.
+// flags: -experiment=checked-noexcept
+#include <exception>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+
+parse_error: type = {
+    this: std::exception = ();
+    operator=: (out this) = { }
+    what: (override this) noexcept -> *const char = "parse error";
+}
+
+counter: type = {
+    count: int;
+    operator=: (out this, n: int) noexcept = { count = n; }
+    add: (inout this, n: int) noexcept -> int pre(n > 0) post(count >= n) = { count += n; return count; }
+}
+
+// Subscripts, dereferences, divisions, contracts and a range `for`.
+sum: (v: std::vector<int>, i: int, p: *int, u: std::unique_ptr<int>) noexcept -> int
+    pre(i >= 0, "a message " + std::to_string(i))
+    post(!v.empty())
+= {
+    assert(v.ssize() > i);
+    result := v[i] + p* + u* + 12 / (i + 1);
+    for v do (e) { result += e; }
+    kind := inspect result -> int { is 0 = 1; is _ = 2; };
+    return result + kind;
+}
+
+may_throw: (x: int) -> int = { if x > 1 { throw(x); } return x; }
+
+handled: (x: int) noexcept -> int = {
+    try { return may_throw(x); }
+    catch (e: int) { return -e; }
+    catch (_) { return 0; }
+}
+
+same: <T> (copy x: T) noexcept -> T = x;
+twice: (x: int) noexcept -> int == x * 2;
+both: (x: int) noexcept -> (a: int, b: int) = { a = x; b = x; }
+apply: (f: *(x: int) noexcept -> int, x: int) noexcept -> int = f(x);
+expression: (x: int) noexcept -> int = { add := :(y: int) noexcept -> int = y + x$; return add(1); }
+
+main: () = {
+    n: int = 7;
+    v: std::vector = (1, 2, 3);
+    std::cout << sum(v, 1, n&, new<int>(4)) << " " << handled(1) << " " << handled(3) << "\n";
+    c: counter = (1);
+    n = c.add(2);
+    _ = c;
+    std::cout << n << " " << same(5) << " " << both(6).b << " " << apply(twice&, 4) << " " << expression(1) << "\n";
+    try { throw(parse_error()); }
+    catch (e: std::exception) { std::cout << e.what() << "\n"; }
+}

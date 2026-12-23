@@ -1063,8 +1063,12 @@ translator and Clang, and none of them includes Clang's:
   main file and the lowered headers when the parse ends (in
   `compile_lowered`, after the decision round), and from the functions
   defined elsewhere that they call, directly or not, each read once and
-  reported at the main file's or header's call. `src/clang/unknown_holder.*`
-  reports, as a Clang error with such a message, each call of the
+  reported at the main file's or header's call.
+  `src/clang/declared_noexcept.*` reports, as a Clang error with such a
+  message, each expression that may throw in a function declared
+  `noexcept` (experiment `checked-noexcept`).
+  `src/clang/unknown_holder.*` reports, as a Clang error with such a
+  message, each call of the
   runtime's `last_use`, `last_use_forward`, `last_use_argument` or
   `last_use_move_only` in those files whose holder set moves only by
   `cpp2::impl::owner`'s default for a class the trait does not know: it

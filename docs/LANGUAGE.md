@@ -1114,6 +1114,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (this)` or `f: int (x: int)`. A contract after the `=` or `==` that begins
   the body, followed by another `=`, as `f: (x: int) -> int == pre(x > 0) = x;`,
   is `contract-after-body`.
+  Experiment [`checked-noexcept`](experiments/checked-noexcept.md) adds
+  `noexcept` where `throws` goes.
   Only a function has contracts or `throws`: an object with them,
   `x: int pre(c) = 1;`, is `signature-on-object`.
 - **Function expressions in member functions** capture `this` by reference

@@ -419,7 +419,7 @@ private:
         // `(x: int) -> int` is a function type.
         const auto close = at("(") ? matching_close(position_) : std::nullopt;
         const auto function_type = close &&
-            (text(*close + 1) == "->" || text(*close + 1) == "throws");
+            (text(*close + 1) == "->" || detail::is_exception_specifier(text(*close + 1)));
         const auto value = allow_value && !function_type &&
             (at("(") || at("-") || at("+") || at("!") || at("true") || at("false") ||
              at("nullptr") || is_function_expression_name(text(position_)) ||
@@ -590,7 +590,7 @@ private:
             }
             position_ = *close + 1;
             // A function type, `(x: int) throws -> int`.
-            if (at("throws")) ++position_;
+            if (at("throws") || at("noexcept")) ++position_;
             if (at("->")) {
                 ++position_;
                 if (at("forward") || at("move")) ++position_;
@@ -1104,7 +1104,7 @@ auto juxtaposed_operand(const expression_text& text, const expression& node)
                                            : std::nullopt;
             const auto next = close && *close + 1 < text.tokens.size()
                 ? std::string_view{text.tokens[*close + 1].text} : std::string_view{};
-            return next == "->" || next == "throws";
+            return next == "->" || detail::is_exception_specifier(next);
         };
         for (const auto& list : node.children) {
             auto type = false;
@@ -1189,7 +1189,7 @@ auto comma_list(const expression_text& text, const expression& node, bool list)
         }
         // A function type's parameter list, `std::function<() -> int>`, is no value.
         if (child.kind == expression_kind::group && child.last < text.tokens.size() &&
-            (text.tokens[child.last].text == "->" || text.tokens[child.last].text == "throws")) {
+            (text.tokens[child.last].text == "->" || detail::is_exception_specifier(text.tokens[child.last].text))) {
             continue;
         }
         if (node.kind == expression_kind::comprehension && index == 0) {

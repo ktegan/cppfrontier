@@ -1795,3 +1795,16 @@ TEST_CASE("language server gives the signatures of a header's functions", "[lang
     CHECK(called(server, uri, 2, "#include \"h.h2\"\nmain: () -> int = {\n    N::make(@\n    return 0;\n}\n") ==
           std::vector<std::string>{"make: ([in count: int]) -> int", "0/0"});
 }
+
+TEST_CASE("language server reports what may throw in a function declared noexcept", "[language-server][checked-noexcept]") {
+    auto options = cppfrontier::translation_options{};
+    REQUIRE(options.experiments.enable("checked-noexcept"));
+    cppfrontier::language_server server{options};
+    server.open_document({"file:///noexcept.cpp2", 1, "f: () noexcept = { throw(1); }\nmain: () = f();\n"});
+    server.check_document("file:///noexcept.cpp2");
+    const auto issues = server.diagnostics("file:///noexcept.cpp2", 1);
+    REQUIRE(issues.size() == 1);
+    CHECK(issues[0].code == "noexcept-throws");
+    CHECK(issues[0].span.begin.line == 1);
+    CHECK(issues[0].span.begin.column == 20);
+}

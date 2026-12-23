@@ -182,7 +182,7 @@ that caused it.
 | `expected-for-parameter` | a `do` not followed by `(` |  |
 | `expected-function-body` | a function `=` not followed by a body |  |
 | `expected-try-body` | a `try` without a braced body |  |
-| `experiment-form` | a declaration, expression or type of an experiment that is not enabled | [experiments/comprehension.md, Rules and diagnostics](experiments/comprehension.md#rules-and-diagnostics) |
+| `experiment-form` | a declaration, expression or type of an experiment that is not enabled | [experiments/checked-noexcept.md, Rules and diagnostics](experiments/checked-noexcept.md#rules-and-diagnostics) |
 | `experiment-operator` | an operator of an experiment that is not enabled | [EXPERIMENTS.md, Current experiments](EXPERIMENTS.md#current-experiments) |
 | `experiment-statement` | a statement of an experiment that is not enabled | [EXPERIMENTS.md, Current experiments](EXPERIMENTS.md#current-experiments) |
 | `expression-body-return` | `return` in a single-expression function body |  |
@@ -354,6 +354,8 @@ that caused it.
 | `no-declaration-order` | declarations whose needs no order meets, or a declaration that evaluates what its incomplete type defines later | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Namespace-scope objects |
 | `no-member` | (Clang) a member access that names no member of the type |  |
 | `no-viable-call` | (Clang) a call that no overload of the function accepts |  |
+| `noexcept-condition` | `noexcept(condition)` after a function's parameters | [experiments/checked-noexcept.md, Rules and diagnostics](experiments/checked-noexcept.md#rules-and-diagnostics) |
+| `noexcept-throws` | (Clang) an expression that may throw in a function declared `noexcept` | [experiments/checked-noexcept.md, Rules and diagnostics](experiments/checked-noexcept.md#rules-and-diagnostics) |
 | `non-class-base` | a base that is not a class type |  |
 | `non-public-base` | a non-public base |  |
 | `noncopyable-copy-or-move` | a @noncopyable type with a copy or move `operator=` |  |
@@ -373,6 +375,7 @@ that caused it.
 | `out-argument-twice` | an object passed `out` more than once in one expression | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): `out` arguments |
 | `out-parameter-default` | an `out` parameter with a default argument | [UPSTREAM_DIFFERENCES.md, Rejected where upstream accepts](UPSTREAM_DIFFERENCES.md#rejected-where-upstream-accepts) |
 | `out-parameter-pack` | an `out` parameter pack | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Typed `out` parameters |
+| `override-noexcept` | (Clang) an override that is not `noexcept` of a function that is | [experiments/checked-noexcept.md, Rules and diagnostics](experiments/checked-noexcept.md#rules-and-diagnostics) |
 | `own-initializer` | a name used in its own initializer | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Own initializer |
 | `owned-address-return` | a returned pointer or view to a local or temporary | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Returned addresses |
 | `owned-borrow` | a pointer into an object of the program given to a function that takes ownership of what it points to, or ends its lifetime | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Invalidated borrows |

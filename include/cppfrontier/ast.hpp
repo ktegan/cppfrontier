@@ -170,6 +170,8 @@ struct declaration_signature {
     bool is_constexpr = false;
     // A function declared `throws`.
     bool throws = false;
+    // Experiment `checked-noexcept`: a function declared `noexcept`.
+    bool is_noexcept = false;
     // Experiment `typed-throws`: the `E` of a function declared `throws(E)`,
     // whose `type` is then `std::expected<T, E>`.
     type_id error_type;

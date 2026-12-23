@@ -3437,10 +3437,11 @@ auto render_function_signature(const ir_declaration& declaration, bool with_defa
                                const scope_model* scopes) -> std::string {
     const auto in_class = qualifier.empty();
     const auto owner = std::string{qualifier} + render_name(declaration.special_member_owner);
+    const auto declared_noexcept = std::string{declaration.is_noexcept ? " noexcept" : ""};
     if (declaration.special_member ==
         ir_declaration::special_member_kind::user_default_constructor) {
         // `explicit` would keep `{}` from copy-list-initializing a value.
-        return owner + "()";
+        return owner + "()" + declared_noexcept;
     }
     if (declaration.special_member ==
         ir_declaration::special_member_kind::defaulted_default_constructor) {
@@ -3449,7 +3450,7 @@ auto render_function_signature(const ir_declaration& declaration, bool with_defa
     if (declaration.special_member ==
         ir_declaration::special_member_kind::copy_constructor) {
         return owner + "(" + special_that(declaration, "[[maybe_unused]] " +
-            render_name(declaration.special_member_owner) + " const& ") + ")";
+            render_name(declaration.special_member_owner) + " const& ") + ")" + declared_noexcept;
     }
     if (declaration.special_member ==
         ir_declaration::special_member_kind::move_constructor) {
@@ -3474,14 +3475,17 @@ auto render_function_signature(const ir_declaration& declaration, bool with_defa
             : !pack.empty() ? "explicit(sizeof...(" + pack + ") != 0) "
             : std::string{"explicit "};
         return specifier + owner + "(" +
-            render_function_parameters(declaration, with_defaults, context, scopes, true) + ")";
+            render_function_parameters(declaration, with_defaults, context, scopes, true) + ")" +
+            declared_noexcept;
     }
     auto result = "auto " + std::string{qualifier} + declared_name(declaration) + "(" +
         render_function_parameters(declaration, with_defaults, context, scopes, true) + ")";
-    if (declaration.special_member ==
-        ir_declaration::special_member_kind::move_assignment && !declaration.throws) {
-        result += " noexcept";
-    }
+    // As upstream, a move assignment and `swap(this, that)` are implicitly noexcept.
+    const auto is_noexcept = declaration.is_noexcept ||
+        (declaration.special_member ==
+             ir_declaration::special_member_kind::move_assignment && !declaration.throws) ||
+        (declaration.name == "swap" && declaration.parameters.size() == 2 &&
+         is_this_parameter(declaration.parameters[0]) && declaration.parameters[1].name == "that");
     const auto specifier = this_specifier(declaration);
     if (const auto* this_parameter = receiver(declaration);
         this_parameter != nullptr && specifier != virtual_specifier::none) {
@@ -3503,11 +3507,7 @@ auto render_function_signature(const ir_declaration& declaration, bool with_defa
         case passing_style::copy: break;
         }
     }
-    // As upstream, `swap(this, that)` is implicitly noexcept.
-    if (declaration.name == "swap" && declaration.parameters.size() == 2 &&
-        is_this_parameter(declaration.parameters[0]) && declaration.parameters[1].name == "that") {
-        result += " noexcept";
-    }
+    if (is_noexcept) result += " noexcept";
     result += " -> " + function_return_type(declaration, context);
     if (!in_class) return result;
     if (specifier == virtual_specifier::override_function) result += " override";
@@ -3525,6 +3525,7 @@ auto postfix_counterpart(const ir_declaration& declaration) -> std::optional<ir_
     result.parameters.push_back({passing_style::copy, parse_type("int"), "_"});
     if (result.deduction == return_deduction::by_forwarding_typed) result.deduction = return_deduction::none;
     else if (result.deduction != return_deduction::none) result.deduction = return_deduction::by_value;
+    result.is_noexcept = false;
     result.contracts.clear();
     result.function_statements.reset();
     result.body = {};
@@ -5887,6 +5888,7 @@ auto render_function_expression(const ir_declaration& declaration,
          !expression_options.plan->unchanged_captures.contains(declaration.symbol))) {
         head += " mutable";
     }
+    if (declaration.is_noexcept) head += " noexcept";
     expression_options.nonlocal = false;
     expression_options.lambda_head = head + " -> " +
         function_return_type(signature, expression_options.context) +

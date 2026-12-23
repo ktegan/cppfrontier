@@ -3,6 +3,7 @@
 #include "backend.hpp"
 #include "binder.hpp"
 #include "decide.hpp"
+#include "declared_noexcept.hpp"
 #include "delete_through_base.hpp"
 #include "unknown_holder.hpp"
 #include "type_printer.hpp"
@@ -832,7 +833,10 @@ auto diag_translator::translate_at
                                      .message = primary.message});
         return;
     }
-    if (error) {
+    // Clang's warning of a `throw` that `report_declared_noexcept` reports.
+    if (primary.id == diag::warn_throw_in_noexcept_func && own_file && own_file->in_declared_noexcept(own_offset)) return;
+    // Each expression that may throw is an error of its own.
+    if (error && phrasing.code != noexcept_throws_code) {
         const auto statement = places.statement(*place);
         if (std::ranges::find(failed_, statement) != failed_.end()) {
             ++result_.counts.cascades;
@@ -949,6 +953,7 @@ auto compile_lowered(const clang_session& session, const lowered_unit& lowered, 
                 }
             }
             report_unknown_holders(context, lowered);
+            report_declared_noexcept(sema, lowered);
             translator.translate(context, sema);
             report_delete_through_base(context, lowered);
             if (options.analyze) options.analyze(*bind_facts(lowered, context));

@@ -397,6 +397,7 @@ auto make_value_set_member(const ir_declaration& source, const ir_declaration& t
     member.contracts = source.contracts;
     member.is_constexpr = source.is_constexpr;
     member.throws = source.throws;
+    member.is_noexcept = source.is_noexcept;
     member.function_statements = source.function_statements;
     member.body = source.body;
     member.cpp1_body = source.cpp1_body;

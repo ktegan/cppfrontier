@@ -213,7 +213,8 @@ private:
                 function_type = parameter_list(indent, "(", ")", list_kind::function);
                 auto has_return = false;
                 for (;;) {
-                    if (accept("throws")) {
+                    if (accept("noexcept")) function_type += " noexcept";
+                    else if (accept("throws")) {
                         function_type += " throws";
                         if (accept("(")) {
                             function_type += "(" + type_id(indent + 1) + ")";

@@ -288,7 +288,7 @@ auto render_function_parameter(const type_parameter& parameter, const type_id& t
     return result;
 }
 
-// `R(parameters)`, or `R(*)(parameters)` below the pointer declarator `pointers`.
+// `R(parameters)`, `R(parameters) noexcept`, or `R(*)(parameters)` below the pointer declarator `pointers`.
 auto spell_function(const type_id& type, const std::string& pointers, spelling_options options)
     -> spelled_type {
     auto parameters = std::string{};
@@ -297,14 +297,15 @@ auto spell_function(const type_id& type, const std::string& pointers, spelling_o
         parameters += render_function_parameter(type.parameters[index], type.children[index],
                                                 options);
     }
+    const auto close = type.is_noexcept ? ") noexcept" : ")";
     // The function's declarator goes where the return type's declarator names
     // its declaration, so a returned function pointer nests around it. A
     // `forward T` return is a reference to `T`.
     auto result = spell(type.children.back(), options);
     const auto at = result.declarator.find(placeholder);
     result.declarator.replace(at, 1, (type.returns_forward ? "&" : "") +
-        (pointers.empty() ? std::string(1, placeholder) + "(" + parameters + ")"
-                          : "(" + pointers + placeholder + ")(" + parameters + ")"));
+        (pointers.empty() ? std::string(1, placeholder) + "(" + parameters + close
+                          : "(" + pointers + placeholder + ")(" + parameters + close));
     return result;
 }
 

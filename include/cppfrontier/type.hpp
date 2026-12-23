@@ -79,6 +79,8 @@ struct type_id final {
     bool is_rvalue = false;
     // `-> forward T`.
     bool returns_forward = false;
+    // Experiment `checked-noexcept`: a function type `(...) noexcept -> R`.
+    bool is_noexcept = false;
     // A value template argument written as a call without arguments, `pt()`,
     // of a Cpp2 template that takes a value there: Cpp1 reads it as a
     // function type unless it is parenthesized.

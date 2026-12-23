@@ -187,10 +187,10 @@ private:
                                  : detail::bracket_close(tokens_, open, last);
     }
 
-    // The `->` after the parameter list closed at `close`, which `throws` may
-    // precede, or `last`.
+    // The `->` after the parameter list closed at `close`, which `throws` or
+    // `noexcept` may precede, or `last`.
     [[nodiscard]] auto arrow(std::size_t close, std::size_t last) const -> std::size_t {
-        const auto at = close + 1 + (word(close + 1, "throws") ? 1 : 0);
+        const auto at = close + 1 + (detail::is_exception_specifier(text(close + 1)) ? 1 : 0);
         return at < last && text(at) == "->" ? at : last;
     }
 
@@ -408,7 +408,7 @@ private:
                 (result.kind != type_kind::cpp1 || result.core().has_type_marker || end == "*" ||
                  end == "&" || end == "&&" ||
                  end == "]" || word(last - 1, "const") ||
-                 (text(first) == "(" && word(last - 1, "throws")))) {
+                 (text(first) == "(" && detail::is_exception_specifier(text(last - 1))))) {
                 return result;
             }
         }
@@ -458,6 +458,7 @@ private:
                 result.children.push_back(std::move(type));
             }
         }
+        result.is_noexcept = text(close + 1) == "noexcept";
         auto returns = arrow(close, last) + 1;
         if (word(returns, "forward") && returns + 1 < last) {
             result.returns_forward = true;

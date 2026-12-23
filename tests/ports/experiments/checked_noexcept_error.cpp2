@@ -1,0 +1,40 @@
+// Experiment checked-noexcept (docs/EXPERIMENTS.md): each expression that may
+// throw in a function declared `noexcept` is an error.
+// flags: -experiment=checked-noexcept
+// errors-from: clang
+// expect-error: 'std::vector<int>::push_back' may throw in a function declared 'noexcept' - handle what it throws in a 'try' with a 'catch (_)', or remove 'noexcept'
+// expect-error: 'plain' may throw in a function declared 'noexcept' - declare 'plain' 'noexcept', handle what it throws in a 'try' with a 'catch (_)', or remove 'noexcept'
+// expect-error: this 'throw' leaves a function declared 'noexcept' - handle it in a 'try' with a 'catch (_)', or remove 'noexcept'
+// expect-error: copying a 'std::string' may throw in a function declared 'noexcept'
+// expect-error: constructing a 'point' may throw in a function declared 'noexcept' - declare its constructor 'noexcept'
+// expect-error: this call of a function pointer may throw in a function declared 'noexcept'
+// expect-error: this 'as' may throw in a function declared 'noexcept'
+// expect-error: this function expression may throw in a function declared 'noexcept' - declare it 'noexcept'
+// expect-error: this overrides a noexcept function, so it must be declared 'noexcept' after its parameters
+#include <exception>
+#include <optional>
+#include <string>
+#include <vector>
+
+plain: (x: int) -> int = x;
+point: type = { x: int; operator=: (out this, v: int) = { x = v; } }
+
+append: (inout v: std::vector<int>) noexcept = { v.push_back(1); }
+argument: () noexcept -> int = same(plain(1));
+thrower: () noexcept = { throw(1); }
+copier: (s: std::string) noexcept -> std::string = s;
+construct: () noexcept = { p: point = (1); _ = p; }
+pointer: (f: *(x: int) -> int) noexcept -> int = f(1);
+typed_handler: () noexcept = { try { _ = plain(1); } catch (_: std::exception) { } }
+rethrow: () noexcept = { try { _ = plain(1); } catch (_) { throw; } }
+conversion: (o: std::optional<int>) noexcept -> int = o as int;
+contract: (x: int) noexcept pre(plain(x) > 0) = { }
+expression: () noexcept -> int = { f := :() -> int = 1; return f(); }
+
+// An error only where T is a std::string.
+same: <T> (x: T) noexcept -> T = x;
+
+base: type = { f: (virtual this) noexcept -> int = 1; operator=: (virtual move this) = { } operator=: (out this) = { } }
+derived: type = { this: base = (); f: (override this) -> int = 2; operator=: (out this) = { } }
+
+main: () = { _ = same(std::string("a")); }

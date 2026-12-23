@@ -1481,7 +1481,7 @@ private:
             }
             arguments.emplace_back(begin, child.last);
             // A function type `(x: int) -> int`: a parenthesized list followed
-            // by `->` or `throws`, which no expression is.
+            // by `->`, `throws` or `noexcept`, which no expression is.
             const auto is_function_type = [&](const auto& argument) {
                 if (token(argument.first) != "(") return false;
                 auto nesting = 0;
@@ -1490,7 +1490,7 @@ private:
                     if (value == "(" || value == "[" || value == "{") ++nesting;
                     else if ((value == ")" || value == "]" || value == "}") && --nesting == 0) {
                         return position + 1 < argument.second &&
-                            (token(position + 1) == "->" || token(position + 1) == "throws");
+                            (token(position + 1) == "->" || detail::is_exception_specifier(token(position + 1)));
                     }
                 }
                 return false;

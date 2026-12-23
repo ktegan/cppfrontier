@@ -370,7 +370,7 @@ private:
         return true;
     }
 
-    // After its parameters, a function declares `throws`, then `->` and its
+    // After its parameters, a function declares `throws` or `noexcept`, then `->` and its
     // return type, then its contracts, each part but a contract at most once.
     // `part` is the part at the current token, numbered in that order.
     auto in_signature_order(const declaration& output, int& last, int part) -> bool {
@@ -385,14 +385,14 @@ private:
         }
         add_diagnostic("signature-order", token_at(index_).span,
                        "'" + token_at(index_).text + "' is out of order - a function's "
-                       "parameters are followed by 'throws', then '->' and the return type, "
+                       "parameters are followed by 'throws' or 'noexcept', then '->' and the return type, "
                        "then the contracts");
         return false;
     }
     auto signature_part() const -> int { return signature_part_at(index_); }
     auto signature_part_at(std::size_t position) const -> int {
         const auto& text = token_at(position).text;
-        return text == "throws" ? 1 : text == "->" ? 2 : is_contract_start(position) ? 3 : 0;
+        return detail::is_exception_specifier(text) ? 1 : text == "->" ? 2 : is_contract_start(position) ? 3 : 0;
     }
 
     // As upstream, a destructor, move or swap function is noexcept, so it
@@ -412,6 +412,23 @@ private:
         }
         ++index_;
         if (!at_eof() && token_at(index_).text == "(") consume_error_type(output);
+    }
+
+    // Experiment `checked-noexcept`: `noexcept`, which takes no condition.
+    auto consume_noexcept(declaration& output) -> void {
+        output.is_noexcept = context_.experiment_enabled("checked-noexcept");
+        if (!output.is_noexcept) {
+            add_diagnostic("experiment-form", token_at(index_).span,
+                           parser_detail::experiment_message("noexcept", "a signature", "checked-noexcept"));
+        }
+        ++index_;
+        if (at_eof() || token_at(index_).text != "(") return;
+        if (output.is_noexcept) {
+            add_diagnostic("noexcept-condition", token_at(index_).span,
+                           "'noexcept' takes no condition: it declares that nothing leaves the function by an exception");
+        }
+        const auto close = matching_token(index_);
+        index_ = close ? *close + 1 : index_ + 1;
     }
 
     // Experiment `typed-throws`: the `(E)` of `throws(E)`.
@@ -1265,13 +1282,14 @@ private:
             auto stage = 0;
             while (!at_eof() && (token_at(index_).kind == token_kind::punctuation ||
                                  is_keyword(token_at(index_), "requires") ||
-                                 token_at(index_).text == "throws" || is_contract_start(index_) ||
+                                 detail::is_exception_specifier(token_at(index_).text) || is_contract_start(index_) ||
                                  member->kind == declaration_kind::function)) {
                 if (const auto part = signature_part();
                     part != 0 && !in_signature_order(*member, stage, part)) {
                     complete = false;
                 }
                 else if (token_at(index_).text == "throws") consume_throws(*member);
+                else if (token_at(index_).text == "noexcept") consume_noexcept(*member);
                 else if (is_contract_start(index_)) complete = consume_contract(*member);
                 else if (token_at(index_).text == "@") complete = consume_metaclass(*member);
                 else if (token_at(index_).text == "(" &&
@@ -1878,13 +1896,14 @@ private:
         auto stage = 0;
         while (!at_eof() && (token_at(index_).kind == token_kind::punctuation ||
                              is_keyword(token_at(index_), "requires") ||
-                             token_at(index_).text == "throws" || is_contract_start(index_) ||
+                             detail::is_exception_specifier(token_at(index_).text) || is_contract_start(index_) ||
                              output->kind == declaration_kind::function)) {
             if (const auto part = signature_part();
                 part != 0 && !in_signature_order(*output, stage, part)) {
                 complete = false;
             }
             else if (token_at(index_).text == "throws") consume_throws(*output);
+            else if (token_at(index_).text == "noexcept") consume_noexcept(*output);
             else if (is_contract_start(index_)) complete = consume_contract(*output);
             else if (token_at(index_).text == "@") complete = consume_metaclass(*output);
             else if (token_at(index_).text == "(" &&

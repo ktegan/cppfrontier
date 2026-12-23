@@ -11,6 +11,11 @@
 // Bracket matching over a token sequence whose elements have a `text`.
 namespace cppfrontier::detail {
 
+// `throws` or `noexcept` after the parameters of a function or a function type.
+inline auto is_exception_specifier(std::string_view text) noexcept -> bool {
+    return text == "throws" || text == "noexcept";
+}
+
 inline auto is_open_bracket(std::string_view text) noexcept -> bool {
     return text == "(" || text == "[" || text == "{";
 }
