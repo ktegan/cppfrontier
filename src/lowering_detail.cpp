@@ -10,6 +10,7 @@
 #include <numeric>
 #include <span>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 
 namespace cppfrontier::lowering_detail {
@@ -38,11 +39,126 @@ auto is_word(char value) -> bool {
     return std::isalnum(static_cast<unsigned char>(value)) || value == '_';
 }
 
+// The text that a scope closed with, with what is looked for in it more than once.
+class searched_text final {
+public:
+    explicit searched_text(std::string_view data) : data_{data} {}
+
+    [[nodiscard]] auto data() const -> std::string_view { return data_; }
+
+    // Calls `accept` with each offset at or after `from` where `text` is,
+    // beginning and ending at token boundaries, until it accepts one.
+    template <typename Accept>
+    auto find(std::string_view text, std::size_t from, const Accept& accept) const
+        -> std::optional<std::uint32_t> {
+        const auto found = [&](std::size_t at) {
+            const auto end = at + text.size();
+            return (at == 0 || !is_word(text.front()) || !is_word(data_[at - 1])) &&
+                (end == data_.size() || !is_word(text.back()) || !is_word(data_[end])) &&
+                accept(static_cast<std::uint32_t>(at));
+        };
+        // Most text is near `from`, and most text searched is short.
+        constexpr auto near_places = std::size_t{4096};
+        const auto near = data_.substr(0, from + text.size() + near_places - 1);
+        for (auto at = near.find(text, from); at != std::string_view::npos; at = near.find(text, at + 1)) {
+            if (found(at)) return static_cast<std::uint32_t>(at);
+        }
+        if (near.size() == data_.size()) return std::nullopt;
+        from += near_places;
+        // The rest is searched at the places of the word of `text` that is there least.
+        const std::vector<std::uint32_t>* places = nullptr;
+        auto offset = std::size_t{0};
+        for_each_word(text, [&](std::size_t at, std::string_view word) {
+            if (places != nullptr && places->empty()) return;
+            const auto& of_word = places_of(word);
+            if (places != nullptr && places->size() <= of_word.size()) return;
+            places = &of_word;
+            offset = at;
+        });
+        if (places == nullptr) {
+            for (auto at = data_.find(text, from); at != std::string_view::npos; at = data_.find(text, at + 1)) {
+                if (found(at)) return static_cast<std::uint32_t>(at);
+            }
+            return std::nullopt;
+        }
+        for (auto place = std::ranges::lower_bound(*places, from + offset); place != places->end(); ++place) {
+            const auto at = *place - offset;
+            if (data_.substr(at, text.size()) == text && found(at)) return static_cast<std::uint32_t>(at);
+        }
+        return std::nullopt;
+    }
+
+    // Whether offset `at` is inside a string or character literal of the
+    // text, after its opening quote.
+    [[nodiscard]] auto in_literal(std::size_t at) const -> bool {
+        if (!literals_) {
+            literals_.emplace();
+            for (std::size_t index = 0; index < data_.size(); ++index) {
+                const auto quote = data_[index];
+                if (quote != '"' && quote != '\'') continue;
+                auto prefix = index;
+                while (prefix > 0 && is_word(data_[prefix - 1])) --prefix;
+                const auto word = data_.substr(prefix, index - prefix);
+                // A digit separator, as in `1'000`.
+                if (quote == '\'' && !word.empty() && word != "u8" && word != "u" && word != "U" &&
+                    word != "L") {
+                    continue;
+                }
+                auto end = index + 1;
+                if (quote == '"' && word.ends_with('R')) {
+                    const auto open = data_.find('(', end);
+                    if (open == std::string_view::npos) break;
+                    const auto close = ")" + std::string{data_.substr(end, open - end)} + "\"";
+                    const auto found = data_.find(close, open);
+                    end = found == std::string_view::npos ? data_.size() : found + close.size() - 1;
+                }
+                else {
+                    while (end < data_.size() && data_[end] != quote) end += data_[end] == '\\' ? 2 : 1;
+                }
+                literals_->emplace(static_cast<std::uint32_t>(index + 1),
+                                   static_cast<std::uint32_t>(std::min(end, data_.size())));
+                index = end;
+            }
+        }
+        const auto after = literals_->upper_bound(static_cast<std::uint32_t>(at));
+        return after != literals_->begin() && at < std::prev(after)->second;
+    }
+
+private:
+    template <typename Visit>
+    static auto for_each_word(std::string_view text, const Visit& visit) -> void {
+        for (std::size_t at = 0; at < text.size(); ++at) {
+            if (!is_word(text[at])) continue;
+            const auto begin = at;
+            while (at < text.size() && is_word(text[at])) ++at;
+            visit(begin, text.substr(begin, at - begin));
+        }
+    }
+
+    auto places_of(std::string_view word) const -> const std::vector<std::uint32_t>& {
+        if (!words_) {
+            words_.emplace();
+            for_each_word(data_, [&](std::size_t at, std::string_view value) {
+                (*words_)[value].push_back(static_cast<std::uint32_t>(at));
+            });
+        }
+        static const auto none = std::vector<std::uint32_t>{};
+        const auto found = words_->find(word);
+        return found == words_->end() ? none : found->second;
+    }
+
+    std::string_view data_;
+    // Where each word is, once looked for.
+    mutable std::optional<std::unordered_map<std::string_view, std::vector<std::uint32_t>>> words_;
+    // The interiors of the literals, by begin, once looked for.
+    mutable std::optional<std::map<std::uint32_t, std::uint32_t>> literals_;
+};
+
 // Finds the records made in a scope in the text it closed with, and adds
 // their tags at the places found to `tags`.
 class tag_placer final {
 public:
-    tag_placer(std::string_view text, std::vector<text_tag>& tags) : text_{text}, tags_{tags} {}
+    tag_placer(const searched_text& text, std::vector<text_tag>& tags) : text_{text}, tags_{tags} {}
 
     // Marks [begin, end) as tagged already, by a scope that closed over it.
     auto take(std::uint32_t begin, std::uint32_t end) -> void {
@@ -131,62 +247,15 @@ private:
     // boundaries and outside the places taken.
     auto find(std::string_view text, std::size_t from) const -> std::optional<std::uint32_t> {
         if (text.empty()) return std::nullopt;
-        for (auto at = text_.find(text, from); at != std::string_view::npos;
-             at = text_.find(text, at + 1)) {
-            const auto end = at + text.size();
-            if ((at > 0 && is_word(text.front()) && is_word(text_[at - 1])) ||
-                (end < text_.size() && is_word(text.back()) && is_word(text_[end]))) {
-                continue;
-            }
-            const auto after = taken_.upper_bound(static_cast<std::uint32_t>(at));
-            if (after != taken_.end() && after->first < end) continue;
-            if (after != taken_.begin() && std::prev(after)->second > at) continue;
-            if (in_literal(at)) continue;
-            return static_cast<std::uint32_t>(at);
-        }
-        return std::nullopt;
+        return text_.find(text, from, [&](std::uint32_t at) {
+            const auto after = taken_.upper_bound(at);
+            return (after == taken_.end() || after->first >= at + text.size()) &&
+                (after == taken_.begin() || std::prev(after)->second <= at) && !text_.in_literal(at);
+        });
     }
 
-    // Whether offset `at` is inside a string or character literal of the
-    // text, after its opening quote.
-    auto in_literal(std::size_t at) const -> bool {
-        if (!literals_) {
-            literals_.emplace();
-            for (std::size_t index = 0; index < text_.size(); ++index) {
-                const auto quote = text_[index];
-                if (quote != '"' && quote != '\'') continue;
-                auto prefix = index;
-                while (prefix > 0 && is_word(text_[prefix - 1])) --prefix;
-                const auto word = text_.substr(prefix, index - prefix);
-                // A digit separator, as in `1'000`.
-                if (quote == '\'' && !word.empty() && word != "u8" && word != "u" && word != "U" &&
-                    word != "L") {
-                    continue;
-                }
-                auto end = index + 1;
-                if (quote == '"' && word.ends_with('R')) {
-                    const auto open = text_.find('(', end);
-                    if (open == std::string_view::npos) break;
-                    const auto close = ")" + std::string{text_.substr(end, open - end)} + "\"";
-                    const auto found = text_.find(close, open);
-                    end = found == std::string_view::npos ? text_.size() : found + close.size() - 1;
-                }
-                else {
-                    while (end < text_.size() && text_[end] != quote) end += text_[end] == '\\' ? 2 : 1;
-                }
-                literals_->emplace(static_cast<std::uint32_t>(index + 1),
-                                   static_cast<std::uint32_t>(std::min(end, text_.size())));
-                index = end;
-            }
-        }
-        const auto after = literals_->upper_bound(static_cast<std::uint32_t>(at));
-        return after != literals_->begin() && at < std::prev(after)->second;
-    }
-
-    std::string_view text_;
+    const searched_text& text_;
     std::vector<text_tag>& tags_;
-    // The interiors of the literals of the text, by begin, once looked for.
-    mutable std::optional<std::map<std::uint32_t, std::uint32_t>> literals_;
     // The places found, by begin.
     std::map<std::uint32_t, std::uint32_t> taken_;
     std::size_t cursor_ = 0;
@@ -206,8 +275,9 @@ auto tags_of(std::string_view text, const cpp2_ref* node, piece_role role,
         }
         result.push_back({0, static_cast<std::uint32_t>(text.size()), *node, role, ++closed_scopes});
     }
+    const auto searched = searched_text{text};
     if (unplaced != nullptr) {
-        auto placer = tag_placer{text, result};
+        auto placer = tag_placer{searched, result};
         for (const auto& [begin, end] : tagged) placer.take(begin, end);
         for (const auto& record : made) {
             if (!placer.place_whole(record)) unplaced->push_back(record);
@@ -224,7 +294,7 @@ auto tags_of(std::string_view text, const cpp2_ref* node, piece_role role,
         const auto before = result.size();
         for (auto attempt = 0;; ++attempt) {
             result.resize(before);
-            auto placer = tag_placer{text, result};
+            auto placer = tag_placer{searched, result};
             for (const auto& [begin, end] : tagged) placer.take(begin, end);
             auto found = std::vector<std::optional<std::uint32_t>>(made.size());
             auto moved = false;
