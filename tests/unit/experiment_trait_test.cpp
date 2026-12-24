@@ -303,7 +303,7 @@ TEST_CASE("@trait and @impl diagnose malformed traits and uses", "[experiments][
         "    ded: (this) -> _;\n"                        // 6
         "}\n"                                            // 7
         "Marker: @trait type = { }\n"                    // 8
-        "Tpl: @trait <T: type = int> type = { }\n"       // 9
+        "Tpl: @trait <T...: type> type = { }\n"         // 9
         "C: @impl type = { }\n"                          // 10
         "D: @impl<Shape, Shape, Shape> type = { }\n"     // 11
         "E: @impl<Shape, C> type = { y: int = 0; }\n"    // 12

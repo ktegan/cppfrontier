@@ -1,0 +1,28 @@
+// Experiment trait: an implementation that is a template is in the namespace of
+// the trait or of a type that its arguments name; others are errors where they
+// are declared, although nothing uses them.
+// flags: -experiment=trait
+// expect-error: trait_template_scope_error.cpp2(19,5): error: an implementation of 'Show' for 'std::vector<T>' must be declared in the namespace of the trait or of the type
+// expect-error: trait_template_scope_error.cpp2(20,5): error: an implementation of 'Show' for 'geo::Box<T>' must be declared in
+// expect-error: trait_template_scope_error.cpp2(21,5): error: an implementation of 'Into<int>' for 'std::vector<T>' must be declared in
+// expect-error: trait_template_scope_error.cpp2(27,1): error: an implementation of 'Show' for 'std::set<T>' must be declared in
+geo: namespace = {
+    Show: @trait type = { show: (this) -> int; }
+    Into: @trait <U> type = { into: (this) -> U; }
+    Box: <T> type = { public x: T = (); }
+}
+app: namespace = {
+    Mark: @trait type = { mark: (this) -> int; }
+    X: type = { }
+    Own: <T> type = { public x: T = (); }
+    Alias: type == std::vector<X>;
+    A: @impl<geo::Show, std::vector<T>> <T: Mark> type = { show: (v: std::vector<T>) -> int = 1; }
+    B: @impl<geo::Show, geo::Box<T>> <T: Mark> type = { show: (v: geo::Box<T>) -> int = 1; }
+    C: @impl<geo::Into<int>, std::vector<T>> <T> type = { into: (v: std::vector<T>) -> int = 1; }
+    D: @impl<geo::Show, Own<T>> <T> type = { show: (v: Own<T>) -> int = 1; }
+    E: @impl<geo::Show, std::pair<X, T>> <T> type = { show: (v: std::pair<X, T>) -> int = 1; }
+    F: @impl<geo::Show, std::pair<T, Alias>> <T> type = { show: (v: std::pair<T, Alias>) -> int = 1; }
+    G: @impl<geo::Into<X>, std::vector<T>> <T> type = { into: (v: std::vector<T>) -> X = X(); }
+}
+H: @impl<geo::Show, std::set<T>> <T> type = { show: (v: std::set<T>) -> int = 1; }
+main: () = { }

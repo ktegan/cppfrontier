@@ -198,13 +198,13 @@ impl-arguments an @impl without a trait, with more than a trait and a type, or f
 impl-associated-type an @impl that does not declare an associated type of its trait
 impl-function-conflict a type that implements two traits with the same function, which one of them provides
 impl-instance-parameter a function of an @impl for another type whose first parameter is not of that type
-impl-member-kind a member of an @impl for another type that is neither a function nor an associated type
+impl-member-kind a member of an @impl for another type that is neither a function nor an associated type, or a constant of the trait without '=='
 impl-not-trait an @impl of a name that is not a trait declared here
 impl-operator an operator that an @impl for another type cannot have
 impl-operator-unused (Clang) an operator of an @impl for another type that no expression calls, since the type has it (a warning)
 impl-recursive implementations of traits that need each other
 impl-repeated a second @impl of a trait for a type
-impl-scope an @impl for another type outside namespace scope, or one for each type outside the namespace of the trait
+impl-scope an @impl for another type outside namespace scope, one for each type outside the namespace of the trait, or a template in a namespace of neither the trait nor a type it names
 impl-template-parameter a template parameter of an @impl for another type that neither the trait nor the type names
 impl-template-type an @impl for another type in a template, or a template checked against a Cpp1 concept
 impl-this a function with a `this` parameter in an @impl for another type
@@ -457,18 +457,18 @@ trait-as-type a trait used as a type
 trait-associated-type an associated type that the trait constraining a template parameter does not have
 trait-deduced-return a trait function with a deduced return type
 trait-default-argument a trait function parameter with a default argument
-trait-function-conflict a trait with two functions of the same name from different traits, or one with `this` and one without
+trait-function-conflict a trait with two functions of the same name from different traits, one with `this` and one without, or a constant and another member of a name
 trait-function-contract a trait function with contracts
 trait-function-form a trait function that is a template, a constructor, or an operator that no expression calls
 trait-function-this a trait function with a `this` other than `this` or `inout this`
 trait-generated-code (internal) an @trait that generated code that is not valid Cpp2
 trait-generated-name a declaration with a name a trait generates, or named `Self` in a trait
 trait-generic-parameter a trait function parameter without a type, or `forward`
-trait-member-kind a trait member that is not a function, an associated type or a required trait
+trait-member-kind a trait member that is not a function, an associated type, a constant or a required trait
 trait-not-dyn the `dyn_Trait` of a trait with a function without `this` or a declaration that names `Self`
 trait-requirement a required trait or a bound that is not a trait, or a required trait that requires this one
 trait-scope a trait outside namespace scope
-trait-template-parameter a template parameter of a trait that is a pack, has a default, or a constraint with '&' or '|' or naming itself or a later one
+trait-template-parameter a template parameter of a trait that is a pack, or has a constraint with '&' or '|' or naming itself or a later one
 trait-type-conflict a trait with two associated types of the same name
 try-operator-context a `?` where it cannot return early
 try-operator-return-type a `?` in a function that does not return std::expected or std::optional

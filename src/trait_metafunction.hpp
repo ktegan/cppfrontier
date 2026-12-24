@@ -25,6 +25,8 @@ struct trait_parameter final {
     // that its argument satisfies.
     trait_instance bound;
     bool is_bounded_by_trait = false;
+    // Its default, which may name `Self` and the parameters before it.
+    std::string default_argument;
 };
 
 // A trait, or an instance of a generic one, `Into<int>`.
@@ -66,6 +68,9 @@ struct trait_table final {
     std::set<impl_key> undeclared;
     // Each `@impl` of a trait for a type that an earlier one implements it for.
     std::set<impl_key> repeated;
+    // Each `@impl<Trait, Type>` that is a template in the namespace of neither
+    // the trait nor a type that the two name.
+    std::set<symbol_id> foreign;
     // For each `@impl<Trait, Type>` that is a template, the archetypes of the
     // traits that bound its parameters, for which it is checked; empty if a
     // parameter has none.

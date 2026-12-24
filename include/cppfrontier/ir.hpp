@@ -64,6 +64,8 @@ struct associated_type final {
     // Without a name for none.
     trait_instance bound;
     bool is_bounded_by_trait = false;
+    // `Item: type == int;`, which an implementation may leave out.
+    bool has_default = false;
 
     [[nodiscard]] auto is_self() const -> bool { return trait.name.empty(); }
 };
@@ -77,6 +79,9 @@ struct trait_function final {
     std::string name;
     // It takes no `this`.
     bool is_static = false;
+    // An associated constant, `size: const int;`, of the type `return_type`:
+    // static, without parameters.
+    bool is_constant = false;
     // `inout this`; `this` otherwise.
     bool is_inout = false;
     // `-> forward T`.

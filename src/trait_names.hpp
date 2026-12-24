@@ -36,6 +36,10 @@ inline constexpr auto object = std::string_view{"__cpp2_self"};
 [[nodiscard]] inline auto member(std::string_view trait, std::string_view name) -> std::string {
     return std::string{trait} + "_" + std::string{name};
 }
+// The default of its associated type `name`.
+[[nodiscard]] inline auto default_type(std::string_view trait, std::string_view name) -> std::string {
+    return std::string{trait} + "_default_" + std::string{name};
+}
 // `value` of the type `type`, `::Iterator_Item<T>`.
 [[nodiscard]] inline auto member_of(const associated_type& value, const std::string& type) -> std::string {
     return value.is_self() ? type

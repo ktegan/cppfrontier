@@ -100,6 +100,16 @@ auto trait_lookup::applied(const trait_instance& bound, const std::string& type,
         names.push_back(trait->template_parameters[index].name);
     }
     auto values = bound.arguments;
+    for (auto index = values.size(); index < names.size(); ++index) {
+        const auto& parameter = trait->template_parameters[index + 1];
+        if (!parameter.has_default()) break;
+        auto known = std::vector{trait->template_parameters.front().name};
+        known.insert(known.end(), names.begin(), names.begin() + static_cast<std::ptrdiff_t>(index));
+        auto arguments = std::vector{type};
+        arguments.insert(arguments.end(), values.begin(), values.end());
+        values.push_back(with_names_replaced(parameter.default_type.empty() ? parameter.default_value.source()
+                                                                            : parameter.default_type.text, known, arguments));
+    }
     if (values.size() != names.size()) return std::nullopt;
     for (const auto& value : trait->trait.associated) {
         auto arguments = with_names_replaced(value.trait.arguments, names, values);
@@ -216,6 +226,8 @@ auto trait_lookup::static_function(const type_id& name, scope_point point) const
     }
     const auto found = functions(function, point, &trait_function::is_static);
     if (found.size() != 1) return std::nullopt;
+    // A constant of a generic trait has no instance that `T::size` tells.
+    if (found.front()->kind != entry_kind::function && found.front()->template_parameters.size() > 1) return std::nullopt;
     return instance(scopes_.qualified_name(*found.front()), {});
 }
 

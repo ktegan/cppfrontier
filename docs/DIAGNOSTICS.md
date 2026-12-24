@@ -210,13 +210,13 @@ that caused it.
 | `impl-associated-type` | an @impl that does not declare an associated type of its trait | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-function-conflict` | a type that implements two traits with the same function, which one of them provides | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-instance-parameter` | a function of an @impl for another type whose first parameter is not of that type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `impl-member-kind` | a member of an @impl for another type that is neither a function nor an associated type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `impl-member-kind` | a member of an @impl for another type that is neither a function nor an associated type, or a constant of the trait without '==' | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-not-trait` | an @impl of a name that is not a trait declared here | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-operator` | an operator that an @impl for another type cannot have | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-operator-unused` | (Clang) an operator of an @impl for another type that no expression calls, since the type has it (a warning) | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-recursive` | implementations of traits that need each other | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-repeated` | a second @impl of a trait for a type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `impl-scope` | an @impl for another type outside namespace scope, or one for each type outside the namespace of the trait | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `impl-scope` | an @impl for another type outside namespace scope, one for each type outside the namespace of the trait, or a template in a namespace of neither the trait nor a type it names | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-template-parameter` | a template parameter of an @impl for another type that neither the trait nor the type names | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-template-type` | an @impl for another type in a template, or a template checked against a Cpp1 concept | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-this` | a function with a `this` parameter in an @impl for another type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
@@ -469,18 +469,18 @@ that caused it.
 | `trait-associated-type` | an associated type that the trait constraining a template parameter does not have | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-deduced-return` | a trait function with a deduced return type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-default-argument` | a trait function parameter with a default argument | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `trait-function-conflict` | a trait with two functions of the same name from different traits, or one with `this` and one without | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `trait-function-conflict` | a trait with two functions of the same name from different traits, one with `this` and one without, or a constant and another member of a name | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-function-contract` | a trait function with contracts | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-function-form` | a trait function that is a template, a constructor, or an operator that no expression calls | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-function-this` | a trait function with a `this` other than `this` or `inout this` | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-generated-code` | (internal) an @trait that generated code that is not valid Cpp2 |  |
 | `trait-generated-name` | a declaration with a name a trait generates, or named `Self` in a trait | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-generic-parameter` | a trait function parameter without a type, or `forward` | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `trait-member-kind` | a trait member that is not a function, an associated type or a required trait | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `trait-member-kind` | a trait member that is not a function, an associated type, a constant or a required trait | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-not-dyn` | the `dyn_Trait` of a trait with a function without `this` or a declaration that names `Self` | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-requirement` | a required trait or a bound that is not a trait, or a required trait that requires this one | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-scope` | a trait outside namespace scope | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `trait-template-parameter` | a template parameter of a trait that is a pack, has a default, or a constraint with '&' or '\|' or naming itself or a later one | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `trait-template-parameter` | a template parameter of a trait that is a pack, or has a constraint with '&' or '\|' or naming itself or a later one | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-type-conflict` | a trait with two associated types of the same name | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `try-operator-context` | a `?` where it cannot return early | [experiments/try-operator.md, Rules and diagnostics](experiments/try-operator.md#rules-and-diagnostics) |
 | `try-operator-return-type` | a `?` in a function that does not return std::expected or std::optional | [experiments/try-operator.md, Rules and diagnostics](experiments/try-operator.md#rules-and-diagnostics) |

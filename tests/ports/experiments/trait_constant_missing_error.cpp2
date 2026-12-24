@@ -1,0 +1,13 @@
+// Experiment trait: an implementation without a constant of its trait, or with
+// one of another type or that is no constant.
+// flags: -experiment=trait
+// errors-from: clang
+// expect-error: 'Missing' does not have the constant 'sides' of the trait 'Shape'
+// expect-error: 'Text' does not have the constant 'sides' of the trait 'Shape'
+// expect-error: 'Variable' does not have the constant 'sides' of the trait 'Shape'
+#include <string_view>
+Shape: @trait type = { sides: const int; f: (this) -> int; }
+Missing: @impl<Shape> type = { f: (this) -> int = 1; }
+Text: @impl<Shape> type = { sides: std::string_view == "x"; f: (this) -> int = 1; }
+Variable: @impl<Shape> type = { public sides: int = 1; f: (this) -> int = 1; }
+main: () = { }

@@ -1,0 +1,16 @@
+// Experiment trait: a constant of a trait is declared once, and has a type; an
+// implementation declares it with `==`; its trait has no `dyn_Trait`.
+// flags: -experiment=trait
+// expect-error: 'sides' is a constant of the trait; declare it with '==', as in 'sides: int == 1;'
+// expect-error: the trait 'Twice' has another declaration of 'n'
+// expect-error: the trait 'Mixed' has another declaration of 'm'
+// expect-error: a trait may only declare functions, associated types
+// expect-error: the trait 'Shape' has no 'dyn_Shape', since it has the constant 'sides'
+Shape: @trait type = { sides: const int; f: (this) -> int; }
+D: type = { }
+D_shape: @impl<Shape, D> type = { sides: int = 1; f: (d: D) -> int = 1; }
+Twice: @trait type = { n: const int; n: int == 1; }
+Mixed: @trait type = { m: const int; m: () -> int; }
+Deduced: @trait type = { k :== 1; }
+use: (x: dyn_Shape) = { _ = x; }
+main: () = { }

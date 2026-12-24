@@ -1,0 +1,42 @@
+// Experiment trait: defaults of a trait's parameters, `<Rhs = Self>`, and of an
+// associated type, `Output: type == Self;`, which are of the trait's scope.
+// flags: -experiment=trait
+#include <iostream>
+geo: namespace = {
+    Meters: @struct type = { v: int = 7; }
+    Add: @trait <Rhs = Self> type = {
+        Output: type == Self;
+        add: (this, rhs: Rhs) -> Output;
+    }
+    Scaled: @trait <N: int = 3> type = {
+        Unit: type == Meters;
+        base: (this) -> int;
+        scaled: (this) -> int = base() * N;
+        unit: (this) -> Unit;
+    }
+    Sum: @trait type = { this: Add; zero: () -> Self; }
+}
+app: namespace = {
+    P: @impl<geo::Add> @impl<geo::Sum> @struct type = {
+        x: int = 0;
+        add: (this, rhs: P) -> P = P(x + rhs.x);
+        zero: () -> P = P(0);
+    }
+    Q: @impl<geo::Add<int>> @impl<geo::Scaled> @struct type = {
+        x: int = 1;
+        Output: type == int;
+        add: (this, rhs: int) -> int = x + rhs;
+        base: (this) -> int = x;
+        unit: (this) -> geo::Meters = geo::Meters();
+    }
+}
+Box: @impl<geo::Add> @struct <T> type = {
+    v: T;
+    add: (this, rhs: Box<T>) -> Box<T> = Box<T>(v + rhs.v);
+}
+twice: <T: geo::Add> (x: T) -> T::Output = x.add(x);
+plus: <T: geo::Add<int>> (x: T) -> T::Output = x.add(5);
+main: () = {
+    std::cout << twice(app::P(4)).x << " " << plus(app::Q()) << " " << app::Q().scaled() << "\n";
+    std::cout << twice(Box<int>(6)).v << " " << app::Q().unit().v << "\n";
+}
