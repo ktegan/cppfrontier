@@ -28,6 +28,39 @@ can run.
 [How it works](docs/HOW_IT_WORKS.md) is a brief tour of the design: the
 stages, and how Clang tells us what the Cpp2 source cannot.
 
+## Quick start
+
+On Debian or Ubuntu, with Clang and LLVM 21 from
+[apt.llvm.org](https://apt.llvm.org) where the distribution lacks them:
+
+```sh
+sudo apt install cmake ninja-build g++ clang-21 libclang-21-dev llvm-21-dev
+git clone https://github.com/ktegan/cppfrontier && cd cppfrontier
+cmake -B build -G Ninja
+cmake --build build --target cppfrontier-bin cppfrontier-lsp
+```
+
+Then, with `hello.cpp2`:
+
+```cpp
+main: () = {
+    names: std::vector<std::string> = ("Ada", "Grace");
+    for names do (name) { std::cout << "Hello, (name)$!\n"; }
+}
+```
+
+```sh
+$ build/cppfrontier -exe hello hello.cpp2 && ./hello
+hello.cpp2... ok (all Cpp2, passes safety checks)
+
+Hello, Ada!
+Hello, Grace!
+```
+
+New to Cpp2? Start with the
+[cppfront documentation](https://hsutter.github.io/cppfront/), which describes
+the language that cppfrontier compiles by default.
+
 ## Goals
 
 - **A reference implementation that is easy to understand, modify, and
@@ -79,26 +112,13 @@ applied only where the type is visible
 only reports earlier what the Cpp1 compiler already reports clearly is not
 added.
 
-## Building and testing
+## Building and using it
 
-cppfrontier needs Clang and LLVM 21 with their development files: on Debian
-and Ubuntu, `clang-21`, `libclang-21-dev` and `llvm-21-dev` (from
-[apt.llvm.org](https://apt.llvm.org) where the distribution lacks them).
-CMake looks for them in `/usr/lib/llvm-21`, or in the prefix given as
-`-DCPPFRONTIER_LLVM_ROOT=...`, and stops if the LLVM it finds is not 21.
-Clang compiles against the system's libstdc++, its default on Linux. The
-tests compare against upstream cppfront, so check it out next to this
-repository, at `../cppfront` (the audit used commit `66eb614`). CMake fetches
-lexy and Catch2.
-
-```sh
-cmake -B build -G Ninja             # -DCPPFRONTIER_LLVM_ROOT=/opt/llvm-21 for another prefix
-cmake --build build
-(cd build && ctest -j6)             # everything; needs g++
-(cd build && ctest -j6 -LE corpus)  # all but the corpus checks
-(cd build && ctest -j6 -L '^ports$') # the ports, in process
-./build/cppfrontier-tests "[cli]"   # one tag: [cli], [lsp], [source-map], ...
-```
+CMake looks for Clang and LLVM 21 in `/usr/lib/llvm-21`, or in the prefix given
+as `-DCPPFRONTIER_LLVM_ROOT=...`, and stops if the LLVM it finds is not 21.
+Clang compiles against the system's libstdc++, its default on Linux. CMake
+fetches lexy and Catch2. [docs/TESTING.md](docs/TESTING.md) describes the
+tests and the sanitizer and debug builds.
 
 The build produces `build/cppfrontier`, which takes upstream cppfront's flags
 (`cppfrontier -help`; `stdout` as the path of `-output`, `-source-map` or `-MF`
@@ -145,80 +165,6 @@ cppfrontier -exe hello -O2 hello.cpp2 && ./hello
 cppfrontier -c -g -std=c++26 a.cpp2 b.cpp2   # a.o and b.o
 ```
 
-The `ports` label runs the programs in `tests/ports/` (its `README.md`),
-compiled in process (`tools/run-port.sh`), except those Clang is known to
-fail (`tools/strict-compile.sh`'s `KNOWN` list), whose tests are disabled.
-The `ports-gcc` label runs each port translated with `-translate-only` and
-compiled by g++, the oracle that tells a Clang-only failure from a
-translation bug (`-DCPPFRONTIER_GCC_PORTS=OFF` drops it), and
-`-DCPPFRONTIER_CLANG_PORTS=ON` adds the same with clang++ (`ports-clang`).
-
-The `corpus` label runs the `tools/` scripts, each of which fails on any
-regression; those that compile the Cpp1 with g++ translate with
-`-translate-only`:
-
-- `corpus-pure2.sh` and `corpus-mixed.sh`: every upstream regression test
-  translates, compiles and prints upstream's output, and every `*-error` test
-  is rejected, except the deliberate differences that `CMakeLists.txt` and
-  `tests/corpus/` list.
-- `diagnostics-parity.sh`: every `*-error` test is rejected with an error on
-  each line upstream reports one.
-- `runtime-patches.sh`: the patches in `runtime/` reproduce its headers from
-  upstream's (`runtime/README.md`).
-- `fuzz-truncation.py` and `fuzz-mutation.py`: no crashes or hangs on
-  truncated or randomly edited inputs.
-- `self-host.sh`: upstream cppfront, built from our translation of its own
-  `reflect.h2`, `cpp2regex.h2` and `cpp2taylor.h2`, builds without new
-  warnings and translates every regression test exactly as upstream's own
-  build does; `--full` also runs the regex and autodiff tests against the
-  translated headers.
-- `strict-compile.sh`: the Cpp1 generated for every regression test and port
-  compiles under `-Wall -Wextra -Wpedantic` with no warning that upstream's
-  Cpp1 lacks, and prints the expected output under AddressSanitizer, UBSan
-  and `_GLIBCXX_ASSERTIONS`. The `strict-compile` test checks a subset with
-  `-Werror`; `--matrix` runs every program with g++ and with each installed
-  Clang major version (and libc++ when it is installed), failing when there is
-  no Clang, and the unit tests' programs.
-- `upstream-ports.sh`: upstream cppfront does with each program of
-  `tests/ports/upstream/`, one small program per difference, what the
-  program's header says. No ctest test runs it.
-- `uaf-fuzz.py`, `uaf-mutate.py` and `uaf-api.py`: no last-use move leaves a
-  view into a moved object that is used later, in generated cases, mutated
-  ports and calls of standard APIs, under the sanitizers.
-- `poison-last-use.sh`: every program prints its expected output under
-  AddressSanitizer and UBSan with each last-use move poisoned, the source
-  reset with its storage released, so a view still into a moved local is
-  caught (known false positives in `poison-last-use.skip`). The
-  `poison-last-use` test runs the last-use and holder ports.
-- `decision-rounds.sh`: Clang's decision round (`docs/LANGUAGE.md`
-  "Reference parameters") parses every port once, except those that
-  `CMakeLists.txt` lists, whose last uses it must keep unmoved or whose
-  function expressions it must make `mutable`; it reports the share
-  and the mean time per port.
-- `self-host-poison.sh`: builds the self-hosted cppfront under
-  AddressSanitizer, UBSan and `_GLIBCXX_DEBUG` as translated, with its
-  last-use moves poisoned, and so with
-  `-experiment=owning-last-use`; each must translate the regression tests
-  and the ports that apply a metafunction, and run the regex and autodiff
-  tests, as a build of upstream's own headers does. It takes about an hour,
-  so no ctest test runs it.
-- `diff-fuzz.py`: random Cpp2 programs translated by cppfrontier and upstream
-  compile, run and print the same output (`--seeds A:B` for a longer run).
-- `wild-corpus.py`: Cpp2 written outside the project (the repositories at the
-  pinned commits in `wild-corpus.json`, and the code blocks of upstream's
-  documentation) is accepted, and its Cpp1 compiles, wherever upstream's is,
-  unless its `KNOWN` list explains why not. It downloads the code, so only
-  the `wild-corpus-manifest` test, which checks the manifest, runs in ctest.
-
-The `scaling` label runs `scaling.py`, which translates large generated
-inputs within a time limit that only a linear or near-linear translator
-meets, timing the translator alone (`-translate-only`).
-
-Without a build type, CMake builds with `-O2 -g` and keeps assertions;
-`-DCMAKE_BUILD_TYPE=Debug` builds unoptimized for a debugger. To build with
-Clang, configure with `-DCMAKE_CXX_COMPILER=clang++`. For a sanitizer build,
-configure with `-DCPPFRONTIER_SANITIZE=ON`.
-
 Generated code includes the headers in `runtime/`: upstream's runtime with the
 patches listed in `runtime/README.md`, under upstream's license
 (`runtime/LICENSE`).
@@ -240,6 +186,7 @@ patches listed in `runtime/README.md`, under upstream's license
   behavior, issues, and deliberate differences.
 - [docs/TYPE_INFORMATION.md](docs/TYPE_INFORMATION.md): where types come
   from, and the rules shaped by which source a rule reads.
+- [docs/TESTING.md](docs/TESTING.md): how to run the tests, and what each checks.
 - [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md): every diagnostic code, what it
   reports and the section that states its rule.
 - [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md): language questions still
@@ -247,6 +194,11 @@ patches listed in `runtime/README.md`, under upstream's license
 - [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md): opt-in language experiments, and
   how to add and remove one; [docs/experiments/](docs/experiments/) has a page
   per experiment with its motivation, prior art and an example.
+
+## Contributing
+
+Bug reports, language ideas and experiments are welcome.
+[CONTRIBUTING.md](CONTRIBUTING.md) says where to start.
 
 ## License
 
