@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstdint>
+#include <limits>
 #include <string_view>
 
 #include "cpp1_text.hpp"
@@ -56,31 +58,24 @@ auto unqualified(std::string_view name) -> std::string {
     return std::string{detail::simple_name(name)};
 }
 
-// The fundamental type of the literal `text`, an `int` or `double` without
+// The fundamental type of the literal `value`, an `int` or `double` without
 // a suffix, `float` with `f`, `long` or `longlong` with `l` or `ll` (values
-// any `int` holds), `char` or `bool`, or empty when another.
+// any `int` holds) or `char`, or empty when another.
 auto literal_spelling(const token& value) -> std::string_view {
-    auto text = std::string{};
-    for (const auto letter : value.text) {
-        if (letter != '\'') text += static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+    const auto text = std::string_view{value.text};
+    if (value.kind == token_kind::character_literal) return text.starts_with('\'') ? "char" : "";
+    if (detail::has_user_defined_suffix(text)) return "";
+    if (detail::is_floating_literal(text)) {
+        if (text.starts_with("0x") || text.starts_with("0X")) return "";
+        const auto suffix = text.find_first_of("fFlLbB");
+        return suffix == std::string_view::npos ? "double"
+            : suffix + 1 == text.size() && std::tolower(text.back()) == 'f' ? "float" : "";
     }
-    if (value.kind == token_kind::character_literal) {
-        return value.text.starts_with('\'') ? "char" : "";
-    }
-    if (text.starts_with("0x") || text.starts_with("0b")) return "";
-    if (text.find_first_of(".e") != std::string::npos) {
-        if (text.find_first_not_of("0123456789.e+-f") != std::string::npos) return "";
-        const auto suffixes = std::ranges::count(text, 'f');
-        return suffixes == 0 ? "double" : suffixes == 1 && text.ends_with('f') ? "float" : "";
-    }
-    const auto digits = text.find_first_not_of("0123456789");
-    const auto number = text.substr(0, digits);
-    const auto suffix = digits == std::string::npos ? std::string{} : text.substr(digits);
-    if (number.empty() || number.size() > 10 || std::stoll(number) > 2147483647 ||
-        (number.size() > 1 && number.front() == '0')) {
-        return "";
-    }
-    return suffix.empty() ? "int" : suffix == "l" ? "long" : suffix == "ll" ? "longlong" : "";
+    const auto number = detail::integer_literal_value(text);
+    if (!number || *number > std::numeric_limits<std::int32_t>::max()) return "";
+    const auto suffix = *detail::integer_literal_suffix(text);
+    return suffix.empty() ? "int" : suffix == "l" || suffix == "L" ? "long"
+        : suffix == "ll" || suffix == "LL" ? "longlong" : "";
 }
 
 // The operand an object or parameter of the declared type of `value` is.
