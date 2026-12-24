@@ -498,7 +498,8 @@ than `forward`, and no default argument. A function without `->` returns
   since only a member function can be one.
 - `a + b` finds an operator of an `@impl<Trait, Type>` where the trait is in
   scope, as for `x.f()` below, and in the namespace of the trait or of the
-  operands. An operator that the type has comes first.
+  operands. An operator that the type has comes first, and the one of the
+  implementation is then a warning, unless the implementation is a template.
 - A type implements a trait when it has `@impl<Trait>`, a base that does, or
   an `@impl<Trait, Type>`. It then has each function of the trait: `x.f(args)`
   is valid and its result converts to the declared return type. For a `void`
@@ -658,6 +659,8 @@ Diagnostics:
   for the same type, or one for a type that another one matches.
 - `impl-operator`: an `@impl<Trait, Type>` declares an operator that only the
   type itself can have, `[]` or `()`, or one of the language.
+- `impl-operator-unused` (a warning): an `@impl<Trait, Type>` that is not a
+  template declares an operator that `Type` has, which expressions call instead.
 - `impl-recursive`: implementations that need each other, as for each `T: Show`
   and, of `Show`, for each `T: Print`.
 - `impl-function-conflict`: a type implements two traits with a function of the

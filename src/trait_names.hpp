@@ -52,4 +52,26 @@ inline constexpr auto functions_suffix = std::string_view{"_functions"};
     return name.substr(0, name.size() - functions_suffix.size());
 }
 
+// The name in an `@impl<Trait, Type>` of its operator function `name`,
+// `operator+`: a static member function in Cpp1, which no operator can be.
+inline constexpr auto operator_prefix = std::string_view{"__cpp2_operator"};
+[[nodiscard]] inline auto implementation_operator(std::string_view name) -> std::string {
+    auto result = std::string{operator_prefix};
+    for (const auto symbol : name.substr(std::string_view{"operator"}.size())) {
+        result += "_" + std::to_string(static_cast<int>(symbol));
+    }
+    return result;
+}
+// The operator function that `name` is the `implementation_operator` of.
+[[nodiscard]] inline auto operator_of(std::string_view name) -> std::optional<std::string> {
+    if (!name.starts_with(operator_prefix)) return std::nullopt;
+    auto result = std::string{"operator"};
+    for (auto at = operator_prefix.size(); at < name.size();) {
+        auto symbol = 0;
+        for (++at; at < name.size() && name[at] != '_'; ++at) symbol = symbol * 10 + (name[at] - '0');
+        result += static_cast<char>(symbol);
+    }
+    return result;
+}
+
 }

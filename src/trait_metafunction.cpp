@@ -490,12 +490,7 @@ auto is_member_operator(std::string_view name) -> bool {
 // The name in an `@impl<Trait, Type>` of its function `name`: a static member
 // function in Cpp1, which no operator function can be.
 auto implementation_name(const std::string& name) -> std::string {
-    if (!is_operator_name(name)) return name;
-    auto result = std::string{generated_name_prefix} + "operator";
-    for (const auto symbol : name.substr(std::string_view{"operator"}.size())) {
-        result += "_" + std::to_string(static_cast<int>(symbol));
-    }
-    return result;
+    return is_operator_name(name) ? trait_names::implementation_operator(name) : name;
 }
 
 // The operator of `function` in a Cpp1 expression, applied to `__cpp2_self`

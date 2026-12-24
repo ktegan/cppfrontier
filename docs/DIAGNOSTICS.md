@@ -213,6 +213,7 @@ that caused it.
 | `impl-member-kind` | a member of an @impl for another type that is neither a function nor an associated type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-not-trait` | an @impl of a name that is not a trait declared here | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-operator` | an operator that an @impl for another type cannot have | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `impl-operator-unused` | (Clang) an operator of an @impl for another type that no expression calls, since the type has it (a warning) | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-recursive` | implementations of traits that need each other | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-repeated` | a second @impl of a trait for a type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-scope` | an @impl for another type outside namespace scope, or one for each type outside the namespace of the trait | [experiments/trait.md, Rules](experiments/trait.md#rules) |

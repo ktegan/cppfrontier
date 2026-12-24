@@ -452,7 +452,7 @@ auto table() -> const std::map<unsigned, phrase_function>& {
     return entries;
 }
 
-// The code of the translator's own report (`delete_through_base`), whose
+// The code of the translator's own report (as `delete_through_base`), whose
 // message is `cpp2:<code>: <message>`, or empty.
 auto translator_code(const clang_report& report) -> std::string_view {
     const auto message = std::string_view{report.message};

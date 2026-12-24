@@ -228,7 +228,7 @@ add_library(cppfrontier_clang STATIC src/clang/backend.cpp src/clang/binder.cpp 
   src/clang/decide.cpp src/clang/delete_through_base.cpp src/clang/oracle.cpp
   src/clang/compile.cpp src/clang/declared_noexcept.cpp src/clang/diag.cpp src/clang/fact_interner.cpp src/clang/idioms.cpp src/clang/phrasing.cpp src/clang/preamble.cpp src/clang/session.cpp
   src/clang/trait_phrasing.cpp
-  src/clang/type_printer.cpp src/clang/type_shape.cpp src/clang/unknown_holder.cpp src/clang/unit_sources.cpp src/unit_check.cpp)
+  src/clang/type_printer.cpp src/clang/type_shape.cpp src/clang/unknown_holder.cpp src/clang/unused_operator.cpp src/clang/unit_sources.cpp src/unit_check.cpp)
 target_include_directories(cppfrontier_clang SYSTEM PRIVATE ${CLANG_INCLUDE_DIRS} ${LLVM_INCLUDE_DIRS})
 target_compile_options(cppfrontier_clang PRIVATE -fno-rtti)
 target_compile_definitions(cppfrontier_clang PRIVATE

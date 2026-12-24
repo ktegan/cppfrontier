@@ -8,6 +8,7 @@
 #include "diag.hpp"
 #include "finish_parse.hpp"
 #include "unknown_holder.hpp"
+#include "unused_operator.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -37,6 +38,7 @@ auto finish_parse(ASTContext& context, Sema& sema, const lowered_unit& lowered, 
     report_unknown_holders(context, lowered);
     report_declared_noexcept(sema, lowered);
     report_delete_through_base(context, lowered);
+    report_unused_operators(sema, lowered);
     translator.translate(context, sema);
     if (analyze) analyze(*bind_facts(lowered, context));
     return std::nullopt;

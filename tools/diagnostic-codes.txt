@@ -201,6 +201,7 @@ impl-instance-parameter a function of an @impl for another type whose first para
 impl-member-kind a member of an @impl for another type that is neither a function nor an associated type
 impl-not-trait an @impl of a name that is not a trait declared here
 impl-operator an operator that an @impl for another type cannot have
+impl-operator-unused (Clang) an operator of an @impl for another type that no expression calls, since the type has it (a warning)
 impl-recursive implementations of traits that need each other
 impl-repeated a second @impl of a trait for a type
 impl-scope an @impl for another type outside namespace scope, or one for each type outside the namespace of the trait

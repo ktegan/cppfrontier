@@ -1,0 +1,55 @@
+// Experiment trait: an operator of an implementation from outside a type is
+// not called where the type has it, a warning. Left out, the trait uses that
+// of the type.
+// flags: -experiment=trait
+// expect-warning: (24,5): warning: expressions call the 'operator+' that 'Meters' has, not this one - leave this one out to implement the trait with it
+// expect-warning: (27,5): warning: expressions call the 'operator-' that 'Meters' has, not this one - leave this one out to implement the trait with it
+// expect-warning: (31,5): warning: expressions call the 'operator+' that 'std::string' has, not this one - leave this one out to implement the trait with it
+// expect-warning: (34,5): warning: expressions call the 'operator==' that 'std::string' has, not this one - leave this one out to implement the trait with it
+#include <iostream>
+#include <string>
+Add: @trait <R> type = { Output: type; operator+: (this, r: R) -> Output; }
+Neg: @trait type = { operator-: (this) -> Self; }
+Eq: @trait type = { operator==: (this, other: Self) -> bool; }
+Append: @trait <R> type = { operator+=: (inout this, r: R); }
+Meters: @struct type = {
+    n: int = 0;
+    operator+: (this, that) -> Meters = Meters(n + that.n);
+    operator-: (this) -> Meters = Meters(-n);
+    operator==: (this, that) -> bool = n == that.n;
+}
+
+Add_meters: @impl<Add<Meters>, Meters> type = {
+    Output: type == Meters;
+    operator+: (a: Meters, b: Meters) -> Meters = Meters(a.n - b.n);
+}
+Neg_meters: @impl<Neg, Meters> type = {
+    operator-: (a: Meters) -> Meters = a;
+}
+Add_string: @impl<Add<std::string>, std::string> type = {
+    Output: type == std::string;
+    operator+: (a: std::string, b: std::string) -> std::string = b + a;
+}
+Eq_string: @impl<Eq, std::string> type = {
+    operator==: (a: std::string, b: std::string) -> bool = a.size() == b.size();
+}
+// Left out.
+Eq_meters: @impl<Eq, Meters> type = { }
+Add_text: @impl<Add<*const char>, std::string> type = { Output: type == std::string; }
+// Not that of the type, whose operands are others.
+Add_int: @impl<Add<int>, std::string> type = {
+    Output: type == std::string;
+    operator+: (a: std::string, n: int) -> std::string = a + std::to_string(n);
+}
+Append_meters: @impl<Append<Meters>, Meters> type = {
+    operator+=: (inout a: Meters, b: Meters) = { a.n += b.n; }
+}
+sum: <T: Add<U>, U> (a: T, b: U) -> T::Output = a + b;
+equal: <T: Eq> (a: T, b: T) -> bool = a == b;
+main: () = {
+    s: std::string = "s";
+    m := Meters(2);
+    m += Meters(3);
+    std::cout << sum(m, Meters(1)).n << (-m).n << equal(m, Meters(5)) << "\n";
+    std::cout << sum(s, std::string("t")) << sum(s, 4) << equal(s, std::string("t")) << "\n";
+}
