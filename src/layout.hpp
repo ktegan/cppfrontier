@@ -61,19 +61,23 @@ public:
     auto operator=(const program_layout&) -> program_layout& = delete;
 
     // The innermost namespaces that using-directives, or namespace aliases, name.
-    std::set<std::string> directive_namespaces;
+    [[nodiscard]] auto directive_namespaces() const
+        -> const std::set<std::string>& { return directive_namespaces_; }
     // The Cpp1 using-directives at namespace scope, and the using-declarations
     // in namespace braces, by line.
-    std::vector<cpp1_directive> cpp1_directive_lines;
+    [[nodiscard]] auto cpp1_directive_lines() const
+        -> const std::vector<cpp1_directive>& { return cpp1_directive_lines_; }
     // A namespace-scope using-directive is emitted before every declaration, so
     // that each in its namespace finds the names it makes visible, unless it
     // names a namespace alias of a namespace not declared in Cpp2, or what a
     // Cpp1 line after the leading lines, before or after it, may declare; then
     // it stays in place, or follows a later such line.
-    std::set<const ir_declaration*> early_directives;
+    [[nodiscard]] auto early_directives() const
+        -> const std::set<const ir_declaration*>& { return early_directives_; }
     // The namespace, as `::N::_`, that an early directive naming a namespace
     // alias names through it.
-    std::map<const ir_declaration*, std::string> early_directive_targets;
+    [[nodiscard]] auto early_directive_targets() const
+        -> const std::map<const ir_declaration*, std::string>& { return early_directive_targets_; }
     // What a binding names that the order of declarations depends on.
     enum class bound : std::uint8_t {
         other,
@@ -97,7 +101,7 @@ public:
     // functions.
     [[nodiscard]] auto is_defined_in_place(const ir_declaration& declaration) const -> bool;
     // Where the types, their members and their aliases are defined.
-    declaration_placement placement;
+    [[nodiscard]] auto placement() const -> const declaration_placement& { return placement_; }
     // Whether each type-scope object alias is defined out of line.
     [[nodiscard]] auto aliases() const -> const alias_decisions& { return aliases_; }
     // A namespace-scope constant that names what is defined after the types (a
@@ -109,18 +113,22 @@ public:
     // constants. A name names what it binds to, and one bound to no
     // declaration of the program each declaration of its name; a constructor
     // is named by its type, and an operator function by its token.
-    std::set<const ir_declaration*> constants_defined_late;
+    [[nodiscard]] auto constants_defined_late() const
+        -> const std::set<const ir_declaration*>& { return constants_defined_late_; }
     // The namespace functions and objects first declared at their definitions,
     // after the late declarations they name.
-    std::set<const ir_declaration*> declared_at_definition;
+    [[nodiscard]] auto declared_at_definition() const
+        -> const std::set<const ir_declaration*>& { return declared_at_definition_; }
     // The type of each `operator=` member, which names it as a constructor.
-    std::map<const ir_declaration*, const ir_declaration*> constructed_types;
+    [[nodiscard]] auto constructed_types() const
+        -> const std::map<const ir_declaration*, const ir_declaration*>& { return constructed_types_; }
     // `declaration` and the namespace-scope type aliases that name it,
     // through such aliases.
     [[nodiscard]] auto named_with_aliases(const ir_declaration& declaration) const
         -> std::vector<const ir_declaration*>;
     // The late type that holds each declaration, itself included, by symbol.
-    std::unordered_map<symbol_id, const ir_declaration*> late_type_of;
+    [[nodiscard]] auto late_type_of() const
+        -> const std::unordered_map<symbol_id, const ir_declaration*>& { return late_type_of_; }
     // The types and type aliases the type alias `alias` names that it holds
     // whole (`declaration_binding::held`) or qualifies a name by.
     [[nodiscard]] auto alias_held(const ir_declaration& alias) const
@@ -240,6 +248,15 @@ private:
     const declaration_bindings& bindings_;
     const declaration_scan& scan_;
     const cpp1_neighbors& neighbors_;
+    std::set<std::string> directive_namespaces_;
+    std::vector<cpp1_directive> cpp1_directive_lines_;
+    std::set<const ir_declaration*> early_directives_;
+    std::map<const ir_declaration*, std::string> early_directive_targets_;
+    declaration_placement placement_;
+    std::set<const ir_declaration*> constants_defined_late_;
+    std::set<const ir_declaration*> declared_at_definition_;
+    std::map<const ir_declaration*, const ir_declaration*> constructed_types_;
+    std::unordered_map<symbol_id, const ir_declaration*> late_type_of_;
     alias_decisions aliases_;
     // The context with `aliases_`.
     const lowering_context context_;

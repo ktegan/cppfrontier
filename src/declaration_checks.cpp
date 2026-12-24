@@ -170,7 +170,7 @@ auto check_incomplete_type_evaluations(const ir_program& program,
         // A nested type defined after its type, which does not hold it
         // whole, sees it complete, and one defined late sees all the types
         // enclosing it complete.
-        const auto after = nested_types_defined_after(value, &context, &layout.placement.nested_types_defined_late);
+        const auto after = nested_types_defined_after(value, &context, &layout.placement().nested_types_defined_late);
         auto held = std::unordered_set<symbol_id>{};
         for (const auto& member : value.members) {
             if (member.kind != declaration_kind::object || !member.alias.empty()) continue;
@@ -184,7 +184,7 @@ auto check_incomplete_type_evaluations(const ir_program& program,
         for (const auto& member : value.members) {
             if (!is_type(member)) continue;
             auto saved = enclosing;
-            if (layout.placement.nested_types_defined_late.contains(&member)) enclosing.clear();
+            if (layout.placement().nested_types_defined_late.contains(&member)) enclosing.clear();
             else if (!templated && std::ranges::find(after, &member) != after.end() &&
                      !held.contains(member.symbol)) {
                 enclosing.pop_back();

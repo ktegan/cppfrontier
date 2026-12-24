@@ -52,7 +52,7 @@ auto operator_need_finder::add_definition(const ir_declaration& declaration, bin
         if (is_type(member)) add_definition(member, need, result);
         else if (member.kind == declaration_kind::object && !member.alias.empty() &&
                  (!is_alias_defined_out_of_line(member, &context_) ||
-                  layout_.placement.aliases_defined_early.contains(&member))) {
+                  layout_.placement().aliases_defined_early.contains(&member))) {
             add(member, binding_need::defined, result);
         }
         // A data member's type evaluates what it calls; its initializer

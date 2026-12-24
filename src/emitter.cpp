@@ -334,7 +334,7 @@ public:
     // the `std::hash` specializations of the types declared.
     auto write_type_declarations(const early_definitions& early, const declaration_forms& forms)
         -> void {
-        if (!layout_.early_directives.empty()) write_early_directives();
+        if (!layout_.early_directives().empty()) write_early_directives();
         for (const auto& declaration : declarations_) {
             write_in_regions(declaration, forms.type_declarations(declaration, type_stage::early));
         }
@@ -417,7 +417,7 @@ public:
             // A copy of a Cpp1 using-directive not yet copied before it, in a
             // namespace that encloses it, precedes it.
             if (value.line > cursor_line) {
-                for (const auto& directive : layout_.cpp1_directive_lines) {
+                for (const auto& directive : layout_.cpp1_directive_lines()) {
                     if (directive.line < cursor_line || directive.line >= value.line ||
                         regions_.excludes(directive.line, value.line) ||
                         directive.scope.size() > value.path.size() ||
@@ -499,7 +499,7 @@ private:
                 hashes_.erase(found);
             }
             for (const auto& member : type.members) {
-                if (is_type(member) && !layout_.placement.nested_types_defined_late.contains(&member)) {
+                if (is_type(member) && !layout_.placement().nested_types_defined_late.contains(&member)) {
                     self(self, member);
                 }
             }
@@ -521,7 +521,7 @@ private:
             for (const auto& member : declaration.members) {
                 if (is_namespace(member)) inner += self(self, member);
             }
-            if (inner.empty() && !layout_.directive_namespaces.contains(declaration.name)) return {};
+            if (inner.empty() && !layout_.directive_namespaces().contains(declaration.name)) return {};
             return scope.close(namespace_head(declaration.name) + " { " + inner + "}") + " ";
         };
         auto namespaces = std::string{};
@@ -534,7 +534,7 @@ private:
         }
         const auto write_directives = [&](const auto& self, const ir_declaration& declaration,
                                           std::vector<const ir_declaration*>& path) -> void {
-            if (layout_.early_directives.contains(&declaration)) {
+            if (layout_.early_directives().contains(&declaration)) {
                 auto result = line_text{};
                 result.begin_line(declaration.span.begin.line, declaration.span.end.line);
                 for (const auto* space : path) {
@@ -542,9 +542,9 @@ private:
                                                                declaration_node(*space)));
                     result += " ";
                 }
-                const auto target = layout_.early_directive_targets.find(&declaration);
+                const auto target = layout_.early_directive_targets().find(&declaration);
                 result.append(lowering_detail::tagged_text(
-                    render_using(target != layout_.early_directive_targets.end()
+                    render_using(target != layout_.early_directive_targets().end()
                         ? std::string_view{target->second} : std::string_view{declaration.using_name}),
                     declaration_node(declaration)));
                 for (auto level = path.size(); level-- > 0;) {
@@ -1002,7 +1002,7 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
         result.scopes = &scopes;
         result.plan = &plan;
         result.out_arguments = &plan.out_arguments;
-        result.placement = &layout.placement;
+        result.placement = &layout.placement();
         result.capture_free_lambdas = &expressions.capture_free();
         result.inline_definitions = !file.header_guard.empty();
         if (options.experiments.enabled("try-operator")) result.try_hoists = &try_hoists;

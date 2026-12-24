@@ -158,7 +158,7 @@ auto piece_graph::collect_pieces() -> void {
     }
     {
         auto directive_lines = std::set<std::uint32_t>{};
-        for (const auto& directive : layout_.cpp1_directive_lines) {
+        for (const auto& directive : layout_.cpp1_directive_lines()) {
             if (!directive.declares) directive_lines.insert(directive.line);
         }
         for (const auto run : runs_) {
@@ -360,7 +360,7 @@ auto piece_graph::add_operator_edges() -> void {
         const auto signature = declaration.kind == declaration_kind::function &&
             !value.is_definition() && !layout_.is_defined_in_place(declaration);
         const auto constant = is_type(declaration) ||
-            (is_object && (!declaration.alias.empty() || layout_.constants_defined_late.contains(&declaration))) ||
+            (is_object && (!declaration.alias.empty() || layout_.constants_defined_late().contains(&declaration))) ||
             declaration.is_constexpr;
         const auto needs = signature
             ? operator_needs_.signature_needs_of(declaration, binding_need::declared)
@@ -916,11 +916,11 @@ auto piece_graph::index_definitions() -> void {
         if (const auto* declaration = definitions_[index].declaration;
             defines_entity(index) && declaration->kind == declaration_kind::function &&
             (deduces_result_type(*declaration) || declaration->is_constexpr ||
-             layout_.declared_at_definition.contains(declaration))) {
+             layout_.declared_at_definition().contains(declaration))) {
             deduced_.emplace(declaration->name, index);
             // A constructor is also named by its type.
-            if (const auto found = layout_.constructed_types.find(declaration);
-                found != layout_.constructed_types.end()) {
+            if (const auto found = layout_.constructed_types().find(declaration);
+                found != layout_.constructed_types().end()) {
                 deduced_.emplace(found->second->name, index);
             }
         }
@@ -955,7 +955,7 @@ auto piece_graph::index_definitions() -> void {
         const auto& defined = *definitions_[index].declaration;
         if (defined.symbol != invalid_symbol) chunk_of_.emplace(defined.symbol, index);
         infos_[index].is_constant = defined.kind == declaration_kind::object &&
-            (!defined.alias.empty() || layout_.declared_at_definition.contains(&defined));
+            (!defined.alias.empty() || layout_.declared_at_definition().contains(&defined));
     }
     for (const auto& [name, index] : deduced_) infos_[index].is_deduced = true;
     auto template_members = std::unordered_set<const ir_declaration*>{};
@@ -980,7 +980,7 @@ auto piece_graph::index_definitions() -> void {
     }
     for (std::size_t index = 0; index < definitions_.size(); ++index) {
         if (const auto* defined = definitions_[index].declaration;
-            defines_entity(index) && layout_.placement.types_defined_late.contains(defined)) {
+            defines_entity(index) && layout_.placement().types_defined_late.contains(defined)) {
             late_chunk_.emplace(defined, index);
         }
     }
@@ -996,7 +996,7 @@ auto piece_graph::add_definition_edges() -> void {
         if (late_chunk_.contains(&defined)) {
             ir_detail::visit_declarations(defined.members, [&](const ir_declaration& member) {
                 if (member.kind != declaration_kind::function ||
-                    !is_defined_out_of_line(member, layout_.placement)) {
+                    !is_defined_out_of_line(member, layout_.placement())) {
                     bound_waits(index, member, waited);
                 }
             });
@@ -1346,7 +1346,7 @@ auto piece_graph::find_piece(const std::unordered_map<const ir_declaration*, std
 auto piece_graph::add_definitions(const ir_declaration& leaf, const std::vector<const ir_declaration*>& path) -> void {
     const auto first = definitions_.size();
     if (is_type(leaf)) {
-        if (layout_.placement.types_defined_late.contains(&leaf)) {
+        if (layout_.placement().types_defined_late.contains(&leaf)) {
             definitions_.push_back({leaf.span.begin.line,
                                    forms_.definition(leaf,
                                                            nullptr, true),
@@ -1355,10 +1355,10 @@ auto piece_graph::add_definitions(const ir_declaration& leaf, const std::vector<
         render_out_of_line_members(leaf, options_, definitions_);
     }
     else if ((leaf.kind == declaration_kind::function && !layout_.is_defined_in_place(leaf)) ||
-             is_deferred_object(leaf) || layout_.constants_defined_late.contains(&leaf)) {
+             is_deferred_object(leaf) || layout_.constants_defined_late().contains(&leaf)) {
         auto text = line_text{};
         const auto first_declaration = leaf.kind == declaration_kind::function &&
-            layout_.declared_at_definition.contains(&leaf);
+            layout_.declared_at_definition().contains(&leaf);
         if (first_declaration) {
             text += render_named_return_struct(leaf, &context_, false, {}, returns_space_);
         }
@@ -1403,8 +1403,8 @@ auto piece_graph::add_leaf(const ir_declaration& leaf, std::vector<const ir_decl
     if (is_type(leaf)) {
         auto kind = std::uint32_t{0};
         for (const auto* nested : nested_types_defined_after(leaf, &context_,
-                                                             &layout_.placement.nested_types_defined_late)) {
-            if (!layout_.placement.nested_types_defined_late.contains(nested)) continue;
+                                                             &layout_.placement().nested_types_defined_late)) {
+            if (!layout_.placement().nested_types_defined_late.contains(nested)) continue;
             auto value = output_piece{nested, path,
                 render_nested_type_defined_late(leaf, *nested, options_),
                 nested->span.begin.line, nested->span.end.line};
@@ -1508,7 +1508,7 @@ auto piece_graph::provider(const ir_declaration& target, binding_need need) cons
     if (leaf->second != &target) {
         if (need == binding_need::defined && defining != dependency_graph::none) return defining;
         // A nested type defined late is declared in its type.
-        if (need == binding_need::declared && layout_.placement.nested_types_defined_late.contains(&target)) {
+        if (need == binding_need::declared && layout_.placement().nested_types_defined_late.contains(&target)) {
             return outer();
         }
         const auto found = find_piece(member_piece_, &target);
@@ -1746,14 +1746,14 @@ auto piece_graph::in_class_parts(const ir_declaration& type,
                                  const std::function<void(const ir_declaration&, bound_text)>& visit) const -> void {
     visit(type, bound_text::whole);
     for (const auto& member : type.members) {
-        if (layout_.placement.nested_types_defined_late.contains(&member)) continue;
+        if (layout_.placement().nested_types_defined_late.contains(&member)) continue;
         if (is_type(member)) {
             in_class_parts(member, visit);
             continue;
         }
-        const auto out_of_line = is_defined_out_of_line(member, layout_.placement) ||
+        const auto out_of_line = is_defined_out_of_line(member, layout_.placement()) ||
             member.is_lazy || (is_alias_defined_out_of_line(member, &context_) &&
-                               !layout_.placement.aliases_defined_early.contains(&member));
+                               !layout_.placement().aliases_defined_early.contains(&member));
         const auto bodiless = member.kind == declaration_kind::function && member.body.empty() &&
             !member.function_statements && member.cpp1_text.empty();
         visit(member, out_of_line || bodiless ? bound_text::declaration : bound_text::whole);
@@ -1798,8 +1798,8 @@ auto piece_graph::late_result_chunks(const scope_model::entry& entry) const
                         }))) {
             continue;
         }
-        const auto late = layout_.late_type_of.find(binding.target->symbol);
-        if (late != layout_.late_type_of.end() && late->second->symbol == binding.target->symbol &&
+        const auto late = layout_.late_type_of().find(binding.target->symbol);
+        if (late != layout_.late_type_of().end() && late->second->symbol == binding.target->symbol &&
             std::ranges::find(found->second, late_chunk_.at(late->second)) == found->second.end()) {
             found->second.push_back(late_chunk_.at(late->second));
         }
@@ -1837,8 +1837,8 @@ auto piece_graph::bound_waits(std::size_t index, const ir_declaration& defined,
     };
     for (const auto& binding : bindings_.of(defined.symbol)) {
         if (binding.target == nullptr) continue;
-        const auto found = layout_.late_type_of.find(binding.target->symbol);
-        if (found != layout_.late_type_of.end() &&
+        const auto found = layout_.late_type_of().find(binding.target->symbol);
+        if (found != layout_.late_type_of().end() &&
             (binding.need != binding_need::declared ||
              binding.target->symbol != found->second->symbol)) {
             add(late_chunk_.at(found->second));

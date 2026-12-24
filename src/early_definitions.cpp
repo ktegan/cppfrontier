@@ -212,7 +212,7 @@ auto declaration_forms::type_declarations(const ir_declaration& declaration, typ
     // A namespace that a using-directive names is declared, even if empty.
     const auto in_stage = [&](const ir_declaration& value) {
         if (is_namespace(value)) {
-            return stage == type_stage::early && layout_.directive_namespaces.contains(value.name);
+            return stage == type_stage::early && layout_.directive_namespaces().contains(value.name);
         }
         if (!is_type(value)) return false;
         // One whose head only names what is not defined early is still declared
@@ -267,7 +267,7 @@ auto declaration_forms::type_declarations(const ir_declaration& declaration, typ
 
 auto declaration_forms::definition(const ir_declaration& declaration,
                                    const ir_declaration* ahead_of, bool late) const -> line_text {
-    if (!late && layout_.placement.types_defined_late.contains(&declaration)) return {};
+    if (!late && layout_.placement().types_defined_late.contains(&declaration)) return {};
     auto options = options_;
     options.defined_ahead_of = ahead_of;
     // A function defined in place is first declared there.
@@ -277,15 +277,15 @@ auto declaration_forms::definition(const ir_declaration& declaration,
         return result;
     }
     if (declaration.kind == declaration_kind::function) {
-        return layout_.declared_at_definition.contains(&declaration)
+        return layout_.declared_at_definition().contains(&declaration)
             ? std::string{} : render_function_declaration(declaration, &context_, &scopes_, returns_space_);
     }
     if (is_concept(declaration)) {
         return early_.is_late_concept(declaration)
             ? render_declaration(declaration, options) : line_text{};
     }
-    if (layout_.constants_defined_late.contains(&declaration) ||
-        layout_.declared_at_definition.contains(&declaration)) {
+    if (layout_.constants_defined_late().contains(&declaration) ||
+        layout_.declared_at_definition().contains(&declaration)) {
         return {};
     }
     if (is_deferred_object(declaration)) {
@@ -330,7 +330,7 @@ early_definitions::early_definitions(const program_analyses& known, const progra
                                      const type_heads& heads, std::uint32_t code_begin)
     : declarations_{known.program}, heads_{heads}, neighbors_{known.neighbors},
       scopes_{known.scopes}, bindings_{known.bindings}, code_begin_{code_begin},
-      moved_{layout.early_directives.begin(), layout.early_directives.end()} {
+      moved_{layout.early_directives().begin(), layout.early_directives().end()} {
     auto path = std::vector<const ir_declaration*>{};
     for (const auto& declaration : declarations_) collect(declaration, path);
     for (std::size_t index = 0; index < concepts_.size(); ++index) {
