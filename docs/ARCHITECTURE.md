@@ -215,6 +215,9 @@ The project, its namespace, include paths and targets are named
   experiment's `?` may appear, and the typed `check_try_return_type`, that
   the function's return type in Clang's facts is a `std::expected` or
   `std::optional`.
+- `src/typed_throws_syntax.*`: rewrites a parsed function declared
+  `throws(E)` as one that returns a `std::expected`; the parser itself knows
+  only the `(E)`.
 - `src/typed_throws.cpp`: the typed `check_typed_throws` of the
   `typed-throws` experiment, for an ignored `std::expected` and one returned
   where a function declared `throws(E)` returns a value.

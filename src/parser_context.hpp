@@ -530,14 +530,6 @@ public:
         return std::exchange(deduced_return_, value);
     }
     [[nodiscard]] auto deduced_return() const noexcept -> bool { return deduced_return_; }
-    // What `throw(e);` does in the function being parsed: experiment
-    // `typed-throws` makes it return the error of a function declared
-    // `throws(E)`, where a `try` block, whose handlers would not see it, may not.
-    enum class throw_meaning : std::uint8_t { exception, error, error_in_try };
-    auto set_throw_meaning(throw_meaning value) noexcept -> throw_meaning {
-        return std::exchange(throw_meaning_, value);
-    }
-    [[nodiscard]] auto current_throw_meaning() const noexcept -> throw_meaning { return throw_meaning_; }
     // The `unsafe` blocks parsed so far, inside which pointer arithmetic on
     // an address is permitted, also in a function expression, which is
     // parsed after the block that holds it.
@@ -554,7 +546,6 @@ private:
     const experiment_set* experiments_;
     std::vector<source_span> binding_operators_;
     bool deduced_return_ = false;
-    throw_meaning throw_meaning_ = throw_meaning::exception;
     std::vector<source_span> unsafe_blocks_;
 
     auto check_pattern_tests(const parsed_expression& value, std::size_t begin, std::size_t end,

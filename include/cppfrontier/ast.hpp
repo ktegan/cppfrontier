@@ -500,6 +500,17 @@ auto for_each_nested_list(Statement& value, Visitor&& visit) -> void {
     }, value.form);
 }
 
+// Calls `visit` with each `return` in `statements` and whether it has a value.
+template <typename Visitor>
+auto for_each_return(const statement_list& statements, Visitor&& visit) -> void {
+    for (const auto& current : statements) {
+        if (current->kind == statement_kind::return_statement) {
+            visit(*current, !current->template as<statement::expression_form>().text.empty());
+        }
+        for_each_nested_list(*current, [&](const auto& nested) { for_each_return(nested, visit); });
+    }
+}
+
 // A block body; its span is from `{` through `}`.
 struct function_body final : ast_node {
     statement_list statements;

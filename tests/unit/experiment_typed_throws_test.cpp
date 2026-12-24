@@ -87,6 +87,29 @@ TEST_CASE("typed throws reports errors that are ignored or not passed on", "[exp
                           "}\n")).empty());
 }
 
+TEST_CASE("typed throws returns the error of a throw nested in other statements", "[experiments][typed-throws]") {
+    // In a condition's branch inside a `try`, the handlers still would not catch it.
+    CHECK(codes(translate("f: (b: bool) throws(int) -> int = {\n"
+                          "    try { if b { throw(1); } else { return 1; } }\n"
+                          "    catch (_) { if b { throw(2); } }\n"
+                          "    return 3;\n"
+                          "}\n")) == list{"typed-throws-try"});
+    const auto result = translate(
+        "f: (x: int) throws(std::string) -> int = {\n"
+        "    for (1, 2) do (i) { if i == x { throw(\"in \" + std::to_string(i)); } }\n"
+        "    throw /* why */ ((:(n: int) -> std::string = std::to_string(n))(x));\n"
+        "}\n");
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    CHECK(result.cpp1.find("return cpp2::try_error(\"in \" + std::to_string(") != std::string::npos);
+    CHECK(result.cpp1.find("return cpp2::try_error(") != result.cpp1.rfind("return cpp2::try_error("));
+    CHECK(result.cpp1.find(";;") == std::string::npos);
+    CHECK(result.cpp1.find("throw") == std::string::npos);
+    // As elsewhere, nothing follows the value thrown.
+    CHECK(codes(translate("f: () throws(int) -> int = { throw(1) + 2; }\n")) == list{"throw-operand"});
+    CHECK(codes(translate("f: () throws(int) -> int = throw(1) + 2;\n")) == list{"throw-operand"});
+}
+
 TEST_CASE("typed throws leaves an out parameter of an error uninitialized to the checks",
           "[experiments][typed-throws]") {
     CHECK(codes(translate("f: (out x: int) throws(int) = { throw(1); x = 1; }\n")) ==

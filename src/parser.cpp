@@ -2,6 +2,7 @@
 
 #include "cpp1_text.hpp"
 #include "parser_context.hpp"
+#include "typed_throws_syntax.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -450,55 +451,6 @@ private:
         if (close) index_ = *close + 1;
         output.throws = false;
         if (enabled) output.error_type = std::move(error.type);
-    }
-
-    // The function returns `std::expected<T, E>` for `throws(E) -> T`, and
-    // `std::expected<void, E>` without `->`.
-    auto apply_error_type(declaration& output) -> void {
-        if (output.error_type.empty()) return;
-        const auto problem = std::string_view{
-            output.name == "main" ? "'main', which has no caller to deal with it"
-            : output.name == "operator=" ? "a constructor, an assignment or a destructor, which returns no value"
-            : output.deduction == return_deduction::by_forwarding_typed ||
-                    output.deduction == return_deduction::by_forwarding ||
-                    output.deduction == return_deduction::by_forwarding_ref
-                ? "a function that returns by 'forward', since a std::expected holds no reference"
-            : output.deduction != return_deduction::none || (!output.type.empty() && output.type.is_wildcard())
-                ? "a function with a deduced return type"
-                : ""};
-        if (!problem.empty()) {
-            add_diagnostic("typed-throws-signature", output.error_type.span,
-                           "'throws(E)' cannot declare " + std::string{problem});
-            output.error_type = {};
-            return;
-        }
-        auto value = output.type.empty() ? parse_type("void") : std::move(output.type);
-        output.type = expected_type(std::move(value), output.error_type);
-    }
-
-    // Whether the function returns nothing on success.
-    static auto succeeds_with_nothing(const declaration& output) -> bool {
-        return !output.error_type.empty() &&
-            success_type(output).is_void();
-    }
-
-    // `return;` and the end of the body of a function that returns nothing on
-    // success return the `std::expected`.
-    auto return_success(declaration& output) -> void {
-        const auto success = [&](source_span span) {
-            auto result = std::make_unique<statement>(statement_kind::return_statement);
-            result->span = span;
-            result->as<statement::expression_form>().text = context_.expression("()");
-            return result;
-        };
-        auto& statements = output.block_body->statements;
-        for_each_return(statements, [&](statement& current, bool valued) {
-            if (!valued) current.as<statement::expression_form>().text = context_.expression("()");
-        });
-        if (statements.empty() || statements.back()->kind != statement_kind::return_statement) {
-            const auto end = output.block_body->span.end;
-            statements.push_back(success({end, end}));
-        }
     }
 
     auto consume_requires(declaration& output) -> bool {
@@ -1357,7 +1309,7 @@ private:
                     break;
                 }
                 else if (token_at(index_).text == ";") {
-                    apply_error_type(*member);
+                    parser_detail::return_expected(*member, context_);
                     member->is_associated_type = in_trait_ && member->kind == declaration_kind::type;
                     complete = member->is_associated_type || !diagnose_missing_body(*member, index_);
                     ++index_;
@@ -1412,13 +1364,9 @@ private:
         index_ = open + 1;
         const auto reported = context_.diagnostic_count();
         const auto enclosing = context_.set_deduced_return(deduces_return(output));
-        const auto throws = context_.set_throw_meaning(output.error_type.empty()
-            ? parser_detail::token_cursor::throw_meaning::exception
-            : parser_detail::token_cursor::throw_meaning::error);
         parser_detail::statement_parser{context_, tokens_}.parse_block(
             output.block_body->statements, index_, token_at(*close), 0);
         context_.set_deduced_return(enclosing);
-        context_.set_throw_meaning(throws);
         if (index_ != *close && context_.diagnostic_count() == reported) {
             add_diagnostic("statement-recovery-failed", token_at(open).span,
                            "statement parser did not reach the closing brace");
@@ -1558,7 +1506,7 @@ private:
         // body of a function that returns a value is that value, as `return`'s
         // is, unless it is a `throw` statement.
         const auto returned = (output.deduction != return_deduction::none ||
-            (!output.type.empty() && output.type.text != "void")) && !succeeds_with_nothing(output);
+            (!output.type.empty() && output.type.text != "void")) && !parser_detail::succeeds_with_nothing(output);
         const auto statement = output.kind == declaration_kind::function &&
             (!returned || token_at(body_begin).text == "throw");
         if (!context_.diagnose_juxtaposition(output.body->text, body_begin, body_end, statement,
@@ -1569,15 +1517,11 @@ private:
         output.body_span = output.body->span;
         const auto fails = token_at(body_begin).text == "throw" && body_begin + 1 < body_end &&
             token_at(body_begin + 1).text == "(";
-        if (!output.error_type.empty() && (fails || succeeds_with_nothing(output))) {
+        if (!output.error_type.empty() && (fails || parser_detail::succeeds_with_nothing(output))) {
             // `= throw(e);`, or an expression whose value is not returned, is a statement.
-            const auto begin = fails ? body_begin + 1 : body_begin;
-            auto only = std::make_unique<cppfrontier::statement>(
-                fails ? statement_kind::return_statement : statement_kind::expression);
+            auto only = std::make_unique<cppfrontier::statement>(statement_kind::expression);
             only->span = token_at(body_begin).span;
-            only->as<cppfrontier::statement::expression_form>().text =
-                context_.expression(syntax_text(begin, body_end), token_at(begin).span.begin);
-            only->is_failure = fails;
+            only->as<cppfrontier::statement::expression_form>().text = std::move(output.body->text);
             output.block_body = std::make_unique<function_body>();
             output.block_body->span = output.body->span;
             output.block_body->statements.push_back(std::move(only));
@@ -1601,14 +1545,15 @@ private:
     // Named return values become the first locals of the body, so the
     // initialization analysis checks them like any deferred local.
     auto consume_body(declaration& output) -> bool {
-        apply_error_type(output);
+        parser_detail::return_expected(output, context_);
         if (!consume_definition(output)) return false;
+        parser_detail::return_errors(output, context_);
         if (output.kind == declaration_kind::function && output.block_body &&
             output.named_returns.empty()) {
             const auto returns_value = output.deduction != return_deduction::none ||
                 (!output.type.empty() && output.type.text != "void");
-            check_returns(output.block_body->statements, returns_value && !succeeds_with_nothing(output));
-            if (succeeds_with_nothing(output)) return_success(output);
+            check_returns(output.block_body->statements, returns_value && !parser_detail::succeeds_with_nothing(output));
+            parser_detail::return_success(output, context_);
         }
         if (output.named_returns.empty()) return true;
         if (!output.block_body) {
@@ -1657,18 +1602,6 @@ private:
                 : "return statement with expression must be in a function with a single "
                   "anonymous return value");
         });
-    }
-
-    template <typename Visit>
-    auto for_each_return(const statement_list& statements, Visit&& visit) -> void {
-        for (const auto& current : statements) {
-            if (current->kind == statement_kind::return_statement) {
-                visit(*current, !current->as<statement::expression_form>().text.empty());
-            }
-            for_each_nested_list(*current, [&](const auto& nested) {
-                for_each_return(nested, visit);
-            });
-        }
     }
 
     // The value [begin, end) of the alias `output`: a type-id, a namespace name
@@ -1908,7 +1841,7 @@ private:
                 break;
             }
             else if (token_at(index_).text == ";") {
-                apply_error_type(*output);
+                parser_detail::return_expected(*output, context_);
                 complete = !diagnose_missing_body(*output, index_);
                 ++index_;
                 break;

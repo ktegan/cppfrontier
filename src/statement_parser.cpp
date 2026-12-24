@@ -770,7 +770,6 @@ auto block_parser::flush() -> void {
         return;
     }
     auto kind = statement_kind::expression;
-    auto is_failure = false;
     const auto span = tokens[statement_begin].span;
     auto declaration = std::optional<statement::declaration_data>{};
     const auto statement_end = std::min(index, context.token_count());
@@ -783,22 +782,6 @@ auto block_parser::flush() -> void {
         text = context.expression(
             statement_text_between(tokens, statement_begin + 2, statement_end, context),
             tokens[statement_begin + 2].span.begin);
-    }
-    // `throw(e);` in a function declared `throws(E)` returns the error.
-    else if (context.current_throw_meaning() != token_cursor::throw_meaning::exception &&
-             tokens[statement_begin].text == "throw" && statement_begin + 1 < statement_end &&
-             tokens[statement_begin + 1].text == "(") {
-        if (context.current_throw_meaning() == token_cursor::throw_meaning::error_in_try) {
-            context.add_diagnostic("typed-throws-try", diagnostic_severity::error, span,
-                                   "'throw(value)' in a function declared 'throws(E)' returns the error, "
-                                   "so the handlers of this 'try' would not catch it - throw it outside "
-                                   "the 'try' block, or in a handler");
-        }
-        kind = statement_kind::return_statement;
-        is_failure = true;
-        text = context.expression(
-            statement_text_between(tokens, statement_begin + 1, statement_end, context),
-            tokens[statement_begin + 1].span.begin);
     }
     // `throw;` rethrows the exception being handled.
     else if (tokens[statement_begin].text != "throw" &&
@@ -1071,7 +1054,7 @@ auto block_parser::flush() -> void {
     if (has_source && context.diagnostic_count() == reported &&
         !(declaration && declaration->is_alias && !declaration->alias.empty())) {
         const auto discard = kind == statement_kind::discard_statement;
-        context.diagnose_juxtaposition(text, statement_begin + (discard ? 2 : is_failure ? 1 : 0), index,
+        context.diagnose_juxtaposition(text, statement_begin + (discard ? 2 : 0), index,
                                        !discard);
     }
     if (has_source && context.diagnostic_count() == reported) {
@@ -1084,7 +1067,6 @@ auto block_parser::flush() -> void {
         }
         else {
             current->as<statement::expression_form>().text = std::move(text);
-            current->is_failure = is_failure;
         }
         statements.push_back(std::move(current));
     }
@@ -1837,13 +1819,8 @@ auto block_parser::parse_try(const token& current) -> step {
         return step::stop;
     }
     auto try_index = index + 1;
-    const auto meaning = context.current_throw_meaning();
-    if (meaning == token_cursor::throw_meaning::error) {
-        context.set_throw_meaning(token_cursor::throw_meaning::error_in_try);
-    }
     parse_block(form.body, try_index, context.token_at(*try_scan),
                 depth + 1);
-    context.set_throw_meaning(meaning);
     index = *try_scan + 1;
 
     if (context.token_at(index).kind != token_kind::keyword ||

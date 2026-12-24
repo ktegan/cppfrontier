@@ -59,6 +59,7 @@ add_library(cppfrontier
   src/cpp2_validation.cpp
   src/try_operator.cpp
   src/typed_throws.cpp
+  src/typed_throws_syntax.cpp
   src/function_expressions.cpp
   src/parser.cpp
   src/parser_context.cpp
