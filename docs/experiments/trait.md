@@ -429,6 +429,7 @@ to use, unless the base implements the trait.
 | `Self` | `Self` in the trait; an implementation names its type |
 | `T: Default + Show` | `<T: Default>` with `requires Show<T>` |
 | provided function with a body | the same |
+| `fn hash<H: Hasher>(&self, state: &mut H);` | `hash: <H: Hasher> (this, inout state: H);` |
 | `trait Entity: Named` | `this: Named;` in the trait |
 | `impl Shape for Circle { ... }` | `Circle: @impl<Shape> type = { ... }` |
 | `impl Shape for f64 { ... }` | `Name: @impl<Shape, double> type = { ... }` |
@@ -487,7 +488,7 @@ Differences:
   does not have.
 
 Not covered: calls of a trait's functions in constant expressions, for which a
-trait has constants, and generic functions.
+trait has constants.
 
 ## Rules and diagnostics
 
@@ -513,7 +514,7 @@ associated-constant:
     identifier ':' ( 'const' type-id | type-id '==' expression ) ';'
 
 trait-function:
-    identifier ':' '(' ( 'this' | 'inout this' | parameter )? ( ',' parameter )* ')' ( '->' 'forward'? type-id )? ( ';' | '=' body )
+    identifier ':' ( '<' template-parameters '>' )? '(' ( 'this' | 'inout this' | parameter )? ( ',' parameter )* ')' ( '->' 'forward'? type-id )? ( ';' | '=' body )
 
 external-implementation:
     identifier ':' '@impl' '<' trait-name ',' type-id '>' ( '<' template-parameters '>' )? 'type' requires-clause? '=' '{' ( type | constant | function )* '}'
@@ -525,9 +526,18 @@ than `forward`, and no default argument. A function without `->` returns
 
 ### Rules
 
-- A `@trait` type is declared at namespace scope, and has only required traits, associated types, associated constants, and non-template functions
+- A `@trait` type is declared at namespace scope, and has only required traits, associated types, associated constants, and functions
   taking `this`, `inout this` or no `this`, without
   contracts. Functions of the same name all take `this` or none does.
+- A trait function may be generic, `feed: <H: Hasher> (this, inout h: H);`. Its
+  template parameters are types and values, as those of a trait but without a
+  default or a requires clause. An implementation declares a function template
+  that takes at least what each bound promises: it is checked with the archetype
+  of each bound, and a parameter without a bound stands for a type without
+  members. Where a parameter is a value, or bounded by a concept or a generic
+  trait, only a call checks it. The function that a trait provides is no member of the types that
+  leave it out: a call finds it as it finds one of an implementation from
+  outside, and its body is checked where it is called.
 - A trait function may be an operator, `operator+: (this, r: R) -> Output;`,
   which an expression calls: it takes `this` and as many operands as the
   operator has. It is not `operator=`, and has no `that`, for which it writes
@@ -652,7 +662,7 @@ than `forward`, and no default argument. A function without `->` returns
   archetype of the trait that bounds it, for each parameter, unless one is a
   value or bounded by a concept.
 - A trait has a `dyn_Trait` unless one of its functions, or of those it requires,
-  takes no `this`, one of these traits has a constant, or a declaration in one, other than in a
+  takes no `this` or is generic, one of these traits has a constant, or a declaration in one, other than in a
   body, names `Self`: such functions could not be called on the held value.
 - `dyn_Trait` is a template for the associated types of the trait, those of the
   traits it requires first, and holds types with those associated types. It
@@ -661,7 +671,8 @@ than `forward`, and no default argument. A function without `->` returns
   cloning; a move-only type is rejected at the conversion.
 - The names `Trait_implemented`, `Trait_types`, `Trait_Item` for each associated
   type `Item`, `Trait_default_Item` where it has a default, `Trait_calls`, `Trait_defaults`, `Trait_functions`,
-  `Trait_archetype` and `dyn_Trait` belong to the trait in its scope, and those
+  `Trait_archetype`, `Trait_opaque` where a generic function has a parameter
+  without a bound, and `dyn_Trait` belong to the trait in its scope, and those
   of a generic trait also `Trait_only`, `Trait_any` and `Trait_T` for a
   parameter `T` without a bound.
 
@@ -686,7 +697,9 @@ Diagnostics:
   does not, or a constant and another member of a name.
 - `trait-function-contract`: a trait function has a contract.
 - `trait-function-this`: a function with another `this`, as `move this`.
-- `trait-function-form`: a function template, `operator=`, or an operator
+- `trait-function-form`: a function template with a pack, a default, a requires
+  clause or a constraint that uses `&` or `|` or names the parameter itself or a
+  later one, an operator function that is a template, `operator=`, or an operator
   function without `this` or with a number of operands that no expression has.
 - `trait-deduced-return`: a deduced or named return; return `void`, or
   declare `-> T` or `-> forward T`.

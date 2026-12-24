@@ -36,6 +36,8 @@ inline constexpr auto object = std::string_view{"__cpp2_self"};
 [[nodiscard]] inline auto member(std::string_view trait, std::string_view name) -> std::string {
     return std::string{trait} + "_" + std::string{name};
 }
+// A type without members, for a template parameter of a generic function.
+[[nodiscard]] inline auto opaque(std::string_view trait) -> std::string { return std::string{trait} + "_opaque"; }
 // The default of its associated type `name`.
 [[nodiscard]] inline auto default_type(std::string_view trait, std::string_view name) -> std::string {
     return std::string{trait} + "_default_" + std::string{name};

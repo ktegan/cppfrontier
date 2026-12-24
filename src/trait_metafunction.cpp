@@ -357,9 +357,16 @@ auto declared_functions(const ir_declaration& type, const trait_instance& trait,
             continue;
         }
         const auto is_operator = is_operator_name(member.name);
-        if (!member.template_parameters.empty() || member.name == "operator=" || (is_operator && self == nullptr)) {
-            error(member.span, "trait-function-form", !member.template_parameters.empty()
-                ? "a trait function cannot be a template"
+        const auto is_unsupported = std::ranges::any_of(member.template_parameters, [](const template_parameter& value) {
+            return value.is_variadic || value.has_default() || !value.constraint.empty();
+        });
+        if (is_unsupported || (is_operator && !member.template_parameters.empty()) || !member.requires_clause.empty() ||
+            member.name == "operator=" || (is_operator && self == nullptr)) {
+            error(member.span, "trait-function-form", !member.requires_clause.empty()
+                ? "a trait function cannot have a requires clause; bound its template parameters, as in '<T: Show>'"
+                : is_operator && !member.template_parameters.empty() ? "an operator function of a trait cannot be a template"
+                : is_unsupported ? "a template parameter of a trait function cannot be a pack or have a default, and its "
+                  "constraint cannot use '&' or '|', or name the parameter itself or a later one"
                 : member.name == "operator=" ? "a trait cannot have constructors, assignments or a destructor"
                 : "an operator function of a trait takes 'this'");
             failed = true;
@@ -368,6 +375,9 @@ auto declared_functions(const ir_declaration& type, const trait_instance& trait,
         auto function = trait_function{};
         function.name = member.name;
         function.is_provided = !member.body.empty() || member.function_statements;
+        for (const auto& value : member.template_parameters) {
+            function.template_parameters.push_back({value.name, value.type.text, {}});
+        }
         function.trait = trait;
         function.index = functions.size();
         function.is_static = self == nullptr;
@@ -426,6 +436,47 @@ auto declared_functions(const ir_declaration& type, const trait_instance& trait,
     return functions;
 }
 
+// `function` with `replaced(text)` for the text of each of its types.
+template <typename Replaced>
+auto with_types(trait_function function, const Replaced& replaced) -> trait_function {
+    const auto replace = [&](type_id& type) {
+        if (type.empty()) return;
+        const auto has_type_marker = type.has_type_marker;
+        type = parse_type(replaced(type.text), {}, type.grammar);
+        type.has_type_marker = has_type_marker;
+    };
+    replace(function.return_type);
+    for (auto& value : function.parameters) replace(value.type);
+    for (auto& value : function.template_parameters) value.type = replaced(value.type);
+    return function;
+}
+
+// `H: Hasher, N: int` for a generic function.
+auto template_head(const trait_function& function) -> std::string {
+    auto result = std::string{};
+    for (const auto& value : function.template_parameters) {
+        result += (result.empty() ? "" : ", ") + value.name + (value.type.empty() ? "" : ": " + value.type);
+    }
+    return result;
+}
+
+// `<H, N>` for a generic function, else nothing.
+auto template_arguments(const trait_function& function) -> std::string {
+    auto names = std::vector<std::string>{};
+    for (const auto& value : function.template_parameters) names.push_back(value.name);
+    return names.empty() ? "" : "<" + joined_arguments(names) + ">";
+}
+
+// `text` in Cpp1, `name<H, N>` after `::` or `.` for a generic function.
+auto cpp1_member(const trait_function& function, const std::string& name) -> std::string {
+    return function.is_generic() ? "template " + name + template_arguments(function) : name;
+}
+
+// `<H: Hasher> ` before the parameters of a generic function.
+auto template_prefix(const trait_function& function) -> std::string {
+    return function.is_generic() ? "<" + template_head(function) + "> " : "";
+}
+
 // The alias, in `Trait_types` of the trait declaring `function`, of the type of
 // its parameter `index`, or of its result without one. It names the type in any
 // scope.
@@ -459,6 +510,15 @@ auto with_names(std::vector<std::string> arguments, const std::vector<associated
 // them, where `name` names an associated type.
 template <typename Name>
 auto with_type_aliases(const trait_function& function, const Name& name) -> trait_function {
+    if (function.is_generic()) {
+        auto names = std::vector<std::string>{};
+        auto types = std::vector<std::string>{};
+        for (const auto& value : function.associated) {
+            names.push_back(value.name);
+            types.push_back(name(value));
+        }
+        return with_types(function, [&](const std::string& text) { return with_names_replaced(text, names, types); });
+    }
     const auto arguments = with_names(function.trait.arguments, function.associated, name);
     return with_aliases_of(function, (arguments.empty() ? "" : "type ") +
         template_instance(trait_names::types(function.trait.name), {}, arguments));
@@ -637,6 +697,7 @@ public:
         for (const auto& value : trait_.parameters) {
             if (is_opaque(value)) result.push_back(trait_names::member(name_, value.name));
         }
+        if (has_opaque()) result.push_back(trait_names::opaque(name_));
         for (const auto& value : associated_) {
             result.push_back(trait_names::member(name_, value.name));
             if (value.has_default) result.push_back(trait_names::default_type(name_, value.name));
@@ -660,6 +721,7 @@ public:
                                "std::declval<" + std::string{type_pointer} + ">()") + "::" +
                 value.name + ";\n";
         }
+        if (has_opaque()) result += trait_names::opaque(name_) + ": @cpp1_rule_of_zero type = { }\n";
         if (!is_generic()) return result;
         for (const auto& value : trait_.parameters) {
             if (is_opaque(value)) result += trait_names::member(name_, value.name) + ": @cpp1_rule_of_zero type = { }\n";
@@ -683,6 +745,7 @@ public:
         const auto [parameters, aliases] = associated_parameters();
         auto result = trait_names::types(name_) + ": @cpp1_rule_of_zero" + parameters + " type = {\n" + aliases;
         for (const auto& function : functions_) {
+            if (function.is_generic()) continue;
             if (!function.return_type.empty()) {
                 result += "    " + type_alias(function) + ": type == " + cpp2_text(function.return_type) + ";\n";
             }
@@ -709,6 +772,9 @@ public:
             members += "    __cpp2_types: type == " +
                 template_instance(trait_names::types(name_), {}, with_names(arguments_, trait_.associated, declared_name)) +
                 ";\n";
+            for (const auto& value : trait_.parameters) {
+                if (value.type.empty()) members += "    " + argument_alias(value) + ": type == " + value.name + ";\n";
+            }
         }
         for (const auto& value : associated_) {
             if (value.bound.name.empty()) continue;
@@ -734,6 +800,21 @@ public:
                     members += "    " + name + ": () -> bool == { return false; }\n";
                 }
                 members += "    " + calls_name(function) + ": () -> " + cpp2_text(function.return_type) + " == { std::abort(); }\n";
+                continue;
+            }
+            if (function.is_generic()) {
+                const auto has = "__cpp2_has_" + std::to_string(function.index);
+                satisfied += (satisfied.empty() ? "" : " && ") + has + "()";
+                // `generic_condition` is the body of the first three.
+                for (const auto& name : {member_name(function), external_name(function), has}) {
+                    members += "    " + name + ": () -> bool == { return false; }\n";
+                }
+                members += "    " + calls_name(function) + ": " + template_prefix(function) + self_signature(function) +
+                    " = { std::abort(); }\n";
+                if (function.is_provided) {
+                    members += "    " + default_name(function) + ": " + template_prefix(function) + self_signature(function) +
+                        " = { std::abort(); }\n";
+                }
                 continue;
             }
             // `requires (parameters) { `, or without any.
@@ -825,6 +906,10 @@ public:
             const auto aliased = with_type_aliases(function, [&](const associated_type& value) {
                 return with_associated_types(value.name, trait_.associated, "__cpp2_T");
             });
+            if (function.is_generic()) {
+                result += generic_templates(function, aliased);
+                continue;
+            }
             const auto call = call_of(function, "__cpp2_T", calls_name(function), "__cpp2_self");
             const auto implemented = template_instance(trait_names::implemented(trait_.qualified_name), "__cpp2_T", arguments_);
             if (!is_generic()) {
@@ -843,6 +928,39 @@ public:
             if (deduced) add(*deduced, all_parameters, implemented + " && !" + has_only, call);
         }
         return result + "}\n";
+    }
+
+    // `function_templates` of the generic function `function`, which is `named`
+    // with the associated types of `__cpp2_T`. The template arguments of a call
+    // are those of the trait, then its own.
+    [[nodiscard]] auto generic_templates(const trait_function& function, const trait_function& named) const -> std::string {
+        const auto name = calls_name(function) + template_arguments(function);
+        const auto declared = [&](const trait_function& value, const std::string& parameters, const std::string& condition,
+                                  const std::string& call) {
+            return "    " + function.name + ": <" + parameters + "> " + self_signature(value) +
+                (condition.empty() ? "" : " requires " + condition) + body(function, call);
+        };
+        const auto head = [&](const std::string& before) {
+            const auto own = (before.empty() ? "" : before + ", ") + template_head(named);
+            return function.is_static ? "__cpp2_T, " + own : own + ", __cpp2_T";
+        };
+        const auto implemented = template_instance(trait_names::implemented(trait_.qualified_name), "__cpp2_T", arguments_);
+        const auto all = declared(named, head(parameters_), implemented, call_of(function, "__cpp2_T", name, "__cpp2_self"));
+        // Whether the types of a call's arguments tell those of the trait.
+        const auto is_deduced = std::ranges::all_of(trait_.parameters, [&](const trait_parameter& parameter) {
+            return std::ranges::any_of(function.parameters, [&](const trait_function::parameter& value) {
+                return detail::names_word(value.type.text, parameter.name);
+            });
+        });
+        if (is_deduced || !std::ranges::all_of(trait_.parameters, [](const trait_parameter& value) { return value.type.empty(); })) {
+            return all;
+        }
+        const auto only = trait_names::only(trait_.qualified_name) + "<__cpp2_T>";
+        auto types = std::vector<std::string>{};
+        for (const auto& value : trait_.parameters) types.push_back("type " + only + "::" + argument_alias(value));
+        return all + declared(with_types(named, [&](const std::string& text) {
+            return with_names_replaced(text, arguments_, types);
+        }), head({}), {}, only + "::" + name + "(" + after_object(function, "__cpp2_self", argument_list(function)) + ")");
     }
 
     // An operator function for each operator that the trait declares and an
@@ -886,9 +1004,9 @@ public:
                 result += "    " + function.name + ": " + constant(function, "std::remove_const_t<__cpp2_T>");
                 continue;
             }
-            result += "    " + function.name + ": " + signature(function, "", true) +
+            result += "    " + function.name + ": " + template_prefix(function) + signature(function, "", true) +
                 body(function, call_of(function, "std::remove_const_t<__cpp2_T>",
-                                       calls_name(function), "__cpp2_object"));
+                                       calls_name(function) + template_arguments(function), "__cpp2_object"));
         }
         return result + "}\n";
     }
@@ -931,6 +1049,13 @@ public:
                 (function.is_provided ? " else { return " + cpp1_instance({trait_names::defaults(name_), arguments_}, grammar_,
                     "__cpp2_T") + "::" + default_name(function) + "; }" : "") + " }";
         }
+        if (function.is_generic()) {
+            const auto called = "::" + cpp1_member(function, name) + "(" + after_object(function, "__cpp2_self", arguments) + ")";
+            return "{ if constexpr (" + external_name(function) + "()) { " + statement(cpp1_implementation() + called) +
+                " } else if constexpr (" + member_name(function) + (function.is_provided ? "()) { " : "() || true) { ") +
+                statement((function.is_static ? "__cpp2_T::" : "__cpp2_self.") + cpp1_member(function, name) + "(" + arguments + ")") +
+                " }" + (function.is_provided ? " else { " + statement(default_name(function) + template_arguments(function) + "(" + after_object(function, "__cpp2_self", arguments) + ")") + " }" : "") + " }";
+        }
         const auto implementing = implementation(
             "std::declval<" + cpp1_instance({trait_names::archetype(name_), arguments_}, grammar_) + " const*>()",
             "std::declval<std::remove_cvref_t<__cpp2_T> const*>()");
@@ -942,6 +1067,39 @@ public:
             " } else { " + statement(is_operator_name(function.name) ? operator_expression(function, arguments)
                 : (function.is_static ? "__cpp2_T::" : "__cpp2_self.") + name + "(" + arguments + ")") +
             " } }";
+    }
+
+    // `constant_condition` for a generic function: whether a `T` has a function
+    // of the name that takes the archetypes of its template parameters, or any
+    // where one has none.
+    [[nodiscard]] auto generic_condition(const trait_function& function, const std::string& name) const -> std::string {
+        if (name.starts_with("__cpp2_has_")) {
+            return function.is_provided ? "{ return true; }"
+                : "{ return " + external_name(function) + "() || " + member_name(function) + "(); }";
+        }
+        auto names = std::vector<std::string>{};
+        auto types = std::vector<std::string>{};
+        for (const auto& value : function.template_parameters) {
+            if (value.archetype.empty()) return "{ return " + std::string{name == external_name(function) ? "false" : "true"} + "; }";
+            names.push_back(value.name);
+            types.push_back(value.archetype);
+        }
+        const auto checked = with_types(function, [&](const std::string& text) { return with_names_replaced(text, names, types); });
+        auto parameters = std::string{};
+        for (auto index = std::size_t{0}; index < checked.parameters.size(); ++index) {
+            const auto& [passing, type] = checked.parameters[index];
+            parameters += (index == 0 ? "" : ", ") + cpp1_parameter(type, passing, index);
+        }
+        parameters = after_object(function, std::string{"__cpp2_T"} + (function.is_inout ? "& " : " const& ") + "__cpp2_self", parameters);
+        auto arguments = std::string{};
+        for (const auto& value : types) arguments += (arguments.empty() ? "" : ", ") + cpp1_type(value, grammar_);
+        const auto is_external = name == external_name(function);
+        const auto called = (is_external ? cpp1_implementation() + "::" : function.is_static ? "__cpp2_T::" : "__cpp2_self.") +
+            "template " + cpp1_identifier(function.name) + "<" + arguments + ">(" +
+            (is_external ? after_object(function, "__cpp2_self", cpp1_arguments(function)) : cpp1_arguments(function)) + ")";
+        return "{ return requires" + (parameters.empty() ? "" : "(" + parameters + ")") + " { " +
+            (function.return_type.empty() ? called + ";" : "{ " + called + " } -> std::convertible_to<" +
+                cpp1_type(argument_text(checked.return_type), grammar_) + ">;") + " }; }";
     }
 
     // The Cpp1 body of `__cpp2_member_i` for an operator: whether the operator
@@ -966,7 +1124,7 @@ public:
     [[nodiscard]] auto default_body(const trait_function& function) const -> std::string {
         const auto defaults = cpp1_instance({trait_names::defaults(name_), arguments_}, grammar_,
             std::string{"__cpp2_T"} + (function.is_inout || function.is_static ? "" : " const"));
-        const auto call = default_name(function) + "(" + cpp1_arguments(function) + "); }";
+        const auto call = cpp1_member(function, default_name(function)) + "(" + cpp1_arguments(function) + "); }";
         return function.is_static ? "{ return " + defaults + "::" + call
             : "{ auto __cpp2_defaults = " + defaults + "{__cpp2_self}; return __cpp2_defaults." + call;
     }
@@ -988,8 +1146,8 @@ public:
         for (const auto& function : trait_.functions) {
             if (function.is_constant) continue;
             const auto calls = checked && function.is_provided;
-            result += "    " + function.name + ": " + signature(function, "", calls) +
-                (calls ? body(function, call_of(function, archetype(), default_name(function), "this"))
+            result += "    " + function.name + ": " + template_prefix(function) + signature(function, "", calls) +
+                (calls ? body(function, call_of(function, archetype(), default_name(function) + template_arguments(function), "this"))
                        : " = { std::abort(); }\n");
         }
         return result + "}\n";
@@ -1013,7 +1171,7 @@ public:
         const auto instance = trait_instance{trait_names::archetype(name_), archetypes};
         auto result = std::string{};
         for (const auto& function : trait_.functions) {
-            if (!function.is_provided ||
+            if (!function.is_provided || function.is_generic() ||
                 std::ranges::count(trait_.functions, function.name, &trait_function::name) != 1) {
                 continue;
             }
@@ -1103,6 +1261,18 @@ private:
             "std::declval<" + cpp1_instance({trait_names::archetype(name_), arguments_}, grammar_) + " const*>()",
             "std::declval<std::remove_cvref_t<__cpp2_T> const*>()");
         return is_generic() ? cpp1_type(result, grammar_) : result;
+    }
+
+    // The name in `Trait_calls` of the argument for the parameter `value` of a generic trait.
+    [[nodiscard]] static auto argument_alias(const trait_parameter& value) -> std::string {
+        return std::string{generated_name_prefix} + "argument_" + value.name;
+    }
+
+    // Whether a function has a template parameter without a bound.
+    [[nodiscard]] auto has_opaque() const -> bool {
+        return std::ranges::any_of(functions_, [](const trait_function& function) {
+            return std::ranges::any_of(function.template_parameters, [](const auto& value) { return value.type.empty(); });
+        });
     }
 
     static constexpr auto type_pointer = "std::remove_cvref_t<__cpp2_T> const*";
@@ -1269,6 +1439,8 @@ auto trait_info::not_dyn() const -> std::string {
         return function->is_constant ? "it has the constant '" + function->name + "'"
                                      : "its function '" + function->name + "' takes no 'this'";
     }
+    const auto generic = std::ranges::find_if(functions, &trait_function::is_generic);
+    if (generic != functions.end()) return "its function '" + generic->name + "' is generic";
     return std::ranges::any_of(associated, &associated_type::is_self)
         ? "it names 'Self' outside the bodies of its functions" : "";
 }
@@ -1299,7 +1471,7 @@ auto collect_traits(const ir_program& program) -> trait_table {
         }
         needs_scopes = needs_scopes || !info.parameters.empty() ||
             std::ranges::any_of(declaration.members, [](const auto& member) {
-            return is_required_trait(member) || is_associated_type(member);
+            return is_required_trait(member) || is_associated_type(member) || !member.template_parameters.empty();
         });
         declared.push_back(&declaration);
     });
@@ -1403,7 +1575,10 @@ auto collect_traits(const ir_program& program) -> trait_table {
                 if (std::ranges::find(info.required, trait) != info.required.end()) continue;
                 info.required.push_back(trait);
                 for (const auto& function : required.functions) {
-                    if (function.trait == trait) functions.push_back(with_type_aliases(function, declared_name));
+                    if (!(function.trait == trait)) continue;
+                    functions.push_back(function.is_generic() ? with_types(function, [&](const std::string& text) {
+                        return with_names_replaced(text, found->arguments(), arguments);
+                    }) : with_type_aliases(function, declared_name));
                 }
             }
         }
@@ -1443,7 +1618,41 @@ auto collect_traits(const ir_program& program) -> trait_table {
             }
             info.associated.push_back(std::move(value));
         }
-        for (auto& function : info.functions) function.associated = info.associated;
+        for (auto& function : info.functions) {
+            function.associated = info.associated;
+            if (!function.is_generic()) continue;
+            for (auto& value : function.template_parameters) {
+                if (value.type.empty()) value.archetype = trait_names::opaque(info.qualified_name);
+                const auto type = parse_type(value.type, {}, program.grammar);
+                const auto* bound = value.type.empty() ? nullptr : bound_at(type, outside).second;
+                if (bound != nullptr && bound->symbol != info.symbol && has_archetypes(*bound) && arguments_of(type).empty()) {
+                    value.archetype = trait_names::archetype(bound->qualified_name);
+                }
+            }
+            auto local = info.arguments();
+            for (const auto& value : info.associated) local.push_back(value.name);
+            for (const auto& value : function.template_parameters) local.push_back(value.name);
+            function = with_types(std::move(function), [&](const std::string& text) {
+                auto names = std::vector<std::string>{};
+                auto qualified = std::vector<std::string>{};
+                const auto add = [&](const auto& self, const type_id& type) -> void {
+                    if (type.kind == type_kind::name && !type.is_global && !type.components.empty()) {
+                        const auto& name = type.components.front().identifier;
+                        const auto* entry = std::ranges::find(local, name) == local.end() ? scopes.lookup(name, outside) : nullptr;
+                        if (entry != nullptr) {
+                            names.push_back(name);
+                            qualified.push_back(scopes.qualified_name(*entry));
+                        }
+                    }
+                    for (const auto& component : type.components) {
+                        for (const auto& argument : component.arguments) self(self, argument);
+                    }
+                    for (const auto& child : type.children) self(self, child);
+                };
+                add(add, parse_type(text, {}, program.grammar));
+                return with_names_replaced(text, names, qualified);
+            });
+        }
         std::ranges::move(info.functions, std::back_inserter(functions));
         info.functions = std::move(functions);
     };
@@ -1647,9 +1856,11 @@ auto apply_trait(ir_program& program, ir_declaration& type, const ir_declaration
     for (const auto& function : own) {
         for (auto& member : calls->members) {
             if (member.name == calls_name(function)) member.cpp1_body = generator.call_body(function);
-            else if (function.is_constant && (member.name == member_name(function) || member.name == external_name(function) ||
-                                              member.name == "__cpp2_has_" + std::to_string(function.index))) {
-                member.cpp1_body = generator.constant_condition(function, member.name);
+            else if (function.is_found_by_trait() &&
+                     (member.name == member_name(function) || member.name == external_name(function) ||
+                      member.name == "__cpp2_has_" + std::to_string(function.index))) {
+                member.cpp1_body = function.is_constant ? generator.constant_condition(function, member.name)
+                                                        : generator.generic_condition(function, member.name);
             }
             else if (member.name == default_name(function)) member.cpp1_body = generator.default_body(function);
             else if (member.name == member_name(function) && is_operator_name(function.name)) {
@@ -1788,8 +1999,7 @@ static auto inherited_functions(const std::vector<trait_function>& functions,
     -> std::vector<trait_function> {
     auto result = std::vector<trait_function>{};
     for (const auto& function : functions) {
-        // A constant that an implementation leaves out is found through the trait.
-        if (function.is_provided && !function.is_constant &&
+        if (function.is_provided && !function.is_found_by_trait() &&
             std::ranges::none_of(type.members, [&](const ir_declaration& member) {
                 return is_named_by(function, member);
             })) {
@@ -1965,7 +2175,7 @@ auto apply_impl(ir_program& program, ir_declaration& type, const ir_declaration*
                 return is_named_by(value, function.name, function.parameters.size()) &&
                     value.trait.name == other->qualified_name;
             });
-            if (same == other->functions.end() || same->is_constant || function.is_constant ||
+            if (same == other->functions.end() || same->is_found_by_trait() || function.is_found_by_trait() ||
                 !(same->is_provided || function.is_provided) ||
                 std::ranges::any_of(type.members, [&](const ir_declaration& member) {
                     return !member.is_generated && is_named_by(function, member);

@@ -711,10 +711,13 @@ auto diag_translator::translate_at
             // The message begins `no 'f'`.
             const auto written = std::string{phrasing.message, 4, phrasing.message.find('\'', 4) - 4};
             const auto suggestion = trait_phrasing::call_suggestion(*context, written);
-            phrasing.message += suggestion;
             const auto [form, failed] = failed_form(forms);
             const auto reason = failed != nullptr ? call_failure(*failed) : std::string{};
-            if (suggestion.empty() && !reason.empty()) {
+            // Of a member that the object has, why it does not fit says more.
+            if (reason.empty() || (form != 0 && !suggestion.empty())) {
+                phrasing.message += suggestion;
+            }
+            else {
                 phrasing.message = "no '" + written + "' can be called as '" +
                     (form == 0 ? "obj." + written + "(...)" : written + "(obj, ...)") + "': " + reason;
             }

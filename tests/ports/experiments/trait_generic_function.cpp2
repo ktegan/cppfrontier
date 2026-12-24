@@ -1,0 +1,38 @@
+// docs/experiments/trait.md: generic functions of a trait, as Rust's Hash and
+// Hasher: called through a constraint, on a type and an implementation from outside
+// it, and provided by the trait.
+// flags: -experiment=trait
+Hasher: @trait type = { write: (inout this, x: u64); finish: (this) -> u64; }
+Hash: @trait type = {
+    feed: <H: Hasher> (this, inout h: H);
+    feed_twice: <H: Hasher> (this, inout h: H) = { feed(h); feed(h); }
+}
+Fnv: @impl<Hasher> @struct type = {
+    state: u64 = 14695981039346656037u;
+    write: (inout this, x: u64) = { state = (state ^ x) * 1099511628211u; }
+    finish: (this) -> u64 = state;
+}
+Sum: @impl<Hasher> @struct type = {
+    total: u64 = 0;
+    write: (inout this, x: u64) = { total += x; }
+    finish: (this) -> u64 = total;
+}
+Point: @impl<Hash> @struct type = {
+    x: u64 = 1;
+    y: u64 = 2;
+    feed: <H: Hasher> (this, inout h: H) = { h.write(x); h.write(y); }
+}
+Hash_u64: @impl<Hash, u64> type = { feed: <H: Hasher> (x: u64, inout h: H) = { h.write(x); } }
+Hash_vector: @impl<Hash, std::vector<T>> <T: Hash> type = {
+    feed: <H: Hasher> (v: std::vector<T>, inout h: H) = { for v do (x) { x.feed(h); } }
+}
+hash_with: <T: Hash, H: Hasher> (x: T, copy h: H) -> u64 = { x.feed(h); return h.finish(); }
+main: () = {
+    v: std::vector<u64> = ();
+    v.push_back(3); v.push_back(4);
+    std::cout << hash_with(Point(), Sum()) << " " << hash_with(v, Sum()) << "\n";
+    s: Sum = ();
+    Point().feed_twice(s);
+    v.feed_twice(s);
+    std::cout << s.finish() << " " << (hash_with(Point(), Fnv()) != 0u) << "\n";
+}

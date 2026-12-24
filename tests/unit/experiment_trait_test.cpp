@@ -351,7 +351,7 @@ TEST_CASE("a malformed trait's functions are not reported as missing bodies",
     const auto result = translate(
         "Sink: @trait type = {\n"                       // 1
         "    put: (inout this, s: int) -> int;\n"       // 2
-        "    get: <T> (this) -> T;\n"                   // 3
+        "    get: <T: type = int> (this) -> T;\n"       // 3
         "    peek: (this, n: int = 1) -> int;\n"        // 4
         "}\n"
         "main: () = { }\n");

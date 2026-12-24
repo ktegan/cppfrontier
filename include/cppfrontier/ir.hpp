@@ -76,7 +76,19 @@ struct trait_function final {
         passing_style passing = passing_style::in;
         type_id type;
     };
+    // `H: Hasher` or `N: int` of a generic function.
+    struct template_parameter final {
+        std::string name;
+        // Without a type for `H`.
+        std::string type;
+        // A type that has only what `Hasher` says, for which an implementation
+        // is checked; empty if there is none.
+        std::string archetype;
+    };
     std::string name;
+    // Those of a generic function, whose types name declarations by their
+    // qualified names.
+    std::vector<template_parameter> template_parameters;
     // It takes no `this`.
     bool is_static = false;
     // An associated constant, `size: const int;`, of the type `return_type`:
@@ -96,6 +108,11 @@ struct trait_function final {
     std::size_t index = 0;
     // The associated types of that trait and of those it requires.
     std::vector<associated_type> associated;
+
+    [[nodiscard]] auto is_generic() const -> bool { return !template_parameters.empty(); }
+    // Whether an implementation that leaves out this function, which the trait
+    // provides, has no copy of it: calls find it through the trait.
+    [[nodiscard]] auto is_found_by_trait() const -> bool { return is_constant || is_generic(); }
 };
 
 struct ir_declaration final : declaration_signature {

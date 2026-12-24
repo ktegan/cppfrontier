@@ -7,12 +7,12 @@
 // expect-error: no 'named' can be called as 'named(obj, ...)': argument 1 of 'named' has type 'double', which does not convert to 'const std::string'
 // expect-error: no 'named' can be called as 'named(obj, ...)': 'named' takes 2 arguments, but this call passes 3
 // expect-error: no 'two' can be called as 'obj.two(...)' or 'two(obj, ...)', where the object is 'std::vector<int>'
-// expect-error: ufcs_reason_error.cpp2(19,17): error: no 'third' can be called as 'obj.third(...)' or 'third(obj, ...)', where the object is 'double': divide an integer
+// expect-error: ufcs_reason_error.cpp2(19,22): error: no 'third' can be called as 'obj.third(...)' or 'third(obj, ...)', where the object is 'double': divide an integer
 #include <concepts>
 #include <string>
 #include <vector>
 half: <T: std::integral> (x: T) -> T = x / 2;
-named: (s: std::string, n: int) -> int = s.ssize() as int + n;
+named: (s: std::string, n: int) -> int = unchecked_narrow<int>(s.ssize()) + n;
 two: (x: int) -> int = x;
 two: (x: std::string) -> int = 2;
 third: <T> (x: T) -> T requires std::integral<T> else "divide an integer" = x / 3;

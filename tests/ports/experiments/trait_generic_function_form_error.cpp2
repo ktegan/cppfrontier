@@ -1,0 +1,14 @@
+P: @trait type = { f: <T...: type> (this, x: T...); }
+Q: @trait type = { f: <T: type = int> (this, x: T); }
+R: @trait type = { operator+: <T> (this, x: T) -> T; }
+S: @trait type = { f: <T> (this, x: T) requires std::integral<T>; }
+D: @trait type = { f: <T> (this, x: T); }
+use: (x: dyn_D) = { _ = x; }
+main: () = { }
+
+// docs/experiments/trait.md: generic functions that a trait cannot have.
+// flags: -experiment=trait
+// expect-error: (2,20): error: a template parameter of a trait function cannot be a pack or have a default
+// expect-error: (3,20): error: an operator function of a trait cannot be a template
+// expect-error: (4,20): error: a trait function cannot have a requires clause; bound its template parameters
+// expect-error: (6,10): error: the trait 'D' has no 'dyn_D', since its function 'f' is generic

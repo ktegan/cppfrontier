@@ -167,7 +167,10 @@ entry here is the reference for its exact rules and implementation.
   (`scope_model::bounding_trait`). `T::make()` renders as
   `Trait_functions::make<T>()` (`scope_model::static_trait_function`), and
   `Self` is an associated type without a trait
-  (`associated_type::is_self`). A declaration named like a generated one in the trait's scope is
+  (`associated_type::is_self`). A generic function of a trait is a member
+  template of `Trait_calls` and `Trait_archetype`, and whether `T` has it is
+  asked with the archetypes of its bounds, or `Trait_opaque`, for its template
+  parameters. A declaration named like a generated one in the trait's scope is
   `trait-generated-name`.
   A namespace-scope function template whose template parameters are all
   traits gets a `static_assert` that instantiates it with the archetypes, so

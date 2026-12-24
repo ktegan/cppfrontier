@@ -1,0 +1,8 @@
+lib: namespace = {
+    Sink: @trait type = { put: (inout this, s: std::string); }
+    Show: @trait type = {
+        show: <S: Sink> (this, inout s: S);
+        show_twice: <S: Sink> (this, inout s: S) = { show(s); show(s); }
+        from: <T> (x: T) -> Self;
+    }
+}

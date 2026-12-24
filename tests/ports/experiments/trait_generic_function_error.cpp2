@@ -1,0 +1,18 @@
+Hasher: @trait type = { write: (inout this, x: u64); }
+Hash: @trait type = { feed: <H: Hasher> (this, inout h: H); }
+A: @impl<Hash> type = { }
+B: @impl<Hash> type = { feed: (this, x: int) = { } }
+Wrong: @impl<Hash> type = { feed: <H> (this, h: H, k: int) = { } }
+Good: @impl<Hash> type = { feed: <H: Hasher> (this, inout h: H) = { h.write(1); } }
+use: <T: Hash> (x: T) = { n := 3; x.feed(n); _ = n; }
+main: () = { g: Good = (); s: std::string = "x"; g.feed(s); _ = s; }
+
+// docs/experiments/trait.md: implementations without a generic function of the trait,
+// or with one of other parameters, and calls with a type that its bound rejects.
+// flags: -experiment=trait
+// errors-from: clang
+// expect-error: (3,1): error: static assertion failed: 'A' does not have the function 'feed' of the trait 'Hash'
+// expect-error: (4,1): error: static assertion failed: 'B' does not have the function 'feed' of the trait 'Hash'
+// expect-error: (5,1): error: static assertion failed: 'Wrong' does not have the function 'feed' of the trait 'Hash'
+// expect-error: (7,36): error: no 'feed' accepts these arguments: 'int' does not implement the trait 'Hasher'
+// expect-error: (8,52): error: no 'feed' can be called as 'obj.feed(...)': no 'feed' accepts these arguments: 'std::string' does not implement the trait 'Hasher'

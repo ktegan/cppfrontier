@@ -471,13 +471,13 @@ that caused it.
 | `trait-default-argument` | a trait function parameter with a default argument | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-function-conflict` | a trait with two functions of the same name from different traits, one with `this` and one without, or a constant and another member of a name | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-function-contract` | a trait function with contracts | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `trait-function-form` | a trait function that is a template, a constructor, or an operator that no expression calls | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `trait-function-form` | a trait function that is a template of an unsupported form, a constructor, or an operator that no expression calls | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-function-this` | a trait function with a `this` other than `this` or `inout this` | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-generated-code` | (internal) an @trait that generated code that is not valid Cpp2 |  |
 | `trait-generated-name` | a declaration with a name a trait generates, or named `Self` in a trait | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-generic-parameter` | a trait function parameter without a type, or `forward` | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-member-kind` | a trait member that is not a function, an associated type, a constant or a required trait | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `trait-not-dyn` | the `dyn_Trait` of a trait with a function without `this` or a declaration that names `Self` | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `trait-not-dyn` | the `dyn_Trait` of a trait with a generic function, a function without `this` or a declaration that names `Self` | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-requirement` | a required trait or a bound that is not a trait, or a required trait that requires this one | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-scope` | a trait outside namespace scope | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-template-parameter` | a template parameter of a trait that is a pack, or has a constraint with '&' or '\|' or naming itself or a later one | [experiments/trait.md, Rules](experiments/trait.md#rules) |

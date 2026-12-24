@@ -1,0 +1,42 @@
+// docs/experiments/trait.md: generic functions of a trait that name an associated
+// type, a type of the trait's namespace and a parameter of the trait, that take no
+// `this`, and whose template parameter only the result names.
+// flags: -experiment=trait
+lib: namespace = {
+    Tag: @struct type = { n: int = 5; }
+    Maker: @trait type = {
+        Item: type;
+        item: (this) -> Item;
+
+        pair_with: <U> (this, u: U) -> std::pair<Item, U> = std::make_pair(item(), u);
+        tagged: <U> (this, u: U, t: Tag) -> int = t.n;
+        build: <C> () -> C = C();
+    }
+    More: @trait type = { this: Maker; more: (this) -> int = this.pair_with(3).second; }
+}
+app: namespace = {
+    using lib::Maker;
+    W: @impl<lib::Maker> @impl<lib::More> @struct type = { Item: type == int; item: (this) -> int = 7; }
+    run: () = {
+        w: W = ();
+        p := w.pair_with(std::string("s"));
+        std::cout << p.first << p.second << w.tagged(1, lib::Tag()) << w.more() << W::build<int>() << "\n";
+    }
+}
+Extend: @trait <A> type = { extend: <I> (inout this, items: I) -> int; first: <I> (this, a: A, i: I) -> A; }
+Bag: @impl<Extend<int>> @struct type = {
+    n: int = 0;
+    extend: <I> (inout this, items: I) -> int = { for items do (x) { n += x; } return n; }
+    first: <I> (this, a: int, i: I) -> int = a;
+}
+Ext_vec: @impl<Extend<int>, std::vector<int>> type = {
+    extend: <I> (inout v: std::vector<int>, items: I) -> int = { for items do (x) { v.push_back(x); } return unchecked_narrow<int>(v.ssize()); }
+    first: <I> (v: std::vector<int>, a: int, i: I) -> int = a;
+}
+grow: <T: Extend<int>> (inout t: T) -> int = { v: std::vector<int> = (1, 2, 3); return t.extend(v); }
+main: () = {
+    app::run();
+    b: Bag = ();
+    v: std::vector<int> = ();
+    n := grow(b); _ = b; std::cout << n << grow(v) << v.extend(v) << v.first(9, "x") << "\n";
+}
