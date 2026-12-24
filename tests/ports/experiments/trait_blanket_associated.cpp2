@@ -1,0 +1,18 @@
+// Experiment trait: an implementation for each type that implements a trait with an
+// associated type.
+// flags: -experiment=trait
+Iterator: @trait type = {
+    Item: type;
+    next: (inout this) -> std::optional<Item>;
+}
+Extra: @trait type = {
+    this: Iterator;
+    count: (inout this) -> int = { n := 0; while next().has_value() { n++; } return n; }
+    last: (inout this) -> std::optional<Item> = { r: std::optional<Item> = (); while true { v := next(); if !v { break; } r = v; } return r; }
+}
+Extra_all: @impl<Extra, I> <I: Iterator> type = { Item: type == I::Item; }
+Count: @struct @impl<Iterator> type = { n: int = 0; Item: type == int;
+    next: (inout this) -> std::optional<int> = { if n == 4 { return (); } n++; return n; } }
+Twice: @struct @impl<Iterator> <I: Iterator> type = { i: I; Item: type == I::Item;
+    next: (inout this) -> std::optional<Item> = { _ = i.next(); return i.next(); } }
+main: () = { a := Count(); b := Count(); c: Twice<Count> = (Count()); std::cout << a.count() << b.last().value() << c.count() << "\n"; _ = a; _ = b; _ = c; }

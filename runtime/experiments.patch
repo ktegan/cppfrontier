@@ -1449,7 +1449,7 @@
      }
      else {
          return as_<C>(x);
-@@ -4041,6 +4805,87 @@
+@@ -4041,6 +4805,94 @@
      }
  }
  
@@ -1469,6 +1469,13 @@
 +#else
 +    #define CPP2_UFCS_NO_DANGLING
 +#endif
++
++//  The parameter that tells an implementation of a trait (experiment 'trait')
++//  apart from the others, so that none is a better match for a call
++template<string_util::fixed_string>
++struct implementation {
++    constexpr implementation(int) noexcept {}
++};
 +
 +//  The kinds of UFCS call: CPP2_UFCS_NONLOCAL, which lowering writes where a
 +//  call that no form takes must not be viable (in a requires-expression or
@@ -1537,7 +1544,7 @@
  } // impl
  
  
-@@ -4060,7 +4905,6 @@
+@@ -4060,7 +4912,6 @@
  //-----------------------------------------------------------------------
  //
  
@@ -1545,7 +1552,7 @@
  #define CPP2_UFCS_IDENTITY(...)  __VA_ARGS__
  #define CPP2_UFCS_REMPARENS(...) __VA_ARGS__
  
-@@ -4090,68 +4934,42 @@
+@@ -4090,68 +4941,42 @@
      #endif
  #endif
  
@@ -1637,7 +1644,7 @@
  
  
  //  GCC 10 doesn't support 'requires' in forward declarations in some cases
-@@ -4159,7 +4977,7 @@
+@@ -4159,7 +4984,7 @@
  //  Diagnostic: static_assert the other cases that can't be worked around
  #if !defined(__clang__) && defined(__GNUC__) && __GNUC__ == 10
      #define CPP2_REQUIRES(...) /* empty */

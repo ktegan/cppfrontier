@@ -1,0 +1,11 @@
+// Experiment trait: a header's implementations, for types that the program declares.
+// flags: -experiment=trait
+#include "trait_blanket_header.h2"
+Sq: @struct @impl<Area> type = { s: double = 2.0; area: (this) -> double = s * s; }
+Area_opt: @impl<Area, std::optional<T>> <T: Area> type = { area: (o: std::optional<T>) -> double = { if o { return o*.area(); } return 0.0; } }
+main: () = {
+    v: std::vector<std::optional<Sq>> = ();
+    v.push_back(Sq());
+    v.push_back(Sq(3.0));
+    std::cout << v.describe() << " " << Sq().describe() << "\n";
+}

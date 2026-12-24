@@ -29,6 +29,7 @@ struct trait_parameter final {
 
 // A trait, or an instance of a generic one, `Into<int>`.
 struct trait_info final {
+    symbol_id symbol = invalid_symbol;
     std::string name;
     // `::geo::Shape`.
     std::string qualified_name;
@@ -65,6 +66,10 @@ struct trait_table final {
     std::set<impl_key> undeclared;
     // Each `@impl` of a trait for a type that an earlier one implements it for.
     std::set<impl_key> repeated;
+    // For each `@impl<Trait, Type>` that is a template, the archetypes of the
+    // traits that bound its parameters, for which it is checked; empty if a
+    // parameter has none.
+    std::map<symbol_id, std::vector<std::string>> archetypes;
 
     [[nodiscard]] auto named_by(const ir_declaration& type, std::size_t index) const
         -> const trait_info*;

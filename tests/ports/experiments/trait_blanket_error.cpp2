@@ -1,0 +1,13 @@
+// Experiment trait: rejected templates that implement a trait.
+// flags: -experiment=trait
+// expect-error: an implementation of 'Print' for every type 'T' must be declared in the namespace of the trait
+// expect-error: the template parameter 'U' of 'P2' must be named by 'Print' or 'std::vector<T>', which tell its value
+// expect-error: an '@impl<Trait, Type>' that is a template must name a trait, not a concept
+// expect-error: an '@impl<Trait, Type>' cannot be in a template
+Show: @trait type = { show: (this) -> std::string; }
+Print: @trait type = { print: (this); }
+geo: namespace = { P1: @impl<Print, T> <T: Show> type = { print: (x: T) = { _ = x; } } }
+P2: @impl<Print, std::vector<T>> <T: Show, U> type = { print: (x: std::vector<T>) = { _ = x; } }
+P5: @impl<Print, std::vector<T>> <T: Show> type = { print: (x: std::vector<int>) = { _ = x; } }
+P6: @impl<std::integral, std::vector<T>> <T: Show> type = { }
+H: <T> type = { P7: @impl<Print, std::vector<T>> type = { print: (x: std::vector<T>) = { _ = x; } } }

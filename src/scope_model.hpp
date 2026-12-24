@@ -187,11 +187,13 @@ public:
     // parameter `I`, then one of the trait that bounds `Item`, and so on.
     [[nodiscard]] auto associated_types(const type_id& name, scope_point point) const
         -> std::vector<associated_type>;
-    // The template arguments, `int`, of the generic trait declaring `function`
-    // where `Into<int>` or a trait requiring it bounds the type `type`, a
-    // template parameter, an associated type, or `_ is Into<int>`; else empty.
-    [[nodiscard]] auto trait_arguments(const type_id& type, std::string_view function,
-                                       scope_point point) const -> std::string;
+    // The function `function` of the trait that bounds the type `type`, a
+    // template parameter, an associated type, or `_ is Into<int>`, with the
+    // arguments of its trait there, `int`; the first of several, without
+    // arguments for instances of a generic trait that the arguments of a call
+    // tell apart.
+    [[nodiscard]] auto bounding_trait(const type_id& type, std::string_view function,
+                                      scope_point point) const -> std::optional<trait_function>;
     // The entries of the overload set that `lookup` finds `name` in: those
     // declared with its name in its scope and, for an unqualified name found
     // at namespace scope, the members of the namespaces nominated there.
@@ -501,11 +503,6 @@ private:
     // clause, after `bound`.
     [[nodiscard]] static auto bounds_of(const entry& parameter, std::string_view type,
                                         const trait_instance& bound) -> std::vector<trait_instance>;
-    // The function `function` of the trait that bounds the type `type`, with
-    // the arguments of its trait there; the first of several, without arguments
-    // for instances of a generic trait that the arguments of a call tell apart.
-    [[nodiscard]] auto bounding_trait(const type_id& type, std::string_view function,
-                                      scope_point point) const -> std::optional<trait_function>;
     // The Cpp1 declaration of `declaration` of an included header in `scope`.
     auto included_cpp1(const ir_declaration& declaration, std::size_t scope)
         -> const cpp1_model::declaration&;

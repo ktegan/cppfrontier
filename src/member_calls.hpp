@@ -71,6 +71,9 @@ struct member_call final {
     // The arguments of the generic trait that bounds the type of `x`, which
     // choose its implementation: `int` for an `x` of a type `T: Into<int>`.
     std::string trait_arguments;
+    // Whether the call is of the only one of `trait_functions`, whose trait
+    // bounds the type of `x`, even where `x` has a member `f`.
+    bool is_bounded = false;
 };
 
 // Whether `value` is an object or parameter that no call can name: one of

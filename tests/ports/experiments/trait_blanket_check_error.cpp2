@@ -1,0 +1,18 @@
+// Experiment trait: an implementation that is a template is checked where it is
+// declared, for types that have only what the traits that bound its parameters say.
+// flags: -experiment=trait
+// errors-from: clang
+// expect-error: no 'shw' can be called as 'obj.shw(...)' or 'shw(obj, ...)', where the object is 'const Show_archetype'
+// expect-error: 'std::deque<T>' does not have the function 'show' of the trait 'Show'
+// expect-error: 'std::deque<T>' implements 'Loud', so it must also implement 'Print'
+// expect-error: the first parameter of this function must have the type the trait is implemented for, 'std::vector<T>'
+Show: @trait type = { show: (this) -> std::string; }
+Print: @trait type = { print: (this); }
+Eq: @trait <T> type = { eq: (this, o: T) -> bool; }
+Loud: @trait type = { this: Print; loud: (this) -> int; }
+P3: @impl<Print, std::list<T>> <T: Show> type = { print: (x: std::list<T>) = { for x do (e) { std::cout << e.shw(); } } }
+P4: @impl<Show, std::deque<T>> <T: Show> type = { }
+P8: @impl<Eq<int>, std::set<T>> <T> type = { }
+P9: @impl<Loud, std::deque<T>> <T: Show> type = { loud: (x: std::deque<T>) -> int = 1; }
+P6: @impl<Show, std::vector<T>> <T: Show> type = { show: (x: std::vector<int>) -> std::string = "v"; }
+main: () = { }

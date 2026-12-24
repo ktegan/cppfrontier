@@ -1,0 +1,9 @@
+// Experiment trait: traits with the names that the translator gives the types of a trait.
+// flags: -experiment=trait
+Show_any: @trait type = { show: (this) -> std::string; }
+Mark_archetype: @trait type = { }
+Print: @trait type = { print: (this); }
+Print_shown: @impl<Print, T> <T: Show_any> type = { print: (x: T) = { std::cout << x.show() << "\n"; } }
+Show_marked: @impl<Show_any, T> <T: Mark_archetype> type = { show: (_: T) -> std::string = "marked"; }
+M: @struct @impl<Mark_archetype> type = { i: int = 0; }
+main: () = { M().print(); }

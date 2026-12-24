@@ -1,0 +1,8 @@
+// Experiment trait: a call on an object of a type that a trait bounds calls the
+// implementation; another call, a member of the type first.
+// flags: -experiment=trait
+Show: @trait type = { show: (this) -> std::string; }
+A: @impl<Show, T> <T> type = { show: (_: T) -> std::string = "any"; }
+P: @struct type = { x: int = 0; show: (this) -> std::string = "own"; }
+f: <T: Show> (x: T) -> std::string = x.show();
+main: () = { std::cout << 3.show() << P().show() << f(P()) << f("abc") << f(:std::vector<int> = (1, 2)) << "\n"; }

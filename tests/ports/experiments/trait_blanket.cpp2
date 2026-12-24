@@ -1,0 +1,37 @@
+// Experiment trait: implementations for each type that implements another trait,
+// for pointers and containers of such types, and for `dyn_` types.
+// flags: -experiment=trait
+#include <complex>
+Show: @trait type = { show: (this) -> std::string; }
+Print: @trait type = { print: (this); }
+Print_shown: @impl<Print, T> <T: Show> type = { print: (x: T) = { std::cout << "<" << x.show() << ">"; } }
+PrintExt: @trait type = { this: Print; thrice: (this) = { print(); print(); print(); } }
+PrintExt_all: @impl<PrintExt, T> <T: Print> type = { }
+Show_int: @impl<Show, int> type = { show: (x: int) -> std::string = "(x)$"; }
+Show_num: @impl<Show, std::complex<T>> <T: std::floating_point> type = { show: (x: std::complex<T>) -> std::string = "c(x.real())$"; }
+Show_ptr: @impl<Show, *T> <T: Show> type = { show: (x: *T) -> std::string = "*" + x*.show(); }
+Show_map: @impl<Show, std::map<K, V>> <K: Show, V: Show> type = {
+    show: (m: std::map<K, V>) -> std::string = { r: std::string = ""; for m do (e) { r += e.first.show() + ":" + e.second.show() + " "; } return r; }
+}
+D: type = { this: std::vector<int> = (); operator=: (out this) = { } }
+Show_vec: @impl<Show, std::vector<T>> <T: Show> type = { show: (x: std::vector<T>) -> std::string = "n(x.ssize())$"; }
+all: <T: PrintExt> (x: T) = x.thrice();
+main: () = {
+    3.thrice();
+    m: std::map<int, std::map<int, int>> = ();
+    m[1][2] = 3;
+    all(m);
+    c: std::complex<double> = (1.5, 2.0);
+    c.print();
+    i := 7;
+    (i&).print();
+    d: D = ();
+    d.thrice();
+    s: dyn_Show = 4;
+    s.thrice();
+    p: dyn_Print = m;
+    p.thrice();
+    e: dyn_PrintExt = i;
+    all(e);
+    std::cout << "\n";
+}

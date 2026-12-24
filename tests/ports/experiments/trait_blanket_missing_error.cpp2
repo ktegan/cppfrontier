@@ -1,0 +1,10 @@
+// Experiment trait: a type that an implementation for other types does not cover.
+// flags: -experiment=trait
+// errors-from: clang
+// expect-error: no 'f' accepts these arguments: 'int' does not implement the trait 'Print'
+// expect-error: no 'print' can be called
+Show: @trait type = { show: (this) -> std::string; }
+Print: @trait type = { print: (this); }
+P1: @impl<Print, T> <T: Show> type = { print: (x: T) = { std::cout << x.show(); } }
+f: <T: Print> (x: T) = x.print();
+main: () = { f(3); 4.print(); }

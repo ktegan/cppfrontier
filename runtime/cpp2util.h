@@ -4822,6 +4822,13 @@ constexpr auto bound_value( X& x ) -> decltype(auto) {
     #define CPP2_UFCS_NO_DANGLING
 #endif
 
+//  The parameter that tells an implementation of a trait (experiment 'trait')
+//  apart from the others, so that none is a better match for a call
+template<string_util::fixed_string>
+struct implementation {
+    constexpr implementation(int) noexcept {}
+};
+
 //  The kinds of UFCS call: CPP2_UFCS_NONLOCAL, which lowering writes where a
 //  call that no form takes must not be viable (in a requires-expression or
 //  clause, or a namespace-scope function object), and CPP2_UFCS, whose kind

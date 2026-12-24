@@ -2978,12 +2978,19 @@ private:
         const auto decided = call_of(node);
         const auto fallbacks = decided && options_.scopes != nullptr
             ? fallback_functions(*decided, *options_.scopes) : std::vector<const scope_model::entry*>{};
+        auto template_arguments = std::string{};
         if (decided && !decided->trait_arguments.empty()) {
             const auto arguments = render_cpp1_type(parse_type(template_instance("T", {}, decided->trait_arguments)),
                                                     &options_.lowering());
-            name += arguments.substr(arguments.find('<'));
-            macro += "_TEMPLATE";
+            template_arguments = arguments.substr(arguments.find('<'));
+            name += template_arguments;
         }
+        if (decided && decided->is_bounded && !fallbacks.empty()) {
+            if (has_template_arguments(member)) template_arguments = name.substr(name.find('<'));
+            return ufcs_macro(callee, hidden_function_name(*fallbacks.front(), *options_.scopes)) + template_arguments +
+                "(" + object + after_object(call_arguments(node, true)) + ")";
+        }
+        if (!template_arguments.empty()) macro += "_TEMPLATE";
         else if (is_allocation(member) || has_template_arguments(member)) macro += "_TEMPLATE";
         if (macro == "CPP2_UFCS" && calls_object(node)) macro += "_OBJECT";
         else if (options_.nonlocal || requirements_ > 0) macro += "_NONLOCAL";

@@ -15,6 +15,9 @@ geo: namespace = {
         both: (this) -> std::pair<T, T> = (into(), this.into());
     }
     Unit: @struct type = { v: int = 4; }
+    U: @impl<Into<Unit>, int> type = {
+        into: (i: int) -> Unit = Unit(i);
+    }
 }
 Show: @trait type = { show: (this) -> std::string; }
 Source: @trait type = {
@@ -33,9 +36,6 @@ Src: @struct @impl<geo::Into<Num>> @impl<Source> type = {
 }
 P: @struct @impl<Pipe<Num, std::vector<int>>> type = {
     pipe: (this, x: Num) -> std::vector<int> = :std::vector<int> = (x.n, x.n);
-}
-U: @impl<geo::Into<geo::Unit>, int> type = {
-    into: (i: int) -> geo::Unit = geo::Unit(i);
 }
 conv: <T, W: geo::Into<T>> (w: W) -> T = w.into();
 shown: <T: Show, W: geo::Into<T>> (w: W) -> std::string = w.into().show();

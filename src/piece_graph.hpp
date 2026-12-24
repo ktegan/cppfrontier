@@ -131,8 +131,10 @@ private:
     auto add_binding_edges() -> void;
     // A piece follows a using-directive before it in a namespace that encloses it.
     auto add_directive_edges() -> void;
-    // The declarations a trait generates, which check by unqualified calls that a
-    // type has its functions, need the functions of its givens.
+    // Fills `implementations_`.
+    auto index_implementations() -> void;
+    // An implementation of a trait needs its type, and the functions a trait
+    // adds to a type need the associated types they name.
     auto add_trait_edges() -> void;
     // A piece needs the namespace-scope operator functions it may call, which its
     // bindings do not show: defined to evaluate a constant, and in a function's
@@ -339,6 +341,10 @@ private:
     std::unordered_map<const ir_declaration*, const ir_declaration*> type_of_member_;
     std::vector<std::tuple<std::size_t, const ir_declaration*, const ir_declaration*>> held_in_piece_;
     std::unordered_map<symbol_id, const ir_declaration*> declaration_of_;
+    // The pieces of the functions that declare the implementations of a trait.
+    std::unordered_map<symbol_id, std::set<std::size_t>> implementations_;
+    // Those of the traits that included headers declare.
+    std::set<std::size_t> header_implementations_;
     std::multimap<std::string, std::size_t> deduced_;
     // Objects keep their order, which is their order of initialization.
     std::vector<std::size_t> objects_;

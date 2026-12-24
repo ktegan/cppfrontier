@@ -260,6 +260,7 @@ auto piece_graph::add_binding_edges() -> void {
         });
         return result;
     }();
+    index_implementations();
     // The type that holds each member, and the function objects each type's
     // template head calls.
     ir_detail::visit_declarations(declarations_, [&](const ir_declaration& value) {
@@ -368,40 +369,24 @@ auto piece_graph::add_directive_edges() -> void {
     }
 }
 
-auto piece_graph::add_trait_edges() -> void {
-    // A trait's concept and the templates for the types implementing it, as
-    // `Trait_calls`, by which it checks a type, need the function
-    // `__cpp2_implements` of each `@impl<Trait, Type>`, whose signature names
-    // the trait's archetype, which begins where they do, and the type that
-    // declares it, complete.
-    auto users = std::map<std::pair<std::uint32_t, std::uint32_t>, std::vector<std::size_t>>{};
-    for (std::size_t index = 0; index < pieces.size(); ++index) {
-        if (pieces[index].declaration != nullptr && !pieces[index].is_definition() &&
-            std::ranges::find(pieces[index].declaration->template_parameters, "__cpp2_T",
-                              &template_parameter::name) !=
-                pieces[index].declaration->template_parameters.end()) {
-            users[line_column(pieces[index].declaration->span.begin)].push_back(index);
-        }
-    }
-    for (const auto& [declaration, leaf] : leaf_of_) {
-        if (declaration != leaf || !declaration->is_generated || declaration->name != "__cpp2_implements") {
-            continue;
-        }
+auto piece_graph::index_implementations() -> void {
+    for (const auto& [declaration, _] : leaf_of_) {
+        if (declaration->implementation == invalid_symbol) continue;
         const auto function = provider(*declaration, binding_need::declared);
         if (function == dependency_graph::none) continue;
-        for (const auto& binding : bindings_.of(declaration->symbol)) {
-            const auto target = binding.target == nullptr ? declaration_of_.end()
-                                                          : declaration_of_.find(binding.target->symbol);
-            if (target == declaration_of_.end() || binding.piece != binding_piece::signature) continue;
-            if (has_metaclass(*target->second, "impl") &&
-                line_column(target->second->span.begin) == line_column(declaration->span.begin)) {
-                add_edge(function, provider(*target->second, binding_need::complete), binding_need::complete);
-            }
-            else if (const auto found = users.find(line_column(target->second->span.begin));
-                     found != users.end() && target->second->is_generated) {
-                for (const auto user : found->second) add_edge(user, function, binding_need::declared);
-            }
-        }
+        implementations_[declaration->trait].insert(function);
+        if (!declaration_of_.contains(declaration->trait)) header_implementations_.insert(function);
+    }
+}
+
+auto piece_graph::add_trait_edges() -> void {
+    // The function that declares an implementation needs its type complete.
+    for (const auto& [declaration, _] : leaf_of_) {
+        const auto type = declaration_of_.find(declaration->implementation);
+        if (declaration->implementation == invalid_symbol || type == declaration_of_.end()) continue;
+        const auto function = provider(*declaration, binding_need::declared);
+        if (function == dependency_graph::none) continue;
+        add_edge(function, provider(*type->second, binding_need::complete), binding_need::complete);
     }
     // The functions that a trait adds to a type have types that may name the
     // associated types of the type's own ones, `Iterator_Item<Item>`, which
@@ -2023,6 +2008,12 @@ auto piece_graph::add_bound_edges(std::size_t from, const ir_declaration& value,
         }
         const auto step = chain<symbol_id>::step{followed, entry.symbol};
         if (!step.entered()) return;
+        // What names a trait's concept, or a template for the types that
+        // implement it, may need any implementation of the trait.
+        if (const auto found = implementations_.find(target.trait);
+            target.implementation == invalid_symbol && found != implementations_.end()) {
+            for (const auto function : found->second) add_edge(from, function, binding_need::declared, true);
+        }
         // Checking a constraint evaluates what its concept names.
         if (is_concept(target)) {
             for (const auto& binding : bindings_.of(target.symbol)) {
@@ -2043,6 +2034,16 @@ auto piece_graph::add_bound_edges(std::size_t from, const ir_declaration& value,
                      return binding.target != held || binding.held_softly;
                  }));
         }
+    };
+    // A template or function of an included header may need any
+    // implementation of a header's trait.
+    const auto add_header_implementations = [&](const scope_model::entry* target) {
+        if (target == nullptr || !target->included ||
+            !(target->is_template || target->kind == scope_model::entry_kind::function ||
+              target->kind == scope_model::entry_kind::concept_declaration)) {
+            return;
+        }
+        for (const auto function : header_implementations_) add_edge(from, function, binding_need::declared, true);
     };
     const auto calls = named_calls(value);
     // A function's definition holds no default argument.
@@ -2105,6 +2106,7 @@ auto piece_graph::add_bound_edges(std::size_t from, const ir_declaration& value,
             add_object_call(from, binding);
         }
         if (binding.kind != binding_kind::declaration || binding.target == nullptr) {
+            add_header_implementations(binding.target);
             // A using-declaration or namespace alias here of what an included
             // header declares.
             if (binding.name->found != nullptr && binding.name->found != binding.target) {

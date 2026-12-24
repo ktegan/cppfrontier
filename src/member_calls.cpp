@@ -170,9 +170,18 @@ auto decide_member_call(const member_call_site& site, const scope_model& scopes,
         auto call = ufcs(found != nullptr && function != nullptr && function->kind == kind::function
             ? hidden_function(site, *function, site.operands(), scopes, point) : nullptr);
         call.trait_functions = std::move(trait_functions);
-        if (!site.templated && site.receiver.type != nullptr) {
-            call.trait_arguments = scopes.trait_arguments(*site.receiver.type, site.name,
-                site.receiver.point.valid() ? site.receiver.point : point);
+        const auto bound = site.receiver.type == nullptr ? std::nullopt
+            : scopes.bounding_trait(*site.receiver.type, site.name,
+                                    site.receiver.point.valid() ? site.receiver.point : point);
+        if (bound) {
+            if (!site.templated) call.trait_arguments = bound->trait.arguments;
+            // A trait that bounds the type of `x` chooses the implementation,
+            // not a member that `x` may have too.
+            if (call.trait_functions.size() == 1 && call.hidden == nullptr && !bound->is_static &&
+                site.operands() == std::pair{bound->parameters.size() + 1, std::size_t{0}}) {
+                call.kind = call_kind::free;
+                call.is_bounded = true;
+            }
         }
         return call;
     }

@@ -1,0 +1,16 @@
+// Experiment trait: implementations declared after what needs them, to compile a
+// type or a constant, and before their trait.
+// flags: -experiment=trait
+Wrapper: @struct <T: Show> type = { t: T; }
+A: @struct type = { x: Wrapper<int> = (3); y: Wrapper<std::vector<int>> = (:std::vector<int> = (1, 2)); }
+n: int == kind<std::vector<int>>();
+kind: <T> () -> int == { if constexpr Show<T> { return 1; } return 2; }
+size: <T: Show> () -> int == 5;
+Arr: @struct type = { a: std::array<int, size<std::vector<X>>()> = (); }
+Show_vector: @impl<Show, std::vector<T>> <T: Show> type = { show: (v: std::vector<T>) -> std::string = "v" + v[0].show(); }
+Show_int: @impl<Show, int> type = { show: (x: int) -> std::string = "(x)$"; }
+Show_x: @impl<Show, X> type = { show: (x: X) -> std::string = "X" + x.with(3); }
+X: @struct type = { i: int = 0; with: <T: Show> (this, t: T) -> std::string = t.show(); }
+Show: @trait type = { show: (this) -> std::string; }
+main: () = { a: A = (); std::cout << a.x.t.show() << a.y.t.show() << n << a_size() << X().show() << "\n"; }
+a_size: () -> i64 = { a: Arr = (); return a.a.ssize(); }

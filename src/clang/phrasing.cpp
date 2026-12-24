@@ -179,6 +179,11 @@ const auto runtime_codes = std::set<std::string, std::less<>>{
     "mixed-sign-comparison", "move-argument-held", "move-only-held", "reference-without-initializer",
     "ufcs-no-viable"};
 
+// Whether several implementations of a trait match a type.
+auto is_implemented_repeatedly(const clang_report_group& group) -> bool {
+    return note_with(group, "call to '__cpp2_implements' is ambiguous") != nullptr;
+}
+
 auto static_assertion(const clang_report_group& group, node_kind) -> phrased {
     const auto& message = group.primary.message;
     static const auto coded = std::regex{R"(cpp2:([a-z0-9]+(-[a-z0-9]+)*): )"};
@@ -190,6 +195,11 @@ auto static_assertion(const clang_report_group& group, node_kind) -> phrased {
     const auto text = group.primary.id == diag::err_static_assert_requirement_failed
         ? argument(group.primary, 2) : argument(group.primary, 1);
     if (!text.empty()) {
+        static const auto implementation = std::regex{R"(^an implementation of ('.*' for '.*') must be )"};
+        if (is_implemented_repeatedly(group) && std::regex_search(text, match, implementation)) {
+            return {.code = "impl-repeated",
+                    .message = "another implementation of " + match.str(1) + " is declared, and neither goes before the other"};
+        }
         return {.code = "static-assertion", .message = "static assertion failed: " + text, .notes_explain = true};
     }
     return {.code = "static-assertion", .message = message, .clang_text = true, .notes_explain = true};
@@ -218,13 +228,20 @@ auto unsatisfied(const clang_report_group& group) -> std::string {
     // `Trait_implemented` holds for the types that implement `Trait`.
     static const auto plain = std::regex{R"(('[^']*') does not satisfy '(?:::)?(.*)_implemented')"};
     static const auto generic = std::regex{R"('(?:::)?(.*)_implemented<(.*)>' evaluated to false)"};
+    auto first = std::string{};
+    const auto described = [&](const std::string& type, const std::string& trait) {
+        return is_implemented_repeatedly(group)
+            ? "several implementations of the trait '" + trait + "' match " + type
+            : type + " does not implement the trait '" + trait + "'";
+    };
     for (const auto& note : group.notes) {
         if (note.message.find("does not satisfy") != std::string::npos ||
             note.message.find("evaluated to false") != std::string::npos) {
             const auto text = note.message.starts_with("because ") ? note.message.substr(8) : note.message;
+            if (first.empty()) first = text;
             auto match = std::smatch{};
             if (std::regex_search(text, match, plain)) {
-                return match.str(1) + " does not implement the trait '" + match.str(2) + "'";
+                return described(match.str(1), match.str(2));
             }
             if (std::regex_search(text, match, generic)) {
                 const auto type = parse_type(match.str(1) + "<" + match.str(2) + ">");
@@ -232,14 +249,13 @@ auto unsatisfied(const clang_report_group& group) -> std::string {
                 if (arguments.size() > 1) {
                     const auto implementing = arguments.front();
                     arguments.erase(arguments.begin());
-                    return "'" + implementing + "' does not implement the trait '" +
-                        template_instance(match.str(1), {}, joined_arguments(arguments)) + "'";
+                    return described("'" + implementing + "'",
+                                     template_instance(match.str(1), {}, joined_arguments(arguments)));
                 }
             }
-            return text;
         }
     }
-    return "a constraint is not satisfied";
+    return first.empty() ? "a constraint is not satisfied" : first;
 }
 
 auto no_viable_call(const clang_report_group& all, node_kind) -> phrased {
@@ -302,6 +318,17 @@ auto table() -> const std::map<unsigned, phrase_function>& {
             }
             return {.code = "impl-repeated",
                     .message = "this implements a trait for a type a second time, with arguments that name the same types"};
+        }},
+        // As for `@impl<Show, T> <T: Print>` and `@impl<Print, T> <T: Show>`.
+        {diag::err_constraint_depends_on_self, [](const clang_report_group& group, node_kind) -> phrased {
+            static const auto trait = std::regex{R"((?:const (\S+)_archetype|'([^'<]+)_implemented<).* depends on itself)"};
+            auto match = std::smatch{};
+            if (!std::regex_search(group.primary.message, match, trait)) {
+                return {.code = "compiler-error", .message = group.primary.message, .clang_text = true, .notes_explain = true};
+            }
+            return {.code = "impl-recursive",
+                    .message = "whether a type implements the trait '" + match.str(match[1].matched ? 1 : 2) +
+                        "' depends on itself: an implementation for each type that implements a trait needs that one"};
         }},
         {diag::err_ovl_no_viable_object_call, [](const clang_report_group& group, node_kind) -> phrased {
             // A namespace-scope UFCS call, which has no static assertion.

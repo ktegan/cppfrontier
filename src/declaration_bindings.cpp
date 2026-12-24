@@ -247,6 +247,9 @@ public:
         // macros it names, each looked up where the macro is named.
         const auto add = [&](std::size_t owner, const name_resolution& value, const context_range& part,
                              scope_point point) {
+            // The implementations of a trait are found by its archetype
+            // (`piece_graph::index_implementations`), not by their common name.
+            if (value.name == "__cpp2_implements") return;
             owned.emplace_back(owner, bind_one(value, part, point), part.condition);
             if (value.target != nullptr || !cpp1_.macros.contains(value.name)) return;
             auto seen = std::set<std::string_view>{value.name};

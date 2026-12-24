@@ -1,0 +1,9 @@
+// Experiment trait: implementations that need each other.
+// flags: -experiment=trait
+// errors-from: clang
+// expect-error: whether a type implements the trait 'Show' depends on itself
+Show: @trait type = { show: (this) -> std::string; }
+Print: @trait type = { print: (this) -> std::string; }
+A: @impl<Show, T> <T: Print> type = { show: (x: T) -> std::string = x.print(); }
+B: @impl<Print, T> <T: Show> type = { print: (x: T) -> std::string = x.show(); }
+main: () = { std::cout << 3.show(); }

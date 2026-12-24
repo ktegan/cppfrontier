@@ -138,7 +138,11 @@ entry here is the reference for its exact rules and implementation.
   take the instance first. Each implementation declares a function
   `__cpp2_implements` of the trait's archetype and the type, which overload
   resolution finds by argument-dependent lookup, so an implementation is in
-  the namespace of the trait or of the type. It returns the
+  the namespace of the trait or of the type. One that is a template,
+  `@impl<Print, T> <T: Show>`, declares a function template that deduces its
+  parameters from the type. The function's last parameter,
+  `cpp2::impl::implementation<"X">`, differs for each implementation, so that two
+  for a type are ambiguous. It returns the
   `std::type_identity` of the type that has the implementation's members.
   All else is generated as Cpp2: the concept `Trait_implemented` asks for that
   function; the concept `Trait` asks also `Trait_calls<T>` whether `T` has the
@@ -157,10 +161,10 @@ entry here is the reference for its exact rules and implementation.
   implementing type, `Into_calls<T, int>`, and `ir.hpp`'s `trait_instance` is
   such a trait with its arguments. `__cpp2_implements` then returns the identity
   of a `std::tuple` of the implementation and `Trait_calls`, and `Trait_only<T>`
-  finds the only one for `T` by an argument `Trait_any`, which converts to a
-  pointer to each archetype. A call on a type that a generic trait bounds
-  passes the bound's arguments, `into<int>`
-  (`scope_model::trait_arguments`). `T::make()` renders as
+  finds the only one for `T` by an argument `Trait_any`, for which each
+  implementation has an overload. A call on an object whose type a trait bounds
+  is of the trait's function, with the bound's arguments, `into<int>`
+  (`scope_model::bounding_trait`). `T::make()` renders as
   `Trait_functions::make<T>()` (`scope_model::static_trait_function`), and
   `Self` is an associated type without a trait
   (`associated_type::is_self`). A declaration named like a generated one in the trait's scope is
@@ -173,7 +177,7 @@ entry here is the reference for its exact rules and implementation.
   type, or within one, of an object, parameter, return value or type alias is
   `trait-as-type`. Touches `src/trait_metafunction.cpp`, `src/reflection.cpp`,
   `src/parser.cpp` (`Item: type;`), `src/scope_model.cpp`, `src/member_calls.cpp`,
-  `src/piece_graph.cpp` (`add_trait_edges`) and `src/cpp1_expression_renderer.cpp`.
+  `src/piece_graph.cpp` (`index_implementations`) and `src/cpp1_expression_renderer.cpp`.
 - [`try-operator`](experiments/try-operator.md) (none): a postfix `e?` unwraps a `std::expected` or
   `std::optional` and returns `cpp2::try_failure(e)` (`std::unexpected` of
   the error, or `std::nullopt`) from the enclosing function when there is no

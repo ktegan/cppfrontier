@@ -95,7 +95,7 @@ TEST_CASE("@trait generates a concept, an archetype and a dyn type", "[experimen
           != std::string::npos);
     CHECK(cpp1.find("requires (__cpp2_T& __cpp2_self, double const& __cpp2_arg0) { "
                     "__cpp2_self.scale(__cpp2_arg0); }") != std::string::npos);
-    CHECK(cpp1.find("{ decltype(__cpp2_implements(__cpp2_trait, __cpp2_type))::type::area(__cpp2_self) }")
+    CHECK(cpp1.find("{ decltype(__cpp2_implements(__cpp2_trait, __cpp2_type, 0))::type::area(__cpp2_self) }")
           != std::string::npos);
     // The implementations are declared before the code that looks for them.
     const auto calls = cpp1.find("template<typename __cpp2_T> struct Shape_calls {");
@@ -103,7 +103,7 @@ TEST_CASE("@trait generates a concept, an archetype and a dyn type", "[experimen
     REQUIRE(calls != std::string::npos);
     REQUIRE(implements != std::string::npos);
     CHECK(implements < calls);
-    CHECK(cpp1.find("[[maybe_unused]] friend auto __cpp2_implements(::Shape_archetype const*, Circle const*) -> std::type_identity<Circle> { return {}; }")
+    CHECK(cpp1.find("template<typename...> [[maybe_unused]] friend auto __cpp2_implements(::Shape_archetype const*, Circle const*, cpp2::impl::implementation<\"::Circle\">) -> std::type_identity<Circle> { return {}; }")
           != std::string::npos);
     CHECK(cpp1.find("struct Shape_archetype {\n#line 2\n[[nodiscard]] auto area() const& -> double;")
           != std::string::npos);
@@ -231,10 +231,10 @@ TEST_CASE("a call takes the arguments of a generic trait from the bound", "[expe
         for (auto at = result.cpp1.find(text); at != std::string::npos; at = result.cpp1.find(text, at + 1)) ++found;
         return found;
     };
-    CHECK(count("CPP2_UFCS_TEMPLATE(into<int>)") == 4);
-    CHECK(count("CPP2_UFCS_TEMPLATE(into<double>)") == 1);
-    CHECK(count("CPP2_UFCS_TEMPLATE(into<std::vector<T>>)") == 1);
-    CHECK(count("CPP2_UFCS_TEMPLATE(into<A>)") == 1);
+    CHECK(count("::geo::Into_functions::into<int>(") == 4);
+    CHECK(count("::geo::Into_functions::into<double>(") == 1);
+    CHECK(count("::geo::Into_functions::into<std::vector<T>>(") == 1);
+    CHECK(count("::geo::Into_functions::into<A>(") == 1);
     for (const auto* expected : {
              "::geo::Source_Item<S, double> i {",
              "&f<::geo::Into_archetype<int>>)",
@@ -322,7 +322,7 @@ TEST_CASE("@trait and @impl diagnose malformed traits and uses", "[experiments][
     CHECK(has_diagnostic(result, "impl-arguments", 10));
     CHECK(has_diagnostic(result, "impl-arguments", 11));
     CHECK(has_diagnostic(result, "impl-member-kind", 12));
-    CHECK(has_diagnostic(result, "impl-template-type", 13));
+    CHECK(has_diagnostic(result, "impl-template-parameter", 13));
     CHECK(has_diagnostic(result, "trait-as-type", 14));
     CHECK(has_diagnostic(result, "trait-as-type", 15));
     CHECK_FALSE(has_diagnostic(result, "impl-not-trait", 16));
@@ -504,6 +504,38 @@ TEST_CASE("@impl<Trait, Type> diagnoses malformed implementations", "[experiment
     CHECK(result.diagnostics.size() == 8);
 }
 
+TEST_CASE("an @impl<Trait, Type> that is a template deduces its parameters from the type", "[experiments][trait]") {
+    const auto result = translate(
+        "Show: @trait type = { show: (this) -> std::string; }\n"
+        "Print: @trait type = { print: (this); }\n"
+        "Print_shown: @impl<Print, T> <T: Show> type = { print: (x: T) = std::cout << x.show(); }\n"
+        "Show_vector: @impl<Show, std::vector<T>> <T: Show> type = {\n"
+        "    show: (v: std::vector<T>) -> std::string = v[0].show();\n"
+        "}\n"
+        "main: () = { }\n");
+    CHECK(result.diagnostics.empty());
+    CHECK(result.cpp1.find("cpp2::impl::implementation<\"::Print_shown\">") != std::string::npos);
+    CHECK(result.cpp1.find("-> std::type_identity<Print_shown<T>>") != std::string::npos);
+    CHECK(result.cpp1.find("std::vector<T> const* const&") != std::string::npos);
+    CHECK(result.cpp1.find("::Show_functions::show(x)") != std::string::npos);
+    CHECK(result.cpp1.find("&::Show_vector<::Show_archetype>::show") != std::string::npos);
+}
+
+TEST_CASE("an @impl<Trait, Type> that is a template diagnoses its form", "[experiments][trait]") {
+    const auto result = translate(
+        "Show: @trait type = { show: (this) -> std::string; }\n"                             // 1
+        "N: namespace = { A: @impl<Show, T> <T> type = { } }\n"                              // 2
+        "B: @impl<Show, std::vector<T>> <T, U> type = { }\n"                                 // 3
+        "C: @impl<Show, std::vector<T::X>> <T> type = { }\n"                                 // 4
+        "D: @impl<std::regular, std::vector<T>> <T> type = { }\n"                            // 5
+        "main: () = { }\n");
+    CHECK(has_diagnostic(result, "impl-scope", 2));
+    CHECK(has_diagnostic(result, "impl-template-parameter", 3));
+    CHECK(has_diagnostic(result, "impl-template-parameter", 4));
+    CHECK(has_diagnostic(result, "impl-template-type", 5));
+    CHECK(result.diagnostics.size() == 4);
+}
+
 TEST_CASE("the first parameter of an @impl<Trait, Type> function has the type, through aliases",
           "[experiments][trait][runtime]") {
     const auto result = translate(
@@ -546,7 +578,7 @@ TEST_CASE("a call names the functions of a trait only where the trait is in scop
         return result.cpp1.substr(begin, result.cpp1.find("\n}", begin) - begin);
     };
     const auto trait_call = std::string{"using ::io::Write_functions::put; return CPP2_UFCS(put); }()(w)();"};
-    CHECK(body("auto bound(W const& w)").find(trait_call) != std::string::npos);
+    CHECK(body("auto bound(W const& w)").find("::io::Write_functions::put(w);") != std::string::npos);
     CHECK(body("auto outside(cpp2::impl::in<std::string> w)").find(trait_call) == std::string::npos);
     // The type visibly has the member.
     CHECK(body("auto member(cpp2::impl::in<io::Own> w)").find(trait_call) == std::string::npos);

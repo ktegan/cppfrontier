@@ -211,9 +211,11 @@ that caused it.
 | `impl-instance-parameter` | a function of an @impl for another type whose first parameter is not of that type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-member-kind` | a member of an @impl for another type that is neither a function nor an associated type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-not-trait` | an @impl of a name that is not a trait declared here | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `impl-recursive` | implementations of traits that need each other | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-repeated` | a second @impl of a trait for a type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `impl-scope` | an @impl for another type outside namespace scope | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `impl-template-type` | an @impl for another type that is a template, or a template checked against a Cpp1 concept | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `impl-scope` | an @impl for another type outside namespace scope, or one for each type outside the namespace of the trait | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `impl-template-parameter` | a template parameter of an @impl for another type that neither the trait nor the type names | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `impl-template-type` | an @impl for another type in a template, or a template checked against a Cpp1 concept | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-this` | a function with a `this` parameter in an @impl for another type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `include-cycle` | a header that needs a declaration of a header that includes it | [LANGUAGE.md, Mixed files](LANGUAGE.md#mixed-files): Included `.h2` headers |
 | `include-error` | an included Cpp2 header that has errors or is nested too deep | [LANGUAGE.md, Mixed files](LANGUAGE.md#mixed-files): Included `.h2` headers |

@@ -1241,12 +1241,6 @@ auto scope_model::bounding_trait(const type_id& type, std::string_view function,
     return result;
 }
 
-auto scope_model::trait_arguments(const type_id& type, std::string_view function,
-                                  scope_point point) const -> std::string {
-    const auto found = bounding_trait(type, function, point);
-    return found ? found->trait.arguments : std::string{};
-}
-
 auto scope_model::static_trait_function(const type_id& name, scope_point point) const
     -> std::optional<trait_instance> {
     if (traits_.empty() || name.kind != type_kind::name || name.components.size() < 2) return std::nullopt;

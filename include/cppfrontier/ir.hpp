@@ -186,6 +186,11 @@ struct ir_declaration final : declaration_signature {
     std::vector<trait_function> trait_functions;
     std::vector<trait_instance> required_traits;
     std::vector<associated_type> associated_types;
+    // The trait that this is the concept of, or was generated for: a template
+    // that asks for its implementations, or a function that declares one, that
+    // of the type `implementation`.
+    symbol_id trait = invalid_symbol;
+    symbol_id implementation = invalid_symbol;
     // The object that `this` names in a body that a `@trait` provides, which
     // is not `*this`; empty in any other function.
     std::string this_object;

@@ -247,7 +247,7 @@ The project, its namespace, include paths and targets are named
   that check and call its functions, an archetype, a `dyn_` type-erasing value
   type and function templates for calls `x.f()`; add the functions a trait
   provides to a type that implements it; declare each implementation
-  (`__cpp2_implements`), which `piece_graph` puts before the trait's concept;
+  (`__cpp2_implements`), which `piece_graph` puts before what names the trait's concept;
   and add `static_assert` checks as trailing Cpp1 text
   (`ir_declaration::trailing_cpp1`), which lowering emits after every
   function definition.
@@ -1427,8 +1427,8 @@ remove exception or RTTI syntax from user source.
   a default argument or a data member's initializer calls), the types a type alias it needs complete holds, what a
   concept it names names, the operator functions it may call
   (`operator_calls`), the other declarations of a name in other
-  conditional branches, the implementations of a trait (for its concept
-  and generated templates), and the Cpp2 using-directives of its namespaces.
+  conditional branches, the implementations of a trait whose concept or
+  generated templates it names (softly), and the Cpp2 using-directives of its namespaces.
   A run follows the declarations before it (softly, when it has no directive
   but `#include`, `#define`, `#undef`, `#error`, `#warning` and the
   conditional groups it holds whole, and no using-directive, names none

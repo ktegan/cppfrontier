@@ -1,0 +1,13 @@
+// Experiment trait: vectors of comparable types are comparable, several ways.
+// flags: -experiment=trait
+Show: @trait type = { show: (this) -> std::string; }
+Eq: @trait <T> type = { eq: (this, o: T) -> bool; ne: (this, o: T) -> bool = !eq(o); }
+Eqv: @impl<Eq<std::vector<U>>, std::vector<T>> <T: Eq<U>, U> type = {
+    eq: (a: std::vector<T>, b: std::vector<U>) -> bool = { if a.ssize() != b.ssize() { return false; } i := 0; while i < a.ssize() next i++ { if !a[i].eq(b[i]) { return false; } } return true; } }
+E1: @impl<Eq<int>, int> type = { eq: (a: int, b: int) -> bool = a == b; }
+E2: @impl<Eq<std::string>, int> type = { eq: (a: int, b: std::string) -> bool = "(a)$" == b; }
+main: () = {
+    a: std::vector<int> = (1, 2);
+    b: std::vector<std::string> = ("1", "2");
+    std::cout << a.eq(a) << a.eq(b) << a.ne(b) << "\n";
+}

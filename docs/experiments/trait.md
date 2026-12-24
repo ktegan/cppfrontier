@@ -36,6 +36,10 @@ A function of a trait need not take `this`: `Default` may declare
 `make: () -> Self;`, where `Self` is the implementing type, and generic code
 over `<T: Default>` calls `T::make()`.
 
+An `@impl<Trait, Type>` may be a template, which implements the trait for many
+types: `@impl<Show, std::vector<T>> <T: Show>` for each vector of values that
+implement `Show`, `@impl<Print, T> <T: Show>` for each type that does.
+
 ## Why it is useful
 
 - **Behavior is added sideways.** A trait with one required function can
@@ -254,6 +258,36 @@ main: () = {
 1 42 42 7
 ```
 
+An implementation that is a template covers each type that its second argument
+matches and whose template arguments satisfy its constraints:
+
+```cpp
+Show: @trait type = { show: (this) -> std::string; }
+Print: @trait type = { print: (this); }
+Show_int: @impl<Show, int> type = { show: (x: int) -> std::string = "(x)$"; }
+Show_vector: @impl<Show, std::vector<T>> <T: Show> type = {
+    show: (v: std::vector<T>) -> std::string = {
+        result: std::string = "[ ";
+        for v do (x) { result += x.show() + " "; }
+        return result + "]";
+    }
+}
+Print_shown: @impl<Print, T> <T: Show> type = {
+    print: (x: T) = { std::cout << x.show() << "\n"; }
+}
+main: () = {
+    3.print();
+    rows: std::vector<std::vector<int>> = ();
+    rows.push_back(:std::vector<int> = (1, 2));
+    rows.print();
+}
+```
+
+```
+3
+[ [ 1 2 ] ]
+```
+
 Rejected at the definition, with no caller: a body that uses more than its
 trait.
 
@@ -291,7 +325,20 @@ app: namespace = {
 ```
 
 ```
-bad4.cpp2(3,5): error: static assertion failed: an implementation of 'Show' for 'int' must be declared in the namespace of the trait or of the type
+bad4.cpp2(3,5): error: static assertion failed: an implementation of 'Show' for 'int' must be declared in the namespace of the trait or of the type, and be the only one that matches the type
+```
+
+Rejected: two implementations that match a type, even where one is for that
+type only.
+
+```cpp
+Show: @trait type = { show: (this) -> std::string; }
+Show_number: @impl<Show, T> <T: std::integral> type = { show: (x: T) -> std::string = "(x)$"; }
+Show_int: @impl<Show, int> type = { show: (x: int) -> std::string = "int (x)$"; }
+```
+
+```
+bad5.cpp2(3,1): error: another implementation of 'Show' for 'int' is declared, and neither goes before the other
 ```
 
 Rejected: a trait used as a type.
@@ -351,6 +398,8 @@ to use, unless the base implements the trait.
 | `trait Entity: Named` | `this: Named;` in the trait |
 | `impl Shape for Circle { ... }` | `Circle: @impl<Shape> type = { ... }` |
 | `impl Shape for f64 { ... }` | `Name: @impl<Shape, double> type = { ... }` |
+| `impl<T: Show> Print for T { ... }` | `Name: @impl<Print, T> <T: Show> type = { ... }` |
+| `impl<T: Show> Show for Vec<T> { ... }` | `Name: @impl<Show, std::vector<T>> <T: Show> type = { ... }` |
 | `type Item;`, `type Item: Show;` in the trait | `Item: type;`, `Item: Show;` |
 | `type Item = i32;` in the `impl` | `Item: type == int;` |
 | `I::Item`, `<Words as Iterator>::Item` | `I::Item`, `Iterator_Item<Words>` |
@@ -373,9 +422,13 @@ Differences:
   requires, the type declares the `f` to use; Rust has the caller choose, with
   `Trait::f(&x)`.
 - A member that a type has is called instead of the function of the same name
-  in an `@impl` for it from outside, so a function that is not the one
-  called is an error at the implementation, except for a generic trait, where
-  the member may be that of another instance.
+  in an `@impl` for it from outside, unless a trait bounds the type of the
+  object, as in Rust. Such a function is an error at the implementation, except
+  for a generic trait, where the member may be that of another instance, and in
+  an implementation for each type `T`.
+- Two implementations that match one type are an error at that type, not at the
+  second implementation, unless both are for the same type: nothing compares
+  the types that two templates match.
 - Any file can reopen the trait's namespace, so nothing checks that two
   translation units implement a trait for a type in the same way.
 - A body is checked against its trait only as the template rule below says;
@@ -393,9 +446,7 @@ Differences:
 
 Not covered: associated constants, defaults of associated types and of the
 parameters of a trait, calls of a trait's functions in constant expressions,
-generic functions, operators, implementations for every type that satisfies a
-bound (`impl<T: Show> Print for T`), and an `@impl<Trait, Type>` that is a
-template.
+generic functions, and operators.
 
 ## Rules and diagnostics
 
@@ -421,7 +472,7 @@ trait-function:
     identifier ':' '(' ( 'this' | 'inout this' | parameter )? ( ',' parameter )* ')' ( '->' 'forward'? type-id )? ( ';' | '=' body )
 
 external-implementation:
-    identifier ':' '@impl' '<' trait-name ',' type-id '>' 'type' '=' '{' ( type | function )* '}'
+    identifier ':' '@impl' '<' trait-name ',' type-id '>' ( '<' template-parameters '>' )? 'type' requires-clause? '=' '{' ( type | function )* '}'
 ```
 
 Each parameter other than `this` has a declared type, any passing style other
@@ -491,15 +542,25 @@ than `forward`, and no default argument. A function without `->` returns
 - `@impl<Trait>` may be on a type template. A type implementing a trait also
   implements each trait it requires, with an `@impl` of its own for each.
 - An `@impl<Trait, Type>` is at namespace scope, in the namespace of the trait
-  or of the type, and is not a template. It has the
+  or of the type. It has the
   trait's associated types, and functions, each taking the type first instead of `this`, `inout` for `inout this`;
   one that takes no `this` in the trait has the same parameters. It may be in a
   header or in the file that includes the trait's header. A type has at most
   one implementation of a trait, or of each instance of a generic one.
+- An `@impl<Trait, Type>` that is a template implements the trait for the types
+  that `Type` matches, with template arguments that satisfy its constraints and
+  its requires clause. `Trait` or `Type` names each template parameter, other
+  than as `T::Item`. One for each type `T` is in the namespace of the trait. Two
+  that match a type are both an error for it; neither is preferred for being
+  more specialized. Where a trait bounds each template parameter and there is
+  no requires clause, the implementation is checked for the archetypes, as a
+  function template is; else for the types it is used for.
 - A call `x.f()` finds a function of a trait where the trait is in scope: name
   lookup at the call finds the trait, as in its own namespace or after
   `using io::Write;`, or the trait constrains a template parameter or an
-  `x: _ is Trait` parameter there. A member `f` comes first, then the
+  `x: _ is Trait` parameter there. Where a trait with the function `f`, with as
+  many parameters, bounds the declared type of the object `x`, the call is of
+  the trait's. Else a member `f` comes first, then the
   trait's, then a free function. A plain call `f(x)` does not find it.
 - The trait's concept may be checked wherever a type is complete, also in a
   signature, a data member or a namespace-scope object, as for `Box<Circle>`
@@ -572,11 +633,16 @@ Diagnostics:
 - `impl-not-trait`: the first argument of `@impl` names a declaration of this
   translation unit that is not a trait. A name this translation unit does not
   declare is a Cpp1 concept; an included `.h2` header's trait is declared in it.
-- `impl-template-type`: an `@impl<Trait, Type>` that is a template or in one,
-  or a template checked against a Cpp1 concept.
-- `impl-scope`: an `@impl<Trait, Type>` in a type.
+- `impl-template-type`: an `@impl<Trait, Type>` in a template, or a template
+  checked against a Cpp1 concept.
+- `impl-template-parameter`: a template parameter of an `@impl<Trait, Type>` that
+  neither the trait's arguments nor the type tell.
+- `impl-scope`: an `@impl<Trait, Type>` in a type, or one for each type `T` in
+  another namespace than the trait's.
 - `impl-repeated`: a second implementation of a trait, with the same arguments,
-  for the same type.
+  for the same type, or one for a type that another one matches.
+- `impl-recursive`: implementations that need each other, as for each `T: Show`
+  and, of `Show`, for each `T: Print`.
 - `impl-function-conflict`: a type implements two traits with a function of the
   same name that at least one of them provides, and does not declare it.
 - `impl-associated-type`: an implementation does not declare an associated type.

@@ -1,0 +1,21 @@
+// Experiment trait: an implementation for the types that implement two traits, of
+// `inout` functions.
+// flags: -experiment=trait -experiment=type-operators
+Show: @trait type = { show: (this) -> std::string; }
+Reset: @trait type = { reset: (inout this); }
+Both: @trait type = { both: (inout this) -> std::string; }
+B1: @impl<Both, T> <T: Show & Reset> type = { both: (inout x: T) -> std::string = { s := x.show(); x.reset(); return s + x.show(); } }
+S: @impl<Show, int> type = { show: (x: int) -> std::string = "(x)$"; }
+R: @impl<Reset, int> type = { reset: (inout x: int) = x = 0; }
+Rv: @impl<Reset, std::vector<T>> <T: Reset> type = { reset: (inout v: std::vector<T>) = { for v do (inout e) e.reset(); } }
+Ra: @impl<Reset, std::array<T, N>> <T, N: std::size_t> type requires Reset<T> && (N > 1) = { reset: (inout v: std::array<T, N>) = { for v do (inout e) e.reset(); } }
+main: () = {
+    i := 4;
+    std::cout << i.both();
+    v: std::vector<int> = (1, 2);
+    v.reset();
+    a: std::array<int, 2> = (5, 6);
+    a.reset();
+    std::cout << v[1] << a[0] << (Reset<std::array<int, 1>>) << "\n";
+    _ = i;
+}
