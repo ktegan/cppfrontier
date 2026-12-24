@@ -2017,8 +2017,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `N::W()` constructs, also in parentheses, or for `x` without a declared
   type, as `p := o`, a range-for parameter or an element `a[0]`, its type
   where TYPE_INFORMATION.md knows it), through a
-  using-declaration in a lambda around the call:
-  `[&]() -> decltype(auto) { using ::size2; return CPP2_UFCS(size2)(v)(); }()`,
+  using-declaration in a lambda that returns the function:
+  `[&]() { using ::size2; return CPP2_UFCS(size2); }()(v)()`,
   which names `f` of the namespace where lookup finds it, so with the
   functions a using-declaration there names.
   `x..f()` is always the member call. A `..` with a space on either side on

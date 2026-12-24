@@ -114,6 +114,18 @@ auto name_of(const Expr* value) -> std::string {
     return {};
 }
 
+// `f` of `[&]() { using ...; return f; }()`, else `value`.
+auto returned_function(const Expr* value) -> const Expr* {
+    const auto* call = dyn_cast_or_null<CallExpr>(strip(value));
+    const auto* lambda = call ? dyn_cast_or_null<LambdaExpr>(strip(called(call))) : nullptr;
+    const auto* body = lambda ? dyn_cast_or_null<CompoundStmt>(lambda->getBody()) : nullptr;
+    if (!body || body->size() < 2) return value;
+    const auto* declaration = dyn_cast<DeclStmt>(body->body_front());
+    const auto* returned = dyn_cast<ReturnStmt>(body->body_back());
+    return declaration && declaration->isSingleDecl() && isa<UsingDecl>(declaration->getSingleDecl()) && returned
+        ? returned->getRetValue() : value;
+}
+
 }
 
 ufcs_decoder::ufcs_decoder(ASTContext& context) : context_{context}, sources_{context.getSourceManager()} {}
@@ -136,6 +148,7 @@ auto ufcs_decoder::in_macro(SourceLocation location) const -> bool {
 }
 
 auto ufcs_decoder::is_function(const Expr* value) const -> bool {
+    value = returned_function(value);
     if (nonlocal_ufcs(value)) return true;
     value = strip(value);
     return value && !isa<CallExpr>(value) && in_macro(value->getBeginLoc());
@@ -144,7 +157,7 @@ auto ufcs_decoder::is_function(const Expr* value) const -> bool {
 auto ufcs_decoder::parts(const CallExpr* call) const -> std::optional<ufcs_parts> {
     const auto* inner = dyn_cast_or_null<CallExpr>(strip(called(call)));
     if (!inner || !is_function(called(inner))) return std::nullopt;
-    return ufcs_parts{call, called(inner)};
+    return ufcs_parts{call, returned_function(called(inner))};
 }
 
 auto ufcs_decoder::name_location(const ufcs_parts& parts) const -> SourceLocation {

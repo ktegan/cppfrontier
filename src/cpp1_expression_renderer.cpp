@@ -2985,18 +2985,20 @@ private:
                 macro += use->kind == last_use_kind::forward ? "_FORWARD" : "_MOVE";
             }
         }
-        auto call = ufcs_macro(callee, std::move(macro)) + "(" + name + ")(" + object + ")(" +
-            call_arguments(node, true) + ")";
+        auto function = ufcs_macro(callee, std::move(macro)) + "(" + name + ")";
         // The fallback finds a namespace's function that a member hides, or a
-        // trait's, through a using-declaration in a block around the call.
-        if (fallbacks.empty()) return call;
-        auto names = std::string{};
-        for (const auto* function : fallbacks) {
-            names += "using " + hidden_function_name(*function, *options_.scopes) + "; ";
+        // trait's, through a using-declaration in a lambda that returns the
+        // function; the operands are outside it, so that their temporaries
+        // live to the end of the full expression.
+        if (!fallbacks.empty()) {
+            auto names = std::string{};
+            for (const auto* fallback : fallbacks) {
+                names += "using " + hidden_function_name(*fallback, *options_.scopes) + "; ";
+            }
+            const auto nonlocal = options_.nonlocal || requirements_ > 0;
+            function = std::string{nonlocal ? "[]" : "[&]"} + "() { " + names + "return " + function + "; }()";
         }
-        const auto nonlocal = options_.nonlocal || requirements_ > 0;
-        return std::string{nonlocal ? "[]" : "[&]"} + "() -> decltype(auto) { " + names + "return " +
-            call + "; }()";
+        return function + "(" + object + ")(" + call_arguments(node, true) + ")";
     }
 
     // A UFCS macro, tagged with the `.` of the member access `callee` it calls.

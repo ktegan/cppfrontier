@@ -35,7 +35,8 @@ namespace cppfrontier::idioms {
 // CPP2_UFCS(f)(obj)(args...): the call of the receiver `CPP2_UFCS(f)(obj)`
 // with the arguments is the call of `f`; `function` is the ufcs_function
 // that CPP2_UFCS(f) makes, or the `__cpp2_ufcs_f` constant that
-// CPP2_UFCS_NONLOCAL's lowering at namespace scope names.
+// CPP2_UFCS_NONLOCAL's lowering at namespace scope names. A call that names
+// functions its scope hides is `[&]() { using N::f; return CPP2_UFCS(f); }()(obj)(args...)`.
 struct ufcs_parts final {
     const clang::CallExpr* receiver = nullptr;
     const clang::Expr* function = nullptr;

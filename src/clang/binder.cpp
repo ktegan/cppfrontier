@@ -359,7 +359,6 @@ public:
 
     auto TraverseLambdaExpr(LambdaExpr* lambda) -> bool {
         if (ufcs_.in_macro(lambda->getBeginLoc())) return true;  // decoded at the call
-        if (const auto* call = hidden_ufcs(lambda)) hidden_[call] = lambda->getBeginLoc();
         auto* op = lambda->getCallOperator();
         const auto ok = RecursiveASTVisitor::TraverseLambdaExpr(lambda);
         if (auto* pattern = op->getDescribedFunctionTemplate()) {
@@ -662,7 +661,7 @@ public:
             add_ufcs(call, *parts);
             return true;
         }
-        if (ufcs_.is_function(callee)) return true;  // the inner half of the idiom
+        if (ufcs_.is_function(callee) || ufcs_.is_function(call)) return true;  // the inner half of the idiom
         if (const auto* lambda = idioms::inspect_lambda(call)) {
             auto entry = record{};
             entry.fact.source = binding_source::inspect;
@@ -1044,22 +1043,6 @@ private:
                                     [](const Stmt* child) { return names_expanded(child); });
     }
 
-    // The UFCS call of `[&]() -> decltype(auto) { using f; return CPP2_UFCS(f)(x)(args); }`,
-    // which lowering writes when a member hides the function `f` the call's
-    // fallback calls, or null.
-    [[nodiscard]] auto hidden_ufcs(const LambdaExpr* lambda) const -> const CallExpr* {
-        const auto* body = dyn_cast_or_null<CompoundStmt>(lambda->getBody());
-        if (!body || body->size() != 2) return nullptr;
-        const auto* declaration = dyn_cast<DeclStmt>(body->body_front());
-        const auto* returned = dyn_cast<ReturnStmt>(body->body_back());
-        if (!declaration || !declaration->isSingleDecl() || !isa<UsingDecl>(declaration->getSingleDecl()) ||
-            !returned) {
-            return nullptr;
-        }
-        const auto* call = dyn_cast_or_null<CallExpr>(idioms::strip(returned->getRetValue()));
-        return call && ufcs_.parts(call) ? call : nullptr;
-    }
-
     [[nodiscard]] static auto constructor_of(const Expr* value) -> const CXXConstructorDecl* {
         const auto* construct = dyn_cast<CXXConstructExpr>(idioms::strip(value));
         return construct ? construct->getConstructor() : nullptr;
@@ -1164,11 +1147,7 @@ private:
         }
         const auto at = offset(ufcs_.name_location(parts));
         if (!at) return;
-        auto whole = extent(call->getSourceRange());
-        // The call of a function a member hides begins with the lambda around it.
-        if (const auto found = hidden_.find(call); found != hidden_.end() && whole) {
-            if (const auto begin = offset(found->second)) whole->first = *begin;
-        }
+        const auto whole = extent(call->getSourceRange());
         entry.at = *at;
         entry.begin = whole ? whole->first : *at;
         entry.end = whole ? whole->second : *at + 1;
@@ -1819,7 +1798,6 @@ private:
     std::set<const Expr*> operands_;
     unsigned pack_depth_ = 0;
     // The UFCS calls whose function a member hides, and where the lambda around each begins.
-    std::unordered_map<const CallExpr*, SourceLocation> hidden_;
     std::vector<record> records_;
     std::unordered_map<const void*, type_ref> types_;
     // `type_info::inferred` of each class inferred.
