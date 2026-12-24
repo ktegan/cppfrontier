@@ -4878,7 +4878,7 @@ struct ufcs_receiver {
 template<typename F, typename Kind = ufcs_nonlocal>
 struct ufcs_function {
     F f;
-    Kind kind;
+    Kind kind{};
 
     template<typename Obj>
     constexpr auto operator()(Obj&& obj) const noexcept -> ufcs_receiver<F, Obj, Kind> {

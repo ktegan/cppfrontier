@@ -463,14 +463,15 @@ that caused it.
 | `trait-associated-type` | an associated type that the trait constraining a template parameter does not have | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-deduced-return` | a trait function with a deduced return type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-default-argument` | a trait function parameter with a default argument | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `trait-function-conflict` | a trait with two functions of the same name from different traits | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `trait-function-conflict` | a trait with two functions of the same name from different traits, or one with `this` and one without | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-function-contract` | a trait function with contracts | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-function-form` | a trait function that is a template or an operator | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `trait-function-this` | a trait function without `this` or `inout this` | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `trait-function-this` | a trait function with a `this` other than `this` or `inout this` | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-generated-code` | (internal) an @trait that generated code that is not valid Cpp2 |  |
-| `trait-generated-name` | a declaration with a name a trait generates | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `trait-generated-name` | a declaration with a name a trait generates, or named `Self` in a trait | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-generic-parameter` | a trait function parameter without a type, or `forward` | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-member-kind` | a trait member that is not a function, an associated type or a required trait | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `trait-not-dyn` | the `dyn_Trait` of a trait with a function without `this` or a declaration that names `Self` | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-requirement` | a required trait or a bound that is not a trait, or a required trait that requires this one | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-scope` | a trait outside namespace scope | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-template-parameter` | a template parameter of a trait that is a pack, has a default, or a constraint with '&' or '\|' or naming itself or a later one | [experiments/trait.md, Rules](experiments/trait.md#rules) |

@@ -1,0 +1,9 @@
+// Experiment trait: a Cpp1 class implements a trait with its static member
+// functions.
+// flags: -experiment=trait
+struct Cx { static int size() { return 6; } static int bump(int& x) { return ++x; } static std::string pick(std::string s) { return s; } };
+Size: @trait type = { size: () -> int; bump: (inout x: int) -> int; }
+Ci: @impl<Size, Cx> type = { }
+g: <T: Size> () -> int = { x := 1; y := T::bump(x); return x * 100 + y * 10 + T::size(); }
+A: type == Cx;
+main: () = { std::cout << g<Cx>() << A::size() << Cx::size() << "\n"; }

@@ -275,11 +275,16 @@ struct cpp1_condition_operand final {
 // where no scope is known.
 [[nodiscard]] auto type_expression_options(const type_id& type, const lowering_context* context)
     -> cpp1_expression_options;
+// Whether `name`, `I::Item` or `T::make`, begins with an associated type of a
+// template parameter, or is a function that a trait declares for a type.
+[[nodiscard]] auto names_trait_member(const type_id& name, const scope_model& scopes, scope_point point)
+    -> bool;
 // Qualifies each name in `type` that names, at `point`, a nested type of a
 // dependent base declared here, `vt` as `typename b<T>::vt`, or a static data
 // member of one as a value argument, `k` as `b<T>::k`, since Cpp1 does not
 // look into a dependent base; and each associated type of a template parameter
-// that a trait constrains, `I::Item` as `Iterator_Item<I>`; with
+// that a trait constrains, `I::Item` as `Iterator_Item<I>`, and function that
+// a trait declares for a type, `T::make` as `Default_functions::make<T>`; with
 // `expressions`, a value argument or `decltype(e)` that names one of these
 // renders as Cpp1 at `point`.
 auto qualify_dependent_types(type_id& type, const scope_model& scopes, scope_point point,

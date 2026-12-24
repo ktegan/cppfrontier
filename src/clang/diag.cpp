@@ -12,6 +12,7 @@
 #include <clang/AST/DeclTemplate.h>
 #include <clang/AST/Expr.h>
 #include <clang/AST/RecursiveASTVisitor.h>
+#include <clang/Basic/DiagnosticParse.h>
 #include <clang/Basic/DiagnosticSema.h>
 #include <clang/Basic/SourceManager.h>
 #include <clang/Basic/TokenKinds.h>
@@ -552,6 +553,8 @@ struct visible_trait final {
     std::string name;
     // `T, N` for a generic trait.
     std::string parameters;
+    // The function takes no `this`.
+    bool is_static = false;
 };
 
 // The traits of this program that have a function `name`, by the function
@@ -569,14 +572,15 @@ auto traits_with(const ASTContext& context, const std::string& name) -> std::vec
                 continue;
             }
             trait.resize(trait.size() - suffix.size());
-            const auto has_function = std::ranges::any_of(space->noload_decls(), [&](const Decl* member) {
-                const auto* function = dyn_cast<FunctionTemplateDecl>(member);
-                return function != nullptr && function->getNameAsString() == name;
+            const auto functions = space->noload_decls();
+            const auto function = std::ranges::find_if(functions, [&](const Decl* member) {
+                const auto* value = dyn_cast<FunctionTemplateDecl>(member);
+                return value != nullptr && value->getNameAsString() == name;
             });
             const auto short_name = space->getName().drop_back(suffix.size());
             const auto declared = scope.lookup(&context.Idents.get(short_name));
             const auto found = std::ranges::find_if(declared, [](const NamedDecl* member) { return isa<ConceptDecl>(member); });
-            if (!has_function || found == declared.end() ||
+            if (function == functions.end() || found == declared.end() ||
                 std::ranges::find(result, trait, &visible_trait::name) != result.end()) {
                 continue;
             }
@@ -585,11 +589,27 @@ auto traits_with(const ASTContext& context, const std::string& name) -> std::vec
             for (auto index = 1u; index < list->size(); ++index) {
                 parameters += (parameters.empty() ? "" : ", ") + list->getParam(index)->getNameAsString();
             }
-            result.push_back({trait, parameters});
+            const auto taken = cast<FunctionTemplateDecl>(*function)->getTemplatedDecl()->parameters();
+            result.push_back({trait, parameters, taken.empty() || taken.front()->getName() != "__cpp2_self"});
         }
     };
     visit(visit, *context.getTranslationUnitDecl());
     return result;
+}
+
+// The type and the name of the `int::make` at `offset` of `text`, the offset of
+// `int` or of `::`; empty for other text.
+auto member_of_type(const std::string& text, std::size_t offset) -> std::pair<std::string, std::string> {
+    static const auto after = std::regex{R"(^((?:::)?[A-Za-z_]\w*)?\s*::\s*([A-Za-z_]\w*))"};
+    const auto is_word = [](char value) { return std::isalnum(static_cast<unsigned char>(value)) != 0 || value == '_'; };
+    if (offset >= text.size()) return {};
+    if (text[offset] == ':') {
+        while (offset > 0 && is_word(text[offset - 1])) --offset;
+    }
+    auto match = std::smatch{};
+    const auto line = text.substr(offset, text.find('\n', offset) - offset);
+    if (!std::regex_search(line, match, after)) return {};
+    return {match.str(1), match.str(2)};
 }
 
 auto has_constraint_messages(const lowered_unit& lowered) -> bool {
@@ -759,7 +779,12 @@ auto diag_translator::translate_at
             // The message begins `no 'f'`.
             const auto written = std::string{phrasing.message, 4, phrasing.message.find('\'', 4) - 4};
             const auto name = written.substr(0, written.find('<'));
-            if (const auto traits = traits_with(*context, name); !traits.empty()) {
+            const auto traits = traits_with(*context, name);
+            if (const auto found = std::ranges::find_if(traits, &visible_trait::is_static); found != traits.end()) {
+                phrasing.message += "; the function '" + name + "' of the trait '" + found->name +
+                    "' takes no 'this' - call it on the type, as in 'T::" + name + "(...)'";
+            }
+            else if (!traits.empty()) {
                 auto names = std::vector<std::string>{};
                 for (const auto& trait : traits) names.push_back(trait.name);
                 phrasing.message += "; the trait " + quoted_names(names) + " has a function '" + name +
@@ -771,6 +796,23 @@ auto diag_translator::translate_at
                         "' several times, write 'obj." + name + "<" + generic->parameters + ">(...)'";
                 }
             }
+        }
+    }
+    // `int::make` is a syntax error, and `i32::make` names no class.
+    const auto of_type = (primary.id == diag::err_expected_lparen_after_type ||
+                          primary.id == diag::err_expected_class_or_namespace) && offset && !header
+        ? member_of_type(main_.text, *offset) : std::pair<std::string, std::string>{};
+    if (!of_type.first.empty()) {
+        phrasing.code = "no-member";
+        phrasing.message = "'" + of_type.first + "' has no member '" + of_type.second + "'";
+    }
+    if ((primary.id == diag::err_no_member && !primary.arguments.empty()) || !of_type.first.empty()) {
+        const auto name = of_type.first.empty() ? primary.arguments.front() : of_type.second;
+        const auto traits = context == nullptr ? std::vector<visible_trait>{} : traits_with(*context, name);
+        if (const auto found = std::ranges::find_if(traits, &visible_trait::is_static); found != traits.end()) {
+            phrasing.message += "; 'T::" + name + "(...)' calls the function '" + name + "' of the trait '" +
+                found->name + "' where the trait constrains the template parameter 'T', or is in scope and 'T' is a "
+                "fundamental type or declared in Cpp2, as an alias is";
         }
     }
     // `, on line N`: the first use of one of `holders` after `end`, the end

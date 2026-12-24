@@ -1,0 +1,20 @@
+// Experiment trait: a trait function without `this`: `T::make()` for a bounded
+// `T`, a fundamental type, an alias and a member.
+// flags: -experiment=trait
+Default: @trait type = {
+    make: () -> Self;
+    pair: () -> std::pair<Self, Self> = (make(), Self::make());
+}
+P: @struct @impl<Default> type = { x: int = 0; make: () -> P = P(7); }
+Default_int: @impl<Default, int> type = { make: () -> int = 42; }
+Default_string: @impl<Default, std::string> type = { make: () -> std::string = "dflt"; }
+fill: <T: Default> (n: int) -> std::vector<T> = {
+    r: std::vector<T> = ();
+    for 0 ..< n do (_) { r.push_back(T::make()); }
+    return r;
+}
+S: type == std::string;
+main: () = {
+    std::cout << fill<P>(2)[1].x << fill<int>(3)[2] << fill<std::string>(1)[0] << "\n";
+    std::cout << P::make().x << int::make() << S::make() << P::pair().second.x << int::pair().first << "\n";
+}

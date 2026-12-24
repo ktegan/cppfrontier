@@ -12,6 +12,8 @@
 #include <regex>
 #include <set>
 
+#include <cppfrontier/type.hpp>
+
 namespace cppfrontier {
 
 namespace {
@@ -213,10 +215,28 @@ auto own_candidates(const clang_report_group& group) -> clang_report_group {
 
 // Why a constraint is not satisfied, as Clang's notes say.
 auto unsatisfied(const clang_report_group& group) -> std::string {
+    // `Trait_implemented` holds for the types that implement `Trait`.
+    static const auto plain = std::regex{R"(('[^']*') does not satisfy '(?:::)?(.*)_implemented')"};
+    static const auto generic = std::regex{R"('(?:::)?(.*)_implemented<(.*)>' evaluated to false)"};
     for (const auto& note : group.notes) {
         if (note.message.find("does not satisfy") != std::string::npos ||
             note.message.find("evaluated to false") != std::string::npos) {
-            return note.message.starts_with("because ") ? note.message.substr(8) : note.message;
+            const auto text = note.message.starts_with("because ") ? note.message.substr(8) : note.message;
+            auto match = std::smatch{};
+            if (std::regex_search(text, match, plain)) {
+                return match.str(1) + " does not implement the trait '" + match.str(2) + "'";
+            }
+            if (std::regex_search(text, match, generic)) {
+                const auto type = parse_type(match.str(1) + "<" + match.str(2) + ">");
+                auto arguments = arguments_of(type);
+                if (arguments.size() > 1) {
+                    const auto implementing = arguments.front();
+                    arguments.erase(arguments.begin());
+                    return "'" + implementing + "' does not implement the trait '" +
+                        template_instance(match.str(1), {}, joined_arguments(arguments)) + "'";
+                }
+            }
+            return text;
         }
     }
     return "a constraint is not satisfied";

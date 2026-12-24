@@ -1,0 +1,27 @@
+// Experiment trait: malformed functions without `this`, `Self` declared, and
+// `dyn_` of a trait that has none.
+// flags: -experiment=trait
+// expect-error: a trait function must take 'this' or 'inout this', or no 'this'
+// expect-error: the function 'make' of the trait takes no 'this'
+// expect-error: the first parameter of this function must have the type the trait is implemented for, 'int'
+// expect-error: the trait 'Mixed' has a function 'f' that takes 'this' and another that does not
+// expect-error: 'Self' names the type that implements the trait; rename this declaration
+// expect-error: the trait 'Default' has no 'dyn_Default', since its function 'make' takes no 'this'
+// expect-error: the trait 'Shape' has no 'dyn_Shape', since it names 'Self' outside the bodies of its functions
+// expect-error: the trait 'Both' has no 'dyn_Both', since its function 'make' takes no 'this'
+// expect-error: 'Shape' is a trait, not a type; constrain a template parameter with it
+Default: @trait type = { make: () -> Self; }
+Sink: @trait type = { drain: (move this); }
+Show: @trait type = { show: (this) -> int; }
+Default_int: @impl<Default, int> type = { make: (this) -> int = 0; }
+Show_int: @impl<Show, int> type = { show: () -> int = 0; }
+Mixed: @trait type = { f: (this); f: () -> int; }
+Named: @trait type = { Self: type; }
+Generic: @trait <Self> type = { f: (this); }
+Shape: @trait type = { clone: (this) -> Self; }
+Both: @trait type = { this: Default; }
+x: (d: dyn_Default) = { }
+y: (d: std::vector<dyn_Shape>) = { }
+w: (d: dyn_Both) = { }
+z: (d: Shape) = { }
+main: () = { }

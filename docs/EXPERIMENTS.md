@@ -129,8 +129,8 @@ entry here is the reference for its exact rules and implementation.
   (`defer_statement`), `src/ir_builder.cpp`, `src/safety.cpp` (last uses) and
   `src/lowering.cpp`.
 - [`trait`](experiments/trait.md) (none): metafunctions `@trait` and `@impl`, modeled on
-  Rust's traits. A `@trait` type at namespace scope declares functions of `this`
-  or `inout this`, may provide their bodies, may have associated types (`Item: type;`,
+  Rust's traits. A `@trait` type at namespace scope declares functions of `this`,
+  of `inout this`, or without `this` (`make: () -> Self;`), may provide their bodies, may have associated types (`Item: type;`,
   or `Item: Show;` with a trait or concept as the bound), may require other
   traits (`this: Named;`), and may be generic (`Into: @trait <T> type`). A type implements it only by `@impl<Trait>`, with its members
   and the provided functions it does not declare, or by a namespace-scope
@@ -160,7 +160,10 @@ entry here is the reference for its exact rules and implementation.
   finds the only one for `T` by an argument `Trait_any`, which converts to a
   pointer to each archetype. A call on a type that a generic trait bounds
   passes the bound's arguments, `into<int>`
-  (`scope_model::trait_arguments`). A declaration named like a generated one in the trait's scope is
+  (`scope_model::trait_arguments`). `T::make()` renders as
+  `Trait_functions::make<T>()` (`scope_model::static_trait_function`), and
+  `Self` is an associated type without a trait
+  (`associated_type::is_self`). A declaration named like a generated one in the trait's scope is
   `trait-generated-name`.
   A namespace-scope function template whose template parameters are all
   traits gets a `static_assert` that instantiates it with the archetypes, so

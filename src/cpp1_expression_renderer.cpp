@@ -1432,11 +1432,12 @@ private:
             type_of(node).is_dependent;
     }
 
-    // An associated type, `I::Item`, or a member of one, `I::Item::x`.
-    [[nodiscard]] auto names_associated_type(const expression& node) const -> bool {
-        return node.first + 1 < node.last && token(node.first + 1) == "::" &&
-            options_.scopes != nullptr && options_.point.valid() && options_.scopes->has_traits() &&
-            !options_.scopes->associated_types(parse_type(raw(node)), options_.point).empty();
+    // An associated type, `I::Item`, or a member of one, `I::Item::x`, or a
+    // function that a trait declares for a type, `I::make`.
+    [[nodiscard]] auto names_trait_member(const expression& node) const -> bool {
+        return node.first + 2 < node.last && options_.scopes != nullptr && options_.scopes->has_traits() &&
+            options_.point.valid() &&
+            cppfrontier::names_trait_member(parse_type(raw(node)), *options_.scopes, options_.point);
     }
 
     auto render_name(const expression& node) -> std::string {
@@ -1445,7 +1446,7 @@ private:
         if ((*tokens_)[node.first].type_marker || names_dependent_type(node)) {
             return render_cpp1_expression_type(type_of(node), options_.context);
         }
-        if (names_associated_type(node)) {
+        if (names_trait_member(node)) {
             auto type = type_of(node);
             type.is_dependent = false;
             return render_cpp1_expression_type(type, options_.context);
@@ -4062,6 +4063,11 @@ auto type_expression_options(const type_id& type, const lowering_context* contex
     return options;
 }
 
+auto names_trait_member(const type_id& name, const scope_model& scopes, scope_point point) -> bool {
+    return scopes.has_traits() && (!scopes.associated_types(name, point).empty() ||
+                                   scopes.static_trait_function(name, point));
+}
+
 auto qualify_dependent_types(type_id& type, const scope_model& scopes, scope_point point,
                                   const lowering_context* context, bool expressions) -> void {
     // An expression that names a nested type or static data member of a
@@ -4073,8 +4079,8 @@ auto qualify_dependent_types(type_id& type, const scope_model& scopes, scope_poi
         const auto names_associated = [&](std::size_t index) {
             return scopes.has_traits() && index + 2 < parsed.tokens.size() &&
                 parsed.tokens[index + 1].text == "::" &&
-                !scopes.associated_types(parse_type(parsed.tokens[index].text + "::" +
-                                                    parsed.tokens[index + 2].text), point).empty();
+                names_trait_member(parse_type(parsed.tokens[index].text + "::" +
+                                              parsed.tokens[index + 2].text), scopes, point);
         };
         for (std::size_t index = 0; index < parsed.tokens.size(); ++index) {
             const auto& token = parsed.tokens[index];
@@ -4102,6 +4108,15 @@ auto qualify_dependent_types(type_id& type, const scope_model& scopes, scope_poi
             auto scope = *base;
             scope.components.push_back({name, {}, false, false});
             qualify_name(type, name, scope, true);
+        }
+        else if (const auto function = scopes.static_trait_function(type, point)) {
+            auto instance = parse_type(template_instance(function->name, {}, function->arguments));
+            std::ranges::move(type.components.back().arguments,
+                              std::back_inserter(instance.components.back().arguments));
+            type.components = std::move(instance.components);
+            type.is_global = true;
+            type.is_dependent = false;
+            type.dependent_scope = false;
         }
         else if (const auto associated = scopes.associated_types(type, point); !associated.empty()) {
             type.is_dependent = type.is_dependent && associated.size() + 1 < type.components.size();

@@ -1,0 +1,35 @@
+// Experiment trait: a trait that requires others, one of them generic in
+// `Self`, and calls their functions without `this`.
+// flags: -experiment=trait
+geo: namespace = {
+    Zero: @trait type = { zero: () -> Self; is_zero: (this) -> bool; }
+    Add: @trait <R> type = { Output: type; add: (this, r: R) -> Output; }
+    Num: @trait type = {
+        this: Zero;
+        this: Add<Self>;
+        name: () -> std::string = "num";
+        sum: (v: std::vector<Self>) -> Self = { r := zero(); for v do (e) { r = combine(r, e); } return r; }
+        combine: (a: Self, b: Self) -> Self;
+        twice: (this) -> Self = combine(this, this);
+    }
+    Zi: @impl<Zero, int> type = { zero: () -> int = 0; is_zero: (i: int) -> bool = i == 0; }
+    Ai: @impl<Add<int>, int> type = { Output: type == int; add: (a: int, b: int) -> int = a + b; }
+    Ni: @impl<Num, int> type = { Output: type == int; combine: (a: int, b: int) -> int = a + b; name: () -> std::string = "int"; }
+}
+V: @struct @impl<geo::Zero> @impl<geo::Add<V>> @impl<geo::Num> type = {
+    x: int = 1;
+    Output: type == V;
+    zero: () -> V = V(0);
+    is_zero: (this) -> bool = x == 0;
+    add: (this, r: V) -> V = V(x + r.x);
+    combine: (a: V, b: V) -> V = a.add(b);
+}
+total: <T: geo::Num> (v: std::vector<T>) -> T = T::sum(v);
+desc: <T: geo::Num> (_: T) -> std::string = T::name();
+start: <T: geo::Num> () -> T = T::zero();
+main: () = {
+    using geo::Num;
+    vi: std::vector<int> = (1, 2, 3);
+    vv: std::vector<V> = (V(4), V(5));
+    std::cout << total(vi) << total(vv).x << desc(1) << desc(V()) << start<int>() << start<V>().x << 21.twice() << V(3).twice().x << int::sum(vi) << "\n";
+}

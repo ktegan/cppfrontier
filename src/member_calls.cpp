@@ -162,7 +162,10 @@ auto decide_member_call(const member_call_site& site, const scope_model& scopes,
     const auto* receiver = site.receiver.kind == call_receiver::form::this_object
         ? scopes.enclosing_type(point) : declared_receiver_type(site, scopes, point);
     const auto has_member = receiver != nullptr && scopes.member(*receiver, site.name) != nullptr;
-    if (auto trait_functions = scopes.trait_functions(site.name, point, has_member);
+    // A type with the member may implement other instances of a generic trait.
+    if (auto trait_functions = scopes.trait_functions(site.name, point, [&](const trait_function& value) {
+            return !value.is_static && (!has_member || !value.trait.arguments.empty());
+        });
         !trait_functions.empty()) {
         auto call = ufcs(found != nullptr && function != nullptr && function->kind == kind::function
             ? hidden_function(site, *function, site.operands(), scopes, point) : nullptr);

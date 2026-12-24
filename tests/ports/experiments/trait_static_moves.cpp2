@@ -1,0 +1,31 @@
+// Experiment trait: a `move` argument of a function without `this`, and calls of
+// one in a contract, a declared type, an inspect and an interpolation.
+// flags: -experiment=trait
+User: @struct type = { a: Owner = (); }
+Wrap: @trait type = { wrap: (move p: std::unique_ptr<int>) -> Self; get: (this) -> int; ok: (n: int) -> bool; }
+Owner: @impl<Wrap> type = {
+    p: std::shared_ptr<int> = ();
+    operator=: (out this) = { }
+    operator=: (out this, that) = { }
+    operator=: (out this, move q: std::unique_ptr<int>) = { p = std::shared_ptr<int>(q.release()); }
+    wrap: (move q: std::unique_ptr<int>) -> Owner = Owner(q);
+    get: (this) -> int = p*;
+    ok: (n: int) -> bool = n > 0;
+}
+Wi: @impl<Wrap, int> type = { wrap: (move p: std::unique_ptr<int>) -> int = p*; get: (x: int) -> int = x; ok: (n: int) -> bool = n > 1; }
+f: <T: Wrap> (n: int) -> int = {
+    q := unique.new<int>(n);
+    t := T::wrap(q);
+    return t.get();
+}
+g: <T: Wrap> (n: int) -> std::string pre(T::ok(n)) = {
+    a: decltype(T::wrap(unique.new<int>(1))) = T::wrap(unique.new<int>(n));
+    v := inspect T::ok(n) -> int { is true = a.get(); is _ = 0; };
+    return "(T::ok(1))$ (v)$ (a.get())$";
+}
+h: <T> (_: T) -> bool requires (Wrap<T>) = { if T::ok(2) && !T::ok(0) { return true; } return false; }
+main: () = {
+    std::cout << f<Owner>(3) << f<int>(4) << " " << g<Owner>(5) << " " << g<int>(6) << h(1) << "\n";
+    i: int = int::wrap(unique.new<int>(8));
+    std::cout << i << "\n";
+}

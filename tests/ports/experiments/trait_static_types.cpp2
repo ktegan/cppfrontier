@@ -1,0 +1,23 @@
+// Experiment trait: `T::f()` where `T` is a type template with arguments, an
+// alias, a pointer, an enum or a derived type.
+// flags: -experiment=trait
+Make: @trait type = { make: () -> Self; }
+Vec: @struct <T> type = { x: T = 0; }
+Vm: @impl<Make, Vec<int>> type = { make: () -> Vec<int> = Vec<int>(4); }
+Vd: @impl<Make, Vec<double>> type = { make: () -> Vec<double> = Vec<double>(4.5); }
+Sm: @impl<Make, std::string> type = { make: () -> std::string = "s"; }
+Pm: @impl<Make, *int> type = { make: () -> *int = global&; }
+global: int = 11;
+AV: <T> type == Vec<T>;
+Owner: type = { Str: type == std::string; f: () -> std::string = Str::make(); g: (this) -> std::string = Owner::Str::make(); operator=: (out this) = { } }
+IP: type == *int;
+UP: @enum type = { a; b; }
+Um: @impl<Make, UP> type = { make: () -> UP = UP::b; }
+Sub: @struct type = { this: Vec<int> = (); }
+Bm: @impl<Make, Sub> type = { make: () -> Sub = Sub(); }
+get: <T: Make> () -> T = T::make();
+main: () = {
+    L: type == std::string;
+    std::cout << Vec<int>::make().x << Vec<double>::make().x << AV<int>::make().x << L::make() << Owner::f() << Owner().g() << Owner::Str::make()
+              << IP::make()* << (UP::make() == UP::b) << get<Sub>().x << get<Vec<int>>().x << get<*int>()* << "\n";
+}

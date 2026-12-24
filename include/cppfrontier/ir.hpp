@@ -53,14 +53,23 @@ struct trait_instance final {
 };
 
 // An associated type of a `@trait`, `Item: type;`, or `Item: Show;`, which
-// satisfies the trait or Cpp1 concept `Show`.
+// satisfies the trait or Cpp1 concept `Show`. `Self`, the type that implements
+// the trait, is one where the trait's declarations name it.
 struct associated_type final {
+    static constexpr auto self_name = std::string_view{"Self"};
+
     std::string name;
-    // The trait that declares it.
+    // The trait that declares it; without a name for `Self`.
     trait_instance trait;
     // Without a name for none.
     trait_instance bound;
     bool is_bounded_by_trait = false;
+
+    [[nodiscard]] auto is_self() const -> bool { return trait.name.empty(); }
+    // The associated type of the type `type`, `::Iterator_Item<T>`.
+    [[nodiscard]] auto of(const std::string& type) const -> std::string {
+        return is_self() ? type : template_instance(trait.name + "_" + name, type, trait.arguments);
+    }
 };
 
 // One function of a `@trait`.
@@ -72,6 +81,8 @@ struct trait_function final {
         std::string cpp1;
     };
     std::string name;
+    // It takes no `this`.
+    bool is_static = false;
     // `inout this`; `this` otherwise.
     bool is_inout = false;
     // `-> forward T`.

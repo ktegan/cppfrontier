@@ -21,7 +21,7 @@ Bad: @trait <T> type = { b: (this) -> T; c: (this) -> T = this.missing(); d: (th
 A: @impl<Into<int>> type = { x: int = 0; }
 B: @impl<Pipe<int>> type = { pipe: (this, x: int) -> int = x; }
 N: @impl<Num<double>> type = { num: (this) -> double = 1.0; }
-Alias: type == int;
+using Alias = int;
 D: @impl<Into<int>> @impl<Into<Alias>> type = { into: (this) -> int = 1; }
 C: @struct type = { x: int = 0; }
 C1: @impl<Into<int>, C> type = { into: (c: C) -> int = c.x; }

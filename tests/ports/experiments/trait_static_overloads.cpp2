@@ -1,0 +1,43 @@
+// Experiment trait: overloaded and provided functions without `this`, and
+// several bounds.
+// flags: -experiment=trait
+Make: @trait type = {
+    make: () -> Self;
+    make: (n: int) -> Self;
+    make: (move s: std::string) -> Self;
+    tag: (this) -> int;
+    fresh_tag: () -> int = make().tag() + make(5).tag();
+    again: (this) -> Self = make(tag() + 1);
+}
+Name: @trait type = { name: () -> std::string; }
+P: @struct @impl<Make> @impl<Name> type = {
+    x: int = 0;
+    make: () -> P = P(1);
+    make: (n: int) -> P = P(n);
+    make: (move s: std::string) -> P = P(s.ssize());
+    tag: (this) -> int = x;
+    name: () -> std::string = "P";
+}
+Mi: @impl<Make, int> type = {
+    make: () -> int = 10;
+    make: (n: int) -> int = n;
+    make: (move s: std::string) -> int = s.ssize() + 1;
+    tag: (x: int) -> int = x;
+}
+Ni: @impl<Name, int> type = { name: () -> std::string = "int"; }
+two: <T: Make> () -> std::string requires Name<T> = {
+    v := T::make("abc");
+    return T::name() + "(v.tag())$" + "(T::fresh_tag())$" + "(v.again().tag())$";
+}
+W: <T: Make, U: Name> type = {
+    v: T;
+    operator=: (out this) = { v = T::make(7); }
+    show: (this) -> std::string = U::name() + "(v.tag())$" + "(T::make().tag())$";
+    each: (this) -> int = { r := 0; for (:std::vector<int> = (1, 2)) do (e) { r += T::make(e).tag(); } return r; }
+}
+main: () = {
+    w: W<int, P> = ();
+    std::cout << two<P>() << " " << two<int>() << " " << w.show() << w.each() << " " << (P(3)).again().x << int::fresh_tag() << "\n";
+    f := :() -> int = int::make(std::string("four"));
+    std::cout << f() << "\n";
+}

@@ -1,0 +1,7 @@
+lib: namespace = {
+    Default: @trait type = { make: () -> Self; two: () -> std::vector<Self> = :std::vector<Self> = (make(), make()); }
+    Parse: @trait <T> type = { parse: (s: T) -> std::optional<Self>; }
+    P: @struct @impl<Default> type = { x: int = 0; make: () -> P = P(3); }
+    Default_int: @impl<Default, int> type = { make: () -> int = 4; }
+    fresh: <T: Default> () -> T = T::make();
+}

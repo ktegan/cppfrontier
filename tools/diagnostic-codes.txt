@@ -451,14 +451,15 @@ trait-as-type a trait used as a type
 trait-associated-type an associated type that the trait constraining a template parameter does not have
 trait-deduced-return a trait function with a deduced return type
 trait-default-argument a trait function parameter with a default argument
-trait-function-conflict a trait with two functions of the same name from different traits
+trait-function-conflict a trait with two functions of the same name from different traits, or one with `this` and one without
 trait-function-contract a trait function with contracts
 trait-function-form a trait function that is a template or an operator
-trait-function-this a trait function without `this` or `inout this`
+trait-function-this a trait function with a `this` other than `this` or `inout this`
 trait-generated-code (internal) an @trait that generated code that is not valid Cpp2
-trait-generated-name a declaration with a name a trait generates
+trait-generated-name a declaration with a name a trait generates, or named `Self` in a trait
 trait-generic-parameter a trait function parameter without a type, or `forward`
 trait-member-kind a trait member that is not a function, an associated type or a required trait
+trait-not-dyn the `dyn_Trait` of a trait with a function without `this` or a declaration that names `Self`
 trait-requirement a required trait or a bound that is not a trait, or a required trait that requires this one
 trait-scope a trait outside namespace scope
 trait-template-parameter a template parameter of a trait that is a pack, has a default, or a constraint with '&' or '|' or naming itself or a later one

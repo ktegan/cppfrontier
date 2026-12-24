@@ -307,7 +307,7 @@ private:
             result.type_operators = options_.type_operators;
             position = *close + 1;
         }
-        else if (is_cpp1_fundamental_word(text(first)) && identifier(first)) {
+        else if (is_cpp1_fundamental_word(text(first)) && identifier(first) && text(first + 1) != "::") {
             result.kind = type_kind::fundamental;
             while (position < last && identifier(position) &&
                    is_cpp1_fundamental_word(text(position))) {

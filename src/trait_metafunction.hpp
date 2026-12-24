@@ -46,6 +46,9 @@ struct trait_info final {
     [[nodiscard]] auto arguments() const -> std::string;
     // `Into<int>`, for a diagnostic.
     [[nodiscard]] auto described() const -> std::string;
+    // Why it has no `dyn_Trait`, whose functions could not call those of the
+    // held object; empty if it has one.
+    [[nodiscard]] auto not_dyn() const -> std::string;
 };
 
 // The `@trait` types of a program, by symbol, and the trait, or instance of a

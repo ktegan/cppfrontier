@@ -1,0 +1,25 @@
+// Experiment trait: `Self` in parameters and returns of functions with and
+// without `this`, implemented by a type template for its bounded arguments.
+// flags: -experiment=trait
+Monoid: @trait type = {
+    zero: () -> Self;
+    plus: (this, o: Self) -> Self;
+    fold: (v: std::vector<Self>) -> Self = { r := Self::zero(); for v do (e) { r = r.plus(e); } return r; }
+    times: (this, n: int) -> Self = { r: Self = zero(); for 0 ..< n do (_) { r = r.plus(this); } return r; }
+}
+Mi: @impl<Monoid, int> type = { zero: () -> int = 0; plus: (a: int, b: int) -> int = a + b; }
+Ms: @impl<Monoid, std::string> type = { zero: () -> std::string = ""; plus: (a: std::string, b: std::string) -> std::string = a + b; }
+Pair: @struct @impl<Monoid> <A: Monoid, B: Monoid> type = {
+    a: A; b: B;
+    zero: () -> Pair = Pair(A::zero(), B::zero());
+    plus: (this, o: Pair) -> Pair = Pair(a.plus(o.a), b.plus(o.b));
+}
+sum: <M: Monoid> (v: std::vector<M>) -> M = M::fold(v);
+lawful: <M: Monoid> (x: M) -> M = x.plus(M::zero());
+main: () = {
+    P: type == Pair<int, std::string>;
+    v: std::vector<P> = (P(1, "a"), P(2, "b"));
+    r := sum(v);
+    t := r.times(2);
+    std::cout << r.a << r.b << t.a << t.b << lawful(5) << 3.times(4) << "\n";
+}

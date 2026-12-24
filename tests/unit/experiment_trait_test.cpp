@@ -262,13 +262,44 @@ TEST_CASE("a trait inside a namespace checks types and functions there", "[exper
     CHECK(result.cpp1.find("struct dyn_Shape {") != std::string::npos);
 }
 
+TEST_CASE("T::f() calls a trait function without this", "[experiments][trait]") {
+    const auto result = translate(
+        "geo: namespace = {\n"
+        "    Default: @trait type = { make: () -> Self; }\n"
+        "    From: @trait <T> type = { from: (x: T) -> Self; }\n"
+        "    Source: @trait type = { Item: Default; }\n"
+        "}\n"
+        "C: type = { make: () -> int = 1; }\n"
+        "A: type == int;\n"
+        "a: <T: geo::Default> () -> T = T::make();\n"
+        "b: <T, U: geo::From<T>> (x: T) -> U = U::from(x);\n"
+        "c: <S: geo::Source> () = { _ = S::Item::make(); }\n"
+        "d: <T> () -> T requires geo::Default<T> && std::regular<T> = T::make();\n"
+        "e: <T> () = { _ = T::make(); }\n"
+        "f: () = { _ = int::make(); }\n"
+        "g: () = { using geo::Default; _ = A::make(); _ = C::make(); _ = std::string::make(); }\n");
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    for (const auto* expected : {
+             "return ::geo::Default_functions::make<T>()",
+             "return ::geo::From_functions::from<U, T>(x)",
+             "::geo::Default_functions::make<::geo::Source_Item<S>>()",
+             "T::make()", "int::make()", "::geo::Default_functions::make<A>()", "C::make()",
+             "std::string::make()"}) {
+        INFO(expected);
+        CHECK(result.cpp1.find(expected) != std::string::npos);
+    }
+    CHECK(result.cpp1.find("dyn_Default") == std::string::npos);
+    CHECK(result.cpp1.find("dyn_Source") != std::string::npos);
+}
+
 TEST_CASE("@trait and @impl diagnose malformed traits and uses", "[experiments][trait]") {
     const auto result = translate(
         "Shape: @trait type = {\n"                       // 1
         "    area: (this) -> double;\n"                  // 2
         "    ok: (this) -> double = 1.0;\n"              // 3
         "    x: int = 0;\n"                              // 4
-        "    stat: () -> int;\n"                         // 5
+        "    sink: (move this) -> int;\n"                // 5
         "    ded: (this) -> _;\n"                        // 6
         "}\n"                                            // 7
         "Marker: @trait type = { }\n"                    // 8

@@ -1,0 +1,15 @@
+// Experiment trait: `Self` in a trait is the type that implements it, also as
+// a parameter.
+// flags: -experiment=trait
+Eq: @trait type = { eq: (this, other: Self) -> bool; ne: (this, other: Self) -> bool = !eq(other); }
+Eq_int: @impl<Eq, int> type = { eq: (a: int, b: int) -> bool = a == b; }
+P: @struct @impl<Eq> type = { x: int = 0; eq: (this, o: P) -> bool = x == o.x; }
+Box: @struct @impl<Eq> <T: Eq> type = { v: T; eq: (this, o: Box) -> bool = v.eq(o.v); }
+index: <T: Eq> (v: std::vector<T>, x: T) -> int = {
+    i := 0;
+    for v next i++ do (e) { if e.eq(x) { return i; } }
+    return -1;
+}
+main: () = {
+    std::cout << index(:std::vector<int> = (4, 5, 6), 6) << 3.ne(4) << P(2).ne(P(2)) << Box<int>(3).ne(Box<int>(3)) << "\n";
+}

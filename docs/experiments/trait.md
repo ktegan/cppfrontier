@@ -32,6 +32,10 @@ A trait may leave types to its implementations: with `Item: type;` in
 A trait may have template parameters: `Into: @trait <T> type` is a trait for
 each `T`, and a type may implement `Into<int>` and `Into<std::string>`.
 
+A function of a trait need not take `this`: `Default` may declare
+`make: () -> Self;`, where `Self` is the implementing type, and generic code
+over `<T: Default>` calls `T::make()`.
+
 ## Why it is useful
 
 - **Behavior is added sideways.** A trait with one required function can
@@ -219,6 +223,37 @@ main: () = {
 <21.5 C> 21.5 3
 ```
 
+A function without `this` constructs a value, or tells something of the type.
+`Self` is the type that implements the trait:
+
+```cpp
+Default: @trait type = {
+    make: () -> Self;
+    several: (n: int) -> std::vector<Self> = {
+        result: std::vector<Self> = ();
+        for 0 ..< n do (_) { result.push_back(make()); }
+        return result;
+    }
+}
+From: @trait <T> type = { from: (x: T) -> Self; }
+Meters: @impl<Default> @impl<From<int>> @struct type = {
+    n: int = 0;
+    make: () -> Meters = Meters(1);
+    from: (x: int) -> Meters = Meters(x);
+}
+Default_int: @impl<Default, int> type = { make: () -> int = 42; }
+second: <T: Default> () -> T = T::several(2)[1];
+convert: <T, U: From<T>> (x: T) -> U = U::from(x);
+main: () = {
+    std::cout << second<Meters>().n << " " << second<int>() << " " << int::make() << " "
+              << convert<int, Meters>(7).n << "\n";
+}
+```
+
+```
+1 42 42 7
+```
+
 Rejected at the definition, with no caller: a body that uses more than its
 trait.
 
@@ -280,6 +315,8 @@ Each is a port that runs:
   [`trait_pattern_writer.cpp2`](../../tests/ports/experiments/trait_pattern_writer.cpp2).
 - A state machine whose states are types:
   [`trait_pattern_state.cpp2`](../../tests/ports/experiments/trait_pattern_state.cpp2).
+- Animals that the trait constructs, as Rust's `Animal::new(name)`:
+  [`trait_pattern_factory.cpp2`](../../tests/ports/experiments/trait_pattern_factory.cpp2).
 - Plugins held as `dyn_` values:
   [`trait_pattern_plugins.cpp2`](../../tests/ports/experiments/trait_pattern_plugins.cpp2).
 
@@ -307,6 +344,9 @@ to use, unless the base implements the trait.
 | --- | --- |
 | `trait Shape { fn area(&self) -> f64; }` | `Shape: @trait type = { area: (this) -> double; }` |
 | `&mut self` | `inout this` |
+| `fn default() -> Self;`, `T::default()`, `i32::default()` | `make: () -> Self;`, `T::make()`, `int::make()` |
+| `Self` | `Self` in the trait; an implementation names its type |
+| `T: Default + Show` | `<T: Default>` with `requires Show<T>` |
 | provided function with a body | the same |
 | `trait Entity: Named` | `this: Named;` in the trait |
 | `impl Shape for Circle { ... }` | `Circle: @impl<Shape> type = { ... }` |
@@ -344,13 +384,18 @@ Differences:
   `Item` serves each trait with an associated type of that name. A type that
   needs another for another instance of a generic trait implements that one from
   outside.
-- The type that the result of a call has to be does not choose among the
-  implementations of a generic trait: write `c.into<int>()`.
+- The type that the result of a call has to be does not choose the
+  implementation: write `c.into<int>()`, and `T::make()` rather than
+  `Default::default()`.
+- `std::string::make()` calls a member of `std::string`, which the translator
+  does not know: declare an alias, `Str: type == std::string;`, and call
+  `Str::make()`.
 
 Not covered: associated constants, defaults of associated types and of the
-parameters of a trait, functions without `this`, generic functions, operators, implementations for
-every type that satisfies a bound (`impl<T: Show> Print for T`), and an
-`@impl<Trait, Type>` that is a template.
+parameters of a trait, calls of a trait's functions in constant expressions,
+generic functions, operators, implementations for every type that satisfies a
+bound (`impl<T: Show> Print for T`), and an `@impl<Trait, Type>` that is a
+template.
 
 ## Rules and diagnostics
 
@@ -373,32 +418,48 @@ associated-type:
     identifier ':' ( 'type' | trait-name | concept-name ) ';'
 
 trait-function:
-    identifier ':' '(' ( 'this' | 'inout this' ) ( ',' parameter )* ')' ( '->' 'forward'? type-id )? ( ';' | '=' body )
+    identifier ':' '(' ( 'this' | 'inout this' | parameter )? ( ',' parameter )* ')' ( '->' 'forward'? type-id )? ( ';' | '=' body )
 
 external-implementation:
     identifier ':' '@impl' '<' trait-name ',' type-id '>' 'type' '=' '{' ( type | function )* '}'
 ```
 
-Each parameter after `this` has a declared type, any passing style other
+Each parameter other than `this` has a declared type, any passing style other
 than `forward`, and no default argument. A function without `->` returns
 `void`.
 
 ### Rules
 
 - A `@trait` type is declared at namespace scope, and has only required traits, associated types, and non-template functions
-  taking `this` or `inout this`, other than operator functions, without
-  contracts.
+  taking `this`, `inout this` or no `this`, other than operator functions, without
+  contracts. Functions of the same name all take `this` or none does.
 - A type implements a trait when it has `@impl<Trait>`, a base that does, or
   an `@impl<Trait, Type>`. It then has each function of the trait: `x.f(args)`
   is valid and its result converts to the declared return type. For a `void`
   function, any result is discarded. For `-> forward T`, the result is an
-  lvalue that binds to `T const&`, or to `T&` for `inout this`.
+  lvalue that binds to `T const&`, or to `T&` for `inout this` and without
+  `this`.
+- `Self` in a trait names the implementing type. No declaration in a trait has
+  that name.
+- `T::f(args)` calls the function `f`, without `this`, of the trait that bounds
+  the template parameter or associated type `T`. Where `T` is a fundamental
+  type, or a type or alias declared in Cpp2 that has no base and no member `f`,
+  it calls that of a trait in scope. `T::f<int>(args)` names the arguments of a
+  generic trait, which are otherwise found as for `x.f(args)` below. An object
+  does not name the function: `x.f()` calls only a member.
 - An implementation declares a type member, an alias or a nested type, for each
   associated type of the trait and of those the trait requires, which satisfies
   its bound. A trait has at most one associated type of a name, its own or that
   of a trait it requires.
-- `I::Item` is the associated type `Item` where the constraint of the template
-  parameter `I` is a trait that has it, and `I::Item::Next` that of a trait that
+- The traits that bound a template parameter `T` are its constraint and each
+  `Trait<T>` that the requires clause of its declaration joins by `&&`; likewise
+  `Trait<T::Item>` for an associated type. Of several that have a function `f`,
+  a call uses the first. Of several instances of one generic trait,
+  `<T: From<int>>` with `requires From<T, double>`, it uses the one for the types
+  of its arguments, where each parameter of the trait is the type of a parameter
+  of `f`.
+- `I::Item` is the associated type `Item` where a trait that bounds the template
+  parameter `I` has it, and `I::Item::Next` that of a trait that
   bounds `Item`. It needs no `type` before it. `Iterator_Item<T>` names it for
   any type `T` that implements `Iterator`, such as one with an implementation
   from outside, or an associated type in the trait's own signatures.
@@ -431,7 +492,8 @@ than `forward`, and no default argument. A function without `->` returns
   implements each trait it requires, with an `@impl` of its own for each.
 - An `@impl<Trait, Type>` is at namespace scope, in the namespace of the trait
   or of the type, and is not a template. It has the
-  trait's associated types, and functions, each taking the type first instead of `this`, `inout` for `inout this`. It may be in a
+  trait's associated types, and functions, each taking the type first instead of `this`, `inout` for `inout this`;
+  one that takes no `this` in the trait has the same parameters. It may be in a
   header or in the file that includes the trait's header. A type has at most
   one implementation of a trait, or of each instance of a generic one.
 - A call `x.f()` finds a function of a trait where the trait is in scope: name
@@ -454,6 +516,9 @@ than `forward`, and no default argument. A function without `->` returns
   trait provides are checked likewise, with a type without members, or the
   archetype of the trait that bounds it, for each parameter, unless one is a
   value or bounded by a concept.
+- A trait has a `dyn_Trait` unless one of its functions, or of those it requires,
+  takes no `this`, or a declaration in one of these traits, other than in a
+  body, names `Self`: such functions could not be called on the held value.
 - `dyn_Trait` is a template for the associated types of the trait, those of the
   traits it requires first, and holds types with those associated types. It
   implements the trait and those it requires. It holds any type
@@ -482,9 +547,10 @@ Diagnostics:
   against the archetypes, where the trait that constrains `I` has no associated
   type `Name`.
 - `trait-function-conflict`: two traits that a trait consists of have a
-  function of the same name.
+  function of the same name, or a trait has one that takes `this` and one that
+  does not.
 - `trait-function-contract`: a trait function has a contract.
-- `trait-function-this`: a function without `this` or `inout this`.
+- `trait-function-this`: a function with another `this`, as `move this`.
 - `trait-function-form`: a function template or an operator function,
   such as `operator=` or `operator+`.
 - `trait-deduced-return`: a deduced or named return; return `void`, or
@@ -493,7 +559,9 @@ Diagnostics:
   variadic one, or a `forward` one.
 - `trait-default-argument`: a parameter with a default argument.
 - `trait-generated-name`: another declaration in the trait's scope, also
-  in another block of a reopened namespace, uses one of the generated names.
+  in another block of a reopened namespace, uses one of the generated names,
+  or a declaration in the trait is named `Self`.
+- `trait-not-dyn`: `dyn_Trait` for a trait that has none.
 - `trait-as-type`: a trait used as the type of an object, parameter,
   return or type alias, or within one, as in `*Shape` or
   `std::vector<Shape>`. A constraint `_ is Shape` and a value `Shape<T>`
