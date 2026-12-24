@@ -9,7 +9,9 @@
 #include "check.hpp"
 #include "../facts.hpp"
 
+#include "code_facts.hpp"
 #include "safety_detail.hpp"
+#include "typed_entities.hpp"
 
 #include "../generated_members.hpp"
 
@@ -84,11 +86,8 @@ inline auto number_literal(const expression_text& text, const expression& node) 
 // `visit(text, span, point)` reads the facts in `context()`.
 class typed_texts {
 public:
-    explicit typed_texts(const check_input& input) : facts_{*input.types}, scopes_{input.scopes} {
-        ir_detail::visit_declarations(input.program.declarations, [&](const ir_declaration& value) {
-            if (!is_function_expression_name(value.name)) declarations_.push_back(&value);
-        });
-    }
+    explicit typed_texts(const check_input& input)
+        : code_{*input.types}, scopes_{input.scopes}, entities_{input.program} {}
 
     // Calls `check(declaration, body, found)` for each declaration of the
     // program in each context of the declaration its code is bound in, and
@@ -96,33 +95,23 @@ public:
     // once. A generated member may share its source member's body, which
     // `body` is false for but once.
     template<class Check>
-    auto each_declaration(const ir_program& program, const Check& check) -> std::vector<diagnostic> {
-        auto result = std::vector<diagnostic>{};
-        auto bodies = std::set<const function_body*>{};
-        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
-            const auto body = declaration.function_statements &&
-                bodies.insert(declaration.function_statements.get()).second;
-            const auto entity = entity_of(declaration);
-            const auto run = [&](context_id context) {
-                context_ = context;
-                auto found = std::vector<diagnostic>{};
-                check(declaration, body, found);
-                return found;
-            };
-            const auto found = entity ? for_each_instantiation(facts_, *entity, run) : run(pattern_context);
-            result.insert(result.end(), found.begin(), found.end());
+    auto each_declaration(const Check& check) -> std::vector<diagnostic> {
+        return entities_.check_each(known(), [](const ir_declaration&) { return true; },
+                                    [&](const bound_declaration& bound) {
+            code_ = code_facts{known(), bound.context};
+            auto found = std::vector<diagnostic>{};
+            check(bound.declaration, bound.body, found);
+            return found;
         });
-        return result;
     }
 
-    [[nodiscard]] auto context() const -> context_id { return context_; }
+    [[nodiscard]] auto context() const -> context_id { return code_.context(); }
+    [[nodiscard]] auto code() const -> const code_facts& { return code_; }
 
     // The type of `node` in this context, or null; null for a dependent one.
     [[nodiscard]] auto type_at(const std::optional<cpp2_ref>& node) const -> const type_info* {
-        const auto type = node ? facts_.type_of(*node, context_) : std::nullopt;
-        if (!type) return nullptr;
-        const auto& found = facts_.type(*type);
-        return found.dependent ? nullptr : &found;
+        const auto type = code_.type_at(node);
+        return type ? &code_.info(*type) : nullptr;
     }
     // The type of `node` of `text`, as its own kind of node or else as an
     // expression, as for the keyword `nullptr`, or a capture, `x$`.
@@ -136,41 +125,25 @@ public:
     }
 
     [[nodiscard]] auto callee_at(const std::optional<cpp2_ref>& node) const -> std::optional<callee_info> {
-        return node ? facts_.callee(*node, context_) : std::nullopt;
+        return code_.callee_at(node);
     }
 
     // Whether `node` is a value, of which the facts know the value category.
     [[nodiscard]] auto is_value(const expression_text& text, const expression& node) const -> bool {
         for (const auto kind : {node_kind_of(node), node_kind::expression, node_kind::capture}) {
             const auto found = expression_node(text, node.first, node.last, kind);
-            if (found && facts_.category(*found, context_)) return true;
+            if (found && known().category(*found, context())) return true;
         }
         return false;
     }
 
-    [[nodiscard]] auto known() const -> const facts& { return facts_; }
+    [[nodiscard]] auto known() const -> const facts& { return code_.known(); }
     [[nodiscard]] auto scopes() const -> const scope_model& { return scopes_; }
 
 private:
-    const facts& facts_;
+    code_facts code_;
     const scope_model& scopes_;
-    std::vector<const ir_declaration*> declarations_;
-    context_id context_ = pattern_context;
-
-    // The declaration whose contexts the code of `declaration` is bound in:
-    // a function expression's is the innermost declaration it is written in.
-    [[nodiscard]] auto entity_of(const ir_declaration& declaration) const -> std::optional<cpp2_ref> {
-        if (!is_function_expression_name(declaration.name)) return declaration_node(declaration);
-        const auto contains = [](source_span outer, source_span inner) {
-            return outer.begin <= inner.begin && inner.end <= outer.end;
-        };
-        const ir_declaration* found = nullptr;
-        for (const auto* value : declarations_) {
-            if (value->span.begin.column >= generated_column || !contains(value->span, declaration.span)) continue;
-            if (found == nullptr || contains(found->span, value->span)) found = value;
-        }
-        return found != nullptr ? declaration_node(*found) : std::nullopt;
-    }
+    typed_entities entities_;
 };
 
 // Calls `visit(text, span, point)` with each expression text of
@@ -211,41 +184,6 @@ auto visit_nodes(const expression_text& text, const expression& node, const Visi
         }
     }
     for (const auto& child : node.children) visit_nodes(text, child, visit);
-}
-
-// The node whose facts describe `node`: a call's, an operator's at its
-// token, or the expression's.
-[[nodiscard]] inline auto primary(const expression_text& text, const expression& node) -> std::optional<cpp2_ref> {
-    if ((node.kind == expression_kind::binary || node.kind == expression_kind::assignment) &&
-        node.children.size() == 2) {
-        const auto at = node.children[0].last;
-        return expression_node(text, at, at + 1, node_kind::operator_);
-    }
-    if ((node.kind == expression_kind::postfix || node.kind == expression_kind::prefix) &&
-        node.children.size() == 1) {
-        return expression_node(text, node.op, node.op + 1, node_kind::operator_);
-    }
-    return expression_node(text, node);
-}
-
-// The nodes that may hold `written`'s facts, the primary first, then
-// those of the parentheses around it, inside out.
-[[nodiscard]] inline auto candidates(const expression_text& text, const expression& written)
-    -> std::vector<cpp2_ref> {
-    auto levels = std::vector<const expression*>{&written};
-    while (levels.back()->kind == expression_kind::group && levels.back()->children.size() == 1 &&
-           !is_list_group(text.tokens, *levels.back())) {
-        levels.push_back(&levels.back()->children.front());
-    }
-    auto result = std::vector<cpp2_ref>{};
-    for (auto level = levels.rbegin(); level != levels.rend(); ++level) {
-        const auto& node = **level;
-        if (const auto found = primary(text, node)) result.push_back(*found);
-        for (const auto kind : {node_kind_of(node), node_kind::expression, node_kind::call}) {
-            if (const auto found = expression_node(text, node.first, node.last, kind)) result.push_back(*found);
-        }
-    }
-    return result;
 }
 
 // Whether the qualified name `qualified` names `name`, possibly with

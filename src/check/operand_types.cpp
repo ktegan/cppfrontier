@@ -71,7 +71,7 @@ public:
           unsafe_blocks_{ir_detail::unsafe_spans(input.program.declarations)} {}
 
     auto check() -> std::vector<diagnostic> {
-        return texts_.each_declaration(input_.program, [&](const ir_declaration& declaration, bool body,
+        return texts_.each_declaration([&](const ir_declaration& declaration, bool body,
                                                            std::vector<diagnostic>& found) {
             diagnostics_ = &found;
             special_ = special_member(declaration);
@@ -413,13 +413,13 @@ private:
         const auto object_first = !callee->object && member;
         for (auto index = std::size_t{object_first ? 0u : 1u}; index < call.children.size(); ++index) {
             const auto at = object_first ? index : index - 1;
-            if (at >= callee->parameter_types.size() || (found != nullptr && at >= parameters.size())) break;
+            if (at >= callee->parameters.size() || (found != nullptr && at >= parameters.size())) break;
             const auto* parameter = found != nullptr ? parameters[at] : nullptr;
             if (parameter != nullptr && parameter->is_variadic) break;
-            if (callee->parameters[at] == passing::forward || !typed_detail::number_literal(text, argument(index))) {
+            if (callee->parameters[at].how == passing::forward || !typed_detail::number_literal(text, argument(index))) {
                 continue;
             }
-            const auto& type = texts_.known().type(callee->parameter_types[at]);
+            const auto& type = texts_.known().type(callee->parameters[at].type);
             if (type.dependent) continue;
             const auto target = "parameter " + (parameter != nullptr ? parameter->name : std::to_string(at + 1));
             // A Cpp1 parameter may be a `const u8&`.

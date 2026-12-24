@@ -11,11 +11,9 @@
 namespace cppfrontier {
 namespace {
 
-using typed_detail::candidates;
 using typed_detail::library;
 using typed_detail::names;
 using typed_detail::operands;
-using typed_detail::primary;
 using typed_detail::token_at;
 
 // An argument of a function whose result is being summarized (`lent`):
@@ -84,12 +82,13 @@ struct declared final {
 class dangling_checker final {
 public:
     explicit dangling_checker(const check_input& input)
-        : input_{input}, texts_{input}, known_{&texts_.known()}, declared_{&declared_of(input.program)} {}
+        : input_{input}, texts_{input}, read_{texts_.code(), &declared_of(input.program), nullptr} {}
 
     auto check() -> std::vector<diagnostic> {
-        return texts_.each_declaration(input_.program, [&](const ir_declaration& declaration, bool body,
+        return texts_.each_declaration([&](const ir_declaration& declaration, bool body,
                                                            std::vector<diagnostic>& found) {
             diagnostics_ = &found;
+            read_.code = texts_.code();
             reported_.clear();
             check_declaration(declaration, body);
             typed_detail::declaration_texts(input_, declaration, body,
@@ -110,11 +109,6 @@ private:
     // The declarations of each program read, this file's and those of the
     // unit's other files whose functions are summarized.
     mutable std::map<const ir_program*, declared> programs_;
-    // The facts and declarations of the file whose code is read: this one,
-    // or the summarized callee's.
-    mutable const facts* known_;
-    mutable const declared* declared_;
-
     // A function whose result is being summarized: its declaration, the
     // callee it is called as, and the locals it has followed.
     struct summarized final {
@@ -122,16 +116,21 @@ private:
         const callee_info* callee = nullptr;
         std::set<cpp2_ref> followed;
     };
-    mutable summarized* summarizing_ = nullptr;
-    mutable std::optional<context_id> context_;
+    // The code that is read: the declaration's that is checked, or a
+    // summarized callee's, `function`, with the declarations of its file.
+    struct read_code final {
+        typed_detail::code_facts code;
+        const declared* declarations = nullptr;
+        summarized* function = nullptr;
+    };
+    mutable read_code read_;
+
+    [[nodiscard]] auto code() const -> const typed_detail::code_facts& { return read_.code; }
     mutable std::map<std::pair<const ir_declaration*, context_id>, borrows> lent_;
 
     [[nodiscard]] auto declared_of(const ir_program& program) const -> const declared& {
         return programs_.try_emplace(&program, program).first->second;
     }
-
-    // The context the facts are read in: the summarized callee's, or the code's.
-    [[nodiscard]] auto context() const -> context_id { return context_ ? *context_ : texts_.context(); }
 
     // Whether `declaration` is a type declared in Cpp2 in a file of the unit.
     [[nodiscard]] auto cpp2_type(decl_ref declaration) const -> bool {
@@ -139,37 +138,9 @@ private:
         return found && declared_of(found->program).types.contains(found->node);
     }
 
-    [[nodiscard]] auto known() const -> const facts& { return *known_; }
-
-    [[nodiscard]] auto type_of(const expression_text& text, const expression& node) const -> std::optional<type_ref> {
-        for (const auto& found : candidates(text, node)) {
-            if (const auto type = known().type_of(found, context())) {
-                if (known().type(*type).dependent) return std::nullopt;
-                return type;
-            }
-        }
-        return std::nullopt;
-    }
-
-    [[nodiscard]] auto category_of(const expression_text& text, const expression& node) const
-        -> std::optional<value_category> {
-        for (const auto& found : candidates(text, node)) {
-            if (const auto category = known().category(found, context())) return category;
-        }
-        return std::nullopt;
-    }
-
-    [[nodiscard]] auto callee_of(const expression_text& text, const expression& node) const
-        -> std::optional<callee_info> {
-        const auto found = primary(text, node);
-        return found ? known().callee(*found, context()) : std::nullopt;
-    }
-
-    [[nodiscard]] auto info(type_ref type) const -> const type_info& { return known().type(type); }
-
     // The declaration a callee or type names, without template arguments.
     [[nodiscard]] auto name_of(decl_ref declaration) const -> std::string {
-        auto name = known().decl(declaration).qualified_name;
+        auto name = code().known().decl(declaration).qualified_name;
         if (const auto open = name.find('<'); open != std::string::npos) {
             const auto close = name.rfind('>');
             name.erase(open, close == std::string::npos ? std::string::npos : close - open + 1);
@@ -179,7 +150,7 @@ private:
 
     // Whether the class `type` names has the name `last`, as `std::any`.
     [[nodiscard]] auto named(type_ref type, std::string_view last) const -> bool {
-        const auto& declaration = info(type).declaration;
+        const auto& declaration = code().info(type).declaration;
         if (!declaration) return false;
         const auto name = name_of(*declaration);
         return name.starts_with("std::") && name.ends_with("::" + std::string{last});
@@ -191,9 +162,9 @@ private:
         if (node.kind == expression_kind::typed_value) return true;
         if (node.kind != expression_kind::call || text.tokens[node.op].text != "(" || node.children.empty()) return false;
         if (callee) return callee->constructor;
-        const auto made = type_of(text, node);
-        const auto named_type = type_of(text, node.children.front());
-        return made && named_type && info(*made).declaration && info(*named_type).declaration == info(*made).declaration;
+        const auto made = code().type_of(text, node);
+        const auto named_type = code().type_of(text, node.children.front());
+        return made && named_type && code().info(*made).declaration && code().info(*named_type).declaration == code().info(*made).declaration;
     }
 
     // The operands that the result of a call of `callee`, other than one
@@ -203,7 +174,7 @@ private:
     [[nodiscard]] auto borrowed(const expression_text& text, const expression& node, const callee_info& callee) const
         -> std::vector<std::pair<const expression*, bool>> {
         if (declaration_of(callee)) return {};
-        const auto origin = origin_of(known(), callee);
+        const auto origin = origin_of(code().known(), callee);
         const auto [object, arguments] = operands(text, node, callee);
         auto found = std::vector<std::pair<const expression*, bool>>{};
         if (object != nullptr && origin.object &&
@@ -226,9 +197,9 @@ private:
     };
     [[nodiscard]] auto declaration_of(const callee_info& callee) const -> std::optional<callee_declaration> {
         if (callee.cpp2_declaration) {
-            const auto found = declared_->functions.find(*callee.cpp2_declaration);
-            if (found == declared_->functions.end()) return std::nullopt;
-            return callee_declaration{found->second, known_, declared_};
+            const auto found = read_.declarations->functions.find(*callee.cpp2_declaration);
+            if (found == read_.declarations->functions.end()) return std::nullopt;
+            return callee_declaration{found->second, &code().known(), read_.declarations};
         }
         if (input_.unit == nullptr) return std::nullopt;
         const auto declared = unit_declaration_of(input_, callee.function);
@@ -251,11 +222,11 @@ private:
         const auto key = std::pair{declaration->function, callee.context};
         if (const auto found = lent_.find(key); found != lent_.end()) return found->second;
         lent_.emplace(key, borrows{});
-        const auto outer_known = std::exchange(known_, declaration->known);
-        const auto outer_declared = std::exchange(declared_, declaration->declarations);
+        auto state = summarized{declaration->function, &callee, {}};
+        const auto outer = std::exchange(read_, {typed_detail::code_facts{*declaration->known, callee.context},
+                                                 declaration->declarations, &state});
         auto found = summarize(*declaration->function, callee, result);
-        known_ = outer_known;
-        declared_ = outer_declared;
+        read_ = outer;
         lent_[key] = found;
         return found;
     }
@@ -268,14 +239,11 @@ private:
         const auto& parameters = function.parameters;
         const auto member = !parameters.empty() && is_this_parameter(parameters.front());
         const auto own = parameters.size() - (member ? 1 : 0);
-        if (!names(known().decl(callee.function).qualified_name, function.name) ||
+        if (!names(code().known().decl(callee.function).qualified_name, function.name) ||
             member != callee.object.has_value() || own != callee.parameters.size() ||
             std::ranges::any_of(parameters, [](const parameter& value) { return value.is_variadic; })) {
             return result;
         }
-        auto state = summarized{&function, &callee, {}};
-        const auto outer = std::exchange(summarizing_, &state);
-        const auto outer_context = std::exchange(context_, callee.context);
         const auto mark = [](const temporaries& found, std::vector<root>& roots) {
             for (const auto& value : found) {
                 const auto same = [&](const root& other) {
@@ -298,8 +266,6 @@ private:
                 if (const auto* form = std::get_if<statement::expression_form>(&value.form)) returned(form->text);
             });
         }
-        summarizing_ = outer;
-        context_ = outer_context;
         return result;
     }
 
@@ -319,11 +285,11 @@ private:
         }
         if (form == return_form::implicit_void) return {};
         auto found = refer(tree, *value);
-        const auto returned = type_of(tree, *value);
-        if (!returned || !info(*returned).refers) found.to.clear();
+        const auto returned = code().type_of(tree, *value);
+        if (!returned || !code().info(*returned).refers) found.to.clear();
         // `-> _` returns a value; `-> forward _` and an expression body's
         // `decltype(auto)` the object a glvalue names.
-        const auto category = category_of(tree, *value);
+        const auto category = code().category_of(tree, *value);
         if (form == return_form::deduced_value || !category || *category == value_category::prvalue) found.in.clear();
         return found;
     }
@@ -341,17 +307,17 @@ private:
     // its initializer does as the local stores it.
     [[nodiscard]] auto named_referents(const expression_text& text, const expression& node) const -> referents {
         auto result = referents{};
-        auto& state = *summarizing_;
+        auto& state = *read_.function;
         const auto argument = [&](std::size_t index, bool to) { return temporary{&text, &node, {}, root{index, to}}; };
         if (node.last == node.first + 1 && text.tokens[node.first].text == "this") return object_referents(text, node);
         const auto name = expression_node(text, node);
-        const auto declaration = name ? known().declaration(*name, context()) : std::nullopt;
+        const auto declaration = name ? code().known().declaration(*name, code().context()) : std::nullopt;
         if (!declaration) return result;
-        const auto& found = known().decl(*declaration);
-        const auto type = type_of(text, node);
-        const auto refers = type && info(*type).refers;
+        const auto& found = code().known().decl(*declaration);
+        const auto type = code().type_of(text, node);
+        const auto refers = type && code().info(*type).refers;
         // A data member of the function's class.
-        if (const auto parent = known().decl(state.callee->function).parent;
+        if (const auto parent = code().known().decl(state.callee->function).parent;
             state.callee->object && parent && found.field && found.parent == parent) {
             result.in.push_back(argument(object_argument, false));
             if (refers) result.to.push_back(argument(object_argument, true));
@@ -366,9 +332,9 @@ private:
                 if (value.name_span.begin == at.span.begin) break;
                 ++index;
             }
-            if (index >= state.callee->parameters.size() || index >= state.callee->parameter_types.size()) return result;
+            if (index >= state.callee->parameters.size()) return result;
             // A parameter that is a reference is its argument's object.
-            const auto& declared = info(state.callee->parameter_types[index]);
+            const auto& declared = code().info(state.callee->parameters[index].type);
             if (declared.reference) result.in.push_back(argument(index, false));
             if (refers) result.to.push_back(argument(index, true));
             return result;
@@ -380,11 +346,11 @@ private:
                 const auto& declared = value.as<statement::declaration_form>().declaration;
                 const auto local = source_node(value.span, node_kind::local);
                 if (!declared || declared->initializer.empty() || local != at) return;
-                const auto stored_type = type_at(local);
+                const auto stored_type = code().type_at(local);
                 if (!stored_type) return;
                 const auto* initializer = typed_detail::whole(declared->initializer.tree());
                 if (initializer == nullptr) return;
-                append(result.to, stored(declared->initializer.tree(), *initializer, *stored_type, callee_at(local)));
+                append(result.to, stored(declared->initializer.tree(), *initializer, *stored_type, code().callee_at(local)));
             });
         }
         return result;
@@ -395,7 +361,7 @@ private:
     [[nodiscard]] auto fresh(const expression_text& text, const expression& written) const -> bool {
         const auto& node = ungrouped(text.tokens, written);
         if (node.kind != expression_kind::call) return false;
-        const auto callee = callee_of(text, node);
+        const auto callee = code().callee_of(text, node);
         if (!callee) return false;
         const auto name = name_of(callee->function);
         return name == "std::make_shared" || name == "std::allocate_shared" ||
@@ -421,8 +387,8 @@ private:
 
     // `written` as a temporary, spanned without its parentheses.
     [[nodiscard]] auto self(const expression_text& text, const expression& written) const -> temporaries {
-        const auto type = type_of(text, written);
-        if (!type || info(*type).reference) return {};
+        const auto type = code().type_of(text, written);
+        if (!type || code().info(*type).reference) return {};
         return {temporary{&text, &ungrouped(text.tokens, written), *type, std::nullopt}};
     }
 
@@ -430,26 +396,26 @@ private:
     [[nodiscard]] auto refer(const expression_text& text, const expression& written) const -> referents {
         const auto& node = ungrouped(text.tokens, written);
         auto result = referents{};
-        const auto category = category_of(text, written);
+        const auto category = code().category_of(text, written);
         if (category == value_category::prvalue) result.in = self(text, written);
         if (node.kind == expression_kind::group) return result;
-        if (summarizing_ != nullptr && node.kind == expression_kind::name) return named_referents(text, node);
+        if (read_.function != nullptr && node.kind == expression_kind::name) return named_referents(text, node);
         if (node.kind == expression_kind::argument && node.children.size() == 1 && text.tokens[node.op].text != "out") {
             const auto inner = refer(text, node.children.front());  // `move x`, `forward x`
             append(result.in, inner.in);
             append(result.to, inner.to);
             return result;
         }
-        const auto callee = callee_of(text, node);
+        const auto callee = code().callee_of(text, node);
         if (constructs(text, node, callee)) {
-            const auto made = type_of(text, node);
-            if (made && info(*made).refers) append(result.to, constructed(text, node, *made, callee));
+            const auto made = code().type_of(text, node);
+            if (made && code().info(*made).refers) append(result.to, constructed(text, node, *made, callee));
             return result;
         }
         if (callee) {
             const auto glvalue = category && *category != value_category::prvalue;
             // A Cpp2 callee's result refers into its arguments as its returns do.
-            const auto lent = this->lent(*callee, type_of(text, node));
+            const auto lent = this->lent(*callee, code().type_of(text, node));
             if (!lent.in.empty() || !lent.to.empty()) {
                 const auto [object, arguments] = operands(text, node, *callee);
                 // What a parameter's value refers into is what its argument
@@ -460,20 +426,20 @@ private:
                         const auto* operand = value.argument == object_argument ? object
                             : value.argument < arguments.size() ? arguments[value.argument] : nullptr;
                         if (operand == nullptr) continue;
-                        const auto& parameter = callee->parameter_types;
-                        if (value.to && value.argument < parameter.size() && !info(parameter[value.argument]).reference) {
-                            append(into, stored(text, *operand, parameter[value.argument], std::nullopt));
+                        const auto* parameter = callee->parameter(value.argument);
+                        if (value.to && parameter != nullptr && !code().info(parameter->type).reference) {
+                            append(into, stored(text, *operand, parameter->type, std::nullopt));
                             continue;
                         }
                         // `f()` of a member function is of `this`, the
                         // object of a summarized function or else no temporary.
-                        const auto type = type_of(text, *operand);
+                        const auto type = code().type_of(text, *operand);
                         const auto implicit = node.kind == expression_kind::call && operand == &node.children.front() &&
-                            operand->kind == expression_kind::name && !(type && info(*type).declaration);
-                        if (implicit && summarizing_ == nullptr) continue;
+                            operand->kind == expression_kind::name && !(type && code().info(*type).declaration);
+                        if (implicit && read_.function == nullptr) continue;
                         const auto found = implicit ? object_referents(text, *operand) : refer(text, *operand);
                         const auto converted = value.to && value.argument != object_argument && type &&
-                            info(*type).holds && !info(*type).refers;
+                            code().info(*type).holds && !code().info(*type).refers;
                         append(into, value.to && !converted ? found.to : found.in);
                     }
                 };
@@ -486,12 +452,12 @@ private:
                     for (auto& each : found.in) each.assumed = true;
                     for (auto& each : found.to) each.assumed = true;
                 }
-                const auto type = type_of(text, *operand);
+                const auto type = code().type_of(text, *operand);
                 // A reference into an object that is not a view, or a view or
                 // pointer into one that holds data; else into what a view refers to.
-                const auto holds = type && info(*type).holds;
+                const auto holds = type && code().info(*type).holds;
                 if (glvalue) {
-                    append(result.in, holds || (type && !info(*type).refers) ? found.in : found.to);
+                    append(result.in, holds || (type && !code().info(*type).refers) ? found.in : found.to);
                     append(result.to, found.to);
                 }
                 else {
@@ -505,8 +471,8 @@ private:
             // A data member lives in its object.
             const auto object = refer(text, node.children.front());
             append(result.in, object.in);
-            const auto type = type_of(text, node);
-            if (type && info(*type).refers) append(result.to, object.to);
+            const auto type = code().type_of(text, node);
+            if (type && code().info(*type).refers) append(result.to, object.to);
             return result;
         }
         if (node.kind == expression_kind::postfix && node.children.size() == 1) {
@@ -524,7 +490,7 @@ private:
         if (values.size() == 1 && values.front()->kind == expression_kind::group) {
             return stored(text, *values.front(), made, callee);
         }
-        const auto& elements = info(made).elements;
+        const auto& elements = code().info(made).elements;
         auto result = temporaries{};
         for (std::size_t index = 0; index < values.size(); ++index) {
             append(result, !callee && index < elements.size() && values.size() <= elements.size()
@@ -544,7 +510,7 @@ private:
                               const std::optional<callee_info>& constructor) const -> temporaries {
         const auto& node = ungrouped(text.tokens, written);
         if (node.kind == expression_kind::group && is_list_group(text.tokens, node)) {
-            const auto& elements = info(target).elements;
+            const auto& elements = code().info(target).elements;
             auto result = temporaries{};
             for (std::size_t index = 0; index < node.children.size(); ++index) {
                 append(result, !constructor && index < elements.size() && node.children.size() <= elements.size()
@@ -564,18 +530,18 @@ private:
         if (node.kind == expression_kind::group && is_list_group(text.tokens, node)) {
             return stored(text, node, target, std::nullopt);
         }
-        const auto& kind = info(target);
+        const auto& kind = code().info(target);
         const auto found = refer(text, written);
-        const auto category = category_of(text, written);
+        const auto category = code().category_of(text, written);
         if (kind.reference) {
             // A prvalue's lifetime is extended.
             return category && *category != value_category::prvalue ? found.in : temporaries{};
         }
         if (!kind.refers) return named(target, "any") ? found.to : temporaries{};
         if (!found.to.empty()) return found.to;
-        const auto type = type_of(text, written);
-        if (found.in.empty() || !type || !info(*type).holds || known().same(target, *type)) return {};
-        if (std::ranges::any_of(kind.arguments, [&](type_ref argument) { return known().same(argument, *type); })) {
+        const auto type = code().type_of(text, written);
+        if (found.in.empty() || !type || !code().info(*type).holds || code().known().same(target, *type)) return {};
+        if (std::ranges::any_of(kind.arguments, [&](type_ref argument) { return code().known().same(argument, *type); })) {
             return {};  // `std::variant<std::string, std::string_view>` takes the string
         }
         // A standard class such as `std::optional<std::string_view>` views
@@ -584,21 +550,21 @@ private:
         // of a `std::unexpected<E>`. A standard class template other than a
         // `gsl::Owner` holds the data of its arguments' types.
         if (kind.holds && kind.declaration && library(name_of(*kind.declaration))) {
-            const auto& made = info(*type);
+            const auto& made = code().info(*type);
             auto held = std::vector<type_ref>{};
             if (made.owner || made.arguments.empty()) held.push_back(*type);
             else std::ranges::copy_if(made.arguments, std::back_inserter(held),
-                                      [&](type_ref argument) { return info(argument).holds; });
+                                      [&](type_ref argument) { return code().info(argument).holds; });
             const auto copied = [&](type_ref value) {
-                return std::ranges::any_of(kind.arguments, [&](type_ref argument) { return known().same(argument, value); });
+                return std::ranges::any_of(kind.arguments, [&](type_ref argument) { return code().known().same(argument, value); });
             };
             if (std::ranges::all_of(held, copied)) return {};
         }
         // A Cpp2 type's constructor views its argument only where its
         // parameter says so; a Cpp1 class's that refers is taken to.
         if (constructor && constructor->constructor && kind.declaration && cpp2_type(*kind.declaration)) {
-            const auto bound = index < constructor->lifetimebound.size() && constructor->lifetimebound[index];
-            return bound ? found.in : temporaries{};
+            const auto* parameter = constructor->parameter(index);
+            return parameter != nullptr && parameter->lifetimebound ? found.in : temporaries{};
         }
         return found.in;
     }
@@ -612,7 +578,7 @@ private:
         const auto span = source_span{token_at(text, value.node->first, fallback_).begin,
                                       token_at(text, value.node->last - 1, fallback_).end};
         diagnostics_->push_back({"dangling-view", value.assumed ? diagnostic_severity::warning : diagnostic_severity::error, span,
-            "this expression makes a temporary " + info(value.type).cpp2 +
+            "this expression makes a temporary " + code().info(value.type).cpp2 +
                 ", which this view or pointer would outlive - store it in a local first" +
                 (value.assumed ? "; a call's result is only assumed to refer into it: " + std::string{assumed_origin} : "")});
     }
@@ -624,23 +590,12 @@ private:
         report(stored(text.tree(), *value, target, constructor));
     }
 
-    [[nodiscard]] auto type_at(const std::optional<cpp2_ref>& node) const -> std::optional<type_ref> {
-        if (!node) return std::nullopt;
-        const auto type = known().type_of(*node, context());
-        if (!type || info(*type).dependent) return std::nullopt;
-        return type;
-    }
-
-    [[nodiscard]] auto callee_at(const std::optional<cpp2_ref>& node) const -> std::optional<callee_info> {
-        return node ? known().callee(*node, context()) : std::nullopt;
-    }
-
     // A returned value, which a declared result type stores and a deduced
     // one copies. A `-> forward` result is the forwarding checks'.
     auto check_return(const ir_declaration& function, const parsed_expression& text) -> void {
         const auto form = return_form_of(function);
         if (form == return_form::declared && function.type.written()) {
-            if (const auto type = type_at(cpp2_ref{0, function.type.span, node_kind::type})) {
+            if (const auto type = code().type_at(cpp2_ref{0, function.type.span, node_kind::type})) {
                 check_stored(text, *type, std::nullopt);
             }
             return;
@@ -648,8 +603,8 @@ private:
         if (form != return_form::deduced_value && form != return_form::implicit_deduced) return;
         const auto* value = typed_detail::whole(text.tree());
         if (value == nullptr) return;
-        const auto type = type_of(text.tree(), *value);
-        if (!type || !info(*type).refers || info(*type).reference) return;
+        const auto type = code().type_of(text.tree(), *value);
+        if (!type || !code().info(*type).refers || code().info(*type).reference) return;
         report(refer(text.tree(), *value).to);
     }
 
@@ -657,10 +612,10 @@ private:
         if (declaration.is_generated) return;
         if (declaration.kind == declaration_kind::object && !declaration.body.empty() && declaration.alias.empty()) {
             const auto node = declaration_node(declaration);
-            auto type = type_at(node);
-            if (!type) type = type_at(name_node(declaration.span.begin, declaration.name));
+            auto type = code().type_at(node);
+            if (!type) type = code().type_at(name_node(declaration.span.begin, declaration.name));
             fallback_ = declaration.span;
-            if (type) check_stored(declaration.body, *type, callee_at(node));
+            if (type) check_stored(declaration.body, *type, code().callee_at(node));
             return;
         }
         if (declaration.kind != declaration_kind::function || !body) return;
@@ -677,7 +632,7 @@ private:
                 // Another statement parameter holds the temporary it binds into.
                 for (const auto& parameter : value.as<statement::block_form>().parameters) {
                     if (parameter.initializer.empty() || parameter.value.passing != passing_style::copy) continue;
-                    const auto type = type_at(name_node(parameter.value.name_span.begin,
+                    const auto type = code().type_at(name_node(parameter.value.name_span.begin,
                                                                          parameter.value.name));
                     if (type) check_stored(parameter.initializer, *type, std::nullopt);
                 }
@@ -690,7 +645,7 @@ private:
                     return;
                 }
                 const auto local = source_node(value.span, node_kind::local);
-                if (const auto type = type_at(local)) check_stored(declared->initializer, *type, callee_at(local));
+                if (const auto type = code().type_at(local)) check_stored(declared->initializer, *type, code().callee_at(local));
                 return;
             }
             const auto* form = std::get_if<statement::expression_form>(&value.form);
@@ -713,7 +668,7 @@ private:
             tree.tokens[node.op].text != "=") {
             return;
         }
-        const auto target = type_of(tree, node.children.front());
+        const auto target = code().type_of(tree, node.children.front());
         if (!target) return;
         report(stored(tree, node.children.back(), *target, std::nullopt));
     }
@@ -723,17 +678,17 @@ private:
     // elements refer.
     auto check_insertion(const expression_text& text, const expression& node) -> void {
         if (node.kind != expression_kind::call && node.kind != expression_kind::subscript) return;
-        const auto callee = callee_of(text, node);
+        const auto callee = code().callee_of(text, node);
         if (!callee || !callee->object) return;
         const auto name = name_of(callee->function);
         const auto last = std::string_view{name}.substr(name.rfind("::") + 2);
         if (!name.starts_with("std::") || std::ranges::find(storing_members, last) == storing_members.end()) return;
         const auto [object, arguments] = operands(text, node, *callee);
         if (object == nullptr || arguments.empty()) return;
-        const auto container = type_of(text, *object);
-        if (!container || !info(*container).refers || info(*container).arguments.empty()) return;
-        const auto& elements = info(*container).arguments;
-        const auto declaration = info(*container).declaration;
+        const auto container = code().type_of(text, *object);
+        if (!container || !code().info(*container).refers || code().info(*container).arguments.empty()) return;
+        const auto& elements = code().info(*container).arguments;
+        const auto declaration = code().info(*container).declaration;
         const auto container_name = declaration ? name_of(*declaration) : std::string{};
         const auto keyed = container_name.ends_with("map");
         if (last == "operator[]" && !keyed) return;
@@ -757,7 +712,7 @@ private:
             // The arguments construct an element, after `emplace`'s position.
             const auto first = last == "emplace" && !container_name.ends_with("queue") &&
                     !container_name.ends_with("stack") ? std::size_t{1} : std::size_t{0};
-            const auto& parts = info(elements[0]).elements;
+            const auto& parts = code().info(elements[0]).elements;
             for (auto index = first; index < arguments.size(); ++index) {
                 const auto at = index - first;
                 values.emplace_back(arguments[index],

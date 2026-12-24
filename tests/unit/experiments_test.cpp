@@ -5,7 +5,7 @@
 #include <cppfrontier/lsp.hpp>
 #include <cppfrontier/translator.hpp>
 #include "test_support.hpp"
-#include "typed_support.hpp"
+#include "../support/typed_translation.hpp"
 
 #include <algorithm>
 #include <chrono>

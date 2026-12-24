@@ -2,6 +2,7 @@
 
 #include "idioms.hpp"
 #include "type_shape.hpp"
+#include "unit_sources.hpp"
 
 #include <clang/AST/DeclTemplate.h>
 #include <clang/AST/RecursiveASTVisitor.h>
@@ -313,7 +314,7 @@ public:
 
 private:
     ASTContext& context_;
-    idioms::translated_files translated_;
+    unit_sources translated_;
     type_shape shapes_;
     // The runtime's `cpp2::impl`, and its `owner` and `cpp2::owns_data`.
     const NamespaceDecl* space_ = nullptr;

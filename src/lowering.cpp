@@ -119,7 +119,6 @@ auto render_default_argument(const parsed_expression& text, const type_id& type,
     -> std::string;
 
 auto render_template_arguments(const ir_declaration& type) -> std::string;
-auto is_defaulted_comparison(const ir_declaration& declaration) -> bool;
 
 // Replaces each whole name `name` in `type` with `value`.
 auto substitute_name(type_id& type, std::string_view name, const type_id& value) -> void {
@@ -280,223 +279,6 @@ auto using_declared_name(const ir_declaration& declaration) -> std::string {
     const auto& name = declaration.using_name;
     const auto separator = name.rfind("::");
     return separator == std::string::npos ? name : name.substr(separator + 2);
-}
-
-declaration_index::declaration_index(const ir_program& program) {
-    const auto visit = [&](const auto& self, const ir_declaration& value,
-                           const ir_declaration* parent) -> void {
-        if (value.symbol != invalid_symbol) by_symbol_.emplace(value.symbol, &value);
-        if (parent != nullptr) parents_.emplace(&value, parent);
-        for (const auto& member : value.members) self(self, member, &value);
-    };
-    for (const auto& declaration : program.declarations) visit(visit, declaration, nullptr);
-}
-
-auto declaration_index::of(symbol_id symbol) const -> const ir_declaration* {
-    const auto found = by_symbol_.find(symbol);
-    return found == by_symbol_.end() ? nullptr : found->second;
-}
-
-auto declaration_index::parent(const ir_declaration& declaration) const -> const ir_declaration* {
-    const auto found = parents_.find(&declaration);
-    return found == parents_.end() ? nullptr : found->second;
-}
-
-auto declaration_index::within(const ir_declaration& inner, const ir_declaration& outer) const
-    -> bool {
-    for (const auto* at = &inner; at != nullptr; at = parent(*at)) {
-        if (at == &outer) return true;
-    }
-    return false;
-}
-
-namespace {
-
-// The declaration a binding names, by the index of `context`; null if none.
-auto bound_declaration(const declaration_binding& binding, const lowering_context& context)
-    -> const ir_declaration* {
-    if (binding.kind != binding_kind::declaration || binding.target == nullptr ||
-        context.declarations == nullptr) {
-        return nullptr;
-    }
-    return context.declarations->of(binding.target->symbol);
-}
-
-// Adds to `held` the types the type alias `alias` holds whole or qualifies a
-// name by, by its bindings, through the aliases among them.
-auto add_alias_held(const ir_declaration& alias, const lowering_context& context,
-                    std::vector<const ir_declaration*>& held,
-                    std::set<const ir_declaration*>& seen) -> void {
-    if (!seen.insert(&alias).second || context.bindings == nullptr) return;
-    for (const auto& binding : context.bindings->of(alias.symbol)) {
-        const auto* target = bound_declaration(binding, context);
-        if (target == nullptr || target->kind != declaration_kind::type) continue;
-        if (!target->alias.empty()) {
-            add_alias_held(*target, context, held, seen);
-            continue;
-        }
-        if (binding.held || binding.name->use == name_use::qualifier) held.push_back(target);
-    }
-}
-
-}
-
-namespace {
-
-// The nested types of `type` defined after it, by the bindings of their
-// declarations: one whose data members, at any depth, need `type` complete,
-// other than to qualify a name, or need complete or defined what is in
-// another so defined, or those in `late`; and one whose template head,
-// signatures, data members' types or type aliases evaluate a member
-// function of `type` or of a type in it, which is defined only once `type`
-// is complete, when `type` needs it complete in none of its own members'
-// declarations.
-auto nested_types_after(const ir_declaration& type, const lowering_context& context,
-                                      const std::set<const ir_declaration*>* late)
-    -> std::vector<const ir_declaration*> {
-    if (context.bindings == nullptr || context.declarations == nullptr) return {};
-    const auto& index = *context.declarations;
-    const auto& bindings = *context.bindings;
-    auto nested = std::vector<const ir_declaration*>{};
-    for (const auto& member : type.members) {
-        if (member.kind == declaration_kind::type && member.alias.empty()) nested.push_back(&member);
-    }
-    if (nested.empty()) return {};
-    // The nested type of `type` that is or holds `value`; null if none.
-    const auto child_of = [&](const ir_declaration& value) -> const ir_declaration* {
-        for (const auto* at = &value; at != nullptr;) {
-            const auto* parent = index.parent(*at);
-            if (parent == &type) {
-                return at->kind == declaration_kind::type && at->alias.empty() ? at : nullptr;
-            }
-            at = parent;
-        }
-        return nullptr;
-    };
-    // The bindings of a declaration's text that are evaluated or needed
-    // complete where it is declared.
-    const auto declared_in = [](const ir_declaration& owner, const declaration_binding& binding) {
-        return binding.piece == binding_piece::template_head ||
-            binding.piece == binding_piece::signature || binding.piece == binding_piece::type ||
-            (binding.piece == binding_piece::value && owner.kind == declaration_kind::type &&
-             !owner.alias.empty());
-    };
-    // For each nested type, the nested types (or `type`) whose declarations
-    // its own need, and whether it evaluates a member function in `type`.
-    auto needs = std::map<const ir_declaration*, std::set<const ir_declaration*>>{};
-    auto evaluates = std::set<const ir_declaration*>{};
-    for (const auto* member : nested) {
-        auto& needed = needs[member];
-        const auto add = [&](const ir_declaration& target) {
-            if (&target == &type) needed.insert(&type);
-            else if (const auto* child = child_of(target); child != nullptr && child != member) {
-                needed.insert(child);
-            }
-        };
-        const auto visit = [&](const auto& self, const ir_declaration& value) -> void {
-            for (const auto& binding : bindings.of(value.symbol)) {
-                const auto* target = bound_declaration(binding, context);
-                const auto alias = target != nullptr && target->kind == declaration_kind::type &&
-                    !target->alias.empty();
-                if (target == nullptr ||
-                    (!alias && (!index.within(*target, type) || index.within(*target, *member)))) {
-                    continue;
-                }
-                if (binding.need == binding_need::defined && declared_in(value, binding) &&
-                    target->kind == declaration_kind::function) {
-                    evaluates.insert(member);
-                    add(*target);
-                }
-                if (value.kind != declaration_kind::object || value.is_lazy ||
-                    binding.piece != binding_piece::type || binding.need != binding_need::complete ||
-                    (binding.name->use == name_use::qualifier && index.within(*member, *target))) {
-                    continue;
-                }
-                if (alias) {
-                    auto held = std::vector<const ir_declaration*>{};
-                    auto seen = std::set<const ir_declaration*>{};
-                    add_alias_held(*target, context, held, seen);
-                    for (const auto* inner : held) {
-                        if (index.within(*inner, type) && !index.within(*inner, *member)) add(*inner);
-                    }
-                    continue;
-                }
-                add(*target);
-            }
-            for (const auto& inner : value.members) self(self, inner);
-        };
-        visit(visit, *member);
-    }
-    // The nested types that the declarations of `type`'s other members need
-    // complete or evaluate, which are defined in it.
-    auto in_class = std::set<const ir_declaration*>{};
-    for (const auto& binding : bindings.of(type.symbol)) {
-        const auto* target = bound_declaration(binding, context);
-        if (target == nullptr || binding.need == binding_need::declared) continue;
-        if (const auto* child = child_of(*target)) in_class.insert(child);
-    }
-    for (const auto& member : type.members) {
-        if (member.kind == declaration_kind::type && member.alias.empty()) continue;
-        for (const auto& binding : bindings.of(member.symbol)) {
-            const auto* target = bound_declaration(binding, context);
-            if (target == nullptr || binding.need == binding_need::declared ||
-                !(declared_in(member, binding) || (member.kind == declaration_kind::object &&
-                                                   binding.piece == binding_piece::value))) {
-                continue;
-            }
-            if (const auto* child = child_of(*target)) in_class.insert(child);
-        }
-    }
-    auto after = std::set<const ir_declaration*>{};
-    auto pending = std::vector<const ir_declaration*>{};
-    for (const auto* member : nested) {
-        if ((late != nullptr && late->contains(member)) || needs[member].contains(&type) ||
-            (evaluates.contains(member) && !in_class.contains(member))) {
-            after.insert(member);
-            pending.push_back(member);
-        }
-    }
-    auto users = std::multimap<const ir_declaration*, const ir_declaration*>{};
-    for (const auto& [member, needed] : needs) {
-        for (const auto* other : needed) users.emplace(other, member);
-    }
-    while (!pending.empty()) {
-        const auto* placed = pending.back();
-        pending.pop_back();
-        for (auto [user, last] = users.equal_range(placed); user != last; ++user) {
-            if (after.insert(user->second).second) pending.push_back(user->second);
-        }
-    }
-    auto position = std::unordered_map<const ir_declaration*, std::size_t>{};
-    for (std::size_t at = 0; at < nested.size(); ++at) position.emplace(nested[at], at);
-    auto order = std::vector<const ir_declaration*>{};
-    auto placed = std::set<const ir_declaration*>{};
-    for (const auto* member : nested) {
-        visit_needs_first(member,
-            [&](const ir_declaration* value) {
-                return after.contains(value) && placed.insert(value).second;
-            },
-            [&](const ir_declaration* value) {
-                auto named = std::vector<const ir_declaration*>{};
-                for (const auto* other : needs[value]) {
-                    if (other != &type) named.push_back(other);
-                }
-                std::ranges::sort(named, {}, [&](const ir_declaration* other) {
-                    return position.at(other);
-                });
-                return std::optional{std::move(named)};
-            },
-            [&](const ir_declaration* value) { order.push_back(value); });
-    }
-    return order;
-}
-
-}
-
-auto nested_types_defined_after(const ir_declaration& type, const lowering_context* context,
-                                const std::set<const ir_declaration*>* late)
-    -> std::vector<const ir_declaration*> {
-    return nested_types_after(type, context_or_default(context), late);
 }
 
 namespace {
@@ -786,9 +568,9 @@ auto render_typed_initializer(const parsed_expression& text, const type_id& type
 // whose return type `function` holds.
 auto render_returned_initializer(const parsed_expression& text, const lowering_options& function,
                                  const cpp1_expression_options& options) -> std::string {
-    if (is_list_initializer(text) || function.declared_return_type == nullptr) {
-        return (is_list_initializer(text) ? function.braced_return_type
-                                          : function.grouped_return_type) +
+    if (is_list_initializer(text) || function.returns.declared_type == nullptr) {
+        return (is_list_initializer(text) ? function.returns.braced_type
+                                          : function.returns.grouped_type) +
             render_object_initializer(text, options);
     }
     // A type that may be a reference, also an enclosing type's template
@@ -796,18 +578,18 @@ auto render_returned_initializer(const parsed_expression& text, const lowering_o
     // an explicit constructor, or for a constant
     // `cpp2::impl::braced_constant<T>{x}`, which also binds one, and is `T{x}`
     // for another type, whose narrowing checks the constant's value.
-    const auto& type = *function.declared_return_type;
+    const auto& type = *function.returns.declared_type;
     const auto constant = !text.empty() &&
         is_constant_value(text.tree().tokens, single_expression(text.tree()), options.scopes,
                           options.point);
-    if (function.grouped_return_type.empty() ||
+    if (function.returns.grouped_type.empty() ||
         (constant && may_be_reference_type(type, options.scopes, options.point, true))) {
         const auto value = render_initializer(text, options).text;
         return constant ? "cpp2::impl::braced_constant<" +
                 render_cpp1_type(type, options.context) + ">{" + value + "}"
                         : braced_call(type, value, options.context);
     }
-    return render_typed_initializer(text, type, function.grouped_return_type, options);
+    return render_typed_initializer(text, type, function.returns.grouped_type, options);
 }
 
 // `T` as it begins `T{items}`, or `std::type_identity_t<T>` when `T` is not a
@@ -1575,7 +1357,7 @@ auto value_return_check(const lowering_options& options, const text_key& key,
                         const parsed_expression& text, const std::string& value) -> std::string {
     const auto copy = on_one_line(value);
     auto scope = lowering_detail::tag_scope{expression_node(text)};
-    if (options.reference_return) {
+    if (options.returns.is_reference) {
         return scope.close("static_assert(std::is_reference_v<decltype((" + copy + "))>, \"" +
             std::string{forward_temporary_message} + "\");") + " " + lines_back(copy);
     }
@@ -2418,7 +2200,7 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         output += indent +
             (statement.is_failure
                  ? std::string{expression_options.errors_skip_postconditions ? skip_postconditions : ""}
-             : expression_options.run_postconditions && (text.empty() || !name.empty())
+             : expression_options.returns.runs_postconditions && (text.empty() || !name.empty())
                  ? std::string{"cpp2_finally_presuccess.run(); "} : std::string{});
         const auto options = text_options_for(text_key::part::text);
         const auto returned = [&](const std::string& value) {
@@ -2446,21 +2228,21 @@ auto render_statement_text(const statement& statement, line_text& output, int de
                                                 text, value)) +
                 "return std::remove_cvref_t<decltype(" + value + ")>(" + value + ");\n";
         }
-        else if (deferred_read && !expression_options.forwarding_return) {
+        else if (deferred_read && !expression_options.returns.forwards) {
             // A copy, so that a defer neither sees the name moved from nor
             // changes the result.
             output += returned("std::as_const(" + render_cpp1_expression(text, options) + ")");
         }
         else if (is_list_expression(text) ||
-                 (expression_options.braced_return_list && is_braced_initializer(text))) {
+                 (expression_options.returns.braces_list && is_braced_initializer(text))) {
             output += "return " + render_returned_initializer(text, expression_options, options) +
                 ";\n";
         }
         else if (!text.empty()) {
             output += returned(render_cpp1_expression(text, options));
         }
-        else if (!expression_options.named_return_value.empty()) {
-            output += "return " + expression_options.named_return_value + ";\n";
+        else if (!expression_options.returns.named_value.empty()) {
+            output += "return " + expression_options.returns.named_value + ";\n";
         }
         else {
             output += "return;\n";
@@ -3347,52 +3129,8 @@ namespace {
 
 // `with_defaults` includes default arguments, which belong only on the first
 // declaration of a function.
-auto this_specifier(const ir_declaration& declaration) -> virtual_specifier {
-    const auto* this_parameter = receiver(declaration);
-    return this_parameter == nullptr ? virtual_specifier::none : this_parameter->this_specifier;
-}
-
 auto virtual_prefix(const ir_declaration& declaration) -> std::string {
     return this_specifier(declaration) == virtual_specifier::virtual_function ? "virtual " : "";
-}
-
-// A virtual function without a body is pure.
-auto is_pure_virtual(const ir_declaration& declaration) -> bool {
-    const auto specifier = this_specifier(declaration);
-    return (specifier == virtual_specifier::virtual_function ||
-            specifier == virtual_specifier::override_function) &&
-        declaration.body.empty() && !declaration.function_statements;
-}
-
-// A written virtual destructor without a body is pure, and defined after the
-// type, since every derived destructor calls it; a generated one is empty.
-auto is_pure_virtual_destructor(const ir_declaration& declaration) -> bool {
-    return declaration.special_member == ir_declaration::special_member_kind::destructor &&
-        !declaration.is_generated && is_pure_virtual(declaration);
-}
-
-// A member `operator==` or `operator<=>` without a body, other than a pure
-// virtual one, is defaulted.
-auto is_defaulted_comparison(const ir_declaration& declaration) -> bool {
-    return declaration.scope == declaration_scope::type_scope &&
-        (declaration.name == "operator==" || declaration.name == "operator<=>") &&
-        declaration.body.empty() && !declaration.function_statements &&
-        !is_pure_virtual(declaration);
-}
-
-// Whether `declaration` is a copy or move function that a metafunction
-// generates memberwise, which `= default` is, constexpr where it can be.
-auto is_defaulted_value_set(const ir_declaration& declaration) -> bool {
-    using kind = ir_declaration::special_member_kind;
-    return declaration.is_generated && declaration.cpp1_body.empty() &&
-        declaration.body.empty() && declaration.contracts.empty() &&
-        (!declaration.function_statements ||
-         declaration.function_statements->statements.empty()) &&
-        declaration.parameters.size() == 2 && is_that_parameter(declaration.parameters[1]) &&
-        (declaration.special_member == kind::copy_constructor ||
-         declaration.special_member == kind::move_constructor ||
-         declaration.special_member == kind::copy_assignment ||
-         declaration.special_member == kind::move_assignment);
 }
 
 }
@@ -3412,22 +3150,6 @@ auto nodiscard_prefix(const ir_declaration& declaration, const lowering_context*
         return {};
     }
     return "[[nodiscard]] ";
-}
-
-// An operator of a type without a `this` parameter, which Cpp1 takes only as a
-// non-member.
-auto is_friend_operator(const ir_declaration& declaration) -> bool {
-    static const auto members_only = std::set<std::string_view>{
-        "operator=", "operator()", "operator[]", "operator->", "operator new",
-        "operator new[]", "operator delete", "operator delete[]"};
-    return declaration.kind == declaration_kind::function &&
-        declaration.scope == declaration_scope::type_scope &&
-        declaration.name.starts_with("operator") && declaration.name.size() > 8 &&
-        declaration.name[8] != '_' &&
-        std::isalnum(static_cast<unsigned char>(declaration.name[8])) == 0 &&
-        receiver(declaration) == nullptr &&
-        declaration.special_member == ir_declaration::special_member_kind::none &&
-        !declaration.is_static_function && !members_only.contains(declaration.name);
 }
 
 // A copy or move constructor's parameter `that` after `type`, tagged with
@@ -3613,42 +3335,6 @@ auto render_zero_argument_constructor(const ir_declaration& declaration,
         argument + ") {}";
 }
 
-}
-
-auto is_named_return_struct_defined_after(const ir_declaration& function,
-                                          const enclosing_type* types,
-                                          const lowering_context* context) -> bool {
-    if (function.kind != declaration_kind::function || function.named_returns.size() < 2) {
-        return false;
-    }
-    if (context == nullptr || context->bindings == nullptr || context->declarations == nullptr) {
-        return false;
-    }
-    // The declarations the named return types name, and the types the type
-    // aliases among them hold.
-    auto held = std::vector<const ir_declaration*>{};
-    auto seen = std::set<const ir_declaration*>{};
-    for (const auto& binding : context->bindings->of(function.symbol)) {
-        const auto at = binding.name->span.begin;
-        const auto in_return = std::ranges::any_of(function.named_returns, [&](const auto& named) {
-            const auto& span = named.value.type.span;
-            return std::pair{span.begin.line, span.begin.column} <= std::pair{at.line, at.column} &&
-                std::pair{at.line, at.column} < std::pair{span.end.line, span.end.column};
-        });
-        const auto* target = in_return ? bound_declaration(binding, *context) : nullptr;
-        if (target == nullptr) continue;
-        held.push_back(target);
-        if (target->kind == declaration_kind::type && !target->alias.empty()) {
-            add_alias_held(*target, *context, held, seen);
-        }
-    }
-    for (; types != nullptr; types = types->outer) {
-        if (std::ranges::find(held, types->type) != held.end()) return true;
-        for (const auto* nested : nested_types_defined_after(*types->type, context)) {
-            if (std::ranges::find(held, nested) != held.end()) return true;
-        }
-    }
-    return false;
 }
 
 auto render_named_return_struct(const ir_declaration& declaration, const lowering_context* context,
@@ -4116,14 +3802,6 @@ auto render_lazy_initializer(const type_id& type, const parsed_expression& initi
 
 }
 
-auto is_deferred_object(const ir_declaration& declaration) -> bool {
-    return declaration.kind == declaration_kind::object && declaration.alias.empty() &&
-        declaration.cpp1_text.empty() && declaration.template_parameters.empty() &&
-        !declaration.type.is_wildcard() &&
-        (declaration.scope == declaration_scope::file ||
-         declaration.scope == declaration_scope::namespace_scope);
-}
-
 namespace {
 
 // Whether a definition is `inline` where definitions are: a function defined outside its
@@ -4145,40 +3823,7 @@ auto is_inline_in_header(const ir_declaration& declaration, member_mode mode,
 
 }
 
-auto is_defined_out_of_line(const ir_declaration& declaration, const lowering_options& options)
-    -> bool {
-    using kind = ir_declaration::special_member_kind;
-    return declaration.kind == declaration_kind::function &&
-        declaration.scope == declaration_scope::type_scope && declaration.cpp1_text.empty() &&
-        declaration.alias.empty() && !is_friend_operator(declaration) &&
-        (options.members_in_constrained_class == nullptr ||
-         !options.members_in_constrained_class->contains(&declaration)) &&
-        ((!declaration.is_constexpr &&
-          (options.deduced_members_in_class == nullptr ||
-           !options.deduced_members_in_class->contains(&declaration))) ||
-         (options.members_defined_late != nullptr &&
-                                       options.members_defined_late->contains(&declaration)) ||
-         (options.aliases_defined_early != nullptr &&
-          options.aliases_defined_early->contains(&declaration))) &&
-        declaration.special_member != kind::defaulted_default_constructor &&
-        declaration.special_member != kind::deleted_copy_constructor &&
-        declaration.special_member != kind::deleted_copy_assignment &&
-        !is_defaulted_value_set(declaration) &&
-        (!is_pure_virtual(declaration) || is_pure_virtual_destructor(declaration)) &&
-        !is_defaulted_comparison(declaration);
-}
-
 namespace {
-
-// A nested type of `type`, other than an alias.
-auto is_nested_type(const ir_declaration& member) -> bool {
-    return member.kind == declaration_kind::type && member.alias.empty();
-}
-
-// A data member of a type, other than a base.
-auto is_data_member(const ir_declaration& member) -> bool {
-    return member.kind == declaration_kind::object && member.alias.empty() && member.name != "this";
-}
 
 // The public alias `__cpp2_data` that lists the types of a type's data
 // members, held types and bases, through which `cpp2::owns_data` tells
@@ -4215,229 +3860,6 @@ auto owned_data_list(const ir_declaration& type, const lowering_context* context
     return listed ? "public: using __cpp2_data = cpp2::impl::data_of<" + types + ">; " : "";
 }
 
-// Decides by its bindings whether a type-scope object alias is declared
-// `static const` in its type and defined after all type definitions, as
-// upstream, rather than defined in the class. Its outermost type, and each
-// type in it, is incomplete in the class: so is one whose declared type names
-// such a type, also through type aliases. So is a typed one whose value, also
-// in the body of a function expression it holds, names a member function of
-// such a type, which the class cannot evaluate before it is complete, or such
-// a type, other than as the operand of `sizeof` or `alignof` of a nested type
-// complete in the class, or names another alias that is out of line: one of
-// its type, one of a nested type not defined in the class, or one of an
-// enclosing type that names the nested type enclosing it there, which is then
-// defined after it, or an alias of another type in the outermost one. A
-// deduced alias, which stays in the class, is decided too: whether its value
-// names one of these. `decided` holds the aliases decided or being decided.
-class alias_decider final {
-public:
-    alias_decider(alias_decisions& decided, const lowering_context& context)
-        : decided_{decided}, context_{context}, index_{*context.declarations},
-          bindings_{*context.bindings} {}
-
-    auto decide(const ir_declaration& member) -> nested_call<bool>;
-
-private:
-    // Whether `target` is a type in `outer`, or a type alias that names one.
-    auto names_type_in(const ir_declaration& target, const ir_declaration& outer,
-                       std::set<const ir_declaration*>& seen) const -> bool;
-    // Whether the type `scope`, `type` or a type in it, is complete in
-    // `type`: each type from it to `type` is defined in its enclosing type.
-    auto complete_in(const ir_declaration& scope, const ir_declaration& type) -> bool;
-    // Whether `binding` names the operand of `sizeof` or `alignof` in the value
-    // of `member`, as `sizeof(inner)`.
-    auto in_size_operand(const ir_declaration& member, const declaration_binding& binding) const
-        -> bool;
-    // Whether the value of `constant`, through the constants it names, names
-    // `nested` or a declaration in it.
-    auto reaches(const ir_declaration& constant, const ir_declaration& nested) -> nested_call<bool>;
-
-    alias_decisions& decided_;
-    const lowering_context& context_;
-    const declaration_index& index_;
-    const declaration_bindings& bindings_;
-    std::map<const ir_declaration*, std::vector<const ir_declaration*>> after_;
-    std::map<std::pair<const ir_declaration*, const ir_declaration*>, bool> reached_;
-};
-
-auto alias_decider::names_type_in(const ir_declaration& target, const ir_declaration& outer,
-                                  std::set<const ir_declaration*>& seen) const -> bool {
-    if (target.kind != declaration_kind::type || !seen.insert(&target).second) return false;
-    if (target.alias.empty()) return index_.within(target, outer);
-    return std::ranges::any_of(bindings_.of(target.symbol), [&](const declaration_binding& binding) {
-        const auto* named = bound_declaration(binding, context_);
-        return named != nullptr && names_type_in(*named, outer, seen);
-    });
-}
-
-auto alias_decider::complete_in(const ir_declaration& scope, const ir_declaration& type) -> bool {
-    for (const auto* at = &scope; at != &type;) {
-        const auto* parent = index_.parent(*at);
-        if (parent == nullptr) return false;
-        auto found = after_.find(parent);
-        if (found == after_.end()) {
-            found = after_.emplace(parent, nested_types_after(*parent, context_, nullptr)).first;
-        }
-        if (std::ranges::find(found->second, at) != found->second.end()) return false;
-        at = parent;
-    }
-    return true;
-}
-
-auto alias_decider::in_size_operand(const ir_declaration& member,
-                                    const declaration_binding& binding) const -> bool {
-    if (!member.alias.begin()) return false;
-    const auto value = member.alias;
-    const auto& tokens = value.tree().tokens;
-    const auto at = binding.name->span.begin;
-    for (std::size_t index = 2; index + 1 < tokens.size(); ++index) {
-        const auto position = value.position_of(index);
-        if (!position || position->line != at.line || position->column != at.column) continue;
-        auto end = index + 1;
-        while (end + 1 < tokens.size() && tokens[end].text == "::") end += 2;
-        return tokens[index - 1].text == "(" && end < tokens.size() && tokens[end].text == ")" &&
-            (tokens[index - 2].text == "sizeof" || tokens[index - 2].text == "alignof");
-    }
-    return false;
-}
-
-auto alias_decider::reaches(const ir_declaration& constant, const ir_declaration& nested)
-    -> nested_call<bool> {
-    const auto key = std::pair{&constant, &nested};
-    if (const auto found = reached_.find(key); found != reached_.end()) co_return found->second;
-    reached_.emplace(key, false);
-    auto result = false;
-    for (const auto& binding : bindings_.of(constant.symbol)) {
-        const auto* target = bound_declaration(binding, context_);
-        if (target == nullptr) continue;
-        if (index_.within(*target, nested)) {
-            result = true;
-            break;
-        }
-        if (target->kind != declaration_kind::object || target->alias.empty()) continue;
-        const auto named = co_await reaches(*target, nested);
-        if (named) {
-            result = true;
-            break;
-        }
-    }
-    reached_[key] = result;
-    co_return result;
-}
-
-auto alias_decider::decide(const ir_declaration& member) -> nested_call<bool> {
-    if (member.kind != declaration_kind::object || member.alias.empty()) co_return false;
-    if (const auto found = decided_.find(&member); found != decided_.end()) {
-        co_return found->second.value_or(false);
-    }
-    const auto* type = index_.parent(member);
-    if (type == nullptr || !is_nested_type(*type)) co_return false;
-    // The outermost type, which is incomplete in it, as are the types in it.
-    const auto* outer = type;
-    for (const auto* at = index_.parent(*type); at != nullptr && is_nested_type(*at);
-         at = index_.parent(*at)) {
-        outer = at;
-    }
-    for (const auto& binding : bindings_.of(member.symbol)) {
-        if (binding.piece != binding_piece::type) continue;
-        const auto* target = bound_declaration(binding, context_);
-        auto seen = std::set<const ir_declaration*>{};
-        if (target != nullptr && names_type_in(*target, *outer, seen)) {
-            decided_[&member] = true;
-            co_return true;
-        }
-    }
-    decided_.emplace(&member, std::nullopt);
-    auto result = false;
-    // The name that a qualifier qualifies, which precedes it.
-    const declaration_binding* named = nullptr;
-    for (const auto& binding : bindings_.of(member.symbol)) {
-        if (result) break;
-        if (binding.piece != binding_piece::value) continue;
-        const auto qualifier = binding.name->use == name_use::qualifier;
-        if (!qualifier) named = &binding;
-        const auto* target = bound_declaration(binding, context_);
-        if (target == nullptr) continue;
-        if (qualifier) {
-            // A qualifier of a constant or a type is decided by what it qualifies.
-            const auto& span = binding.name->span;
-            const auto* qualified = named != nullptr ? bound_declaration(*named, context_) : nullptr;
-            if (qualified != nullptr &&
-                ((qualified->kind == declaration_kind::object && !qualified->alias.empty()) ||
-                 is_nested_type(*qualified)) &&
-                std::pair{named->name->span.begin.line, named->name->span.begin.column} <=
-                    std::pair{span.begin.line, span.begin.column} &&
-                std::pair{span.end.line, span.end.column} <=
-                    std::pair{named->name->span.end.line, named->name->span.end.column}) {
-                continue;
-            }
-            result = target->kind == declaration_kind::type && index_.within(*target, *outer);
-            continue;
-        }
-        if (target->kind == declaration_kind::type && !target->alias.empty()) {
-            auto seen = std::set<const ir_declaration*>{};
-            result = names_type_in(*target, *outer, seen);
-            continue;
-        }
-        if (!index_.within(*target, *outer)) continue;
-        if (target->kind == declaration_kind::function) {
-            result = true;
-            continue;
-        }
-        if (target->kind == declaration_kind::type) {
-            result = target == type || !complete_in(*target, *type) ||
-                !in_size_operand(member, binding);
-            continue;
-        }
-        if (target->kind != declaration_kind::object || target->alias.empty()) continue;
-        const auto* owner = index_.parent(*target);
-        if (owner == type) {
-            result = co_await decide(*target);
-        }
-        else if (index_.within(*owner, *type)) {
-            result = !complete_in(*owner, *type);
-            if (!result) result = co_await decide(*target);
-        }
-        else if (index_.within(*type, *owner)) {
-            // A constant of an enclosing type, defined in it before the type
-            // that encloses `member` there, unless it names that type.
-            const auto* nested = type;
-            while (index_.parent(*nested) != owner) nested = index_.parent(*nested);
-            result = co_await decide(*target);
-            if (!result && complete_in(*nested, *owner)) result = co_await reaches(*target, *nested);
-        }
-        else {
-            result = true;
-        }
-    }
-    decided_[&member] = result;
-    co_return result;
-}
-
-}
-
-program_aliases::program_aliases(const ir_program& program, lowering_context& context) {
-    if (context.bindings != nullptr && context.declarations != nullptr) {
-        auto decider = alias_decider{decided_, context};
-        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
-            run_nested(decider.decide(value));
-        });
-    }
-    context.alias_decisions = &decided_;
-}
-
-auto is_alias_defined_out_of_line(const ir_declaration& member, const lowering_context* context)
-    -> bool {
-    if (member.type.is_wildcard()) return false;
-    const auto& lowering = context_or_default(context);
-    if (const auto* decisions = lowering.alias_decisions) {
-        if (const auto found = decisions->find(&member); found != decisions->end()) {
-            return found->second.value_or(false);
-        }
-    }
-    if (lowering.bindings == nullptr || lowering.declarations == nullptr) return false;
-    auto decided = alias_decisions{};
-    return run_nested(alias_decider{decided, lowering}.decide(member));
 }
 
 namespace {
@@ -4455,223 +3877,6 @@ auto add_first_components(const type_id& type, std::set<std::string, std::less<>
     for (const auto& child : type.children) add_first_components(child, names);
 }
 
-// Calls `use(owner, binding, target, named)` for each binding in the
-// declaration of `member`, a member of `type`, and of the declarations
-// nested in it (a nested type's members, at any depth), an alias's value
-// included: `owner` has it, `target` is the declaration it names and
-// `named` the member of `type` that is or holds `target`, null if none.
-// The member of `type` that is or holds `value`; null if none.
-auto member_of(const ir_declaration& type, const ir_declaration* value, const declaration_index& index)
-    -> const ir_declaration* {
-    for (; value != nullptr; value = index.parent(*value)) {
-        if (index.parent(*value) == &type) return value;
-    }
-    return nullptr;
-}
-
-auto for_each_member_binding(const ir_declaration& type, const ir_declaration& member,
-                             const lowering_context& context, const auto& use) -> void {
-    if (context.bindings == nullptr || context.declarations == nullptr) return;
-    const auto declares = [](const ir_declaration& owner, const declaration_binding& binding) {
-        const auto value = binding.piece == binding_piece::value && !owner.alias.empty();
-        switch (owner.kind) {
-        case declaration_kind::function:
-            return binding.piece == binding_piece::template_head ||
-                binding.piece == binding_piece::signature;
-        case declaration_kind::object:
-            return binding.piece == binding_piece::type || value;
-        case declaration_kind::type:
-            return binding.piece == binding_piece::template_head || value;
-        default:
-            return false;
-        }
-    };
-    const auto visit = [&](const auto& self, const ir_declaration& owner) -> void {
-        for (const auto& binding : context.bindings->of(owner.symbol)) {
-            if (!declares(owner, binding)) continue;
-            const auto* target = bound_declaration(binding, context);
-            use(owner, binding, target, member_of(type, target, *context.declarations));
-        }
-        if (owner.kind != declaration_kind::type || !owner.alias.empty()) return;
-        for (const auto& inner : owner.members) self(self, inner);
-    };
-    visit(visit, member);
-}
-
-// The members of `type` that the in-class declaration of its member
-// `member` needs before it, by the bindings of its declaration and of the
-// declarations in it (a nested type's members, at any depth): each in-class
-// type alias or `==` constant it names, each nested type whose template head
-// names a nested type, and, for a constant, each member function its value
-// names (the constructors generated under the type's name when it names the
-// type); then each nested type it needs complete or that its template head
-// or a constant's value names, also through the types the type aliases it so
-// names hold. Each group is in order of name, then of declaration.
-auto class_member_needs(const ir_declaration& type, const ir_declaration& member,
-                        const lowering_context& context) -> std::vector<const ir_declaration*> {
-    auto needs = std::vector<const ir_declaration*>{};
-    auto complete_needs = std::vector<const ir_declaration*>{};
-    const auto is_constant = [](const ir_declaration& value) {
-        return value.kind == declaration_kind::object && !value.alias.empty();
-    };
-    const auto is_type_alias = [](const ir_declaration& value) {
-        return value.kind == declaration_kind::type && !value.alias.empty();
-    };
-    const auto is_class_alias = [&](const ir_declaration& value) {
-        return (is_constant(value) || is_type_alias(value)) &&
-            !is_alias_defined_out_of_line(value, &context);
-    };
-    // Whether the template head of `nested` names another nested type.
-    const auto head_names_nested = [&](const ir_declaration& nested) {
-        return std::ranges::any_of(context.bindings->of(nested.symbol), [&](const auto& binding) {
-            const auto* named =
-                member_of(type, bound_declaration(binding, context), *context.declarations);
-            return binding.piece == binding_piece::template_head && named != nullptr &&
-                named != &nested && is_nested_type(*named);
-        });
-    };
-    const auto add_nested = [&](const ir_declaration* value) {
-        if (value != nullptr && value != &member && is_nested_type(*value)) {
-            complete_needs.push_back(value);
-        }
-    };
-    // Whether `at` is in a template parameter's default of `member`.
-    const auto in_default = [&](source_position at) {
-        const auto within = [&](const source_span& span) {
-            return std::pair{span.begin.line, span.begin.column} <= std::pair{at.line, at.column} &&
-                std::pair{at.line, at.column} < std::pair{span.end.line, span.end.column};
-        };
-        return std::ranges::none_of(member.template_parameters, [&](const template_parameter& value) {
-            return within(value.type.span) || within(value.constraint.span);
-        });
-    };
-    // Whether a named return of `member`, held by its result struct, holds
-    // `binding`; a qualified name, through its qualifier.
-    const auto in_named_return = [&](const declaration_binding& binding) {
-        const auto at = binding.name->span.begin;
-        if (member.kind != declaration_kind::function || member.named_returns.size() < 2 ||
-            (binding.name->use != name_use::qualifier &&
-             binding.name->name.find("::") != std::string::npos)) {
-            return false;
-        }
-        return std::ranges::any_of(member.named_returns, [&](const auto& named) {
-            const auto& span = named.value.type.span;
-            return std::pair{span.begin.line, span.begin.column} <= std::pair{at.line, at.column} &&
-                std::pair{at.line, at.column} < std::pair{span.end.line, span.end.column};
-        });
-    };
-    for_each_member_binding(type, member, context,
-        [&](const ir_declaration& owner, const declaration_binding& binding,
-            const ir_declaration*, const ir_declaration* named) {
-            const auto& name = binding.name->name;
-            if (&owner == &member && is_constant(member) &&
-                std::string_view{name}.substr(0, name.find("::")) == type.name) {
-                for (const auto& function : type.members) {
-                    if (function.kind == declaration_kind::function && function.name == type.name) {
-                        needs.push_back(&function);
-                    }
-                }
-            }
-            if (named == nullptr || named == &member) return;
-            const auto complete = (&owner == &member &&
-                                   ((binding.piece == binding_piece::template_head &&
-                                     (member.kind == declaration_kind::type ||
-                                      in_default(binding.name->span.begin))) ||
-                                    is_constant(member) || in_named_return(binding))) ||
-                (&owner != &member && is_class_alias(owner) && is_constant(owner) &&
-                 binding.piece == binding_piece::value) ||
-                // An alias's value defined out of line needs nothing complete
-                // in the class.
-                (binding.need != binding_need::declared && owner.kind != declaration_kind::function &&
-                 (binding.piece != binding_piece::value || &owner == &member ||
-                  !is_alias_defined_out_of_line(owner, &context)));
-            if (is_class_alias(*named)) needs.push_back(named);
-            if (is_nested_type(*named) && head_names_nested(*named)) needs.push_back(named);
-            if (is_nested_type(*named) && complete) add_nested(named);
-            if (is_type_alias(*named) && complete) {
-                auto held = std::vector<const ir_declaration*>{};
-                auto seen = std::set<const ir_declaration*>{};
-                add_alias_held(*named, context, held, seen);
-                for (const auto* inner : held) add_nested(member_of(type, inner, *context.declarations));
-            }
-            if (named->kind == declaration_kind::function && &owner == &member && is_constant(member)) {
-                needs.push_back(named);
-            }
-            // A declaration, or a nested type's, that names a member function,
-            // with its overloads, or, other than a data member's, a data
-            // member follows it.
-            if (named->kind == declaration_kind::function ||
-                (is_data_member(*named) && !is_data_member(member))) {
-                for (const auto& other : type.members) {
-                    if (other.kind == named->kind && other.name == named->name && &other != &member) {
-                        needs.push_back(&other);
-                    }
-                }
-            }
-        });
-    const auto by_name = [](const ir_declaration* left, const ir_declaration* right) {
-        return std::pair{std::string_view{left->name}, left} < std::pair{std::string_view{right->name}, right};
-    };
-    std::ranges::sort(needs, by_name);
-    std::ranges::sort(complete_needs, by_name);
-    needs.insert(needs.end(), complete_needs.begin(), complete_needs.end());
-    return needs;
-}
-
-// The members of `type` in order, but each alias defined out of line after
-// the members its bindings name (by type and value) that are nested types or
-// aliases defined out of line, whose own aliases it may use; a nested type
-// follows those its aliases name.
-auto out_of_line_order(const ir_declaration& type, const lowering_context* context)
-    -> std::vector<const ir_declaration*> {
-    const auto& lowering = context_or_default(context);
-    auto ordered = std::set<const ir_declaration*>{};
-    for (const auto& member : type.members) {
-        if (is_nested_type(member) || is_alias_defined_out_of_line(member, context)) {
-            ordered.insert(&member);
-        }
-    }
-    auto result = std::vector<const ir_declaration*>{};
-    auto placed = std::set<const ir_declaration*>{};
-    const auto needs_of = [&](const ir_declaration* member) {
-        auto needs = std::vector<const ir_declaration*>{};
-        if (lowering.bindings == nullptr || lowering.declarations == nullptr) {
-            return std::optional{std::move(needs)};
-        }
-        const auto& index = *lowering.declarations;
-        const auto add_named = [&](const ir_declaration& alias) {
-            for (const auto& binding : lowering.bindings->of(alias.symbol)) {
-                if (binding.piece != binding_piece::type && binding.piece != binding_piece::value) {
-                    continue;
-                }
-                // The member of `type` that holds what it names.
-                for (const auto* at = bound_declaration(binding, lowering); at != nullptr;
-                     at = index.parent(*at)) {
-                    const auto* parent = index.parent(*at);
-                    if (parent != &type) continue;
-                    if (ordered.contains(at)) needs.push_back(at);
-                    break;
-                }
-            }
-        };
-        const auto add_nested = [&](const auto& inner, const ir_declaration& nested) -> void {
-            for (const auto& value : nested.members) {
-                if (is_nested_type(value)) inner(inner, value);
-                else if (is_alias_defined_out_of_line(value, context)) add_named(value);
-            }
-        };
-        if (is_nested_type(*member)) add_nested(add_nested, *member);
-        else if (ordered.contains(member)) add_named(*member);
-        return std::optional{std::move(needs)};
-    };
-    for (const auto& member : type.members) {
-        visit_needs_first(&member,
-            [&](const ir_declaration* value) { return placed.insert(value).second; }, needs_of,
-            [&](const ir_declaration* value) { result.push_back(value); });
-    }
-    return result;
-}
-
 }
 
 auto render_nested_types_defined_after(const ir_declaration& type, lowering_options options,
@@ -4684,17 +3889,17 @@ auto render_nested_types_defined_after(const ir_declaration& type, lowering_opti
     qualifier += render_name(type.name) + render_template_arguments(type) + "::";
     const auto enclosing = enclosing_type{&type, options.enclosing_types};
     options.enclosing_types = &enclosing;
-    const auto* late = options.nested_types_defined_late;
-    for (const auto* member : nested_types_defined_after(type, options.context, late)) {
-        if (late != nullptr && late->contains(member)) continue;
+    const auto& late = options.places().nested_types_defined_late;
+    for (const auto* member : nested_types_defined_after(type, options.context, &late)) {
+        if (late.contains(member)) continue;
         result += "\n";
         result.begin_line(member->span.begin.line);
         result += heads;
-        result.append(render_declaration(*member, options, mode, qualifier));
+        result.append(render_declaration(*member, options, {.mode = mode, .qualifier = qualifier}));
     }
     for (const auto& member : type.members) {
         if (member.kind == declaration_kind::type && member.alias.empty() &&
-            (late == nullptr || !late->contains(&member))) {
+            !late.contains(&member)) {
             render_nested_types_defined_after(member, options, mode, result, heads, qualifier);
         }
     }
@@ -4708,7 +3913,8 @@ auto render_nested_type_defined_late(const ir_declaration& type, const ir_declar
     const auto enclosing = enclosing_type{&type, options.enclosing_types};
     options.enclosing_types = &enclosing;
     auto result = line_text{heads};
-    result.append(render_declaration(member, options, member_mode::declaration, qualifier));
+    result.append(render_declaration(member, options, {.mode = member_mode::declaration,
+                                                       .qualifier = qualifier}));
     render_nested_types_defined_after(member, options, member_mode::declaration, result, heads,
                                       qualifier);
     return result;
@@ -4757,51 +3963,109 @@ auto with_template_arguments(type_id type, std::string_view name, const type_id&
     return type;
 }
 
-// In `definition` mode, `qualifier` names the member's type, as in `X::`.
-auto render_declaration_without_postfix(const ir_declaration& declaration,
-                                        lowering_options expression_options,
-                                        member_mode mode = member_mode::inline_body,
-                                        std::string_view qualifier = {}) -> line_text {
-    if (!declaration.cpp1_text.empty()) return declaration.cpp1_text;
-    const auto* scopes = expression_options.scopes;
-    auto provided = lowering_context{};
-    if (!declaration.this_object.empty()) {
-        provided = context_or_default(expression_options.context);
-        provided.this_object = declaration.this_object;
-        expression_options.context = &provided;
+auto render_using_declaration(const ir_declaration& declaration, const lowering_options& options)
+    -> std::string {
+    // A nested type of a dependent base, `using B<T>::Inner;`, is a
+    // `typename`, and a nested type template, which Cpp1 cannot name this
+    // way, an alias template of it. A pack `using Ts::f...;` expands.
+    const auto expansion = declaration.using_pack ? std::string{"..."} : std::string{};
+    if (const auto* scopes = options.scopes;
+        scopes != nullptr && declaration.scope == declaration_scope::type_scope &&
+        parse_dependent_type(declaration.using_name, scopes, options.point).is_dependent) {
+        const auto* found = scopes->lookup(declaration.using_name, options.point);
+        if (found != nullptr) found = scopes->resolve(*found);
+        if (found != nullptr && found->kind == scope_model::entry_kind::type &&
+            !found->is_template) {
+            return "using typename " + render_qualified_name(declaration.using_name) +
+                expansion + ";";
+        }
+        if (found != nullptr && found->kind == scope_model::entry_kind::type &&
+            !declaration.using_pack && !scopes->has_value_template_parameter(*found)) {
+            const auto separator = declaration.using_name.rfind("::");
+            const auto arguments = std::string{generated_name_prefix} + "arguments";
+            return "template<typename... " + arguments + "> using " +
+                render_name(declaration.using_name.substr(separator + 2)) + " = typename " +
+                render_qualified_name(declaration.using_name.substr(0, separator)) +
+                "::template " + render_name(declaration.using_name.substr(separator + 2)) +
+                "<" + arguments + "...>;";
+        }
     }
-    const auto* context = expression_options.context;
-    const auto lambda_head = std::exchange(expression_options.lambda_head, {});
-    if (declaration.kind == declaration_kind::function && mode != member_mode::inline_body &&
-        !is_defined_out_of_line(declaration, expression_options)) {
-        mode = member_mode::inline_body;
+    auto result = render_using(declaration.using_name);
+    result.insert(result.size() - 1, expansion);
+    // `using B::operator=;` in a type inherits B's constructors too, `using B::B;`.
+    if (constexpr auto assignment = std::string_view{"::operator="};
+        declaration.scope == declaration_scope::type_scope &&
+        declaration.using_name.ends_with(assignment)) {
+        const auto base = std::string_view{declaration.using_name}.substr(
+            0, declaration.using_name.size() - assignment.size());
+        auto end = base.size();
+        for (auto depth = 0; end > 0 && (depth > 0 || base[end - 1] == '>'); --end) {
+            if (base[end - 1] == '>') ++depth;
+            else if (base[end - 1] == '<') --depth;
+        }
+        const auto separator = base.rfind("::", end);
+        const auto start = separator == std::string_view::npos ? 0 : separator + 2;
+        result += " using " + render_qualified_name(base) + "::" +
+            render_name(base.substr(start, end - start)) + expansion + ";";
     }
-    const auto inline_prefix = std::string{
-        std::exchange(expression_options.inline_definitions, false) &&
-        is_inline_in_header(declaration, mode, lambda_head) ? "inline " : ""};
-    if (expression_options.scopes != nullptr) {
-        expression_options = options_at(expression_options,
-                                        expression_options.scopes->inside(declaration.symbol));
+    return result;
+}
+
+// The destructor `declaration`, declared or defined in `form`.
+auto render_destructor(const ir_declaration& declaration, const lowering_options& options,
+                       const declaration_form& form, bool is_inline) -> line_text {
+    const auto mode = form.mode;
+    auto result = std::string{is_inline ? "inline " : ""} +
+        (declaration.is_constexpr ? "constexpr " : "") +
+        render_function_signature(
+            declaration, false, options.context,
+            mode == member_mode::definition ? form.qualifier : std::string_view{});
+    if (mode == member_mode::declaration) {
+        return result + (is_pure_virtual_destructor(declaration) ? " = 0;" : ";");
     }
-    // A function expression is a Cpp1 lambda, constexpr whenever it can be,
-    // so a constant evaluation may also check its contracts.
-    if (declaration.kind == declaration_kind::function) {
-        expression_options.constant_evaluable = declaration.is_constexpr || !lambda_head.empty();
+    if (!declaration.cpp1_body.empty()) return result + " " + declaration.cpp1_body;
+    const auto contracts = !declaration.contracts.empty();
+    if (!declaration.function_statements && !contracts) {
+        if (declaration.body.empty()) return result + " { }";
     }
-    // Members of a type are declared or defined in its mode.
-    const auto members_mode = mode == member_mode::declaration ? mode : member_mode::inline_body;
-    if (expression_options.plan != nullptr) {
-        expression_options.that_last_uses =
-            expression_options.plan->that_last_uses_in(declaration.symbol);
+    auto body = line_text{result + (contracts || declaration.function_statements
+                                         ? " {\n" : " { ")};
+    auto anchor = line_anchor{&body, {declaration.span.begin.line}, declaration.span.begin, declaration.is_generated};
+    body += postcondition_guard(declaration);
+    add_function_contracts(declaration, false, anchor, body, options);
+    add_function_contracts(declaration, true, anchor, body, options);
+    if (declaration.function_statements) {
+        auto statement_options = options;
+        statement_options.anchor = &anchor;
+        render_statements(declaration.function_statements->statements, body, 1,
+                          statement_options);
     }
+    else if (!declaration.body.empty()) {
+        auto body_options = options;
+        if (body_options.plan != nullptr) {
+            body_options.last_uses = body_options.plan->last_uses_in(
+                {declaration.symbol, text_key::part::body});
+        }
+        const auto expression = render_cpp1_expression(declaration.body, body_options);
+        body += contracts ? "    " + expression + ";\n" : expression + "; ";
+    }
+    body += "}";
+    return body;
+}
+
+// A special member that is not rendered as another function is, if
+// `declaration` is one: a destructor, or one defaulted, deleted or empty.
+auto render_special_member(const ir_declaration& declaration, const lowering_options& options,
+                           const declaration_form& form, bool is_inline)
+    -> std::optional<line_text> {
     switch (declaration.special_member) {
     case ir_declaration::special_member_kind::default_constructor:
-        if (mode == member_mode::definition) {
-            return inline_prefix + std::string{qualifier} +
+        if (form.mode == member_mode::definition) {
+            return (is_inline ? "inline " : "") + std::string{form.qualifier} +
                 render_name(declaration.special_member_owner) + "() {}";
         }
         return render_name(declaration.special_member_owner) +
-            (mode == member_mode::declaration ? "();" : "() {}");
+            (form.mode == member_mode::declaration ? "();" : "() {}");
     case ir_declaration::special_member_kind::defaulted_default_constructor:
         // Bases set to `()` are initialized by `= default`, which keeps the
         // constructor constexpr where it can be.
@@ -4814,7 +4078,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             auto anchor = line_anchor{&result, {declaration.span.begin.line},
                                       declaration.span.begin, declaration.is_generated};
             append_pieces(anchor, result,
-                          render_member_initializers(declaration, expression_options).pieces, "    ");
+                          render_member_initializers(declaration, options).pieces, "    ");
             result += " { }";
             return result;
         }
@@ -4824,49 +4088,15 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
     case ir_declaration::special_member_kind::copy_assignment:
     case ir_declaration::special_member_kind::move_assignment:
         if (is_defaulted_value_set(declaration)) {
-            return render_function_signature(declaration, false, context) + " = default;";
+            return render_function_signature(declaration, false, options.context) + " = default;";
         }
         break;
     case ir_declaration::special_member_kind::user_default_constructor:
     case ir_declaration::special_member_kind::converting_constructor:
     case ir_declaration::special_member_kind::converting_assignment:
         break;
-    case ir_declaration::special_member_kind::destructor: {
-        auto result = inline_prefix + (declaration.is_constexpr ? "constexpr " : "") +
-            render_function_signature(declaration, false,
-                context, mode == member_mode::definition ? qualifier : std::string_view{});
-        if (mode == member_mode::declaration) {
-            return result + (is_pure_virtual_destructor(declaration) ? " = 0;" : ";");
-        }
-        if (!declaration.cpp1_body.empty()) return result + " " + declaration.cpp1_body;
-        const auto contracts = !declaration.contracts.empty();
-        if (!declaration.function_statements && !contracts) {
-            if (declaration.body.empty()) return result + " { }";
-        }
-        auto body = line_text{result + (contracts || declaration.function_statements
-                                             ? " {\n" : " { ")};
-        auto anchor = line_anchor{&body, {declaration.span.begin.line}, declaration.span.begin, declaration.is_generated};
-        body += postcondition_guard(declaration);
-        add_function_contracts(declaration, false, anchor, body, expression_options);
-        add_function_contracts(declaration, true, anchor, body, expression_options);
-        if (declaration.function_statements) {
-            auto statement_options = expression_options;
-            statement_options.anchor = &anchor;
-            render_statements(declaration.function_statements->statements, body, 1,
-                              statement_options);
-        }
-        else if (!declaration.body.empty()) {
-            auto body_options = expression_options;
-            if (body_options.plan != nullptr) {
-                body_options.last_uses = body_options.plan->last_uses_in(
-                    {declaration.symbol, text_key::part::body});
-            }
-            const auto expression = render_cpp1_expression(declaration.body, body_options);
-            body += contracts ? "    " + expression + ";\n" : expression + "; ";
-        }
-        body += "}";
-        return body;
-    }
+    case ir_declaration::special_member_kind::destructor:
+        return render_destructor(declaration, options, form, is_inline);
     case ir_declaration::special_member_kind::deleted_copy_constructor:
         return render_name(declaration.special_member_owner) + "(" +
             render_name(declaration.special_member_owner) +
@@ -4877,782 +4107,761 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
     case ir_declaration::special_member_kind::none:
         break;
     }
-    auto expression_options_with_out = expression_options;
-    expression_options_with_out.errors_skip_postconditions =
+    return std::nullopt;
+}
+
+// The statement that sets the member or base of `assignment`, one of
+// `declaration.that_assignments`, from the leading statement `source` or its
+// default initializer. `body_options` also read the `out` parameters.
+auto render_that_assignment(const ir_declaration& declaration,
+                            const ir_declaration::member_initializer& assignment,
+                            const statement* source, const lowering_options& assignment_options,
+                            const lowering_options& body_options) -> std::string {
+    const auto* context = assignment_options.context;
+    const auto text = initializer_value(
+        assignment, grammar_of(assignment_options.lowering().experiments), source);
+    const auto uses = initializer_last_uses(source, assignment_options);
+    auto options = assignment_options;
+    if (source != nullptr) options.last_uses = &uses;
+    // A member that a parameter's name hides is set through `this`, as
+    // the constructor's member initializer sets it.
+    const auto hidden = !assignment.is_base &&
+        std::ranges::any_of(declaration.parameters, [&](const parameter& value) {
+            return value.name == assignment.member;
+        });
+    const auto target = (hidden ? "this->" : "") + render_name(assignment.member);
+    // A list `()` or `(a, b)` sets a member or base as a constructor's
+    // `m{a, b}` does, as `M{a, b}`, which may call an explicit
+    // constructor; an `M` that is no fundamental type is set as
+    // `cpp2::impl::assigned_type<M>{a, b}`, so one without a move
+    // assignment, as a `std::atomic`, is set to its `value_type{a, b}`.
+    const auto is_list = is_list_initializer(text);
+    if (is_list && !assignment.is_base && !assignment.type.empty()) {
+        auto member_options = body_options;
+        if (source != nullptr) member_options.last_uses = &uses;
+        const auto& type = assignment.type;
+        return target + " = " +
+            (type.kind == type_kind::fundamental
+                 ? value_initialized_type(type, context)
+                 : "cpp2::impl::assigned_type<" + render_cpp1_type(type, context) + ">") +
+            render_object_initializer(text, member_options) + "; ";
+    }
+    const auto copies_that =
+        assignment.value == "that." + render_name(assignment.member) ||
+        assignment.value == "cpp2::move(that)." + render_name(assignment.member);
+    const auto assigns_braced = !assignment.is_base && !assignment.type.empty() &&
+        !copies_that && assignment.type.kind != type_kind::fundamental &&
+        (source == nullptr || is_braced_initializer(text));
+    // A leading `out` parameter assignment, or member assignment `m = x;`
+    // other than from a grouped `(x)`, is rendered as in the body.
+    if (source != nullptr && !assignment.is_base && !assigns_braced && !hidden) {
+        return render_statement_text(*source, body_options) + "; ";
+    }
+    // A member set from one value, `(x)` by a leading statement or `x`
+    // or `(x)` by its default initializer, as a constructor initializes it, is
+    // set as `m = x` when it is assignable from `x`, else as `m = M{x}`;
+    // a fundamental `m` is assignable.
+    if (assigns_braced) {
+        if (source != nullptr) {
+            options = body_options;
+            options.last_uses = &uses;
+        }
+        // A grouped list `((a, b))` is one braced element, `m = M{{a, b}}`.
+        if (const auto one = render_initializer(text, options); !one.single) {
+            return target + " = " +
+                value_initialized_type(assignment.type, context) + one.text + "; ";
+        }
+        const auto braced = render_object_initializer(text, options);
+        return "cpp2::impl::assign_braced(" + target +
+            ", " + braced.substr(1, braced.size() - 2) + "); ";
+    }
+    if (source != nullptr && hidden) {
+        options = body_options;
+        options.last_uses = &uses;
+    }
+    // A base set from one value, as a member by `assign_braced`, is
+    // assigned it when it is assignable from it, else `B{x}`.
+    const auto one = assignment.is_base && !is_list &&
+            (source == nullptr || is_braced_initializer(text))
+        ? render_initializer(text, options) : rendered_initializer{};
+    const auto value = assignment.is_base && is_that_value(assignment.value)
+        ? render_base_from_that(assignment, options)
+        : !assignment.is_base || (!is_list && one.text.empty())
+        ? render_cpp1_expression(text, options)
+        : is_list ? render_base_type(assignment, options) +
+            render_object_initializer(text, options)
+        : one.single ? "cpp2::impl::assign_operand<" +
+            render_base_type(assignment, options) + ">(" + one.text + ")"
+        : render_base_type(assignment, options) + one.text;
+    const auto call = render_base_type(assignment, options) + "::operator=(" + value + ")";
+    // A pack of bases is assigned by a fold, `(Ts::operator=(ts), ...)`.
+    return is_base_pack(assignment) ? "(" + call + ", ...); "
+        : assignment.is_base ? call + "; "
+        : target + " = " + value + "; ";
+}
+
+// The assignments of the members and bases that an operator with a `that`
+// parameter makes before its statements, each on the line of the statement it
+// replaces or the initializer it copies, as `copied_lines` places it; the
+// first on the declaration's.
+auto render_that_assignments(const ir_declaration& declaration, const lowering_options& options,
+                             const lowering_options& body_options) -> line_pieces {
+    auto result = line_pieces{};
+    const auto sources = initializer_sources{declaration};
+    auto lines = copied_lines{declaration.span.begin.line};
+    for (const auto& assignment : declaration.that_assignments) {
+        const auto* source = sources.find(assignment);
+        const auto line = lines.next(source != nullptr ? statement_line(declaration, source)
+                                         : result.empty() ? declaration.span.begin.line : 0,
+                                     assignment.line);
+        result.emplace_back(line, render_that_assignment(declaration, assignment, source, options,
+                                                         body_options));
+    }
+    lines.end(result);
+    return result;
+}
+
+// How a `return` of the function `declaration` is written, but for its named
+// return values.
+auto returns_of(const ir_declaration& declaration, const lowering_options& options)
+    -> return_rendering {
+    auto result = return_rendering{};
+    result.forwards =
+        declaration.deduction == return_deduction::by_forwarding ||
+        declaration.deduction == return_deduction::by_forwarding_ref ||
+        declaration.deduction == return_deduction::by_forwarding_typed;
+    result.is_reference =
+        declaration.deduction == return_deduction::by_forwarding_ref ||
+        declaration.deduction == return_deduction::by_forwarding_typed;
+    // A reference return binds what `(x)` groups, rather than initializing a `T`.
+    result.braces_list = has_typed_return(declaration) && !result.is_reference;
+    if (result.braces_list && return_form_of(declaration) == return_form::declared) {
+        // Copies of the declared type, which returns may name.
+        const auto discarded = lowering_detail::discarded_tags{};
+        result.braced_type =
+            braced_value_type(declaration.type, options.scopes, options.point, options.context);
+        result.grouped_type =
+            grouped_value_type(declaration.type, options.scopes, options.point, options.context,
+                               declaration.template_parameters);
+        if (!declaration.type.core().is_wildcard()) {
+            result.declared_type = &declaration.type;
+        }
+    }
+    return result;
+}
+
+// The definition of a function whose body is a block, from its `head`, its
+// member `initialization` and the `assignments` of a `that` parameter.
+auto render_block_function(const ir_declaration& declaration, const line_text& head,
+                           const rendered_member_initializers& initialization,
+                           const line_pieces& assignments, lowering_options options) -> line_text {
+    auto body = line_text{head};
+    auto anchor = line_anchor{&body, {declaration.span.begin.line},
+                              declaration.span.begin, declaration.is_generated};
+    append_pieces(anchor, body, initialization.pieces, "    ");
+    body += " {\n";
+    if (const auto prolog = function_prolog(declaration); !prolog.empty()) {
+        body += "    " + prolog + "\n";
+    }
+    const auto& statements = declaration.function_statements->statements;
+    const auto checks_before_assignments = !declaration.that_assignments.empty();
+    // The guard is declared first, or under experiment `defer` after the
+    // named return values and before any defer, so that its destructor
+    // checks the postconditions after the defers have run, on every exit
+    // path, while the named return values exist. An assignment, which has
+    // no named return values, takes the captures before it assigns the members.
+    const auto defers = ir_detail::has_defer(statements);
+    if (!defers || checks_before_assignments) body += postcondition_guard(declaration);
+    if (checks_before_assignments) {
+        add_function_contracts(declaration, false, anchor, body, options);
+        add_function_contracts(declaration, true, anchor, body, options);
+        if (!assignments.empty()) {
+            append_pieces(anchor, body, assignments, "    ");
+            body += "\n";
+        }
+    }
+    // The preconditions precede the named return values, whose
+    // initializers they guard, and the postconditions follow them.
+    const auto add_contracts = [&](bool post) {
+        add_function_contracts(declaration, post, anchor, body, options);
+    };
+    const auto contracts = [&] {
+        if (!initialization.remaining.empty()) {
+            append_pieces(anchor, body, initialization.remaining, "    ");
+            body += ";\n";
+        }
+        if (checks_before_assignments) return;
+        if (defers) body += postcondition_guard(declaration);
+        add_contracts(true);
+    };
+    if (!declaration.named_returns.empty()) {
+        options.returns.named_value =
+            render_named_return_value(declaration, defers, options.context);
+    }
+    // An assignment operator's `return;` returns the assigned object.
+    if (is_assignment_operator(declaration)) {
+        options.returns.named_value = "*this";
+    }
+    options.returns.runs_postconditions = has_postconditions(declaration) && !defers;
+    if (defers) {
+        auto names = name_list{};
+        for (const auto* contract : function_contracts(declaration, true)) {
+            add_mentioned_names(contract->group.tree(), names.names);
+            add_mentioned_names(contract->condition.tree(), names.names);
+            add_mentioned_names(contract->message.tree(), names.names);
+            for (const auto& flag : contract->flags) add_mentioned_names(flag.tree(), names.names);
+        }
+        options.deferred_names = std::make_shared<const name_list>(std::move(names));
+    }
+    auto postconditions = declaration.initializer_statements;
+    while (postconditions < statements.size() &&
+           statements[postconditions]->is<statement::declaration_form>() &&
+           statements[postconditions]->as<statement::declaration_form>().declaration &&
+           statements[postconditions]->as<statement::declaration_form>().declaration->is_named_return) {
+        ++postconditions;
+    }
+    // The named return values, the contract checks and the statements
+    // keep their lines.
+    options.anchor = &anchor;
+    if (!initialization.checked && !checks_before_assignments) add_contracts(false);
+    for (auto index = declaration.initializer_statements; index < statements.size(); ++index) {
+        if (index == postconditions) contracts();
+        render_statement(*statements[index], body, 1, options);
+    }
+    if (postconditions >= statements.size()) contracts();
+    options.anchor = nullptr;
+    if (is_assignment_operator(declaration)) body += "    return *this;\n";
+    if (!declaration.named_returns.empty() &&
+        (statements.empty() ||
+         statements.back()->kind != statement_kind::return_statement)) {
+        body += "    " + std::string{options.returns.runs_postconditions
+            ? "cpp2_finally_presuccess.run(); " : ""} +
+            "return " + options.returns.named_value + ";\n";
+    }
+    body += "}";
+    return body;
+}
+
+// As `render_block_function`, of a function whose body is one expression.
+auto render_expression_function(const ir_declaration& declaration, const std::string& head,
+                                const rendered_member_initializers& initialization,
+                                const line_pieces& assignments, const lowering_options& options)
+    -> line_text {
+    const auto member_initializers = joined_text(initialization.pieces);
+    const auto prolog = function_prolog(declaration);
+    auto prefix = line_text{prolog.empty() ? std::string{} : prolog + " "};
+    // The line of the signature's end.
+    const auto header = head + member_initializers;
+    const auto end = declaration.span.begin.line +
+        static_cast<std::uint32_t>(std::count(header.begin(), header.end(), '\n'));
+    if (!declaration.contracts.empty()) {
+        // The prefix follows the `{ ` on that line.
+        prefix = line_text{"\n" + postcondition_guard(declaration)};
+        auto anchor = line_anchor{&prefix, {end}, declaration.span.begin,
+                                  declaration.is_generated};
+        if (!initialization.checked) {
+            add_function_contracts(declaration, false, anchor, prefix, options);
+        }
+        add_function_contracts(declaration, true, anchor, prefix, options);
+        const auto begin = declaration.body.position_of(0);
+        const auto line = begin ? own_line(declaration, *begin)
+            : declaration.is_generated ? declaration.span.begin.line : 0;
+        if (line != 0) place_on_line(anchor, prefix, line);
+        prefix += "    " + prolog + (prolog.empty() ? "" : " ");
+    }
+    // A body on a later line than the signature's end begins on its line.
+    else if (const auto begin = declaration.body.position_of(0);
+             !declaration.is_generated && begin && begin->column < generated_column) {
+        if (begin->line > end) {
+            prefix = line_text{std::string(begin->line - end, '\n') + "    " +
+                               std::string{prefix.pieces().front().text}};
+        }
+    }
+    auto body_options = options;
+    if (body_options.plan != nullptr) {
+        body_options.last_uses = body_options.plan->last_uses_in(
+            {declaration.symbol, text_key::part::body});
+    }
+    // `= _ = value;` discards the value and returns nothing.
+    const auto& tokens = declaration.body.tree().tokens;
+    const auto is_discard = tokens.size() > 2 && tokens[0].text == "_" &&
+        tokens[1].text == "=";
+    // The analyses read a discarded value as the text after `=`.
+    auto discarded_options = body_options;
+    discarded_options.discarded = true;
+    const auto body = is_discard
+        ? "static_cast<void>(" + render_cpp1_expression(
+              std::string_view{declaration.body.source()}.substr(
+                  declaration.body.source().find('=') + 1),
+              discarded_options) + ")"
+        : uses_expression_statement_body(declaration) ||
+                is_assignment_operator(declaration)
+        ? render_cpp1_expression(declaration.body, body_options)
+        : is_list_expression(declaration.body) ||
+            (body_options.returns.braces_list && is_braced_initializer(declaration.body))
+        ? render_returned_initializer(declaration.body, body_options, body_options)
+        : render_cpp1_expression(declaration.body, body_options);
+    auto output = line_text{head + member_initializers + "{ "};
+    output.append(std::move(prefix));
+    if (is_assignment_operator(declaration)) output += joined_text(assignments);
+    output.append(take_try_hoists(body_options));
+    if (is_assignment_operator(declaration)) {
+        output += body + "; return *this; }";
+    }
+    else if (uses_expression_statement_body(declaration)) {
+        output += body + "; }";
+    }
+    else {
+        output += value_return_check(body_options, {declaration.symbol, text_key::part::body},
+                               declaration.body, body) +
+            (has_postconditions(declaration) && !returned_name(declaration.body).empty()
+                ? "cpp2_finally_presuccess.run(); " : "") +
+            "return " + body + "; }";
+    }
+    return output;
+}
+
+auto render_function(const ir_declaration& declaration, const lowering_options& options,
+                     const declaration_form& form, bool is_inline) -> line_text {
+    const auto mode = form.mode;
+    const auto* context = options.context;
+    const auto* scopes = options.scopes;
+    // Members are defined where they are declared.
+    const auto is_member = declaration.scope == declaration_scope::type_scope;
+    // Members and lambdas have no separate first declaration to carry defaults.
+    const auto with_defaults = (is_member && mode != member_mode::definition) ||
+        is_function_expression_name(declaration.name) || form.first_declaration;
+    const auto definition_qualifier =
+        mode == member_mode::definition ? form.qualifier : std::string_view{};
+    // An operator without a `this` parameter is a friend defined in its type;
+    // another member function without one is static.
+    const auto is_friend = is_member && is_friend_operator(declaration);
+    const auto is_static = mode != member_mode::definition && !is_friend &&
+        (declaration.is_static_function ||
+         (is_member && receiver(declaration) == nullptr &&
+          declaration.special_member == ir_declaration::special_member_kind::none));
+    auto result = !form.lambda_head.empty() ? form.lambda_head
+        : render_template_prefix(declaration, context, scopes, with_defaults,
+                                 mode == member_mode::definition
+                                     ? options.enclosing_types : nullptr) +
+            nodiscard_prefix(declaration, context) +
+            (is_inline ? "inline " : "") + (is_static ? "static " : "") +
+            (is_friend ? "friend " : "") +
+            (declaration.is_constexpr ? "constexpr " : "") +
+            render_function_signature(declaration, with_defaults, context, definition_qualifier,
+                                      scopes);
+    if (form.lambda_head.empty()) result += render_function_constraint(declaration, context, scopes);
+    result += " ";
+    if (declaration.scope == declaration_scope::type_scope && mode != member_mode::definition) {
+        result = render_named_return_struct(declaration, context,
+                                            is_named_return_struct_defined_after(
+            declaration, options.enclosing_types, context)) + result;
+    }
+    if (mode == member_mode::declaration) {
+        result.back() = ';';
+        return result;
+    }
+    auto body_options = options;
+    body_options.errors_skip_postconditions =
         !declaration.error_type.empty() && has_postconditions(declaration);
     for (const auto& parameter : declaration.parameters) {
         if (parameter.passing == passing_style::out && !is_this_parameter(parameter)) {
-            expression_options_with_out.wrapped_parameters.push_back({parameter.name,
+            body_options.wrapped_parameters.push_back({parameter.name,
                 parameter.type.is_wildcard() ? std::string{}
                                              : render_cpp1_type(parameter.type, context),
                 true,
-                expression_options.scopes == nullptr ? nullptr
-                    : expression_options.scopes->parameter_of(declaration.symbol, parameter.name)});
+                options.scopes == nullptr ? nullptr
+                    : options.scopes->parameter_of(declaration.symbol, parameter.name)});
         }
     }
-    if (declaration.kind == declaration_kind::using_declaration) {
-        // A nested type of a dependent base, `using B<T>::Inner;`, is a
-        // `typename`, and a nested type template, which Cpp1 cannot name this
-        // way, an alias template of it. A pack `using Ts::f...;` expands.
-        const auto expansion = declaration.using_pack ? std::string{"..."} : std::string{};
-        if (const auto* scopes = expression_options.scopes;
-            scopes != nullptr && declaration.scope == declaration_scope::type_scope &&
-            parse_dependent_type(declaration.using_name, scopes, expression_options.point)
-                .is_dependent) {
-            const auto* found = scopes->lookup(declaration.using_name, expression_options.point);
-            if (found != nullptr) found = scopes->resolve(*found);
-            if (found != nullptr && found->kind == scope_model::entry_kind::type &&
-                !found->is_template) {
-                return "using typename " + render_qualified_name(declaration.using_name) +
-                    expansion + ";";
-            }
-            if (found != nullptr && found->kind == scope_model::entry_kind::type &&
-                !declaration.using_pack && !scopes->has_value_template_parameter(*found)) {
-                const auto separator = declaration.using_name.rfind("::");
-                const auto arguments = std::string{generated_name_prefix} + "arguments";
-                return "template<typename... " + arguments + "> using " +
-                    render_name(declaration.using_name.substr(separator + 2)) + " = typename " +
-                    render_qualified_name(declaration.using_name.substr(0, separator)) +
-                    "::template " + render_name(declaration.using_name.substr(separator + 2)) +
-                    "<" + arguments + "...>;";
-            }
+    // A constructor checks its preconditions before its member initializers
+    // evaluate anything, or, when one names the object, after the bases;
+    // an assignment checks them before it assigns the members.
+    const auto initialization = render_member_initializers(declaration, body_options,
+        is_constructor(declaration)
+            ? precondition_expression(declaration, body_options)
+            : line_pieces{},
+        is_constructor(declaration) && body_options.scopes != nullptr &&
+            precondition_names_object(declaration, *body_options.scopes,
+                                      body_options.point));
+    const auto assignments = render_that_assignments(declaration, options, body_options);
+    body_options.returns = returns_of(declaration, body_options);
+    if (declaration.function_statements) {
+        return render_block_function(declaration, line_text{result}, initialization, assignments,
+                                     std::move(body_options));
+    }
+    if (declaration.cpp1_body.empty() && !declaration.body.empty()) {
+        return render_expression_function(declaration, result, initialization, assignments,
+                                          body_options);
+    }
+    const auto member_initializers = joined_text(initialization.pieces);
+    if (!declaration.cpp1_body.empty()) {
+        auto body = declaration.cpp1_body;
+        if (is_assignment_operator(declaration)) {
+            body.pop_back();
+            body += "return *this; }";
         }
-        auto result = render_using(declaration.using_name);
-        result.insert(result.size() - 1, expansion);
-        // `using B::operator=;` in a type inherits B's constructors too, `using B::B;`.
-        if (constexpr auto assignment = std::string_view{"::operator="};
-            declaration.scope == declaration_scope::type_scope &&
-            declaration.using_name.ends_with(assignment)) {
-            const auto base = std::string_view{declaration.using_name}.substr(
-                0, declaration.using_name.size() - assignment.size());
-            auto end = base.size();
-            for (auto depth = 0; end > 0 && (depth > 0 || base[end - 1] == '>'); --end) {
-                if (base[end - 1] == '>') ++depth;
-                else if (base[end - 1] == '<') --depth;
-            }
-            const auto separator = base.rfind("::", end);
-            const auto start = separator == std::string_view::npos ? 0 : separator + 2;
-            result += " using " + render_qualified_name(base) + "::" +
-                render_name(base.substr(start, end - start)) + expansion + ";";
-        }
-        return result;
+        result += member_initializers + " " + body;
+    }
+    else if (is_pure_virtual(declaration)) {
+        result += "= 0;";
+    }
+    else if (is_defaulted_comparison(declaration)) {
+        result += "= default;";
+    }
+    else {
+        result += member_initializers + (is_assignment_operator(declaration)
+            ? " { " + joined_text(assignments) + "return *this; }" : " { }");
+    }
+    return result;
+}
+
+auto render_object(const ir_declaration& declaration, lowering_options options, bool is_inline)
+    -> std::string {
+    const auto* context = options.context;
+    const auto* scopes = options.scopes;
+    if (declaration.scope != declaration_scope::function_scope &&
+        declaration.scope != declaration_scope::type_scope) {
+        options.nonlocal = true;
     }
     if (!declaration.alias.empty()) {
-        if (declaration.kind == declaration_kind::namespace_node) {
-            return "namespace " + declared_name(declaration) + " = " +
-                render_qualified_name(declaration.alias.source()) + ";";
-        }
-        if (declaration.kind == declaration_kind::type) {
-            // An alias has no scope of its own, so its template parameters are passed.
-            auto parameters = std::vector<std::string>{};
-            for (const auto& parameter : declaration.template_parameters) {
-                parameters.push_back(parameter.name);
-            }
-            return render_template_prefix(declaration, context, scopes) +
-                render_constraint(declaration, context, scopes) +
-                "using " + declared_name(declaration) + " = " +
-                render_cpp1_type(with_declared_types(
-                    parse_dependent_type(declaration.alias.source(), expression_options.scopes,
-                                         expression_options.point, std::move(parameters),
-                                         alias_type_options(expression_options),
-                                         alias_span(declaration)),
-                    expression_options), context) +
-                ";";
-        }
-    }
-    switch (declaration.kind) {
-    case declaration_kind::function: {
-        // Members are defined where they are declared.
-        const auto is_member = declaration.scope == declaration_scope::type_scope;
-        // Members and lambdas have no separate first declaration to carry defaults.
-        const auto with_defaults = (is_member && mode != member_mode::definition) ||
-            is_function_expression_name(declaration.name) || expression_options.first_declaration;
-        const auto definition_qualifier =
-            mode == member_mode::definition ? qualifier : std::string_view{};
-        // An operator without a `this` parameter is a friend defined in its type;
-        // another member function without one is static.
-        const auto is_friend = is_member && is_friend_operator(declaration);
-        const auto is_static = mode != member_mode::definition && !is_friend &&
-            (declaration.is_static_function ||
-             (is_member && receiver(declaration) == nullptr &&
-              declaration.special_member == ir_declaration::special_member_kind::none));
-        auto result = !lambda_head.empty() ? lambda_head
-            : render_template_prefix(declaration, context, scopes, with_defaults,
-                                     mode == member_mode::definition
-                                         ? expression_options.enclosing_types : nullptr) +
-                nodiscard_prefix(declaration, context) +
-                inline_prefix + (is_static ? "static " : "") + (is_friend ? "friend " : "") +
-                (declaration.is_constexpr ? "constexpr " : "") +
-                render_function_signature(declaration, with_defaults, context, definition_qualifier,
-                                          scopes);
-        if (lambda_head.empty()) result += render_function_constraint(declaration, context, scopes);
-        result += " ";
-        if (declaration.scope == declaration_scope::type_scope && mode != member_mode::definition) {
-            result = render_named_return_struct(declaration, context,
-                                                is_named_return_struct_defined_after(
-                declaration, expression_options.enclosing_types, context)) + result;
-        }
-        if (mode == member_mode::declaration) {
-            result.back() = ';';
-            return result;
-        }
-        // A constructor checks its preconditions before its member initializers
-        // evaluate anything, or, when one names the object, after the bases;
-        // an assignment checks them before it assigns the members.
-        const auto initialization = render_member_initializers(declaration,
-            expression_options_with_out,
-            is_constructor(declaration)
-                ? precondition_expression(declaration, expression_options_with_out)
-                : line_pieces{},
-            is_constructor(declaration) && expression_options_with_out.scopes != nullptr &&
-                precondition_names_object(declaration, *expression_options_with_out.scopes,
-                                          expression_options_with_out.point));
-        const auto member_initializers = joined_text(initialization.pieces);
-        const auto checks_before_assignments = !declaration.that_assignments.empty();
-        // Each on the line of the statement it replaces or the initializer it
-        // copies, as `copied_lines` places it; the first on the declaration's.
-        auto that_assignment_lines = line_pieces{};
-        const auto sources = initializer_sources{declaration};
-        auto lines = copied_lines{declaration.span.begin.line};
-        for (const auto& assignment : declaration.that_assignments) {
-            const auto* source = sources.find(assignment);
-            const auto text = initializer_value(assignment, grammar_of(expression_options_with_out.lowering().experiments), source);
-            that_assignment_lines.emplace_back(
-                lines.next(source != nullptr ? statement_line(declaration, source)
-                               : that_assignment_lines.empty() ? declaration.span.begin.line : 0,
-                           assignment.line),
-                "");
-            auto& that_assignments = that_assignment_lines.back().second;
-            const auto uses = initializer_last_uses(source, expression_options);
-            auto options = expression_options;
-            if (source != nullptr) options.last_uses = &uses;
-            // A member that a parameter's name hides is set through `this`, as
-            // the constructor's member initializer sets it.
-            const auto hidden = !assignment.is_base &&
-                std::ranges::any_of(declaration.parameters, [&](const parameter& value) {
-                    return value.name == assignment.member;
-                });
-            const auto target = (hidden ? "this->" : "") + render_name(assignment.member);
-            // A list `()` or `(a, b)` sets a member or base as a constructor's
-            // `m{a, b}` does, as `M{a, b}`, which may call an explicit
-            // constructor; an `M` that is no fundamental type is set as
-            // `cpp2::impl::assigned_type<M>{a, b}`, so one without a move
-            // assignment, as a `std::atomic`, is set to its `value_type{a, b}`.
-            const auto is_list = is_list_initializer(text);
-            if (is_list && !assignment.is_base && !assignment.type.empty()) {
-                auto member_options = expression_options_with_out;
-                if (source != nullptr) member_options.last_uses = &uses;
-                const auto& type = assignment.type;
-                that_assignments += target + " = " +
-                    (type.kind == type_kind::fundamental
-                         ? value_initialized_type(type, context)
-                         : "cpp2::impl::assigned_type<" + render_cpp1_type(type, context) + ">") +
-                    render_object_initializer(text, member_options) + "; ";
-                continue;
-            }
-            const auto copies_that =
-                assignment.value == "that." + render_name(assignment.member) ||
-                assignment.value == "cpp2::move(that)." + render_name(assignment.member);
-            const auto assigns_braced = !assignment.is_base && !assignment.type.empty() &&
-                !copies_that && assignment.type.kind != type_kind::fundamental &&
-                (source == nullptr || is_braced_initializer(text));
-            // A leading `out` parameter assignment, or member assignment `m = x;`
-            // other than from a grouped `(x)`, is rendered as in the body.
-            if (source != nullptr && !assignment.is_base && !assigns_braced && !hidden) {
-                that_assignments +=
-                    render_statement_text(*source, expression_options_with_out) + "; ";
-                continue;
-            }
-            // A member set from one value, `(x)` by a leading statement or `x`
-            // or `(x)` by its default initializer, as a constructor initializes it, is
-            // set as `m = x` when it is assignable from `x`, else as `m = M{x}`;
-            // a fundamental `m` is assignable.
-            if (assigns_braced) {
-                if (source != nullptr) {
-                    options = expression_options_with_out;
-                    options.last_uses = &uses;
-                }
-                // A grouped list `((a, b))` is one braced element, `m = M{{a, b}}`.
-                if (const auto one = render_initializer(text, options); !one.single) {
-                    that_assignments += target + " = " +
-                        value_initialized_type(assignment.type, context) + one.text + "; ";
-                    continue;
-                }
-                const auto braced = render_object_initializer(text, options);
-                that_assignments += "cpp2::impl::assign_braced(" + target +
-                    ", " + braced.substr(1, braced.size() - 2) + "); ";
-                continue;
-            }
-            if (source != nullptr && hidden) {
-                options = expression_options_with_out;
-                options.last_uses = &uses;
-            }
-            // A base set from one value, as a member by `assign_braced`, is
-            // assigned it when it is assignable from it, else `B{x}`.
-            const auto one = assignment.is_base && !is_list &&
-                    (source == nullptr || is_braced_initializer(text))
-                ? render_initializer(text, options) : rendered_initializer{};
-            const auto value = assignment.is_base && is_that_value(assignment.value)
-                ? render_base_from_that(assignment, options)
-                : !assignment.is_base || (!is_list && one.text.empty())
-                ? render_cpp1_expression(text, options)
-                : is_list ? render_base_type(assignment, options) +
-                    render_object_initializer(text, options)
-                : one.single ? "cpp2::impl::assign_operand<" +
-                    render_base_type(assignment, options) + ">(" + one.text + ")"
-                : render_base_type(assignment, options) + one.text;
-            const auto call = render_base_type(assignment, options) + "::operator=(" + value + ")";
-            // A pack of bases is assigned by a fold, `(Ts::operator=(ts), ...)`.
-            that_assignments += is_base_pack(assignment) ? "(" + call + ", ...); "
-                : assignment.is_base ? call + "; "
-                : target + " = " + value + "; ";
-        }
-        lines.end(that_assignment_lines);
-        const auto that_assignments = joined_text(that_assignment_lines);
-        expression_options_with_out.forwarding_return =
-            declaration.deduction == return_deduction::by_forwarding ||
-            declaration.deduction == return_deduction::by_forwarding_ref ||
-            declaration.deduction == return_deduction::by_forwarding_typed;
-        expression_options_with_out.reference_return =
-            declaration.deduction == return_deduction::by_forwarding_ref ||
-            declaration.deduction == return_deduction::by_forwarding_typed;
-        // A reference return binds what `(x)` groups, rather than initializing a `T`.
-        expression_options_with_out.braced_return_list =
-            has_typed_return(declaration) && !expression_options_with_out.reference_return;
-        if (expression_options_with_out.braced_return_list &&
-            return_form_of(declaration) == return_form::declared) {
-            // Copies of the declared type, which returns may name.
-            const auto discarded = lowering_detail::discarded_tags{};
-            expression_options_with_out.braced_return_type =
-                braced_value_type(declaration.type, expression_options_with_out.scopes,
-                                  expression_options_with_out.point, context);
-            expression_options_with_out.grouped_return_type =
-                grouped_value_type(declaration.type, expression_options_with_out.scopes,
-                                   expression_options_with_out.point,
-                                   context, declaration.template_parameters);
-            if (!declaration.type.core().is_wildcard()) {
-                expression_options_with_out.declared_return_type = &declaration.type;
-            }
-        }
-        if (declaration.function_statements) {
-            auto body = line_text{result};
-            auto anchor = line_anchor{&body, {declaration.span.begin.line},
-                                      declaration.span.begin, declaration.is_generated};
-            append_pieces(anchor, body, initialization.pieces, "    ");
-            body += " {\n";
-            if (const auto prolog = function_prolog(declaration); !prolog.empty()) {
-                body += "    " + prolog + "\n";
-            }
-            const auto& statements = declaration.function_statements->statements;
-            // The guard is declared first, or under experiment `defer` after the
-            // named return values and before any defer, so that its destructor
-            // checks the postconditions after the defers have run, on every exit
-            // path, while the named return values exist. An assignment, which has
-            // no named return values, takes the captures before it assigns the members.
-            const auto defers = ir_detail::has_defer(statements);
-            if (!defers || checks_before_assignments) body += postcondition_guard(declaration);
-            if (checks_before_assignments) {
-                add_function_contracts(declaration, false, anchor, body, expression_options_with_out);
-                add_function_contracts(declaration, true, anchor, body, expression_options_with_out);
-                if (!that_assignments.empty()) {
-                    append_pieces(anchor, body, that_assignment_lines, "    ");
-                    body += "\n";
-                }
-            }
-            // The preconditions precede the named return values, whose
-            // initializers they guard, and the postconditions follow them.
-            const auto add_contracts = [&](bool post) {
-                add_function_contracts(declaration, post, anchor, body, expression_options_with_out);
-            };
-            const auto contracts = [&] {
-                if (!initialization.remaining.empty()) {
-                    append_pieces(anchor, body, initialization.remaining, "    ");
-                    body += ";\n";
-                }
-                if (checks_before_assignments) return;
-                if (defers) body += postcondition_guard(declaration);
-                add_contracts(true);
-            };
-            if (!declaration.named_returns.empty()) {
-                expression_options_with_out.named_return_value =
-                    render_named_return_value(declaration, defers, context);
-            }
-            // An assignment operator's `return;` returns the assigned object.
-            if (is_assignment_operator(declaration)) {
-                expression_options_with_out.named_return_value = "*this";
-            }
-            expression_options_with_out.run_postconditions =
-                has_postconditions(declaration) && !defers;
-            if (defers) {
-                auto names = name_list{};
-                for (const auto* contract : function_contracts(declaration, true)) {
-                    add_mentioned_names(contract->group.tree(), names.names);
-                    add_mentioned_names(contract->condition.tree(), names.names);
-                    add_mentioned_names(contract->message.tree(), names.names);
-                    for (const auto& flag : contract->flags) add_mentioned_names(flag.tree(), names.names);
-                }
-                expression_options_with_out.deferred_names =
-                    std::make_shared<const name_list>(std::move(names));
-            }
-            auto postconditions = declaration.initializer_statements;
-            while (postconditions < statements.size() &&
-                   statements[postconditions]->is<statement::declaration_form>() &&
-                   statements[postconditions]->as<statement::declaration_form>().declaration &&
-                   statements[postconditions]->as<statement::declaration_form>().declaration->is_named_return) {
-                ++postconditions;
-            }
-            // The named return values, the contract checks and the statements
-            // keep their lines.
-            expression_options_with_out.anchor = &anchor;
-            if (!initialization.checked && !checks_before_assignments) add_contracts(false);
-            for (auto index = declaration.initializer_statements; index < statements.size();
-                 ++index) {
-                if (index == postconditions) contracts();
-                render_statement(*statements[index], body, 1, expression_options_with_out);
-            }
-            if (postconditions >= statements.size()) contracts();
-            expression_options_with_out.anchor = nullptr;
-            if (is_assignment_operator(declaration)) body += "    return *this;\n";
-            if (!declaration.named_returns.empty() &&
-                (statements.empty() ||
-                 statements.back()->kind != statement_kind::return_statement)) {
-                body += "    " + std::string{expression_options_with_out.run_postconditions
-                    ? "cpp2_finally_presuccess.run(); " : ""} +
-                    "return " + expression_options_with_out.named_return_value + ";\n";
-            }
-            body += "}";
-            return body;
-        }
-        else if (!declaration.cpp1_body.empty()) {
-            auto body = declaration.cpp1_body;
-            if (is_assignment_operator(declaration)) {
-                body.pop_back();
-                body += "return *this; }";
-            }
-            result += member_initializers + " " + body;
-        }
-        else if (!declaration.body.empty()) {
-            const auto prolog = function_prolog(declaration);
-            auto prefix = line_text{prolog.empty() ? std::string{} : prolog + " "};
-            // The line of the signature's end.
-            const auto header = result + member_initializers;
-            const auto end = declaration.span.begin.line +
-                static_cast<std::uint32_t>(std::count(header.begin(), header.end(), '\n'));
-            if (!declaration.contracts.empty()) {
-                // The prefix follows the `{ ` on that line.
-                prefix = line_text{"\n" + postcondition_guard(declaration)};
-                auto anchor = line_anchor{&prefix, {end}, declaration.span.begin,
-                                          declaration.is_generated};
-                if (!initialization.checked) {
-                    add_function_contracts(declaration, false, anchor, prefix,
-                                           expression_options_with_out);
-                }
-                add_function_contracts(declaration, true, anchor, prefix,
-                                       expression_options_with_out);
-                const auto begin = declaration.body.position_of(0);
-                const auto line = begin ? own_line(declaration, *begin)
-                    : declaration.is_generated ? declaration.span.begin.line : 0;
-                if (line != 0) place_on_line(anchor, prefix, line);
-                prefix += "    " + prolog + (prolog.empty() ? "" : " ");
-            }
-            // A body on a later line than the signature's end begins on its line.
-            else if (const auto begin = declaration.body.position_of(0);
-                     !declaration.is_generated && begin && begin->column < generated_column) {
-                if (begin->line > end) {
-                    prefix = line_text{std::string(begin->line - end, '\n') + "    " +
-                                       std::string{prefix.pieces().front().text}};
-                }
-            }
-            auto body_options = expression_options_with_out;
-            if (body_options.plan != nullptr) {
-                body_options.last_uses = body_options.plan->last_uses_in(
-                    {declaration.symbol, text_key::part::body});
-            }
-            // `= _ = value;` discards the value and returns nothing.
-            const auto& tokens = declaration.body.tree().tokens;
-            const auto is_discard = tokens.size() > 2 && tokens[0].text == "_" &&
-                tokens[1].text == "=";
-            // The analyses read a discarded value as the text after `=`.
-            auto discarded_options = body_options;
-            discarded_options.discarded = true;
-            const auto body = is_discard
-                ? "static_cast<void>(" + render_cpp1_expression(
-                      std::string_view{declaration.body.source()}.substr(
-                          declaration.body.source().find('=') + 1),
-                      discarded_options) + ")"
-                : uses_expression_statement_body(declaration) ||
-                        is_assignment_operator(declaration)
-                ? render_cpp1_expression(declaration.body, body_options)
-                : is_list_expression(declaration.body) ||
-                    (body_options.braced_return_list && is_braced_initializer(declaration.body))
-                ? render_returned_initializer(declaration.body, body_options, body_options)
-                : render_cpp1_expression(declaration.body, body_options);
-            auto output = line_text{result + member_initializers + "{ "};
-            output.append(std::move(prefix));
-            if (is_assignment_operator(declaration)) output += that_assignments;
-            output.append(take_try_hoists(body_options));
-            if (is_assignment_operator(declaration)) {
-                output += body + "; return *this; }";
-            }
-            else if (uses_expression_statement_body(declaration)) {
-                output += body + "; }";
-            }
-            else {
-                output += value_return_check(body_options, {declaration.symbol, text_key::part::body},
-                                       declaration.body, body) +
-                    (has_postconditions(declaration) && !returned_name(declaration.body).empty()
-                        ? "cpp2_finally_presuccess.run(); " : "") +
-                    "return " + body + "; }";
-            }
-            return output;
-        }
-        else if (is_pure_virtual(declaration)) {
-            result += "= 0;";
-        }
-        else if (is_defaulted_comparison(declaration)) {
-            result += "= default;";
-        }
-        else {
-            result += member_initializers + (is_assignment_operator(declaration)
-                ? " { " + that_assignments + "return *this; }" : " { }");
-        }
-        return result;
-    }
-    case declaration_kind::namespace_node: {
-        auto result = line_text{namespace_head(declaration.name) + " {"};
-        for (const auto& member : declaration.members) {
-            result += "\n";
-            result.append(render_declaration(member, expression_options));
-        }
-        result += "\n}";
-        return result;
-    }
-    case declaration_kind::concept_declaration:
-        return render_template_prefix(declaration, context, scopes) +
-            render_constraint(declaration, context, scopes) +
-            "concept " + declared_name(declaration) + " = " +
-            render_cpp1_expression(declaration.body, nonlocal_options(expression_options)) + ";";
-    case declaration_kind::type: {
-        const auto declared_earlier = std::exchange(expression_options.declared_earlier, false);
-        const auto enclosing_scope = enclosing_type{&declaration, expression_options.enclosing_types};
-        expression_options.enclosing_types = &enclosing_scope;
-        const auto access_name = [](access_kind access, bool data_member) -> std::string_view {
-            switch (access) {
-            case access_kind::public_access: return "public";
-            case access_kind::protected_access: return "protected";
-            case access_kind::private_access: return "private";
-            case access_kind::default_access: return data_member ? "private" : "public";
-            }
-            return data_member ? "private" : "public";
-        };
-        auto fields = line_text{};
-        auto bases = std::string{};
-        auto helpers = std::string{};
-        auto current_access = std::string_view{"public"};
-        // Separates a member so it begins on its source line: with newlines if
-        // that is still ahead, else with a `#line` if it is behind or after the
-        // previous member's line. A written member on the line the output is on
-        // shares it; a generated one, made by a metafunction or with the type's
-        // span, begins a new line on its source line, with a `#line` back to it,
-        // except that a generated data member on that line shares it. The type begins after
-        // its base helpers, one per line.
-        auto lines = lowering_detail::line_counter{declaration.span.begin.line +
-            static_cast<std::uint32_t>(std::count_if(
-                declaration.members.begin(), declaration.members.end(),
-                [](const ir_declaration& member) { return !member.base_helper.empty(); }))};
-        auto member_line = declaration.span.begin.line;
-        const auto is_generated = [&](const ir_declaration& member) {
-            return declaration.is_generated || member.is_generated ||
-                (member.span.begin.line == declaration.span.begin.line &&
-                 member.span.begin.column == declaration.span.begin.column);
-        };
-        // The line of a written member's text at `begin` that the type's head copies, or 0.
-        const auto copied_line = [&](const ir_declaration& member,
-                                     std::optional<source_position> begin) -> std::uint32_t {
-            return begin && begin->column < generated_column && !is_generated(member)
-                ? begin->line : 0;
-        };
-        const auto separate = [&](const ir_declaration& member, std::string_view same_line) {
-            const auto line = lines.at_end(fields);
-            const auto target = member.span.begin.line;
-            const auto previous = std::exchange(member_line, std::max(member_line, target));
-            const auto generated = is_generated(member);
-            if (target > line) {
-                fields += std::string(target - line, '\n');
-            }
-            else if (target < line || target > previous || (generated && same_line != " ")) {
-                fields += "\n";
-                fields.begin_line(target);
-            }
-            else {
-                fields += target == line && !generated ? std::string_view{" "} : same_line;
-            }
-        };
-        // The members each member's in-class declaration needs before it
-        // (`class_member_needs`), each after the later ones it needs. A data
-        // member needed brings the data members before it, which keep their
-        // order; it is not needed while one of those is being placed.
-        auto order = std::vector<const ir_declaration*>{};
-        auto placed = std::set<const ir_declaration*>{};
-        auto emitted = std::set<const ir_declaration*>{};
-        const auto needs_of = [&](const ir_declaration* placing) {
-            auto needs = std::vector<const ir_declaration*>{};
-            if (context == nullptr) return std::optional{needs};
-            for (const auto* need : class_member_needs(declaration, *placing, *context)) {
-                if (!is_data_member(*need)) {
-                    needs.push_back(need);
-                    continue;
-                }
-                auto before = std::vector<const ir_declaration*>{};
-                for (const auto& other : declaration.members) {
-                    if (is_data_member(other) && !emitted.contains(&other)) {
-                        if (placed.contains(&other)) {
-                            before.clear();
-                            break;
-                        }
-                        before.push_back(&other);
-                    }
-                    if (&other == need) break;
-                }
-                needs.insert(needs.end(), before.begin(), before.end());
-            }
-            return std::optional{needs};
-        };
-        for (const auto& member : declaration.members) {
-            visit_needs_first(&member,
-                [&](const ir_declaration* value) { return placed.insert(value).second; }, needs_of,
-                [&](const ir_declaration* value) {
-                    order.push_back(value);
-                    emitted.insert(value);
-                });
-        }
-        // A nested type that an earlier member's declaration names, or the
-        // helper base of one of its own data members, which precedes it, is
-        // declared first, with its template parameter defaults.
-        const auto helper_names = [&](const ir_declaration& type) {
-            return context != nullptr && std::ranges::any_of(type.members, [&](const ir_declaration& member) {
-                return !member.base_helper.empty() &&
-                    std::ranges::any_of(context->bindings->of(member.symbol), [&](const auto& binding) {
-                        return bound_declaration(binding, *context) == &type;
-                    });
-            });
-        };
-        // The members that the declarations of the members placed so far name.
-        auto earlier_names = std::set<const ir_declaration*>{};
-        auto declared_first = std::set<const ir_declaration*>{};
-        for (const auto* member : order) {
-            if (member->kind == declaration_kind::type && member->alias.empty() &&
-                (earlier_names.contains(member) || helper_names(*member))) {
-                declared_first.insert(member);
-                const auto member_access = access_name(member->access, false);
-                if (member_access != current_access) {
-                    fields += std::string{member_access} + ": ";
-                    current_access = member_access;
-                }
-                fields += render_template_prefix(*member, context, scopes) +
-                    render_constraint(*member, context, scopes) + "struct " +
-                    declared_name(*member) + "; ";
-            }
-            if (context != nullptr) {
-                for_each_member_binding(declaration, *member, *context,
-                    [&](const ir_declaration&, const declaration_binding&, const ir_declaration*,
-                        const ir_declaration* named) {
-                        if (named != nullptr && named != member) earlier_names.insert(named);
-                    });
-            }
-        }
-        const auto defined_after =
-            nested_types_defined_after(declaration, context,
-                                       expression_options.nested_types_defined_late);
-        const auto has_constructor = std::any_of(declaration.members.begin(),
-            declaration.members.end(), [](const auto& member) { return is_constructor(member); });
-        for (const auto* placed_member : order) {
-            const auto& member = *placed_member;
-            const auto is_defined_after = std::ranges::find(defined_after, &member) !=
-                defined_after.end();
-            if (is_defined_after && declared_first.contains(&member)) continue;
-            if (member.kind == declaration_kind::object && member.name == "this") {
-                bases += (bases.empty() ? " " : "") +
-                    on_copied_line(copied_line(member, member.span.begin),
-                                   (bases.empty() ? ": public " : ", public ") +
-                                       render_cpp1_base_type(member.type, context));
-                continue;
-            }
-            // A helper base compares as its member does, where the type has
-            // defaulted comparisons. Each constructor of the type gives the
-            // helper its member's default initializer, which may name the
-            // type's members; without one, Cpp1's default constructor uses
-            // the helper's own.
-            if (!member.base_helper.empty()) {
-                const auto compared = std::ranges::any_of(declaration.members, is_defaulted_comparison);
-                const auto arguments = member.base_helper.find('<');
-                const auto helper = std::string_view{member.base_helper}.substr(0, arguments);
-                // Outside a template its bare name names no specialization.
-                const auto type = arguments == std::string::npos ? member.type
-                    : with_template_arguments(member.type, declaration.name,
-                          parse_type(declaration.name + member.base_helper.substr(arguments)));
-                helpers += render_template_prefix(declaration, context, scopes, false) + "struct " +
-                    std::string{helper} + " { " +
-                    render_cpp1_type_declaration(type, declared_name(member), context) +
-                    (member.body.empty() || has_constructor ? "" : " " +
-                        on_copied_line(copied_line(member, member.body.position_of(0)),
-                            render_declared_initializer(member.body, type, expression_options))) +
-                    (compared ? "; auto operator<=>(" + std::string{helper} +
-                                    " const&) const = default; };\n"
-                              : "; };\n");
-                bases += (bases.empty() ? " : public " : ", public ") + member.base_helper;
-            }
-            const auto member_rendered = member.special_member !=
-                ir_declaration::special_member_kind::none
-                ? render_declaration(member, expression_options, members_mode) : line_text{};
-            const auto member_access = access_name(member.access,
-                member.kind == declaration_kind::object && member.alias.empty());
-            // Each member begins on its line, after an access label when it changes.
-            auto label = std::string{};
-            if (member_access != current_access) {
-                label = std::string{member_access} + ": ";
-                current_access = member_access;
-            }
-            // Separates the member, which begins with `label`; a data member on
-            // the source line of the previous one shares its line.
-            const auto separator = [&] {
-                separate(member, member.kind == declaration_kind::object ? " " : "\n");
-                return label;
-            };
-            if (!member_rendered.empty()) {
-                fields += separator();
-                fields.append(member_rendered);
-            }
-            else if (member.kind == declaration_kind::function ||
-                member.kind == declaration_kind::type ||
-                member.kind == declaration_kind::concept_declaration ||
-                member.kind == declaration_kind::namespace_node ||
-                member.kind == declaration_kind::using_declaration) {
-                fields += separator();
-                if (is_defined_after) {
-                    fields += render_template_prefix(member, context, scopes) +
-                        render_constraint(member, context, scopes) +
-                        "struct " + declared_name(member) + ";" +
-                        render_deduction_guides(member, context, scopes);
-                }
-                else if (declared_first.contains(&member)) {
-                    auto definition_options = expression_options;
-                    definition_options.declared_earlier = true;
-                    fields.append(render_declaration(member, definition_options, members_mode));
-                }
-                else {
-                    fields.append(render_declaration(member, expression_options, members_mode));
-                }
-            }
-            else if (!member.base_helper.empty()) {
-                fields += " " + label + "using " + member.base_helper + "::" + declared_name(member) + ";";
-            }
-            else if (member.is_lazy) {
-                fields += separator() + "static " +
-                    render_lazy_declarator(member.type, declared_name(member), context) + ";";
-            }
-            else if (is_alias_defined_out_of_line(member, context)) {
-                fields += separator() + render_template_prefix(member, context, scopes) +
-                    render_constraint(member, context, scopes) + "static const " +
-                    render_cpp1_type_declaration(member.type, declared_name(member), context) +
-                        ";";
-            }
-            else if (!member.alias.empty()) {
-                fields += separator() + render_template_prefix(member, context, scopes) +
-                    render_constraint(member, context, scopes) + "static constexpr " +
-                    (member.type.is_wildcard()
-                        ? std::string{"auto "} + declared_name(member)
-                        : render_cpp1_type_declaration(member.type, declared_name(member),
-                                                       context)) +
-                    " " + breaks_before(member, member.alias.begin()) +
-                    render_declared_initializer(written_alias(member), member.type,
-                        nonlocal_options(scopes == nullptr ? expression_options
-                            : options_at(expression_options, scopes->inside(member.symbol)))) +
-                    ";";
-            }
-            else {
-                fields += separator();
-                fields += tagged_declaration(member, [&] {
-                    auto text = member.type.is_wildcard()
-                        ? std::string{"auto "} + declared_name(member)
-                        : render_cpp1_type_declaration(member.type, declared_name(member), context);
-                    if (!member.body.empty() && !default_holds_incomplete(member, scopes,
-                            expression_options.enclosing_types, expression_options.defined_ahead_of,
-                            expression_options.types_defined_late)) {
-                        text += " " + breaks_before(member, member.body.position_of(0)) +
-                            render_member_initializer(member.body, member.type, expression_options);
-                    }
-                    return text + ";";
-                });
-            }
-        }
-        // A nested type defined after its enclosing type names it qualified,
-        // without its template parameter defaults.
-        auto result = line_text{helpers +
-            render_template_prefix(declaration, context, scopes,
-                                   declaration.is_type_member && !declared_earlier &&
-                                       qualifier.empty(),
-                                   qualifier.empty() ? nullptr : enclosing_scope.outer) +
-            render_constraint(declaration, context, scopes) + "struct " + std::string{qualifier} +
-            declared_name(declaration) + (declaration.is_final ? " final" : "") + bases + " {"};
-        result.append(std::move(fields));
-        result += "\n" + owned_data_list(declaration, context) + "};";
-        if (qualifier.empty()) result += render_deduction_guides(declaration, context, scopes);
-        return result;
-    }
-    case declaration_kind::object:
-        if (declaration.scope != declaration_scope::function_scope &&
-            declaration.scope != declaration_scope::type_scope) {
-            expression_options.nonlocal = true;
-        }
-        if (!declaration.alias.empty()) {
-            const auto storage = declaration.scope == declaration_scope::function_scope
-                ? std::string{"constexpr "}
-                : std::string{"inline constexpr "};
-            const auto name = declared_name(declaration);
-            // The value is list-initialized, as an object's is, so a typed one
-            // may call an explicit constructor and a list is never a comma.
-            auto result = render_template_prefix(declaration, context, scopes) +
-                render_constraint(declaration, context, scopes) + storage +
-                    (declaration.type.is_wildcard()
-                    ? render_deduced_type(declaration.type, context) + " " + name
-                    : render_cpp1_type_declaration(declaration.type, name, context)) +
-                " " + breaks_before(declaration, declaration.alias.begin()) +
-                render_declared_initializer(written_alias(declaration), declaration.type,
-                                            expression_options) + ";";
-            if (const auto assertion =
-                    deduced_constraint_assertion(declaration.type, name, context);
-                !assertion.empty()) {
-                result += " " + assertion;
-            }
-            return result;
-        }
-    {
+        const auto storage = declaration.scope == declaration_scope::function_scope
+            ? std::string{"constexpr "}
+            : std::string{"inline constexpr "};
         const auto name = declared_name(declaration);
-        if (declaration.is_lazy) {
-            return render_template_prefix(declaration, context, scopes) +
-                render_constraint(declaration, context, scopes) +
-                inline_prefix + render_lazy_declarator(declaration.type, name, context) +
-                render_lazy_initializer(declaration.type, declaration.body, expression_options) +
-                ";";
-        }
+        // The value is list-initialized, as an object's is, so a typed one
+        // may call an explicit constructor and a list is never a comma.
         auto result = render_template_prefix(declaration, context, scopes) +
-            render_constraint(declaration, context, scopes) +
-            inline_prefix + (declaration.type.is_wildcard()
+            render_constraint(declaration, context, scopes) + storage +
+                (declaration.type.is_wildcard()
                 ? render_deduced_type(declaration.type, context) + " " + name
                 : render_cpp1_type_declaration(declaration.type, name, context)) +
-            (declaration.body.empty() ? ";" : " " +
-             breaks_before(declaration, declaration.body.position_of(0)) +
-             render_declared_initializer(declaration.body, declaration.type, expression_options) +
-             ";");
-        if (const auto assertion = deduced_constraint_assertion(declaration.type, name, context);
+            " " + breaks_before(declaration, declaration.alias.begin()) +
+            render_declared_initializer(written_alias(declaration), declaration.type,
+                                        options) + ";";
+        if (const auto assertion =
+                deduced_constraint_assertion(declaration.type, name, context);
             !assertion.empty()) {
             result += " " + assertion;
         }
         return result;
     }
+    const auto name = declared_name(declaration);
+    if (declaration.is_lazy) {
+        return render_template_prefix(declaration, context, scopes) +
+            render_constraint(declaration, context, scopes) +
+            (is_inline ? "inline " : "") + render_lazy_declarator(declaration.type, name, context) +
+            render_lazy_initializer(declaration.type, declaration.body, options) +
+            ";";
+    }
+    auto result = render_template_prefix(declaration, context, scopes) +
+        render_constraint(declaration, context, scopes) +
+        (is_inline ? "inline " : "") + (declaration.type.is_wildcard()
+            ? render_deduced_type(declaration.type, context) + " " + name
+            : render_cpp1_type_declaration(declaration.type, name, context)) +
+        (declaration.body.empty() ? ";" : " " +
+         breaks_before(declaration, declaration.body.position_of(0)) +
+         render_declared_initializer(declaration.body, declaration.type, options) +
+         ";");
+    if (const auto assertion = deduced_constraint_assertion(declaration.type, name, context);
+        !assertion.empty()) {
+        result += " " + assertion;
+    }
+    return result;
+}
+
+// Writes the definition of a type, whose members, in the order Cpp1 needs
+// them, each begin on their source line, with its bases, the helper bases it
+// follows and the access labels where the access changes.
+class type_writer final {
+public:
+    // `options` are those outside the type; its member functions are declared or
+    // defined in it by `members_mode`.
+    type_writer(const ir_declaration& type, const lowering_options& options, member_mode members_mode)
+        : type_{type}, scope_{&type, options.enclosing_types}, options_{options},
+          members_mode_{members_mode}, member_line_{type.span.begin.line},
+          // The type begins after its base helpers, one per line.
+          lines_{type.span.begin.line +
+                 static_cast<std::uint32_t>(std::ranges::count_if(type.members,
+                     [](const ir_declaration& member) { return !member.base_helper.empty(); }))} {
+        options_.enclosing_types = &scope_;
+    }
+    type_writer(const type_writer&) = delete;
+    auto operator=(const type_writer&) -> type_writer& = delete;
+
+    // The definition of the type in `form`. A nested type defined after its
+    // enclosing type names it qualified, without its template parameter defaults.
+    auto write(const declaration_form& form) -> line_text {
+        const auto [order, declared_first] = order_class_members(type_, context_);
+        for (const auto* member : order) {
+            if (declared_first.contains(member)) {
+                fields_ += access_label(*member) + head_of(*member) + "struct " +
+                    declared_name(*member) + "; ";
+            }
+        }
+        const auto defined_after = nested_types_defined_after(
+            type_, context_, &options_.places().nested_types_defined_late);
+        for (const auto* member : order) {
+            const auto is_declared = declared_first.contains(member);
+            const auto is_defined_after =
+                std::ranges::find(defined_after, member) != defined_after.end();
+            if (is_defined_after && is_declared) continue;
+            add_member(*member, is_declared, is_defined_after);
+        }
+        const auto is_nested = form.qualifier.empty();
+        auto result = line_text{helpers_ +
+            render_template_prefix(type_, context_, options_.scopes,
+                                   type_.is_type_member && !form.declared_earlier && is_nested,
+                                   is_nested ? nullptr : scope_.outer) +
+            render_constraint(type_, context_, options_.scopes) + "struct " +
+            std::string{form.qualifier} + declared_name(type_) +
+            (type_.is_final ? " final" : "") + bases_ + " {"};
+        result.append(std::move(fields_));
+        result += "\n" + owned_data_list(type_, context_) + "};";
+        if (is_nested) result += render_deduction_guides(type_, context_, options_.scopes);
+        return result;
+    }
+
+private:
+    auto is_generated(const ir_declaration& member) const -> bool {
+        return type_.is_generated || member.is_generated ||
+            (member.span.begin.line == type_.span.begin.line &&
+             member.span.begin.column == type_.span.begin.column);
+    }
+    // The line of a written member's text at `begin` that the type's head copies, or 0.
+    auto copied_line(const ir_declaration& member, std::optional<source_position> begin) const
+        -> std::uint32_t {
+        return begin && begin->column < generated_column && !is_generated(member) ? begin->line : 0;
+    }
+    auto head_of(const ir_declaration& member) const -> std::string {
+        return render_template_prefix(member, context_, options_.scopes) +
+            render_constraint(member, context_, options_.scopes);
+    }
+    // The access label that `member` begins with when the access changes.
+    auto access_label(const ir_declaration& member) -> std::string {
+        const auto is_data = member.kind == declaration_kind::object && member.alias.empty();
+        const auto name = [&]() -> std::string_view {
+            switch (member.access) {
+            case access_kind::public_access: return "public";
+            case access_kind::protected_access: return "protected";
+            case access_kind::private_access: return "private";
+            case access_kind::default_access: break;
+            }
+            return is_data ? "private" : "public";
+        }();
+        if (name == access_) return {};
+        access_ = name;
+        return std::string{name} + ": ";
+    }
+    // Separates a member so it begins on its source line: with newlines if
+    // that is still ahead, else with a `#line` if it is behind or after the
+    // previous member's line. A written member on the line the output is on
+    // shares it; a generated one, made by a metafunction or with the type's
+    // span, begins a new line on its source line, with a `#line` back to it,
+    // except that a generated data member on that line shares it.
+    auto separate(const ir_declaration& member) -> void {
+        const auto shares_line = member.kind == declaration_kind::object;
+        const auto line = lines_.at_end(fields_);
+        const auto target = member.span.begin.line;
+        const auto previous = std::exchange(member_line_, std::max(member_line_, target));
+        const auto generated = is_generated(member);
+        if (target > line) {
+            fields_ += std::string(target - line, '\n');
+        }
+        else if (target < line || target > previous || (generated && !shares_line)) {
+            fields_ += "\n";
+            fields_.begin_line(target);
+        }
+        else {
+            fields_ += (target == line && !generated) || shares_line ? " " : "\n";
+        }
+    }
+
+    auto add_base(const ir_declaration& member) -> void {
+        bases_ += (bases_.empty() ? " " : "") +
+            on_copied_line(copied_line(member, member.span.begin),
+                           (bases_.empty() ? ": public " : ", public ") +
+                               render_cpp1_base_type(member.type, context_));
+    }
+    // A helper base compares as its member does, where the type has
+    // defaulted comparisons. Each constructor of the type gives the
+    // helper its member's default initializer, which may name the
+    // type's members; without one, Cpp1's default constructor uses
+    // the helper's own.
+    auto add_helper_base(const ir_declaration& member) -> void {
+        const auto compared = std::ranges::any_of(type_.members, is_defaulted_comparison);
+        const auto has_constructor = std::ranges::any_of(
+            type_.members, [](const auto& value) { return is_constructor(value); });
+        const auto arguments = member.base_helper.find('<');
+        const auto helper = member.base_helper.substr(0, arguments);
+        // Outside a template its bare name names no specialization.
+        const auto type = arguments == std::string::npos ? member.type
+            : with_template_arguments(member.type, type_.name,
+                                      parse_type(type_.name + member.base_helper.substr(arguments)));
+        helpers_ += render_template_prefix(type_, context_, options_.scopes, false) + "struct " +
+            helper + " { " + render_cpp1_type_declaration(type, declared_name(member), context_) +
+            (member.body.empty() || has_constructor ? "" : " " +
+                on_copied_line(copied_line(member, member.body.position_of(0)),
+                               render_declared_initializer(member.body, type, options_))) +
+            (compared ? "; auto operator<=>(" + helper + " const&) const = default; };\n"
+                      : "; };\n");
+        bases_ += (bases_.empty() ? " : public " : ", public ") + member.base_helper;
+    }
+    // `is_declared` is whether the nested type `member` is already declared,
+    // and `is_defined_after` whether it is only declared in this one.
+    auto add_member(const ir_declaration& member, bool is_declared, bool is_defined_after) -> void {
+        if (member.kind == declaration_kind::object && member.name == "this") {
+            add_base(member);
+            return;
+        }
+        if (!member.base_helper.empty()) add_helper_base(member);
+        const auto special = member.special_member != ir_declaration::special_member_kind::none
+            ? render_declaration(member, options_, {.mode = members_mode_}) : line_text{};
+        const auto label = access_label(member);
+        if (special.empty() && member.kind == declaration_kind::object && !member.base_helper.empty()) {
+            fields_ += " " + label + "using " + member.base_helper + "::" + declared_name(member) + ";";
+            return;
+        }
+        separate(member);
+        fields_ += label;
+        if (!special.empty()) {
+            fields_.append(special);
+        }
+        else if (member.kind == declaration_kind::object) {
+            fields_ += object_text(member);
+        }
+        else if (is_defined_after) {
+            fields_ += head_of(member) + "struct " + declared_name(member) + ";" +
+                render_deduction_guides(member, context_, options_.scopes);
+        }
+        else {
+            fields_.append(render_declaration(
+                member, options_, {.mode = members_mode_, .declared_earlier = is_declared}));
+        }
+    }
+    // The declaration of the data member, lazy member or alias `member`.
+    auto object_text(const ir_declaration& member) const -> std::string {
+        if (member.is_lazy) {
+            return "static " + render_lazy_declarator(member.type, declared_name(member), context_) +
+                ";";
+        }
+        if (is_alias_defined_out_of_line(member, context_)) {
+            return head_of(member) + "static const " +
+                render_cpp1_type_declaration(member.type, declared_name(member), context_) + ";";
+        }
+        const auto declarator = [&] {
+            return member.type.is_wildcard()
+                ? "auto " + declared_name(member)
+                : render_cpp1_type_declaration(member.type, declared_name(member), context_);
+        };
+        if (!member.alias.empty()) {
+            const auto* scopes = options_.scopes;
+            return head_of(member) + "static constexpr " + declarator() + " " +
+                breaks_before(member, member.alias.begin()) +
+                render_declared_initializer(written_alias(member), member.type,
+                    nonlocal_options(scopes == nullptr ? options_
+                        : options_at(options_, scopes->inside(member.symbol)))) + ";";
+        }
+        return tagged_declaration(member, [&] {
+            auto text = declarator();
+            if (!member.body.empty() &&
+                !default_holds_incomplete(member, options_.scopes, options_.enclosing_types,
+                                          options_.defined_ahead_of,
+                                          &options_.places().types_defined_late)) {
+                text += " " + breaks_before(member, member.body.position_of(0)) +
+                    render_member_initializer(member.body, member.type, options_);
+            }
+            return text + ";";
+        });
+    }
+
+    const ir_declaration& type_;
+    const enclosing_type scope_;
+    lowering_options options_;
+    const lowering_context* context_ = options_.context;
+    const member_mode members_mode_;
+    std::string_view access_ = "public";
+    std::uint32_t member_line_;
+    lowering_detail::line_counter lines_;
+    line_text fields_;
+    std::string bases_;
+    std::string helpers_;
+};
+
+// The namespace alias or type alias `declaration`.
+auto render_scope_alias(const ir_declaration& declaration, const lowering_options& options)
+    -> std::string {
+    if (declaration.kind == declaration_kind::namespace_node) {
+        return "namespace " + declared_name(declaration) + " = " +
+            render_qualified_name(declaration.alias.source()) + ";";
+    }
+    // An alias has no scope of its own, so its template parameters are passed.
+    auto parameters = std::vector<std::string>{};
+    for (const auto& parameter : declaration.template_parameters) parameters.push_back(parameter.name);
+    return render_template_prefix(declaration, options.context, options.scopes) +
+        render_constraint(declaration, options.context, options.scopes) + "using " +
+        declared_name(declaration) + " = " +
+        render_cpp1_type(with_declared_types(
+            parse_dependent_type(declaration.alias.source(), options.scopes, options.point,
+                                 std::move(parameters), alias_type_options(options),
+                                 alias_span(declaration)),
+            options), options.context) + ";";
+}
+
+// `declaration` in `form`, `inline` with `is_inline`, without its postfix counterpart.
+auto render_declaration_without_postfix(const ir_declaration& declaration, lowering_options options,
+                                        const declaration_form& form, bool is_inline)
+    -> line_text {
+    if (!declaration.cpp1_text.empty()) return declaration.cpp1_text;
+    auto provided = lowering_context{};
+    if (!declaration.this_object.empty()) {
+        provided = options.lowering();
+        provided.this_object = declaration.this_object;
+        options.context = &provided;
+    }
+    if (options.scopes != nullptr) {
+        options = options_at(options, options.scopes->inside(declaration.symbol));
+    }
+    // A function expression is a Cpp1 lambda, constexpr whenever it can be,
+    // so a constant evaluation may also check its contracts.
+    if (declaration.kind == declaration_kind::function) {
+        options.constant_evaluable = declaration.is_constexpr || !form.lambda_head.empty();
+    }
+    if (options.plan != nullptr) {
+        options.that_last_uses = options.plan->that_last_uses_in(declaration.symbol);
+    }
+    if (auto special = render_special_member(declaration, options, form, is_inline)) {
+        return std::move(*special);
+    }
+    switch (declaration.kind) {
+    case declaration_kind::function:
+        return render_function(declaration, options, form, is_inline);
+    case declaration_kind::namespace_node: {
+        if (!declaration.alias.empty()) return render_scope_alias(declaration, options);
+        auto result = line_text{namespace_head(declaration.name) + " {"};
+        for (const auto& member : declaration.members) {
+            result += "\n";
+            result.append(render_declaration(member, options));
+        }
+        result += "\n}";
+        return result;
+    }
+    case declaration_kind::concept_declaration:
+        return render_template_prefix(declaration, options.context, options.scopes) +
+            render_constraint(declaration, options.context, options.scopes) +
+            "concept " + declared_name(declaration) + " = " +
+            render_cpp1_expression(declaration.body, nonlocal_options(options)) + ";";
+    case declaration_kind::type: {
+        if (!declaration.alias.empty()) return render_scope_alias(declaration, options);
+        // Members of a type are declared or defined in its mode.
+        const auto members_mode = form.mode == member_mode::declaration ? form.mode
+                                                                        : member_mode::inline_body;
+        return type_writer{declaration, options, members_mode}.write(form);
+    }
+    case declaration_kind::object:
+        return render_object(declaration, std::move(options), is_inline);
     case declaration_kind::using_declaration:
-        break;
+        return render_using_declaration(declaration, options);
     }
     return declared_name(declaration);
 }
@@ -5681,8 +4890,8 @@ auto render_out_of_line_members(
     qualifier += render_name(type.name) + render_template_arguments(type) + "::";
     for (const auto* entry : out_of_line_order(type, context)) {
         const auto& member = *entry;
-        const auto defined_early = expression_options.aliases_defined_early != nullptr &&
-            expression_options.aliases_defined_early->contains(&member);
+        const auto defined_early =
+            expression_options.places().aliases_defined_early.contains(&member);
         if (member.kind == declaration_kind::type && member.alias.empty()) {
             enclosing.emplace_back(&type, qualifier);
             render_out_of_line_members(member, expression_options, result, early, heads,
@@ -5692,10 +4901,11 @@ auto render_out_of_line_members(
         else if (early != defined_early) {
             continue;
         }
-        else if (is_defined_out_of_line(member, expression_options)) {
+        else if (is_defined_out_of_line(member, expression_options.places())) {
             result.push_back({member.span.begin.line,
-                render_declaration(member, expression_options, member_mode::definition,
-                                   qualifier, heads), member.span.end.line, &member});
+                render_declaration(member, expression_options,
+                                   {.mode = member_mode::definition, .qualifier = qualifier,
+                                    .heads = heads}), member.span.end.line, &member});
         }
         else if (member.is_lazy || is_alias_defined_out_of_line(member, context)) {
             // The type's name is qualified, with its template arguments,
@@ -5753,32 +4963,21 @@ auto render_out_of_line_members(
 }
 
 auto render_declaration_text(const ir_declaration& declaration,
-                             lowering_options expression_options, member_mode mode,
-                             std::string_view qualifier, std::string_view heads) -> line_text;
-
-auto render_declaration(const ir_declaration& declaration,
-                        lowering_options expression_options, member_mode mode,
-                        std::string_view qualifier, std::string_view heads) -> line_text {
-    return tagged_declaration(declaration, [&] {
-        return render_declaration_text(declaration, std::move(expression_options), mode,
-                                       qualifier, heads);
-    });
-}
-
-auto render_declaration_text(const ir_declaration& declaration,
-                             lowering_options expression_options, member_mode mode,
-                             std::string_view qualifier, std::string_view heads) -> line_text {
+                             const lowering_options& expression_options, declaration_form form)
+    -> line_text {
     const auto* scopes = expression_options.scopes;
-    if (declaration.kind == declaration_kind::function && mode != member_mode::inline_body &&
-        !is_defined_out_of_line(declaration, expression_options)) {
-        mode = member_mode::inline_body;
+    if (declaration.kind == declaration_kind::function && form.mode != member_mode::inline_body &&
+        !is_defined_out_of_line(declaration, expression_options.places())) {
+        form.mode = member_mode::inline_body;
     }
+    const auto mode = form.mode;
+    const auto heads = form.heads;
     const auto is_inline = expression_options.inline_definitions &&
-        is_inline_in_header(declaration, mode, expression_options.lambda_head);
+        is_inline_in_header(declaration, mode, form.lambda_head);
     // An out-of-line definition repeats the template heads of its enclosing types.
     auto result = line_text{mode == member_mode::definition ? std::string{heads} : std::string{}};
     result.append(
-        render_declaration_without_postfix(declaration, expression_options, mode, qualifier));
+        render_declaration_without_postfix(declaration, expression_options, form, is_inline));
     // Each statement takes the hoists of its `?` operands, and `?` appears nowhere else.
     assert(expression_options.try_hoists == nullptr ||
            expression_options.try_hoists->statements.empty());
@@ -5795,7 +4994,7 @@ auto render_declaration_text(const ir_declaration& declaration,
         }
         if (mode == member_mode::definition) {
             result += "\n\n" + std::string{heads} +
-                render_postfix_signature(*postfix, expression_options.context, scopes, qualifier,
+                render_postfix_signature(*postfix, expression_options.context, scopes, form.qualifier,
                                          is_inline);
         }
         else {
@@ -5811,6 +5010,13 @@ auto render_declaration_text(const ir_declaration& declaration,
     return result;
 }
 
+auto render_declaration(const ir_declaration& declaration,
+                        const lowering_options& expression_options,
+                        declaration_form form) -> line_text {
+    return tagged_declaration(declaration, [&] {
+        return render_declaration_text(declaration, expression_options, std::move(form));
+    });
+}
 
 // `options` with the out parameters and deferred locals that the names in
 // `text` find at its point, which are read through `.value()`.
@@ -5888,279 +5094,31 @@ auto render_function_expression(const ir_declaration& declaration,
     }
     if (declaration.is_noexcept) head += " noexcept";
     expression_options.nonlocal = false;
-    expression_options.lambda_head = head + " -> " +
+    auto lambda_head = head + " -> " +
         function_return_type(signature, expression_options.context) +
         render_function_constraint(signature, expression_options.context, expression_options.scopes,
             with_wrapped_names(captures_options, declaration.requires_clause).wrapped_parameters);
-    return scope.close(render_declaration_text(declaration, std::move(expression_options),
-                                               member_mode::inline_body, {}, {}));
+    return scope.close(render_declaration_text(declaration, expression_options,
+                                               {.lambda_head = std::move(lambda_head)}));
 }
 
-
-function_expressions::function_expressions(const ir_program& input,
-                                           const std::vector<const ir_declaration*>& lambdas,
-                                           const scope_model& scopes, const name_table& names,
-                                           const std::vector<const token*>& identifiers,
-                                           const std::vector<const token*>& source_tokens,
-                                           const lowering_options& options)
-    : input_{input}, scopes_{scopes}, names_{names}, source_tokens_{source_tokens},
-      options_{options} {
-    const auto at = [](source_position value) { return std::pair{value.line, value.column}; };
-    for (const auto* lambda : lambdas) {
-        auto& names = source_names_[lambda->name];
-        const auto add = [&](const std::string& text) {
-            for (std::size_t begin = 0; begin < text.size();) {
-                const auto end = std::min(text.find("::", begin), text.size());
-                names.emplace(text.substr(begin, end - begin));
-                begin = end + 2;
-            }
-        };
-        auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
-            at(lambda->span.begin),
-            [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
-        for (; first != identifiers.end() && at((*first)->span.begin) <= at(lambda->span.end);
-             ++first) {
-            add((*first)->text);
-        }
-        const auto* expression = find_function_expression(input.function_expressions, lambda->name);
-        if (expression == nullptr) continue;
-        for (const auto& capture : expression->captures) {
-            for (const auto& value : capture.expression.tree().tokens) {
-                if (value.kind == expression_token_kind::identifier) add(value.text);
-            }
-        }
-    }
-    const auto encloses = [&](const ir_declaration& outer, const ir_declaration& inner) {
-        return &outer != &inner && at(outer.span.begin) <= at(inner.span.begin) &&
-            at(inner.span.end) <= at(outer.span.end);
-    };
-    auto functions = std::vector<const ir_declaration*>{lambdas};
-    const auto collect_functions = [&](const auto& self, const ir_declaration& declaration) -> void {
-        if (declaration.kind == declaration_kind::function && !declaration.is_generated) {
-            functions.push_back(&declaration);
-        }
-        for (const auto& member : declaration.members) self(self, member);
-    };
-    for (const auto& declaration : ir_detail::emitted_declarations{input}) {
-        collect_functions(collect_functions, declaration);
-    }
-    // Spans nest, so a sweep in source order keeps on `open` the functions
-    // whose spans may enclose the next one, innermost last.
-    std::ranges::stable_sort(functions, [&](const auto* left, const auto* right) {
-        return at(left->span.begin) != at(right->span.begin)
-            ? at(left->span.begin) < at(right->span.begin)
-            : at(right->span.end) < at(left->span.end);
-    });
-    auto open = std::vector<const ir_declaration*>{};
-    for (const auto* candidate : functions) {
-        while (!open.empty() && at(open.back()->span.end) < at(candidate->span.begin)) {
-            open.pop_back();
-        }
-        if (is_function_expression_name(candidate->name)) {
-            const auto outer = std::find_if(open.rbegin(), open.rend(),
-                [&](const auto* value) { return encloses(*value, *candidate); });
-            innermost_enclosing_.emplace(candidate, outer == open.rend() ? nullptr : *outer);
-        }
-        open.push_back(candidate);
-    }
-    for (const auto* lambda : lambdas) lambdas_named_.emplace(lambda->name, lambda);
-    for (const auto& expression : input.function_expressions) {
-        const auto declaration = lambdas_named_.find(expression.name);
-        if (expression.captures.empty() && declaration != lambdas_named_.end() &&
-            !captures_this(*declaration->second)) {
-            capture_free_.insert(expression.name);
-        }
-    }
-    unsafe_blocks_ = ir_detail::unsafe_spans(ir_detail::emitted_declarations{input});
-}
-
-auto function_expressions::named(std::string_view name) const -> const ir_declaration* {
-    const auto found = lambdas_named_.find(name);
-    return found == lambdas_named_.end() ? nullptr : found->second;
-}
-
-auto function_expressions::enclosing_function(const ir_declaration& lambda) const
-    -> const ir_declaration* {
-    const auto found = innermost_enclosing_.find(&lambda);
-    return found == innermost_enclosing_.end() ? nullptr : found->second;
-}
-
-auto function_expressions::in_default_argument(const ir_declaration& lambda) const -> bool {
-    const auto* innermost = enclosing_function(lambda);
-    return innermost != nullptr && std::ranges::any_of(
-        innermost->parameters, [&](const parameter& value) {
-            return std::ranges::any_of(value.default_value.tree().tokens,
-                [&](const auto& token) { return token.text == lambda.name; });
-        });
-}
-
-auto function_expressions::outside_function_bodies(const ir_declaration& lambda) const -> bool {
-    const auto* inner = &lambda;
-    const auto* innermost = enclosing_function(lambda);
-    while (innermost != nullptr && !in_default_argument(*inner) &&
-           is_function_expression_name(innermost->name)) {
-        inner = innermost;
-        innermost = enclosing_function(*inner);
-    }
-    return innermost == nullptr || in_default_argument(*inner);
-}
-
-auto function_expressions::in_member_with_this(const ir_declaration& lambda) const -> bool {
-    const auto* inner = &lambda;
-    const auto* innermost = enclosing_function(lambda);
-    while (innermost != nullptr && !in_default_argument(*inner) &&
-           is_function_expression_name(innermost->name)) {
-        inner = innermost;
-        innermost = enclosing_function(*inner);
-    }
-    return innermost != nullptr && !in_default_argument(*inner) &&
-        innermost->scope == declaration_scope::type_scope && receiver(*innermost) != nullptr;
-}
-
-auto function_expressions::bases_known(const scope_model::entry& type) const -> bool {
-    auto pending = std::vector<const scope_model::entry*>{&type};
-    for (auto index = std::size_t{0}; index < pending.size(); ++index) {
-        for (const auto& base : pending[index]->bases) {
-            auto name = std::string{base.is_global ? "::" : ""};
-            for (const auto& component : base.components) {
-                name += (name.empty() || name == "::" ? "" : "::") + component.identifier;
-            }
-            const auto* found = name.empty() ? nullptr
-                : scopes_.lookup(name, {pending[index]->scope, pending[index]->ordinal});
-            if (found != nullptr) found = scopes_.resolve(*found);
-            if (found == nullptr || found->kind != scope_model::entry_kind::type) return false;
-            if (std::ranges::find(pending, found) == pending.end()) pending.push_back(found);
-        }
-    }
-    return true;
-}
-
-auto function_expressions::captures_this(const ir_declaration& lambda) const -> bool {
-    const auto at = [](source_position value) { return std::pair{value.line, value.column}; };
-    if (!in_member_with_this(lambda)) return false;
-    if (lambda.is_generated) return true;
-    const auto* type = scopes_.enclosing_type(scopes_.inside(lambda.symbol));
-    if (type == nullptr) return true;
-    const auto known = bases_known(*type);
-    const auto names_member = [&](const scope_model::entry* found) {
-        if (found == nullptr) return !known;
-        const auto* owner = scopes_.enclosing_type(found->point());
-        if (owner == nullptr || !scopes_.declared_in(*found, *owner)) return false;
-        return found->kind == scope_model::entry_kind::function
-            ? scopes_.overload_has_this(*found)
-            : found->kind == scope_model::entry_kind::object && !found->is_static_or_alias;
-    };
-    // Whether the name `bound` is written as needs `this`; a capture names_
-    // the function expression's own copy.
-    const auto bound_needs_this = [&](const name_resolution& bound, bool called) {
-        if (bound.use == name_use::capture) return false;
-        const auto member = bound.use == name_use::member || bound.use == name_use::ufcs ||
-            bound.use == name_use::maybe_ufcs;
-        if (!member) return names_member(bound.target);
-        // The fallback `f(x, args)` of a UFCS call needs `this` when `f`
-        // names_ a member function, unless the call names_ the free
-        // function the member hides, or Cpp1 lookup skips a dependent base.
-        if (!called || bound.call.kind == cppfrontier::call_kind::none ||
-            bound.call.kind == cppfrontier::call_kind::member || bound.call.hidden != nullptr ||
-            scopes_.in_dependent_base(bound.name, scopes_.at(bound.span.begin))) {
-            return false;
-        }
-        return names_member(bound.call.function);
-    };
-    const auto needs_this = [&](const token& value, bool called) {
-        if (value.text == "this") return true;
-        if (value.kind != token_kind::identifier) return false;
-        if (const auto* nested = value.text != lambda.name
-                ? find_function_expression(input_.function_expressions, value.text) : nullptr) {
-            for (const auto& capture : nested->captures) {
-                const auto& tree = capture.expression.tree();
-                for (auto index = std::size_t{0}; index < tree.tokens.size(); ++index) {
-                    if (tree.tokens[index].text == "this") return true;
-                    if (tree.tokens[index].kind != expression_token_kind::identifier) continue;
-                    const auto next = index + 1 < tree.tokens.size()
-                        ? std::string_view{tree.tokens[index + 1].text} : std::string_view{};
-                    if (const auto* bound = names_.at(tree, index);
-                        bound != nullptr && bound_needs_this(*bound, next == "(" || next == "<")) {
-                        return true;
-                    }
-                }
-            }
-            return false;
-        }
-        const auto* bound = names_.at(value.span.begin);
-        return bound != nullptr && bound->name == value.text && bound_needs_this(*bound, called);
-    };
-    auto pending = std::vector<token>{};
-    const auto reads_this = [&](auto begin, auto end, auto token_of) {
-        for (auto current = begin; current != end; ++current) {
-            const auto& value = token_of(current);
-            const auto next = std::next(current);
-            const auto called = next != end &&
-                (token_of(next).text == "(" || token_of(next).text == "<");
-            // An unevaluated operand needs no capture.
-            if (called && token_of(next).text == "(" &&
-                (value.text == "decltype" || value.text == "type_of" ||
-                 value.text == "sizeof" || value.text == "alignof" ||
-                 value.text == "noexcept")) {
-                current = next;
-                for (auto depth = 0; current != end; ++current) {
-                    const auto& text = token_of(current).text;
-                    depth += text == "(" ? 1 : text == ")" ? -1 : 0;
-                    if (depth == 0) break;
-                }
-                if (current == end) break;
-                continue;
-            }
-            if (needs_this(value, called)) return true;
-            if (value.kind == token_kind::string_literal) pending.push_back(value);
-        }
-        return false;
-    };
-    const auto first = std::lower_bound(source_tokens_.begin(), source_tokens_.end(),
-        at(lambda.span.begin), [&](const token* value, const auto& position) {
-            return at(value->span.begin) < position;
-        });
-    const auto last = std::upper_bound(first, source_tokens_.end(),
-        at(lambda.span.end), [&](const auto& position, const token* value) {
-            return position < at(value->span.begin);
-        });
-    if (reads_this(first, last, [](auto current) -> const token& { return **current; })) {
-        return true;
-    }
-    for (auto index = std::size_t{0}; index < pending.size(); ++index) {
-        for (auto& part : parser_detail::interpolation_tokens(pending[index])) {
-            if (reads_this(part.begin(), part.end(),
-                     [](auto current) -> const token& { return *current; })) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-auto function_expressions::render(const std::string& name) const
-    -> std::optional<rendered_lambda> {
-    if (!is_function_expression_name(name)) return std::nullopt;
-    const auto declaration = lambdas_named_.find(name);
-    const auto* expression = find_function_expression(input_.function_expressions, name);
-    if (declaration == lambdas_named_.end() || expression == nullptr) return std::nullopt;
-    // Everything lexically inside an `unsafe` block is unchecked.
-    auto lambda_options = options_;
+auto render_lambda(const function_expression_index& expressions, const std::string& name,
+                   const lowering_options& options) -> std::optional<rendered_lambda> {
+    const auto place = expressions.find(name);
+    if (!place) return std::nullopt;
+    auto lambda_options = options;
     // Captures of `that` move at its last uses in the enclosing function.
-    if (const auto* enclosing = enclosing_function(*declaration->second);
-        enclosing != nullptr && lambda_options.plan != nullptr) {
-        lambda_options.that_last_uses = lambda_options.plan->that_last_uses_in(enclosing->symbol);
+    if (place->enclosing != nullptr && options.plan != nullptr) {
+        lambda_options.that_last_uses = options.plan->that_last_uses_in(place->enclosing->symbol);
     }
-    const auto& lambda = *declaration->second;
-    const auto unsafe = ir_detail::inside_any(unsafe_blocks_, lambda.span);
-    const auto unchecked = lambda_options.lowering().unchecked();
-    if (unsafe) lambda_options.context = &unchecked;
-    // Captures outside any function body, or in a default argument, are nonlocal.
-    lambda_options.nonlocal = enclosing_function(lambda) == nullptr ||
-        in_default_argument(lambda);
-    return rendered_lambda{render_function_expression(lambda, *expression, lambda_options,
-                                                      captures_this(lambda)),
-                           lambda.span.end.line - lambda.span.begin.line};
+    // Everything lexically inside an `unsafe` block is unchecked.
+    const auto unchecked = options.lowering().unchecked();
+    if (place->is_unsafe) lambda_options.context = &unchecked;
+    lambda_options.nonlocal = place->is_nonlocal;
+    const auto& span = place->lambda->span;
+    return rendered_lambda{render_function_expression(*place->lambda, *place->expression,
+                                                      lambda_options, place->captures_this),
+                           span.end.line - span.begin.line};
 }
 
 }

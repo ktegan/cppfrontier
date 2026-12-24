@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "test_support.hpp"
-#include "typed_support.hpp"
+#include "../support/typed_translation.hpp"
 
 TEST_CASE("empty initializers are diagnosed for every local type", "[safety][initializers]") {
     for (const auto type : {"int", "std::string", "std::vector<int>", "Widget"}) {
@@ -832,7 +832,7 @@ TEST_CASE("a comparison chain must be transitive", "[safety][comparisons][ports]
 }
 
 TEST_CASE("comparison diagnostics point at the comparison", "[safety][comparisons][hunt]") {
-    const auto result = test_support::translate_checked(
+    const auto result = cppfrontier::test::translate_typed(
         "main: () = {\n"
         "    a: u32 = 1;\n"
         "    b: i32 = 2;\n"
@@ -852,7 +852,7 @@ TEST_CASE("comparison diagnostics point at the comparison", "[safety][comparison
     CHECK(result.diagnostics[0].code == "comparison-chain");
     CHECK(at(result, 0) == std::pair{7u, 11u});
     CHECK(at(result, 1) == std::pair{8u, 10u});
-    const auto typed = test_support::translate_checked(
+    const auto typed = cppfrontier::test::translate_typed(
         "main: () = {\n"
         "    a: u32 = 1;\n"
         "    b: i32 = 2;\n"
@@ -866,7 +866,7 @@ TEST_CASE("comparison diagnostics point at the comparison", "[safety][comparison
 
 TEST_CASE("mixed-sign comparisons are rejected in every expression a function evaluates",
           "[safety][comparisons][review]") {
-    const auto result = test_support::translate_checked(
+    const auto result = cppfrontier::test::translate_typed(
         "f2: (i: int, u: u32) = { std::cout << \"(i < u)$\"; }\n"
         "f3: (i: int, u: u32) = { (copy b := i <= u) { std::cout << b; } }\n"
         "f4: (i: int, u: u32) pre(i > u) = { }\n"
@@ -881,7 +881,7 @@ TEST_CASE("mixed-sign comparisons are rejected in every expression a function ev
 
 TEST_CASE("mixed-sign comparisons are rejected in a contract's group",
           "[safety][comparisons][contracts][hunt]") {
-    const auto result = test_support::translate_checked(
+    const auto result = cppfrontier::test::translate_typed(
         "pick: (b: bool) -> *cpp2::contract_group = cpp2::testing&;\n"
         "f: (i: int, u: u32) pre<pick(i < u)*>(true) = { }\n"
         "g: (i: int, u: u32) = { assert<pick(u >= i)*>(true); }\n");
@@ -897,7 +897,7 @@ TEST_CASE("mixed-sign comparisons are rejected in a contract's group",
 TEST_CASE("an integer literal of a signed type compares with either signedness unless negated",
           "[safety][comparisons]") {
     const auto cpp1 = [](const std::string& source) {
-        auto result = test_support::translate_checked(source);
+        auto result = cppfrontier::test::translate_typed(source);
         INFO(result.cpp1);
         CHECK(result.diagnostics.empty());
         return result.cpp1;
@@ -922,7 +922,7 @@ TEST_CASE("an integer literal of a signed type compares with either signedness u
     CHECK(cpp1("f: (n: int) -> bool = n > (-1);\n").find("cpp2::impl::cmp_greater(n,(-1))") != std::string::npos);
     for (const auto* rejected : {"s > n", "n > 1u", "n > 0xFFFF'FFFF", "s > -1", "s != -1"}) {
         CAPTURE(rejected);
-        const auto result = test_support::translate_checked(
+        const auto result = cppfrontier::test::translate_typed(
             "f: (s: std::size_t, n: int) -> bool = " + std::string{rejected} + ";\n");
         REQUIRE(result.diagnostics.size() == 1);
         CHECK(result.diagnostics.front().code == "mixed-sign-comparison");
@@ -937,7 +937,7 @@ TEST_CASE("mixed-sign relational comparisons of known integer types are rejected
         "t: type = { n: u64 = 0; big: (this, i: i64) -> bool = n > i; }\n"
         "h: (n: int) = { (copy k: ulong = 0) while k <= n next k++ { } }\n"
         "c: (i: int, u: u32) -> bool = i < 1 < u;\n"};
-    const auto result = test_support::translate_checked(source);
+    const auto result = cppfrontier::test::translate_typed(source);
     const auto messages = [&] {
         auto found = std::vector<std::string>{};
         for (const auto& diagnostic : result.diagnostics) {
@@ -957,7 +957,7 @@ TEST_CASE("mixed-sign relational comparisons of known integer types are rejected
 
     auto options = cppfrontier::translation_options{};
     options.check_comparisons = false;
-    const auto unchecked = test_support::translate_checked(source, options);
+    const auto unchecked = cppfrontier::test::translate_typed(source, options);
     INFO(unchecked.cpp1);
     CHECK_FALSE(unchecked.has_errors());
     CHECK(unchecked.cpp1.find("return i < u;") != std::string::npos);
@@ -965,7 +965,7 @@ TEST_CASE("mixed-sign relational comparisons of known integer types are rejected
 
 TEST_CASE("a literal's signedness is its Cpp1 type's, from its suffix and value",
           "[safety][comparisons][hunt]") {
-    const auto result = test_support::translate_checked(
+    const auto result = cppfrontier::test::translate_typed(
         "f: (i: i64, u: u64) -> bool = {\n"
         "    _ = u < 5_n;\n"
         "    _ = i < 5_us;\n"
@@ -996,7 +996,7 @@ TEST_CASE("a literal's signedness is its Cpp1 type's, from its suffix and value"
 
 TEST_CASE("mixed-sign equality comparisons and is tests of known integer types are rejected",
           "[safety][comparisons][hunt]") {
-    const auto result = test_support::translate_checked(
+    const auto result = cppfrontier::test::translate_typed(
         "positive: (v: int) -> bool = v > 0;\n"
         "f: (u: u32, i: i32) -> bool = {\n"
         "    _ = u == -1;\n"
@@ -1034,7 +1034,7 @@ TEST_CASE("mixed-sign equality comparisons and is tests of known integer types a
 
 TEST_CASE("an equality of an unsigned operand and a non-negative decimal literal is accepted",
           "[safety][comparisons][hunt]") {
-    const auto result = test_support::translate_checked(
+    const auto result = cppfrontier::test::translate_typed(
         "f: (u: u32) -> bool = {\n"
         "    _ = u == 0;\n"
         "    _ = u is (0);\n"
@@ -1053,7 +1053,7 @@ TEST_CASE("an equality of an unsigned operand and a non-negative decimal literal
 
 TEST_CASE("a name deduced from an int or unsigned int literal has the literal's type",
           "[safety][comparisons][hunt]") {
-    const auto result = test_support::translate_checked(
+    const auto result = cppfrontier::test::translate_typed(
         "f: (u: u32, s: std::size_t, i: i64) -> bool = {\n"
         "    m := -1;\n"
         "    n := 0;\n"
@@ -1333,7 +1333,7 @@ TEST_CASE("the initialization plan applies to a copy of the program",
 
 TEST_CASE("pointer arithmetic on a member named through an object is diagnosed",
           "[safety][review]") {
-    const auto result = test_support::translate_checked(
+    const auto result = cppfrontier::test::translate_typed(
         "g: int = 3;\n"
         "S: type = { public p: *int = g&; }\n"
         "main: () = { s: S = (); a := s.p + 1; _ = a; }\n");
@@ -1417,7 +1417,7 @@ TEST_CASE("a mixed-sign comparison is reported at its left operand",
           "[safety][comparisons][hunt]") {
     const auto columns = [](const std::string& source) {
         auto result = std::string{};
-        for (const auto& issue : test_support::translate_checked(source).diagnostics) {
+        for (const auto& issue : cppfrontier::test::translate_typed(source).diagnostics) {
             if (issue.code != "mixed-sign-comparison") continue;
             result += std::to_string(issue.span.begin.line) + ":" +
                 std::to_string(issue.span.begin.column) + " ";
@@ -1488,7 +1488,7 @@ TEST_CASE("pointer arithmetic is diagnosed with the pointer as the right operand
           "[safety][pointers][hunt]") {
     const auto lines = [](const std::string& source) {
         auto result = std::string{};
-        for (const auto& issue : test_support::translate_checked(source).diagnostics) {
+        for (const auto& issue : cppfrontier::test::translate_typed(source).diagnostics) {
             if (issue.code == "pointer-arithmetic") {
                 result += std::to_string(issue.span.begin.line) + " ";
             }
@@ -1521,7 +1521,7 @@ TEST_CASE("a grouped, dereferenced or returned pointer is checked like a pointer
           "[safety][pointers][hunt]") {
     const auto issues = [](const std::string& source) {
         auto result = std::string{};
-        for (const auto& issue : test_support::translate_checked(source).diagnostics) {
+        for (const auto& issue : cppfrontier::test::translate_typed(source).diagnostics) {
             if (issue.code.starts_with("pointer-")) {
                 result += std::to_string(issue.span.begin.line) + ":" +
                     std::to_string(issue.span.begin.column) + " ";
@@ -1641,7 +1641,7 @@ TEST_CASE("a null pointer value in grouping parentheses is diagnosed",
           "[safety][pointers][hunt]") {
     const auto codes = [](const std::string& source) {
         auto result = std::string{};
-        for (const auto& issue : test_support::translate_checked(source).diagnostics) {
+        for (const auto& issue : cppfrontier::test::translate_typed(source).diagnostics) {
             result += std::to_string(issue.span.begin.line) + " " + issue.code + "; ";
         }
         return result;
@@ -1663,7 +1663,7 @@ TEST_CASE("a null pointer named by a contextual word is reported once",
           "[safety][pointers][hunt]") {
     const auto codes = [](const std::string& source) {
         auto result = std::string{};
-        for (const auto& issue : test_support::translate_checked(source).diagnostics) {
+        for (const auto& issue : cppfrontier::test::translate_typed(source).diagnostics) {
             result += std::to_string(issue.span.begin.line) + " " + issue.code + "; ";
         }
         return result;
@@ -1858,7 +1858,7 @@ TEST_CASE("a local of deduced type spelled with a type takes its initializer's p
           "[safety][pointers][hunt]") {
     const auto lines = [](const std::string& source) {
         auto result = std::string{};
-        for (const auto& issue : test_support::translate_checked(source).diagnostics) {
+        for (const auto& issue : cppfrontier::test::translate_typed(source).diagnostics) {
             if (issue.code == "pointer-arithmetic") {
                 result += std::to_string(issue.span.begin.line) + " ";
             }
@@ -1881,7 +1881,7 @@ TEST_CASE("a pointer member is found through an object of a const, qualified or 
           "[safety][pointers][hunt]") {
     const auto lines = [](const std::string& source) {
         auto result = std::string{};
-        for (const auto& issue : test_support::translate_checked(source).diagnostics) {
+        for (const auto& issue : cppfrontier::test::translate_typed(source).diagnostics) {
             if (issue.code == "pointer-arithmetic") {
                 result += std::to_string(issue.span.begin.line) + " ";
             }
@@ -1910,7 +1910,7 @@ TEST_CASE("a local initialized with a member or an address of any operand takes 
           "[safety][pointers][hunt]") {
     const auto lines = [](const std::string& source) {
         auto result = std::string{};
-        for (const auto& issue : test_support::translate_checked(source).diagnostics) {
+        for (const auto& issue : cppfrontier::test::translate_typed(source).diagnostics) {
             if (issue.code == "pointer-arithmetic") {
                 result += std::to_string(issue.span.begin.line) + " ";
             }
@@ -2182,7 +2182,7 @@ TEST_CASE("a capture named without out is not passed as out", "[safety][initiali
 }
 
 TEST_CASE("a typed pack is checked as of the types it is called with", "[safety][hunt]") {
-    const auto result = test_support::translate_checked(
+    const auto result = cppfrontier::test::translate_typed(
         "f: (xs...: unsigned) -> bool = { n: int = -1; return (... && (xs < n)); }\n"
         "main: () = { _ = f(1u, 2u); }\n");
     REQUIRE(result.diagnostics.size() == 1);
@@ -2190,7 +2190,7 @@ TEST_CASE("a typed pack is checked as of the types it is called with", "[safety]
 }
 
 TEST_CASE("a string literal and a name deduced from one compare as pointers", "[safety][hunt]") {
-    const auto result = test_support::translate_checked(
+    const auto result = cppfrontier::test::translate_typed(
         "f: () -> bool = { p := u8\"abc\"; return \"a\" == \"a\" || p == u8\"abc\"; }\n"
         "g: () -> bool = { s := \"(1)$\"; return s == \"1\"; }\n");
     REQUIRE(result.diagnostics.size() == 2);
@@ -2201,7 +2201,7 @@ TEST_CASE("a string literal and a name deduced from one compare as pointers", "[
 
 TEST_CASE("a pointer tested against a parenthesized string literal compares as pointers",
           "[safety][is][hunt]") {
-    const auto result = test_support::translate_checked(
+    const auto result = cppfrontier::test::translate_typed(
         "f: (p: *const char) -> bool = p is (\"a\") || ((p)) is ((\"b\"));\n"
         "g: (p: *const char) -> int = inspect p -> int { is (\"a\") = 1; is _ = 0; };\n"
         "h: (s: std::string, v: std::string_view) -> bool = s is (\"a\") || v is (\"b\");\n");
@@ -2285,7 +2285,7 @@ TEST_CASE("'this&' escaping before every member is initialized is use-before-ini
 }
 
 TEST_CASE("pointer arithmetic is written with the runtime's opt-outs", "[safety][pointers]") {
-    const auto result = test_support::translate_checked(
+    const auto result = cppfrontier::test::translate_typed(
         "f: (pp: **char, a: std::array<int, 3>) -> int = {\n"
         "    first := unchecked_subscript(pp, 0)&;\n"
         "    p: *const int = a.data();\n"

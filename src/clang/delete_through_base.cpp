@@ -1,6 +1,7 @@
 #include "delete_through_base.hpp"
 
 #include "idioms.hpp"
+#include "unit_sources.hpp"
 
 #include <clang/AST/DeclTemplate.h>
 #include <clang/AST/RecursiveASTVisitor.h>
@@ -78,7 +79,7 @@ struct body final {
 // Reads the translated files, or with `body`, one function outside them.
 class finder final : public RecursiveASTVisitor<finder> {
 public:
-    finder(ASTContext& context, idioms::translated_files& translated, body* read = nullptr)
+    finder(ASTContext& context, unit_sources& translated, body* read = nullptr)
         : context_{context}, translated_{translated},
           body_{read} {}
 
@@ -133,7 +134,7 @@ public:
 
 private:
     ASTContext& context_;
-    idioms::translated_files& translated_;
+    unit_sources& translated_;
     body* body_;
     std::vector<std::pair<const FunctionDecl*, const Expr*>> calls_;
 
@@ -192,7 +193,7 @@ private:
 }
 
 auto report_delete_through_base(ASTContext& context, const lowered_unit& lowered) -> void {
-    auto translated = idioms::translated_files{context.getSourceManager(), lowered};
+    auto translated = unit_sources{context.getSourceManager(), lowered};
     auto files = finder{context, translated};
     files.TraverseAST(context);
     // The functions outside that the translated files call, and those they call.

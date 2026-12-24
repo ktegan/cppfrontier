@@ -703,9 +703,9 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
         // A `#` that begins its line's code, after the comments before it.
         const auto directive = data[at] == '#' &&
             source.lines()[begin.line - 1].code_offset + 1 == begin.column;
-        diagnostics->push_back({"lexer", diagnostic_severity::error,
-            {begin, position_after(line_starts, offset + end)},
-            directive ? std::string{directive_in_declaration_message}
+        diagnostics->push_back({directive ? "directive-in-declaration" : "lexer",
+            diagnostic_severity::error, {begin, position_after(line_starts, offset + end)},
+            directive ? "a preprocessor directive cannot appear inside a Cpp2 declaration"
                       : unlexable_message(text.substr(position, end - position))});
     };
     // Checks the string literal `literal`, followed by `after`, whose offset

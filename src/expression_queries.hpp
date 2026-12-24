@@ -4,6 +4,7 @@
 #include <cppfrontier/type.hpp>
 
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,5 +41,12 @@ namespace cppfrontier {
 // The kind of a comparison operator in a chain: 'l' for `<` and `<=`, 'g' for
 // `>` and `>=`, 'e' for `==`, 'n' for `!=`, or '\0' for another operator.
 [[nodiscard]] auto comparison_kind(std::string_view op) noexcept -> char;
+
+// The elements of a list `(a, b)`, or the arguments of a call `f(a, b)`,
+// which what the call returns may hold.
+[[nodiscard]] inline auto element_parts(const expression& whole) -> std::span<const expression> {
+    const auto parts = std::span{whole.children};
+    return whole.kind == expression_kind::call ? parts.subspan(1) : parts;
+}
 
 }

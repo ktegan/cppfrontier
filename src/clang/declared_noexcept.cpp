@@ -2,6 +2,7 @@
 
 #include "idioms.hpp"
 #include "type_printer.hpp"
+#include "unit_sources.hpp"
 
 #include <clang/AST/RecursiveASTVisitor.h>
 #include <clang/Basic/SourceManager.h>
@@ -93,7 +94,7 @@ private:
     ASTContext& context_;
     const SourceManager& sources_;
     const lowered_unit& lowered_;
-    idioms::translated_files translated_;
+    unit_sources translated_;
     std::set<const FunctionDecl*> checked_;
     std::set<std::pair<SourceLocation, std::string>> reported_;
     // The runtime's functions read, each with the first thing in it that may
@@ -347,13 +348,9 @@ private:
     // The translated file that holds `location`, and the offset there.
     [[nodiscard]] auto place(SourceLocation location) -> std::pair<const lowered_file*, std::uint32_t> {
         const auto [file, offset] = sources_.getDecomposedExpansionLoc(location);
-        if (file == sources_.getMainFileID() || file == sources_.getPreambleFileID()) return {&lowered_.main, offset};
-        const auto entry = sources_.getFileEntryRefForID(file);
-        for (const auto& header : lowered_.headers) {
-            const auto path = sources_.getFileManager().getOptionalFileRef(header.path);
-            if (entry && path && &path->getFileEntry() == &entry->getFileEntry()) return {&header, offset};
-        }
-        return {nullptr, offset};
+        const auto unit_file = translated_.file_of(file);
+        if (!unit_file) return {nullptr, offset};
+        return {*unit_file == 0 ? &lowered_.main : &lowered_.headers[*unit_file - 1], offset};
     }
 
     // Whether the `if` at `location` is one that lowering writes for a contract.

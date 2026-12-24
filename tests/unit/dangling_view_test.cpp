@@ -73,8 +73,7 @@ struct with_facts final {
     auto call_first(std::uint32_t line, std::uint32_t column, bool bound, cppfrontier::context_id context) -> void {
         fact(line, column, node_kind::call, view, value_category::prvalue, context);
         known.callees[{node(line, column, node_kind::call), context}] = cppfrontier::callee_info{
-            .function = first, .parameters = {cppfrontier::passing::in}, .parameter_types = {string},
-            .lifetimebound = {bound}};
+            .function = first, .parameters = {{.how = cppfrontier::passing::in, .type = string, .lifetimebound = bound}}};
     }
 
     [[nodiscard]] auto check() const -> std::vector<cppfrontier::diagnostic> {
@@ -177,7 +176,7 @@ struct forward_first final {
         program.fact(element, number, value_category::lvalue, context);
         // Its result refers into its object, as its body would say.
         program.known.callees[{element, context}] = cppfrontier::callee_info{
-            .function = subscript, .parameters = {cppfrontier::passing::copy}, .parameter_types = {number},
+            .function = subscript, .parameters = {{.how = cppfrontier::passing::copy, .type = number}},
             .object = cppfrontier::passing::in, .object_lifetimebound = true};
     }
 
@@ -186,7 +185,7 @@ struct forward_first final {
         const auto at = program.node(line, column, end, node_kind::call);
         program.fact(at, number, value_category::lvalue, context);
         program.known.callees[{at, context}] = cppfrontier::callee_info{
-            .function = function, .parameters = {cppfrontier::passing::in}, .parameter_types = {vector_ref},
+            .function = function, .parameters = {{.how = cppfrontier::passing::in, .type = vector_ref}},
             .cpp2_declaration = program.node(2, 1, node_kind::declaration), .context = callee_context};
     }
 };
@@ -282,12 +281,12 @@ struct holder_data final {
     }
 
     auto call(std::uint32_t column, std::uint32_t end, std::uint32_t declaration,
-              std::vector<cppfrontier::passing> parameters, std::vector<cppfrontier::type_ref> types) -> void {
+              std::vector<cppfrontier::parameter_info> parameters) -> void {
         const auto pattern = cppfrontier::pattern_context;
         const auto at = program.node(3, column, end, node_kind::call);
         program.fact(at, program.view, value_category::prvalue, pattern);
         program.known.callees[{at, pattern}] = cppfrontier::callee_info{
-            .function = function, .parameters = std::move(parameters), .parameter_types = std::move(types),
+            .function = function, .parameters = std::move(parameters),
             .object = cppfrontier::passing::in, .member = true,
             .cpp2_declaration = program.node(1, declaration, node_kind::declaration)};
         program.fact(program.node(3, column, column + 4, node_kind::call), holder, value_category::prvalue, pattern);
@@ -307,7 +306,7 @@ TEST_CASE("a Cpp2 member function's view result refers into its temporary object
     program.fact(member, program.string, value_category::lvalue, pattern);
     program.known.declarations[{member, pattern}] = holder.member;
     program.fact(3, 11, node_kind::local, program.view, value_category::lvalue, pattern);
-    holder.call(33, 44, 40, {}, {});
+    holder.call(33, 44, 40, {});
     const auto found = program.check();
     REQUIRE(found.size() == 1);
     CHECK(found[0].span.begin.column == 33);
@@ -327,6 +326,6 @@ TEST_CASE("a Cpp2 member function named as a standard accessor borrows only what
     program.known.declarations[{name, pattern}] =
         program.known.add_decl({.qualified_name = "t", .cpp2 = program.node(1, 53, node_kind::parameter)});
     program.fact(3, 11, node_kind::local, program.view, value_category::lvalue, pattern);
-    holder.call(33, 47, 40, {cppfrontier::passing::in}, {program.view});
+    holder.call(33, 47, 40, {{.how = cppfrontier::passing::in, .type = program.view}});
     CHECK(program.check().empty());
 }

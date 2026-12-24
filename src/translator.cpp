@@ -202,10 +202,11 @@ auto interpolation_names_reserved(std::string_view literal) -> bool {
 }
 
 auto contains(const source_span& outer, const source_position& inner) -> bool {
-    const auto before = [](const source_position& left, const source_position& right) {
-        return left.line != right.line ? left.line < right.line : left.column < right.column;
-    };
-    return !before(inner, outer.begin) && !before(outer.end, inner);
+    return outer.begin <= inner && inner <= outer.end;
+}
+
+auto is_lexical_error(const diagnostic& value) -> bool {
+    return value.code == "lexer" || value.code == "directive-in-declaration";
 }
 
 // Keeps the first error reported for each statement, the tokens between two
@@ -388,7 +389,7 @@ auto translate(const std::string& source_data, translation_options options,
             if (issue.code != "regex-metafunction") continue;
             const auto key = [](source_position at) { return std::pair{at.line, at.column}; };
             std::erase_if(result.diagnostics, [&](const diagnostic& value) {
-                return value.code == "lexer" && key(issue.span.begin) <= key(value.span.begin) &&
+                return is_lexical_error(value) && key(issue.span.begin) <= key(value.span.begin) &&
                     key(value.span.begin) <= key(issue.span.end);
             });
         }
@@ -445,7 +446,7 @@ auto translate(const std::string& source_data, translation_options options,
     // A missing `is _` is checked after reflection.
     const auto is_parse_error = [&](const diagnostic& value) {
         return value.severity == diagnostic_severity::error &&
-            !(value.code == "invalid-inspect" && value.message == inspect_wildcard_message);
+            value.code != "inspect-without-wildcard";
     };
     const auto parsed_without_errors = std::none_of(result.diagnostics.begin(),
         result.diagnostics.end(), is_parse_error);
@@ -560,9 +561,7 @@ auto translate(const std::string& source_data, translation_options options,
     auto reflected = apply_reflection(std::move(program), result.options.experiments);
     ir_detail::visit_declarations(reflected.program.declarations,
                                   [&](const ir_declaration& declaration) {
-        const auto& metaclasses = declaration.metaclasses;
-        if (parsed_without_errors &&
-            std::find(metaclasses.begin(), metaclasses.end(), "print") != metaclasses.end()) {
+        if (parsed_without_errors && has_metafunction(declaration, "print")) {
             const auto text = printed_source(source, declaration);
             const auto printed = pretty_print_declaration(text);
             result.printed += printed ? *printed + "\n" : "\n" + text + "\n";
@@ -588,8 +587,7 @@ auto translate(const std::string& source_data, translation_options options,
     std::erase_if(reflected.diagnostics, in_recovered);
     if (declaration_dropped || metafunction_failed) {
         std::erase_if(result.diagnostics, [&](const diagnostic& value) {
-            return value.code == "mixed-is-as" ||
-                (value.code == "invalid-inspect" && value.message == inspect_wildcard_message);
+            return value.code == "mixed-is-as" || value.code == "inspect-without-wildcard";
         });
     }
     result.diagnostics.insert(result.diagnostics.end(), reflected.diagnostics.begin(),
@@ -634,11 +632,8 @@ auto translate(const std::string& source_data, translation_options options,
             result.diagnostics.end());
     };
     if (std::any_of(result.diagnostics.begin(), result.diagnostics.end(),
-                    [](const diagnostic& value) {
-                        return value.code == "lexer" &&
-                            value.message != directive_in_declaration_message;
-                    })) {
-        keep_only([](const diagnostic& value) { return value.code == "lexer"; });
+                    [](const diagnostic& value) { return value.code == "lexer"; })) {
+        keep_only(is_lexical_error);
     }
     const auto unmatched_brace = [](const diagnostic& value) {
         return value.code == "unterminated-block" || value.code == "unterminated-do-body" ||
@@ -695,13 +690,35 @@ translation_result translator::translate_source(const std::string& source_data,
 
 namespace {
 
-auto internal_error(std::string_view what) -> translation_result {
-    auto result = translation_result{};
-    result.diagnostics.push_back({"internal-error", diagnostic_severity::error, {},
-                                  internal_error_message(what)});
-    return result;
+auto internal_error(std::string_view what) -> diagnostic {
+    return {"internal-error", diagnostic_severity::error, {}, internal_error_message(what)};
 }
 
+// Calls `run()`; the `internal-error` for an exception it throws.
+template <typename Run>
+auto exception_of(Run&& run) -> std::optional<diagnostic> {
+    try {
+        run();
+        return std::nullopt;
+    }
+    catch (const std::exception& error) {
+        return internal_error(error.what());
+    }
+    catch (...) {
+        return internal_error("unknown exception");
+    }
+}
+
+}
+
+auto translate_or_report(const std::string& source, const translation_options& options)
+    -> translation_result {
+    auto result = translation_result{};
+    if (auto error = exception_of([&] { result = translator{}.translate_source(source, options); })) {
+        result = {};
+        result.diagnostics.push_back(std::move(*error));
+    }
+    return result;
 }
 
 parallel_translator::parallel_translator(unsigned worker_count) noexcept
@@ -713,40 +730,21 @@ std::vector<file_result> parallel_translator::translate_files(const std::vector<
     for (std::size_t index = 0; index < requests.size(); ++index) {
         results[index].index = requests[index].index;
     }
-    const auto local_translator = translator{};
     auto next = std::atomic<std::size_t>{0};
     auto futures = std::vector<std::future<void>>{};
     const auto task_count = std::min<std::size_t>(worker_count_, requests.size());
     futures.reserve(task_count);
 
-    const auto translate = [&](std::size_t index) {
-        try {
-            return local_translator.translate_source(requests[index].source,
-                                                     requests[index].options);
-        }
-        catch (const std::exception& error) {
-            return internal_error(error.what());
-        }
-        catch (...) {
-            return internal_error("unknown exception");
-        }
-    };
     for (std::size_t worker = 0; worker < task_count; ++worker) {
         futures.emplace_back(std::async(std::launch::async, [&] {
             for (;;) {
                 const auto index = next.fetch_add(1, std::memory_order_relaxed);
                 if (index >= requests.size()) break;
-                results[index].translation = translate(index);
+                results[index].translation =
+                    translate_or_report(requests[index].source, requests[index].options);
                 if (!finish) continue;
-                auto& diagnostics = results[index].translation.diagnostics;
-                try {
-                    finish(results[index]);
-                }
-                catch (const std::exception& error) {
-                    diagnostics.push_back(internal_error(error.what()).diagnostics.front());
-                }
-                catch (...) {
-                    diagnostics.push_back(internal_error("unknown exception").diagnostics.front());
+                if (auto error = exception_of([&] { finish(results[index]); })) {
+                    results[index].translation.diagnostics.push_back(std::move(*error));
                 }
             }
         }));

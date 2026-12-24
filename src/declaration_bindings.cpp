@@ -1,4 +1,5 @@
 #include "declaration_bindings.hpp"
+#include "trait_names.hpp"
 
 #include <cppfrontier/pipeline.hpp>
 #include <cppfrontier/type.hpp>
@@ -249,7 +250,7 @@ public:
                              scope_point point) {
             // The implementations of a trait are found by its archetype
             // (`piece_graph::index_implementations`), not by their common name.
-            if (value.name == "__cpp2_implements") return;
+            if (value.name == trait_names::implements) return;
             owned.emplace_back(owner, bind_one(value, part, point), part.condition);
             if (value.target != nullptr || !cpp1_.macros.contains(value.name)) return;
             auto seen = std::set<std::string_view>{value.name};

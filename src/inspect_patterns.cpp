@@ -30,10 +30,6 @@ namespace cppfrontier {
 
 namespace {
 
-auto is_wildcard_error(const diagnostic& value) -> bool {
-    return value.code == "invalid-inspect" && value.message == inspect_wildcard_message;
-}
-
 auto position_key(source_position at) -> std::uint64_t {
     return std::uint64_t{at.line} << 32 | at.column;
 }
@@ -216,7 +212,7 @@ private:
     }
 
     static auto wildcard_error(const located_inspect& inspect) -> diagnostic {
-        return inspect_error(inspect.at, "invalid-inspect", std::string{inspect_wildcard_message});
+        return inspect_error(inspect.at, "inspect-without-wildcard", std::string{inspect_wildcard_message});
     }
 
     // The type of the subject `node` in `context`: a name, a member `this.m`,
@@ -350,12 +346,12 @@ auto check_inspect_patterns(const check_input& input, std::vector<diagnostic>& d
     }
     auto errors = std::vector<std::uint64_t>{};
     for (const auto& value : diagnostics) {
-        if (value.severity == diagnostic_severity::error && !is_wildcard_error(value)) {
+        if (value.severity == diagnostic_severity::error && value.code != "inspect-without-wildcard") {
             errors.push_back(position_key(value.span.begin));
         }
     }
     std::erase_if(diagnostics, [&](const diagnostic& value) {
-        if (!is_wildcard_error(value)) return false;
+        if (value.code != "inspect-without-wildcard") return false;
         const auto at = position_key(value.span.begin);
         if (deferred.contains(at)) return true;
         // An inspect with a syntax error in it may cover its subject.

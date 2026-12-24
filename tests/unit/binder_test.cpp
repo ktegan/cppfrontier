@@ -376,7 +376,9 @@ TEST_CASE("a call knows the lifetimebound parameters and constructor it resolves
         "}\n"};
     const auto call = program.facts().callee(program.node(4, "first(", node_kind::call), pattern_context);
     REQUIRE(call.has_value());
-    CHECK(call->lifetimebound == std::vector<bool>{true, false});
+    REQUIRE(call->parameters.size() == 2);
+    CHECK(call->parameters[0].lifetimebound);
+    CHECK_FALSE(call->parameters[1].lifetimebound);
     CHECK_FALSE(call->constructor);
     const auto local = program.facts().callee(program.node(5, "w", node_kind::local), pattern_context);
     REQUIRE(local.has_value());

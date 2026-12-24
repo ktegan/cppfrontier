@@ -1,3 +1,4 @@
+#include "check/code_facts.hpp"
 #include "check/safety_detail.hpp"
 #include "check/typed_entities.hpp"
 #include "facts.hpp"
@@ -282,12 +283,11 @@ public:
         if (!enabled) return;
         const auto add = [&](const ir_program& program) {
             ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
-                if (declaration.kind == declaration_kind::type &&
-                    std::ranges::find(declaration.metaclasses, "linear") != declaration.metaclasses.end()) {
+                const auto* linear = metafunction_use_of(declaration, "linear");
+                if (declaration.kind == declaration_kind::type && linear != nullptr) {
                     if (const auto node = declaration_node(declaration)) {
-                        const auto* arguments = metaclass_arguments_of(declaration, "linear");
-                        auto advice = arguments == nullptr || arguments->empty()
-                            ? std::nullopt : detail::message_text(arguments->front());
+                        auto advice = linear->arguments.empty()
+                            ? std::nullopt : detail::message_text(linear->arguments.front().text);
                         types_.emplace(std::pair{&program, node->span.begin},
                                        type{declaration.name, advice ? " - " + *advice : std::string{}});
                     }
@@ -325,8 +325,7 @@ struct move_inputs final {
     const scope_model& scopes;
     const name_table& names;
     const std::vector<function_expression>& expressions;
-    const cppfrontier::facts& known;
-    context_id context = pattern_context;
+    typed_detail::code_facts code;
     // Whether moves of values that are not linear are followed.
     bool use_after_move = false;
     // Experiment `try-operator`.
@@ -365,9 +364,9 @@ public:
         if (entry == nullptr) return false;
         auto end = entry->span.begin;
         end.column += static_cast<std::uint32_t>(entry->name.size());
-        const auto callee = in_.known.callee({0, {entry->span.begin, end}, node_kind::name}, in_.context);
+        const auto callee = in_.code.known().callee({0, {entry->span.begin, end}, node_kind::name}, in_.code.context());
         return callee && callee->constructor && !callee->parameters.empty() &&
-            !takes_value(callee->parameters.front());
+            !takes_value(callee->parameters.front().how);
     }
 
     // Whether `entry`, which refers into a `referent`, is followed as linear:
@@ -422,8 +421,8 @@ public:
             form->declaration->initializer.empty() && parameter == nullptr &&
             form->declaration->type.written();
         const auto type = deferred
-            ? type_at({0, form->declaration->type.span, node_kind::type})
-            : declared_type(entry);
+            ? in_.code.any_type_at({0, form->declaration->type.span, node_kind::type})
+            : in_.code.declared_type(entry);
         if (!type) {
             local.undecided = true;
             return;
@@ -640,6 +639,10 @@ public:
             ? name_at(text.tree(), value->first, point) : nullptr;
     }
 
+    // The analyses before Clang (src/safety.cpp) report these.
+    static auto let_else_completes(source_span, const move_context&) -> void {}
+    static auto body_completes(source_span, const move_context&) -> void {}
+
     // Declares the named return values, which the body declares first, so
     // that the postconditions see them.
     auto declare_named_returns(const ir_declaration& declaration, facts& facts) -> void {
@@ -706,41 +709,14 @@ private:
     // The local a name at token `index` of `text` names.
     [[nodiscard]] auto name_at(const expression_text& text, std::size_t index, scope_point point) const
         -> const scope_entry* {
-        const auto& name = text.tokens[index].text;
-        if (const auto* binding = in_.names.at(text, index);
-            binding != nullptr && binding->name == name &&
-            (binding->found != nullptr || binding->use == name_use::capture)) {
-            return binding->use == name_use::capture ? scopes_.declared_as(*binding->capture)
-                                                     : binding->found;
-        }
-        return scopes_.lookup(name, point);
-    }
-
-    [[nodiscard]] auto type_at(const cpp2_ref& node) const -> std::optional<type_ref> {
-        return in_.known.type_of(node, in_.context);
-    }
-
-    // The type of the object `entry` declares: at its name, or for a capture
-    // `x$`, at the capture.
-    [[nodiscard]] auto declared_type(const scope_entry& entry) const -> std::optional<type_ref> {
-        if (const auto* capture = entry.declared_capture) {
-            const auto& text = capture->expression;
-            const auto begin = text.empty() ? std::nullopt : text.position_of(0);
-            if (!begin) return std::nullopt;
-            auto end = *begin;
-            end.column += static_cast<std::uint32_t>(text.source().size() + 1);
-            return type_at({0, {*begin, end}, node_kind::capture});
-        }
-        auto end = entry.span.begin;
-        end.column += static_cast<std::uint32_t>(entry.name.size());
-        return type_at({0, {entry.span.begin, end}, node_kind::name});
+        return typed_detail::name_at(in_.names, scopes_, text, index, point);
     }
 
     // Decides whether `local` of type `type` is followed, and with `may_be_linear`,
     // whether it is a value of a `@linear` type.
     auto decide(move_local& local, type_ref type, bool may_be_linear) const -> void {
         local.undecided = false;
-        const auto& info = in_.known.type(type);
+        const auto& info = in_.code.known().type(type);
         if (info.dependent) return;
         if (may_be_linear && info.declaration) {
             auto linear = in_.linear.of(*info.declaration);
@@ -774,7 +750,7 @@ private:
                               node_kind::operator_)
             : expression_node(text, *call);
         if (!node) return std::vector<received>{};
-        const auto callee = in_.known.callee(*node, in_.context);
+        const auto callee = in_.code.known().callee(*node, in_.code.context());
         if (!callee) return std::nullopt;
         auto result = std::vector<received>{};
         const auto object = received{callee->object, callee->reinitializes_object};
@@ -789,10 +765,7 @@ private:
         else if (callee->object) {
             result.push_back(object);
         }
-        for (auto index = std::size_t{0}; index < callee->parameters.size(); ++index) {
-            result.push_back({callee->parameters[index],
-                              index < callee->reinitializes.size() && callee->reinitializes[index]});
-        }
+        for (const auto& parameter : callee->parameters) result.push_back({parameter.how, parameter.reinitializes});
         if (argument >= result.size()) return std::vector<received>{};
         if (!value.spread) result.resize(argument + 1);
         result.erase(result.begin(), result.begin() + static_cast<std::ptrdiff_t>(argument));
@@ -894,9 +867,9 @@ private:
         const auto& initializer = form->declaration->initializer;
         const auto* range = whole_expression(initializer.tree());
         if (range == nullptr || range->kind != expression_kind::comprehension) return nullptr;
-        const auto type = declared_type(entry);
+        const auto type = in_.code.declared_type(entry);
         if (!type) return nullptr;
-        const auto owns = in_.known.owns(*type);
+        const auto owns = in_.code.known().owns(*type);
         return owns != ownership::owner && owns != ownership::value ? &initializer : nullptr;
     }
 
@@ -1021,7 +994,7 @@ private:
         if (value.capture != nullptr) return;
         const auto node = expression_node(*value.text, value.token, value.token + 1,
                                           node_kind::name);
-        const auto type = node ? type_at(*node) : std::nullopt;
+        const auto type = node ? in_.code.any_type_at(*node) : std::nullopt;
         if (!type) return;
         // The facts of a path are shared until edited; the decision holds on every path.
         auto& local = const_cast<move_facts&>(facts).moves.edit(&entry);
@@ -1235,13 +1208,6 @@ private:
     }
 };
 
-// The codes the analysis reports; the walk's own (`missing-return`,
-// `let-else-falls-through`) come from the pre-Clang analyses.
-auto is_move_code(std::string_view code) -> bool {
-    return code == "use-after-move" || code == "use-after-maybe-move" || code == "move-in-loop" ||
-        code == "linear-not-consumed" || code == "linear-consumed-twice";
-}
-
 // Analyzes the moves of `declaration` in the context of `inputs`.
 auto analyze_function(const ir_declaration& declaration, const move_inputs& inputs)
     -> std::vector<diagnostic> {
@@ -1281,9 +1247,8 @@ auto analyze_function(const ir_declaration& declaration, const move_inputs& inpu
         auto brace = declaration.span.end;
         if (brace.column > 1) --brace.column;
         walk.analyze_body(declaration.function_statements->statements, state, context,
-                          source_span{brace, brace}, false);
+                          source_span{brace, brace});
     }
-    std::erase_if(diagnostics, [](const diagnostic& value) { return !is_move_code(value.code); });
     return diagnostics;
 }
 
@@ -1297,29 +1262,20 @@ auto check_moves(const check_input& input, std::vector<diagnostic>& diagnostics,
     const auto linear_values = linear_types{input, linear};
     if (!use_after_move && linear_values.empty()) return;
     const auto names = name_table{program, input.scopes, input.tokens, nullptr};
-    const auto entities = typed_entities{program};
-    // A generated member may share its source member's body, which is analyzed once.
-    auto analyzed = std::set<const function_body*>{};
-    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
-        if (declaration.kind != declaration_kind::function) return;
+    const auto is_function = [](const ir_declaration& value) { return value.kind == declaration_kind::function; };
+    const auto found = typed_entities{program}.check_each(*input.types, is_function,
+                                                          [&](const bound_declaration& bound) {
+        const auto& declaration = bound.declaration;
         const auto expression_body = !declaration.function_statements &&
             !declaration.body.empty() && !declaration.is_generated;
-        if (!expression_body && (!declaration.function_statements ||
-                                 !analyzed.insert(declaration.function_statements.get()).second)) {
-            return;
-        }
-        const auto run = [&](context_id context) {
-            const auto inputs = move_inputs{input.scopes, names, program.function_expressions,
-                                            *input.types, context, use_after_move,
+        if (!expression_body && !bound.body) return std::vector<diagnostic>{};
+        return analyze_function(declaration,
+                                move_inputs{input.scopes, names, program.function_expressions,
+                                            typed_detail::code_facts{*input.types, bound.context}, use_after_move,
                                             input.options.experiments.enabled("try-operator"),
-                                            linear_values};
-            return analyze_function(declaration, inputs);
-        };
-        const auto entity = entities.entity_of(declaration);
-        const auto found = entity ? for_each_instantiation(*input.types, *entity, run)
-                                  : run(pattern_context);
-        diagnostics.insert(diagnostics.end(), found.begin(), found.end());
+                                            linear_values});
     });
+    diagnostics.insert(diagnostics.end(), found.begin(), found.end());
 }
 
 }  // namespace

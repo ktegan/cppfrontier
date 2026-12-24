@@ -3,6 +3,7 @@
 #include "diag.hpp"
 #include "idioms.hpp"
 #include "oracle.hpp"
+#include "unit_sources.hpp"
 
 #include <clang/AST/ParentMapContext.h>
 #include <clang/AST/RecursiveASTVisitor.h>
@@ -75,7 +76,7 @@ struct file_sites final {
 class analysis final {
 public:
     analysis(ASTContext& context, Sema& sema, const lowered_unit& lowered)
-        : context_{context}, sources_{context.getSourceManager()}, lowered_{lowered},
+        : context_{context}, sources_{context.getSourceManager()}, unit_{sources_, lowered},
           oracle_{context, sema, [this](const Expr* value) { return last_use_name(value) != nullptr; }} {
         files_.emplace_back(lowered.main);
         for (const auto& header : lowered.headers) files_.emplace_back(header);
@@ -182,25 +183,9 @@ private:
         std::set<const DeclRefExpr*> seen_;
     };
 
-    // The unit's file that `location` is in: 0 for the translated file, n for header n - 1.
+    // The unit's file that `location` is in.
     auto file_of(SourceLocation location) -> std::optional<std::uint32_t> {
-        if (location.isInvalid()) return std::nullopt;
-        const auto file = sources_.getFileID(location);
-        // A preamble of the main file is a file of its own.
-        if (file == sources_.getMainFileID() || file == sources_.getPreambleFileID()) return 0;
-        if (lowered_.headers.empty()) return std::nullopt;
-        const auto [at, inserted] = headers_.try_emplace(file, std::nullopt);
-        if (!inserted) return at->second;
-        const auto entry = sources_.getFileEntryRefForID(file);
-        if (!entry) return std::nullopt;
-        for (std::size_t index = 0; index < lowered_.headers.size(); ++index) {
-            const auto header = sources_.getFileManager().getOptionalFileRef(lowered_.headers[index].path);
-            if (header && &header->getFileEntry() == &entry->getFileEntry()) {
-                at->second = static_cast<std::uint32_t>(index + 1);
-                break;
-            }
-        }
-        return at->second;
+        return unit_.file_of(sources_.getFileID(location));
     }
 
     // The site whose moved name `reference` is, where it is spelled.
@@ -394,9 +379,8 @@ private:
 
     ASTContext& context_;
     const SourceManager& sources_;
-    const lowered_unit& lowered_;
+    unit_sources unit_;
     std::vector<file_sites> files_;
-    std::map<FileID, std::optional<std::uint32_t>> headers_;
     call_oracle oracle_;
     // The site of the use being classified.
     const site* site_ = nullptr;
@@ -408,41 +392,6 @@ auto decide(ASTContext& context, Sema& sema, const lowered_unit& lowered,
             const std::vector<std::pair<std::uint32_t, std::uint32_t>>& errors, const decisions& current,
             std::vector<decided_site>& sites) -> decisions {
     return analysis{context, sema, lowered}.run(errors, current, sites);
-}
-
-auto decision_rounds(decisions first,
-                     const std::function<std::optional<compiled_translation>(const decisions&)>& compile)
-    -> std::optional<decided_translation> {
-    auto result = decided_translation{.compiled = {}, .decided = std::move(first)};
-    for (;;) {
-        auto compiled = compile(result.decided);
-        if (!compiled) return std::nullopt;
-        result.compiled = std::move(*compiled);
-        ++result.rounds;
-        result.sites.insert(result.sites.end(), result.compiled.sites.begin(), result.compiled.sites.end());
-        if (!result.compiled.next || result.decided.at_bound()) break;
-        result.decided = std::move(*result.compiled.next);
-        if (result.rounds + 1 == max_rounds) result.decided.reach_bound();
-    }
-    if (result.decided.at_bound()) {
-        result.compiled.diagnostics.push_back(
-            {.code = "decision-round-bound", .severity = diagnostic_severity::warning,
-             .message = "the decision round reached its bound of " + std::to_string(max_rounds) +
-                 " parses: every last use is unmoved and every function "
-                 "expression whose body may change a capture is mutable"});
-    }
-    return result;
-}
-
-auto compile_decided(const clang_session& session, const std::string& path,
-                     const std::function<lowered_input(const decisions&)>& lower, const compile_options& options)
-    -> decided_translation {
-    return *decision_rounds({}, [&](const decisions& decided) -> std::optional<compiled_translation> {
-        const auto input = lower(decided);
-        auto round = options;
-        round.decided = &decided;
-        return compile_lowered(session, input.lowered, path, input.files, round);
-    });
 }
 
 }

@@ -559,10 +559,8 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
             : declaration_scope::type_scope;
         // Enumerators and `@regex` members are the only type-scope objects whose
         // type is deduced.
-        const auto is_enum = std::any_of(output.metaclasses.begin(), output.metaclasses.end(),
-            [](const std::string& name) { return name == "enum" || name == "flag_enum"; });
-        const auto is_regex = std::find(output.metaclasses.begin(), output.metaclasses.end(),
-                                        "regex") != output.metaclasses.end();
+        const auto is_enum = has_metafunction(output, "enum") || has_metafunction(output, "flag_enum");
+        const auto is_regex = has_metafunction(output, "regex");
         for (const auto& member : input.members) {
             auto& built = output.members.emplace_back(
                 self(self, *member, output.symbol, member_scope));
@@ -639,8 +637,7 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
                     return false;
                 };
                 // `this: Into<Item>;` in a trait requires a trait.
-                if (names_member_type(built.type) &&
-                    std::ranges::find(output.metaclasses, "trait") == output.metaclasses.end()) {
+                if (names_member_type(built.type) && !has_metafunction(output, "trait")) {
                     error("base-names-member-type", "a base type cannot name a member type of "
                           "the type it is declared in, because a Cpp1 base list cannot see it");
                 }

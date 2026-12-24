@@ -136,6 +136,7 @@ that caused it.
 | `destructuring-initializer` | a destructuring initializer that is a list | [LANGUAGE.md, Statements](LANGUAGE.md#statements): Destructuring |
 | `destructuring-scope` | a destructuring declaration outside a function body | [language/destructuring.md, Rules and diagnostics](language/destructuring.md#rules-and-diagnostics) |
 | `destructuring-type` | a destructuring declaration with a written type | [LANGUAGE.md, Statements](LANGUAGE.md#statements): Destructuring |
+| `directive-in-declaration` | a preprocessor directive inside a Cpp2 declaration |  |
 | `division-by-zero` | (Clang) an integer divided by the literal 0 | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Division by zero |
 | `do-next-after-condition` | a `do` loop's `next` clause after its `while` condition |  |
 | `downcast-not-polymorphic` | (Clang) `is` of a derived type, from a class that is not polymorphic |  |
@@ -229,6 +230,7 @@ that caused it.
 | `inout-last-use` | an `inout` argument at the local's last use, whose result is never read | [LANGUAGE.md, Moves and last use](LANGUAGE.md#moves-and-last-use): Never moved |
 | `inout-temporary` | an `inout` argument, `this` too, that is a temporary | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): `inout` arguments |
 | `inspect-not-exhaustive` | a pattern inspect that does not cover every case of its subject | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): `inspect` patterns |
+| `inspect-without-wildcard` | an inspect without an `is _` alternative whose subject is not of an @adt, @enum or @sealed type | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): `inspect` patterns |
 | `int-to-string-base` | (Clang) `int_to_string` with a base it does not support |  |
 | `interface-copy-or-move` | an @interface with a copy or move function | [experiments/interface-defaults.md, Rules and diagnostics](experiments/interface-defaults.md#rules-and-diagnostics) |
 | `interface-data-member` | an @interface with a data member | [LANGUAGE.md, Metafunctions](LANGUAGE.md#metafunctions): `@interface` bases |
@@ -253,7 +255,7 @@ that caused it.
 | `invalid-for-parameter` | a malformed loop parameter |  |
 | `invalid-forward-ref-parameter` | a `forward_ref` parameter |  |
 | `invalid-implicit-parameter` | an `implicit` parameter other than `out this` |  |
-| `invalid-inspect` | a malformed inspect, or one without an `is _` alternative | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Names |
+| `invalid-inspect` | a malformed inspect, or one without an `is _` alternative whose subject an enclosing alternative or for-comprehension binds | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Names |
 | `invalid-main-parameters` | a `main` with parameters other than `args` |  |
 | `invalid-member-start` | a type member that begins with a stray token | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Access specifiers |
 | `invalid-named-return` | a named return value without a type | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Named return values |

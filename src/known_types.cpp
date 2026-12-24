@@ -115,9 +115,7 @@ known_types::known_types(const ir_program& program, const scope_model& scopes,
             objects.push_back(&value);
         }
         if (value.kind == declaration_kind::type && value.symbol != invalid_symbol &&
-            std::ranges::any_of(value.metaclasses, [](const std::string& name) {
-                return name == "enum" || name == "flag_enum";
-            })) {
+            (has_metafunction(value, "enum") || has_metafunction(value, "flag_enum"))) {
             enumerations_.insert(value.symbol);
         }
         if (value.kind == declaration_kind::type && value.symbol != invalid_symbol) {

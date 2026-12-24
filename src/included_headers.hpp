@@ -15,6 +15,9 @@
 
 namespace cppfrontier {
 
+// The path of the file at `path`, the same for each spelling of it.
+[[nodiscard]] auto canonical_path(const std::string& path) -> std::string;
+
 // The `.h2` headers that one translation reads. Each `#include "x.h2"` or
 // `#include <x.h2>` is found as a Cpp1 compiler finds it, in the including
 // file's directory (only for `"x.h2"`) and then in the include directories,

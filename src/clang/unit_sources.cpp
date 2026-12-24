@@ -1,0 +1,34 @@
+#include "unit_sources.hpp"
+
+#include <clang/Basic/FileManager.h>
+
+namespace cppfrontier {
+
+using namespace clang;
+
+auto unit_sources::file_of(FileID file) -> std::optional<std::uint32_t> {
+    if (file.isInvalid()) return std::nullopt;
+    if (file == sources_.getMainFileID() || file == sources_.getPreambleFileID()) return 0;
+    if (lowered_.headers.empty()) return std::nullopt;
+    const auto [at, added] = files_.try_emplace(file);
+    if (!added) return at->second;
+    const auto entry = sources_.getFileEntryRefForID(file);
+    if (!entry) return std::nullopt;
+    for (std::uint32_t index = 0; index < lowered_.headers.size(); ++index) {
+        const auto header = sources_.getFileManager().getOptionalFileRef(lowered_.headers[index].path);
+        if (header && &header->getFileEntry() == &entry->getFileEntry()) {
+            at->second = index + 1;
+            break;
+        }
+    }
+    return at->second;
+}
+
+auto unit_sources::found(std::uint32_t file) const -> FileID {
+    for (const auto& [id, value] : files_) {
+        if (value == file) return id;
+    }
+    return {};
+}
+
+}

@@ -2,11 +2,12 @@
 
 #include "compile.hpp"
 #include "phrasing.hpp"
+#include "unit_sources.hpp"
 
 #include <clang/AST/ASTContext.h>
 #include <clang/Basic/Diagnostic.h>
 
-#include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -60,16 +61,12 @@ private:
     // the failed UFCS call whose `ufcs_receiver::operator()` is `receiver`.
     [[nodiscard]] auto ufcs_reports(const clang::FunctionDecl& receiver) -> clang_report_group;
 
-    // The lowered header that a file of the parse is, or -1.
-    auto header_of(const clang::SourceManager& sources, clang::FileID file) -> int;
-    // The file of lowered header `header`, as `header_of` found it, or an invalid one.
-    [[nodiscard]] auto header_file(std::size_t header) const -> clang::FileID;
-
     const lowered_unit& lowered_;
     const lowered_file& main_;
     clang::ASTContext* context_ = nullptr;
     clang::Sema* sema_ = nullptr;
-    std::map<clang::FileID, int> headers_;
+    // Of the parse the diagnostics come from, once one has a location.
+    std::optional<unit_sources> sources_;
     std::vector<clang_report_group> groups_;
     std::size_t translated_ = 0;
     compiled_translation result_;

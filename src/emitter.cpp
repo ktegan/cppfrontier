@@ -23,6 +23,7 @@
 #include "autodiff_metafunction.hpp"
 #include "cpp1_text.hpp"
 #include "declaration_bindings.hpp"
+#include "declaration_checks.hpp"
 #include "declaration_order.hpp"
 #include "generated_members.hpp"
 #include "mentions.hpp"
@@ -49,14 +50,8 @@ public:
     [[nodiscard]] auto chain_at(std::uint32_t line) const -> const std::vector<std::size_t>& {
         return chains_.chain_at(line);
     }
-    // The lines from the first that ends one of the ambient regions, such as a
-    // header guard's `#endif`, are copied after the definitions.
     [[nodiscard]] auto tail_index() const -> std::size_t {
-        auto result = source_.lines().size();
-        for (const auto region : chains_.ambient()) {
-            result = std::min<std::size_t>(result, regions_.regions[region].end - 1);
-        }
-        return result;
+        return chains_.tail_index(source_.lines().size());
     }
     // Leaves the regions entered beyond the first `keep`.
     auto leave(std::size_t keep = 0) -> void {
@@ -489,7 +484,7 @@ auto hash_specializations(const ir_detail::emitted_declarations& declarations)
             }
             name += "<" + arguments + ">";
         }
-        if (has_metaclass(declaration, "hashable")) {
+        if (has_metafunction(declaration, "hashable")) {
             result.emplace(&declaration, "template<" + head + "> struct std::hash<" + name +
                                              "> : cpp2::member_hash<" + name + "> {};");
         }
@@ -514,9 +509,6 @@ public:
           tail_index_{output_regions_.tail_index()}, hashes_{hash_specializations(declarations_)} {}
     program_writer(const program_writer&) = delete;
     auto operator=(const program_writer&) -> program_writer& = delete;
-
-    // The index of the first line copied after the definitions.
-    [[nodiscard]] auto tail_index() const -> std::size_t { return tail_index_; }
 
     // Copies the preprocessor and import lines of the source from
     // `leading_end` to `code_begin`, and those of the module prologue.
@@ -561,25 +553,22 @@ public:
     // Writes the early using-directives, the type declarations in their
     // stages, and the early definitions and concepts between them, and then
     // the `std::hash` specializations of the types declared.
-    auto write_type_declarations(early_definitions& early, const declaration_forms& forms,
-                                 const type_heads& heads) -> void {
-        if (!layout_.early_directives.empty()) write_early_directives(early);
+    auto write_type_declarations(const early_definitions& early, const declaration_forms& forms)
+        -> void {
+        if (!layout_.early_directives.empty()) write_early_directives();
         for (const auto& declaration : declarations_) {
             write_in_regions(declaration, forms.type_declarations(declaration, type_stage::early));
         }
-        ir_detail::visit_declarations(declarations_, [&](const ir_declaration& declaration) {
-            if (is_type(declaration) || is_concept(declaration)) {
-                write_early_definitions(early.define_named_by(declaration));
-            }
-        });
-        for (const auto* alias : early.type_aliases()) write_early_definitions(early.define(*alias));
-        early.decide_late_heads();
+        for (const auto* value : early.definitions()) {
+            write_early(*value, forms.early_definition(*value->declaration),
+                        value->declaration->span.end.line);
+        }
         for (const auto& declaration : declarations_) {
             write_in_regions(declaration, forms.type_declarations(declaration, type_stage::defaults));
         }
-        for (auto& value : early.concepts_in_order()) {
-            const auto line = value.member->declaration->span.begin.line;
-            write_early(std::move(value), line);
+        for (const auto* value : early.concepts()) {
+            write_early(*value, forms.early_definition(*value->declaration),
+                        value->declaration->span.begin.line);
         }
         for (const auto& declaration : declarations_) {
             write_in_regions(declaration, forms.type_declarations(declaration, type_stage::late));
@@ -591,7 +580,7 @@ public:
                     return;
                 }
                 const auto found = hashes_.find(&value);
-                if (found == hashes_.end() || heads.is_declared_at_definition(value)) return;
+                if (found == hashes_.end() || early.is_declared_at_definition(value)) return;
                 output_regions_.enter(declaration.span.begin.line);
                 write_line(value.span.begin.line,
                            lowering_detail::tagged_text(std::move(found->second), generated_node(value)));
@@ -603,16 +592,18 @@ public:
     }
 
     // Writes the pieces of `graph` in its order.
-    auto write_pieces(piece_graph& graph, const declaration_forms& forms) -> void {
+    // Adds to `errors` those of the macros that change definitions.
+    auto write_pieces(piece_graph& graph, changed_macros& macros, std::vector<diagnostic>& errors)
+        -> void {
         // The first source line not yet copied, and the copies of Cpp1
         // using-directives before it emitted since.
         auto cursor_line = line_number_at(top_index_);
         auto based = false;
         auto copied_directives = std::set<std::uint32_t>{};
-        for (const auto node : graph.order.nodes) {
-            auto& value = graph.pieces[node];
+        for (const auto node : graph.order().nodes) {
+            const auto& value = graph.piece(node);
             if (value.is_operator_set()) continue;
-            const auto& place = graph.key_of(graph.order.placed_by[node]);
+            const auto& place = graph.placed_at(node);
             if (place.rank != 0 && !in_definitions_) begin_definitions();
             if (value.is_run()) {
                 close_namespaces(0);
@@ -627,11 +618,11 @@ public:
                 continue;
             }
             copied_through_ = 0;
-            auto text = value.is_definition() ? std::move(graph.definitions[value.chunk].text)
-                                              : std::move(value.text);
-            graph.call_ufcs_objects(value, text);
+            auto text = graph.take_text(node);
             if (in_definitions_) {
-                if (value.declaration != nullptr) graph.check_changed_macros(value);
+                if (value.declaration != nullptr) {
+                    if (auto error = macros.check(*value.declaration)) errors.push_back(std::move(*error));
+                }
                 open_namespaces(value);
                 output_.add_raw("\n");
                 output_regions_.enter(value.line);
@@ -666,13 +657,6 @@ public:
                 }
             }
             const auto pulled = place < graph.key_of(node);
-            const auto* ahead_of = graph.pieces[graph.order.placed_by[node]].declaration;
-            // A type's text depends on the declaration it moves ahead of.
-            if (pulled && value.declaration != nullptr && is_type(*value.declaration) &&
-                !value.is_definition() && value.enclosing == nullptr && ahead_of != nullptr) {
-                text = forms.definition(*value.declaration, ahead_of);
-                graph.call_ufcs_objects(value, text);
-            }
             if (value.path.empty()) {
                 close_namespaces(0);
                 output_regions_.suspend(value.line);
@@ -736,7 +720,7 @@ private:
                 hashes_.erase(found);
             }
             for (const auto& member : type.members) {
-                if (is_type(member) && !layout_.nested_types_defined_late.contains(&member)) {
+                if (is_type(member) && !layout_.placement.nested_types_defined_late.contains(&member)) {
                     self(self, member);
                 }
             }
@@ -751,7 +735,7 @@ private:
     }
 
     // Writes the using-directives emitted first, after the namespaces they may name.
-    auto write_early_directives(early_definitions& early) -> void {
+    auto write_early_directives() -> void {
         const auto declare = [&](const auto& self, const ir_declaration& declaration) -> std::string {
             auto scope = lowering_detail::tag_scope{declaration_node(declaration)};
             auto inner = std::string{};
@@ -772,7 +756,6 @@ private:
         const auto write_directives = [&](const auto& self, const ir_declaration& declaration,
                                           std::vector<const ir_declaration*>& path) -> void {
             if (layout_.early_directives.contains(&declaration)) {
-                early.move(declaration);
                 auto result = line_text{};
                 result.begin_line(declaration.span.begin.line, declaration.span.end.line);
                 for (const auto* space : path) {
@@ -811,18 +794,19 @@ private:
         output_.add_raw(std::move(text));
     }
 
-    // Writes an early definition or concept in its namespaces, from its line to `end_line`.
-    auto write_early(early_definitions::emitted value, std::uint32_t end_line) -> void {
-        const auto line = value.member->declaration->span.begin.line;
+    // Writes `text`, which defines `value` early, in its namespaces, from its line to `end_line`.
+    auto write_early(const early_definitions::namespace_member& value, line_text text,
+                     std::uint32_t end_line) -> void {
+        const auto line = value.declaration->span.begin.line;
         auto result = line_text{};
         result.begin_line(line, end_line);
-        const auto& path = value.member->path;
+        const auto& path = value.path;
         for (const auto* space : path) {
             result.append(lowering_detail::tagged_text(namespace_head(space->name) + " {",
                                                        declaration_node(*space)));
             result += " ";
         }
-        result.append(std::move(value.text));
+        result.append(std::move(text));
         for (auto level = path.size(); level-- > 0;) {
             result += " ";
             result.append(lowering_detail::tagged_text("}", declaration_node(*path[level])));
@@ -830,12 +814,6 @@ private:
         result += "\n";
         output_regions_.enter(line);
         output_.add_raw(std::move(result));
-    }
-    auto write_early_definitions(std::vector<early_definitions::emitted> values) -> void {
-        for (auto& value : values) {
-            const auto end_line = value.member->declaration->span.end.line;
-            write_early(std::move(value), end_line);
-        }
     }
 
     // Copies the source line at `index` unless it is Cpp2.
@@ -1001,18 +979,30 @@ private:
     std::unordered_map<const ir_declaration*, std::string> hashes_;
 };
 
-// The includes generated for `program`, in order, with the lazy objects it
-// declares added to `lazy_objects`.
+// The lazy objects of `program` and the headers it includes (experiment
+// `lazy`): every mention of one reads it through `.value()`.
+auto lazy_objects_of(const ir_program& program, const experiment_set& experiments)
+    -> std::vector<lazy_object> {
+    auto result = std::vector<lazy_object>{};
+    if (!experiments.enabled("lazy")) return result;
+    for (const auto* declarations : {&program.declarations, &program.included}) {
+        ir_detail::visit_declarations(*declarations, [&](const ir_declaration& declaration) {
+            if (declaration.is_lazy) result.push_back({declaration.name, declaration.symbol});
+        });
+    }
+    return result;
+}
+
+// The includes generated for `program`, in order.
 auto generated_includes_of(const ir_program& program, const source_text& source,
-                           const token_list& tokens, const translation_options& options,
-                           std::vector<lazy_object>& lazy_objects) -> std::vector<std::string> {
+                           const token_list& tokens, const translation_options& options)
+    -> std::vector<std::string> {
     auto result = std::vector<std::string>{};
     const auto add_include = [&](std::string header) { result.push_back(std::move(header)); };
     const auto all_std = options.standard_library != standard_library_mode::inferred;
-    const auto uses_metaclass = [&](std::string_view name) {
+    const auto uses_metafunction = [&](std::string_view name) {
         const auto uses = [&](const auto& self, const ir_declaration& declaration) -> bool {
-            return std::find(declaration.metaclasses.begin(), declaration.metaclasses.end(),
-                             name) != declaration.metaclasses.end() ||
+            return has_metafunction(declaration, name) ||
                 std::any_of(declaration.members.begin(), declaration.members.end(),
                             [&](const ir_declaration& member) { return self(self, member); });
         };
@@ -1023,20 +1013,18 @@ auto generated_includes_of(const ir_program& program, const source_text& source,
     };
     // As upstream, the headers that metafunctions need come before cpp2util.h.
     for (const auto& include : autodiff_includes(program.declarations)) add_include(include);
-    if (uses_metaclass("regex")) add_include("\"cpp2regex.h\"");
+    if (uses_metafunction("regex")) add_include("\"cpp2regex.h\"");
     if (source.has_cpp2() || all_std) add_include("\"cpp2util.h\"");
-    if (options.experiments.enabled("newtype") && uses_metaclass("unit")) {
+    if (options.experiments.enabled("newtype") && uses_metafunction("unit")) {
         add_include("\"cpp2units.h\"");
     }
-    // Every mention of a lazy object, also of an included header, which
-    // includes `cpp2lazy.h` itself, reads it through `.value()`.
+    // An included header that declares a lazy object includes `cpp2lazy.h` itself.
     if (options.experiments.enabled("lazy")) {
-        const auto add = [&](const ir_declaration& declaration) {
-            if (declaration.is_lazy) lazy_objects.push_back({declaration.name, declaration.symbol});
-        };
-        ir_detail::visit_declarations(program.declarations, add);
-        if (!lazy_objects.empty()) add_include("\"cpp2lazy.h\"");
-        ir_detail::visit_declarations(program.included, add);
+        auto declares_lazy = false;
+        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+            declares_lazy = declares_lazy || declaration.is_lazy;
+        });
+        if (declares_lazy) add_include("\"cpp2lazy.h\"");
     }
     if (!all_std) {
         for (const auto& include : standard_include_directives(source, tokens)) {
@@ -1046,174 +1034,79 @@ auto generated_includes_of(const ir_program& program, const source_text& source,
     return result;
 }
 
-auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_model& scopes,
-                  const name_table& names, const source_text& source, const token_list& tokens,
-                  const translation_options& options, const initialization_plan& plan)
-    -> emit_result {
-    const auto tagged = tagged_source{source, input};
-    // As upstream, a file without Cpp2 passes through unchanged, but that an
-    // `#include "x.h2"` or `<x.h2>` includes `x.h`, and a header has its guard.
-    const auto guard_opening = options.header_guard.empty() ? std::string{}
-        : "#ifndef " + options.header_guard + "\n#define " + options.header_guard + "\n\n";
-    if (!source.has_cpp2() && options.standard_library == standard_library_mode::inferred) {
-        auto result = emit_result{source.data()};
-        for (auto index = source.lines().size(); index-- > 0;) {
-            const auto& line = source.lines()[index];
-            if (line.category != source_category::preprocessor) continue;
-            result.cpp1.replace(source.line_starts()[index], line.text.size(),
-                                lowering_detail::cpp1_include_line(source, index, line.text));
-        }
-        if (!options.header_guard.empty()) {
-            // A last line that ends, and does not continue onto the next.
-            const auto& text = result.cpp1;
-            const auto ended = text.empty() || (text.ends_with('\n') && !text.ends_with("\\\n") &&
-                                                !text.ends_with("\\\r\n"));
-            result.cpp1 = guard_opening + result.cpp1 + (ended ? "" : "\n") + "#endif\n";
-        }
-        // The source lines follow the guard's.
-        result.lowered.text = result.cpp1;
-        const auto begin = static_cast<std::uint32_t>(guard_opening.size());
-        result.lowered.lines = {{}, {begin, 0, 1, static_cast<std::uint32_t>(source.lines().size())}};
-        return result;
+// `source` without Cpp2, as upstream unchanged, but that an `#include "x.h2"`
+// or `<x.h2>` includes `x.h`, and a header has its guard, `guard_opening`.
+auto pass_through(const source_text& source, const std::string& guard_opening) -> emit_result {
+    auto result = emit_result{source.data()};
+    for (auto index = source.lines().size(); index-- > 0;) {
+        const auto& line = source.lines()[index];
+        if (line.category != source_category::preprocessor) continue;
+        result.cpp1.replace(source.line_starts()[index], line.text.size(),
+                            lowering_detail::cpp1_include_line(source, index, line.text));
     }
-    auto lazy_objects = std::vector<lazy_object>{};
-    auto context = lowering_context{
-        .checks = {.division_by_zero = options.check_division_by_zero,
-                   .subscripts = options.check_subscripts,
-                   .null_dereference = options.check_null_dereference,
-                   .comparisons = options.check_comparisons,
-                   .arithmetic = options.checked_arithmetic},
-        .experiments = options.experiments,
-        .lazy_objects = &lazy_objects,
-        .names = &names,
-        .decided = options.decided ? &*options.decided : nullptr};
-    // Function expressions are rendered where they are used, not as
-    // declarations: the passes read the program's other declarations
-    // (`ir_detail::emitted_declarations`).
-    auto lambda_declarations = std::vector<const ir_declaration*>{};
-    for (const auto& declaration : input.declarations) {
-        if (is_function_expression_name(declaration.name)) lambda_declarations.push_back(&declaration);
+    if (!guard_opening.empty()) {
+        // A last line that ends, and does not continue onto the next.
+        const auto& text = result.cpp1;
+        const auto ended = text.empty() || (text.ends_with('\n') && !text.ends_with("\\\n") &&
+                                            !text.ends_with("\\\r\n"));
+        result.cpp1 = guard_opening + result.cpp1 + (ended ? "" : "\n") + "#endif\n";
     }
-    const auto declarations = declaration_index{input};
-    context.declarations = &declarations;
-    // What the names of each declaration's source bind to.
-    const auto bindings =
-        declaration_bindings{names, input, scopes, context.checks.arithmetic};
-    context.bindings = &bindings;
-    auto aliases = program_aliases{input, context};
-    context.guided_types = &cpp1.deduction_guides;
-    auto expression_options = lowering_options{};
-    expression_options.context = &context;
-    expression_options.inline_definitions = !options.header_guard.empty();
-    auto try_hoists = try_hoisting{};
-    if (options.experiments.enabled("try-operator")) expression_options.try_hoists = &try_hoists;
-    expression_options.plan = &plan;
-    expression_options.out_arguments = &plan.out_arguments;
-    expression_options.scopes = &scopes;
-    auto output = lowering_detail::output_builder{options.source_path};
-    const auto prologue = find_module_prologue(source);
-    if (prologue) output.add_raw("module;\n");
-    const auto all_std = options.standard_library != standard_library_mode::inferred;
-    if (source.has_cpp2() || all_std) {
-        if (options.emit_version_info) {
-            output.add_raw("// Generated by cppfrontier " CPPFRONTIER_VERSION "\n");
-        }
-        output.add_raw(guard_opening);
-        if (options.standard_library == standard_library_mode::include_all) {
-            output.add_raw("#define CPP2_INCLUDE_STD         Yes\n");
-        }
-        else if (options.standard_library == standard_library_mode::import_all) {
-            output.add_raw("#define CPP2_IMPORT_STD          Yes\n");
-        }
-        if (!options.exceptions) output.add_raw("#define CPP2_NO_EXCEPTIONS       Yes\n");
-        if (!options.rtti) output.add_raw("#define CPP2_NO_RTTI             Yes\n");
+    // The source lines follow the guard's.
+    result.lowered.text = result.cpp1;
+    const auto begin = static_cast<std::uint32_t>(guard_opening.size());
+    result.lowered.lines = {{}, {begin, 0, 1, static_cast<std::uint32_t>(source.lines().size())}};
+    return result;
+}
+
+// Writes the lines before the source's: the generated comment, the header
+// guard `guard_opening` and the macros that `cpp2util.h` reads.
+auto write_opening(lowering_detail::output_builder& output, const translation_options& options,
+                   const std::string& guard_opening) -> void {
+    if (options.emit_version_info) {
+        output.add_raw("// Generated by cppfrontier " CPPFRONTIER_VERSION "\n");
     }
-    // The generated includes, after the Cpp1 headers the source includes first.
-    const auto generated_includes = generated_includes_of(input, source, tokens, options, lazy_objects);
+    output.add_raw(guard_opening);
+    if (options.standard_library == standard_library_mode::include_all) {
+        output.add_raw("#define CPP2_INCLUDE_STD         Yes\n");
+    }
+    else if (options.standard_library == standard_library_mode::import_all) {
+        output.add_raw("#define CPP2_IMPORT_STD          Yes\n");
+    }
+    if (!options.exceptions) output.add_raw("#define CPP2_NO_EXCEPTIONS       Yes\n");
+    if (!options.rtti) output.add_raw("#define CPP2_NO_RTTI             Yes\n");
+}
+
+// Writes the leading `#include` lines of `source` and the generated ones; the
+// index of the first line after the leading ones.
+auto write_includes(lowering_detail::output_builder& output, const source_text& source,
+                    const std::vector<std::string>& generated_includes) -> std::size_t {
     // As upstream, the source's leading `#include` lines of Cpp1 headers, up
     // to its first other line but empty and comment lines, come before the
     // generated ones, so that they precede the runtime's `import std.compat;`.
     auto leading_end = std::size_t{0};
-    if (source.has_cpp2() || all_std) {
-        for (; leading_end < source.lines().size(); ++leading_end) {
-            const auto& line = source.lines()[leading_end];
-            if (line.category == source_category::empty ||
-                line.category == source_category::comment) {
-                continue;
-            }
-            const auto header = whole_include_header(line.text);
-            if (line.category != source_category::preprocessor || header.empty() ||
-                is_h2_header(header) || continues_line(source, leading_end + 1)) {
-                break;
-            }
-            if (std::ranges::find(generated_includes, header) == generated_includes.end()) {
-                output.add_line(static_cast<std::uint32_t>(leading_end + 1), line.text);
-            }
+    for (; leading_end < source.lines().size(); ++leading_end) {
+        const auto& line = source.lines()[leading_end];
+        if (line.category == source_category::empty ||
+            line.category == source_category::comment) {
+            continue;
+        }
+        const auto header = whole_include_header(line.text);
+        if (line.category != source_category::preprocessor || header.empty() ||
+            is_h2_header(header) || continues_line(source, leading_end + 1)) {
+            break;
+        }
+        if (std::ranges::find(generated_includes, header) == generated_includes.end()) {
+            output.add_line(static_cast<std::uint32_t>(leading_end + 1), line.text);
         }
     }
     for (const auto& include : generated_includes) output.add_include(include);
+    return leading_end;
+}
 
-    // Phases follow upstream: type declarations, then type definitions and
-    // function declarations in source order, then function definitions.
-    // Trailing Cpp1 text follows the third.
-    // The inline namespace of the named return structs of namespace functions.
-    const auto file_tag = file_name_tag(options.source_path, source.data());
-    const auto returns_space = file_tag.empty() ? std::string{} : "cpp2_returns_" + file_tag;
-    context.program = &input;
-    context.named_return_space = returns_space;
-    const auto scan = declaration_scan{input, scopes, tokens};
-    // A declaration may name what a Cpp1 line or directive after the leading
-    // lines declares or includes: one naming, by its first part, a word of
-    // such a line before it other than `std`, which only a header may
-    // declare, or after an `#include` or import there any name but its own
-    // parameters' and those of Cpp2 and the runtime, stays in source order.
-    const auto neighbors = cpp1_neighbors{cpp1, source, scopes, bindings, scan, input,
-        static_cast<std::uint32_t>(prologue ? prologue->end : code_begin_index(source))};
-    const auto& regions = cpp1.regions;
-    // Where each declaration is emitted and in which forms.
-    const auto layout = program_layout{input, cpp1, scopes, bindings, scan, neighbors,
-                                       aliases, context, returns_space};
-    expression_options.nested_types_defined_late = &layout.nested_types_defined_late;
-    expression_options.types_defined_late = &layout.types_defined_late;
-    expression_options.members_defined_late = &layout.members_defined_late;
-    expression_options.deduced_members_in_class = &layout.deduced_members_in_class;
-    expression_options.members_in_constrained_class = &layout.members_in_constrained_class;
-    expression_options.aliases_defined_early = &layout.aliases_defined_early;
-    // What the template heads of the types and the concepts name, and the forms
-    // in which each declaration is rendered.
-    auto heads = type_heads{input, layout, neighbors, bindings};
-    const auto forms = declaration_forms{layout, heads, expression_options, context, scopes,
-                                         returns_space};
-    // Function expressions are rendered where they are used.
-    const auto expressions = function_expressions{input, lambda_declarations, scopes, names,
-                                                  scan.identifiers(), scan.source_tokens(),
-                                                  expression_options};
-    context.function_expression_names = &expressions.source_names();
-    expression_options.capture_free_lambdas = &expressions.capture_free();
-    const auto code_begin = code_begin_index(source);
-    const auto top_index = prologue ? prologue->end : code_begin;
-    auto writer = program_writer{output, source, input, regions, layout, top_index};
-    writer.write_preamble(leading_end, code_begin, prologue);
-    // What is emitted with the type declarations.
-    auto early = early_definitions{input, heads, forms, neighbors, scopes, bindings,
-                                   expression_options, static_cast<std::uint32_t>(code_begin)};
-    writer.write_type_declarations(early, forms, heads);
-
-    // The order of the rest of the output.
-    auto graph = piece_graph{input, source, cpp1, scopes, bindings, scan, neighbors,
-                             layout, heads, forms, early, expressions, context,
-                             expression_options, returns_space, options.header_guard, top_index,
-                             writer.tail_index()};
-    writer.write_pieces(graph, forms);
-    writer.write_tail();
-    if (!options.header_guard.empty()) output.add_raw("\n#endif\n");
-    auto text = substitute_function_expressions(output.take(), [&](const std::string& name) {
-        return graph.lambda(name);
-    });
-    // A UFCS call that calls no function object is a lambda.
-    replace_ufcs_objects(text, [](std::string_view) { return std::string{}; });
-    // The runtime header of an experiment that the text uses, such as
-    // `cpp2checked.h` for a `cpp2::checked_*` call, follows `cpp2util.h`.
+// Includes the runtime header of each experiment that `text` uses, as
+// `cpp2checked.h` for a `cpp2::checked_*` call, after `cpp2util.h`.
+auto add_runtime_headers(line_text& text, const translation_options& options, bool hoists_try)
+    -> void {
     const auto add_runtime_header = [&](std::string_view header) {
         constexpr auto runtime = std::string_view{"#include \"cpp2util.h\"\n"};
         auto added = false;
@@ -1225,28 +1118,28 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
             added = true;
         });
     };
+    const auto uses = [&](std::string_view name) {
+        return std::ranges::any_of(text.pieces(), [&](const auto& piece) {
+            return piece.text.find(name) != std::string::npos;
+        });
+    };
     if (options.checked_arithmetic &&
-        std::any_of(text.pieces().begin(), text.pieces().end(), [](const auto& piece) {
-            return piece.text.find("cpp2::checked_") != std::string::npos ||
-                piece.text.find("cpp2::wrapping_") != std::string::npos ||
-                piece.text.find("arithmetic_safety") != std::string::npos;
-        })) {
+        (uses("cpp2::checked_") || uses("cpp2::wrapping_") || uses("arithmetic_safety"))) {
         add_runtime_header("cpp2checked.h");
     }
-    if (options.experiments.enabled("comprehension") &&
-        std::any_of(text.pieces().begin(), text.pieces().end(), [](const auto& piece) {
-            return piece.text.find("cpp2::comprehend") != std::string::npos;
-        })) {
+    if (options.experiments.enabled("comprehension") && uses("cpp2::comprehend")) {
         add_runtime_header("cpp2comprehension.h");
     }
-    if (try_hoists.count > 0 || (options.experiments.enabled("typed-throws") &&
-                                 std::any_of(text.pieces().begin(), text.pieces().end(), [](const auto& piece) {
-                                     return piece.text.find("cpp2::try_error") != std::string::npos;
-                                 }))) {
+    if (hoists_try || (options.experiments.enabled("typed-throws") && uses("cpp2::try_error"))) {
         add_runtime_header("cpp2try.h");
     }
-    auto lowered = output.finish(text, options.line_directives);
-    for (const auto* lambda : lambda_declarations) {
+}
+
+// Records in `lowered` what the checks on Clang's tree read of the declarations.
+auto record_declarations(lowered_file& lowered, const ir_program& program,
+                         const std::vector<const ir_declaration*>& lambdas,
+                         const initialization_plan& plan) -> void {
+    for (const auto* lambda : lambdas) {
         const auto node = plan.assumed_const.contains(lambda->symbol) ? declaration_node(*lambda)
                                                                        : std::nullopt;
         if (node) lowered.assumed_const.push_back(*node);
@@ -1255,15 +1148,125 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
         if (!declaration.is_noexcept) return;
         if (const auto node = declaration_node(declaration)) lowered.declared_noexcept.push_back(node->span);
     };
-    std::ranges::for_each(lambda_declarations, [&](const auto* lambda) { add_noexcept(*lambda); });
-    ir_detail::visit_declarations(input.declarations, [&](const ir_declaration& declaration) {
+    std::ranges::for_each(lambdas, [&](const auto* lambda) { add_noexcept(*lambda); });
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         add_noexcept(declaration);
         if (declaration.requires_message.empty()) return;
         lowered.constraint_messages.emplace_back(declaration.requires_span, declaration.requires_message);
     });
     std::ranges::sort(lowered.declared_noexcept);
+}
+
+auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_model& scopes,
+                  const name_table& names, const source_text& source, const token_list& tokens,
+                  const translation_options& options, const initialization_plan& plan)
+    -> emit_result {
+    const auto tagged = tagged_source{source, input};
+    // Collects the tags of the text rendered from here on.
+    auto output = lowering_detail::output_builder{options.source_path};
+    const auto guard_opening = options.header_guard.empty() ? std::string{}
+        : "#ifndef " + options.header_guard + "\n#define " + options.header_guard + "\n\n";
+    const auto has_cpp2 = source.has_cpp2() ||
+        options.standard_library != standard_library_mode::inferred;
+    if (!has_cpp2) return pass_through(source, guard_opening);
+
+    // What is known of the program before its declarations are placed.
+    const auto declarations = declaration_index{input};
+    const auto bindings = declaration_bindings{names, input, scopes, options.checked_arithmetic};
+    const auto scan = declaration_scan{input, scopes, tokens};
+    const auto prologue = find_module_prologue(source);
+    const auto code_begin = code_begin_index(source);
+    const auto top_index = prologue ? prologue->end : code_begin;
+    // A declaration may name what a Cpp1 line or directive after the leading
+    // lines declares or includes: one naming, by its first part, a word of
+    // such a line before it other than `std`, which only a header may
+    // declare, or after an `#include` or import there any name but its own
+    // parameters' and those of Cpp2 and the runtime, stays in source order.
+    const auto neighbors = cpp1_neighbors{cpp1, source, scopes, bindings, scan, input,
+                                          static_cast<std::uint32_t>(top_index)};
+    const auto known = program_analyses{input, source, cpp1, scopes, bindings, scan, neighbors};
+    // Function expressions are rendered where they are used, not as
+    // declarations: the passes read the program's other declarations
+    // (`ir_detail::emitted_declarations`).
+    const auto expressions = function_expression_index{input, scopes, names, scan.source_tokens()};
+    const auto lazy_objects = lazy_objects_of(input, options.experiments);
+    // The inline namespace of the named return structs of namespace functions.
+    const auto file_tag = file_name_tag(options.source_path, source.data());
+    const auto returns_space = file_tag.empty() ? std::string{} : "cpp2_returns_" + file_tag;
+    const auto unplaced = lowering_context{
+        .checks = {.division_by_zero = options.check_division_by_zero,
+                   .subscripts = options.check_subscripts,
+                   .null_dereference = options.check_null_dereference,
+                   .comparisons = options.check_comparisons,
+                   .arithmetic = options.checked_arithmetic},
+        .experiments = options.experiments,
+        .lazy_objects = &lazy_objects,
+        .names = &names,
+        .bindings = &bindings,
+        .decided = options.decided ? &*options.decided : nullptr,
+        .declarations = &declarations,
+        .guided_types = &cpp1.deduction_guides,
+        .program = &input,
+        .named_return_space = returns_space};
+
+    // Where each declaration is emitted and in which forms.
+    const auto layout = program_layout{known, unplaced};
+    const auto context = [&] {
+        auto result = unplaced;
+        result.alias_decisions = &layout.aliases();
+        return result;
+    }();
+    auto try_hoists = try_hoisting{};
+    const auto expression_options = [&] {
+        auto result = lowering_options{};
+        result.context = &context;
+        result.scopes = &scopes;
+        result.plan = &plan;
+        result.out_arguments = &plan.out_arguments;
+        result.placement = &layout.placement;
+        result.capture_free_lambdas = &expressions.capture_free();
+        result.inline_definitions = !options.header_guard.empty();
+        if (options.experiments.enabled("try-operator")) result.try_hoists = &try_hoists;
+        return result;
+    }();
+    const auto heads = type_heads{known, layout};
+    const auto early = early_definitions{known, layout, heads, static_cast<std::uint32_t>(code_begin)};
+    const auto forms = declaration_forms{known, layout, heads, early, expression_options};
+    // A function or object named as a type may need its own type defined, a
+    // cycle that error explains.
+    auto order_errors = check_values_as_types(input, bindings, declarations);
+    auto graph = piece_graph{known, layout, early, forms, expressions, expression_options,
+                             options.header_guard, top_index, order_errors.empty()};
+    const auto add_errors = [&](const std::vector<diagnostic>& errors) {
+        order_errors.insert(order_errors.end(), errors.begin(), errors.end());
+    };
+    add_errors(graph.cycle_errors());
+    add_errors(check_deduced_constants(input, bindings, scopes));
+    add_errors(check_incomplete_type_evaluations(input, bindings, layout, expressions, context));
+
+    // Phases follow upstream: type declarations, then type definitions and
+    // function declarations in source order, then function definitions.
+    // Trailing Cpp1 text follows the third.
+    if (prologue) output.add_raw("module;\n");
+    write_opening(output, options, guard_opening);
+    const auto leading_end =
+        write_includes(output, source, generated_includes_of(input, source, tokens, options));
+    auto writer = program_writer{output, source, input, cpp1.regions, layout, top_index};
+    writer.write_preamble(leading_end, code_begin, prologue);
+    writer.write_type_declarations(early, forms);
+    auto macros = changed_macros{source, cpp1, neighbors, bindings, top_index};
+    writer.write_pieces(graph, macros, order_errors);
+    writer.write_tail();
+    if (!options.header_guard.empty()) output.add_raw("\n#endif\n");
+    auto text = substitute_function_expressions(output.take(), [&](const std::string& name) {
+        return graph.lambda(name);
+    });
+    call_ufcs_lambdas(text);
+    add_runtime_headers(text, options, try_hoists.count > 0);
+    auto lowered = output.finish(text, options.line_directives);
+    record_declarations(lowered, input, expressions.lambdas(), plan);
     auto cpp1_text = lowered.text;
-    return {std::move(cpp1_text), std::move(lowered), std::move(graph.order_diagnostics)};
+    return {std::move(cpp1_text), std::move(lowered), std::move(order_errors)};
 }
 
 }

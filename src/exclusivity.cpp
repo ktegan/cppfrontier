@@ -132,34 +132,17 @@ class exclusivity_checker final {
 public:
     explicit exclusivity_checker(const check_input& input)
         : input_{input}, program_{input.program}, tokens_{input.tokens}, scopes_{input.scopes},
-          facts_{*input.types} {
-        ir_detail::visit_declarations(program_.declarations, [&](const ir_declaration& value) {
-            if (!is_function_expression_name(value.name)) declarations_.push_back(&value);
-        });
-    }
+          facts_{*input.types} {}
 
     auto check() -> std::vector<diagnostic> {
-        auto result = std::vector<diagnostic>{};
-        // A generated member may share its source member's body, which is checked once.
-        auto checked = std::set<const function_body*>{};
-        ir_detail::visit_declarations(program_.declarations,
-            [&](const ir_declaration& declaration) {
-                const auto body = declaration.function_statements &&
-                    checked.insert(declaration.function_statements.get()).second;
-                const auto entity = entity_of(declaration);
-                const auto instantiated = entity && facts_.contexts(*entity).size() > 1;
-                const auto run = [&](context_id context) {
-                    context_ = context;
-                    instantiated_ = instantiated;
-                    member_calls_.clear();
-                    check(declaration, body);
-                    return std::exchange(diagnostics_, {});
-                };
-                const auto found = entity ? for_each_instantiation(facts_, *entity, run)
-                                          : run(pattern_context);
-                result.insert(result.end(), found.begin(), found.end());
-            });
-        return result;
+        return typed_entities{program_}.check_each(facts_, [](const ir_declaration&) { return true; },
+                                                   [&](const bound_declaration& bound) {
+            context_ = bound.context;
+            instantiated_ = bound.instantiated;
+            member_calls_.clear();
+            check(bound.declaration, bound.body);
+            return std::exchange(diagnostics_, {});
+        });
     }
 
 private:
@@ -168,12 +151,9 @@ private:
     const token_list& tokens_;
     const scope_model& scopes_;
     const facts& facts_;
-    // The declarations other than function expressions.
-    std::vector<const ir_declaration*> declarations_;
     // The context the facts are read in.
     context_id context_ = pattern_context;
-    // Whether the code is checked in instantiations too, of which a context
-    // that does not know a fact leaves it to the one that does.
+    // `bound_declaration::instantiated`.
     bool instantiated_ = false;
     // For each text, by its place, since an interpolated one is a temporary, the
     // tokens that begin the callee of a call of a member function on the implicit
@@ -187,21 +167,6 @@ private:
     // The captures of the function expression being checked, each an object
     // of its own.
     std::map<std::string, scope_entry, std::less<>> captures_;
-
-    // The declaration whose contexts the code of `declaration` is bound in:
-    // a function expression's is the innermost declaration it is written in.
-    [[nodiscard]] auto entity_of(const ir_declaration& declaration) const -> std::optional<cpp2_ref> {
-        if (!is_function_expression_name(declaration.name)) return declaration_node(declaration);
-        const auto contains = [](source_span outer, source_span inner) {
-            return outer.begin <= inner.begin && inner.end <= outer.end;
-        };
-        const ir_declaration* found = nullptr;
-        for (const auto* value : declarations_) {
-            if (value->span.begin.column >= generated_column || !contains(value->span, declaration.span)) continue;
-            if (found == nullptr || contains(found->span, value->span)) found = value;
-        }
-        return found != nullptr ? declaration_node(*found) : std::nullopt;
-    }
 
     // The type of `node` in this context, or null.
     [[nodiscard]] auto type_at(const std::optional<cpp2_ref>& node) const -> const type_info* {
@@ -955,7 +920,7 @@ private:
         -> std::vector<std::optional<passing>> {
         auto result = std::vector<std::optional<passing>>{};
         if (object) result.push_back(callee.object);
-        result.insert(result.end(), callee.parameters.begin(), callee.parameters.end());
+        for (const auto& parameter : callee.parameters) result.push_back(parameter.how);
         return result;
     }
 

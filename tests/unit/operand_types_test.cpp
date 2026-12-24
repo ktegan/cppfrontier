@@ -2,6 +2,7 @@
 #include <cppfrontier/translator.hpp>
 
 #include "../../src/check/runner.hpp"
+#include "../../src/unit_check.hpp"
 #include "../../src/scope_model.hpp"
 #include "../support/fake_facts.hpp"
 

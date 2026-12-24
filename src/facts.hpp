@@ -4,9 +4,6 @@
 
 #include <cppfrontier/lowered.hpp>
 
-#include "check/check.hpp"
-
-#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -19,6 +16,8 @@
 // instantiation. Checks read it without depending on the compiler.
 
 namespace cppfrontier {
+
+class facts;
 
 using type_ref = std::uint32_t;
 using decl_ref = std::uint32_t;
@@ -145,45 +144,51 @@ struct callee_body final {
     context_id context = pattern_context;
 };
 
-// The function a call resolves to.
-struct callee_info final {
-    decl_ref function{};
-    std::vector<passing> parameters;
-    std::vector<type_ref> parameter_types;
-    // How a non-static member function other than a constructor takes its
-    // object, `this`: `in` when it is const, `move` when it is `&&`-qualified,
-    // else `inout`. `parameters` does not hold it.
-    std::optional<passing> object;
-    // A UFCS call that resolves to a member function.
-    bool member = false;
-    // `[[clang::lifetimebound]]` on the object and on each parameter.
-    bool object_lifetimebound = false;
-    std::vector<bool> lifetimebound;
-    // `[[cpp2::takes_ownership]]` on each parameter: the callee ends the
-    // lifetime of what its pointer argument points to, now or through the
-    // owner it makes.
-    std::vector<bool> takes_ownership;
-    // `[[clang::reinitializes]]` on the member function and
-    // `[[cpp2::reinitializes]]` on each parameter: the callee gives the
-    // object or the argument a new value whatever the old one was.
-    bool reinitializes_object = false;
-    std::vector<bool> reinitializes;
-    // For each parameter, the operands that keep a borrow of its argument
+// How a function that a call resolves to takes one argument.
+struct parameter_info final {
+    passing how = passing::in;
+    type_ref type{};
+    // `[[clang::lifetimebound]]`.
+    bool lifetimebound = false;
+    // `[[cpp2::takes_ownership]]`: the callee ends the lifetime of what its
+    // pointer argument points to, now or through the owner it makes.
+    bool takes_ownership = false;
+    // `[[cpp2::reinitializes]]`: the callee gives the argument a new value
+    // whatever the old one was.
+    bool reinitializes = false;
+    // For a constructor's, whether the object it makes may keep a borrow of
+    // its argument when its body does not say.
+    bool may_keep = false;
+    // The operands that keep a borrow of its argument
     // (`[[clang::lifetime_capture_by]]`, which the default borrow rules write
     // for a standard container's insertion of a borrow): `captured_by_object` for the
     // object, else a parameter's index.
-    std::vector<std::vector<std::int32_t>> captured_by;
+    std::vector<std::int32_t> captured_by;
     static constexpr std::int32_t captured_by_object = -1;
     // For a forwarding parameter of a member that a rule marks
     // `clang::lifetime_capture_by(this)` as a whole, the `value_type` of the
     // object's class: the object keeps an element made from the argument,
     // as `insert(K&&)` of a `std::flat_set<std::string_view>` given a
     // `std::string` does.
-    std::vector<std::optional<type_ref>> captured_as;
+    std::optional<type_ref> captured_as;
+};
+
+// The function a call resolves to.
+struct callee_info final {
+    decl_ref function{};
+    std::vector<parameter_info> parameters;
+    // How a non-static member function other than a constructor takes its
+    // object, `this`: `in` when it is const, `move` when it is `&&`-qualified,
+    // else `inout`. `parameters` does not hold it.
+    std::optional<passing> object;
+    // A UFCS call that resolves to a member function.
+    bool member = false;
+    // `[[clang::lifetimebound]]` on the object.
+    bool object_lifetimebound = false;
+    // `[[clang::reinitializes]]` on the member function: the callee gives the
+    // object a new value whatever the old one was.
+    bool reinitializes_object = false;
     bool constructor = false;
-    // For each parameter of a constructor, whether the object it makes may
-    // keep a borrow of its argument when its body does not say.
-    std::vector<bool> may_keep;
     // A function whose body Clang has is a coroutine: its result keeps the
     // objects its reference parameters bind, and what its pointer and borrow
     // parameters refer into, in its frame.
@@ -211,6 +216,11 @@ struct callee_info final {
     // The context the callee's body is bound in: its instantiation's, or
     // else the pattern's.
     context_id context = pattern_context;
+
+    // The parameter `index`, or null when there is none.
+    [[nodiscard]] auto parameter(std::size_t index) const -> const parameter_info* {
+        return index < parameters.size() ? &parameters[index] : nullptr;
+    }
 };
 
 // The element `[1]` that a subscript `x[1]` through `callee` (none for a
@@ -414,39 +424,5 @@ private:
     // The declarations read, with their nodes as this file's.
     mutable std::map<decl_ref, decl_info> decls_;
 };
-
-// A Cpp2 declaration of a file of the unit: its node, in file 0 as that
-// file's program has it, with that program and the facts of its checks.
-struct unit_declaration final {
-    const ir_program& program;
-    const facts& types;
-    cpp2_ref node;
-};
-
-// The Cpp2 declaration of `declaration`, in any file of `input.unit`, as a
-// header's; without a unit, in the checked file.
-[[nodiscard]] auto unit_declaration_of(const check_input& input, decl_ref declaration)
-    -> std::optional<unit_declaration>;
-
-// The diagnostics `check(context)` reports in each context of `entity`, each
-// (position, code) once. A diagnostic first reported in an instantiation
-// names it.
-[[nodiscard]] auto for_each_instantiation(const facts& known, const cpp2_ref& entity, auto&& check)
-    -> std::vector<diagnostic> {
-    auto result = std::vector<diagnostic>{};
-    for (const auto context : known.contexts(entity)) {
-        for (auto&& value : check(context)) {
-            const auto seen = std::any_of(result.begin(), result.end(), [&](const diagnostic& other) {
-                return other.span.begin == value.span.begin && other.code == value.code;
-            });
-            if (seen) continue;
-            if (context != pattern_context) {
-                value.message += " (in `" + known.context_name(context) + "`)";
-            }
-            result.push_back(std::move(value));
-        }
-    }
-    return result;
-}
 
 }

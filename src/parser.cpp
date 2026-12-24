@@ -772,10 +772,9 @@ private:
 
     // The comma-separated arguments between the `<` at `open` and the `>` or
     // `>>` at `close`; the `>`s of a `>>` other than the last close lists in
-    // the last argument, and where each is written. An empty argument is an error.
-    auto consume_metaclass_arguments(std::size_t open, std::size_t close,
-                                     std::vector<std::string>& output,
-                                     std::vector<source_span>& spans) -> void {
+    // the last argument. An empty argument is an error.
+    auto consume_metafunction_arguments(std::size_t open, std::size_t close, metafunction_use& output)
+        -> void {
         auto next = open + 1;
         auto empty = std::optional<std::size_t>{};
         for (auto [begin, end] : context_.top_level_items(
@@ -783,9 +782,10 @@ private:
             if (begin >= close) break;
             end = std::min(end, close);
             if (begin != next && !empty) empty = next;
-            output.push_back(syntax_text(begin, end) +
-                             std::string(end == close ? token_at(close).text.size() - 1 : 0, '>'));
-            spans.push_back({token_at(begin).span.begin, token_at(end - 1).span.end});
+            output.arguments.push_back(
+                {syntax_text(begin, end) +
+                     std::string(end == close ? token_at(close).text.size() - 1 : 0, '>'),
+                 {token_at(begin).span.begin, token_at(end - 1).span.end}});
             next = end + 1;
         }
         if (next <= close && close > open + 1 && !empty) empty = next;
@@ -796,7 +796,7 @@ private:
         }
     }
 
-    auto consume_metaclass(declaration& output) -> bool {
+    auto consume_metafunction(declaration& output) -> bool {
         if (at_eof() || token_at(index_).text != "@") return false;
         if (!output.template_parameters.empty()) {
             add_diagnostic("metaclass-after-template-parameters", token_at(index_).span,
@@ -812,13 +812,11 @@ private:
             add_diagnostic("missing-metaclass", token_at(index_).span, "expected metaclass name after '@'");
             return false;
         }
-        const auto& metaclass = token_at(index_).text;
-        output.metaclasses.push_back(metaclass);
-        output.metaclass_spans.push_back({token_at(index_ - 1).span.begin, token_at(index_).span.end});
-        output.metaclass_arguments.emplace_back();
-        output.metaclass_argument_spans.emplace_back();
+        const auto& name = token_at(index_).text;
+        output.metafunctions.push_back(
+            {name, {token_at(index_ - 1).span.begin, token_at(index_).span.end}, {}});
         ++index_;
-        // Metaclass arguments, such as `@enum<u8>`, `@struct<noforward>` and
+        // Arguments, such as `@enum<u8>`, `@struct<noforward>` and
         // `@autodiff<"order=2">`, follow the name directly. As upstream, a list
         // after a space, or containing ':', is the type's template parameters.
         const auto& name_end = token_at(index_ - 1).span.end;
@@ -830,8 +828,7 @@ private:
             if (close && std::none_of(tokens_.begin() + static_cast<std::ptrdiff_t>(open),
                                       tokens_.begin() + static_cast<std::ptrdiff_t>(*close),
                                       [](const token& value) { return value.text == ":"; })) {
-                consume_metaclass_arguments(open, *close, output.metaclass_arguments.back(),
-                                            output.metaclass_argument_spans.back());
+                consume_metafunction_arguments(open, *close, output.metafunctions.back());
                 index_ = *close + 1;
             }
         }
@@ -840,8 +837,8 @@ private:
             token_at(index_).span.begin.line == token_at(index_ - 1).span.end.line &&
             token_at(index_).span.begin.column == token_at(index_ - 1).span.end.column) {
             add_diagnostic("metaclass-parentheses", token_at(index_).span,
-                           "a metafunction takes no '()': write '@" + metaclass +
-                               "', or '@" + metaclass + "<arguments>' to pass arguments");
+                           "a metafunction takes no '()': write '@" + name +
+                               "', or '@" + name + "<arguments>' to pass arguments");
             for (auto depth = 0; !at_eof(); ++index_) {
                 depth += token_at(index_).text == "(" ? 1 : token_at(index_).text == ")" ? -1 : 0;
                 if (depth == 0) {
@@ -850,7 +847,7 @@ private:
                 }
             }
         }
-        // `name: @struct <T: type> type`: template parameters may follow the metaclasses.
+        // `name: @struct <T: type> type`: template parameters may follow the metafunctions.
         if (!at_eof() && token_at(index_).text == "<" && output.template_parameters.empty() &&
             !consume_template_parameters(output)) {
             return false;
@@ -866,10 +863,7 @@ private:
                            "(temporary alpha limitation) metafunctions are currently not "
                            "supported on namespaces, only on types");
             output.kind = declaration_kind::namespace_node;
-            output.metaclasses.clear();
-            output.metaclass_spans.clear();
-            output.metaclass_arguments.clear();
-            output.metaclass_argument_spans.clear();
+            output.metafunctions.clear();
             ++index_;
         }
         // `x: @m int = 0` is an object, which reflection reports.
@@ -1071,7 +1065,7 @@ private:
             namespace_, output.kind == declaration_kind::namespace_node ? &output : namespace_);
         const auto reported = std::exchange(this_reported_, false);
         const auto in_trait = std::exchange(in_trait_, context_.experiment_enabled("trait") &&
-            std::ranges::find(output.metaclasses, "trait") != output.metaclasses.end());
+            has_metafunction(output, "trait"));
         const auto result = parse_member_list(output, open);
         in_trait_ = in_trait;
         namespace_ = enclosing;
@@ -1226,7 +1220,7 @@ private:
             split_colon_equals();
             // Only an enumerator, `name;`, omits the ':'.
             if (!at_eof() && token_at(index_).text != ":" && token_at(index_).text != ";") {
-                if ((has_metaclass(output, "enum") || has_metaclass(output, "flag_enum")) &&
+                if ((has_metafunction(output, "enum") || has_metafunction(output, "flag_enum")) &&
                     (token_at(index_).text == "}" || is_declaration_name(token_at(index_)))) {
                     add_diagnostic("missing-semicolon", token_at(name).span,
                                    "expected ';' after the enumerator '" +
@@ -1286,7 +1280,7 @@ private:
                 else if (token_at(index_).text == "throws") consume_throws(*member);
                 else if (token_at(index_).text == "noexcept") consume_noexcept(*member);
                 else if (is_contract_start(index_)) complete = consume_contract(*member);
-                else if (token_at(index_).text == "@") complete = consume_metaclass(*member);
+                else if (token_at(index_).text == "@") complete = consume_metafunction(*member);
                 else if (token_at(index_).text == "(" &&
                          member->kind != declaration_kind::function) {
                     complete = consume_parameters(*member);
@@ -1751,7 +1745,7 @@ private:
     // alias whose `==` is at the cursor.
     auto diagnose_alias_modifier(const declaration& output) -> void {
         if (output.kind == declaration_kind::type &&
-            (output.is_final || !output.metaclasses.empty())) {
+            (output.is_final || !output.metafunctions.empty())) {
             add_diagnostic("type-alias-modifier", token_at(index_).span,
                            "'==' declares a type alias, which cannot be 'final' or have "
                            "metafunctions - write '= { ... }' to define a type");
@@ -1902,7 +1896,7 @@ private:
             else if (token_at(index_).text == "throws") consume_throws(*output);
             else if (token_at(index_).text == "noexcept") consume_noexcept(*output);
             else if (is_contract_start(index_)) complete = consume_contract(*output);
-            else if (token_at(index_).text == "@") complete = consume_metaclass(*output);
+            else if (token_at(index_).text == "@") complete = consume_metafunction(*output);
             else if (token_at(index_).text == "(" &&
                      output->kind != declaration_kind::function) {
                 complete = consume_parameters(*output);

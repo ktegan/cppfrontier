@@ -15,9 +15,9 @@ class checker final {
 public:
     explicit checker(const check_input& input) : facts_{*input.types}, texts_{input} {}
 
-    auto check(const ir_program& program) -> std::vector<diagnostic> {
-        return texts_.each_declaration(program, [&](const ir_declaration& declaration, bool body,
-                                                    std::vector<diagnostic>& found) {
+    auto check() -> std::vector<diagnostic> {
+        return texts_.each_declaration([&](const ir_declaration& declaration, bool body,
+                                           std::vector<diagnostic>& found) {
             if (declaration.is_generated || declaration.kind != declaration_kind::function) return;
             const auto returns = !declaration.error_type.empty();
             if (!declaration.function_statements) {
@@ -74,7 +74,7 @@ private:
 
 auto check_typed_throws(const check_input& input, std::vector<diagnostic>& diagnostics) -> void {
     if (input.types == nullptr) return;
-    const auto found = checker{input}.check(input.program);
+    const auto found = checker{input}.check();
     diagnostics.insert(diagnostics.end(), found.begin(), found.end());
 }
 

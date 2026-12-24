@@ -1,12 +1,9 @@
 #include "preamble.hpp"
 
-#include "binder.hpp"
-#include "decide.hpp"
-#include "declared_noexcept.hpp"
-#include "delete_through_base.hpp"
-#include "unknown_holder.hpp"
 #include "diag.hpp"
 #include "diagnostic_collector.hpp"
+#include "finish_parse.hpp"
+#include "unit_sources.hpp"
 
 #include <clang/AST/ASTConsumer.h>
 #include <clang/AST/Decl.h>
@@ -263,8 +260,8 @@ class check_consumer final : public ASTConsumer {
 public:
     check_consumer(CompilerInstance& instance, diag_translator& translator, const lowered_unit& lowered,
                    const document_check_options& options, std::exception_ptr& error, parse_outcome& outcome)
-        : instance_{instance}, translator_{translator}, lowered_{lowered}, options_{options}, error_{error},
-          outcome_{outcome} {}
+        : instance_{instance}, translator_{translator}, lowered_{lowered},
+          unit_{instance.getSourceManager(), lowered}, options_{options}, error_{error}, outcome_{outcome} {}
 
     // Whether `options_.stop` ends the parse.
     auto stop() -> bool {
@@ -300,20 +297,8 @@ public:
     void HandleTranslationUnit(ASTContext& context) override {
         if (stop()) return;
         contain_exception(error_, [&] {
-            if (options_.decided && context.getDiagnostics().hasErrorOccurred()) {
-                translator_.translate(context, instance_.getSema());
-                auto decided = decide(context, instance_.getSema(), lowered_, translator_.error_places(),
-                                      *options_.decided, outcome_.sites);
-                if (decided != *options_.decided) {
-                    outcome_.next = std::move(decided);
-                    return;
-                }
-            }
-            report_unknown_holders(context, lowered_);
-            report_declared_noexcept(instance_.getSema(), lowered_);
-            report_delete_through_base(context, lowered_);
-            translator_.translate(context, instance_.getSema());
-            if (options_.analyze) options_.analyze(*bind_facts(lowered_, context));
+            outcome_.next = finish_parse(context, instance_.getSema(), lowered_, translator_, options_.decided,
+                                         options_.analyze, outcome_.sites);
         });
     }
 
@@ -324,7 +309,7 @@ public:
         // have no location; its name has.
         const auto begin = declaration->getBeginLoc();
         const auto location = sources.getExpansionLoc(begin.isValid() ? begin : declaration->getLocation());
-        if (!sources.isWrittenInMainFile(location)) return !lowered_header(sources, sources.getFileID(location));
+        if (!sources.isWrittenInMainFile(location)) return !unit_.contains(location);
         const auto line = sources.getPresumedLineNumber(location);
         return std::ranges::none_of(options_.bodies, [&](const auto& lines) {
             return lines.first <= line && line <= lines.second;
@@ -335,6 +320,7 @@ private:
     CompilerInstance& instance_;
     diag_translator& translator_;
     const lowered_unit& lowered_;
+    unit_sources unit_;
     const document_check_options& options_;
     std::exception_ptr& error_;
     parse_outcome& outcome_;
@@ -353,18 +339,6 @@ private:
             if (including == sources.getMainFileID()) return offset;
             file = including;
         }
-    }
-    std::map<FileID, bool> lowered_headers_;
-
-    [[nodiscard]] auto lowered_header(const SourceManager& sources, FileID file) -> bool {
-        const auto [found, added] = lowered_headers_.try_emplace(file, false);
-        if (!added) return found->second;
-        const auto entry = sources.getFileEntryRefForID(file);
-        found->second = entry && std::ranges::any_of(lowered_.headers, [&](const lowered_file& header) {
-            const auto path = sources.getFileManager().getOptionalFileRef(header.path);
-            return path && &path->getFileEntry() == &entry->getFileEntry();
-        });
-        return found->second;
     }
 };
 
@@ -536,7 +510,7 @@ auto document_checker::check(const lowered_unit& lowered, const std::string& pat
     auto file_system = llvm::IntrusiveRefCntPtr<llvm::vfs::FileSystem>{};
     auto invocation = session_->invocation(lowered.main.text, path, files, {"-fsyntax-only"}, translator,
                                            file_system);
-    if (!invocation) return translator.results();
+    if (!invocation) return compile_results(translator, *session_, false);
     invocation->getLangOpts().PCHInstantiateTemplates = true;
     const auto main = std::filesystem::absolute(path).string();
     auto buffer = llvm::MemoryBuffer::getMemBufferCopy(lowered.main.text, main);
@@ -615,8 +589,7 @@ auto document_checker::check(const lowered_unit& lowered, const std::string& pat
     state.declared =
         lowered.main.text.substr(0, definitions ? declarations_end(lowered.main.text, *definitions) : 0);
     state.declared_files = files;
-    auto result = reporter.results();
-    result.compiled = compiled;
+    auto result = compile_results(reporter, *session_, compiled);
     result.next = std::move(outcome.next);
     result.sites = std::move(outcome.sites);
     return result;

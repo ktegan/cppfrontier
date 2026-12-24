@@ -56,12 +56,8 @@ struct lowering_context final {
     // `translation_options::decided`: the definite last uses passed without a move.
     const decisions* decided = nullptr;
 
-    // Lowering's tables of the program, each set once it is built.
     // The declarations by symbol.
     const declaration_index* declarations = nullptr;
-    // For each function expression, by name, the names in its source.
-    const std::map<std::string, std::set<std::string>, std::less<>>* function_expression_names =
-        nullptr;
     // Whether each type-scope object alias is defined out of line.
     const std::map<const ir_declaration*, std::optional<bool>>* alias_decisions = nullptr;
     // The class templates that a Cpp1 line declares a deduction guide for,

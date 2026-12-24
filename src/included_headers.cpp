@@ -17,13 +17,7 @@
 
 namespace cppfrontier {
 
-namespace {
-
-// As a Cpp1 compiler's limit on nested `#include`s.
-constexpr auto max_include_depth = std::size_t{200};
-
-// The key of the file at `path`, the same for each spelling of its path.
-auto canonical_key(const std::string& path) -> std::string {
+auto canonical_path(const std::string& path) -> std::string {
     auto error = std::error_code{};
     const auto absolute = std::filesystem::absolute(path, error);
     auto canonical = std::filesystem::weakly_canonical(absolute, error);
@@ -31,21 +25,22 @@ auto canonical_key(const std::string& path) -> std::string {
     return canonical.lexically_normal().string();
 }
 
+namespace {
+
+// As a Cpp1 compiler's limit on nested `#include`s.
+constexpr auto max_include_depth = std::size_t{200};
+
 auto position_key(const std::string& path, source_position at) -> std::string {
     return path + "(" + std::to_string(at.line) + "," + std::to_string(at.column) + ")";
-}
-
-auto before(const source_position& left, const source_position& right) -> bool {
-    return left.line != right.line ? left.line < right.line : left.column < right.column;
 }
 
 // Whether one of `spans`, which are sorted and do not overlap, holds `at`.
 auto inside(const std::vector<source_span>& spans, const source_position& at) -> bool {
     const auto next = std::upper_bound(spans.begin(), spans.end(), at,
         [](const source_position& value, const source_span& span) {
-            return before(value, span.begin);
+            return value < span.begin;
         });
-    return next != spans.begin() && !before(std::prev(next)->end, at);
+    return next != spans.begin() && at <= std::prev(next)->end;
 }
 
 }
@@ -154,7 +149,7 @@ auto whole_file_guard(const source_text& source) -> std::optional<std::pair<std:
 }
 
 auto included_headers::enter_input(const std::string& path) -> void {
-    open_.push_back(&(reading_[canonical_key(path)] = open_file{path}));
+    open_.push_back(&(reading_[canonical_path(path)] = open_file{path}));
 }
 
 auto included_headers::report_cycle_uses(const open_file& file, const source_text& source,
@@ -201,14 +196,14 @@ auto included_headers::report_cycle_uses(const open_file& file, const source_tex
         }
     });
     std::sort(templates.begin(), templates.end(), [](const auto& left, const auto& right) {
-        return before(left.begin, right.begin);
+        return left.begin < right.begin;
     });
     auto outermost = std::vector<source_span>{};
     for (const auto& span : templates) {
-        if (outermost.empty() || before(outermost.back().end, span.begin)) {
+        if (outermost.empty() || outermost.back().end < span.begin) {
             outermost.push_back(span);
         }
-        else if (before(outermost.back().end, span.end)) {
+        else if (outermost.back().end < span.end) {
             outermost.back().end = span.end;
         }
     }
@@ -310,7 +305,7 @@ auto included_headers::include(const source_text& source, const ir_program& prog
         // A file found that cannot be read ends the search, as in a compiler.
         auto unreadable = std::string{};
         for (const auto& candidate : paths) {
-            const auto key = canonical_key(candidate);
+            const auto key = canonical_path(candidate);
             if (const auto open = reading_.find(key); open != reading_.end()) {
                 report_cycle_uses(open->second, source, program, tokens, diagnostics);
                 path = candidate;
@@ -355,7 +350,7 @@ auto included_headers::include(const source_text& source, const ir_program& prog
                    std::to_string(max_include_depth) + " headers");
             continue;
         }
-        const auto key = canonical_key(path);
+        const auto key = canonical_path(path);
         const auto header_index = headers_.size();
         auto& header = headers_.emplace_back();
         header.path = path;

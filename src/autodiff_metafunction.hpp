@@ -9,7 +9,7 @@
 
 namespace cppfrontier {
 
-// `@autodiff`: for each use of the metaclass, in program order, generates the
+// `@autodiff`: for each use of the metafunction, in program order, generates the
 // derivative of each function of the type, and of the functions and types those
 // functions use, as upstream's reflect.h2 does. The derivatives are Cpp2 text
 // parsed into ordinary IR members, so reflection and lowering treat them like

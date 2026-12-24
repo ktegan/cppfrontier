@@ -21,12 +21,12 @@ auto origin_of(const facts& known, const callee_info& callee) -> result_origin {
     result.parameters.resize(callee.parameters.size());
     if (callee.result == result_borrow::nothing || callee.constructor) return result;
     const auto marked = [](std::int32_t operand) { return body_effect::place{operand, 0, "", false}; };
-    const auto bound = std::ranges::any_of(callee.lifetimebound, std::identity{});
+    const auto bound = std::ranges::any_of(callee.parameters, &parameter_info::lifetimebound);
     if (callee.object && (callee.object_lifetimebound || callee.result != result_borrow::derived)) {
         result.object = marked(body_effect::object_operand);
     }
-    for (std::size_t index = 0; index < callee.lifetimebound.size() && index < result.parameters.size(); ++index) {
-        if (callee.lifetimebound[index]) result.parameters[index] = marked(static_cast<std::int32_t>(index));
+    for (std::size_t index = 0; index < callee.parameters.size(); ++index) {
+        if (callee.parameters[index].lifetimebound) result.parameters[index] = marked(static_cast<std::int32_t>(index));
     }
     if (result.object || bound) return result;
     const auto effect = known.effect(callee.function, callee.dispatched);
@@ -99,19 +99,6 @@ auto file_facts::same(type_ref left, type_ref right) const -> bool { return all_
 
 auto file_facts::satisfies(type_ref value, std::string_view concept_name) const -> std::optional<bool> {
     return all_.satisfies(value, concept_name);
-}
-
-auto unit_declaration_of(const check_input& input, decl_ref declaration) -> std::optional<unit_declaration> {
-    if (input.unit == nullptr) {
-        const auto& node = input.types->decl(declaration).cpp2;
-        if (!node) return std::nullopt;
-        return unit_declaration{input.program, *input.types, *node};
-    }
-    auto node = input.unit->all.decl(declaration).cpp2;
-    if (!node || node->file >= input.unit->files.size()) return std::nullopt;
-    const auto& file = input.unit->files[node->file];
-    node->file = 0;
-    return unit_declaration{file.program, file.types, *node};
 }
 
 }

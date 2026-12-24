@@ -163,13 +163,18 @@ The project, its namespace, include paths and targets are named
   (declarators, qualifier order, function and function-pointer types,
   `typename`/`template` for dependent names).
 - `src/check/runner.*`: the check registry, a table of `check` entries in
-  the order they run, and `run_checks`, which runs a phase's entries whose
-  experiment is enabled. A check is a function
+  the order they run, and `run_checks`, which runs a phase's entries that the
+  options enable. A check is a function
   `(const check_input&, std::vector<diagnostic>&) -> void` in its own file,
   declared in `runner.cpp` beside its line in the table, which gives its
-  name, phase, experiment and whether it runs after an error.
-  `drop_restated` removes Clang's diagnostics that a typed error restates
-  at its place or in the function a metafunction generates from the one the
+  name, phase, the options that enable it and whether it runs after an error.
+- `src/unit_check.*` (in `cppfrontier_clang`): the check of a translation unit
+  that `src/main.cpp` and `src/language_server.cpp` share: Clang's settings for
+  the translation options (`session_options_of`), each header's lowered text as
+  a file of the unit (`as_unit_file`), the typed checks of every file
+  (`run_typed_checks`), and their diagnostics among Clang's
+  (`add_typed_diagnostics`). `drop_restated` removes Clang's diagnostics that a
+  typed error restates at its place or in the function a metafunction generates from the one the
   typed error is in, and Clang's `-Wreturn-stack-address` of a return that a
   typed `escaping-borrow` or `owned-address-return` error reports.
 - `src/constraint_checker.cpp`: `check_constraints`, that a type constraint
@@ -182,7 +187,8 @@ The project, its namespace, include paths and targets are named
   in each instantiation.
 - `src/check/typed_entities.hpp`: the entity a declaration's code is bound
   in for the typed checks (a function expression's enclosing declaration),
-  and whether it is a template.
+  whether it is a template, and `check_each`, which runs a check on each
+  declaration in each context its code is bound in.
 - `src/exclusivity.cpp`: `check_exclusivity`, the `exclusivity` experiment's
   typed check that an `inout`, `out` or `move` argument is not used by
   another argument, with the passing of the callee Clang chose.
@@ -198,7 +204,8 @@ The project, its namespace, include paths and targets are named
   callees Clang chose, and checks the pointers given to a parameter marked
   `cpp2::takes_ownership` (`owned-borrow`) and the accesses to one object
   in an expression that a `++` or `--` is unsequenced with
-  (`unsequenced-increment`), summarizing this program's Cpp2 functions from their
+  (`unsequenced-increment`), what a borrow depends on being a `loan`
+  (`src/check/loan.*`), summarizing this program's Cpp2 functions from their
   bodies (a virtual one with the overriders the binder records when they
   are all known).
 - `src/borrow_rules.*`: borrow rules files, which attach the borrow
@@ -238,14 +245,27 @@ The project, its namespace, include paths and targets are named
   IR transforms. Traversal is post-order for declarations; it is not a general
   visitor framework.
 - `src/reflection.cpp`: the metafunction registry (a table of name and
-  applier) and the built-in metafunctions. `@enum`, `@flag_enum`, `@union`
-  and `@adt` generate their members as Cpp2 text like
-  upstream, parsed into ordinary IR members, and unregistered metaclasses are
-  diagnosed. `@newtype`, `@quantity` and `@unit` (experiment `newtype`) do the
-  same; `@unit` makes its type an alias of `cpp2::quantity` from
-  `runtime/cpp2units.h`. A metafunction that replaces data members its type
-  still holds whole, as `@union` its alternatives, records their types in
-  `held_types`, which bind like a data member's.
+  applier) and the order in which types are reflected and completed.
+  Unregistered metaclasses are diagnosed.
+- `src/metafunctions/` (namespace `reflection_detail`): the built-in
+  metafunctions. Each applies to a `metafunction_context`, one type of the
+  `reflection_state` that a program's types share (`metafunction.hpp`). The
+  metafunctions are in `type_rules` (`@struct`, `@copyable`, `@value`'s base
+  `@basic_value`, `@linear` and the like), `ordering`, `interfaces`, `enums`,
+  `sum_types` (`@union`, `@adt`), `distinct_types` (experiment `newtype`) and
+  `delegate`. `@enum`, `@flag_enum`, `@union`, `@adt` and the distinct types
+  generate their members as Cpp2 text like upstream (`generated_text`),
+  parsed into ordinary IR members; `@unit` makes its type an alias of
+  `cpp2::quantity` from `runtime/cpp2units.h`. A metafunction that replaces
+  data members its type still holds whole, as `@union` its alternatives,
+  records their types in `held_types`, which bind like a data member's.
+  What every type goes through is in `special_members` (which it declares,
+  and those generated for it), `value_set` (what `(out this, that)`
+  generates), `member_initialization` and `member_checks`. `type_lookup`
+  finds the declaration a type names before the scope model exists.
+- `src/declaration_rules.*`: the rules on declarations that hold once the
+  metafunctions are applied, as that a function has a body and a virtual one
+  states its return type.
 - `src/generated_members.*`: parses metafunction-generated Cpp2 members into
   IR and maps diagnostics in them back to the source.
 - `src/regex_metafunction.cpp`: the `@regex` pattern parser and the Cpp2
@@ -259,6 +279,11 @@ The project, its namespace, include paths and targets are named
   and add `static_assert` checks as trailing Cpp1 text
   (`ir_declaration::trailing_cpp1`), which lowering emits after every
   function definition.
+- `src/trait_names.hpp`: the names of what `@trait` generates and of what an
+  implementation declares. `src/trait_lookup.*`: what the traits mean for a
+  name or a call at a place in the scope model, as the functions of the
+  traits in scope. `src/clang/trait_phrasing.*`: the wording of what Clang
+  reports about the generated code.
 - `src/autodiff_metafunction.cpp`: `@autodiff`, which generates derivatives
   as Cpp2 text and parses them into IR members before other reflection runs.
 - `src/scope_model.hpp`, `src/scope_model.cpp`: the scope tree (namespace,
@@ -454,7 +479,8 @@ The project, its namespace, include paths and targets are named
     definite last uses (`find_last_uses_with_holders`): the mentions in each
     text with what the known callees make of each (`move`, `inout` and
     lvalue-reference arguments), the uses through the holders mentioned
-    there, the locals whose destructors join, and the types of locals. A
+    there, and the locals whose destructors join. `holder_types.*` says
+    what a type refers to, owns or observes, from the types alone. A
     holder whose type should decide (`decider`) marks its uses; the finder
     (`src/flow/last_use.cpp`) scans again without each set of them and gives
     a last use that only they keep `last_use::holders`, which the renderer
@@ -470,7 +496,9 @@ The project, its namespace, include paths and targets are named
     types.
   - `typed_detail.hpp` (namespace `typed_detail`): what the typed checks
     share: the texts of a declaration, the node of an expression and the
-    type Clang gives it, in each instantiation.
+    type Clang gives it, in each instantiation. `code_facts.hpp` has
+    `code_facts`, the facts of one file in one context, by the expression,
+    name or declaration they are of.
   - `operand_types.cpp`: `check_operand_types`, a registered typed check:
     mixed-sign comparisons, narrowing literals and implicit narrowing,
     division by a literal zero, shift counts, `is std::nullopt_t`, pointers
@@ -499,7 +527,9 @@ The project, its namespace, include paths and targets are named
   client's hooks for each text, join, scope and exit. A path keeps the
   states of its locals in a persistent trie (`local_map`) that paths share
   until they change it, so a join (`join_locals`) visits only the locals
-  its paths change. It also walks the control flow backward
+  its paths change. The walk reports nothing itself: a client decides what
+  a path that ends a function body or a let-else's `else` block means. It
+  also walks the control flow backward
   (`backward_analysis`), finding whether a local may be used later.
   `definite_init.*` is the definite initialization client: deferred
   locals, `out` parameters and named returns. `last_use.*` is the
@@ -559,11 +589,15 @@ The project, its namespace, include paths and targets are named
   qualifies a name of a nested type of a dependent base by that base where
   the type is written (`qualify_dependent_base_types` at the scope of its
   position), as Cpp1 needs it.
-  `function_expressions` renders each function expression as a lambda where
-  it is used, with its captures, and knows which are capture-free.
+  `lowering_options` are what a piece is rendered with, with the groups
+  `declaration_placement` (which declarations are defined late, early or
+  out of their type) and `return_rendering` (how a `return` of the function
+  is written); `declaration_form` is which form of one declaration to
+  render, and does not reach the declarations nested in it.
+  `render_lambda` renders a function expression as a lambda where it is used.
   `declaration_index` finds a declaration by symbol and its enclosing
   declaration, which the decisions below read bindings through.
-  `program_aliases` decides once from bindings (`alias_decider`) whether
+  `decide_aliases` decides once from bindings (`alias_decider`) whether
   each type-scope object alias is defined in the class or declared there
   and defined after all type definitions: out of line when its declared
   type names a type of its outermost type, or its value names a member
@@ -587,6 +621,9 @@ The project, its namespace, include paths and targets are named
   function's result struct is defined after the type
   (`is_named_return_struct_defined_after`) reads the bindings of its named
   return types.
+- `src/function_expression_index.*`: `function_expression_index`, the
+  function that encloses each function expression, and which capture `this`
+  or nothing.
 - `src/layout.hpp`, `src/layout.cpp`: the analyses that decide where each
   declaration is emitted and in which forms. `declaration_scan` indexes the
   source tokens and answers which operator functions a declaration, or a
@@ -637,8 +674,9 @@ The project, its namespace, include paths and targets are named
   declared with its name in its scope, as in the other branch of a
   conditional region.
   `region_chains` gives the directive regions that enclose each line. Each
-  takes the program, scopes, bindings and the analyses before it
-  explicitly, and is built once per program. They read the program's
+  is built once per program, does not change after its constructor, and
+  takes the analyses before it: `program_analyses` groups those that are
+  known before any declaration is placed. They read the program's
   declarations through `ir_detail::emitted_declarations`, which skips the
   declarations that stand for function expressions, rendered where they
   are used.
@@ -649,8 +687,8 @@ The project, its namespace, include paths and targets are named
   without a body, as a pure virtual one, needs what it names only
   declared), using-directives,
   traits, operator calls, macros and runs, and the waits of definitions on
-  constants and deduced functions by bindings, breaks the cycles it can, reports the
-  rest and the macros changed after a use, and sorts the pieces
+  constants and deduced functions by bindings, breaks the cycles it can, describes the
+  rest (`cycle_errors`), and sorts the pieces
   (`sort_by_first_need`). An operator call whose operands' types are not all
   known may call any operator function of its name: its piece follows those
   through one passing piece of no text for the name and need, an operator
@@ -660,9 +698,15 @@ The project, its namespace, include paths and targets are named
   instead those of its functions outside the cycle. A use of an alias
   template instantiates its value, so the operator functions the value
   may call, through nested alias templates, are needs of the user
-  (`piece_graph::operator_targets`), and a `sizeof` or `alignof` of an
+  (`operator_need_finder::targets`), and a `sizeof` or `alignof` of an
   operator call in a signature needs the types of the operator's signature
   complete, as a default argument's call does.
+- `src/operator_needs.*`, `src/ufcs_objects.*`: what the piece graph asks
+  of the operator functions a declaration may call, and of the function
+  objects that UFCS calls outside function bodies call.
+- `src/declaration_checks.*`: the other errors of a program that no order
+  of its declarations compiles, each a function or class that returns its
+  diagnostics.
 - `src/emitter.cpp`: `emit_cpp1` and `emit_program`, which build the
   analyses above in order and write a program: the generated includes, then
   through `program_writer` the preamble, the early phases (using-directives,
@@ -677,9 +721,9 @@ The project, its namespace, include paths and targets are named
 - `src/lowering_context.hpp`: `lowering_context`, the configuration of
   lowering one program: its runtime checks, experiments, lazy objects, name
   table, and lowering's tables of the program
-  (template holds, alias types, alias decisions, the names of function
-  expressions, the Cpp1 deduction guides, the named-return namespace), each
-  set in it once `emit_program` builds it. Every expression renders with it
+  (declarations by symbol, bindings, alias decisions, the Cpp1 deduction
+  guides, the named-return namespace). `emit_program` builds it once, and
+  once more with the alias decisions of `program_layout`. Every expression renders with it
   through `cpp1_expression_options::context`, the type renderer takes it for
   the expressions in a type, and lowering's helpers take it as a parameter.
   An `unsafe` block renders with a copy without checks (`unchecked`). The
@@ -693,8 +737,14 @@ The project, its namespace, include paths and targets are named
   it.
 - `src/language_server.cpp`: in-process document snapshots, symbols,
   diagnostics, go to definition, hover, references, rename, completion and
-  signature help; with `src/lsp.cpp`
-  it is the `cppfrontier_lsp` library. A document's included `.h2` headers
+  signature help; with `src/lsp.cpp` and `src/lsp/`
+  it is the `cppfrontier_lsp` library. It keeps the documents and their
+  checks; what answers a request reads them only through its arguments, in
+  `src/lsp/` (namespace `lsp`): `fact_entries` (what Clang bound each name,
+  type and call to), `line_change` (what an edit changed), `check_result`
+  (a check's result, and one of some bodies merged into the last),
+  `definitions`, `rename`, `completion`, and `source_words` (lines and
+  words). A document's included `.h2` headers
   are searched beside its file and in the `-I` directories of
   `initializationOptions.flags`, and an open document's text is used for a header
   at its path; a change to a document, or to a file at a path that an open
@@ -1010,7 +1060,12 @@ translator and Clang, and none of them includes Clang's:
 - `src/clang/compile.hpp`: `compile_lowered` compiles a `lowered_unit` with a
   `clang_session`, to an object file or syntax only, and returns Clang's
   diagnostics as Cpp2 `diagnostic`s; `compile_options::analyze` gets the
-  translation's `facts` when the parse ends. `src/clang/diag.*`, a
+  translation's `facts` when the parse ends. `finish_parse`
+  (`src/clang/finish_parse.hpp`), which `document_checker` ends a parse with
+  too, decides another round or else reports what Clang does not, translates
+  the diagnostics and binds the facts. `src/clang/unit_sources.*` finds the
+  lowered file of the unit that a location of the parse is in.
+  `src/clang/diag.*`, a
   `DiagnosticConsumer`, prints each type argument with the type printer,
   places a diagnostic in the lowered map (a `CPP2_UFCS` call at its name, a
   copied token by its column), keeps one error per Cpp2 statement or
@@ -1116,23 +1171,23 @@ translator and Clang, and none of them includes Clang's:
   knows about a Cpp2 node in a context, the template pattern or one
   instantiation: its type, value category, callee with parameter passing,
   declaration and pack expansion, and of a type its spelling, ownership and
-  concepts. `std::nullopt` means unknown or dependent.
-  `for_each_instantiation` runs a check in each context of an entity and
-  reports each diagnostic once, naming the instantiation it was first found
-  in. `file_facts` reads the facts of one file, the main file or a header,
+  concepts. `std::nullopt` means unknown or dependent. `file_facts` reads the facts of one file, the main file or a header,
   as that file's program's: its nodes in file 0, and a declaration in
   another file as none of its own.
+- `src/check/unit.hpp`: `unit_declaration_of`, the Cpp2 declaration in any
+  file of the unit of a callee or type, and `for_each_instantiation`, which
+  runs a check in each context of an entity and reports each diagnostic
+  once, naming the instantiation it was first found in.
 - `include/cppfrontier/decisions.hpp`: `decisions`, the lowering choices
   that depend on a callee: the definite last uses to pass without a move
   and the function expressions to make `mutable`, which the decision round
   fills (`translation_options::decided`).
 - `src/check/check.hpp`: `check`, the entry of a check registry: its name,
-  phase (`pre_clang`, or `typed` with `facts`), the experiment that enables
-  it, and the function that reads a `check_input` and edits the
+  phase (`pre_clang`, or `typed` with `facts`), the options that enable it,
+  and the function that reads a `check_input` and edits the
   diagnostics. The registry (`src/check/runner.*`) holds the pre-Clang
   checks and the typed ones. The command line runs the typed phase after
-  binding, building the scope model again only when the phase has a check
-  to run (`has_checks`), on the file's program and on each `.h2` header's,
+  binding, on the file's program and on each `.h2` header's,
   whose diagnostics are the header's. Without Clang, with `-translate-only`, and for a
   translation the translator itself rejects, the typed checks do not run.
 
@@ -1169,7 +1224,7 @@ the example to copy.
   the body of a header's function that the file calls, finds the file
   through `input.unit`: the declaration's node in `unit->all` names the
   file, whose program and facts `unit->files` holds. `unit_declaration_of`
-  (`src/facts.hpp`) gives a declaration's Cpp2 node with its file's program
+  (`src/check/unit.hpp`) gives a declaration's Cpp2 node with its file's program
   and facts. A check asks it whether a callee, type or object is declared
   in the unit, the file or a header, and finds its `ir_declaration` there:
   `check_exclusivity` which callees it checks, `check_operand_types` a
@@ -1484,7 +1539,7 @@ remove exception or RTTI syntax from user source.
   the piece to itself that the graph does not keep (`held_in_piece_`). So is a type-scope constant of deduced type that calls a member function
   of its type, and a definition emitted after the Cpp1 lines whose
   enclosing `#if` tests, or whose body names, a macro that a later
-  `#define` or `#undef` changes (`check_changed_macros`).
+  `#define` or `#undef` changes (`changed_macros`).
   `sort_by_first_need` then places each node where it
   is written or, earlier, before the first node that needs it, a run where
   it is written. A declaration placed before its regions, a Cpp1 using-directive

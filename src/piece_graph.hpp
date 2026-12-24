@@ -8,6 +8,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -21,7 +22,9 @@
 #include "layout.hpp"
 #include "lowering.hpp"
 #include "operator_calls.hpp"
+#include "operator_needs.hpp"
 #include "scope_model.hpp"
+#include "ufcs_objects.hpp"
 
 // The order of the output after the type declarations, for the emitter
 // (emitter.cpp).
@@ -46,7 +49,7 @@ public:
         std::uint32_t line = 0;
         std::uint32_t end_line = 0;
         // For a definition, which follows the declarations unless one needs
-        // it, its index in `definitions`.
+        // it, its index in `definitions_`.
         std::size_t chunk = dependency_graph::none;
         // For a nested type defined after its type, that type.
         const ir_declaration* enclosing = nullptr;
@@ -71,40 +74,31 @@ public:
         }
     };
 
-    piece_graph(const ir_program& input, const source_text& source,
-                const cpp1_model& cpp1, const scope_model& scopes,
-                const declaration_bindings& bindings, const declaration_scan& scan,
-                const cpp1_neighbors& neighbors, const program_layout& layout,
-                const type_heads& heads, const declaration_forms& forms,
-                const early_definitions& early,
-                const function_expressions& expressions, const lowering_context& context,
-                const lowering_options& options, std::string_view returns_space,
-                const std::string& header_guard, std::size_t top_index, std::size_t tail_index);
+    // `top_index` is the index of the first line after the leading lines. With
+    // `reports_cycles`, the cycles that no split breaks are `cycle_errors`.
+    piece_graph(const program_analyses& known, const program_layout& layout,
+                const early_definitions& early, const declaration_forms& forms,
+                const function_expression_index& expressions, const lowering_options& options,
+                const std::string& header_guard, std::size_t top_index, bool reports_cycles);
     piece_graph(const piece_graph&) = delete;
     auto operator=(const piece_graph&) -> piece_graph& = delete;
 
-    // The pieces, and their order.
-    std::vector<output_piece> pieces;
-    // The definitions, in source order: a type defined late, the out-of-line
-    // members of a type, a function not defined in place, an object and a
-    // constant defined late.
-    std::vector<line_chunk> definitions;
-    // A cycle that no split breaks has no order Cpp1 compiles; one is
-    // reported for each set of pieces that need each other.
-    std::vector<diagnostic> order_diagnostics;
-    first_need_order order;
+    [[nodiscard]] auto piece(std::size_t node) const -> const output_piece& { return pieces_[node]; }
+    // The order of the pieces.
+    [[nodiscard]] auto order() const -> const first_need_order& { return order_; }
     // Where piece `node` is placed by its key.
     [[nodiscard]] auto key_of(std::size_t node) const -> const dependency_graph::key& {
         return graph_.key_of(node);
     }
-    // `text` of the piece `value` with its calls of function objects.
-    auto call_ufcs_objects(const output_piece& value, line_text& text) const -> void;
-    // A definition that follows the Cpp1 lines is compiled after them, in
-    // copies of the conditional directives that enclose it: a later `#define`
-    // or `#undef` of a macro that such a directive tests, or that its body
-    // names and an earlier `#define` defines, changes it.
-    // Reports a macro changed before the definition `value`.
-    auto check_changed_macros(const output_piece& value) -> void;
+    // Where it is placed in the order: before the first piece that needs it.
+    [[nodiscard]] auto placed_at(std::size_t node) const -> const dependency_graph::key& {
+        return graph_.key_of(order_.placed_by[node]);
+    }
+    // Moves out the text of piece `node`, with its calls of function objects.
+    [[nodiscard]] auto take_text(std::size_t node) -> line_text;
+    // A cycle that no split breaks has no order Cpp1 compiles; one is
+    // reported for each set of pieces that need each other.
+    [[nodiscard]] auto cycle_errors() const -> const std::vector<diagnostic>& { return cycle_errors_; }
     // The lambda of the function expression `name`: one outside function
     // bodies calls the function objects of the piece that holds it.
     [[nodiscard]] auto lambda(const std::string& name) const -> std::optional<rendered_lambda>;
@@ -113,17 +107,6 @@ private:
     // The calls by name and member calls in the source of `declaration`, by
     // where their names are.
     using call_map = std::map<std::pair<std::uint32_t, std::uint32_t>, function_call>;
-    // A UFCS call of a piece whose binding calls a function object
-    // (`declaration_binding::function_object`), which the renderer marks
-    // `CPP2_UFCS_OBJECT(f)`, calls one for `f` of the piece's namespace and
-    // conditional regions, so that each
-    // declaration of a template names the same one, unless `f` names a member
-    // of a type of the piece's outermost declaration. The object follows
-    // softly the declarations of the functions and using-declarations named
-    // `f` of its namespace and those enclosing it, and the runs of Cpp1 lines
-    // its users follow, and its users follow it. A namespace is by its
-    // qualified name, the same in each of its blocks.
-    using ufcs_object_id = std::tuple<std::string, const std::vector<std::size_t>*, std::string>;
     // Makes the pieces: the runs of Cpp1 lines, the declarations at namespace scope
     // and the definitions.
     auto collect_pieces() -> void;
@@ -158,51 +141,36 @@ private:
     // Each definition follows the constants and deduced functions it names, and an
     // object the object before it.
     auto add_definition_edges() -> void;
-    // Adds the UFCS function objects and their edges.
+    // Adds the UFCS function objects and their edges: an object follows
+    // softly the declarations of the functions and using-declarations of its
+    // callee's name of its namespace and those enclosing it, and the runs of
+    // Cpp1 lines its users follow, and its users follow it.
     auto add_ufcs_objects() -> void;
-    // Breaks the cycles, and reports those that no split breaks.
-    auto break_dependency_cycles() -> void;
-    // A type-scope constant of deduced type is defined in its type, where its
-    // type's member functions are not defined yet, so its value, outside a
-    // function expression, cannot call one.
-    auto check_deduced_constants() -> void;
-    // A member's declaration is in its type, and in the types enclosing it,
-    // which are incomplete there, so it cannot evaluate their member
-    // functions or their constants defined after them.
-    // A name of a function or object where a declaration's type is written.
-    auto check_values_as_types() -> void;
-    auto check_incomplete_type_evaluations() -> void;
-    // Finds the first line that defines each macro.
-    auto index_macros() -> void;
-    // The operator functions that `declaration` may call where it is defined:
-    // for a type, those its constants may call, at any depth, which Cpp1 may
-    // evaluate in the type or right after it, but not those of a constant
-    // defined after the types, and for a namespace, those of its members.
-    // A signature's `sizeof` or `alignof` of an operator call needs the
-    // types of the operator's signature complete, `measured` holding those
-    // operators, as a default argument's call does.
-    struct operator_needs final {
-        std::vector<std::pair<const ir_declaration*, binding_need>> functions;
-        std::unordered_map<const ir_declaration*, std::size_t> indexes;
-        // The names of the calls that may call any function of their name.
-        std::map<std::string, binding_need> any_named;
-        std::unordered_set<const ir_declaration*> certain;
-        std::unordered_set<const ir_declaration*> measured;
-    };
-    auto defined_operators(const ir_declaration& declaration, binding_need need,
-                           operator_needs& result, bool signature = false) const -> void;
-    // The operator functions that the source of `value`, or its part
-    // `part`, may call (`declaration_scan::operator_targets`), with those
-    // that the values of the alias templates it names may call, which a use
-    // instantiates.
-    [[nodiscard]] auto operator_targets(const ir_declaration& value, std::optional<source_span> part,
-                                        std::unordered_set<const ir_declaration*>* certain) const
-        -> operator_callees;
-    // The alias templates that the bindings of `value` name, by where.
-    [[nodiscard]] auto alias_templates_named(const ir_declaration& value) const
-        -> const std::vector<std::pair<source_order, const ir_declaration*>>&;
-    // The operands of the `sizeof`s and `alignof`s in the source text `span`.
-    [[nodiscard]] auto measured_operands(const source_span& span) const -> std::vector<source_span>;
+    class definition_groups;
+    // The edges of a cycle, in order.
+    using edge_cycle = std::vector<dependency_graph::edge_id>;
+    // Breaks the cycles; those that no split breaks. A cycle loses the soft
+    // edges of its earliest piece that has any, else the edges of its
+    // earliest piece on the others. A function's definition that loses one on
+    // a function it calls needs it declared instead, and the functions it was
+    // cut from are then defined together: what needs one defined, to evaluate
+    // it, follows those that no other of them needs.
+    [[nodiscard]] auto break_dependency_cycles() -> std::vector<edge_cycle>;
+    // Cuts the soft edges of the first piece of `cycle` that has any. A piece
+    // cut from an operator set follows those of its functions it does not
+    // follow softly in the cycle; the set's own edges are not cut.
+    auto split_cycle(std::span<const std::size_t> cycle, definition_groups& groups) -> bool;
+    // Adds edges from what needs a function of a group to those of the group
+    // that no other of it needs.
+    auto follow_groups(definition_groups& groups) -> void;
+    auto report_cycles(const std::vector<edge_cycle>& cycles) -> void;
+    // Types of one piece that hold each other whole, as a type and a nested
+    // type defined after it, or a type itself, have no order either.
+    auto report_held_types() -> void;
+    // Piece `node`, and the type `type` in it, for an error.
+    [[nodiscard]] auto describe(std::size_t node) const -> std::string;
+    [[nodiscard]] auto describe_type(std::size_t node, const ir_declaration& type) const
+        -> std::string;
     [[nodiscard]] auto add_piece(output_piece value, dependency_graph::key at) -> std::size_t;
     [[nodiscard]] static auto find_piece(const std::unordered_map<const ir_declaration*, std::size_t>& map,
                            const ir_declaration* value) -> std::size_t;
@@ -229,11 +197,6 @@ private:
     // defined follows, if any. The types and the concepts and aliases emitted
     // with them are declared already.
     [[nodiscard]] auto provider(const ir_declaration& target, binding_need need) const -> std::size_t;
-    // Whether `at` is in a parameter of `function` that has a default
-    // argument, which its declaration needs as its definition does, or with
-    // `default_argument` in the default argument.
-    [[nodiscard]] auto in_defaulted_parameter(const ir_declaration& function, source_position at,
-                                              bool default_argument = false) const -> bool;
     // The edges of piece `from` by the bindings of `value`: all of them, or
     // only those of its declaration, which needs declared only what it names
     // other than as a qualifier or in a default argument. With
@@ -274,39 +237,35 @@ private:
     // rather than `f`, a call of one whose result type is declared, or a
     // call that may select another overload, is what a cycle loses first.
     auto add_definition_edge(std::size_t index, std::size_t other, bool possible = false) -> void;
-    [[nodiscard]] static auto qualified_space(const std::vector<const ir_declaration*>& path, std::size_t size)
-        -> std::string;
-    [[nodiscard]] auto ufcs_object_key(const output_piece& value, std::string_view callee) const
-        -> std::optional<ufcs_object_id>;
-    [[nodiscard]] auto ufcs_object_name(std::string_view space, const std::vector<std::size_t>* chain,
-                                        std::string_view callee) const
-        -> std::string;
-    // The first line after `from` that changes a macro of `words`, or one
-    // they name, that line `at` may be compiled with.
-    [[nodiscard]] auto changed_after(std::uint32_t from, std::uint32_t at, std::set<std::string> words) const
-        -> std::optional<std::uint32_t>;
-    [[nodiscard]] auto directive_at(std::uint32_t line) const -> std::string;
+    [[nodiscard]] auto place_of(const output_piece& value) const -> piece_place;
+    // Makes the calls of function objects in `text` of the piece `value`.
+    auto call_ufcs_objects(const output_piece& value, line_text& text) const -> void;
 
+    std::vector<output_piece> pieces_;
+    // The definitions, in source order: a type defined late, the out-of-line
+    // members of a type, a function not defined in place, an object and a
+    // constant defined late.
+    std::vector<line_chunk> definitions_;
+    std::vector<diagnostic> cycle_errors_;
+    first_need_order order_;
     const ir_detail::emitted_declarations declarations_;
     const source_text& source_;
     const cpp1_model& cpp1_;
-    const directive_regions& regions_;
     const scope_model& scopes_;
     const declaration_bindings& bindings_;
     const declaration_scan& scan_;
     const cpp1_neighbors& neighbors_;
     const program_layout& layout_;
-    const type_heads& heads_;
     const declaration_forms& forms_;
     const early_definitions& early_;
-    const function_expressions& expressions_;
+    const function_expression_index& expressions_;
     const lowering_context& context_;
     const lowering_options& options_;
     std::string_view returns_space_;
-    const std::string& header_guard_;
     std::size_t top_index_ = 0;
-    std::size_t tail_index_ = 0;
-    region_chains chains_;
+    const region_chains chains_;
+    const operator_need_finder operator_needs_;
+    ufcs_objects ufcs_objects_;
     dependency_graph graph_;
     // The piece that declares and the one that defines each declaration, the
     // piece whose text holds each member, and the declaration at namespace
@@ -315,7 +274,7 @@ private:
     std::unordered_map<const ir_declaration*, std::size_t> defining_piece_;
     std::unordered_map<const ir_declaration*, std::size_t> member_piece_;
     std::unordered_map<const ir_declaration*, const ir_declaration*> leaf_of_;
-    // What is known of each of `definitions`.
+    // What is known of each of `definitions_`.
     struct definition_info final {
         // The namespaces around it, and the declaration at namespace scope that holds it.
         std::vector<const ir_declaration*> path;
@@ -359,20 +318,15 @@ private:
     // Each operator set by its name and need, and the pieces it follows.
     std::map<std::pair<std::string, binding_need>, std::size_t> operator_sets_;
     std::unordered_map<std::size_t, std::unordered_set<std::size_t>> operator_set_members_;
-    mutable std::unordered_map<const ir_declaration*,
-                               std::vector<std::pair<source_order, const ir_declaration*>>>
-        alias_templates_named_;
     // The definition of each declaration, by symbol.
     std::unordered_map<symbol_id, std::size_t> chunk_of_;
     // The definition of each type defined late, and those of
     // `late_result_chunks` by symbol.
     std::unordered_map<const ir_declaration*, std::size_t> late_chunk_;
     mutable std::unordered_map<symbol_id, std::vector<std::size_t>> late_result_chunks_;
-    std::map<ufcs_object_id, std::size_t> ufcs_objects_;
     // The pieces that call function objects, with each callee, and the last
     // later line that declares what such a call names, or 0.
     std::map<std::pair<std::size_t, std::string>, std::uint32_t> object_calls_;
-    mutable std::unordered_map<const ir_declaration*, std::set<std::string, std::less<>>> member_names_;
     // Each overload set that a call names, by its scope and name: its
     // entries, the positions of those not functions, the position of each
     // function's, and its functions indexed.
@@ -387,29 +341,6 @@ private:
     // whose function objects its lambda calls, and its lambda.
     std::unordered_map<std::string_view, std::size_t> lambda_pieces_;
     std::unordered_map<std::string_view, rendered_lambda> lambda_texts_;
-    // The first line that defines each macro.
-    std::map<std::string_view, std::uint32_t, std::less<>> first_definitions_;
-    // The words each conditional region's directives test, by region.
-    std::map<std::size_t, std::set<std::string>> tested_words_;
-    // The regions whose changed macros are reported.
-    std::set<std::size_t> reported_regions_;
 };
-
-// The callee `f` of each `CPP2_UFCS_OBJECT(f)` in `text` (see `render_ufcs`)
-// with its offset and length, in order.
-auto ufcs_object_calls(std::string_view text)
-    -> std::vector<std::tuple<std::size_t, std::size_t, std::string_view>>;
-
-// `text` with each `CPP2_UFCS_OBJECT(f)` replaced by the function object
-// `object(f)` names, or by `CPP2_UFCS_NONLOCAL(f)` where that is empty.
-auto replace_ufcs_objects(line_text& text, const auto& object) -> void {
-    text.replace_each([&](const std::string& piece, std::vector<line_text::replacement>& result) {
-        for (const auto& [at, size, callee] : ufcs_object_calls(piece)) {
-            auto name = object(callee);
-            result.push_back({at, size, name.empty()
-                ? "CPP2_UFCS_NONLOCAL(" + std::string{callee} + ")" : std::move(name)});
-        }
-    });
-}
 
 }

@@ -3,12 +3,12 @@
 #include <catch2/catch_all.hpp>
 #include <cppfrontier/translator.hpp>
 
-#include "../../src/check/runner.hpp"
 #include "../../src/clang/binder.hpp"
 #include "../../src/clang/compile.hpp"
-#include "../../src/scope_model.hpp"
+#include "../../src/unit_check.hpp"
 
 #include <algorithm>
+#include <array>
 #include <string>
 #include <vector>
 
@@ -29,12 +29,8 @@ inline auto translate_typed(const std::string& source, translation_options optio
     for (const auto& issue : bound.unit.diagnostics()) {
         UNSCOPED_INFO("clang " << issue.line << ":" << issue.column << ": " << issue.message);
     }
-    const auto scopes = scope_model{result.program};
-    auto typed = std::vector<diagnostic>{};
-    run_checks(check_phase::typed, {result.program, scopes, result.tokens, result.options, bound.facts.get()}, typed);
-    result.diagnostics.insert(result.diagnostics.end(), typed.begin(), typed.end());
-    std::ranges::stable_sort(result.diagnostics,
-                             [](const auto& a, const auto& b) { return a.span.begin < b.span.begin; });
+    const auto files = std::array<const translation_result*, 1>{&result};
+    add_typed_diagnostics(result.diagnostics, run_typed_checks(*bound.facts, files, 1).front(), result.program);
     return result;
 }
 

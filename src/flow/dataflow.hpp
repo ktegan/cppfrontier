@@ -450,7 +450,10 @@ enum class function_exit : std::uint8_t { end, value, error };
 //   before and after its defers run, returning the local `returned` by name;
 // - `stops(text, point)`: an expression statement calls a function that
 //   does not return;
-// - `returned_name(text, point)`: the local a `return` statement names whole.
+// - `returned_name(text, point)`: the local a `return` statement names whole;
+// - `let_else_completes(at, context)`: the `else` block of a let-else, which
+//   ends at `at`, may complete normally;
+// - `body_completes(at, context)`: a path reaches the end of the body, `at`.
 template<class Client>
 class forward_analysis final {
 public:
@@ -464,11 +467,9 @@ public:
         : client_{client}, scopes_{scopes}, early_exit_{early_exit} {}
 
     // Analyzes the body `statements` from `state`; a path that reaches its
-    // end, `end`, returns, and must return a value with `returns_value`.
+    // end, `end`, returns.
     auto analyze_body(const statement_list& statements, path& state,
-                      const analysis_context& context, source_span end, bool returns_value)
-        -> void {
-        returns_value_ = returns_value;
+                      const analysis_context& context, source_span end) -> void {
         analyze_statements(statements, state, context, 0, &end);
     }
 
@@ -514,7 +515,6 @@ private:
     Client& client_;
     const scope_model& scopes_;
     function_exit early_exit_;
-    bool returns_value_ = false;
     // The loops enclosing the statement being analyzed, innermost last.
     std::vector<loop_frame> loops_;
     // The defer statements registered in the enclosing blocks, with their
@@ -637,14 +637,9 @@ private:
 
     // A let-else: the `else` block, which ended in `after`, leaves
     // the scope, as a function body that returns a value leaves on every path.
-    static auto check_let_else(const path& after, const statement_list& body,
+    auto check_let_else(const path& after, const statement_list& body,
                                source_span keyword, const analysis_context& context) -> void {
-        if (after.leaves) return;
-        context.diagnostics->push_back({"let-else-falls-through", diagnostic_severity::error,
-            body.empty() ? keyword : body.back()->span,
-            "the 'else' block of a let-else declaration may complete normally; end it in "
-            "'return', 'throw', 'break', 'continue', a call of a function that does not return, "
-            "such as 'std::abort', or a 'while true' loop that no 'break' leaves"});
+        if (!after.leaves) client_.let_else_completes(body.empty() ? keyword : body.back()->span, context);
     }
 
     auto analyze_loop(const statement& statement, const statement::loop_form& loop, path& state,
@@ -890,12 +885,11 @@ private:
                                client_.returned_name(text, point));
             }
         }
-        if (!state.leaves && body_end != nullptr && returns_value_) {
-            context.diagnostics->push_back({"missing-return", diagnostic_severity::error,
-                                            *body_end, "not every path returns a value"});
-        }
         if (!state.leaves) {
-            if (body_end != nullptr) leave_function(state, *body_end, context, function_exit::end);
+            if (body_end != nullptr) {
+                client_.body_completes(*body_end, context);
+                leave_function(state, *body_end, context, function_exit::end);
+            }
             else run_defers(state, registered, context);
         }
         defers_.resize(registered);

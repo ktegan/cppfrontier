@@ -2,13 +2,13 @@
 // and the holders of each mention make of it.
 
 #include "safety_detail.hpp"
+#include "holder_types.hpp"
 #include "../chain.hpp"
+#include "../expression_queries.hpp"
 
 namespace cppfrontier::safety_detail {
 
 namespace {
-
-// A mention of a name in an expression text.
 
 // Whether `node` holds a for-comprehension (experiment `comprehension`).
 auto holds_comprehension(const expression& node) -> bool {
@@ -18,18 +18,7 @@ auto holds_comprehension(const expression& node) -> bool {
         });
 }
 
-
 auto may_be_reference(const type_id& type, const scope_model& scopes, scope_point point) -> bool;
-
-// The number of types `type` is written with: itself and those it names.
-auto type_nodes(const type_id& type) -> std::size_t {
-    auto result = std::size_t{1};
-    for (const auto& child : type.children) result += type_nodes(child);
-    for (const auto& component : type.components) {
-        for (const auto& argument : component.arguments) result += type_nodes(argument);
-    }
-    return result;
-}
 
 auto local_type(const known_types& types, const scope_model::entry& entry)
     -> std::optional<type_id>;
@@ -46,6 +35,7 @@ public:
                  const known_callees& callees, const experiment_set& experiments,
                  bool known_lvalue_callees)
         : program_{program}, scopes_{scopes}, callees_{callees},
+          holder_types_{program, scopes, callees.types()},
           known_lvalue_callees_{known_lvalue_callees},
           comprehension_{experiments.enabled("comprehension")} {
         for (const auto& declaration : program.declarations) {
@@ -64,7 +54,6 @@ public:
         // expression statement or a loop's `next` clause.
         auto bodies = std::set<const function_body*>{};
         ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
-            if (value.kind == declaration_kind::type) types_.emplace(value.symbol, &value);
             if (!value.function_statements ||
                 !bodies.insert(value.function_statements.get()).second) {
                 return;
@@ -90,9 +79,6 @@ public:
                 }
                 for (const auto* whole : items) index_assignment(tree, *whole, scopes.at(item));
             });
-        });
-        ir_detail::visit_declarations(program.included, [&](const ir_declaration& value) {
-            if (value.kind == declaration_kind::type) types_.emplace(value.symbol, &value);
         });
         index_insertions(program);
         index_out_arguments(program);
@@ -139,11 +125,10 @@ public:
                 : std::nullopt;
             assign(target, holder,
                    {&tree, &assigned, point, part, false,
-                    type && is_holder_type(type->type, type->point), part && observes(type),
+                    type && holder_types_.is_holder_type(type->type, type->point), part && holder_types_.observes(type),
                     part ? &assigned_part : nullptr});
         }
     }
-
 
     auto sites(const text_key& key, const parsed_expression& text, scope_point point,
                const type_id* constructed) -> const site_list& override {
@@ -156,7 +141,6 @@ public:
         }
         return result;
     }
-
 
     // For each declaration that a local declared in `statements` refers to,
     // the index of the last such local whose destructor joins a thread or
@@ -302,7 +286,7 @@ public:
                                           scope_point point) const -> const scope_entry* {
         if (!is_single_name(value)) return nullptr;
         const auto* target = scopes_.lookup(tree.tokens[value.first].text, point);
-        return target != nullptr && target->cpp1 == nullptr && !declared_type_of(*target) &&
+        return target != nullptr && target->cpp1 == nullptr && !holder_types_.declared_type_of(*target) &&
                 !callees_.types().type_of(*target)
             ? target : nullptr;
     }
@@ -327,6 +311,8 @@ private:
     const ir_program& program_;
     const scope_model& scopes_;
     const known_callees& callees_;
+    // What the types of values say of what they hold.
+    holder_types holder_types_;
     // Whether a last use is kept unmoved where the callee is known to take a
     // non-const lvalue reference (`binds_lvalue_reference`), which without a
     // compile only the translator can tell; see `analyze_safety`.
@@ -336,19 +322,11 @@ private:
     // For each statement list, its joining locals (`joined_in`).
     std::unordered_map<const statement_list*,
                        std::unordered_map<const scope_entry*, flow::joined_local>> joined_;
-    // The type declarations by symbol, also of the included `.h2` headers,
-    // and whether each type refers to objects; see `holder_members`.
-    std::unordered_map<symbol_id, const ir_declaration*> types_;
     // The names of the functions of this program, also of the included `.h2`
     // headers, that return a reference (`forwarded_object`).
     std::set<std::string, std::less<>> reference_returns_;
-    mutable std::unordered_map<const scope_entry*, bool> holder_types_;
-    // Whether each type of this program owns its data; see `owning_members`.
-    mutable std::unordered_map<const scope_entry*, bool> owning_types_;
     // Whether each function of a deduced return type returns a holder; see `returns_held`.
     mutable std::unordered_map<const ir_declaration*, bool> held_returns_;
-    // Likewise a value that observes; see `returns_observing`.
-    mutable std::unordered_map<const ir_declaration*, bool> observing_returns_;
     // Whether each local or statement parameter holds a view; see `holds_view`.
     mutable std::unordered_map<const scope_entry*, bool> views_;
     // Whether each local or statement parameter holds an address or a view;
@@ -384,8 +362,6 @@ private:
         element_pointees_;
     // The mentions of names that each binding refers to (`referents`).
     std::unordered_map<const scope_entry*, std::vector<referent>> referents_;
-    // Whether each binding observes (`observes`).
-    mutable std::unordered_map<const scope_entry*, bool> observes_;
     // The stand-ins for names of unknown type put whole into a part
     // (`taker`), and the name each stands in for.
     mutable std::unordered_map<const scope_entry*, std::unique_ptr<scope_entry>> takers_;
@@ -463,7 +439,7 @@ private:
             if (called.constructed == nullptr) return known_callees::passes_inout(argument, called);
             // A copy or move function takes an argument of the type, and one
             // of another type calls a constructor that takes it as it is.
-            if (may_be_of(target, *called.constructed)) {
+            if (holder_types_.may_be_of(target, *called.constructed)) {
                 return !called.implicitly_copied && known_callees::passes_inout(argument, called);
             }
             auto others = called;
@@ -501,7 +477,7 @@ private:
         // non-const lvalue reference.
         const auto constructs_atomic_ref = [&](const mention& value) {
             return value.text == &text.tree() && arguments.contains(value.token) &&
-                is_atomic_ref(*constructed, point);
+                holder_types_.is_atomic_ref(*constructed, point);
         };
         // The token ranges of the calls of a macro of the file, which may
         // evaluate an argument more than once.
@@ -576,7 +552,7 @@ private:
                 else if (at && value.role != mention_role::moved && value.path.size() == 1 &&
                          value.call != nullptr && value.call->kind == expression_kind::call &&
                          value.callee_of == nullptr && value.argument != 0 &&
-                         target != nullptr && move_only(*target) &&
+                         target != nullptr && holder_types_.move_only(*target) &&
                          may_copy(value, candidates(value))) {
                     output.back().move_only_argument =
                         token_span(text, value.path.front(), {*at, *at});
@@ -607,36 +583,6 @@ private:
         });
     }
 
-    // Whether the object `entry` is of a type known to be move-only: a type
-    // of this program with a move constructor and no copy constructor,
-    // `std::unique_ptr`, `std::move_only_function`, `std::thread`,
-    // `std::jthread`, `std::future`, `std::promise` or `std::packaged_task`,
-    // also through a type alias.
-    [[nodiscard]] auto move_only(const scope_entry& entry) const -> bool {
-        const auto type = callees_.types().type_of(entry);
-        if (!type) return false;
-        const auto named = unaliased(type->type, scopes_, type->point);
-        const auto& core = named.core();
-        if (core.kind != type_kind::name || pointer_depth(named) != 0) return false;
-        if (core.components.size() == 2 && core.components.front().identifier == "std") {
-            static constexpr auto standard = std::array<std::string_view, 7>{
-                "unique_ptr", "move_only_function", "thread", "jthread", "future", "promise",
-                "packaged_task"};
-            return std::ranges::find(standard, core.components.back().identifier) !=
-                standard.end();
-        }
-        const auto* declared = callees_.types().declared_type({named, type->point});
-        const auto found = declared != nullptr ? types_.find(declared->symbol) : types_.end();
-        if (found == types_.end()) return false;
-        const auto has = [&](ir_declaration::special_member_kind kind) {
-            return std::ranges::any_of(found->second->members, [&](const ir_declaration& member) {
-                return member.special_member == kind;
-            });
-        };
-        using enum ir_declaration::special_member_kind;
-        return has(move_constructor) && !has(copy_constructor);
-    }
-
     // Whether a candidate of the call that `value` is a whole argument of
     // may copy it: an unseen function, or one that takes it `copy`.
     [[nodiscard]] static auto may_copy(const mention& value, const call_candidates& candidates)
@@ -659,8 +605,8 @@ private:
         return value.call != nullptr && value.callee_of == nullptr &&
             candidates.any_binds(value.argument, [&](const parameter& found) {
                 const auto* entry = scopes_.declared_as(found);
-                return entry != nullptr && is_holder_type(found.type, entry->point()) &&
-                    !(type && same_class_type(*type, {found.type, entry->point()}));
+                return entry != nullptr && holder_types_.is_holder_type(found.type, entry->point()) &&
+                    !(type && holder_types_.same_class_type(*type, {found.type, entry->point()}));
             });
     }
 
@@ -692,7 +638,7 @@ private:
         if (call.kind == expression_kind::typed_value) {
             const auto& type = call.children.front();
             return value.argument == 1 &&
-                is_atomic_ref(parse_type(tree.tokens, type.first, type.last), point);
+                holder_types_.is_atomic_ref(parse_type(tree.tokens, type.first, type.last), point);
         }
         if (call.kind != expression_kind::call) return false;
         if (cpp1_call_writes(tree, call, value.argument, point, true)) return true;
@@ -711,7 +657,7 @@ private:
         }
         if (value.argument == 1) {
             const auto object = callees_.types().type_of(tree, callee, point);
-            if (object && std_type_name(object->type, object->point).ends_with("_distribution")) {
+            if (object && holder_types_.std_type_name(object->type, object->point).ends_with("_distribution")) {
                 return true;
             }
         }
@@ -720,34 +666,6 @@ private:
             (value.argument == 1 &&
              (name == "exchange" || name == "ref" || name == "cref" || name == "as_const" || name == "atomic_ref" ||
               name == "generate_canonical"));
-    }
-
-    // The name `X` of `type`, at `point`, when it is `std::X` or a
-    // specialization of it, also through an alias; else empty.
-    [[nodiscard]] auto std_type_name(const type_id& type, scope_point point) const -> std::string {
-        const auto named = in_std(unaliased(type, scopes_, point), scopes_, point);
-        const auto& names = named.core().components;
-        return named.core().kind == type_kind::name && pointer_depth(named) == 0 &&
-                names.size() == 2 && names[0].identifier == "std"
-            ? names[1].identifier : std::string{};
-    }
-
-    // Whether `type`, at `point`, is `std::atomic_ref<T>`, also through an alias.
-    [[nodiscard]] auto is_atomic_ref(const type_id& type, scope_point point) const -> bool {
-        return std_type_name(type, point) == "atomic_ref";
-    }
-
-    // Whether `target` may be of type `constructed`: its type is unknown, that type
-    // or a type with bases.
-    [[nodiscard]] auto may_be_of(const scope_entry* target, const scope_entry& constructed) const
-        -> bool {
-        const auto& types = callees_.types();
-        const auto type = target != nullptr ? types.type_of(*target) : std::nullopt;
-        if (!type) return true;
-        if (types.is_scalar(*type)) return false;
-        const auto* declared = types.declared_type(*type);
-        if (declared != nullptr) declared = scopes_.aliased(*declared);
-        return declared == nullptr || declared == &constructed || !declared->bases.empty();
     }
 
     // Whether a mention is a whole argument of a call of a function of
@@ -961,7 +879,7 @@ private:
                     assigned.into->kind == expression_kind::member &&
                     !callees_.types().type_of(*assigned.tree, *assigned.into, assigned.point) &&
                     !moves_ownership(*assigned.tree, *assigned.value, assigned.point, true);
-                const auto may_own = !observes(binding) && !assigned.observing_part && !unknown_member;
+                const auto may_own = !holder_types_.observes(binding) && !assigned.observing_part && !unknown_member;
                 const auto takes = assigned.part && may_own;
                 const auto taken_over =
                     takes && moves_ownership(*assigned.tree, *assigned.value, assigned.point);
@@ -980,7 +898,7 @@ private:
                     const auto* target = scopes_.lookup(mentioned.name(), assigned.point);
                     const auto type = assigned.into != nullptr
                         ? callees_.types().type_of(*assigned.tree, *assigned.into, assigned.point)
-                        : declared_type_of(binding);
+                        : holder_types_.declared_type_of(binding);
                     output.push_back({mentioned.path, std::string{mentioned.name()}, target,
                                       !taken_over && held(mentioned, target, assigned.point) &&
                                           !captured_whole(mentioned) &&
@@ -1039,7 +957,7 @@ private:
         // `p := std::to_address(owner)`, which points at its object, nor by a
         // `std::weak_ptr` (`observes`), nor by a local of unknown type made
         // by a call, `h := observe(o)`, whose type decides.
-        const auto* whole = reference != nullptr && !observes(binding) ? whole_expression(tree)
+        const auto* whole = reference != nullptr && !holder_types_.observes(binding) ? whole_expression(tree)
                                                                        : nullptr;
         const auto typed = whole == nullptr || whole->kind != expression_kind::call ||
             callees_.types().type_of(binding).has_value();
@@ -1106,7 +1024,7 @@ private:
                                   !captured_whole(value) &&
                                   (whole == nullptr ||
                                    !copied_whole(tree, *whole, value, target,
-                                                 declared_type_of(binding), deduced)),
+                                                 holder_types_.declared_type_of(binding), deduced)),
                               nullptr, made,
                               target != nullptr && taken_over(value, true) ? taker(*target)
                                                                            : nullptr});
@@ -1152,9 +1070,9 @@ private:
         }
         if (same_type) return true;
         if (!made) return false;
-        const auto type = declared_type_of(*target);
+        const auto type = holder_types_.declared_type_of(*target);
         if (!type) return false;
-        if (same_class_type(*type, *made)) return true;
+        if (holder_types_.same_class_type(*type, *made)) return true;
         const auto container = unaliased(made->type, scopes_, made->point);
         const auto& components = container.core().components;
         if (container.core().kind != type_kind::name || pointer_depth(container) != 0 ||
@@ -1165,14 +1083,14 @@ private:
         }
         const auto& arguments = components.back().arguments;
         const auto holds = [&](const type_id& argument) {
-            return same_class_type(*type, {argument, made->point});
+            return holder_types_.same_class_type(*type, {argument, made->point});
         };
         const auto element = components.back().identifier.ends_with("map")
             ? map_element(tree, mentioned) : std::nullopt;
         if (element) return *element < arguments.size() && holds(arguments[*element]);
         return std::ranges::any_of(arguments, holds) &&
             std::ranges::all_of(arguments, [&](const type_id& argument) {
-                return holds(argument) || !is_holder_type(argument, made->point);
+                return holds(argument) || !holder_types_.is_holder_type(argument, made->point);
             });
     }
 
@@ -1209,53 +1127,6 @@ private:
         return mentioned.argument - key;
     }
 
-    // Whether `first` and `second` name one class type, `const` aside.
-    [[nodiscard]] auto same_class_type(const known_type& first, const known_type& second) const
-        -> bool {
-        const auto core = [&](const known_type& known) {
-            auto result = unaliased(known.type, scopes_, known.point).core();
-            std::erase_if(result.text, [](char c) { return c == ' '; });
-            return result;
-        };
-        const auto from = core(first);
-        const auto to = core(second);
-        return from.kind == type_kind::name && to.kind == type_kind::name &&
-            from.text == to.text &&
-            callees_.types().declared_type({from, first.point}) ==
-                callees_.types().declared_type({to, second.point});
-    }
-
-    // The type of `entry`, and of a type `decltype(p)` that of the local `p`.
-    [[nodiscard]] auto declared_type_of(const scope_entry& entry) const
-        -> std::optional<known_type> {
-        const auto type = callees_.types().type_of(entry);
-        return type ? std::optional{undecltyped(*type)} : std::nullopt;
-    }
-
-    // `type`, or of a type `decltype(p)` the type of the local `p`.
-    [[nodiscard]] auto undecltyped(known_type type) const -> known_type {
-        // The locals followed: `decltype(p)` of a `p` that leads back to itself stays.
-        auto followed = chain<const scope_entry*>{};
-        while (true) {
-            const auto named = unaliased(type.type, scopes_, type.point);
-            const auto& core = named.core();
-            auto operand = std::string_view{core.text};
-            if (core.kind != type_kind::decltype_of || !operand.starts_with("decltype(") ||
-                !operand.ends_with(")")) {
-                break;
-            }
-            operand = operand.substr(9, operand.size() - 10);
-            while (operand.starts_with(' ')) operand.remove_prefix(1);
-            while (operand.ends_with(' ')) operand.remove_suffix(1);
-            const auto* source = scopes_.lookup(operand, type.point);
-            if (source == nullptr || source->cpp1 != nullptr || !followed.add(source)) break;
-            const auto next = callees_.types().type_of(*source);
-            if (!next || next->type.text == type.type.text) break;
-            type = *next;
-        }
-        return type;
-    }
-
     // Whether `value`, at `point`, is the name of a `std::unique_ptr` or
     // `std::shared_ptr`, which a container or part it is inserted into or
     // assigned to takes over with the object it owns, so what it is put in
@@ -1265,7 +1136,7 @@ private:
                                        scope_point point, bool unique_only = false) const -> bool {
         if (!is_single_name(value)) return false;
         const auto* target = scopes_.lookup(tree.tokens[value.first].text, point);
-        const auto type = target != nullptr ? declared_type_of(*target) : std::nullopt;
+        const auto type = target != nullptr ? holder_types_.declared_type_of(*target) : std::nullopt;
         if (!type) return false;
         const auto named = unaliased(type->type, scopes_, type->point);
         const auto& core = named.core();
@@ -1337,7 +1208,7 @@ private:
                     return (found.passing == passing_style::copy ||
                             found.passing == passing_style::move) &&
                         entry != nullptr &&
-                        same_class_type(*type, {found.type, entry->point()});
+                        holder_types_.same_class_type(*type, {found.type, entry->point()});
                 });
         }
         if (mentioned.call == nullptr) return true;
@@ -1463,7 +1334,7 @@ private:
             const auto* named = is_single_name(*capture)
                 ? scopes_.lookup(captured.tokens[capture->first].text, point) : nullptr;
             found = holds_whole(captured, *capture, point) ||
-                (named != nullptr && observes(*named));
+                (named != nullptr && holder_types_.observes(*named));
         }, &program_.function_expressions);
         return found;
     }
@@ -1505,7 +1376,7 @@ private:
     [[nodiscard]] auto holds_whole(const expression_text& tree, const expression& whole,
                                    scope_point point) const -> bool {
         if (whole.kind == expression_kind::inspect && whole.children.size() > 1) {
-            return holder_result(parse_type(tree.tokens, whole.children[1].first,
+            return holder_types_.holder_result(parse_type(tree.tokens, whole.children[1].first,
                                             whole.children[1].last), point) ||
                 std::any_of(whole.children.begin() + 2, whole.children.end(),
                             [&](const expression& alternative) {
@@ -1609,21 +1480,7 @@ private:
             return false;
         }
         const auto type = callees_.types().type_of(tree, callee.children.front(), point);
-        return !type || unseen_type(type->type, type->point);
-    }
-
-    // Whether the translator cannot see the type `type`, at `point`, other
-    // than a pointer: a template parameter, a `decltype` or a type depending
-    // on one, or a class neither of `std` nor declared here or by a Cpp1 line.
-    [[nodiscard]] auto unseen_type(const type_id& type, scope_point point) const -> bool {
-        const auto named = unaliased(type, scopes_, point);
-        const auto& core = named.core();
-        if (pointer_depth(named) != 0) return false;
-        if (dependent_type(named, point) || core.is_dependent) return true;
-        return core.kind == type_kind::name && !core.components.empty() &&
-            core.components.front().identifier != "std" &&
-            callees_.types().declared_type({named, point}) == nullptr &&
-            cpp1_class(core, point) == nullptr;
+        return !type || holder_types_.unseen_type(type->type, type->point);
     }
 
     // The call `f(o)` that `whole` makes with a part of `o`: a monadic
@@ -1682,8 +1539,8 @@ private:
         }
         if (whole.kind == expression_kind::call && op == "(") {
             const auto type = callees_.types().type_of(tree, whole, point);
-            if (type && (holder_result(type->type, type->point) ||
-                         is_decltype(type->type, type->point))) {
+            if (type && (holder_types_.holder_result(type->type, type->point) ||
+                         holder_types_.is_decltype(type->type, type->point))) {
                 return true;
             }
         }
@@ -1694,88 +1551,18 @@ private:
                     return function->type.returns_forward ||
                         is_reference_type(function->type, scopes_, at) ||
                         is_view_type(function->type, scopes_, at) ||
-                        holder_result(function->type, at) || is_decltype(function->type, at) ||
+                        holder_types_.holder_result(function->type, at) || holder_types_.is_decltype(function->type, at) ||
                         std::ranges::any_of(function->named_returns, [&](const auto& named) {
-                            return holder_result(named.value.type, at) ||
-                                is_decltype(named.value.type, at);
+                            return holder_types_.holder_result(named.value.type, at) ||
+                                holder_types_.is_decltype(named.value.type, at);
                         }) ||
                         ((function->deduction == return_deduction::by_value ||
-                          type_erased_callable(function->type, at)) &&
+                          holder_types_.type_erased_callable(function->type, at)) &&
                          returns_held(*function));
                 })) ||
             (candidates.functions.empty() && !candidates.constructs &&
              (whole.kind != expression_kind::binary && whole.kind != expression_kind::prefix) &&
              !callees_.types().type_of(tree, whole, point));
-    }
-
-    // Whether `type`, at `point`, is a standard wrapper of any callable,
-    // `std::function`, `std::move_only_function`, `std::copyable_function`
-    // or `std::function_ref`, whose callable may hold what it is made from.
-    [[nodiscard]] auto type_erased_callable(const type_id& type, scope_point point) const -> bool {
-        const auto named = unaliased(type, scopes_, point);
-        const auto& names = named.core().components;
-        return named.core().kind == type_kind::name && pointer_depth(named) == 0 &&
-            names.size() == 2 && names[0].identifier == "std" &&
-            (names[1].identifier == "function" || names[1].identifier == "move_only_function" ||
-             names[1].identifier == "copyable_function" ||
-             names[1].identifier == "function_ref");
-    }
-
-    // The class that Cpp1 lines declare of the type of `receiver` of `tree`,
-    // at `point`, not a pointer.
-    [[nodiscard]] auto receiver_cpp1_class(const expression_text& tree, const expression& receiver,
-                                           scope_point point) const
-        -> const cpp1_model::declaration* {
-        const auto type = callees_.types().type_of(tree, receiver, point);
-        if (!type) return nullptr;
-        const auto named = unaliased(type->type, scopes_, type->point);
-        return pointer_depth(named) == 0 ? cpp1_class(named.core(), type->point) : nullptr;
-    }
-
-    // The class that Cpp1 lines declare named by `core`, at `point`, when no
-    // declaration of this program has that name.
-    [[nodiscard]] auto cpp1_class(const type_id& core, scope_point point) const
-        -> const cpp1_model::declaration* {
-        if (core.kind != type_kind::name || core.components.empty()) return nullptr;
-        auto name = std::string{core.is_global ? "::" : ""};
-        for (const auto& component : core.components) {
-            name += (name.empty() || name == "::" ? "" : "::") + component.identifier;
-        }
-        if (scopes_.lookup(name, point) != nullptr) return nullptr;
-        for (const auto* declared : cpp1_declarations(name, point)) {
-            if (declared->kind == cpp1_model::declaration_kind::type) return declared;
-        }
-        return nullptr;
-    }
-
-    // The declarations that Cpp1 lines make of `name` at namespace scope, at `point`.
-    [[nodiscard]] auto cpp1_declarations(std::string_view name, scope_point point) const
-        -> std::vector<const cpp1_model::declaration*> {
-        auto result = std::vector<const cpp1_model::declaration*>{};
-        for (const auto* entry : scopes_.lookup_cpp1(name, point)) result.push_back(entry->cpp1);
-        return result;
-    }
-
-    // Whether `type` is a `decltype`, also through a type alias.
-    [[nodiscard]] auto is_decltype(const type_id& type, scope_point point) const -> bool {
-        return unaliased(type, scopes_, point).core().kind == type_kind::decltype_of;
-    }
-
-    // Whether `type` is a `decltype` or names a template type parameter.
-    [[nodiscard]] auto dependent_type(const type_id& type, scope_point point) const -> bool {
-        const auto named = unaliased(type, scopes_, point);
-        const auto& core = named.core();
-        if (core.kind == type_kind::decltype_of) return true;
-        if (core.kind != type_kind::name || core.components.size() != 1) return false;
-        const auto* entry = scopes_.lookup(core.components.front().identifier, point);
-        return entry != nullptr && entry->kind == scope_model::entry_kind::template_parameter;
-    }
-
-    // Whether a value of `type`, at `point`, may refer to objects, also
-    // through a type alias: a pointer or a holder type (`is_holder_type`).
-    [[nodiscard]] auto holder_result(const type_id& type, scope_point point) const -> bool {
-        const auto named = unaliased(type, scopes_, point);
-        return pointer_depth(named) > 0 || is_holder_type(named, point);
     }
 
     // Whether the function `function`, whose return type is deduced, returns
@@ -1794,7 +1581,7 @@ private:
             const auto type = whole != nullptr
                 ? callees_.types().type_of(text.tree(), *whole, point) : std::nullopt;
             return holds_part(text, point) || takes_address(text) ||
-                (type && holder_result(type->type, type->point));
+                (type && holder_types_.holder_result(type->type, type->point));
         };
         auto result = false;
         if (const auto* body = function.function_statements.get()) {
@@ -1810,13 +1597,6 @@ private:
         }
         held_returns_[&function] = result;
         return result;
-    }
-
-    // The elements of a list `(a, b)`, or the arguments of a call `f(a, b)`,
-    // which what the call returns may hold.
-    [[nodiscard]] static auto element_parts(const expression& whole) -> std::span<const expression> {
-        const auto parts = std::span{whole.children};
-        return whole.kind == expression_kind::call ? parts.subspan(1) : parts;
     }
 
     // Calls `visit(text, point)` with each expression text of the statements
@@ -1989,7 +1769,7 @@ private:
                     continue;
                 }
                 const auto whole = is_single_name(element);
-                const auto observing = observes(callees_.types().type_of(tree, element, point));
+                const auto observing = holder_types_.observes(callees_.types().type_of(tree, element, point));
                 for (auto other = std::size_t{1}; other < tie.children.size(); ++other) {
                     if (other == index) continue;
                     const auto& value = ungrouped(tree.tokens, tie.children[other]);
@@ -2036,7 +1816,7 @@ private:
                     candidates->any_binds(index, writes_through) ||
                     pointer_call_writes(tree, node, index, point) ||
                     cpp1_call_writes(tree, node, index, point);
-                const auto observing = observes(callees_.types().type_of(tree, part, point));
+                const auto observing = holder_types_.observes(callees_.types().type_of(tree, part, point));
                 if (!(candidates->unseen_function || candidates->cpp1_named ||
                       candidates->functions.empty() || inout || swaps(tree, node))) {
                     return;
@@ -2109,7 +1889,7 @@ private:
                     if (owner == nullptr) continue;
                     // A captured local that may hold pointers is written through them too.
                     const auto type = callees_.types().type_of(*owner);
-                    const auto* holder = !type || holds_pointers(type->type, type->point)
+                    const auto* holder = !type || holder_types_.holds_pointers(type->type, type->point)
                         ? owner : nullptr;
                     const auto add = [&](const assigned_value& assigned) {
                         assign(owner, owner, assigned);
@@ -2136,7 +1916,7 @@ private:
                 }
                 if (owner == nullptr && &value != receiver) {
                     const auto type = callees_.types().type_of(tree, value, point);
-                    if (!type || holds_pointers(type->type, type->point)) {
+                    if (!type || holder_types_.holds_pointers(type->type, type->point)) {
                         holder = pointer_holder(tree, value, point);
                     }
                 }
@@ -2302,7 +2082,7 @@ private:
         if (name.empty()) return false;
         auto members = std::vector<const cpp1_model::declaration::member_function*>{};
         if (const auto* type = ufcs && program_.cpp1.holds(name)
-                ? receiver_cpp1_class(tree, callee.children.front(), point) : nullptr) {
+                ? holder_types_.receiver_cpp1_class(tree, callee.children.front(), point) : nullptr) {
             for (const auto& function : type->functions) {
                 if (function.name == name) members.push_back(&function);
             }
@@ -2608,7 +2388,7 @@ private:
         const auto* object = ref_argument(tree, *whole, point);
         if (object == nullptr) {
             object = whole;
-            const auto type = declared_type_of(entry);
+            const auto type = holder_types_.declared_type_of(entry);
             if (!type) return nullptr;
             const auto named = unaliased(type->type, scopes_, type->point);
             const auto& names = named.core().components;
@@ -2629,7 +2409,7 @@ private:
     // `sp := std::span(v).first(2);`.
     [[nodiscard]] auto mutable_span(const scope_entry& entry) const -> bool {
         const auto type = callees_.types().type_of(entry);
-        if (type) return mutable_span(type);
+        if (type) return holder_types_.mutable_span(type);
         const auto* form = entry.declaring_statement != nullptr
             ? std::get_if<statement::declaration_form>(&entry.declaring_statement->form)
             : nullptr;
@@ -2652,19 +2432,6 @@ private:
             value = &ungrouped(tree.tokens, callee.children.front());
         }
         return false;
-    }
-
-    // Whether `type` is a `std::span` whose elements may be written,
-    // `std::span<T>` or one whose arguments a call deduces, `std::span(v)`.
-    [[nodiscard]] auto mutable_span(const std::optional<known_type>& type) const -> bool {
-        if (!type) return false;
-        const auto named = unaliased(type->type, scopes_, type->point);
-        const auto& components = named.core().components;
-        return named.core().kind == type_kind::name && pointer_depth(named) == 0 &&
-            components.size() == 2 &&
-            components.front().identifier == "std" && components.back().identifier == "span" &&
-            (components.back().arguments.empty() ||
-             components.back().arguments.front().kind != type_kind::constant);
     }
 
     // What the initializer `value` of `tree` of a `std::span` local views:
@@ -2780,26 +2547,6 @@ private:
         const auto name = std_function_name(tree, node, point);
         return node.children.size() == 2 && (name == "ref" || name == "cref")
             ? &ungrouped(tree.tokens, node.children[1]) : nullptr;
-    }
-
-    // Whether `type`, at `point`, is a pointer or a `std::reference_wrapper`,
-    // or a template with such a type among its arguments, `std::vector<*T>`;
-    // with `wrappers`, a `std::reference_wrapper` or a template with one.
-    [[nodiscard]] auto holds_pointers(const type_id& type, scope_point point,
-                                      bool wrappers = false) const -> bool {
-        const auto named = unaliased(type, scopes_, point);
-        if (pointer_depth(named) > 0) return !wrappers;
-        const auto& core = named.core();
-        if (core.kind != type_kind::name) return false;
-        if (core.components.size() == 2 && core.components[0].identifier == "std" &&
-            core.components[1].identifier == "reference_wrapper") {
-            return true;
-        }
-        return std::ranges::any_of(core.components, [&](const type_name_component& component) {
-            return std::ranges::any_of(component.arguments, [&](const type_id& argument) {
-                return holds_pointers(argument, point, wrappers);
-            });
-        });
     }
 
     // The local that holds the pointer, iterator or `std::reference_wrapper`
@@ -2968,7 +2715,7 @@ private:
     };
     [[nodiscard]] auto element_sources_of(const scope_entry& entry) const -> element_sources {
         const auto type = callees_.types().type_of(entry);
-        const auto wrappers = !type || holds_pointers(type->type, type->point, true);
+        const auto wrappers = !type || holder_types_.holds_pointers(type->type, type->point, true);
         auto result = element_sources{};
         const auto add = [&](const scope_entry* found) {
             if (found != nullptr) result.pointees.push_back(found);
@@ -3338,14 +3085,14 @@ private:
             const auto* container = part_owner(tree, object, point);
             const auto* holder = element_holder(tree, object, point);
             if (container == nullptr && holder == nullptr) return;
-            const auto observing = observes(callees_.types().type_of(tree, object, point));
+            const auto observing = holder_types_.observes(callees_.types().type_of(tree, object, point));
             // A template argument of a holder type makes the value one,
             // `a.emplace<std::string_view>(s)` for a `std::any`.
             const auto named = parse_type(tree.tokens, member.first, member.last);
             const auto& components = named.core().components;
             const auto referring = !components.empty() &&
                 std::ranges::any_of(components.back().arguments, [&](const type_id& argument) {
-                    return is_holder_type(argument, point);
+                    return holder_types_.is_holder_type(argument, point);
                 });
             for (const auto& argument : element_parts(call)) {
                 assign(container, holder,
@@ -3395,7 +3142,7 @@ private:
         // `std::function` member, which a call may have given a capture of an address, may.
         if (part != whole) {
             const auto type = callees_.types().type_of(tree, *whole, point);
-            if (type && owns_data(*type)) return false;
+            if (type && holder_types_.owns_data(*type)) return false;
         }
         const auto& named = ungrouped(tree.tokens, *part);
         const auto* target = !is_single_name(named) ? nullptr
@@ -3417,7 +3164,7 @@ private:
         if (declaring == nullptr) return false;
         const auto holds = [&](const type_id& type, const parsed_expression& initializer,
                                scope_point point) {
-            return is_holder_type(type, point) || holds_view(entry) ||
+            return holder_types_.is_holder_type(type, point) || holds_view(entry) ||
                 address_initializer(*declaring, entry).first != nullptr ||
                 holds_part(initializer, point);
         };
@@ -3467,11 +3214,11 @@ private:
         if (whole.kind == expression_kind::is_as) {
             const auto& target = whole.children.back();
             return tree.tokens[whole.op].text == "as" && whole.children.size() == 2 &&
-                is_holder_type(parse_type(tree.tokens, target.first, target.last), point);
+                holder_types_.is_holder_type(parse_type(tree.tokens, target.first, target.last), point);
         }
         if (whole.kind == expression_kind::typed_value && whole.children.size() == 2) {
             const auto& type = whole.children.front();
-            return is_holder_type(parse_type(tree.tokens, type.first, type.last), point);
+            return holder_types_.is_holder_type(parse_type(tree.tokens, type.first, type.last), point);
         }
         if (whole.kind != expression_kind::call) return false;
         const auto& callee = whole.children.front();
@@ -3495,7 +3242,7 @@ private:
         const auto minmax = whole.children.size() > 2 &&
             ((names.size() == 2 && named(1, "minmax")) ||
              (names.size() == 3 && named(1, "ranges") && named(2, "minmax")));
-        return is_holder_type(type, point) ||
+        return holder_types_.is_holder_type(type, point) ||
             (type.core().kind == type_kind::name && !names.empty() && named(0, "std") &&
              (minmax ||
               (names.size() == 2 && (named(1, "ref") || named(1, "cref") || named(1, "tie") ||
@@ -3539,7 +3286,7 @@ private:
         const auto owns = [&](std::size_t index) {
             const auto type = index < value.children.size()
                 ? callees_.types().type_of(tree, value.children[index], point) : std::nullopt;
-            return type && owns_data(*type);
+            return type && holder_types_.owns_data(*type);
         };
         const auto arguments_own = [&] {
             for (auto index = std::size_t{1}; index < value.children.size(); ++index) {
@@ -3564,7 +3311,7 @@ private:
         const auto type = parse_type(tree.tokens, callee.first, callee.last);
         const auto& arguments = type.core().components.back().arguments;
         return arguments.size() == 1 && arguments.front().kind != type_kind::expression &&
-            owns_data(arguments.front(), point);
+            holder_types_.owns_data(arguments.front(), point);
     }
 
     // Whether `value`, at `point`, holds an iterator or pointer into a `c`
@@ -3738,304 +3485,6 @@ private:
             ? loop : nullptr;
     }
 
-    [[nodiscard]] static auto is_weak_pointer(const type_id& type) -> bool {
-        const auto& core = type.core();
-        return core.kind == type_kind::name && pointer_depth(type) == 0 &&
-            core.components.size() == 2 && core.components.front().identifier == "std" &&
-            core.components.back().identifier == "weak_ptr";
-    }
-
-    // Whether the local or statement parameter `entry` is a `std::weak_ptr`
-    // or a standard class template with one among its arguments, as
-    // `std::vector<std::weak_ptr<T>>`, or a type of this program holding one
-    // (`observes` of a type), which observes a smart pointer
-    // initialized, assigned or inserted into it rather than taking it over.
-    // So does one whose type is unknown or a template's parameter and whose
-    // initializer observes as `observing_value` says, `h2 := relay(h);` for
-    // `relay: <T> (x: T) -> T`.
-    [[nodiscard]] auto observes(const scope_entry& entry) const -> bool {
-        if (const auto found = observes_.find(&entry); found != observes_.end()) {
-            return found->second;
-        }
-        // False while it is found, for a cycle of `decltype`s.
-        observes_.emplace(&entry, false);
-        const auto result = find_observes(entry);
-        observes_[&entry] = result;
-        return result;
-    }
-
-    // A local, or a statement parameter, `(copy h2 := h)`, whose initializer
-    // has a function expression that captures a local that observes,
-    // `f := :() = h$.lock();`, observes too.
-    [[nodiscard]] auto find_observes(const scope_entry& entry) const -> bool {
-        const auto type = callees_.types().type_of(entry);
-        if (observes(type)) return true;
-        if (entry.declaring_statement == nullptr) return false;
-        const parsed_expression* initializer = nullptr;
-        auto point = scopes_.at(*entry.declaring_statement);
-        if (const auto* form =
-                std::get_if<statement::declaration_form>(&entry.declaring_statement->form)) {
-            if (form->declaration) initializer = &form->declaration->initializer;
-        }
-        else if (const auto* block =
-                     std::get_if<statement::block_form>(&entry.declaring_statement->form)) {
-            for (const auto& parameter : block->parameters) {
-                if (&parameter.value == entry.declared_parameter) {
-                    initializer = &parameter.initializer;
-                    point = scopes_.at(parameter);
-                }
-            }
-        }
-        if (initializer == nullptr || initializer->empty()) return false;
-        const auto& tree = initializer->tree();
-        auto captures = false;
-        for_each_mention(tree, scopes_, [&](const mention& value) {
-            if (captures || value.capture == nullptr) return;
-            const auto& capture = value.capture->tree();
-            const auto* whole = whole_expression(capture);
-            if (whole == nullptr || !is_single_name(*whole)) return;
-            const auto* named = scopes_.lookup(capture.tokens[whole->first].text, point);
-            captures = named != nullptr && named != &entry && observes(*named);
-        }, &program_.function_expressions);
-        if (captures) return true;
-        if (type && !dependent(*type) && !deduced_arguments(*type)) return false;
-        const auto* whole = whole_expression(tree);
-        return whole != nullptr && observing_value(tree, *whole, point, entry);
-    }
-
-    // Whether `type` is a class of `std` named without template arguments,
-    // as a class template whose arguments a call deduces, `std::tuple(0, w)`.
-    [[nodiscard]] auto deduced_arguments(const known_type& type) const -> bool {
-        const auto named = unaliased(type.type, scopes_, type.point);
-        const auto& components = named.core().components;
-        return named.core().kind == type_kind::name && pointer_depth(named) == 0 &&
-            components.size() == 2 && components.front().identifier == "std" &&
-            components.back().arguments.empty();
-    }
-
-    // Whether `type` names a template's parameter, as a call of a function
-    // template returns, `T`.
-    [[nodiscard]] auto dependent(const known_type& type) const -> bool {
-        const auto named = unaliased(type.type, scopes_, type.point);
-        return pointer_depth(named) == 0 &&
-            (dependent_type(named, type.point) || named.core().is_dependent);
-    }
-
-    // Whether `value` of `tree`, at `point`, in the initializer of `entry`,
-    // is of a type that observes (`observes`), names a local that observes,
-    // or, of unknown or dependent type, or of a class template whose
-    // arguments it deduces, is a member of a value that does or a call,
-    // also a braced one, `std::vector{w}`, with an argument that does, or of
-    // a function whose deduced return type does (`returns_observing`).
-    [[nodiscard]] auto observing_value(const expression_text& tree, const expression& node,
-                                       scope_point point, const scope_entry& entry) const
-        -> bool {
-        const auto& value = ungrouped(tree.tokens, node);
-        if (is_single_name(value)) {
-            const auto* named = scopes_.lookup(tree.tokens[value.first].text, point);
-            return named != nullptr && named != &entry && observes(*named);
-        }
-        const auto type = callees_.types().type_of(tree, value, point);
-        if (observes(type)) return true;
-        if (type && !dependent(*type) && !deduced_arguments(*type)) return false;
-        // A member of one, `p.first` for `p := std::pair(h, 1);`.
-        if (value.kind == expression_kind::member && tree.tokens[value.op].text == "." &&
-            value.children.size() == 2) {
-            return observing_value(tree, value.children.front(), point, entry);
-        }
-        if (value.kind != expression_kind::call ||
-            (tree.tokens[value.op].text != "(" && tree.tokens[value.op].text != "{")) {
-            return false;
-        }
-        if (std::ranges::any_of(element_parts(value), [&](const expression& argument) {
-                return observing_value(tree, argument, point, entry);
-            })) {
-            return true;
-        }
-        if (tree.tokens[value.op].text != "(") return false;
-        const auto candidates = callees_.types().callees(tree, value, point);
-        return std::ranges::any_of(candidates.functions, [&](const ir_declaration* function) {
-            return function->deduction == return_deduction::by_value &&
-                returns_observing(*function);
-        });
-    }
-
-    // Whether the function `function`, whose return type is deduced, returns
-    // a value that observes: a return statement's value, or its expression
-    // body, of a type that does (`observes`), `std::weak_ptr(p)`.
-    [[nodiscard]] auto returns_observing(const ir_declaration& function) const -> bool {
-        if (const auto known = observing_returns_.find(&function);
-            known != observing_returns_.end()) {
-            return known->second;
-        }
-        observing_returns_[&function] = false;
-        const auto observing = [&](const parsed_expression& text, scope_point point) {
-            if (text.empty()) return false;
-            const auto* whole = whole_expression(text.tree());
-            return whole != nullptr && observes(callees_.types().type_of(text.tree(), *whole, point));
-        };
-        auto result = false;
-        if (const auto* body = function.function_statements.get()) {
-            ir_detail::visit_statements(body->statements, [&](const statement& value) {
-                const auto* returned = std::get_if<statement::expression_form>(&value.form);
-                result = result || (returned != nullptr &&
-                                    value.kind == statement_kind::return_statement &&
-                                    observing(returned->text, scopes_.at(value)));
-            });
-        }
-        else {
-            result = observing(expression_body_text(function.body), scopes_.inside(function.symbol));
-        }
-        observing_returns_[&function] = result;
-        return result;
-    }
-
-    // Whether `type` is `decltype(x)` for a local `x` that observes
-    // (`observes`), whose type `undecltyped` did not find.
-    [[nodiscard]] auto observing_decltype(const known_type& type) const -> bool {
-        const auto& core = type.type.core();
-        auto operand = std::string_view{core.text};
-        if (core.kind != type_kind::decltype_of || !operand.starts_with("decltype(") ||
-            !operand.ends_with(")")) {
-            return false;
-        }
-        operand = operand.substr(9, operand.size() - 10);
-        while (operand.starts_with(' ')) operand.remove_prefix(1);
-        while (operand.ends_with(' ')) operand.remove_suffix(1);
-        const auto* source = scopes_.lookup(operand, type.point);
-        return source != nullptr && source->cpp1 == nullptr &&
-            source->kind == scope_model::entry_kind::object && observes(*source);
-    }
-
-    // Whether `type` is such a type, or a type of this program with a data
-    // member, base or `@union` alternative of one, its template arguments
-    // substituted (`known_types::specialized`), `hbox<decltype(w)>` for
-    // `hbox: <T> type = { v: T; }`, a `decltype(w)` argument as the type
-    // of `w`; also of a part of a local, `h.w`; and a standard class
-    // template, or one Cpp1 lines declare, with one among its arguments,
-    // `std::vector<hbox<std::weak_ptr<T>>>`.
-    // A `decltype` of a local that observes does, `std::vector<decltype(g)>`
-    // for `g := std::get<1>(t);`.
-    // A type of this program reached again inside itself is followed only
-    // with fewer types in its template arguments, as `hbox<std::weak_ptr<T>>`
-    // inside `hbox<hbox<std::weak_ptr<T>>>`: neither a type that holds itself
-    // nor one whose arguments grow, `A<std::vector<T>>` inside `A<T>`, is
-    // followed again.
-    [[nodiscard]] auto observes(const std::optional<known_type>& type) const -> bool {
-        auto path = std::vector<std::pair<const scope_entry*, std::size_t>>{};
-        return observes(type, path);
-    }
-
-    [[nodiscard]] auto observes(const std::optional<known_type>& type,
-                                std::vector<std::pair<const scope_entry*, std::size_t>>& path) const -> bool {
-        if (!type) return false;
-        const auto resolved = undecltyped(*type);
-        if (observing_decltype(resolved)) return true;
-        const auto named = unaliased(resolved.type, scopes_, resolved.point);
-        const auto& components = named.core().components;
-        if (named.core().kind != type_kind::name || pointer_depth(named) != 0) return false;
-        const auto* declared = callees_.types().declared_type({named, resolved.point});
-        const auto standard = components.size() == 2 && components.front().identifier == "std";
-        if (is_weak_pointer(named) ||
-            ((standard || (declared == nullptr && cpp1_class(named.core(), resolved.point))) &&
-             std::ranges::any_of(components.back().arguments, [&](const type_id& argument) {
-                 return observes(known_type{argument, resolved.point}, path);
-             }))) {
-            return true;
-        }
-        const auto found = declared != nullptr ? types_.find(declared->symbol) : types_.end();
-        if (found == types_.end()) return false;
-        const auto& value = *found->second;
-        // A `decltype(x)` argument names a local where it is written, so it
-        // is substituted as the type it stands for, or as a `std::weak_ptr`
-        // for a local of unknown type that observes.
-        auto written = components.back();
-        auto size = std::size_t{0};
-        for (auto& argument : written.arguments) {
-            const auto held = undecltyped({argument, resolved.point});
-            argument = observing_decltype(held) ? parse_type("std::weak_ptr<void>") : held.type;
-            size += type_nodes(argument);
-        }
-        if (std::ranges::any_of(path, [&](const auto& reached) {
-                return reached.first == declared && reached.second <= size;
-            })) {
-            return false;
-        }
-        path.emplace_back(declared, size);
-        const auto held = [&](const type_id& member, scope_point point) {
-            return observes(callees_.types().specialized({member, point},
-                                                         declared->template_parameters,
-                                                         written, resolved.point),
-                            path);
-        };
-        const auto result = std::ranges::any_of(value.members, [&](const ir_declaration& member) {
-                   return member.kind == declaration_kind::object && member.alias.empty() &&
-                       held(member.type, scopes_.inside(member.symbol));
-               }) ||
-            std::ranges::any_of(value.held_types, [&](const type_id& alternative) {
-                return held(alternative, scopes_.inside(value.symbol));
-            }) ||
-            std::ranges::any_of(declared->bases, [&](const type_id& base) {
-                return held(base, declared->point());
-            });
-        path.pop_back();
-        return result;
-    }
-
-    // Whether `type`, at `point`, refers to objects it does not own, so a
-    // value of it refers to what it is made from: a standard view, a type of
-    // this program with a data member or base that refers to objects
-    // (`holder_members`), or a template with a pointer or such a type among
-    // its arguments, `std::optional<*T>`, also through a type alias.
-    [[nodiscard]] auto is_holder_type(const type_id& type, scope_point point) const -> bool {
-        const auto named = unaliased(type, scopes_, point);
-        if (known_types::contains_standard_view(named)) return true;
-        const auto& core = named.core();
-        if (core.kind != type_kind::name || pointer_depth(named) != 0) return false;
-        for (const auto& component : core.components) {
-            for (const auto& argument : component.arguments) {
-                if (pointer_depth(unaliased(argument, scopes_, point)) > 0 ||
-                    is_holder_type(argument, point)) {
-                    return true;
-                }
-            }
-        }
-        const auto* declared = callees_.types().declared_type({named, point});
-        return declared != nullptr && holder_members(*declared);
-    }
-
-    // Whether a data member or base of the type `type` of this program, or a
-    // type it holds whole (a `@union`'s alternative), is a pointer, a
-    // reference, of a holder type (`is_holder_type`) or a `decltype`, which
-    // may be one.
-    [[nodiscard]] auto holder_members(const scope_entry& type) const -> bool {
-        if (const auto known = holder_types_.find(&type); known != holder_types_.end()) {
-            return known->second;
-        }
-        holder_types_[&type] = false;
-        const auto declaration = types_.find(type.symbol);
-        if (declaration == types_.end()) return false;
-        const auto refers = [&](const type_id& member, scope_point point) {
-            const auto named = unaliased(member, scopes_, point);
-            return pointer_depth(named) > 0 || named.core().kind == type_kind::decltype_of ||
-                is_reference_type(member, scopes_, point) || is_holder_type(member, point);
-        };
-        const auto& value = *declaration->second;
-        const auto result =
-            std::ranges::any_of(value.members, [&](const ir_declaration& member) {
-                return member.kind == declaration_kind::object && member.alias.empty() &&
-                    refers(member.type, scopes_.inside(member.symbol));
-            }) ||
-            std::ranges::any_of(value.held_types, [&](const type_id& held) {
-                return refers(held, scopes_.inside(value.symbol));
-            }) ||
-            std::ranges::any_of(type.bases, [&](const type_id& base) {
-                return refers(base, type.point());
-            });
-        holder_types_[&type] = result;
-        return result;
-    }
-
     [[nodiscard]] static auto owning_passing(passing_style passing) -> bool {
         return passing == passing_style::copy || passing == passing_style::move ||
             passing == passing_style::out;
@@ -4089,7 +3538,7 @@ private:
     // all do, `:() = f(s$)` for a `std::string` `s`.
     [[nodiscard]] auto owning_local(const scope_entry& entry) const -> bool {
         const auto type = callees_.types().type_of(entry);
-        if (type && owns_data(*type)) return true;
+        if (type && holder_types_.owns_data(*type)) return true;
         const auto* declaring = entry.declaring_statement;
         const auto* form = declaring != nullptr
             ? std::get_if<statement::declaration_form>(&declaring->form) : nullptr;
@@ -4125,107 +3574,8 @@ private:
                 const auto* entry = scopes_.declared_as(captured);
                 const auto type = entry != nullptr ? callees_.types().type_of(*entry)
                                                    : std::nullopt;
-                return type && owns_data(*type);
+                return type && holder_types_.owns_data(*type);
             });
-    }
-
-    // Whether a value of the known type `type` owns all it holds: a result
-    // struct `f_ret` whose named return values do, or as `owns_data` says.
-    [[nodiscard]] auto owns_data(const known_type& type) const -> bool {
-        if (const auto* function = type.returned_by) {
-            const auto inside = scopes_.inside(function->symbol);
-            return std::ranges::all_of(function->named_returns,
-                [&](const initialized_parameter& named) {
-                    return owns_data(named.value.type, inside);
-                });
-        }
-        return owns_data(type.type, type.point);
-    }
-
-    // Whether a value of `type`, at `point`, owns all it holds, also through
-    // a type alias: a fundamental type but `void`, which a smart pointer to
-    // may point to anything; a standard string, container, smart
-    // pointer but `std::weak_ptr`, `std::optional`, `std::variant`,
-    // `std::tuple`, `std::pair`, `std::array` or `std::expected` whose type
-    // arguments own theirs; `std::monostate`; a `std::chrono` duration or
-    // time point; the runtime's `cpp2::taylor<R, dim>` of an `R`
-    // that does; or a type of this program whose data members and bases do
-    // (`owning_members`). A pointer, a reference, a view, a template
-    // parameter or a type the translator cannot see may refer to objects.
-    [[nodiscard]] auto owns_data(const type_id& type, scope_point point) const -> bool {
-        const auto named = unaliased(type, scopes_, point);
-        const auto& core = named.core();
-        if (pointer_depth(named) > 0) return false;
-        if (core.kind == type_kind::fundamental) return !core.is_void();
-        if (core.kind != type_kind::name) return false;
-        if (is_standard_integer_alias(core.text)) return true;
-        const auto& names = core.components;
-        const auto arguments_own = std::ranges::all_of(names, [&](const auto& component) {
-            return std::ranges::all_of(component.arguments, [&](const type_id& argument) {
-                return argument.kind == type_kind::expression || owns_data(argument, point);
-            });
-        });
-        if (!arguments_own) return false;
-        if (names.size() == 2 && names.front().identifier == "std") {
-            // A string, or a class that holds no data.
-            static const auto plain = std::set<std::string_view>{
-                "string", "wstring", "u8string", "u16string", "u32string", "char_traits",
-                "allocator", "less", "greater", "hash", "equal_to", "default_delete", "monostate"};
-            // A template whose arguments are written: `std::pair(a, b)` deduces them.
-            static const auto templates = std::set<std::string_view>{
-                "basic_string", "vector", "deque", "list", "forward_list", "map", "multimap",
-                "set", "multiset", "unordered_map", "unordered_multimap", "unordered_set",
-                "unordered_multiset", "unique_ptr", "shared_ptr", "optional", "variant",
-                "tuple", "pair", "array", "expected", "bitset", "complex"};
-            const auto& last = names.back();
-            return plain.contains(last.identifier) ||
-                (templates.contains(last.identifier) && !last.arguments.empty());
-        }
-        // A duration or time point of `std::chrono` holds a number.
-        if (names.size() == 3 && names[0].identifier == "std" && names[1].identifier == "chrono") {
-            static const auto chrono = std::set<std::string_view>{
-                "duration", "time_point", "nanoseconds", "microseconds", "milliseconds", "seconds",
-                "minutes", "hours", "days", "weeks", "months", "years", "sys_days", "sys_seconds"};
-            return chrono.contains(names.back().identifier);
-        }
-        // The runtime's Taylor series, which `@autodiff` uses, holds an array of its `R`.
-        if (names.size() == 2 && names.front().identifier == "cpp2" &&
-            names.back().identifier == "taylor" && names.back().arguments.size() == 2) {
-            return true;
-        }
-        const auto* declared = callees_.types().declared_type({named, point});
-        return declared != nullptr && owning_members(*declared);
-    }
-
-    // Whether the data members, held types and bases of the type `type` of
-    // this program own all they hold (`owns_data`), and it has no virtual
-    // function: a pointer to a polymorphic type may point to a derived object
-    // that refers to more. A type that holds itself owns what its other
-    // members do; an alias that `unaliased` does not resolve, as one of a
-    // template's member, may name any type.
-    [[nodiscard]] auto owning_members(const scope_entry& type) const -> bool {
-        if (const auto known = owning_types_.find(&type); known != owning_types_.end()) {
-            return known->second;
-        }
-        owning_types_[&type] = true;
-        const auto declaration = types_.find(type.symbol);
-        const auto result = declaration != types_.end() && declaration->second->alias.empty() &&
-            std::ranges::all_of(declaration->second->members, [&](const ir_declaration& member) {
-                if (member.kind == declaration_kind::function) {
-                    return member.parameters.empty() ||
-                        member.parameters.front().this_specifier == virtual_specifier::none;
-                }
-                return member.kind != declaration_kind::object || !member.alias.empty() ||
-                    owns_data(member.type, scopes_.inside(member.symbol));
-            }) &&
-            std::ranges::all_of(declaration->second->held_types, [&](const type_id& held) {
-                return owns_data(held, scopes_.inside(type.symbol));
-            }) &&
-            std::ranges::all_of(type.bases, [&](const type_id& base) {
-                return owns_data(base, type.point());
-            });
-        owning_types_[&type] = result;
-        return result;
     }
 
     // Whether `value`, at `point`, is a call whose result owns its data
@@ -4238,7 +3588,7 @@ private:
         const auto& whole = ungrouped(tree.tokens, value);
         if (whole.kind != expression_kind::call || tree.tokens[whole.op].text != "(") return false;
         if (const auto type = callees_.types().type_of(tree, whole, point);
-            type && owns_data(*type)) {
+            type && holder_types_.owns_data(*type)) {
             return true;
         }
         const auto& callee = whole.children.front();
@@ -4285,7 +3635,6 @@ private:
 
 };
 
-
 // Whether a declared type is or may be a Cpp1 reference: `cpp1_ref<T>`, a
 // `decltype`, a template type parameter, which may be given explicitly as a
 // reference, or a type depending on one, a type this translation unit does
@@ -4326,10 +3675,6 @@ auto may_be_reference(const type_id& written, const scope_model& scopes, scope_p
     return may_be(may_be, written, at);
 }
 
-
-
-// The type of the local or statement parameter `entry`, through the type
-// aliases of this translation unit.
 // The type of `entry`, or, of a local of unknown type constructed as a
 // standard lock or immovable type, the type named, `std::scoped_lock` of
 // `lock := std::scoped_lock(m);`.

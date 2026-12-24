@@ -32,7 +32,10 @@ struct flow_facts final {
 };
 
 // The walk keeps no data about the function for these analyses.
-struct function_flow_data final {};
+struct function_flow_data final {
+    // Whether every path must return a value.
+    bool returns_value = false;
+};
 
 using flow_context = flow::walk_context<flow_facts, function_flow_data>;
 
@@ -164,6 +167,19 @@ public:
         const auto* value = whole_expression(text.tree());
         return value != nullptr && is_single_name(*value)
             ? callees_.types().name_at(text.tree(), value->first, point) : nullptr;
+    }
+
+    static auto let_else_completes(source_span at, const flow_context& context) -> void {
+        context.diagnostics->push_back({"let-else-falls-through", diagnostic_severity::error, at,
+            "the 'else' block of a let-else declaration may complete normally; end it in "
+            "'return', 'throw', 'break', 'continue', a call of a function that does not return, "
+            "such as 'std::abort', or a 'while true' loop that no 'break' leaves"});
+    }
+
+    static auto body_completes(source_span at, const flow_context& context) -> void {
+        if (context.function == nullptr || !context.function->returns_value) return;
+        context.diagnostics->push_back({"missing-return", diagnostic_severity::error, at,
+                                        "not every path returns a value"});
     }
 
     // Reports a read of an `out` parameter or named return value in what the
@@ -1087,7 +1103,9 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes, const 
         auto analyses = flow_analyses{output.plan, scopes, program.function_expressions, callees,
                                       experiments.enabled("try-operator")};
         auto walk = flow_analyses::walk{analyses, scopes, flow::early_exit_of(declaration)};
+        const auto data = function_flow_data{returns_value(declaration, scopes)};
         auto context = flow_context{&diagnostics};
+        context.function = &data;
         auto state = flow_analyses::path{};
         for (const auto& parameter : declaration.parameters) {
             // The body initializes an `out` parameter, which `_` cannot name.
@@ -1116,7 +1134,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes, const 
             auto brace = declaration.span.end;
             if (brace.column > 1) --brace.column;
             walk.analyze_body(declaration.function_statements->statements, state, context,
-                              source_span{brace, brace}, returns_value(declaration, scopes));
+                              source_span{brace, brace});
         }
         flow::definite_init::report_uninitialized(state.facts.init, !state.leaves, diagnostics);
     });

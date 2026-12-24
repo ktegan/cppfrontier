@@ -10,6 +10,8 @@
 #include "generated_members.hpp"
 #include "lowering_detail.hpp"
 #include "source_nodes.hpp"
+#include "trait_lookup.hpp"
+#include "trait_names.hpp"
 
 #include <cppfrontier/ast.hpp>
 #include <cppfrontier/decisions.hpp>
@@ -3969,8 +3971,8 @@ auto type_expression_options(const type_id& type, const lowering_context* contex
 }
 
 auto names_trait_member(const type_id& name, const scope_model& scopes, scope_point point) -> bool {
-    return scopes.has_traits() && (!scopes.associated_types(name, point).empty() ||
-                                   scopes.static_trait_function(name, point));
+    const auto traits = trait_lookup{scopes};
+    return !traits.associated_types(name, point).empty() || traits.static_function(name, point);
 }
 
 auto qualify_dependent_types(type_id& type, const scope_model& scopes, scope_point point,
@@ -4014,7 +4016,7 @@ auto qualify_dependent_types(type_id& type, const scope_model& scopes, scope_poi
             scope.components.push_back({name, {}, false, false});
             qualify_name(type, name, scope, true);
         }
-        else if (const auto function = scopes.static_trait_function(type, point)) {
+        else if (const auto function = trait_lookup{scopes}.static_function(type, point)) {
             auto instance = parse_type(template_instance(function->name, {}, function->arguments));
             std::ranges::move(type.components.back().arguments,
                               std::back_inserter(instance.components.back().arguments));
@@ -4023,14 +4025,14 @@ auto qualify_dependent_types(type_id& type, const scope_model& scopes, scope_poi
             type.is_dependent = false;
             type.dependent_scope = false;
         }
-        else if (const auto associated = scopes.associated_types(type, point); !associated.empty()) {
+        else if (const auto associated = trait_lookup{scopes}.associated_types(type, point); !associated.empty()) {
             type.is_dependent = type.is_dependent && associated.size() + 1 < type.components.size();
             type.dependent_scope = type.dependent_scope && associated.size() + 1 < type.components.size();
             auto argument = type_id{};
             argument.kind = type_kind::name;
             argument.components.push_back(std::move(type.components.front()));
             for (const auto& value : associated) {
-                auto instance = parse_type(template_instance(value.trait.name + "_" + value.name, {},
+                auto instance = parse_type(template_instance(trait_names::member(value.trait.name, value.name), {},
                                                              value.trait.arguments));
                 auto& arguments = instance.components.back().arguments;
                 arguments.insert(arguments.begin(), std::move(argument));

@@ -1,6 +1,7 @@
 #include "phrasing.hpp"
 
 #include "delete_through_base.hpp"
+#include "trait_phrasing.hpp"
 
 #include <clang/Basic/DiagnosticIDs.h>
 #include <clang/Basic/DiagnosticSema.h>
@@ -15,6 +16,34 @@
 #include <cppfrontier/type.hpp>
 
 namespace cppfrontier {
+
+auto note_with(const clang_report_group& group, std::string_view text) -> const clang_report* {
+    for (const auto& note : group.notes) {
+        if (note.message.find(text) != std::string::npos) return &note;
+    }
+    return nullptr;
+}
+
+auto quoted(const std::string& message, std::size_t n) -> std::string {
+    auto at = std::size_t{0};
+    for (std::size_t index = 0;; ++index) {
+        const auto open = message.find('\'', at);
+        if (open == std::string::npos) return {};
+        const auto close = message.find('\'', open + 1);
+        if (close == std::string::npos) return {};
+        if (index == n) return message.substr(open + 1, close - open - 1);
+        at = close + 1;
+    }
+}
+
+auto quoted_names(const std::vector<std::string>& names) -> std::string {
+    auto result = std::string{};
+    for (std::size_t index = 0; index < names.size(); ++index) {
+        if (index > 0) result += index + 1 == names.size() ? " or " : ", ";
+        result += "'" + names[index] + "'";
+    }
+    return result;
+}
 
 namespace {
 
@@ -31,31 +60,11 @@ auto shown(const clang_report& report, std::size_t index) -> std::string {
     return index < report.spelled.size() ? report.spelled[index] : std::string{};
 }
 
-auto note_with(const clang_report_group& group, std::string_view text) -> const clang_report* {
-    for (const auto& note : group.notes) {
-        if (note.message.find(text) != std::string::npos) return &note;
-    }
-    return nullptr;
-}
-
 // The argument index of a note's "for 2nd argument".
 auto argument_index(const std::string& message) -> unsigned {
     static const auto ordinal = std::regex{R"(for (\d+)(st|nd|rd|th) argument)"};
     auto match = std::smatch{};
     return std::regex_search(message, match, ordinal) ? static_cast<unsigned>(std::stoul(match[1]) - 1) : 0;
-}
-
-// The `n`th quoted text of `message`.
-auto quoted(const std::string& message, std::size_t n = 0) -> std::string {
-    auto at = std::size_t{0};
-    for (std::size_t index = 0;; ++index) {
-        const auto open = message.find('\'', at);
-        if (open == std::string::npos) return {};
-        const auto close = message.find('\'', open + 1);
-        if (close == std::string::npos) return {};
-        if (index == n) return message.substr(open + 1, close - open - 1);
-        at = close + 1;
-    }
 }
 
 // The message for a returned `std::unexpected<X>`, `from`, that does not
@@ -179,11 +188,6 @@ const auto runtime_codes = std::set<std::string, std::less<>>{
     "mixed-sign-comparison", "move-argument-held", "move-only-held", "reference-without-initializer",
     "ufcs-no-viable"};
 
-// Whether several implementations of a trait match a type.
-auto is_implemented_repeatedly(const clang_report_group& group) -> bool {
-    return note_with(group, "call to '__cpp2_implements' is ambiguous") != nullptr;
-}
-
 auto static_assertion(const clang_report_group& group, node_kind) -> phrased {
     const auto& message = group.primary.message;
     static const auto coded = std::regex{R"(cpp2:([a-z0-9]+(-[a-z0-9]+)*): )"};
@@ -195,11 +199,7 @@ auto static_assertion(const clang_report_group& group, node_kind) -> phrased {
     const auto text = group.primary.id == diag::err_static_assert_requirement_failed
         ? argument(group.primary, 2) : argument(group.primary, 1);
     if (!text.empty()) {
-        static const auto implementation = std::regex{R"(^an implementation of ('.*' for '.*') must be )"};
-        if (is_implemented_repeatedly(group) && std::regex_search(text, match, implementation)) {
-            return {.code = "impl-repeated",
-                    .message = "another implementation of " + match.str(1) + " is declared, and neither goes before the other"};
-        }
+        if (auto repeated = trait_phrasing::repeated_implementation(group, text)) return *std::move(repeated);
         return {.code = "static-assertion", .message = "static assertion failed: " + text, .notes_explain = true};
     }
     return {.code = "static-assertion", .message = message, .clang_text = true, .notes_explain = true};
@@ -225,34 +225,13 @@ auto own_candidates(const clang_report_group& group) -> clang_report_group {
 
 // Why a constraint is not satisfied, as Clang's notes say.
 auto unsatisfied(const clang_report_group& group) -> std::string {
-    // `Trait_implemented` holds for the types that implement `Trait`.
-    static const auto plain = std::regex{R"(('[^']*') does not satisfy '(?:::)?(.*)_implemented')"};
-    static const auto generic = std::regex{R"('(?:::)?(.*)_implemented<(.*)>' evaluated to false)"};
     auto first = std::string{};
-    const auto described = [&](const std::string& type, const std::string& trait) {
-        return is_implemented_repeatedly(group)
-            ? "several implementations of the trait '" + trait + "' match " + type
-            : type + " does not implement the trait '" + trait + "'";
-    };
     for (const auto& note : group.notes) {
         if (note.message.find("does not satisfy") != std::string::npos ||
             note.message.find("evaluated to false") != std::string::npos) {
             const auto text = note.message.starts_with("because ") ? note.message.substr(8) : note.message;
             if (first.empty()) first = text;
-            auto match = std::smatch{};
-            if (std::regex_search(text, match, plain)) {
-                return described(match.str(1), match.str(2));
-            }
-            if (std::regex_search(text, match, generic)) {
-                const auto type = parse_type(match.str(1) + "<" + match.str(2) + ">");
-                auto arguments = arguments_of(type);
-                if (arguments.size() > 1) {
-                    const auto implementing = arguments.front();
-                    arguments.erase(arguments.begin());
-                    return described("'" + implementing + "'",
-                                     template_instance(match.str(1), {}, joined_arguments(arguments)));
-                }
-            }
+            if (auto trait = trait_phrasing::unimplemented(group, text)) return *std::move(trait);
         }
     }
     return first.empty() ? "a constraint is not satisfied" : first;
@@ -305,30 +284,21 @@ auto no_viable_call(const clang_report_group& all, node_kind) -> phrased {
     return {.code = "no-viable-call", .message = "no '" + name + "' can be called with these arguments"};
 }
 
+auto as_reported(const clang_report_group& group) -> phrased {
+    return {.code = "compiler-error", .message = group.primary.message, .clang_text = true, .notes_explain = true};
+}
+
 using phrase_function = std::function<phrased(const clang_report_group&, node_kind)>;
 
 // Keyed by the primary diagnostic; an entry may read the notes and the kind of node.
 auto table() -> const std::map<unsigned, phrase_function>& {
     static const auto entries = std::map<unsigned, phrase_function>{
         {diag::err_ovl_no_viable_function_in_call, no_viable_call},
-        // `@impl<Into<int>>` and `@impl<Into<Num>>`, `Num` being an alias of `int`.
-        {diag::err_redefinition, [](const clang_report_group& group, node_kind) -> phrased {
-            if (quoted(group.primary.message) != "__cpp2_implements") {
-                return {.code = "compiler-error", .message = group.primary.message, .clang_text = true, .notes_explain = true};
-            }
-            return {.code = "impl-repeated",
-                    .message = "this implements a trait for a type a second time, with arguments that name the same types"};
+        {diag::err_redefinition, [](const clang_report_group& group, node_kind) {
+            return trait_phrasing::redefined_implementation(group).value_or(as_reported(group));
         }},
-        // As for `@impl<Show, T> <T: Print>` and `@impl<Print, T> <T: Show>`.
-        {diag::err_constraint_depends_on_self, [](const clang_report_group& group, node_kind) -> phrased {
-            static const auto trait = std::regex{R"((?:const (\S+)_archetype|'([^'<]+)_implemented<).* depends on itself)"};
-            auto match = std::smatch{};
-            if (!std::regex_search(group.primary.message, match, trait)) {
-                return {.code = "compiler-error", .message = group.primary.message, .clang_text = true, .notes_explain = true};
-            }
-            return {.code = "impl-recursive",
-                    .message = "whether a type implements the trait '" + match.str(match[1].matched ? 1 : 2) +
-                        "' depends on itself: an implementation for each type that implements a trait needs that one"};
+        {diag::err_constraint_depends_on_self, [](const clang_report_group& group, node_kind) {
+            return trait_phrasing::recursive_implementation(group).value_or(as_reported(group));
         }},
         {diag::err_ovl_no_viable_object_call, [](const clang_report_group& group, node_kind) -> phrased {
             // A namespace-scope UFCS call, which has no static assertion.

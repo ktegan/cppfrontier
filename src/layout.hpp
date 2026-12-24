@@ -86,6 +86,15 @@ public:
         if (line == 0 || line > regions_.line_chains.size()) return ambient_;
         return regions_.chains[regions_.line_chains[line - 1]];
     }
+    // The index of the first of `lines` lines copied after the definitions:
+    // that of the first that ends one of the ambient regions, such as a header
+    // guard's `#endif`, or `lines`.
+    [[nodiscard]] auto tail_index(std::size_t lines) const -> std::size_t {
+        for (const auto region : ambient_) {
+            lines = std::min<std::size_t>(lines, regions_.regions[region].end - 1);
+        }
+        return lines;
+    }
 
 private:
     const directive_regions& regions_;
@@ -303,6 +312,17 @@ private:
         later_declared_;
 };
 
+// What is known of a program before its declarations are placed.
+struct program_analyses final {
+    const ir_program& program;
+    const source_text& source;
+    const cpp1_model& cpp1;
+    const scope_model& scopes;
+    const declaration_bindings& bindings;
+    const declaration_scan& scan;
+    const cpp1_neighbors& neighbors;
+};
+
 // Where the declarations of a program are emitted and in which forms: which
 // using-directives are emitted early, which names each type needs complete,
 // which functions are defined in place, and which types, members, aliases and
@@ -318,11 +338,8 @@ public:
         bool declares = false;
     };
 
-    program_layout(const ir_program& input, const cpp1_model& cpp1,
-                   const scope_model& scopes, const declaration_bindings& bindings,
-                   const declaration_scan& scan, const cpp1_neighbors& neighbors,
-                   program_aliases& aliases, const lowering_context& context,
-                   std::string_view returns_space);
+    // `context` has no alias decisions, which the layout makes.
+    program_layout(const program_analyses& known, const lowering_context& context);
     program_layout(const program_layout&) = delete;
     auto operator=(const program_layout&) -> program_layout& = delete;
 
@@ -353,15 +370,6 @@ public:
     [[nodiscard]] auto bound_to(const declaration_binding& binding) const -> bound;
     // The declaration of `symbol`; null if none.
     [[nodiscard]] auto declaration_of(symbol_id symbol) const -> const ir_declaration*;
-    // A nested type of a namespace-scope type that holds whole a type outside
-    // it that needs it complete, as one deriving from it, or such a nested
-    // type, is declared in it and defined after that outside type, unless, in
-    // a namespace, that outside type is not in the same block.
-    std::set<const ir_declaration*> nested_types_defined_late;
-    // The namespace-scope types whose data members, bases or template heads,
-    // at any depth of nesting, need a declaration defined late defined, or
-    // such a type complete: each is defined with the definitions, after it.
-    std::set<const ir_declaration*> types_defined_late;
     // A namespace-scope constexpr function that names nothing declared later,
     // such as a type declared after it, and no function but such a constexpr
     // function before it, is first declared and defined where it appears, so
@@ -371,29 +379,10 @@ public:
     // call it. The others are declared there and defined with the other
     // functions.
     [[nodiscard]] auto is_defined_in_place(const ir_declaration& declaration) const -> bool;
-    // Likewise a constexpr member function that names nothing declared later is
-    // defined in its type. Its body sees the types in its outermost enclosing
-    // type complete, but those defined after their enclosing type, and the
-    // types declared before that type that do not need it complete, directly
-    // or through others. A member whose result type is deduced cannot be
-    // called in its outermost type before its definition, so one naming a
-    // later such member, or one defined late, is defined late too.
-    std::set<const ir_declaration*> members_defined_late;
-    // A member function whose result type is deduced and that a Cpp1 line,
-    // object type, data member or type alias names is likewise defined in its
-    // type, so that it can call it.
-    std::set<const ir_declaration*> deduced_members_in_class;
-    // A member function in a type template nested in a type, whose requires
-    // clause names a member of an enclosing type, is defined in its class,
-    // whatever it names: out of line the clause, ahead of the class name,
-    // cannot see that member, and a qualified copy is another constraint.
-    std::set<const ir_declaration*> members_in_constrained_class;
-    // An object alias of its own type is defined right after its outermost
-    // type, so that a constant after that type can evaluate it, when the
-    // type's constexpr functions are defined in it and the alias names, or
-    // uses the operator token of, no function but a member and nothing
-    // declared later but the types in that outermost type.
-    std::set<const ir_declaration*> aliases_defined_early;
+    // Where the types, their members and their aliases are defined.
+    declaration_placement placement;
+    // Whether each type-scope object alias is defined out of line.
+    [[nodiscard]] auto aliases() const -> const alias_decisions& { return aliases_; }
     // A namespace-scope constant that names what is defined after the types (a
     // constexpr member defined late, a type-scope constant defined after all
     // types, a constexpr function that names one, such a constant, or an
@@ -531,9 +520,9 @@ private:
     const declaration_bindings& bindings_;
     const declaration_scan& scan_;
     const cpp1_neighbors& neighbors_;
-    program_aliases& aliases_;
-    const lowering_context& context_;
-    std::string_view returns_space_;
+    alias_decisions aliases_;
+    // The context with `aliases_`.
+    const lowering_context context_;
     // The Cpp2 namespace-scope using-directives.
     std::vector<const ir_declaration*> cpp2_directives_;
     // A function whose result type is deduced and that is not constexpr is
@@ -594,23 +583,25 @@ enum class type_stage : std::uint8_t { early, defaults, late };
 // type declarations or in source order.
 class type_heads final {
 public:
-    type_heads(const ir_program& program, const program_layout& layout,
-               const cpp1_neighbors& neighbors, const declaration_bindings& bindings);
+    type_heads(const program_analyses& known, const program_layout& layout);
     type_heads(const type_heads&) = delete;
     auto operator=(const type_heads&) -> type_heads& = delete;
 
     // A concept that names what a Cpp1 line may declare, a function declared in
     // place after a using-directive, a using-declaration's name, a type that a
     // concept constrains, which is declared after the concepts, or such a
-    // concept, is defined in source order.
+    // concept.
     [[nodiscard]] auto is_late_concept(const ir_declaration& declaration) const -> bool {
         return late_concepts_.contains(declaration.symbol);
     }
-    // Makes late the concepts `late` and those that name a late concept,
-    // transitively.
-    auto add_late_concepts(const std::vector<const ir_declaration*>& late) -> void;
-    // Makes `type` first declared with its definition.
-    auto add_head_named_late(const ir_declaration& type) -> void { heads_named_late_.insert(&type); }
+    // `concepts` and those that name them, transitively.
+    [[nodiscard]] auto with_users(std::vector<symbol_id> concepts) const
+        -> std::unordered_set<symbol_id>;
+    // The concepts that `declaration` names, by its bindings: with `head` only
+    // those in its template head, with `signature` those in its template head
+    // or signature.
+    [[nodiscard]] auto named_concepts(const ir_declaration& declaration, bool head,
+                                      bool signature = false) const -> std::vector<symbol_id>;
     // Whether the signature of `declaration` names a concept.
     [[nodiscard]] auto is_constrained_type(const ir_declaration& declaration) const -> bool;
     // Whether the template head of `declaration` names a namespace object or
@@ -619,31 +610,21 @@ public:
     // A type whose template head or `requires` clause names a Cpp2 type, which
     // it may need complete, or what a Cpp1 line or a using-declaration may
     // declare, or whose template parameter defaults name that or a function
-    // declared in place, after a using-directive, is first declared with its
-    // definition. So is a type whose template head or `requires` clause calls
-    // a UFCS function object, which the dependency graph orders, or names a
-    // type alias or constant that is not defined early.
-    [[nodiscard]] auto is_declared_at_definition(const ir_declaration& declaration) const -> bool;
+    // declared in place, after a using-directive. So is a type whose template
+    // head or `requires` clause calls a UFCS function object, which the
+    // dependency graph orders.
+    [[nodiscard]] auto has_undeclared_head(const ir_declaration& declaration) const -> bool;
     // Whether the template parameter defaults of `declaration` name a Cpp2
     // type, a namespace object or function, or what a Cpp1 line or
     // using-declaration declares.
     [[nodiscard]] auto has_late_defaults(const ir_declaration& declaration) const -> bool;
 
 private:
-    // The concepts that `declaration` names, by its bindings: with `head` only
-    // those in its template head, with `signature` those in its template head
-    // or signature.
-    [[nodiscard]] auto named_concepts(const ir_declaration& declaration, bool head,
-                                      bool signature = false) const -> std::vector<symbol_id>;
     // Whether a binding in the template head of `declaration`, in its
     // parameters' defaults or, without `defaults`, outside them, satisfies
     // `predicate(binding, layout_.bound_to(binding))`.
     [[nodiscard]] auto names_in_head(const ir_declaration& declaration, bool defaults,
                                      const auto& predicate) const -> bool;
-    // Makes late each concept in `pending` and those that name a late concept,
-    // transitively.
-    auto add_dependent_concepts(std::vector<symbol_id> pending) -> void;
-
     const ir_detail::emitted_declarations declarations_;
     const program_layout& layout_;
     const cpp1_neighbors& neighbors_;
@@ -655,41 +636,8 @@ private:
     // The types whose template heads or signatures name a concept.
     std::unordered_set<symbol_id> constrained_;
     // The types whose template heads or `requires` clauses call a UFCS
-    // function object, or whose template heads, `requires` clauses or template
-    // parameter defaults name a type alias or constant that is not defined
-    // early or what a later Cpp1 line declares.
-    std::set<const ir_declaration*> heads_named_late_;
-};
-
-// The forms in which a declaration is rendered where the layout places it.
-class declaration_forms final {
-public:
-    declaration_forms(const program_layout& layout, const type_heads& heads,
-                      const lowering_options& options, const lowering_context& context,
-                      const scope_model& scopes, std::string_view returns_space)
-        : layout_{layout}, heads_{heads}, options_{options}, context_{context}, scopes_{scopes},
-          returns_space_{returns_space} {}
-    declaration_forms(const declaration_forms&) = delete;
-    auto operator=(const declaration_forms&) -> declaration_forms& = delete;
-
-    // The forward declarations of `stage` in `declaration`, in its namespaces.
-    [[nodiscard]] auto type_declarations(const ir_declaration& declaration, type_stage stage) const
-        -> line_text;
-    // What declares or defines `declaration` where it is in the source order.
-    // With `ahead_of`, the declaration is defined ahead of that one. With
-    // `late`, a type defined late is rendered, which is otherwise left to the
-    // definitions.
-    [[nodiscard]] auto definition(const ir_declaration& declaration,
-                                  const ir_declaration* ahead_of = nullptr, bool late = false) const
-        -> line_text;
-
-private:
-    const program_layout& layout_;
-    const type_heads& heads_;
-    const lowering_options& options_;
-    const lowering_context& context_;
-    const scope_model& scopes_;
-    std::string_view returns_space_;
+    // function object, or whose template heads name what a later Cpp1 line declares.
+    std::set<const ir_declaration*> undeclared_heads_;
 };
 
 // What is emitted with the type declarations, before every other declaration:
@@ -710,16 +658,9 @@ public:
         const ir_declaration* declaration = nullptr;
         std::vector<const ir_declaration*> path;
     };
-    // A declaration to emit in its namespaces, with its text.
-    struct emitted final {
-        const namespace_member* member = nullptr;
-        line_text text;
-    };
 
-    early_definitions(const ir_program& program, type_heads& heads,
-                      const declaration_forms& forms, const cpp1_neighbors& neighbors, const scope_model& scopes,
-                      const declaration_bindings& bindings, const lowering_options& options,
-                      std::uint32_t code_begin);
+    early_definitions(const program_analyses& known, const program_layout& layout,
+                      const type_heads& heads, std::uint32_t code_begin);
     early_definitions(const early_definitions&) = delete;
     auto operator=(const early_definitions&) -> early_definitions& = delete;
 
@@ -727,27 +668,49 @@ public:
     [[nodiscard]] auto is_moved(const ir_declaration& declaration) const -> bool {
         return moved_.contains(&declaration);
     }
-    // Marks a using-directive emitted first.
-    auto move(const ir_declaration& declaration) -> void { moved_.insert(&declaration); }
-    // Defines `root` early, if it can be and is not yet, after the candidates
-    // it names: what to emit, in order.
-    auto define(const namespace_member& root) -> std::vector<emitted>;
-    // Defines early what the signature of the type or concept `declaration`
-    // names, or the text of a concept.
-    auto define_named_by(const ir_declaration& declaration) -> std::vector<emitted>;
-    // The type aliases that may be defined early, in source order.
-    [[nodiscard]] auto type_aliases() const -> std::vector<const namespace_member*>;
-    // Once the early definitions are emitted: makes late the concepts and type
-    // heads that name a candidate not defined early.
-    auto decide_late_heads() -> void;
+    // The type aliases and constants defined early, in order: those that the
+    // types and the concepts name, then the other type aliases.
+    [[nodiscard]] auto definitions() const -> const std::vector<const namespace_member*>& {
+        return definitions_;
+    }
     // The concepts that are not late, in source order, each after the later
     // ones it names.
-    [[nodiscard]] auto concepts_in_order() const -> std::vector<emitted>;
+    [[nodiscard]] auto concepts() const -> const std::vector<const namespace_member*>& {
+        return ordered_concepts_;
+    }
+    // Whether the concept `declaration` is defined in source order: a late
+    // one (`type_heads::is_late_concept`), one that names a type alias or
+    // constant not defined early, calls a UFCS function object or names a
+    // declaration of a later Cpp1 line, which the dependency graph orders, or
+    // one that names such a concept.
+    [[nodiscard]] auto is_late_concept(const ir_declaration& declaration) const -> bool {
+        return heads_.is_late_concept(declaration) || late_concepts_.contains(declaration.symbol);
+    }
+    // Whether the type `declaration` is first declared with its definition:
+    // one with an undeclared head (`type_heads::has_undeclared_head`), or
+    // whose template head, `requires` clause or template parameter defaults
+    // name a late concept, or an alias or constant not defined early.
+    [[nodiscard]] auto is_declared_at_definition(const ir_declaration& declaration) const -> bool {
+        return declared_at_definition_.contains(&declaration);
+    }
 
 private:
     // A candidate and the others declared with its name in its scope, as in
     // the other branch of a conditional region.
     using candidate_group = std::vector<const namespace_member*>;
+    // Finds the concepts that may be defined early, and the candidates.
+    auto collect(const ir_declaration& declaration, std::vector<const ir_declaration*>& path) -> void;
+    // Defines `root` early, if it can be and is not yet, after the candidates it names.
+    auto define(const namespace_member& root) -> void;
+    // Defines early what the signature of the type or concept `declaration`
+    // names, or the text of a concept.
+    auto define_named_by(const ir_declaration& declaration) -> void;
+    // The type aliases that may be defined early, in source order.
+    [[nodiscard]] auto type_aliases() const -> std::vector<const namespace_member*>;
+    // Finds the concepts and the types that name a candidate not defined early.
+    auto find_late_concepts() -> void;
+    auto find_declared_at_definition() -> void;
+    auto order_concepts() -> void;
     // The candidates that `declaration` names, each with the others of its
     // name in its scope, in source order: by its bindings, with `head` only
     // those in its template head.
@@ -762,15 +725,13 @@ private:
     [[nodiscard]] auto names_late_candidate(const std::vector<candidate_group>& groups) const -> bool;
 
     const ir_detail::emitted_declarations declarations_;
-    type_heads& heads_;
-    const declaration_forms& forms_;
+    const type_heads& heads_;
     const cpp1_neighbors& neighbors_;
     const scope_model& scopes_;
     const declaration_bindings& bindings_;
-    const lowering_options& options_;
     std::uint32_t code_begin_ = 0;
-    // The concepts that are not late when the early definitions are decided,
-    // in source order, and their indexes by symbol.
+    // The concepts that `heads_` does not make late, in source order, and
+    // their indexes by symbol.
     std::vector<namespace_member> concepts_;
     std::unordered_map<symbol_id, std::size_t> concept_of_;
     // The type aliases and constants that may be defined early, by name and
@@ -783,10 +744,57 @@ private:
     std::map<const ir_declaration*, bool> early_;
     // The aliases `aliases_type_here` is following.
     mutable chain<const ir_declaration*> aliasing_;
-    // The namespace members that the early phase declares or defines, and
-    // those of them defined with the type declarations, before every member.
-    std::set<const ir_declaration*> moved_;
-    std::set<const ir_declaration*> early_objects_;
+    std::vector<const namespace_member*> definitions_;
+    std::vector<const namespace_member*> ordered_concepts_;
+    std::unordered_set<symbol_id> late_concepts_;
+    std::unordered_set<const ir_declaration*> declared_at_definition_;
+    // The using-directives written first, and the declarations of `definitions_`.
+    std::unordered_set<const ir_declaration*> moved_;
 };
+
+// The forms in which a declaration is rendered where the layout places it.
+class declaration_forms final {
+public:
+    declaration_forms(const program_analyses& known, const program_layout& layout,
+                      const type_heads& heads, const early_definitions& early,
+                      const lowering_options& options)
+        : layout_{layout}, heads_{heads}, early_{early}, options_{options},
+          context_{options.lowering()}, scopes_{known.scopes},
+          returns_space_{context_.named_return_space} {}
+    declaration_forms(const declaration_forms&) = delete;
+    auto operator=(const declaration_forms&) -> declaration_forms& = delete;
+
+    // The forward declarations of `stage` in `declaration`, in its namespaces.
+    [[nodiscard]] auto type_declarations(const ir_declaration& declaration, type_stage stage) const
+        -> line_text;
+    // What declares or defines `declaration` where it is in the source order.
+    // With `ahead_of`, the declaration is defined ahead of that one. With
+    // `late`, a type defined late is rendered, which is otherwise left to the
+    // definitions.
+    [[nodiscard]] auto definition(const ir_declaration& declaration,
+                                  const ir_declaration* ahead_of = nullptr, bool late = false) const
+        -> line_text;
+    // What defines the alias, constant or concept `declaration` early (`early_definitions`).
+    [[nodiscard]] auto early_definition(const ir_declaration& declaration) const -> line_text {
+        return is_concept(declaration) ? render_declaration(declaration, options_)
+                                       : definition(declaration);
+    }
+
+private:
+    const program_layout& layout_;
+    const type_heads& heads_;
+    const early_definitions& early_;
+    const lowering_options& options_;
+    const lowering_context& context_;
+    const scope_model& scopes_;
+    std::string_view returns_space_;
+};
+
+// Whether `at` is in a parameter of `function` that has a default
+// argument, which its declaration needs as its definition does, or with
+// `default_argument` in the default argument.
+[[nodiscard]] auto in_defaulted_parameter(const ir_declaration& function, source_position at,
+                                          const function_expression_index& expressions,
+                                          bool default_argument = false) -> bool;
 
 }

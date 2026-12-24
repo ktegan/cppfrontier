@@ -158,14 +158,14 @@ auto parse_autodiff_options(const std::vector<std::string>& arguments) -> autodi
     return result;
 }
 
-// The distinct `@autodiff` arguments of the uses of the metaclass on `declaration`.
+// The distinct `@autodiff` arguments of the uses of the metafunction on `declaration`.
 auto autodiff_arguments(const ir_declaration& declaration)
     -> std::vector<std::vector<std::string>> {
     auto result = std::vector<std::vector<std::string>>{};
-    for (std::size_t index = 0; index < declaration.metaclasses.size(); ++index) {
-        if (declaration.metaclasses[index] != "autodiff") continue;
-        auto arguments = index < declaration.metaclass_arguments.size()
-            ? declaration.metaclass_arguments[index] : std::vector<std::string>{};
+    for (const auto& use : declaration.metafunctions) {
+        if (use.name != "autodiff") continue;
+        auto arguments = std::vector<std::string>{};
+        for (const auto& argument : use.arguments) arguments.push_back(argument.text);
         // A repeated use is reported by reflection and differentiates nothing again.
         if (std::find(result.begin(), result.end(), arguments) == result.end()) {
             result.push_back(std::move(arguments));
@@ -2928,8 +2928,8 @@ private:
         static const auto copyable = std::vector<std::string_view>{
             "basic_value", "copyable", "cpp1_rule_of_zero", "partially_ordered_value", "struct",
             "value", "weakly_ordered_value"};
-        if (result.empty() && std::ranges::any_of(t.metaclasses, [](const std::string& name) {
-                return std::ranges::find(copyable, name) != copyable.end();
+        if (result.empty() && std::ranges::any_of(t.metafunctions, [](const metafunction_use& use) {
+                return std::ranges::find(copyable, use.name) != copyable.end();
             })) {
             result = "operator=: (out this, that) = {}\n";
         }

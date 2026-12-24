@@ -22,7 +22,7 @@ public:
           unsafe_blocks_{ir_detail::unsafe_spans(input.program.declarations)} {}
 
     auto check() -> std::vector<diagnostic> {
-        return texts_.each_declaration(input_.program, [&](const ir_declaration& declaration, bool body,
+        return texts_.each_declaration([&](const ir_declaration& declaration, bool body,
                                                            std::vector<diagnostic>& found) {
             diagnostics_ = &found;
             typed_detail::declaration_texts(input_, declaration, body,

@@ -277,7 +277,7 @@ entry here is the reference for its exact rules and implementation.
   its `cpp2_newtype_rep` `U` by the conversion function, which `U{x}` would
   take as an initializer_list's element, and, for an arithmetic `U`, to
   another arithmetic type as `U` converts, so `c as i64` of a
-  `@newtype<i32>` widens. Touches `src/reflection.cpp`
+  `@newtype<i32>` widens. Touches `src/metafunctions/distinct_types.cpp`
   (`apply_newtype`, `apply_unit`, no converting assignment in
   `generate_value_set`), `src/emitter.cpp`
   (the include), `include/cppfrontier/ir.hpp`
@@ -308,7 +308,7 @@ entry here is the reference for its exact rules and implementation.
   Cpp1 lookup finds it (`delegate-unknown-type`, `delegate-template-type`,
   `delegate-enclosing-type`); its metafunctions are applied first, so the
   functions they generate are forwarded wherever it is declared.
-  Touches `src/reflection.cpp` (`apply_delegate`).
+  Touches `src/metafunctions/delegate.cpp`.
 - [`linear`](experiments/linear.md) (none): `@linear`, or `@linear<"message">` with a message for a value
   that is not consumed, rejects a copy `operator=` (`linear-copy`),
   generates a missing memberwise move constructor and move assignment,
@@ -341,7 +341,7 @@ entry here is the reference for its exact rules and implementation.
   `inout` or `out` parameter instead must not be left moved from. A second
   consumption is `linear-consumed-twice`, and so is consuming a capture
   `c$` in a function expression's body, which each call sees; a path
-  ending in `throw` is not checked. Touches `src/reflection.cpp` (`apply_linear`) and `src/use_after_move.cpp`.
+  ending in `throw` is not checked. Touches `src/metafunctions/type_rules.cpp` (`apply_linear`) and `src/use_after_move.cpp`.
 - [`exclusivity`](experiments/exclusivity.md) (none): `check_exclusivity`, a typed check that runs
   with Clang's check of the translation (not with `-translate-only`),
   rejects a call that passes an object `inout`, `out` or `move` to a function
@@ -371,7 +371,7 @@ entry here is the reference for its exact rules and implementation.
   cannot be created directly. A function without `this` is
   `interface-function-this` with or without a body, and a constructor with a
   body is still `interface-function-body`, since it cannot be virtual.
-  Touches `src/reflection.cpp` (`apply_interface`).
+  Touches `src/metafunctions/interfaces.cpp` (`apply_interface`).
 - [`lazy`](experiments/lazy.md) (none): `name: lazy T = init;` at namespace or type scope declares an
   object whose initializer runs on its first use, exactly once
   (`std::call_once`), which avoids the static initialization order problem.

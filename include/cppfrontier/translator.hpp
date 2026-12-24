@@ -39,6 +39,10 @@ public:
     [[nodiscard]] translation_result translate_source(const std::string& source, translation_options options) const;
 };
 
+// The translation of `source`, or one with an `internal-error` diagnostic when it throws.
+[[nodiscard]] auto translate_or_report(const std::string& source, const translation_options& options)
+    -> translation_result;
+
 struct file_request final {
     std::uint64_t index = 0;
     std::string source;

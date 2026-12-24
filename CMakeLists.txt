@@ -70,9 +70,24 @@ add_library(cppfrontier
   src/declaration_order.cpp
   src/operator_calls.cpp
   src/scope_model.cpp
+  src/trait_lookup.cpp
   src/include_policy.cpp
   src/included_headers.cpp
+  src/declaration_rules.cpp
   src/reflection.cpp
+  src/metafunctions/delegate.cpp
+  src/metafunctions/distinct_types.cpp
+  src/metafunctions/enums.cpp
+  src/metafunctions/generated_text.cpp
+  src/metafunctions/interfaces.cpp
+  src/metafunctions/member_checks.cpp
+  src/metafunctions/member_initialization.cpp
+  src/metafunctions/ordering.cpp
+  src/metafunctions/special_members.cpp
+  src/metafunctions/sum_types.cpp
+  src/metafunctions/type_lookup.cpp
+  src/metafunctions/type_rules.cpp
+  src/metafunctions/value_set.cpp
   src/regex_metafunction.cpp
   src/trait_metafunction.cpp
   src/pretty_print.cpp
@@ -94,9 +109,14 @@ add_library(cppfrontier
   src/flow/last_use.cpp
   src/capture_changes.cpp
   src/lowering.cpp
+  src/member_placement.cpp
   src/emitter.cpp
   src/layout.cpp
+  src/declaration_checks.cpp
+  src/function_expression_index.cpp
+  src/operator_needs.cpp
   src/piece_graph.cpp
+  src/ufcs_objects.cpp
   src/lowered.cpp
   src/lowering_detail.cpp
   src/expression_queries.cpp
@@ -112,7 +132,10 @@ add_library(cppfrontier
   src/borrow_rules.cpp
   src/inspect_patterns.cpp
   src/expression_parser.cpp
+  src/check/holder_types.cpp
+  src/check/loan.cpp
   src/check/runner.cpp
+  src/check/unit.cpp
   src/translator.cpp
   src/json.cpp
 )
@@ -191,8 +214,9 @@ add_custom_target(cppfrontier-clang-pch ALL DEPENDS ${CPPFRONTIER_CLANG_PCH_FILE
 
 add_library(cppfrontier_clang STATIC src/clang/backend.cpp src/clang/binder.cpp src/clang/body_summary.cpp src/clang/clang_facts.cpp
   src/clang/decide.cpp src/clang/delete_through_base.cpp src/clang/oracle.cpp
-  src/clang/declared_noexcept.cpp src/clang/diag.cpp src/clang/idioms.cpp src/clang/phrasing.cpp src/clang/preamble.cpp src/clang/session.cpp
-  src/clang/type_printer.cpp src/clang/type_shape.cpp src/clang/unknown_holder.cpp)
+  src/clang/compile.cpp src/clang/declared_noexcept.cpp src/clang/diag.cpp src/clang/idioms.cpp src/clang/phrasing.cpp src/clang/preamble.cpp src/clang/session.cpp
+  src/clang/trait_phrasing.cpp
+  src/clang/type_printer.cpp src/clang/type_shape.cpp src/clang/unknown_holder.cpp src/clang/unit_sources.cpp src/unit_check.cpp)
 target_include_directories(cppfrontier_clang SYSTEM PRIVATE ${CLANG_INCLUDE_DIRS} ${LLVM_INCLUDE_DIRS})
 target_compile_options(cppfrontier_clang PRIVATE -fno-rtti)
 target_compile_definitions(cppfrontier_clang PRIVATE
@@ -213,7 +237,17 @@ target_link_libraries(cppfrontier-diagnostics-check PRIVATE cppfrontier cppfront
 # -c and -exe compile in process.
 target_link_libraries(cppfrontier-bin PRIVATE cppfrontier cppfrontier_clang)
 # The language server checks each document with Clang.
-add_library(cppfrontier_lsp STATIC src/language_server.cpp src/lsp.cpp)
+add_library(cppfrontier_lsp STATIC
+  src/language_server.cpp
+  src/lsp.cpp
+  src/lsp/check_result.cpp
+  src/lsp/completion.cpp
+  src/lsp/definitions.cpp
+  src/lsp/fact_entries.cpp
+  src/lsp/line_change.cpp
+  src/lsp/rename.cpp
+  src/lsp/source_words.cpp
+)
 target_link_libraries(cppfrontier_lsp PUBLIC cppfrontier cppfrontier_clang)
 target_link_libraries(cppfrontier-lsp PRIVATE cppfrontier_lsp)
 # How long a one-line edit of a large program takes to republish (test `lsp-latency`).
@@ -308,6 +342,7 @@ add_executable(cppfrontier-tests
   tests/unit/experiment_type_operators_test.cpp
   tests/unit/experiments_test.cpp
   tests/unit/facts_test.cpp
+  tests/unit/loan_test.cpp
   tests/unit/golden_test.cpp
   tests/unit/included_headers_test.cpp
   tests/unit/main.cpp

@@ -1902,7 +1902,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `inspect` needs an alternative that matches anything, an unguarded `is _`
   or `is (a, b)`, unless its subject is of an `@enum`,
   `@adt` or `@sealed` type and its unguarded alternatives name every case;
-  a missing one is `inspect-not-exhaustive`. The check needs Clang's types,
+  a missing case is `inspect-not-exhaustive`, and a missing `is _`
+  `inspect-without-wildcard`. The check needs Clang's types,
   so with `-translate-only` it is not made, and an `inspect` that nothing
   matches calls `std::terminate()`
   ([language/patterns.md](language/patterns.md)).

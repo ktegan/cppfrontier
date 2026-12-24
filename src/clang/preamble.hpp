@@ -4,7 +4,7 @@
 #include "compile.hpp"
 #include "session.hpp"
 
-#include <cppfrontier/language_server.hpp>
+#include <cppfrontier/check_preamble.hpp>
 #include <cppfrontier/lowered.hpp>
 
 #include <cstddef>

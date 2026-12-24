@@ -1507,10 +1507,15 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
                           position < std::get<2>(value);
                   })
                 : bound.end();
-            add(start, binding == bound.end() ? std::string{inspect_wildcard_message}
-                : std::string{inspect_wildcard_message} + " - '" + std::get<0>(*binding) +
-                      "' is bound by " + std::string{std::get<3>(*binding)} +
-                      ", so it is not declared with an @adt or @enum type");
+            auto message = std::string{inspect_wildcard_message};
+            if (binding == bound.end()) {
+                diagnostics.push_back({"inspect-without-wildcard", diagnostic_severity::error, start.span,
+                                       std::move(message)});
+                continue;
+            }
+            add(start, message + " - '" + std::get<0>(*binding) + "' is bound by " +
+                           std::string{std::get<3>(*binding)} +
+                           ", so it is not declared with an @adt or @enum type");
         }
     }
 }

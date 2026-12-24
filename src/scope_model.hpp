@@ -4,11 +4,13 @@
 
 #include "chain.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <deque>
 #include <functional>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 #include <string>
@@ -16,6 +18,7 @@
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace cppfrontier {
@@ -166,34 +169,25 @@ public:
     // the alias itself, as the outer `N` in `N: namespace == N;` inside `N`;
     // the alias when nothing else is found.
     [[nodiscard]] auto alias_target(const entry& alias) const -> const entry*;
-    // The functions `name` of the traits in scope at `point`, those that lookup
-    // finds and those that constrain a template parameter there, each in the
-    // namespace `Trait_functions` of the trait that declares it: those that
-    // `selects`.
-    [[nodiscard]] auto trait_functions(std::string_view name, scope_point point,
-                                       const std::function<bool(const trait_function&)>& selects) const
-        -> std::vector<const entry*>;
-    // The function of a trait that `name`, `T::make`, names at `point`,
-    // `::Default_functions::make` with the type `T` and the trait's arguments:
-    // one without `this` of the trait that bounds the template parameter or
-    // associated type `T`, or of a trait in scope where `T` is another type
-    // that visibly has no member of that name.
-    [[nodiscard]] auto static_trait_function(const type_id& name, scope_point point) const
-        -> std::optional<trait_instance>;
     // Whether a trait is declared.
     [[nodiscard]] auto has_traits() const noexcept -> bool { return !traits_.empty(); }
-    // The associated types that the components of `name` after its first name
-    // at `point`: `Item` for `I::Item` where a trait constrains the template
-    // parameter `I`, then one of the trait that bounds `Item`, and so on.
-    [[nodiscard]] auto associated_types(const type_id& name, scope_point point) const
-        -> std::vector<associated_type>;
-    // The function `function` of the trait that bounds the type `type`, a
-    // template parameter, an associated type, or `_ is Into<int>`, with the
-    // arguments of its trait there, `int`; the first of several, without
-    // arguments for instances of a generic trait that the arguments of a call
-    // tell apart.
-    [[nodiscard]] auto bounding_trait(const type_id& type, std::string_view function,
-                                      scope_point point) const -> std::optional<trait_function>;
+    // The entry and the declaration of each trait.
+    [[nodiscard]] auto traits() const {
+        return traits_ | std::views::transform([this](const auto& value) {
+            return std::pair{&entries_[value.first], value.second};
+        });
+    }
+    // Whether an entry of a scope around `point`, up to its namespace, satisfies `test`.
+    template <typename Test>
+    [[nodiscard]] auto any_enclosing_entry(scope_point point, const Test& test) const -> bool {
+        for (auto scope = point.scope; scope != scope_point::none; scope = scopes_[scope].parent) {
+            if (scopes_[scope].kind == scope_kind::namespace_scope) return false;
+            for (const auto& [_, indexes] : scopes_[scope].names) {
+                if (std::ranges::any_of(indexes, [&](std::size_t index) { return test(entries_[index]); })) return true;
+            }
+        }
+        return false;
+    }
     // The entries of the overload set that `lookup` finds `name` in: those
     // declared with its name in its scope and, for an unqualified name found
     // at namespace scope, the members of the namespaces nominated there.
@@ -490,19 +484,6 @@ private:
                                                  symbol_id parent) const -> symbol_id;
     auto add_declaration(const ir_declaration& declaration, std::size_t scope, bool generated)
         -> void;
-    // The declaration of the trait `trait`; null for another entry.
-    [[nodiscard]] auto trait_declaration(const entry& trait) const -> const ir_declaration*;
-    // The declaration of the trait that `bound` names at `point`, and what
-    // replaces the names of its parameters, by the arguments of `bound`, and
-    // of its associated types, by those of `type`.
-    [[nodiscard]] auto applied_trait(const trait_instance& bound, const std::string& type,
-                                     scope_point point) const
-        -> std::optional<std::pair<const ir_declaration*, std::function<void(std::string&)>>>;
-    // The traits and concepts that bound the type `type`, the template parameter
-    // `parameter` or an associated type of it, in its declaration's requires
-    // clause, after `bound`.
-    [[nodiscard]] static auto bounds_of(const entry& parameter, std::string_view type,
-                                        const trait_instance& bound) -> std::vector<trait_instance>;
     // The Cpp1 declaration of `declaration` of an included header in `scope`.
     auto included_cpp1(const ir_declaration& declaration, std::size_t scope)
         -> const cpp1_model::declaration&;

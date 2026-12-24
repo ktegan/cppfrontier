@@ -1,5 +1,7 @@
 #include "member_calls.hpp"
 
+#include "trait_lookup.hpp"
+
 #include <algorithm>
 #include <utility>
 
@@ -163,7 +165,7 @@ auto decide_member_call(const member_call_site& site, const scope_model& scopes,
         ? scopes.enclosing_type(point) : declared_receiver_type(site, scopes, point);
     const auto has_member = receiver != nullptr && scopes.member(*receiver, site.name) != nullptr;
     // A type with the member may implement other instances of a generic trait.
-    if (auto trait_functions = scopes.trait_functions(site.name, point, [&](const trait_function& value) {
+    if (auto trait_functions = trait_lookup{scopes}.functions(site.name, point, [&](const trait_function& value) {
             return !value.is_static && (!has_member || !value.trait.arguments.empty());
         });
         !trait_functions.empty()) {
@@ -171,8 +173,8 @@ auto decide_member_call(const member_call_site& site, const scope_model& scopes,
             ? hidden_function(site, *function, site.operands(), scopes, point) : nullptr);
         call.trait_functions = std::move(trait_functions);
         const auto bound = site.receiver.type == nullptr ? std::nullopt
-            : scopes.bounding_trait(*site.receiver.type, site.name,
-                                    site.receiver.point.valid() ? site.receiver.point : point);
+            : trait_lookup{scopes}.bounding_function(*site.receiver.type, site.name,
+                                                     site.receiver.point.valid() ? site.receiver.point : point);
         if (bound) {
             if (!site.templated) call.trait_arguments = bound->trait.arguments;
             // A trait that bounds the type of `x` chooses the implementation,

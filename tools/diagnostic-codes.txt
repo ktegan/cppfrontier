@@ -124,6 +124,7 @@ destructuring-duplicate-name a name bound twice in a destructuring declaration
 destructuring-initializer a destructuring initializer that is a list
 destructuring-scope a destructuring declaration outside a function body
 destructuring-type a destructuring declaration with a written type
+directive-in-declaration a preprocessor directive inside a Cpp2 declaration
 division-by-zero (Clang) an integer divided by the literal 0
 do-next-after-condition a `do` loop's `next` clause after its `while` condition
 downcast-not-polymorphic (Clang) `is` of a derived type, from a class that is not polymorphic
@@ -217,6 +218,7 @@ initialization-order locals initialized out of declaration order
 inout-last-use an `inout` argument at the local's last use, whose result is never read
 inout-temporary an `inout` argument, `this` too, that is a temporary
 inspect-not-exhaustive a pattern inspect that does not cover every case of its subject
+inspect-without-wildcard an inspect without an `is _` alternative whose subject is not of an @adt, @enum or @sealed type
 int-to-string-base (Clang) `int_to_string` with a base it does not support
 interface-copy-or-move an @interface with a copy or move function
 interface-data-member an @interface with a data member
@@ -241,7 +243,7 @@ invalid-destructor-parameters a destructor with parameters other than `this`
 invalid-for-parameter a malformed loop parameter
 invalid-forward-ref-parameter a `forward_ref` parameter
 invalid-implicit-parameter an `implicit` parameter other than `out this`
-invalid-inspect a malformed inspect, or one without an `is _` alternative
+invalid-inspect a malformed inspect, or one without an `is _` alternative whose subject an enclosing alternative or for-comprehension binds
 invalid-main-parameters a `main` with parameters other than `args`
 invalid-member-start a type member that begins with a stray token
 invalid-named-return a named return value without a type

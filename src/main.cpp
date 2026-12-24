@@ -3,10 +3,9 @@
 #include <cppfrontier/token.hpp>
 #include <cppfrontier/translator.hpp>
 
-#include "check/runner.hpp"
 #include "clang/backend.hpp"
 #include "clang/compile.hpp"
-#include "scope_model.hpp"
+#include "unit_check.hpp"
 
 #include <algorithm>
 #include <array>
@@ -245,20 +244,9 @@ auto clang_diagnostic_text(const clang_diagnostic& value, const std::string& nam
     return text + ": " + severities[static_cast<std::size_t>(value.severity)] + ": " + value.message;
 }
 
-// Clang's settings for the translations: the standard, the standard library
-// mode, the translator's -fno-exceptions, -fno-rtti and include directories,
-// and with -c or -exe, -library-hardening's macros.
+// Clang for the translations, and with -c or -exe, -library-hardening's macros.
 auto compile_session(const command_line& values) -> clang_session {
-    const auto& translation = values.translation;
-    auto options = clang_session_options{.standard = translation.standard,
-                                         .standard_library = translation.standard_library};
-    // The precompiled runtime has exceptions and RTTI.
-    options.precompiled_runtime = translation.exceptions && translation.rtti;
-    if (!translation.exceptions) options.extra_arguments.emplace_back("-fno-exceptions");
-    if (!translation.rtti) options.extra_arguments.emplace_back("-fno-rtti");
-    for (const auto& directory : translation.include_directories) {
-        options.extra_arguments.push_back("-I" + std::filesystem::absolute(directory).string());
-    }
+    auto options = session_options_of(values.translation);
     // libstdc++'s and libc++'s precondition checks change the standard
     // headers, which the precompiled runtime has without them.
     if (values.library_hardening && (values.compile_objects || !values.executable.empty())) {
@@ -359,34 +347,19 @@ auto compile_translation(const command_line& values, const clang_session& sessio
             }
             const auto& result = header_result(index);
             const auto& header = translation.headers[index];
-            auto& file = unit.lowered.headers.emplace_back(result.lowered.main);
-            file.path = std::filesystem::absolute(header.substr(0, header.size() - 1)).string();
-            for (auto& range : file.map) range.node.file = file_index;
-            for (auto& lambda : file.assumed_const) lambda.file = file_index;
+            const auto& file = unit.lowered.headers.emplace_back(as_unit_file(
+                result.lowered.main, std::filesystem::absolute(header.substr(0, header.size() - 1)).string(),
+                file_index));
             unit.files.push_back({file.path, result.cpp1});
         }
         return unit;
     };
     // The typed checks read the program, and each header's, with the facts of its parse.
-    auto typed = std::vector<diagnostic>{};
-    auto header_typed = std::vector<std::vector<diagnostic>>(headers.size());
+    auto typed = std::vector<std::vector<diagnostic>>(headers.size() + 1);
     const auto analyze = [&](const facts& types) {
         auto results = std::vector<const translation_result*>{&translation};
         for (std::size_t index = 0; index < headers.size(); ++index) results.push_back(&header_result(index));
-        auto known = std::vector<file_facts>{};
-        known.reserve(results.size());
-        auto unit = unit_files{.all = types, .files = {}};
-        for (std::uint32_t file = 0; file < results.size(); ++file) {
-            unit.files.push_back({results[file]->program, known.emplace_back(types, file)});
-        }
-        for (std::uint32_t file = 0; file < results.size(); ++file) {
-            const auto& result = *results[file];
-            if (!has_checks(check_phase::typed, result.options)) continue;
-            const auto scopes = scope_model{result.program};
-            run_checks(check_phase::typed,
-                       {result.program, scopes, result.tokens, result.options, &known[file], &unit},
-                       file == 0 ? typed : header_typed[file - 1]);
-        }
+        typed = run_typed_checks(types, results, results.size());
     };
     // The translation of `dir/x.cpp2` is `dir/x.cpp`, which includes the headers beside it.
     const auto path = input.name == "stdin" ? std::string{"stdin.cpp"} : input.name.substr(0, input.name.size() - 1);
@@ -399,20 +372,14 @@ auto compile_translation(const command_line& values, const clang_session& sessio
     outcome.unmoved = decided.decided.unmoved().size();
     outcome.made_mutable = decided.decided.mutable_lambdas().size();
     auto& compiled = decided.compiled;
-    const auto add_typed = [](std::vector<diagnostic>& list, std::vector<diagnostic>& found,
-                              const ir_program& program) {
-        drop_restated(list, found, program);
-        list.insert(list.end(), found.begin(), found.end());
-        std::stable_sort(list.begin(), list.end(), compare_by_source);
-    };
-    add_typed(compiled.diagnostics, typed, translation.program);
+    add_typed_diagnostics(compiled.diagnostics, typed.front(), translation.program);
     compiled.headers.resize(headers.size());
     for (std::size_t index = 0; index < headers.size(); ++index) {
-        add_typed(compiled.headers[index], header_typed[index], header_result(index).program);
+        add_typed_diagnostics(compiled.headers[index], typed[index + 1], header_result(index).program);
     }
     const auto error = [](const diagnostic& value) { return value.severity == diagnostic_severity::error; };
-    outcome.failed = !compiled.compiled || std::ranges::any_of(typed, error) ||
-        std::ranges::any_of(header_typed, [&](const auto& list) { return std::ranges::any_of(list, error); });
+    outcome.failed = !compiled.compiled ||
+        std::ranges::any_of(typed, [&](const auto& list) { return std::ranges::any_of(list, error); });
     for (const auto& issue : compiled.diagnostics) {
         (outcome.failed ? issues : warnings).push_back(diagnostic_text(input.name, issue, values.colon_errors));
     }

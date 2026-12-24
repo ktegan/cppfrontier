@@ -2,7 +2,7 @@
 #include <cppfrontier/pipeline.hpp>
 #include <cppfrontier/translator.hpp>
 #include "test_support.hpp"
-#include "typed_support.hpp"
+#include "../support/typed_translation.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -2328,7 +2328,7 @@ namespace {
 
 // "line:column: message" for each error diagnostic, the typed checks' too.
 auto error_lines(const std::string& source) -> std::vector<std::string> {
-    const auto result = test_support::translate_checked(source);
+    const auto result = cppfrontier::test::translate_typed(source);
     auto lines = std::vector<std::string>{};
     for (const auto& diagnostic : result.diagnostics) {
         if (diagnostic.severity != cppfrontier::diagnostic_severity::error) continue;

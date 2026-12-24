@@ -5,6 +5,7 @@
 #include "type_shape.hpp"
 #include "../borrow_rules.hpp"
 #include "type_printer.hpp"
+#include "unit_sources.hpp"
 
 #include <clang/AST/ASTContext.h>
 #include <clang/AST/Attr.h>
@@ -303,8 +304,8 @@ auto enumeration_range(const EnumType& type, const ASTContext& context)
 class binder final : public RecursiveASTVisitor<binder> {
 public:
     binder(ASTContext& context, const lowered_unit& unit, clang_facts& result)
-        : context_{context}, sources_{context.getSourceManager()}, main_file_{sources_.getMainFileID()},
-          unit_{unit}, combined_{concatenated(unit)}, lowered_{combined_ ? *combined_ : unit.main}, tree_{lowered_},
+        : context_{context}, sources_{context.getSourceManager()}, unit_{unit},
+          unit_sources_{sources_, unit}, combined_{concatenated(unit)}, lowered_{combined_ ? *combined_ : unit.main}, tree_{lowered_},
           result_{result}, ufcs_{context}, shapes_{context, unit.rules.get()} {
         result_.effects_ = std::make_shared<body_summaries>(context, unit.rules);
         result_.context_ = &context;
@@ -890,21 +891,9 @@ private:
 
     // Where the lowered file `file` begins in the whole, if it is one.
     [[nodiscard]] auto base_of(FileID file) -> std::optional<std::uint32_t> {
-        // A preamble's part of the main file is a file of its own.
-        if (file == main_file_ || (file.isValid() && file == sources_.getPreambleFileID())) return 0;
-        if (unit_.headers.empty() || file.isInvalid()) return std::nullopt;
-        const auto [found, added] = header_bases_.try_emplace(file);
-        if (!added) return found->second;
-        const auto entry = sources_.getFileEntryRefForID(file);
-        if (!entry) return std::nullopt;
-        for (std::size_t index = 0; index < unit_.headers.size(); ++index) {
-            const auto header = sources_.getFileManager().getOptionalFileRef(unit_.headers[index].path);
-            if (header && &header->getFileEntry() == &entry->getFileEntry()) {
-                found->second = bases_[index];
-                break;
-            }
-        }
-        return found->second;
+        const auto unit_file = unit_sources_.file_of(file);
+        if (!unit_file) return std::nullopt;
+        return *unit_file == 0 ? 0 : bases_[*unit_file - 1];
     }
 
     [[nodiscard]] auto offset(SourceLocation location) -> std::optional<std::uint32_t> {
@@ -1463,8 +1452,7 @@ private:
                     written = pattern->getParamDecl(pattern->getNumParams() - 1);
                 }
             }
-            value.parameters.push_back(passing_of(written));
-            value.parameter_types.push_back(*type_ref_of(parameter->getType()));
+            value.parameters.push_back({.how = passing_of(written), .type = *type_ref_of(parameter->getType())});
         }
         // A rule names the class of the object the call is on, which may inherit the member.
         const auto* object_class = [&]() -> const CXXRecordDecl* {
@@ -1473,28 +1461,23 @@ private:
             return type->isPointerType() ? type->getPointeeType()->getAsCXXRecordDecl() : type->getAsCXXRecordDecl();
         }();
         const auto marks = shapes_.marks(function, object_class);
-        value.lifetimebound.resize(value.parameters.size());
-        for (const auto index : marks.bound) {
-            if (index < value.lifetimebound.size()) value.lifetimebound[index] = true;
-        }
+        const auto mark = [&](const auto& indexes, bool parameter_info::* marked) {
+            for (const auto index : indexes) {
+                if (index < value.parameters.size()) value.parameters[index].*marked = true;
+            }
+        };
+        mark(marks.bound, &parameter_info::lifetimebound);
+        mark(marks.owning, &parameter_info::takes_ownership);
+        mark(marks.reinitialized, &parameter_info::reinitializes);
         value.object_lifetimebound = marks.this_bound;
-        value.takes_ownership.resize(value.parameters.size());
-        for (const auto index : marks.owning) {
-            if (index < value.takes_ownership.size()) value.takes_ownership[index] = true;
-        }
         value.reinitializes_object = marks.reinitializes_this;
-        value.reinitializes.resize(value.parameters.size());
-        for (const auto index : marks.reinitialized) {
-            if (index < value.reinitializes.size()) value.reinitializes[index] = true;
-        }
         const auto* method = dyn_cast<CXXMethodDecl>(function);
         const auto implicit_object = method && method->isImplicitObjectMemberFunction();
-        value.captured_by.resize(value.parameters.size());
         for (unsigned index = 0; index < value.parameters.size(); ++index) {
-            auto& captures = value.captured_by[index];
+            auto& captures = value.parameters[index].captured_by;
             const auto by_object = [&] {
-                if (std::ranges::find(captures, callee_info::captured_by_object) == captures.end()) {
-                    captures.push_back(callee_info::captured_by_object);
+                if (std::ranges::find(captures, parameter_info::captured_by_object) == captures.end()) {
+                    captures.push_back(parameter_info::captured_by_object);
                 }
             };
             if (implicit_object && std::ranges::find(marks.captured, index) != marks.captured.end()) by_object();
@@ -1509,16 +1492,15 @@ private:
         }
         // A forwarding parameter of a member a rule marks as a whole makes an
         // element of the object from its argument, unless the source marks a parameter.
-        value.captured_as.resize(value.parameters.size());
         const auto written = std::ranges::any_of(function->parameters(), [](const ParmVarDecl* parameter) {
             const auto* capture = parameter->getAttr<LifetimeCaptureByAttr>();
             return capture != nullptr && !capture->isImplicit();
         });
         const auto element = implicit_object && marks.captures && !written ? value_type_of(object_class) : std::nullopt;
-        for (unsigned index = 0; element && index < value.parameters.size(); ++index) {
-            if (value.parameters[index] != passing::forward) continue;
-            if (value.captured_by[index].empty()) value.captured_by[index].push_back(callee_info::captured_by_object);
-            value.captured_as[index] = element;
+        for (auto& parameter : value.parameters) {
+            if (!element || parameter.how != passing::forward) continue;
+            if (parameter.captured_by.empty()) parameter.captured_by.push_back(parameter_info::captured_by_object);
+            parameter.captured_as = element;
         }
         value.invalidates = marks.effect == borrow_effect::lifetime_const ? invalidation::none
             : marks.effect == borrow_effect::keeps_addresses              ? invalidation::positions
@@ -1533,7 +1515,7 @@ private:
         if (const auto* constructor = dyn_cast<CXXConstructorDecl>(function)) {
             value.constructor = true;
             for (unsigned index = 0; index < constructor->getNumParams(); ++index) {
-                value.may_keep.push_back(may_keep(shapes_, *constructor, index));
+                value.parameters[index].may_keep = may_keep(shapes_, *constructor, index);
             }
         }
         const FunctionDecl* definition = nullptr;
@@ -1778,15 +1760,14 @@ private:
 
     ASTContext& context_;
     const SourceManager& sources_;
-    FileID main_file_;
     const lowered_unit& unit_;
+    unit_sources unit_sources_;
     // The lowered files one after another, when there are headers.
     std::optional<lowered_file> combined_;
     const lowered_file& lowered_;
     range_tree tree_;
-    // Where each header begins in the whole, and by Clang's file.
+    // Where each header begins in the whole.
     std::vector<std::uint32_t> bases_;
-    std::map<FileID, std::optional<std::uint32_t>> header_bases_;
     clang_facts& result_;
     idioms::ufcs_decoder ufcs_;
     type_shape shapes_;

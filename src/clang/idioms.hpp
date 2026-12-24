@@ -112,21 +112,6 @@ auto is_binding_function(const clang::FunctionDecl* function) -> bool;
 // plain operator calls on operands other than integers, or null.
 [[nodiscard]] auto checked_operator(const clang::CallExpr* call, const clang::FunctionDecl*& target) -> bool;
 
-// Whether a location is in a translated file: the main file, its
-// preamble, or a lowered `.h2` header.
-class translated_files final {
-public:
-    translated_files(const clang::SourceManager& sources, const lowered_unit& lowered)
-        : sources_{sources}, lowered_{lowered} {}
-
-    [[nodiscard]] auto contains(clang::SourceLocation location) -> bool;
-
-private:
-    const clang::SourceManager& sources_;
-    const lowered_unit& lowered_;
-    std::map<clang::FileID, bool> files_;
-};
-
 // The member that a constructor's written initializer, lowered from `x = a;`, initializes.
 [[nodiscard]] auto initialized_member(const clang::CXXCtorInitializer* initializer) -> const clang::FieldDecl*;
 

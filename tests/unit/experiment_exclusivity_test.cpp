@@ -76,9 +76,10 @@ struct with_facts final {
     }
 
     // A callee declared in the file, taking its parameters as `parameters`.
-    [[nodiscard]] auto callee(std::vector<cppfrontier::passing> parameters) -> cppfrontier::callee_info {
+    [[nodiscard]] auto callee(const std::vector<cppfrontier::passing>& parameters) -> cppfrontier::callee_info {
         auto value = cppfrontier::callee_info{};
-        value.parameters = std::move(parameters);
+        const auto number = known.add_type({.cpp1 = "int"});
+        for (const auto how : parameters) value.parameters.push_back({.how = how, .type = number});
         value.cpp2_declaration = node(1, 1, cppfrontier::node_kind::declaration);
         value.function = known.add_decl({.qualified_name = "add", .cpp2 = value.cpp2_declaration});
         return value;

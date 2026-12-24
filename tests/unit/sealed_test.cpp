@@ -169,7 +169,7 @@ TEST_CASE("@sealed inspect lists the missing derived types",
     CHECK(on.diagnostics[0].message ==
           "inspect of 'Shape' does not cover Square - add alternatives or 'is _'");
     // A pointer subject is not the sealed type; `s*` is.
-    CHECK(on.diagnostics[1].code == "invalid-inspect");
+    CHECK(on.diagnostics[1].code == "inspect-without-wildcard");
     CHECK(on.diagnostics[1].span.begin.line == 20);
 }
 

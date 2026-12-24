@@ -98,4 +98,13 @@ struct phrased final {
 // Whether `id` is a note that says where something is declared.
 [[nodiscard]] auto declaration_note(unsigned id) -> bool;
 
+// The first note of `group` whose message contains `text`, or null.
+[[nodiscard]] auto note_with(const clang_report_group& group, std::string_view text) -> const clang_report*;
+
+// The `n`th quoted text of `message`.
+[[nodiscard]] auto quoted(const std::string& message, std::size_t n = 0) -> std::string;
+
+// `'a'`, `'a' or 'b'`.
+[[nodiscard]] auto quoted_names(const std::vector<std::string>& names) -> std::string;
+
 }

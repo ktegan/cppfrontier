@@ -1,12 +1,10 @@
 #include "diag.hpp"
 
-#include "backend.hpp"
-#include "binder.hpp"
-#include "decide.hpp"
 #include "declared_noexcept.hpp"
 #include "delete_through_base.hpp"
-#include "unknown_holder.hpp"
+#include "trait_phrasing.hpp"
 #include "type_printer.hpp"
+#include "unknown_holder.hpp"
 
 #include <clang/AST/ASTDiagnostic.h>
 #include <clang/AST/DeclTemplate.h>
@@ -259,29 +257,6 @@ diag_translator::diag_translator(const lowered_unit& lowered)
     result_.headers.resize(lowered.headers.size());
 }
 
-auto diag_translator::header_of(const SourceManager& sources, FileID file) -> int {
-    if (lowered_.headers.empty() || file.isInvalid()) return -1;
-    const auto [at, inserted] = headers_.try_emplace(file, -1);
-    if (!inserted) return at->second;
-    const auto entry = sources.getFileEntryRefForID(file);
-    if (!entry) return -1;
-    for (std::size_t index = 0; index < lowered_.headers.size(); ++index) {
-        const auto header = sources.getFileManager().getOptionalFileRef(lowered_.headers[index].path);
-        if (header && &header->getFileEntry() == &entry->getFileEntry()) {
-            at->second = static_cast<int>(index);
-            break;
-        }
-    }
-    return at->second;
-}
-
-auto diag_translator::header_file(std::size_t header) const -> FileID {
-    for (const auto& [file, index] : headers_) {
-        if (index == static_cast<int>(header)) return file;
-    }
-    return {};
-}
-
 auto diag_translator::begin(ASTContext& context) -> void { context_ = &context; }
 
 void diag_translator::HandleDiagnostic(DiagnosticsEngine::Level level, const Diagnostic& info) {
@@ -331,8 +306,9 @@ void diag_translator::HandleDiagnostic(DiagnosticsEngine::Level level, const Dia
         report.offset = main_offset(sources, info.getLocation());
         if (!report.offset && info.getLocation().isValid()) {
             const auto spelling = sources.getSpellingLoc(info.getLocation());
-            if (const auto header = header_of(sources, sources.getFileID(spelling)); header >= 0) {
-                report.header = {static_cast<std::size_t>(header), sources.getFileOffset(spelling)};
+            if (!sources_) sources_.emplace(sources, lowered_);
+            if (const auto file = sources_->file_of(sources.getFileID(spelling)); file && *file > 0) {
+                report.header = {*file - 1, sources.getFileOffset(spelling)};
             }
         }
         if (info.getNumRanges() > 0) report.range = main_offset(sources, info.getRange(0).getBegin());
@@ -549,54 +525,6 @@ public:
     std::vector<const CallExpr*> found;
 };
 
-struct visible_trait final {
-    std::string name;
-    // `T, N` for a generic trait.
-    std::string parameters;
-    // The function takes no `this`.
-    bool is_static = false;
-};
-
-// The traits of this program that have a function `name`, by the function
-// templates `@trait` generates in `Trait_functions`.
-auto traits_with(const ASTContext& context, const std::string& name) -> std::vector<visible_trait> {
-    auto result = std::vector<visible_trait>{};
-    const auto visit = [&](const auto& self, const DeclContext& scope) -> void {
-        for (const auto* declaration : scope.noload_decls()) {
-            const auto* space = dyn_cast<NamespaceDecl>(declaration);
-            if (space == nullptr) continue;
-            constexpr auto suffix = std::string_view{"_functions"};
-            auto trait = space->getQualifiedNameAsString();
-            if (!trait.ends_with(suffix)) {
-                self(self, *space);
-                continue;
-            }
-            trait.resize(trait.size() - suffix.size());
-            const auto functions = space->noload_decls();
-            const auto function = std::ranges::find_if(functions, [&](const Decl* member) {
-                const auto* value = dyn_cast<FunctionTemplateDecl>(member);
-                return value != nullptr && value->getNameAsString() == name;
-            });
-            const auto short_name = space->getName().drop_back(suffix.size());
-            const auto declared = scope.lookup(&context.Idents.get(short_name));
-            const auto found = std::ranges::find_if(declared, [](const NamedDecl* member) { return isa<ConceptDecl>(member); });
-            if (function == functions.end() || found == declared.end() ||
-                std::ranges::find(result, trait, &visible_trait::name) != result.end()) {
-                continue;
-            }
-            auto parameters = std::string{};
-            const auto* list = cast<ConceptDecl>(*found)->getTemplateParameters();
-            for (auto index = 1u; index < list->size(); ++index) {
-                parameters += (parameters.empty() ? "" : ", ") + list->getParam(index)->getNameAsString();
-            }
-            const auto taken = cast<FunctionTemplateDecl>(*function)->getTemplatedDecl()->parameters();
-            result.push_back({trait, parameters, taken.empty() || taken.front()->getName() != "__cpp2_self"});
-        }
-    };
-    visit(visit, *context.getTranslationUnitDecl());
-    return result;
-}
-
 // The type and the name of the `int::make` at `offset` of `text`, the offset of
 // `int` or of `::`; empty for other text.
 auto member_of_type(const std::string& text, std::size_t offset) -> std::pair<std::string, std::string> {
@@ -642,16 +570,6 @@ auto inspect_destructuring(std::string_view text, std::uint32_t offset) -> std::
     static const auto unused = std::regex{"__cpp2_unused_[0-9]+"};
     const auto names = std::regex_replace(std::string{text.substr(offset + 1, close - offset - 1)}, unused, "_");
     return {names, !text.substr(close + 4, end - close - 4).starts_with("cpp2::impl::bound_value<")};
-}
-
-// `'a'`, `'a' or 'b'`.
-auto quoted_names(const std::vector<std::string>& names) -> std::string {
-    auto result = std::string{};
-    for (std::size_t index = 0; index < names.size(); ++index) {
-        if (index > 0) result += index + 1 == names.size() ? " or " : ", ";
-        result += "'" + names[index] + "'";
-    }
-    return result;
 }
 
 }
@@ -778,24 +696,7 @@ auto diag_translator::translate_at
         else if (phrasing.code == "ufcs-no-viable" && context != nullptr) {
             // The message begins `no 'f'`.
             const auto written = std::string{phrasing.message, 4, phrasing.message.find('\'', 4) - 4};
-            const auto name = written.substr(0, written.find('<'));
-            const auto traits = traits_with(*context, name);
-            if (const auto found = std::ranges::find_if(traits, &visible_trait::is_static); found != traits.end()) {
-                phrasing.message += "; the function '" + name + "' of the trait '" + found->name +
-                    "' takes no 'this' - call it on the type, as in 'T::" + name + "(...)'";
-            }
-            else if (!traits.empty()) {
-                auto names = std::vector<std::string>{};
-                for (const auto& trait : traits) names.push_back(trait.name);
-                phrasing.message += "; the trait " + quoted_names(names) + " has a function '" + name +
-                    "', which a call finds where the trait is in scope, as after 'using " + names.front() +
-                    ";', and the type implements it";
-                const auto generic = std::ranges::find_if(traits, [](const visible_trait& trait) { return !trait.parameters.empty(); });
-                if (generic != traits.end() && name == written) {
-                    phrasing.message += "; for a type that implements '" + generic->name +
-                        "' several times, write 'obj." + name + "<" + generic->parameters + ">(...)'";
-                }
-            }
+            phrasing.message += trait_phrasing::call_suggestion(*context, written);
         }
     }
     // `int::make` is a syntax error, and `i32::make` names no class.
@@ -808,12 +709,7 @@ auto diag_translator::translate_at
     }
     if ((primary.id == diag::err_no_member && !primary.arguments.empty()) || !of_type.first.empty()) {
         const auto name = of_type.first.empty() ? primary.arguments.front() : of_type.second;
-        const auto traits = context == nullptr ? std::vector<visible_trait>{} : traits_with(*context, name);
-        if (const auto found = std::ranges::find_if(traits, &visible_trait::is_static); found != traits.end()) {
-            phrasing.message += "; 'T::" + name + "(...)' calls the function '" + name + "' of the trait '" +
-                found->name + "' where the trait constrains the template parameter 'T', or is in scope and 'T' is a "
-                "fundamental type or declared in Cpp2, as an alias is";
-        }
+        if (context != nullptr) phrasing.message += trait_phrasing::member_suggestion(*context, name);
     }
     // `, on line N`: the first use of one of `holders` after `end`, the end
     // of the trait call at `offset`, in its function's body.
@@ -903,7 +799,7 @@ auto diag_translator::translate_at
         // another is a warning. One of a temporary is `dangling-view`'s.
         if (primary.id == diag::warn_ret_stack_addr_ref && context != nullptr) {
             auto finder = function_finder{context->getSourceManager(), own_offset,
-                                          primary.offset ? FileID{} : header_file(primary.header->first)};
+                                          primary.offset ? FileID{} : sources_->found(static_cast<std::uint32_t>(primary.header->first + 1))};
             finder.TraverseDecl(context->getTranslationUnitDecl());
             const auto* function = finder.found();
             const auto pointer = function != nullptr && function->getReturnType()->isPointerType();
@@ -1037,61 +933,6 @@ auto diag_translator::error_places() const -> std::vector<std::pair<std::uint32_
                                 group.primary.header->second);
         }
     }
-    return result;
-}
-
-auto compiled_translation::has_errors() const -> bool {
-    const auto error = [](const diagnostic& value) { return value.severity == diagnostic_severity::error; };
-    return std::ranges::any_of(diagnostics, error) ||
-        std::ranges::any_of(headers, [&](const auto& list) { return std::ranges::any_of(list, error); }) ||
-        std::ranges::any_of(elsewhere, [](const clang_diagnostic& value) {
-            return value.severity >= clang_severity::error;
-        });
-}
-
-auto compile_lowered(const clang_session& session, const lowered_unit& lowered, const std::string& path,
-                     const std::vector<clang_file>& files, const compile_options& options) -> compiled_translation {
-    auto translator = diag_translator{lowered};
-    auto next = std::optional<decisions>{};
-    auto sites = std::vector<decided_site>{};
-    const auto run = clang_run_options{
-        .object = options.object,
-        .debug_info = options.debug_info,
-        .optimization = options.optimization,
-        .begin = [&](ASTContext& context) { translator.begin(context); },
-        .analyze = [&](ASTContext& context, Sema& sema) {
-            translator.translate(context, sema);
-            // A parse without errors decides nothing, since every last use it moves compiles.
-            if (options.decided && context.getDiagnostics().hasErrorOccurred()) {
-                auto decided = decide(context, sema, lowered, translator.error_places(), *options.decided, sites);
-                if (decided != *options.decided) {
-                    next = std::move(decided);
-                    return;
-                }
-            }
-            report_unknown_holders(context, lowered);
-            report_declared_noexcept(sema, lowered);
-            translator.translate(context, sema);
-            report_delete_through_base(context, lowered);
-            if (options.analyze) options.analyze(*bind_facts(lowered, context));
-        }};
-    const auto compiled = run_clang(session, lowered.main.text, path, files, run, translator);
-    auto result = translator.results();
-    // A precompiled runtime that no longer matches its input files, or is
-    // missing, fails every translation until the build makes it again.
-    const auto& pch = session.pch_path().string();
-    for (auto& value : result.elsewhere) {
-        if (!pch.empty() && value.message.find(pch) != std::string::npos) {
-            value.message += "; rebuild the precompiled runtime with 'cmake --build " +
-                session.pch_path().parent_path().parent_path().parent_path().string() + "'";
-        }
-    }
-    // A warning phrased as an error (`phrased::error`) fails the compile too.
-    const auto error = [](const diagnostic& value) { return value.severity == diagnostic_severity::error; };
-    result.compiled = compiled && std::ranges::none_of(result.diagnostics, error) &&
-        std::ranges::none_of(result.headers, [&](const auto& list) { return std::ranges::any_of(list, error); });
-    result.next = std::move(next);
-    result.sites = std::move(sites);
     return result;
 }
 

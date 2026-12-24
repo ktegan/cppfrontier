@@ -1210,7 +1210,7 @@ auto check_temporary_lifetimes(const ir_program& program, const known_types& typ
     auto structs = std::unordered_map<symbol_id, const ir_declaration*>{};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
         if (value.kind == declaration_kind::type && value.symbol != invalid_symbol &&
-            has_metaclass(value, "struct")) {
+            has_metafunction(value, "struct")) {
             structs.emplace(value.symbol, &value);
         }
     });
@@ -1556,7 +1556,7 @@ auto check_returned_views(const check_input& input, std::vector<diagnostic>& dia
             return type != nullptr && !type->pointer && !type->reference &&
                 (type->owner || type->cpp1.starts_with("std::array<"));
         }};
-    auto found = texts.each_declaration(input.program, [&](const ir_declaration& declaration, bool body,
+    auto found = texts.each_declaration([&](const ir_declaration& declaration, bool body,
                                                           std::vector<diagnostic>& output) {
         if (declaration.kind != declaration_kind::function || declaration.is_generated ||
             declaration.deduction != return_deduction::none) {

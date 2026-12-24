@@ -642,13 +642,19 @@ auto cpp1_neighbors::names_later_cpp1(const ir_declaration& declaration) const -
     return found;
 }
 
-program_layout::program_layout(const ir_program& input, const cpp1_model& cpp1, const scope_model& scopes,
-                               const declaration_bindings& bindings, const declaration_scan& scan,
-                               const cpp1_neighbors& neighbors, program_aliases& aliases,
-                               const lowering_context& context, std::string_view returns_space)
-    : declarations_{input}, cpp1_{cpp1}, scopes_{scopes}, bindings_{bindings},
-      scan_{scan}, neighbors_{neighbors}, aliases_{aliases}, context_{context},
-      returns_space_{returns_space} {
+namespace {
+
+auto with_aliases(lowering_context context, const alias_decisions& aliases) -> lowering_context {
+    context.alias_decisions = &aliases;
+    return context;
+}
+
+}
+
+program_layout::program_layout(const program_analyses& known, const lowering_context& context)
+    : declarations_{known.program}, cpp1_{known.cpp1}, scopes_{known.scopes},
+      bindings_{known.bindings}, scan_{known.scan}, neighbors_{known.neighbors},
+      aliases_{decide_aliases(known.program, context)}, context_{with_aliases(context, aliases_)} {
     find_names();
     decide_directives();
     find_complete_types();
@@ -853,7 +859,7 @@ auto program_layout::find_complete_types() -> void {
                         if (late.insert(entry->second->symbol).second) found.push_back(entry->second);
                     }
                 }
-                nested_types_defined_late.insert(found.begin(), found.end());
+                placement.nested_types_defined_late.insert(found.begin(), found.end());
             }
         };
         find(find, declarations_);
@@ -915,14 +921,14 @@ auto program_layout::decide_late_types() -> void {
         for (const auto* type = index.parent(member); type != nullptr && is_type(*type);
              type = index.parent(*type)) {
             if (constrained_by_enclosing(*type)) {
-                members_in_constrained_class.insert(&member);
+                placement.members_in_constrained_class.insert(&member);
                 break;
             }
         }
     });
     ir_detail::visit_declarations(declarations_, [&](const ir_declaration& member) {
         if (!in_type(member) || member.is_constexpr) return;
-        if (members_defined_late.erase(&member) == 0) deduced_members_in_class.insert(&member);
+        if (placement.members_defined_late.erase(&member) == 0) placement.deduced_members_in_class.insert(&member);
     });
 }
 
@@ -1003,24 +1009,24 @@ auto program_layout::decide_late_constants() -> void {
             pending.push_back(&declaration);
             if (declaration.kind == declaration_kind::function) {
                 if (declaration.scope != declaration_scope::type_scope) return;
-                members_defined_late.insert(&declaration);
+                placement.members_defined_late.insert(&declaration);
                 const auto found = outermost_types.find(&declaration);
                 if (found == outermost_types.end()) return;
                 for (auto [entry, last] = type_aliases.equal_range(found->second); entry != last;
                      ++entry) {
-                    aliases_defined_early.erase(entry->second);
+                    placement.aliases_defined_early.erase(entry->second);
                     if (!late.contains(entry->second)) {
                         late.insert(entry->second);
                         pending.push_back(entry->second);
                     }
                 }
             }
-            else if (alias_types.contains(&declaration)) aliases_defined_early.erase(&declaration);
-            else if (is_type(declaration)) types_defined_late.insert(&declaration);
+            else if (alias_types.contains(&declaration)) placement.aliases_defined_early.erase(&declaration);
+            else if (is_type(declaration)) placement.types_defined_late.insert(&declaration);
             else if (declaration.scope == declaration_scope::type_scope) {
                 // A typed constant defined in its class that names a late
                 // constant is defined out of line, with the late constants.
-                aliases_.define_out_of_line(declaration);
+                aliases_[&declaration] = true;
                 const auto* outermost = outermost_types.at(&declaration);
                 alias_types.emplace(&declaration, outermost);
                 type_aliases.emplace(outermost, &declaration);
@@ -1108,8 +1114,8 @@ auto program_layout::decide_late_constants() -> void {
                 deduces_result_type(*other);
         };
         ir_detail::visit_declarations(declarations_, [&](const ir_declaration& value) {
-            if (members_defined_late.contains(&value) ||
-                (alias_types.contains(&value) && !aliases_defined_early.contains(&value))) {
+            if (placement.members_defined_late.contains(&value) ||
+                (alias_types.contains(&value) && !placement.aliases_defined_early.contains(&value))) {
                 late.insert(&value);
                 pending.push_back(&value);
             }
@@ -1275,7 +1281,7 @@ auto program_layout::decide_late_constants() -> void {
             }
             auto late_symbols = std::unordered_set<symbol_id>{};
             auto late_names = std::set<std::string, std::less<>>{};
-            for (const auto* set : {&constants_defined_late, &members_defined_late, &declared_at_definition}) {
+            for (const auto* set : {&constants_defined_late, &placement.members_defined_late, &declared_at_definition}) {
                 for (const auto* declaration : *set) {
                     late_symbols.insert(declaration->symbol);
                     late_names.insert(declaration->name);
@@ -1303,9 +1309,9 @@ auto program_layout::decide_late_constants() -> void {
 
 auto program_layout::index_late_types() -> void {
     for (const auto* member : members_after_type_) {
-        if (!members_defined_late.contains(member)) aliases_defined_early.insert(member);
+        if (!placement.members_defined_late.contains(member)) placement.aliases_defined_early.insert(member);
     }
-    for (const auto* type : types_defined_late) {
+    for (const auto* type : placement.types_defined_late) {
         late_type_of.emplace(type->symbol, type);
         ir_detail::visit_declarations(type->members, [&](const ir_declaration& member) {
             if (member.symbol != invalid_symbol) late_type_of.emplace(member.symbol, type);
@@ -1634,7 +1640,7 @@ auto program_layout::find_late_members(const ir_declaration& declaration,
         if (in_type(member)) {
             const auto in_template = templated || !member.template_parameters.empty();
             const auto reads_alias = !in_template && names_one_of(member, aliases_after);
-            if (names_late(member, complete, &outermost)) members_defined_late.insert(&member);
+            if (names_late(member, complete, &outermost)) placement.members_defined_late.insert(&member);
             else if ((reads_alias && !deduces_result_type(member)) ||
                      (!in_template &&
                       is_named_return_struct_defined_after(member, &enclosing, &context_))) {
@@ -1665,7 +1671,7 @@ auto program_layout::find_late_calls(const std::vector<const ir_declaration*>& f
     auto pending = std::vector<std::size_t>{};
     for (std::size_t index = 0; index < functions.size(); ++index) {
         const auto* member = functions[index];
-        auto late = members_defined_late.contains(member);
+        auto late = placement.members_defined_late.contains(member);
         const auto use = [&](std::size_t other) {
             const auto* callee = functions[other];
             if (callee == member) return false;
@@ -1688,7 +1694,7 @@ auto program_layout::find_late_calls(const std::vector<const ir_declaration*>& f
             }));
         }
         if (late) {
-            members_defined_late.insert(member);
+            placement.members_defined_late.insert(member);
             pending.push_back(index);
         }
     }
@@ -1696,7 +1702,7 @@ auto program_layout::find_late_calls(const std::vector<const ir_declaration*>& f
         const auto callee = pending.back();
         pending.pop_back();
         for (const auto user : users[callee]) {
-            if (members_defined_late.insert(functions[user]).second) pending.push_back(user);
+            if (placement.members_defined_late.insert(functions[user]).second) pending.push_back(user);
         }
     }
 }
@@ -1707,7 +1713,7 @@ auto program_layout::find_types(const ir_declaration& declaration) -> void {
         const auto collect = [&](const auto& inner, const ir_declaration& type) -> void {
             complete.insert(type.symbol);
             const auto after = nested_types_defined_after(type, &context_,
-                                                          &nested_types_defined_late);
+                                                          &placement.nested_types_defined_late);
             for (const auto& member : type.members) {
                 if (is_type(member) && std::ranges::find(after, &member) == after.end()) {
                     inner(inner, member);
@@ -1749,7 +1755,7 @@ auto program_layout::find_early_aliases(const ir_declaration& declaration) -> vo
         complete.insert(type.symbol);
         for (const auto& member : type.members) {
             if (is_type(member)) inner(inner, member);
-            else if (members_defined_late.contains(&member)) ready = false;
+            else if (placement.members_defined_late.contains(&member)) ready = false;
             else if (members_after_type_.contains(&member)) after_aliases.insert(member, scopes_);
             else if (!member.is_lazy && is_alias_defined_out_of_line(member, &context_)) {
                 aliases.push_back(&member);
@@ -1797,7 +1803,7 @@ auto program_layout::find_early_aliases(const ir_declaration& declaration) -> vo
         changed = std::erase_if(early, [&](const auto& entry) { return names_later(*entry.second); }) > 0;
     }
     for (const auto* alias : aliases) {
-        if (early.contains(alias->symbol)) aliases_defined_early.insert(alias);
+        if (early.contains(alias->symbol)) placement.aliases_defined_early.insert(alias);
     }
 }
 
@@ -1815,9 +1821,9 @@ auto program_layout::named_with_aliases(const ir_declaration& declaration) const
     return named;
 }
 
-type_heads::type_heads(const ir_program& program, const program_layout& layout,
-                       const cpp1_neighbors& neighbors, const declaration_bindings& bindings)
-    : declarations_{program}, layout_{layout}, neighbors_{neighbors}, bindings_{bindings} {
+type_heads::type_heads(const program_analyses& known, const program_layout& layout)
+    : declarations_{known.program}, layout_{layout}, neighbors_{known.neighbors},
+      bindings_{known.bindings} {
     ir_detail::visit_declarations(declarations_, [&](const ir_declaration& declaration) {
         if (!is_concept(declaration)) return;
         concepts_.insert(declaration.symbol);
@@ -1836,7 +1842,7 @@ type_heads::type_heads(const ir_program& program, const program_layout& layout,
                 return binding.piece == binding_piece::template_head &&
                     neighbors_.later_declaration(binding, declaration.span.begin.line, space) != 0;
             })) {
-            heads_named_late_.insert(&declaration);
+            undeclared_heads_.insert(&declaration);
         }
         if (!is_namespace(declaration) && !is_type(declaration)) return;
         const auto inner = !is_namespace(declaration) ? space
@@ -1875,13 +1881,13 @@ type_heads::type_heads(const ir_program& program, const program_layout& layout,
             late.push_back(declaration.symbol);
         }
     });
-    add_dependent_concepts(std::move(late));
+    late_concepts_ = with_users(std::move(late));
     // So is a type whose template head or `requires` clause calls a UFCS
     // function object, which the dependency graph orders.
     ir_detail::visit_declarations(declarations_, [&](const ir_declaration& declaration) {
         if (is_type(declaration) &&
             calls_ufcs_object(bindings_, declaration, true)) {
-            heads_named_late_.insert(&declaration);
+            undeclared_heads_.insert(&declaration);
         }
     });
 }
@@ -1901,21 +1907,18 @@ auto type_heads::named_concepts(const ir_declaration& declaration, bool head, bo
     return result;
 }
 
-auto type_heads::add_dependent_concepts(std::vector<symbol_id> pending) -> void {
-    while (!pending.empty()) {
-        const auto symbol = pending.back();
-        pending.pop_back();
-        if (!late_concepts_.insert(symbol).second) continue;
+auto type_heads::with_users(std::vector<symbol_id> concepts) const
+    -> std::unordered_set<symbol_id> {
+    auto result = std::unordered_set<symbol_id>{};
+    while (!concepts.empty()) {
+        const auto symbol = concepts.back();
+        concepts.pop_back();
+        if (!result.insert(symbol).second) continue;
         if (const auto found = users_.find(symbol); found != users_.end()) {
-            pending.insert(pending.end(), found->second.begin(), found->second.end());
+            concepts.insert(concepts.end(), found->second.begin(), found->second.end());
         }
     }
-}
-
-auto type_heads::add_late_concepts(const std::vector<const ir_declaration*>& late) -> void {
-    auto pending = std::vector<symbol_id>{};
-    for (const auto* declaration : late) pending.push_back(declaration->symbol);
-    add_dependent_concepts(std::move(pending));
+    return result;
 }
 
 auto type_heads::is_constrained_type(const ir_declaration& declaration) const -> bool {
@@ -1938,9 +1941,9 @@ auto type_heads::has_late_head(const ir_declaration& declaration) const -> bool 
     });
 }
 
-auto type_heads::is_declared_at_definition(const ir_declaration& declaration) const -> bool {
+auto type_heads::has_undeclared_head(const ir_declaration& declaration) const -> bool {
     if (!is_type(declaration)) return false;
-    if (heads_named_late_.contains(&declaration)) return true;
+    if (undeclared_heads_.contains(&declaration)) return true;
     using bound = program_layout::bound;
     // What a later Cpp1 line or `#include` declares, or may, is late too.
     const auto names_late = [&](const declaration_binding& binding, bound kind) {
@@ -1984,7 +1987,12 @@ auto declaration_forms::type_declarations(const ir_declaration& declaration, typ
             return stage == type_stage::early && layout_.directive_namespaces.contains(value.name);
         }
         if (!is_type(value)) return false;
-        if (heads_.is_declared_at_definition(value)) return false;
+        // One whose head only names what is not defined early is still declared
+        // first, for the early aliases that need it only declared.
+        if (stage == type_stage::early ? heads_.has_undeclared_head(value)
+                                       : early_.is_declared_at_definition(value)) {
+            return false;
+        }
         if (heads_.is_constrained_type(value)) return stage == type_stage::late;
         if (heads_.has_late_head(value)) return stage == type_stage::defaults;
         return stage == type_stage::early ||
@@ -2031,14 +2039,13 @@ auto declaration_forms::type_declarations(const ir_declaration& declaration, typ
 
 auto declaration_forms::definition(const ir_declaration& declaration,
                                    const ir_declaration* ahead_of, bool late) const -> line_text {
-    if (!late && layout_.types_defined_late.contains(&declaration)) return {};
+    if (!late && layout_.placement.types_defined_late.contains(&declaration)) return {};
     auto options = options_;
     options.defined_ahead_of = ahead_of;
     // A function defined in place is first declared there.
     if (layout_.is_defined_in_place(declaration)) {
-        options.first_declaration = true;
         auto result = line_text{render_named_return_struct(declaration, &context_, false, {}, returns_space_)};
-        result.append(render_declaration(declaration, options));
+        result.append(render_declaration(declaration, options, {.first_declaration = true}));
         return result;
     }
     if (declaration.kind == declaration_kind::function) {
@@ -2046,7 +2053,7 @@ auto declaration_forms::definition(const ir_declaration& declaration,
             ? std::string{} : render_function_declaration(declaration, &context_, &scopes_, returns_space_);
     }
     if (is_concept(declaration)) {
-        return heads_.is_late_concept(declaration)
+        return early_.is_late_concept(declaration)
             ? render_declaration(declaration, options) : line_text{};
     }
     if (layout_.constants_defined_late.contains(&declaration) ||
@@ -2062,7 +2069,7 @@ auto declaration_forms::definition(const ir_declaration& declaration,
         });
     }
     auto result = line_text{};
-    if (heads_.is_declared_at_definition(declaration)) {
+    if (early_.is_declared_at_definition(declaration)) {
         result += tagged_declaration(declaration, [&] {
             return render_template_prefix(declaration, &context_, &scopes_) +
                 render_constraint(declaration, &context_, &scopes_) + "struct " +
@@ -2070,8 +2077,7 @@ auto declaration_forms::definition(const ir_declaration& declaration,
         }) + "\n";
         result.begin_line(declaration.span.begin.line);
     }
-    result.append(render_declaration(declaration, options,
-                                     member_mode::declaration));
+    result.append(render_declaration(declaration, options, {.mode = member_mode::declaration}));
     if (is_type(declaration)) {
         render_nested_types_defined_after(declaration, options,
                                           member_mode::declaration, result);
@@ -2092,48 +2098,45 @@ auto declaration_forms::definition(const ir_declaration& declaration,
 }
 
 
-early_definitions::early_definitions(const ir_program& program, type_heads& heads, const declaration_forms& forms,
-                                     const cpp1_neighbors& neighbors,
-                                     const scope_model& scopes, const declaration_bindings& bindings,
-                                     const lowering_options& options, std::uint32_t code_begin)
-    : declarations_{program}, heads_{heads}, forms_{forms},
-      neighbors_{neighbors}, scopes_{scopes}, bindings_{bindings}, options_{options},
-      code_begin_{code_begin} {
-    {
-        auto path = std::vector<const ir_declaration*>{};
-        const auto collect = [&](const auto& self, const ir_declaration& declaration) -> void {
-            if (is_concept(declaration) && !heads_.is_late_concept(declaration)) {
-                concepts_.push_back({&declaration, path});
-            }
-            if (!is_namespace(declaration)) return;
-            path.push_back(&declaration);
-            for (const auto& member : declaration.members) self(self, member);
-            path.pop_back();
-        };
-        for (const auto& declaration : declarations_) collect(collect, declaration);
-    }
+early_definitions::early_definitions(const program_analyses& known, const program_layout& layout,
+                                     const type_heads& heads, std::uint32_t code_begin)
+    : declarations_{known.program}, heads_{heads}, neighbors_{known.neighbors},
+      scopes_{known.scopes}, bindings_{known.bindings}, code_begin_{code_begin},
+      moved_{layout.early_directives.begin(), layout.early_directives.end()} {
+    auto path = std::vector<const ir_declaration*>{};
+    for (const auto& declaration : declarations_) collect(declaration, path);
     for (std::size_t index = 0; index < concepts_.size(); ++index) {
         concept_of_.emplace(concepts_[index].declaration->symbol, index);
     }
-    auto path = std::vector<const ir_declaration*>{};
-    const auto collect = [&](const auto& self, const ir_declaration& declaration) -> void {
-        if ((declaration.kind == declaration_kind::type ||
-             declaration.kind == declaration_kind::object) && !declaration.alias.empty()) {
-            candidates_.emplace(declaration.name, namespace_member{&declaration, path});
-        }
-        if (is_type(declaration) && (heads_.is_constrained_type(declaration) ||
-                heads_.has_late_head(declaration) || heads_.is_declared_at_definition(declaration) ||
-                std::ranges::any_of(declaration.template_parameters,
-                    [](const auto& parameter) { return parameter.has_default(); }))) {
-            types_declared_late_.insert(declaration.symbol);
-        }
-        if (!is_namespace(declaration)) return;
-        path.push_back(&declaration);
-        for (const auto& member : declaration.members) self(self, member);
-        path.pop_back();
-    };
-    for (const auto& declaration : declarations_) collect(collect, declaration);
     for (const auto& [name, item] : candidates_) candidate_of_.emplace(item.declaration->symbol, &item);
+    ir_detail::visit_declarations(declarations_, [&](const ir_declaration& declaration) {
+        if (is_type(declaration) || is_concept(declaration)) define_named_by(declaration);
+    });
+    for (const auto* alias : type_aliases()) define(*alias);
+    find_late_concepts();
+    find_declared_at_definition();
+    order_concepts();
+}
+
+auto early_definitions::collect(const ir_declaration& declaration,
+                                std::vector<const ir_declaration*>& path) -> void {
+    if (is_concept(declaration) && !heads_.is_late_concept(declaration)) {
+        concepts_.push_back({&declaration, path});
+    }
+    if ((declaration.kind == declaration_kind::type ||
+         declaration.kind == declaration_kind::object) && !declaration.alias.empty()) {
+        candidates_.emplace(declaration.name, namespace_member{&declaration, path});
+    }
+    if (is_type(declaration) && (heads_.is_constrained_type(declaration) ||
+            heads_.has_late_head(declaration) || heads_.has_undeclared_head(declaration) ||
+            std::ranges::any_of(declaration.template_parameters,
+                [](const auto& parameter) { return parameter.has_default(); }))) {
+        types_declared_late_.insert(declaration.symbol);
+    }
+    if (!is_namespace(declaration)) return;
+    path.push_back(&declaration);
+    for (const auto& member : declaration.members) collect(member, path);
+    path.pop_back();
 }
 
 auto early_definitions::named_candidates(const ir_declaration& declaration, bool head) const
@@ -2256,41 +2259,28 @@ auto early_definitions::decide_early(const ir_declaration& declaration) -> neste
     co_return early_[&declaration] = true;
 }
 
-auto early_definitions::define(const namespace_member& root) -> std::vector<emitted> {
-    auto result = std::vector<emitted>{};
-    auto texts = std::map<const namespace_member*, line_text>{};
+auto early_definitions::define(const namespace_member& root) -> void {
     visit_needs_first(&root,
         [&](const namespace_member* item) {
             const auto& declaration = *item->declaration;
             if (moved_.contains(&declaration) || !run_nested(decide_early(declaration))) return false;
             moved_.insert(&declaration);
-            early_objects_.insert(&declaration);
             return true;
         },
         [&](const namespace_member* item) {
-            const auto& declaration = *item->declaration;
-            auto text = forms_.definition(declaration);
             auto needs = std::vector<const namespace_member*>{};
-            for (const auto& group : named_candidates(declaration, false)) {
+            for (const auto& group : named_candidates(*item->declaration, false)) {
                 needs.insert(needs.end(), group.begin(), group.end());
             }
-            texts.emplace(item, std::move(text));
             return std::optional{std::move(needs)};
         },
-        [&](const namespace_member* item) {
-            result.push_back({item, std::move(texts.extract(item).mapped())});
-        });
-    return result;
+        [&](const namespace_member* item) { definitions_.push_back(item); });
 }
 
-auto early_definitions::define_named_by(const ir_declaration& declaration) -> std::vector<emitted> {
-    auto result = std::vector<emitted>{};
+auto early_definitions::define_named_by(const ir_declaration& declaration) -> void {
     for (const auto& group : named_candidates(declaration, !is_concept(declaration))) {
-        for (const auto* item : group) {
-            for (auto& value : define(*item)) result.push_back(std::move(value));
-        }
+        for (const auto* item : group) define(*item);
     }
-    return result;
 }
 
 auto early_definitions::type_aliases() const -> std::vector<const namespace_member*> {
@@ -2304,64 +2294,78 @@ auto early_definitions::type_aliases() const -> std::vector<const namespace_memb
     return aliases;
 }
 
-auto early_definitions::decide_late_heads() -> void {
-    // A concept that names a type alias or constant not defined early, calls
-    // a UFCS function object or names a declaration of a later Cpp1 line,
-    // which the dependency graph orders, or such a concept, is defined in
-    // source order after it.
-    auto late = std::vector<const ir_declaration*>{};
+auto early_definitions::find_late_concepts() -> void {
+    auto late = std::vector<symbol_id>{};
     for (const auto& [concept_declaration, path] : concepts_) {
-        if (heads_.is_late_concept(*concept_declaration)) continue;
         if (calls_ufcs_object(bindings_, *concept_declaration) ||
             neighbors_.names_later_declaration(*concept_declaration, path) ||
             names_late_candidate(named_candidates(*concept_declaration, false))) {
-            late.push_back(concept_declaration);
+            late.push_back(concept_declaration->symbol);
         }
     }
-    heads_.add_late_concepts(late);
-    // A type whose template head, `requires` clause or template parameter
-    // defaults name such an alias or constant is declared with its definition.
+    late_concepts_ = heads_.with_users(std::move(late));
+}
+
+auto early_definitions::find_declared_at_definition() -> void {
     ir_detail::visit_declarations(declarations_, [&](const ir_declaration& declaration) {
-        if (!is_type(declaration)) return;
-        if (names_late_candidate(named_candidates(declaration, true))) {
-            heads_.add_head_named_late(declaration);
+        if (is_type(declaration) &&
+            (heads_.has_undeclared_head(declaration) ||
+             names_late_candidate(named_candidates(declaration, true)) ||
+             std::ranges::any_of(heads_.named_concepts(declaration, true), [&](symbol_id symbol) {
+                 return late_concepts_.contains(symbol);
+             }))) {
+            declared_at_definition_.insert(&declaration);
         }
     });
 }
 
-auto early_definitions::concepts_in_order() const -> std::vector<emitted> {
-    auto result = std::vector<emitted>{};
-    auto emitted_concepts = std::set<const ir_declaration*>{};
-    auto texts = std::map<std::size_t, line_text>{};
+auto early_definitions::order_concepts() -> void {
+    auto ordered = std::unordered_set<std::size_t>{};
     for (std::size_t index = 0; index < concepts_.size(); ++index) {
-        if (heads_.is_late_concept(*concepts_[index].declaration)) continue;
+        if (is_late_concept(*concepts_[index].declaration)) continue;
         visit_needs_first(index,
-            [&](std::size_t each) { return emitted_concepts.insert(concepts_[each].declaration).second; },
+            [&](std::size_t each) { return ordered.insert(each).second; },
             [&](std::size_t each) {
-                const auto& concept_declaration = *concepts_[each].declaration;
-                auto text = render_declaration(concept_declaration, options_);
                 auto needs = std::vector<std::size_t>{};
-                for (const auto& binding : bindings_.of(concept_declaration.symbol)) {
+                for (const auto& binding : bindings_.of(concepts_[each].declaration->symbol)) {
                     if (binding.kind != binding_kind::declaration || binding.target == nullptr) continue;
                     if (const auto found = concept_of_.find(binding.target->symbol);
                         found != concept_of_.end() && std::ranges::find(needs, found->second) == needs.end()) {
                         needs.push_back(found->second);
                     }
                 }
-                texts.emplace(each, std::move(text));
                 return std::optional{std::move(needs)};
             },
-            [&](std::size_t each) {
-                result.push_back({&concepts_[each], std::move(texts.extract(each).mapped())});
-            });
+            [&](std::size_t each) { ordered_concepts_.push_back(&concepts_[each]); });
     }
-    return result;
 }
 
 auto early_definitions::names_late_candidate(const std::vector<candidate_group>& groups) const -> bool {
     return std::ranges::any_of(groups, [&](const candidate_group& group) {
         return std::ranges::none_of(group, [&](const namespace_member* item) {
-            return early_objects_.contains(item->declaration);
+            return moved_.contains(item->declaration);
+        });
+    });
+}
+
+auto in_defaulted_parameter(const ir_declaration& function, source_position at,
+                            const function_expression_index& expressions, bool default_argument) -> bool {
+    return std::ranges::any_of(function.parameters, [&](const auto& parameter) {
+        const auto& tokens = parameter.default_value.tree().tokens;
+        if (tokens.empty()) return false;
+        const auto first = parameter.type.empty() || default_argument
+            ? parameter.default_value.position_of(0) : std::optional{parameter.type.span.begin};
+        const auto last = parameter.default_value.position_of(tokens.size() - 1);
+        if (!first || !last || line_column(at) < line_column(*first)) return false;
+        if (line_column(at) < std::pair{last->line, last->column + static_cast<std::uint32_t>(
+                                         std::max<std::size_t>(tokens.back().text.size(), 1))}) {
+            return true;
+        }
+        // Or in a function expression it holds.
+        return std::ranges::any_of(tokens, [&](const auto& token) {
+            const auto* found = expressions.named(token.text);
+            return found != nullptr && line_column(found->span.begin) <= line_column(at) &&
+                line_column(at) <= line_column(found->span.end);
         });
     });
 }

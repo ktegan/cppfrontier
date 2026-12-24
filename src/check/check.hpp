@@ -1,13 +1,11 @@
 #pragma once
 
 #include <cppfrontier/diagnostic.hpp>
-#include <cppfrontier/experiments.hpp>
 #include <cppfrontier/ir.hpp>
 #include <cppfrontier/options.hpp>
 #include <cppfrontier/token.hpp>
 
 #include <cstdint>
-#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -53,8 +51,8 @@ struct check_input final {
 struct check final {
     std::string_view name;
     check_phase phase{};
-    // The experiment the check belongs to, which must be enabled for it to run.
-    std::optional<experiment_id> experiment;
+    // Whether the check runs with `options`; null for one that always does.
+    auto (*enabled)(const translation_options& options) -> bool = nullptr;
     // Adds its diagnostics to the list, and may remove those it replaces.
     auto (*run)(const check_input& input, std::vector<diagnostic>& diagnostics) -> void = nullptr;
     // False for a check that an earlier error may mislead: it does not run

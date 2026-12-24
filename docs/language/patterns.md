@@ -265,10 +265,12 @@ Diagnostics:
 
 - `inspect-not-exhaustive`: an inspect of a sum type misses cases; the
   message lists them.
-- `invalid-inspect`: no unguarded `is _` or tuple pattern, and the subject
-  is not an `@adt`, `@enum` or `@sealed` sum type; a tuple pattern or
-  destructuring outside a template whose value is not a tuple-like type, an
-  array or an aggregate with one element per name.
+- `inspect-without-wildcard`: no unguarded `is _` or tuple pattern, and the
+  subject is not an `@adt`, `@enum` or `@sealed` sum type.
+- `invalid-inspect`: the same where an enclosing alternative or
+  for-comprehension binds the subject; a tuple pattern or destructuring
+  outside a template whose value is not a tuple-like type, an array or an
+  aggregate with one element per name.
 
 Tests: [`patterns.cpp2`](../../tests/ports/language/patterns.cpp2),
 [`patterns_error.cpp2`](../../tests/ports/language/patterns_error.cpp2),

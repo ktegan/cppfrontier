@@ -499,9 +499,9 @@ TEST_CASE("passing a linear value on consumes it when the callee takes it by val
     }
     // As if `keep` had an overload taking `move`, which the call of `a` chose.
     auto by_value = cppfrontier::callee_info{};
-    by_value.parameters = {cppfrontier::passing::move};
+    by_value.parameters = {{.how = cppfrontier::passing::move}};
     auto by_reference = cppfrontier::callee_info{};
-    by_reference.parameters = {cppfrontier::passing::in};
+    by_reference.parameters = {{.how = cppfrontier::passing::in}};
     known.callees[{node_at(result, 11, 5, cppfrontier::node_kind::call), cppfrontier::pattern_context}] = by_value;
     known.callees[{node_at(result, 13, 5, cppfrontier::node_kind::call), cppfrontier::pattern_context}] = by_reference;
     const auto found = check_with(result, known);

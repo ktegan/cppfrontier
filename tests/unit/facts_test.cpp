@@ -2,6 +2,7 @@
 
 #include "../../src/check/check.hpp"
 #include "../../src/check/runner.hpp"
+#include "../../src/check/unit.hpp"
 #include <cppfrontier/decisions.hpp>
 #include "../support/fake_facts.hpp"
 
@@ -90,10 +91,22 @@ TEST_CASE("lowered_file finds the innermost range at an offset", "[facts]") {
     CHECK(file.ranges_of(name) == std::vector<const lowered_range*>{&file.map[1]});
 }
 
-TEST_CASE("a registered check names its phase and experiment", "[facts]") {
-    constexpr auto entry = check{"exclusivity", check_phase::typed, experiment_id{"exclusivity"},
-                                 [](const check_input&, std::vector<diagnostic>&) {}};
-    STATIC_CHECK(entry.experiment->index() == experiment_id{"exclusivity"}.index());
+TEST_CASE("the options enable a registered check", "[facts]") {
+    const auto enabled = [](std::string_view name, const translation_options& options) {
+        const auto& entry = *std::ranges::find(registered_checks(), name, &check::name);
+        return entry.enabled == nullptr || entry.enabled(options);
+    };
+    auto options = translation_options{};
+    CHECK(enabled("pointer-safety", options));
+    CHECK(enabled("use-after-move", options));
+    CHECK(enabled("invalidated-view", options));
+    CHECK_FALSE(enabled("exclusivity", options));
+    options.check_use_after_move = false;
+    options.check_invalidated_view = false;
+    CHECK_FALSE(enabled("use-after-move", options));
+    CHECK_FALSE(enabled("invalidated-view", options));
+    REQUIRE(options.experiments.enable("linear"));
+    CHECK(enabled("use-after-move", options));
 }
 
 TEST_CASE("the registry runs its checks in order, the typed ones after Clang", "[facts]") {
@@ -112,7 +125,4 @@ TEST_CASE("the registry runs its checks in order, the typed ones after Clang", "
                                                  "inspect-patterns", "try-operator",
                                                  "inspect-exhaustiveness", "try-return-type", "typed-throws",
                                                  "exclusivity", "use-after-move", "invalidated-view"});
-    auto options = translation_options{};
-    CHECK(has_checks(check_phase::typed, options));
-    CHECK(has_checks(check_phase::pre_clang, options));
 }

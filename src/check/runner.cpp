@@ -34,16 +34,15 @@ auto check_pointer_safety(const check_input& input, std::vector<diagnostic>& dia
 // compared with string literals. (check/operand_types.cpp)
 auto check_operand_types(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
 
-// Removes the `inspect_wildcard_message` error of
-// each inspect whose coverage `check_inspect_exhaustiveness` decides.
+// Removes the `inspect-without-wildcard` error of each inspect whose coverage `check_inspect_exhaustiveness` decides.
 // (inspect_patterns.cpp)
 auto check_inspect_patterns(const check_input& input, std::vector<diagnostic>& diagnostics)
     -> void;
 
-// An inspect without `is _` whose subject's type,
-// in each instantiation, is not an `@adt`, `@enum` or `@sealed` type is
-// `invalid-inspect`, and one whose unguarded
-// alternatives do not name every case of it is `inspect-not-exhaustive`.
+// An inspect without `is _` whose subject's type, in each instantiation, is not
+// an `@adt`, `@enum` or `@sealed` type is `inspect-without-wildcard`, and one
+// whose unguarded alternatives do not name every case of it is
+// `inspect-not-exhaustive`.
 // (inspect_patterns.cpp)
 auto check_inspect_exhaustiveness(const check_input& input, std::vector<diagnostic>& diagnostics)
     -> void;
@@ -99,6 +98,8 @@ auto check_typed_throws(const check_input& input, std::vector<diagnostic>& diagn
 
 namespace {
 
+using options = translation_options;
+
 constexpr auto checks = std::array{
     check{.name = "constraints", .phase = check_phase::pre_clang, .run = check_constraints},
     // A parameter list or base that recovery skipped may leave `this` undeclared.
@@ -108,42 +109,41 @@ constexpr auto checks = std::array{
     check{.name = "pointer-safety", .phase = check_phase::typed, .run = check_pointer_safety},
     check{.name = "operand-types", .phase = check_phase::typed, .run = check_operand_types},
     check{.name = "dangling-views", .phase = check_phase::typed, .run = check_dangling_views},
+    // Leaves to `dangling-views` the temporaries it reported.
     check{.name = "returned-views", .phase = check_phase::typed, .run = check_returned_views},
     check{.name = "inspect-patterns", .phase = check_phase::pre_clang, .run = check_inspect_patterns},
     check{.name = "try-operator", .phase = check_phase::pre_clang,
-          .experiment = experiment_id{"try-operator"}, .run = check_try_operator},
+          .enabled = [](const options& value) { return value.experiments.enabled("try-operator"); },
+          .run = check_try_operator},
     check{.name = "inspect-exhaustiveness", .phase = check_phase::typed,
           .run = check_inspect_exhaustiveness},
     check{.name = "try-return-type", .phase = check_phase::typed,
-          .experiment = experiment_id{"try-operator"}, .run = check_try_return_type},
+          .enabled = [](const options& value) { return value.experiments.enabled("try-operator"); },
+          .run = check_try_return_type},
     check{.name = "typed-throws", .phase = check_phase::typed,
-          .experiment = experiment_id{"typed-throws"}, .run = check_typed_throws},
+          .enabled = [](const options& value) { return value.experiments.enabled("typed-throws"); },
+          .run = check_typed_throws},
     check{.name = "exclusivity", .phase = check_phase::typed,
-          .experiment = experiment_id{"exclusivity"}, .run = check_exclusivity},
-    check{.name = "use-after-move", .phase = check_phase::typed, .run = check_use_after_move},
-    check{.name = "invalidated-view", .phase = check_phase::typed, .run = check_invalidated_view},
+          .enabled = [](const options& value) { return value.experiments.enabled("exclusivity"); },
+          .run = check_exclusivity},
+    check{.name = "use-after-move", .phase = check_phase::typed,
+          .enabled = [](const options& value) {
+              return value.check_use_after_move || value.experiments.enabled("linear");
+          },
+          .run = check_use_after_move},
+    check{.name = "invalidated-view", .phase = check_phase::typed,
+          .enabled = [](const options& value) { return value.check_invalidated_view; },
+          .run = check_invalidated_view},
 };
 
 }
 
 auto registered_checks() -> std::span<const check> { return checks; }
 
-namespace {
-
-auto runs(const check& entry, check_phase phase, const translation_options& options) -> bool {
-    return entry.phase == phase && (!entry.experiment || options.experiments.enabled(*entry.experiment));
-}
-
-}
-
-auto has_checks(check_phase phase, const translation_options& options) -> bool {
-    return std::ranges::any_of(checks, [&](const check& entry) { return runs(entry, phase, options); });
-}
-
 auto run_checks(check_phase phase, const check_input& input, std::vector<diagnostic>& diagnostics)
     -> void {
     for (const auto& entry : checks) {
-        if (!runs(entry, phase, input.options)) continue;
+        if (entry.phase != phase || (entry.enabled != nullptr && !entry.enabled(input.options))) continue;
         if (!entry.after_errors &&
             std::any_of(diagnostics.begin(), diagnostics.end(), [](const diagnostic& value) {
                 return value.severity == diagnostic_severity::error;
@@ -152,79 +152,6 @@ auto run_checks(check_phase phase, const check_input& input, std::vector<diagnos
         }
         entry.run(input, diagnostics);
     }
-}
-
-auto drop_restated(std::vector<diagnostic>& compiled, std::vector<diagnostic>& typed, const ir_program& program)
-    -> void {
-    // The functions that hold a typed error, by where they begin.
-    auto functions = std::vector<source_span>{};
-    if (!typed.empty()) {
-        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
-            if (value.kind == declaration_kind::function && !value.is_generated) functions.push_back(value.span);
-        });
-    }
-    const auto in_copy = [&](const diagnostic& error, const diagnostic& value) {
-        return value.severity == diagnostic_severity::error &&
-            std::ranges::any_of(functions, [&](const source_span& function) {
-                return function.begin == value.span.begin && function.begin <= error.span.begin &&
-                    error.span.end <= function.end;
-            });
-    };
-    const auto restates = [](std::string_view typed_code, std::string_view code) {
-        if (typed_code == "mixed-sign-comparison") return code == typed_code;
-
-        // Clang's -Wdangling: "object backing the pointer 'a' will be destroyed ...".
-        if (typed_code == "dangling-view") return code == "compiler-warning";
-        return typed_code == "narrowing-assignment" && (code == "narrowing-conversion" || code == "compiler-warning");
-    };
-    // Clang reports the early return of a `?` at the start of its operand,
-    // "cannot return 'std::nullopt_t' from ...".
-    const auto restates_try = [](const diagnostic& error, const diagnostic& value) {
-        return error.code == "try-operator-return-type" && value.code == "return-conversion" &&
-            value.span.begin.line == error.span.begin.line && value.span.begin <= error.span.begin &&
-            (value.message.starts_with("cannot return 'std::nullopt_t'") ||
-             value.message.starts_with("cannot return 'std::unexpected<"));
-    };
-    // Clang's -Wstring-compare and -Wdeprecated-array-compare, placed at the operator.
-    const auto restates_comparison = [](const diagnostic& error, const diagnostic& value) {
-        return error.code == "pointer-string-comparison" && value.code == "compiler-warning" &&
-            value.span.begin.line == error.span.begin.line &&
-            (value.message.starts_with("result of comparison against a string literal") ||
-             value.message.starts_with("comparison between two arrays"));
-    };
-    // Clang's -Wunused-result.
-    const auto restates_ignored = [](const diagnostic& error, const diagnostic& value) {
-        return error.code == "typed-throws-ignored" && value.code == "compiler-warning" &&
-            value.span.begin.line == error.span.begin.line &&
-            value.message.starts_with("ignoring return value");
-    };
-    // Clang's -Wshift-count-*, also of a compound shift, -Wdivision-by-zero
-    // and -Wcall-to-pure-virtual-from-ctor-dtor, placed at the operator or
-    // the call, on the line of the translator's rule.
-    const auto restates_undefined = [](const diagnostic& error, const diagnostic& value) {
-        return (error.code == "shift-count" || error.code == "division-by-zero" ||
-                error.code == "pure-virtual-call") &&
-            (value.code == "undefined-behavior" ||
-             (error.code == "shift-count" && value.code == "compiler-warning")) &&
-            value.span.begin.line == error.span.begin.line;
-    };
-    std::erase_if(compiled, [&](const diagnostic& value) {
-        return std::ranges::any_of(typed, [&](const diagnostic& error) {
-            return error.severity == diagnostic_severity::error &&
-                ((restates(error.code, value.code) &&
-                  ((error.span.begin <= value.span.begin && value.span.begin <= error.span.end) ||
-                   in_copy(error, value))) ||
-                 restates_try(error, value) || restates_comparison(error, value) || restates_ignored(error, value) || restates_undefined(error, value));
-        });
-    });
-    // Clang's -Wreturn-stack-address of a return that a typed check reports.
-    std::erase_if(compiled, [&](const diagnostic& value) {
-        return value.code == "owned-address-return" && std::ranges::any_of(typed, [&](const diagnostic& error) {
-            return (error.code == "escaping-borrow" || error.code == "owned-address-return") &&
-                error.severity == diagnostic_severity::error && error.span.begin <= value.span.begin &&
-                value.span.begin <= error.span.end;
-        });
-    });
 }
 
 }

@@ -150,6 +150,23 @@ struct function_contract final : contract_clause {
     std::vector<capture> captures;
 };
 
+// A metafunction applied to a type, such as `@enum<u8>`.
+struct metafunction_use final {
+    struct argument final {
+        // As written.
+        std::string text;
+        source_span span;
+    };
+    std::string name;
+    // Where `@name` is written.
+    source_span span;
+    std::vector<argument> arguments;
+
+    [[nodiscard]] auto has_arguments_of(const metafunction_use& other) const -> bool {
+        return std::ranges::equal(arguments, other.arguments, {}, &argument::text, &argument::text);
+    }
+};
+
 struct declaration_signature {
     declaration_kind kind = declaration_kind::object;
     access_kind access = access_kind::default_access;
@@ -165,14 +182,7 @@ struct declaration_signature {
     std::vector<parameter> parameters;
     // `-> (name: type, ...)`; `type` then names the generated result struct.
     std::vector<initialized_parameter> named_returns;
-    std::vector<std::string> metaclasses;
-    // Where each of `metaclasses` is named.
-    std::vector<source_span> metaclass_spans;
-    // The `<arguments...>` of each metaclass, such as `u8` in `@enum<u8>`, as
-    // the source text of each comma-separated argument.
-    std::vector<std::vector<std::string>> metaclass_arguments;
-    // Where each of `metaclass_arguments` is written.
-    std::vector<std::vector<source_span>> metaclass_argument_spans;
+    std::vector<metafunction_use> metafunctions;
     declaration_scope scope = declaration_scope::file;
     bool is_entry_point = false;
     // A function declared with `==`.
@@ -200,24 +210,17 @@ struct declaration_signature {
                                           : declaration.type.components.back().arguments.front();
 }
 
-// The arguments of the first metaclass `name` of `declaration`, such as `f32`
-// in `@newtype<f32>`, or null when it has none named `name`.
-[[nodiscard]] inline auto metaclass_arguments_of(const declaration_signature& declaration,
-                                                 std::string_view name) noexcept
-    -> const std::vector<std::string>* {
-    for (std::size_t index = 0; index < declaration.metaclasses.size(); ++index) {
-        if (declaration.metaclasses[index] == name) {
-            return index < declaration.metaclass_arguments.size()
-                ? &declaration.metaclass_arguments[index] : nullptr;
-        }
-    }
-    return nullptr;
+// The first use of the metafunction `name` on `declaration`, or null.
+[[nodiscard]] inline auto metafunction_use_of(const declaration_signature& declaration,
+                                              std::string_view name) noexcept
+    -> const metafunction_use* {
+    const auto found = std::ranges::find(declaration.metafunctions, name, &metafunction_use::name);
+    return found == declaration.metafunctions.end() ? nullptr : &*found;
 }
 
-[[nodiscard]] inline auto has_metaclass(const declaration_signature& declaration,
-                                        std::string_view name) noexcept -> bool {
-    return std::find(declaration.metaclasses.begin(), declaration.metaclasses.end(), name) !=
-        declaration.metaclasses.end();
+[[nodiscard]] inline auto has_metafunction(const declaration_signature& declaration,
+                                           std::string_view name) noexcept -> bool {
+    return metafunction_use_of(declaration, name) != nullptr;
 }
 
 // Receiver and special-member shapes. `this` must be the first parameter and

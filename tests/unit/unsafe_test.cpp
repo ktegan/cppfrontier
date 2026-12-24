@@ -1,7 +1,7 @@
 #include <catch2/catch_all.hpp>
 #include <cppfrontier/translator.hpp>
 #include "test_support.hpp"
-#include "typed_support.hpp"
+#include "../support/typed_translation.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -10,7 +10,7 @@
 namespace {
 
 auto translate(const std::string& source) -> cppfrontier::translation_result {
-    return test_support::translate_checked(source);
+    return cppfrontier::test::translate_typed(source);
 }
 
 auto has_diagnostic(const cppfrontier::translation_result& result, std::string_view code,

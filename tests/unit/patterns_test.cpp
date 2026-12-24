@@ -169,9 +169,9 @@ TEST_CASE("patterns require every case or a wildcard", "[patterns]") {
     CHECK(result.diagnostics[1].message ==
           "inspect of 'Color' does not cover Color::green - add alternatives or 'is _'");
     // A subject whose type is not a sum type, or is deduced, needs `is _` as before.
-    CHECK(result.diagnostics[2].code == "invalid-inspect");
+    CHECK(result.diagnostics[2].code == "inspect-without-wildcard");
     CHECK(result.diagnostics[2].span.begin.line == 12);
-    CHECK(result.diagnostics[3].code == "invalid-inspect");
+    CHECK(result.diagnostics[3].code == "inspect-without-wildcard");
     CHECK(result.diagnostics[3].span.begin.line == 15);
     CHECK(result.diagnostics[3].message ==
           "an inspect expression must have an `is _` match-anything wildcard alternative");
@@ -230,7 +230,7 @@ TEST_CASE("patterns need a wildcard wherever an inspect may match nothing",
     REQUIRE(result.diagnostics.size() == 6);
     for (auto index = std::size_t{0}; index < 5; ++index) {
         CAPTURE(index);
-        CHECK(result.diagnostics[index].code == "invalid-inspect");
+        CHECK(result.diagnostics[index].code == "inspect-without-wildcard");
         CHECK(result.diagnostics[index].span.begin.line == 8 + index);
     }
     // A guarded case is not covered.
