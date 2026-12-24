@@ -620,8 +620,7 @@ TEST_CASE("a header's definitions outside a class are inline", "[emitter][hunt]"
         "main: () = { }\n";
     auto options = cppfrontier::translation_options{};
     options.line_directives = false;
-    options.header_guard = "LIB_H_CPP2";
-    const auto result = cppfrontier::translator{}.translate_source(source, options);
+    const auto result = cppfrontier::translator{}.translate({.source = source, .header_guard = "LIB_H_CPP2"}, options);
     REQUIRE_FALSE(result.has_errors());
     const auto& header = result.cpp1;
     for (const auto* text : {
@@ -640,7 +639,6 @@ TEST_CASE("a header's definitions outside a class are inline", "[emitter][hunt]"
         CHECK(header.find(text) != std::string::npos);
     }
     CHECK(header.find("inline auto main") == std::string::npos);
-    options.header_guard.clear();
     const auto source_file = cppfrontier::translator{}.translate_source(source, options).cpp1;
     CHECK(source_file.find("[[nodiscard]] auto f(cpp2::impl::in<int> x) -> int { return x; }") !=
           std::string::npos);
@@ -671,10 +669,11 @@ TEST_CASE("members of a type in an anonymous namespace are defined inline", "[em
 }
 
 TEST_CASE("a header without Cpp2 has its guard", "[emitter][hunt]") {
-    auto options = test_support::with_headers();
-    options.header_guard = "P_2EH2_CPP2";
-    const auto result = cppfrontier::translator{}.translate_source(
-        "#include \"a.h2\"\ninline int one() { return 1; }", options);
+    const auto guarded = [](const std::string& source) {
+        return cppfrontier::translator{}.translate({.source = source, .header_guard = "P_2EH2_CPP2"},
+                                                   test_support::with_headers());
+    };
+    const auto result = guarded("#include \"a.h2\"\ninline int one() { return 1; }");
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1 == "#ifndef P_2EH2_CPP2\n#define P_2EH2_CPP2\n\n#include \"a.h\"\n"
                          "inline int one() { return 1; }\n#endif\n");
@@ -682,9 +681,9 @@ TEST_CASE("a header without Cpp2 has its guard", "[emitter][hunt]") {
     CHECK(result.source_map.front().first.line == 4);
     CHECK(result.source_map.front().second.line == 1);
     // A last line that ends is followed by the `#endif`, with no blank line.
-    CHECK(cppfrontier::translator{}.translate_source("int two();\n", options).cpp1 ==
+    CHECK(guarded("int two();\n").cpp1 ==
           "#ifndef P_2EH2_CPP2\n#define P_2EH2_CPP2\n\nint two();\n#endif\n");
-    CHECK(cppfrontier::translator{}.translate_source("#define TWO \\\n", options).cpp1 ==
+    CHECK(guarded("#define TWO \\\n").cpp1 ==
           "#ifndef P_2EH2_CPP2\n#define P_2EH2_CPP2\n\n#define TWO \\\n\n#endif\n");
 }
 

@@ -24,10 +24,9 @@ struct decided final {
 
     explicit decided(const std::string& source, bool with_decisions = true) {
         const auto lower = [&](const decisions& unmoved) {
-            auto options = translation_options{};
-            options.source_path = "decision.cpp2";
-            if (with_decisions) options.decided = unmoved;
-            auto result = translator{}.translate_source(source, options);
+            auto input = translation_input{.source = source, .path = "decision.cpp2"};
+            if (with_decisions) input.decided = unmoved;
+            auto result = translator{}.translate(input);
             REQUIRE_FALSE(result.has_errors());
             cpp1 = result.cpp1;
             return lowered_input{.lowered = result.lowered};
@@ -178,12 +177,10 @@ main: () = {
     std::cout << old;
 }
 )"};
-    auto options = translation_options{};
-    const auto heuristic = translator{}.translate_source(source, options);
+    const auto heuristic = translator{}.translate_source(source);
     CHECK(heuristic.cpp1.find("bump(a)") != std::string::npos);
     CHECK(heuristic.cpp1.find("std::exchange(s, \"new\")") != std::string::npos);
-    options.decided.emplace();
-    const auto moved = translator{}.translate_source(source, options);
+    const auto moved = translator{}.translate({.source = source, .decided = decisions{}});
     CHECK(moved.cpp1.find("bump(cpp2::move(a))") != std::string::npos);
     CHECK(moved.cpp1.find("std::exchange(CPP2_FORWARD(s), \"new\")") != std::string::npos);
     const auto program = decided{source};

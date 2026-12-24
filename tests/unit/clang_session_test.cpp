@@ -16,9 +16,8 @@ auto translate(const std::string& source,
                cppfrontier::standard_library_mode library = cppfrontier::standard_library_mode::inferred)
     -> std::string {
     auto options = cppfrontier::translation_options{};
-    options.source_path = "hello.cpp2";
     options.standard_library = library;
-    const auto result = cppfrontier::translator{}.translate_source(source, options);
+    const auto result = cppfrontier::translator{}.translate({.source = source, .path = "hello.cpp2"}, options);
     REQUIRE_FALSE(result.has_errors());
     return result.cpp1;
 }

@@ -4,7 +4,7 @@
 TEST_CASE("parallel translation preserves deterministic order", "[parallel]") {
     std::vector<cppfrontier::file_request> requests;
     for (int index = 0; index < 32; ++index) {
-        requests.push_back({static_cast<std::uint64_t>(index), "hello: () = \"hello\";\n", {}});
+        requests.push_back({static_cast<std::uint64_t>(index), {.source = "hello: () = \"hello\";\n"}, {}});
     }
     auto results = cppfrontier::parallel_translator{4}.translate_files(requests);
     REQUIRE(results.size() == requests.size());
@@ -19,7 +19,7 @@ TEST_CASE("parallel translation handles an empty request list", "[parallel]") {
 TEST_CASE("parallel translation completes every request", "[parallel]") {
     std::vector<cppfrontier::file_request> requests;
     for (int index = 0; index < 9; ++index) {
-        requests.push_back({static_cast<std::uint64_t>(index), "hello: () = \"hello\";\n", {}});
+        requests.push_back({static_cast<std::uint64_t>(index), {.source = "hello: () = \"hello\";\n"}, {}});
     }
     const auto results = cppfrontier::parallel_translator{4}.translate_files(requests);
     REQUIRE(results.size() == requests.size());

@@ -232,10 +232,10 @@ struct language_server::state final {
     // includes is read from its document when it is open.
     auto translation_of(std::string text, const std::string& path, bool as_header, decisions decided) const
         -> translated_text {
+        const auto input = translation_input{.source = text, .path = path,
+                                             .header_guard = as_header ? lowered_header_guard(path) : std::string{},
+                                             .decided = std::move(decided)};
         auto lowering = options;
-        if (!path.empty()) lowering.source_path = path;
-        if (as_header) lowering.header_guard = lowered_header_guard(path);
-        lowering.decided = std::move(decided);
         auto read = header_texts{};
         lowering.read_file = [&](const std::string& header) {
             const auto key = canonical_path(header);
@@ -243,7 +243,7 @@ struct language_server::state final {
             if (added) found->second = key == path ? text : header_text(key);
             return found->second;
         };
-        auto translated = translate_or_report(text, lowering);
+        auto translated = translate_or_report(input, lowering);
         translated.options.read_file = nullptr;
         return {std::move(text), std::move(read), std::move(translated)};
     }
@@ -336,7 +336,7 @@ struct language_server::state final {
         const auto lower = [&](const decisions& decided) {
             for (std::uint32_t file = 0; file < translations.size(); ++file) {
                 auto own = decided.of_file(file);
-                if (own == translations[file]->options.decided) continue;
+                if (own == translations[file]->decided) continue;
                 const auto path = file == 0 ? value.path : value.header_paths[file - 1];
                 if (own.empty()) translations[file] = file == 0 ? &value.translation : &headers.at(path).translated;
                 else {
@@ -386,7 +386,7 @@ struct language_server::state final {
         // A whole check decides afresh, as the command line does.
         auto first = decisions{};
         for (std::uint32_t file = 1; !whole && file < translations.size(); ++file) {
-            first.add_file(file, *translations[file]->options.decided);
+            first.add_file(file, *translations[file]->decided);
         }
         auto checked = decision_rounds(std::move(first), [&](const decisions& decided) {
             lower(decided);

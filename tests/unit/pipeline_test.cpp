@@ -5885,11 +5885,8 @@ TEST_CASE("'this' outside a type is reported once where it is written",
 
 TEST_CASE("file tags of two files of one name in two directories differ", "[hunt]") {
     const auto translate = [](const char* path) {
-        auto options = cppfrontier::translation_options{};
-        options.source_path = path;
         return cppfrontier::translator{}
-            .translate_source("_: int = 1;\nf: () -> (r: int, s: int) = { r = 1; s = 2; }\n",
-                              options)
+            .translate({.source = "_: int = 1;\nf: () -> (r: int, s: int) = { r = 1; s = 2; }\n", .path = path})
             .cpp1;
     };
     const auto first = translate("a/util.cpp2");
@@ -5909,9 +5906,7 @@ TEST_CASE("file tags of two files of one name in two directories differ", "[hunt
 
 TEST_CASE("file tags of two files given by one path from two directories differ", "[hunt]") {
     const auto translate = [](const char* text) {
-        auto options = cppfrontier::translation_options{};
-        options.source_path = "util.cpp2";
-        return cppfrontier::translator{}.translate_source(text, options).cpp1;
+        return cppfrontier::translator{}.translate({.source = text, .path = "util.cpp2"}).cpp1;
     };
     const auto first =
         translate("_: int = 1;\nf: (x: int) -> (r: int, s: int) = { r = x; s = 2; }\n");
@@ -6381,17 +6376,15 @@ TEST_CASE("the deciders of a holder are in declaration order, whatever the heap"
 
 TEST_CASE("a port's holders translate the same each time", "[last-use][hunt]") {
     const auto path = std::filesystem::path{CPPFRONTIER_PORTS_DIR} / "programs/job_scheduler.cpp2";
-    auto options = cppfrontier::translation_options{};
-    options.source_path = path.string();
-    const auto source = test_support::read_file(path);
-    const auto first = cppfrontier::translator{}.translate_source(source, options);
+    const auto input = cppfrontier::translation_input{.source = test_support::read_file(path), .path = path.string()};
+    const auto first = cppfrontier::translator{}.translate(input);
     REQUIRE_FALSE(first.has_errors());
     REQUIRE(first.cpp1.find("any_owner<decltype(jobs), cpp2::impl::taken_over<decltype(name)>>") !=
             std::string::npos);
     auto churn = std::vector<std::unique_ptr<char[]>>{};
     for (auto size = std::size_t{16}; size <= 1024; size *= 4) {
         churn.push_back(std::make_unique<char[]>(size));
-        CHECK(cppfrontier::translator{}.translate_source(source, options).cpp1 == first.cpp1);
+        CHECK(cppfrontier::translator{}.translate(input).cpp1 == first.cpp1);
     }
 }
 

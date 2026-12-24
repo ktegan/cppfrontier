@@ -187,7 +187,7 @@ auto source_map_json(const translation_result& result, std::string_view output) 
         }
     }
     return json::serialize(json::object{{"version", 1},
-        {"source", result.options.source_path}, {"output", output},
+        {"source", result.path}, {"output", output},
         {"lines", std::move(mapped)}}) + "\n";
 }
 
@@ -197,6 +197,11 @@ struct input_file final {
     std::string output;
     std::string failure;
 };
+
+// The include guard of `input`'s translation, or empty when it is not a header.
+auto translation_guard(const input_file& input) -> std::string {
+    return input.name.ends_with(".h2") ? header_guard(input.name, input.source) : std::string{};
+}
 
 // A path in a Make rule, with its spaces, `#` and `$` escaped.
 auto make_path(std::string_view path) -> std::string {
@@ -295,10 +300,9 @@ auto compile_translation(const command_line& values, const clang_session& sessio
                          compile_outcome& outcome) -> void {
     auto& issues = outcome.issues;
     auto& warnings = outcome.warnings;
-    // Each header's source, options and first translation, whose diagnostics are reported.
+    // Each header and its first translation, whose diagnostics are reported.
     struct header_input final {
-        std::string source;
-        translation_options options;
+        translation_input file;
         translation_result first;
     };
     auto headers = std::vector<header_input>{};
@@ -308,14 +312,16 @@ auto compile_translation(const command_line& values, const clang_session& sessio
             issues.push_back(header + ": error: file not found");
             continue;
         }
-        auto options = translation.options;
-        options.source_path = values.line_paths ? std::filesystem::absolute(header).string() : header;
-        options.header_guard = header_guard(header, text);
-        auto result = translator{}.translate_source(text, options);
+        auto guard = header_guard(header, text);
+        auto file = translation_input{.source = std::move(text),
+                                      .path = values.line_paths ? std::filesystem::absolute(header).string() : header,
+                                      .header_guard = std::move(guard),
+                                      .decided = decisions{}};
+        auto result = translator{}.translate(file, translation.options);
         for (const auto& issue : result.diagnostics) {
             (result.has_errors() ? issues : warnings).push_back(diagnostic_text(header, issue, values.colon_errors));
         }
-        headers.push_back({std::move(text), std::move(options), std::move(result)});
+        headers.push_back({std::move(file), std::move(result)});
     }
     if (!issues.empty()) {
         outcome.failed = true;
@@ -330,9 +336,9 @@ auto compile_translation(const command_line& values, const clang_session& sessio
     };
     const auto lower = [&](const decisions& decided) {
         if (!decided.empty()) {
-            auto options = translation.options;
-            options.decided = decided.of_file(0);
-            translation = translator{}.translate_source(input.source, std::move(options));
+            auto file = translation_input{.source = input.source, .path = translation.path,
+                                          .header_guard = translation_guard(input), .decided = decided.of_file(0)};
+            translation = translator{}.translate(file, translation.options);
         }
         auto unit = lowered_input{.lowered = {.main = translation.lowered.main,
                                               .runtime_headers = translation.lowered.runtime_headers,
@@ -341,9 +347,8 @@ auto compile_translation(const command_line& values, const clang_session& sessio
             const auto file_index = static_cast<std::uint32_t>(index + 1);
             redone[index].reset();
             if (auto own = decided.of_file(file_index); !own.empty()) {
-                auto options = headers[index].options;
-                options.decided = std::move(own);
-                redone[index] = translator{}.translate_source(headers[index].source, std::move(options));
+                headers[index].file.decided = std::move(own);
+                redone[index] = translator{}.translate(headers[index].file, translation.options);
             }
             const auto& result = header_result(index);
             const auto& header = translation.headers[index];
@@ -555,15 +560,13 @@ int main(int argc, char** argv) {
     for (std::size_t index = 0; index < inputs.size(); ++index) {
         const auto& input = inputs[index];
         if (!input.failure.empty()) continue;
-        auto options = values.translation;
-        options.source_path = values.line_paths && input.name != "stdin"
-            ? std::filesystem::absolute(input.name).string() : input.name;
+        auto file = translation_input{.source = input.source,
+                                      .path = values.line_paths && input.name != "stdin"
+                                          ? std::filesystem::absolute(input.name).string() : input.name,
+                                      .header_guard = translation_guard(input)};
         // Clang's decision round, rather than the translator's knowledge of callees, keeps last uses unmoved.
-        if (!values.translate_only) options.decided.emplace();
-        if (input.name.ends_with(".h2")) {
-            options.header_guard = header_guard(input.name, input.source);
-        }
-        requests.push_back({index, input.source, std::move(options)});
+        if (!values.translate_only) file.decided.emplace();
+        requests.push_back({index, std::move(file), values.translation});
     }
     // -exe's object files, in a temporary directory.
     auto objects_directory = std::filesystem::path{};

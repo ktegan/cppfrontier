@@ -123,9 +123,8 @@ auto check_source_map(const std::string& name, std::uint32_t source_lines,
 auto translate(const std::string& source, bool line_directives)
     -> cppfrontier::translation_result {
     auto options = cppfrontier::translation_options{};
-    options.source_path = "input.cpp2";
     options.line_directives = line_directives;
-    return cppfrontier::translator{}.translate_source(source, options);
+    return cppfrontier::translator{}.translate({.source = source, .path = "input.cpp2"}, options);
 }
 
 }
@@ -264,9 +263,8 @@ TEST_CASE("source maps agree with #line directives for the upstream corpus",
         names.push_back(name);
         for (const auto line_directives : {true, false}) {
             auto options = cppfrontier::translation_options{};
-            options.source_path = name;
             options.line_directives = line_directives;
-            requests.push_back({requests.size(), source, std::move(options)});
+            requests.push_back({requests.size(), {.source = source, .path = name}, std::move(options)});
         }
     }
     REQUIRE(names.size() > 100);
@@ -317,8 +315,7 @@ TEST_CASE("source maps place the types of a namespace on their lines",
 
 TEST_CASE("#line directives escape the source path", "[source-map][hunt]") {
     auto options = cppfrontier::translation_options{};
-    options.source_path = "C:\\dir\\a\"b.cpp2";
-    const auto result = cppfrontier::translator{}.translate_source("main: () = { }\n", options);
+    const auto result = cppfrontier::translator{}.translate({.source = "main: () = { }\n", .path = "C:\\dir\\a\"b.cpp2"}, options);
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find("#line 1 \"C:\\\\dir\\\\a\\\"b.cpp2\"\n") != std::string::npos);
 }
@@ -475,8 +472,7 @@ TEST_CASE("an inspect's subject, guards and values are on their lines", "[source
         "    _ = a + v(15);\n"                     // 15
         "}\n"};                                    // 16
     auto options = cppfrontier::translation_options{};
-    options.source_path = "input.cpp2";
-    const auto result = cppfrontier::translator{}.translate_source(source, options);
+    const auto result = cppfrontier::translator{}.translate({.source = source, .path = "input.cpp2"}, options);
     REQUIRE_FALSE(result.has_errors());
     const auto lines = split_lines(result.cpp1);
     const auto lines_of = [&](std::string_view text) {
@@ -669,8 +665,7 @@ TEST_CASE("the copies in a list assignment and an inspect's tests and bindings a
         "    };\n"                                             // 12
         "}\n"};                                                // 13
     auto options = cppfrontier::translation_options{};
-    options.source_path = "input.cpp2";
-    const auto result = cppfrontier::translator{}.translate_source(source, options);
+    const auto result = cppfrontier::translator{}.translate({.source = source, .path = "input.cpp2"}, options);
     REQUIRE_FALSE(result.has_errors());
     const auto lines = split_lines(result.cpp1);
     const auto lines_of = [&](std::string_view text) {

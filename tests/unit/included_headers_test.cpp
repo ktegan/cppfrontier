@@ -24,9 +24,9 @@ struct header_files final {
     }
 };
 
-auto translate(const std::string& source, const cppfrontier::translation_options& options)
-    -> cppfrontier::translation_result {
-    return cppfrontier::translator{}.translate_source(source, options);
+auto translate(const std::string& source, const cppfrontier::translation_options& options,
+               const std::string& path = {}) -> cppfrontier::translation_result {
+    return cppfrontier::translator{}.translate({.source = source, .path = path}, options);
 }
 
 // Options that read `headers` by file name, and no other file.
@@ -65,9 +65,8 @@ TEST_CASE("an included header is found beside its includer, then in the include 
     // `d.h2` is not beside `b.h2`, so it is found in the include directory.
     files.write("include/d.h2", "d: () -> int = 4;\n");
     auto options = cppfrontier::translation_options{};
-    options.source_path = main;
     options.include_directories = {(files.root / "include").string()};
-    const auto result = translate(test_support::read_file(main), options);
+    const auto result = translate(test_support::read_file(main), options, main);
     CAPTURE(errors(result));
     REQUIRE_FALSE(result.has_errors());
     const auto relative = [&](const std::string& path) {
@@ -90,16 +89,15 @@ TEST_CASE("an angle-bracket header is found only in the include directories", "[
     files.write("src/lib/kit.h2", "other: () -> int = 1;\n");
     files.write("inc/lib/kit.h2", "kit: () -> int = 2;\n");
     auto options = cppfrontier::translation_options{};
-    options.source_path = main;
     options.include_directories = {(files.root / "inc").string()};
-    auto result = translate(test_support::read_file(main), options);
+    auto result = translate(test_support::read_file(main), options, main);
     CAPTURE(errors(result));
     REQUIRE_FALSE(result.has_errors());
     REQUIRE(result.headers.size() == 1);
     CHECK(std::filesystem::path{result.headers[0]}.lexically_relative(files.root) == "inc/lib/kit.h2");
     CHECK(result.cpp1.find("#include <lib/kit.h>\n") != std::string::npos);
     options.include_directories.clear();
-    result = translate(test_support::read_file(main), options);
+    result = translate(test_support::read_file(main), options, main);
     CHECK(errors(result) == std::vector<std::string>{
         "1:10 cannot find the header <lib/kit.h2> (searched no include directory)"});
     // A file without Cpp2 is rewritten too.
@@ -115,9 +113,8 @@ TEST_CASE("a header that cannot be found is an error naming the paths searched",
     const auto files = header_files{"cppfrontier-headers-missing"};
     const auto main = files.write("main.cpp2", "f: () = { }\n  #include \"gone.h2\" // x\n");
     auto options = cppfrontier::translation_options{};
-    options.source_path = main;
     options.include_directories = {(files.root / "inc").string()};
-    const auto result = translate(test_support::read_file(main), options);
+    const auto result = translate(test_support::read_file(main), options, main);
     REQUIRE(errors(result) == std::vector<std::string>{
         "2:12 cannot find the header \"gone.h2\" (searched " + (files.root / "gone.h2").string() +
         ", " + (files.root / "inc" / "gone.h2").string() + ")"});
@@ -125,13 +122,13 @@ TEST_CASE("a header that cannot be found is an error naming the paths searched",
     CHECK(result.cpp1.empty());
     // A directory is not a header.
     std::filesystem::create_directories(files.root / "gone.h2");
-    CHECK(translate(test_support::read_file(main), options).diagnostics.front().code ==
+    CHECK(translate(test_support::read_file(main), options, main).diagnostics.front().code ==
           "include-not-found");
     // The compiler may skip an `#if` group, so one there that is not found
     // adds nothing; one after the group is still an error.
     const auto guarded = translate(
         "#if __has_include(\"gone.h2\")\n#include \"gone.h2\"\n#elif 1\n#include \"gone.h2\"\n"
-        "#endif\nf: () = { }\n#include \"gone.h2\"\n", options);
+        "#endif\nf: () = { }\n#include \"gone.h2\"\n", options, main);
     REQUIRE(guarded.diagnostics.size() == 1);
     CHECK(guarded.diagnostics.front().span.begin.line == 7);
     // A file that cannot be read is not searched past.
@@ -140,7 +137,7 @@ TEST_CASE("a header that cannot be found is an error naming the paths searched",
     files.write("inc/gone.h2", "g: () = { }\n");
     std::filesystem::permissions(locked, std::filesystem::perms::none);
     if (!std::ifstream{locked}) {
-        CHECK(errors(translate(test_support::read_file(main), options)) == std::vector<std::string>{
+        CHECK(errors(translate(test_support::read_file(main), options, main)) == std::vector<std::string>{
             "2:12 cannot read the header \"gone.h2\" (" + locked + ")"});
     }
     std::filesystem::permissions(locked, std::filesystem::perms::owner_all);
@@ -224,7 +221,6 @@ TEST_CASE("cycles, repeats and diamonds of headers read each header once", "[hea
         {"main.cpp2.h2", "#include \"a.h2\"\n"},
     };
     auto options = cppfrontier::translation_options{};
-    options.source_path = "main.cpp2.h2";
     options.read_file = [reads, headers](const std::string& path) -> std::optional<std::string> {
         const auto name = std::filesystem::path{path}.filename().string();
         ++(*reads)[name];
@@ -233,7 +229,7 @@ TEST_CASE("cycles, repeats and diamonds of headers read each header once", "[hea
     };
     const auto result = translate(
         "#include \"a.h2\"\n#include \"c.h2\"\n#include \"a.h2\"\n#include \"d.h2\"\nmain: () = { }\n",
-        options);
+        options, "main.cpp2.h2");
     CAPTURE(errors(result));
     CHECK_FALSE(result.has_errors());
     CHECK(result.headers == std::vector<std::string>{"a.h2", "b.h2", "d.h2", "c.h2"});
@@ -269,10 +265,8 @@ TEST_CASE("a header read in a cycle that uses a type the cycle declares later is
         CHECK_FALSE(result.has_errors());
     }
     // The input may be the file the cycle reaches.
-    auto input = cycle("f: (a: ns::A) -> ns::A = a;\n");
-    input.source_path = "a.h2";
     result = translate("// a\n#include \"b.h2\"\nns: namespace = {\n"
-                       "A: type = { public x: int = 1; }\n}\n", input);
+                       "A: type = { public x: int = 1; }\n}\n", cycle("f: (a: ns::A) -> ns::A = a;\n"), "a.h2");
     CHECK(errors(result) == std::vector<std::string>{
         "2:10 the header \"b.h2\" (b.h2) has errors, the first at b.h2(2,8): 'A' is declared "
         "by a.h2, which includes this header: declare both types in one header or break the "

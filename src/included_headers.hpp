@@ -29,7 +29,7 @@ public:
     // Translates a header's text up to its declarations, reading the headers
     // it includes through this set.
     using translate_function =
-        std::function<translation_result(const std::string&, translation_options,
+        std::function<translation_result(const translation_input&, const translation_options&,
                                          included_headers&)>;
 
     struct header final {
@@ -50,15 +50,15 @@ public:
     // it includes nothing there.
     auto enter_input(const std::string& path) -> void;
     // The headers that the `#include "x.h2"` and `<x.h2>` directives of
-    // `source` name, with the line of each, those outside `#if` groups first,
-    // read with `options`; one error at each outside `#if` groups that is not
+    // `source`, the file at `from`, name, with the line of each, those outside
+    // `#if` groups first, read with `options`; one error at each outside `#if` groups that is not
     // found or read, nests too deep or has errors of its own. A whole-file include
     // guard is no `#if` group. `program` and `tokens` are the parsed
     // declarations and the tokens of `source`: an `include-cycle` error is
     // each first use in them of a type, function or object that a file being
     // read, which `source` includes through a cycle from an `#include` among
     // its leading lines, declares.
-    auto include(const source_text& source, const ir_program& program,
+    auto include(const source_text& source, const std::string& from, const ir_program& program,
                  const token_list& tokens, const translation_options& options,
                  std::vector<diagnostic>& diagnostics)
         -> std::vector<std::pair<std::uint32_t, std::size_t>>;

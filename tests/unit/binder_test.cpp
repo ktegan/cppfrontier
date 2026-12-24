@@ -29,9 +29,8 @@ struct bound final {
 
     explicit bound(std::string text, const std::vector<std::string>& experiments = {}) : source{std::move(text)} {
         auto options = translation_options{};
-        options.source_path = "binder.cpp2";
         for (const auto& name : experiments) REQUIRE(options.experiments.enable(name));
-        result = translator{}.translate_source(source, options);
+        result = translator{}.translate({.source = source, .path = "binder.cpp2"}, options);
         REQUIRE_FALSE(result.has_errors());
         translation = bind_translation(session(), result.lowered, "binder.cpp");
         INFO(result.cpp1);
@@ -497,13 +496,11 @@ TEST_CASE("an included header's nodes bind in the header's file", "[binder][head
     const auto root = test_support::scratch_dir("cppfrontier-binder-header");
     const auto header_source = std::string{"twice: (x: int) -> int = x + x;\n"};
     test_support::write_file(root / "h.h2", header_source);
-    auto options = translation_options{};
-    options.source_path = (root / "main.cpp2").string();
-    const auto main = translator{}.translate_source("#include \"h.h2\"\nmain: () -> int = twice(2);\n", options);
+    const auto main = translator{}.translate({.source = "#include \"h.h2\"\nmain: () -> int = twice(2);\n",
+                                              .path = (root / "main.cpp2").string()});
     REQUIRE_FALSE(main.has_errors());
     REQUIRE(main.headers.size() == 1);
-    options.source_path = main.headers[0];
-    const auto header = translator{}.translate_source(header_source, options);
+    const auto header = translator{}.translate({.source = header_source, .path = main.headers[0]});
     REQUIRE_FALSE(header.has_errors());
     auto unit = main.lowered;
     auto& file = unit.headers.emplace_back(header.lowered.main);

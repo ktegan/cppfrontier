@@ -249,7 +249,7 @@ auto included_headers::report_cycle_uses(const open_file& file, const source_tex
     }
 }
 
-auto included_headers::include(const source_text& source, const ir_program& program,
+auto included_headers::include(const source_text& source, const std::string& from, const ir_program& program,
                                const token_list& tokens, const translation_options& options,
                                std::vector<diagnostic>& diagnostics)
     -> std::vector<std::pair<std::uint32_t, std::size_t>> {
@@ -293,11 +293,11 @@ auto included_headers::include(const source_text& source, const ir_program& prog
         };
         const auto report_errors_of = [&](const header& value) {
             if (groups > 0) return;
-            nested_errors_[position_key(options.source_path, at)] = value.first_error;
+            nested_errors_[position_key(from, at)] = value.first_error;
             report("include-error", "the header " + quoted + " (" + value.path +
                    ") has errors, the first at " + value.first_error);
         };
-        const auto paths = candidates(name, quoted.starts_with('"'), options.source_path,
+        const auto paths = candidates(name, quoted.starts_with('"'), from,
                                       options.include_directories);
         auto found = std::optional<std::size_t>{};
         auto text = std::optional<std::string>{};
@@ -357,10 +357,7 @@ auto included_headers::include(const source_text& source, const ir_program& prog
         by_path_.emplace(key, header_index);
         open_.push_back(&(reading_[key] = open_file{path}));
         stack_.push_back(header_index);
-        auto header_options = options;
-        header_options.source_path = path;
-        header_options.header_guard.clear();
-        header.translation = translate_(*text, std::move(header_options), *this);
+        header.translation = translate_({.source = *std::move(text), .path = path}, options, *this);
         header.names = read_named_return_names(header.translation.program.declarations);
         for (const auto& [space, name] : header.names.names) {
             named_returns_by_name_[name].emplace_back(header_index, space);

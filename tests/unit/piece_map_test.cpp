@@ -204,10 +204,8 @@ TEST_CASE("lowered ranges nest and copy their Cpp2 tokens", "[piece-map]") {
         buffer << stream.rdbuf();
         const auto source = buffer.str();
         REQUIRE_FALSE(source.empty());
-        auto options = translation_options{};
-        options.source_path = path.string();
-        if (header) options.header_guard = "PIECE_MAP_H2";
-        const auto result = translator{}.translate_source(source, options);
+        const auto result = translator{}.translate({.source = source, .path = path.string(),
+                                                    .header_guard = header ? "PIECE_MAP_H2" : ""});
         REQUIRE_FALSE(result.has_errors());
         const auto& lowered = result.lowered.main;
         REQUIRE(lowered.text == result.cpp1);

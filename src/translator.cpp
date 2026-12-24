@@ -30,10 +30,6 @@
 
 namespace cppfrontier {
 
-translation_result translator::translate_source(const std::string& source_data) const {
-    return translate_source(source_data, translation_options{});
-}
-
 namespace {
 
 // The file name of the output of the source at `path`, as the CLI writes
@@ -212,13 +208,12 @@ auto name_anonymous_objects(ir_program& program, const std::string& file) -> voi
     rename(rename, program.declarations);
 }
 
-// Translates `source_data`, reading the headers it includes through
+// Translates `input`, reading the headers it includes through
 // `headers`; for a header, `declarations_only` stops after its declarations.
-auto translate(const std::string& source_data, translation_options options,
-               included_headers& headers, bool declarations_only) -> translation_result {
-    auto result = translation_result{};
-    result.options = std::move(options);
-    const auto source = source_text::from_bytes(source_data, result.options.experiments);
+auto translate_file(const translation_input& input, translation_options options,
+                    included_headers& headers, bool declarations_only) -> translation_result {
+    auto result = translation_result{.options = std::move(options), .path = input.path, .decided = input.decided};
+    const auto source = source_text::from_bytes(input.source, result.options.experiments);
 
     result.diagnostics = validate_preprocessor(source);
     auto braces = validate_cpp1_braces(source);
@@ -231,7 +226,7 @@ auto translate(const std::string& source_data, translation_options options,
         auto names = check_type_function_names(program, find_directive_regions(source));
         result.diagnostics.insert(result.diagnostics.end(), names.begin(), names.end());
     }
-    if (const auto file = file_name_tag(result.options.source_path, source.data()); !file.empty()) {
+    if (const auto file = file_name_tag(input.path, source.data()); !file.empty()) {
         name_anonymous_objects(program, file);
     }
     result.tokens = std::move(tokens);
@@ -242,7 +237,7 @@ auto translate(const std::string& source_data, translation_options options,
     const auto recovery = parse_recovery{program, result.tokens, result.diagnostics, source_checks, swallowed};
     // The headers' declarations are known to the metafunctions, as a header's
     // trait to an `@impl` of it; a header's own are not those it includes.
-    const auto included = headers.include(source, program, result.tokens, result.options,
+    const auto included = headers.include(source, input.path, program, result.tokens, result.options,
                                          result.diagnostics);
     if (!declarations_only) {
         result.headers = headers.paths();
@@ -291,7 +286,7 @@ auto translate(const std::string& source_data, translation_options options,
     // The flow analyses also plan the lowering, so they run outside the check
     // registry, before the checks that may read their diagnostics.
     auto safety = analyze_safety(result.program, scopes, result.options.experiments, &names,
-                                 result.options.decided ? &*result.options.decided : nullptr);
+                                 input.decided ? &*input.decided : nullptr);
     std::erase_if(safety.diagnostics, follows_error);
     result.diagnostics.insert(result.diagnostics.end(), safety.diagnostics.begin(),
                               safety.diagnostics.end());
@@ -304,12 +299,11 @@ auto translate(const std::string& source_data, translation_options options,
         result.diagnostics.insert(result.diagnostics.end(), pure.begin(), pure.end());
     }
     if (!result.has_errors()) {
-        auto emitted = emit_cpp1(result.program, scopes, names, source, result.tokens,
-                                 result.options,
-                                 safety.plan);
+        auto emitted = emit_cpp1(result.program, scopes, names, source, input, result.tokens,
+                                 result.options, safety.plan);
         result.cpp1 = std::move(emitted.cpp1);
         result.lowered.main = std::move(emitted.lowered);
-        result.lowered.main.path = lowered_path(result.options.source_path);
+        result.lowered.main.path = lowered_path(input.path);
         result.source_map = result.lowered.main.line_map();
         result.diagnostics.insert(result.diagnostics.end(), emitted.diagnostics.begin(),
                                   emitted.diagnostics.end());
@@ -330,14 +324,17 @@ auto translate(const std::string& source_data, translation_options options,
 
 }
 
-translation_result translator::translate_source(const std::string& source_data,
-                                                translation_options options) const {
-    auto headers = included_headers{[](const std::string& text, translation_options header,
+translation_result translator::translate(const translation_input& input, translation_options options) const {
+    auto headers = included_headers{[](const translation_input& header, const translation_options& settings,
                                        included_headers& all) {
-        return translate(text, std::move(header), all, true);
+        return translate_file(header, settings, all, true);
     }};
-    if (!options.source_path.empty()) headers.enter_input(options.source_path);
-    return translate(source_data, std::move(options), headers, false);
+    if (!input.path.empty()) headers.enter_input(input.path);
+    return translate_file(input, std::move(options), headers, false);
+}
+
+translation_result translator::translate_source(std::string source, translation_options options) const {
+    return translate({.source = std::move(source)}, std::move(options));
 }
 
 namespace {
@@ -363,10 +360,10 @@ auto exception_of(Run&& run) -> std::optional<diagnostic> {
 
 }
 
-auto translate_or_report(const std::string& source, const translation_options& options)
+auto translate_or_report(const translation_input& input, const translation_options& options)
     -> translation_result {
     auto result = translation_result{};
-    if (auto error = exception_of([&] { result = translator{}.translate_source(source, options); })) {
+    if (auto error = exception_of([&] { result = translator{}.translate(input, options); })) {
         result = {};
         result.diagnostics.push_back(std::move(*error));
     }
@@ -393,7 +390,7 @@ std::vector<file_result> parallel_translator::translate_files(const std::vector<
                 const auto index = next.fetch_add(1, std::memory_order_relaxed);
                 if (index >= requests.size()) break;
                 results[index].translation =
-                    translate_or_report(requests[index].source, requests[index].options);
+                    translate_or_report(requests[index].input, requests[index].options);
                 if (!finish) continue;
                 if (auto error = exception_of([&] { finish(results[index]); })) {
                     results[index].translation.diagnostics.push_back(std::move(*error));

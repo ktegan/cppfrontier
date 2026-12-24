@@ -40,9 +40,8 @@ inline auto translate_typed(const std::string& source, translation_options optio
 // the CLI reports them for the file `path` (`x.cpp2`, or `x.h2` for a header).
 inline auto compile_phrased(const std::string& source, translation_options options = {}, const std::string& path = "typed.cpp2")
     -> compiled_translation {
-    options.source_path = path;
-    if (path.ends_with(".h2")) options.header_guard = "TYPED_H_CPP2";
-    const auto result = translator{}.translate_source(source, options);
+    const auto result = translator{}.translate(
+        {.source = source, .path = path, .header_guard = path.ends_with(".h2") ? "TYPED_H_CPP2" : ""}, std::move(options));
     for (const auto& issue : result.diagnostics) UNSCOPED_INFO("translator: " << issue.message);
     REQUIRE_FALSE(result.has_errors());
     auto compiled = compile_lowered(clang_session_for_tests(), result.lowered, path.substr(0, path.size() - 1));

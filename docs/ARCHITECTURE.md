@@ -1102,7 +1102,7 @@ translator and Clang, and none of them includes Clang's:
   `compile_decided` runs the decision round (decisions 43, 46 and 48): the
   first lowering moves every definite last use and emits without `mutable`
   every function expression whose body only may change a capture
-  (`translation_options::decided` engaged and empty), and while a parse
+  (`translation_input::decided` engaged and empty), and while a parse
   with errors finds more last uses to keep unmoved or function expressions
   to make `mutable`, it lowers again with all those found, to a fixed
   point, for at most `max_rounds` (5) parses. The last parse the bound
@@ -1112,7 +1112,7 @@ translator and Clang, and none of them includes Clang's:
   no round: lowering keeps unmoved a last use that a callee the translator
   knows takes by non-const lvalue reference, and makes `mutable` every
   function expression whose body may change a capture
-  (`translation_options::decided` not engaged), so a program that compiles
+  (`translation_input::decided` not engaged), so a program that compiles
   only as the round lowers it may not compile; such a port says
   `// decided-by: clang`, and its `ports-gcc` run only translates it.
   The language server makes the same rounds (`decision_rounds`) in each check
@@ -1204,7 +1204,7 @@ translator and Clang, and none of them includes Clang's:
 - `include/cppfrontier/decisions.hpp`: `decisions`, the lowering choices
   that depend on a callee: the definite last uses to pass without a move
   and the function expressions to make `mutable`, which the decision round
-  fills (`translation_options::decided`).
+  fills (`translation_input::decided`).
 - `src/check/check.hpp`: `check`, the entry of a check registry: its name,
   phase (`pre_clang`, or `typed` with `facts`), the options that enable it,
   and the function that reads a `check_input` and edits the
@@ -1309,9 +1309,11 @@ the example to copy.
   headers; `-include-std` wins.
 - `pure_cpp2` (CLI `-pure-cpp2`) rejects Cpp1 lines and implies `-import-std`.
 - `line_directives` (default `true`, CLI `-clean-cpp1`) emits `#line`.
-- `source_path` is the path in `#line` directives (absolute with
-  `-line-paths`); `emit_version_info` and `header_guard` add a generator
-  comment and an `#ifndef` guard.
+- `emit_version_info` adds a generator comment.
+
+`translation_input` is one file to translate: its source, its path in `#line`
+directives (absolute with `-line-paths`), the name of its `#ifndef` guard and
+the decision round's choices.
 
 Positions are source lines and byte columns; the LSP adapter converts columns
 to UTF-16. The lexer emits only non-empty lexemes, the last token of a

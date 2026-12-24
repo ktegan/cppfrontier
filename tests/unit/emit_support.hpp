@@ -16,7 +16,7 @@ inline auto emit_cpp1(const cppfrontier::ir_program& program, const cppfrontier:
     input.cpp1 = cppfrontier::read_cpp1_model(source);
     const auto scopes = cppfrontier::scope_model{input};
     return cppfrontier::emit_cpp1(input, scopes, cppfrontier::name_table{input, scopes, tokens, &source},
-                                  source, tokens, options, plan);
+                                  source, {}, tokens, options, plan);
 }
 
 }

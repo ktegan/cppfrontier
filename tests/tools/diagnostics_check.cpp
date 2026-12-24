@@ -63,12 +63,11 @@ auto main(int argc, char** argv) -> int {
         const auto name = path.filename().string();
         std::cout << "== " << name << "\n";
         auto options = translation_options{};
-        options.source_path = path.string();
         if (constexpr auto prefix = std::string_view{"// experiment: "}; source.starts_with(prefix)) {
             const auto experiment = source.substr(prefix.size(), source.find('\n') - prefix.size());
             if (!options.experiments.enable(experiment)) std::cout << "  no experiment '" << experiment << "'\n";
         }
-        const auto translation = translator{}.translate_source(source, options);
+        const auto translation = translator{}.translate({.source = source, .path = path.string()}, options);
         if (source.empty() || translation.has_errors()) {
             for (const auto& issue : translation.diagnostics) {
                 std::cout << "  front end: " << where(issue.span) << " [" << issue.code << "] " << issue.message << "\n";

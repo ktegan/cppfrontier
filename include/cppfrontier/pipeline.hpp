@@ -281,10 +281,11 @@ struct emit_result final {
     std::vector<diagnostic> diagnostics;
 };
 
-// `names` are the names of `tokens`, resolved with `scopes`.
+// `names` are the names of `tokens`, resolved with `scopes`, and `file` is
+// the input, whose text is `source`.
 [[nodiscard]] auto emit_cpp1(const ir_program& program, const scope_model& scopes,
                              const name_table& names, const source_text& source,
-                             const token_list& tokens, const translation_options& options,
+                             const translation_input& file, const token_list& tokens, const translation_options& options,
                              const initialization_plan& plan) -> emit_result;
 
 }

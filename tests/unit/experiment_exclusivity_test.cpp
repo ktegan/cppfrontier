@@ -23,10 +23,9 @@ auto session() -> const cppfrontier::clang_session& {
 auto translate(const std::string& source, bool enabled = true,
                std::initializer_list<std::string_view> also = {}) -> cppfrontier::translation_result {
     auto options = cppfrontier::translation_options{};
-    options.source_path = "exclusivity.cpp2";
     if (enabled) REQUIRE(options.experiments.enable("exclusivity"));
     for (const auto name : also) REQUIRE(options.experiments.enable(name));
-    auto result = cppfrontier::translator{}.translate_source(source, options);
+    auto result = cppfrontier::translator{}.translate({.source = source, .path = "exclusivity.cpp2"}, options);
     for (const auto& issue : result.diagnostics) {
         UNSCOPED_INFO(issue.span.begin.line << ":" << issue.span.begin.column << ": " << issue.message);
     }

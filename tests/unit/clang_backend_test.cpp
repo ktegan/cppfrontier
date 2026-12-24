@@ -15,10 +15,7 @@ namespace {
 
 auto translate(const std::string& source, const std::string& path, const std::string& guard = {})
     -> std::string {
-    auto options = cppfrontier::translation_options{};
-    options.source_path = path;
-    options.header_guard = guard;
-    const auto result = cppfrontier::translator{}.translate_source(source, options);
+    const auto result = cppfrontier::translator{}.translate({.source = source, .path = path, .header_guard = guard});
     REQUIRE_FALSE(result.has_errors());
     return result.cpp1;
 }

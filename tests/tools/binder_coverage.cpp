@@ -333,9 +333,7 @@ auto main(int argc, char** argv) -> int {
         auto buffer = std::stringstream{};
         buffer << stream.rdbuf();
         const auto source = buffer.str();
-        auto options = translation_options{};
-        options.source_path = path.string();
-        const auto result = translator{}.translate_source(source, options);
+        const auto result = translator{}.translate({.source = source, .path = path.string()});
         if (source.empty() || result.has_errors()) {
             std::cout << port << ": not translated\n";
             ++unexpected;

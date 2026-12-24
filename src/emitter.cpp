@@ -224,8 +224,8 @@ auto find_module_prologue(const source_text& source) -> std::optional<module_pro
 }
 
 auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_model& scopes,
-                  const name_table& names, const source_text& source, const token_list& tokens,
-                  const translation_options& options, const initialization_plan& plan)
+                  const name_table& names, const source_text& source, const translation_input& file,
+                  const token_list& tokens, const translation_options& options, const initialization_plan& plan)
     -> emit_result;
 
 }
@@ -937,14 +937,14 @@ auto record_declarations(lowered_file& lowered, const ir_program& program,
 }
 
 auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_model& scopes,
-                  const name_table& names, const source_text& source, const token_list& tokens,
-                  const translation_options& options, const initialization_plan& plan)
+                  const name_table& names, const source_text& source, const translation_input& file,
+                  const token_list& tokens, const translation_options& options, const initialization_plan& plan)
     -> emit_result {
     const auto tagged = tagged_source{source, input};
     // Collects the tags of the text rendered from here on.
-    auto output = lowering_detail::output_builder{options.source_path};
-    const auto guard_opening = options.header_guard.empty() ? std::string{}
-        : "#ifndef " + options.header_guard + "\n#define " + options.header_guard + "\n\n";
+    auto output = lowering_detail::output_builder{file.path};
+    const auto guard_opening = file.header_guard.empty() ? std::string{}
+        : "#ifndef " + file.header_guard + "\n#define " + file.header_guard + "\n\n";
     const auto has_cpp2 = source.has_cpp2() ||
         options.standard_library != standard_library_mode::inferred;
     if (!has_cpp2) return pass_through(source, guard_opening);
@@ -970,7 +970,7 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
     const auto expressions = function_expression_index{input, scopes, names, scan.source_tokens()};
     const auto lazy_objects = lazy_objects_of(input, options.experiments);
     // The inline namespace of the named return structs of namespace functions.
-    const auto file_tag = file_name_tag(options.source_path, source.data());
+    const auto file_tag = file_name_tag(file.path, source.data());
     const auto returns_space = file_tag.empty() ? std::string{} : "cpp2_returns_" + file_tag;
     const auto unplaced = lowering_context{
         .checks = {.division_by_zero = options.check_division_by_zero,
@@ -982,7 +982,7 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
         .lazy_objects = &lazy_objects,
         .names = &names,
         .bindings = &bindings,
-        .decided = options.decided ? &*options.decided : nullptr,
+        .decided = file.decided ? &*file.decided : nullptr,
         .declarations = &declarations,
         .guided_types = &cpp1.deduction_guides,
         .program = &input,
@@ -1004,7 +1004,7 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
         result.out_arguments = &plan.out_arguments;
         result.placement = &layout.placement;
         result.capture_free_lambdas = &expressions.capture_free();
-        result.inline_definitions = !options.header_guard.empty();
+        result.inline_definitions = !file.header_guard.empty();
         if (options.experiments.enabled("try-operator")) result.try_hoists = &try_hoists;
         return result;
     }();
@@ -1015,7 +1015,7 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
     // cycle that error explains.
     auto order_errors = check_values_as_types(input, bindings, declarations);
     auto graph = piece_graph{known, layout, early, forms, expressions, expression_options,
-                             options.header_guard, top_index, order_errors.empty()};
+                             file.header_guard, top_index, order_errors.empty()};
     const auto add_errors = [&](const std::vector<diagnostic>& errors) {
         order_errors.insert(order_errors.end(), errors.begin(), errors.end());
     };
@@ -1036,7 +1036,7 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
     auto macros = changed_macros{source, cpp1, neighbors, bindings, top_index};
     writer.write_pieces(graph, macros, order_errors);
     writer.write_tail();
-    if (!options.header_guard.empty()) output.add_raw("\n#endif\n");
+    if (!file.header_guard.empty()) output.add_raw("\n#endif\n");
     auto text = substitute_lambdas(output.take(), [&](const std::string& name) {
         return graph.lambda(name);
     });
@@ -1051,10 +1051,10 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
 }
 
 auto emit_cpp1(const ir_program& input, const scope_model& scopes, const name_table& names,
-               const source_text& source, const token_list& tokens,
+               const source_text& source, const translation_input& file, const token_list& tokens,
                const translation_options& options, const initialization_plan& plan)
     -> emit_result {
-    return emit_program(input, input.cpp1, scopes, names, source, tokens, options, plan);
+    return emit_program(input, input.cpp1, scopes, names, source, file, tokens, options, plan);
 }
 
 }

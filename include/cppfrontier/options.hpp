@@ -21,11 +21,26 @@ struct trace_sink final {
 // all of it through `cpp2util.h` (`CPP2_INCLUDE_STD` or `CPP2_IMPORT_STD`).
 enum class standard_library_mode : std::uint8_t { inferred, include_all, import_all };
 
-struct translation_options final {
+// A file to translate.
+struct translation_input final {
+    std::string source;
     // The path written in `#line` directives, whose directory an included
     // `.h2` header is searched in first.
-    std::string source_path;
-    // The directories an included `.h2` header is searched in after that.
+    std::string path;
+    // When set, the output is wrapped in `#ifndef`/`#define` of this name.
+    std::string header_guard;
+    // The decision round's choices, when Clang compiles the translation: a
+    // definite last use is moved unless these keep it unmoved. Without them
+    // (`-translate-only`), lowering keeps a last use unmoved where the callee
+    // is one the translator knows takes a non-const lvalue reference
+    // (decision 43).
+    std::optional<decisions> decided;
+};
+
+// The settings of a translation, which hold for each file of it.
+struct translation_options final {
+    // The directories an included `.h2` header is searched in after its
+    // includer's.
     std::vector<std::string> include_directories;
     // The text of the file at a path, such as an editor's unsaved text, or
     // none to read the file.
@@ -45,8 +60,6 @@ struct translation_options final {
     bool line_directives = true;
     // A leading comment naming the translator and its version.
     bool emit_version_info = false;
-    // When set, the output is wrapped in `#ifndef`/`#define` of this name.
-    std::string header_guard;
     // The opt-in language experiments; a stage asks `experiments.enabled("name")`.
     experiment_set experiments;
     // `-checked-arithmetic`: integer arithmetic, shifts and `T(x)` conversions
@@ -71,12 +84,6 @@ struct translation_options final {
     bool default_borrow_rules = true;
     // The borrow rules files (`-borrow-rules=path`), read after the defaults.
     std::vector<std::string> borrow_rules;
-    // The decision round's choices, when Clang compiles the translation: a
-    // definite last use is moved unless these keep it unmoved. Without them
-    // (`-translate-only`), lowering keeps a last use unmoved where the callee
-    // is one the translator knows takes a non-const lvalue reference
-    // (decision 43).
-    std::optional<decisions> decided;
 };
 
 }
