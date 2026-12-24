@@ -46,8 +46,8 @@ struct symbol_reference final {
 struct trait_instance final {
     // The qualified name of a trait, `::geo::Shape`, or a Cpp1 concept as written.
     std::string name;
-    // `int, 4`; empty without arguments.
-    std::string arguments;
+    // The Cpp2 text of each, `int` and `4`.
+    std::vector<std::string> arguments;
 
     [[nodiscard]] friend auto operator==(const trait_instance&, const trait_instance&) -> bool = default;
 };
@@ -66,19 +66,13 @@ struct associated_type final {
     bool is_bounded_by_trait = false;
 
     [[nodiscard]] auto is_self() const -> bool { return trait.name.empty(); }
-    // The associated type of the type `type`, `::Iterator_Item<T>`.
-    [[nodiscard]] auto of(const std::string& type) const -> std::string {
-        return is_self() ? type : template_instance(trait.name + "_" + name, type, trait.arguments);
-    }
 };
 
 // One function of a `@trait`.
 struct trait_function final {
     struct parameter final {
         passing_style passing = passing_style::in;
-        std::string type;
-        // Its Cpp1 declaration as a parameter of a requires-expression.
-        std::string cpp1;
+        type_id type;
     };
     std::string name;
     // It takes no `this`.
@@ -88,9 +82,7 @@ struct trait_function final {
     // `-> forward T`.
     bool returns_forward = false;
     // Empty for void.
-    std::string return_type;
-    // The return type has a type operator, `A | B` (experiment `type-operators`).
-    bool return_combines = false;
+    type_id return_type;
     std::vector<parameter> parameters;
     // It has a body, which a type implementing the trait may replace.
     bool is_provided = false;

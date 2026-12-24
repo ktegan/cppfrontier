@@ -903,6 +903,13 @@ private:
         }
         add_expression(value.requires_clause, binding_piece::template_head, use_context::constant);
         for (const auto& type : value.held_types) add_type(type, binding_piece::body, true);
+        // The trait that an `@impl` names holds no object of its arguments,
+        // `B` in `@impl<Into<B>>`.
+        for (const auto& use : value.metafunctions) {
+            if (use.name != "impl" || use.arguments.empty()) continue;
+            const auto& span = use.arguments.front().span;
+            ranges_.push_back({key(span.begin), key(span.end), owners_.size() - 1, piece, use_context::indirect});
+        }
         if (value.kind == declaration_kind::object) {
             add_type(value.type, binding_piece::type, true);
             return;

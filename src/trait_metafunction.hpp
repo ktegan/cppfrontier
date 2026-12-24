@@ -43,8 +43,8 @@ struct trait_info final {
     // What is wrong with a member `this: T;` or `Item: T;`, by its symbol.
     std::map<symbol_id, std::string> invalid_requirements;
 
-    // The names or arguments of its parameters, `T, N`.
-    [[nodiscard]] auto arguments() const -> std::string;
+    // The names or arguments of its parameters, `T` and `N`.
+    [[nodiscard]] auto arguments() const -> std::vector<std::string>;
     // `Into<int>`, for a diagnostic.
     [[nodiscard]] auto described() const -> std::string;
     // Why it has no `dyn_Trait`, whose functions could not call those of the

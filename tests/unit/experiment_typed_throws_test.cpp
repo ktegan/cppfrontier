@@ -75,6 +75,16 @@ TEST_CASE("typed throws reports errors that are ignored or not passed on", "[exp
     CHECK(codes(translate(text + "f: () throws(int) -> std::expected<int, std::string> = parse(\"\");\n")).empty());
     CHECK(codes(translate("f: () throws(int) -> int = { try { throw(1); } catch (_) { return 1; } }\n")) ==
           list{"typed-throws-try"});
+    // The handler of an inner `try` is in the outer one, whose handlers follow.
+    CHECK(codes(translate("f: () throws(int) -> int = {\n"
+                          "    try { try { return 1; } catch (_) { throw(1); } }\n"
+                          "    catch (_) { throw(2); }\n"
+                          "}\n")) == list{"typed-throws-try"});
+    // A function expression in a `try` has its own errors.
+    CHECK(codes(translate("f: () throws(int) -> int = {\n"
+                          "    try { g := :() throws(int) -> int = { throw(1); }; return g()?; }\n"
+                          "    catch (_) { throw(2); }\n"
+                          "}\n")).empty());
 }
 
 TEST_CASE("typed throws leaves an out parameter of an error uninitialized to the checks",

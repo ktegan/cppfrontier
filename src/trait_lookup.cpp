@@ -14,7 +14,7 @@ using entry_kind = scope_model::entry_kind;
 // The trait or concept that `type` names, with its arguments.
 auto instance_named(const type_id& type) -> trait_instance {
     if (type.kind != type_kind::name) return {};
-    return {name_without_arguments(type), joined_arguments(arguments_of(type))};
+    return {name_without_arguments(type), arguments_of(type)};
 }
 
 // The traits and concepts that bound the type `type`, the template parameter
@@ -28,15 +28,15 @@ auto bounds_of(const entry& parameter, std::string_view type, const trait_instan
         auto arguments = arguments_of(value);
         if (arguments.empty() || arguments.front() != type) continue;
         arguments.erase(arguments.begin());
-        result.push_back({name_without_arguments(value), joined_arguments(arguments)});
+        result.push_back({name_without_arguments(value), std::move(arguments)});
     }
     return result;
 }
 
 }
 
-auto applied_trait::substituted(const std::string& text) const -> std::string {
-    return with_names_replaced(text, names, values);
+auto applied_trait::substituted(std::vector<std::string> texts) const -> std::vector<std::string> {
+    return with_names_replaced(std::move(texts), names, values);
 }
 
 auto trait_lookup::functions(std::string_view name, scope_point point,
@@ -99,12 +99,12 @@ auto trait_lookup::applied(const trait_instance& bound, const std::string& type,
     for (auto index = std::size_t{1}; index < trait->template_parameters.size(); ++index) {
         names.push_back(trait->template_parameters[index].name);
     }
-    auto values = arguments_of(parse_type(template_instance("T", {}, bound.arguments)));
+    auto values = bound.arguments;
     if (values.size() != names.size()) return std::nullopt;
     for (const auto& value : trait->associated_types) {
         auto arguments = with_names_replaced(value.trait.arguments, names, values);
         names.push_back(value.name);
-        values.push_back(associated_type{value.name, {value.trait.name, arguments}, {}}.of(type));
+        values.push_back(trait_names::member_of({value.name, {value.trait.name, arguments}, {}}, type));
     }
     return applied_trait{trait, std::move(names), std::move(values)};
 }
@@ -136,7 +136,7 @@ auto trait_lookup::associated_types(const type_id& name, scope_point point) cons
             break;
         }
         if (result.size() != index) break;
-        type = result.back().of(type);
+        type = trait_names::member_of(result.back(), type);
         bound = result.back().bound;
         written += "::" + component.identifier;
     }
@@ -173,9 +173,9 @@ auto trait_lookup::bounding_function(const type_id& type, std::string_view funct
         // Of several instances of a generic trait, the arguments of the call
         // choose where their types tell the instance.
         else if (result->trait.name == found->trait.name && result->trait.arguments != arguments &&
-                 std::ranges::all_of(arguments_of(parse_type(template_instance("T", {}, found->trait.arguments))), [&](const auto& value) {
+                 std::ranges::all_of(found->trait.arguments, [&](const auto& value) {
                      return std::ranges::find(found->parameters, value, [](const auto& parameter) {
-                         return parameter.type;
+                         return parameter.type.text;
                      }) != found->parameters.end();
                  })) {
             result->trait.arguments.clear();
@@ -198,8 +198,9 @@ auto trait_lookup::static_function(const type_id& name, scope_point point) const
     const auto separator = name.text.rfind("::", name.components.back().has_arguments
         ? name.text.rfind(function + "<") : std::string::npos);
     const auto type = parse_type(name.text.substr(0, separator));
-    const auto instance = [&](const std::string& found, const std::string& arguments) {
-        return trait_instance{found, type.text + (arguments.empty() ? "" : ", ") + arguments};
+    const auto instance = [&](const std::string& found, std::vector<std::string> arguments) {
+        arguments.insert(arguments.begin(), type.text);
+        return trait_instance{found, std::move(arguments)};
     };
     if (const auto found = bounding_function(type, function, point)) {
         if (!found->is_static) return std::nullopt;

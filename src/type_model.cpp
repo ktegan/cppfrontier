@@ -637,7 +637,9 @@ auto name_without_arguments(const type_id& type) -> std::string {
 auto arguments_of(const type_id& type) -> std::vector<std::string> {
     auto result = std::vector<std::string>{};
     if (type.kind != type_kind::name || type.components.empty()) return result;
-    for (const auto& argument : type.components.back().arguments) result.push_back(argument.text);
+    for (const auto& argument : type.components.back().arguments) {
+        result.push_back((argument.is_operator() ? "type " : "") + argument.text);
+    }
     return result;
 }
 
@@ -653,21 +655,39 @@ auto template_instance(const std::string& name, const std::string& first,
     return name + "<" + first + (first.empty() || arguments.empty() ? "" : ", ") + arguments + ">";
 }
 
+auto template_instance(const std::string& name, const std::string& first,
+                       const std::vector<std::string>& arguments) -> std::string {
+    return template_instance(name, first, joined_arguments(arguments));
+}
+
 auto with_names_replaced(std::string_view text, const std::vector<std::string>& names,
                          const std::vector<std::string>& values) -> std::string {
     auto result = std::string{};
     auto previous = std::string_view{};
+    // `type A | B` within a type, as in `*T`, is grouped, `*type (A | B)`.
+    const auto replacement = [&](const std::string& value) {
+        constexpr auto marker = std::string_view{"type "};
+        const auto is_argument = previous.empty() || previous == "<" || previous == ",";
+        return is_argument || !value.starts_with(marker) ? value
+            : std::string{marker} + "(" + value.substr(marker.size()) + ")";
+    };
     for (const auto& token : expression_tokens(text)) {
         const auto found = token.kind == expression_token_kind::identifier && previous != "::" &&
                 previous != "." && previous != ".."
             ? std::ranges::find(names, token.text) : names.end();
         const auto index = static_cast<std::size_t>(found - names.begin());
         result += token.leading +
-            (index < values.size() ? values[index]
+            (index < values.size() ? replacement(values[index])
                                    : token.spelling.empty() ? token.text : token.spelling);
         previous = token.text;
     }
     return result;
+}
+
+auto with_names_replaced(std::vector<std::string> texts, const std::vector<std::string>& names,
+                         const std::vector<std::string>& values) -> std::vector<std::string> {
+    for (auto& text : texts) text = with_names_replaced(text, names, values);
+    return texts;
 }
 
 auto expands_name(const type_id& type, std::string_view name) -> bool {

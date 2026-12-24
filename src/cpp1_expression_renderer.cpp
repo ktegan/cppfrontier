@@ -2799,7 +2799,7 @@ private:
             ? fallback_functions(*decided, *options_.scopes) : std::vector<const scope_model::entry*>{};
         auto template_arguments = std::string{};
         if (decided && !decided->trait_arguments.empty()) {
-            const auto arguments = render_cpp1_type(parse_type(template_instance("T", {}, decided->trait_arguments)),
+            const auto arguments = render_cpp1_type(parse_type(template_instance("T", {}, decided->trait_arguments), {}, grammar()),
                                                     &options_.lowering());
             template_arguments = arguments.substr(arguments.find('<'));
             name += template_arguments;
@@ -3924,13 +3924,14 @@ auto qualify_dependent_types(type_id& type, const scope_model& scopes, scope_poi
     }
     if (type.kind == type_kind::name && !type.is_global && !type.components.empty()) {
         const auto& name = type.components.front().identifier;
+        const auto grammar = grammar_of(context_or_default(context).experiments);
         if (const auto* base = dependent_base_declaring(scopes, point, name)) {
             auto scope = *base;
             scope.components.push_back({name, {}, false, false});
             qualify_name(type, name, scope, true);
         }
         else if (const auto function = trait_lookup{scopes}.static_function(type, point)) {
-            auto instance = parse_type(template_instance(function->name, {}, function->arguments));
+            auto instance = parse_type(template_instance(function->name, {}, function->arguments), {}, grammar);
             std::ranges::move(type.components.back().arguments,
                               std::back_inserter(instance.components.back().arguments));
             type.components = std::move(instance.components);
@@ -3946,7 +3947,7 @@ auto qualify_dependent_types(type_id& type, const scope_model& scopes, scope_poi
             argument.components.push_back(std::move(type.components.front()));
             for (const auto& value : associated) {
                 auto instance = parse_type(template_instance(trait_names::member(value.trait.name, value.name), {},
-                                                             value.trait.arguments));
+                                                             value.trait.arguments), {}, grammar);
                 auto& arguments = instance.components.back().arguments;
                 arguments.insert(arguments.begin(), std::move(argument));
                 instance.components.back().has_arguments = true;

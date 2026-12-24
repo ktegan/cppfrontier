@@ -203,8 +203,8 @@ struct declaration_signature {
     std::vector<function_contract> contracts;
 };
 
-// The type that names the result struct `f_ret` of a function with named return values.
-[[nodiscard]] inline auto named_return_type(const declaration_signature& declaration) noexcept
+// The type a function returns when it does not fail: `T` for `throws(E) -> T`.
+[[nodiscard]] inline auto success_type(const declaration_signature& declaration) noexcept
     -> const type_id& {
     return declaration.error_type.empty() ? declaration.type
                                           : declaration.type.components.back().arguments.front();

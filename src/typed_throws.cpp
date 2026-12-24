@@ -58,7 +58,7 @@ private:
         const auto name = typed_detail::template_name(facts_, *type);
         if (name != "std::expected" && name != "std::unexpected") return;
         // A function may return a `std::expected` as its value.
-        const auto& result = function.type.components.back().arguments.front();
+        const auto& result = success_type(function);
         const auto* declared = texts_.type_at(source_node(result.span, node_kind::type));
         if (declared == nullptr || typed_detail::template_name(facts_, *declared) == name) return;
         const auto returned = written(text.tree(), *value);

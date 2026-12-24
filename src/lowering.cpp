@@ -2635,7 +2635,7 @@ auto function_return_type(const ir_declaration& declaration,
     const auto space = named && declaration.scope == declaration_scope::namespace_scope
         ? named_return_qualifier(declaration, context) : std::string{};
     const auto returned = space +
-        render_cpp1_type(throws ? named_return_type(declaration) : declaration.type, context) + arguments;
+        render_cpp1_type(throws ? success_type(declaration) : declaration.type, context) + arguments;
     return throws ? "std::expected<" + returned + ", " +
                         render_cpp1_type(declaration.error_type, context) + ">"
                   : returned;
@@ -3348,12 +3348,12 @@ auto render_named_return_struct(const ir_declaration& declaration, const lowerin
     // Each type, and member, is tagged with its named return.
     if (declaration.named_returns.size() == 1) {
         auto scope = lowering_detail::tag_scope{parameter_node(declaration.named_returns.front().value)};
-        result = head + "using " + named_return_type(declaration).text + " = " +
+        result = head + "using " + success_type(declaration).text + " = " +
             scope.close(render_cpp1_type(declaration.named_returns.front().value.type, context)) +
             "; ";
     }
     else {
-        result = head + "struct " + std::string{qualifier} + named_return_type(declaration).text;
+        result = head + "struct " + std::string{qualifier} + success_type(declaration).text;
         if (declared_only) return result + "; ";
         result += " {";
         // The values' types, for `cpp2::impl::owner` (see `owned_data_list`).

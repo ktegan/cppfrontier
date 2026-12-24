@@ -207,7 +207,7 @@ auto make_forwarding_function(const ir_declaration& type, std::string_view membe
     // declares, which takes a function template's template parameters.
     if (function.named_returns.empty()) forwarding.type = qualified(function.type);
     else {
-        forwarding.type = reparsed(qualified_name(path) + "::" + named_return_type(function).text + arguments);
+        forwarding.type = reparsed(qualified_name(path) + "::" + success_type(function).text + arguments);
         if (!function.error_type.empty()) {
             forwarding.type = expected_type(std::move(forwarding.type), qualified(function.error_type));
         }

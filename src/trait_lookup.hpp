@@ -19,8 +19,8 @@ struct applied_trait final {
     std::vector<std::string> names;
     std::vector<std::string> values;
 
-    // `text` with the names replaced.
-    [[nodiscard]] auto substituted(const std::string& text) const -> std::string;
+    // `texts` with the names replaced.
+    [[nodiscard]] auto substituted(std::vector<std::string> texts) const -> std::vector<std::string>;
 };
 
 class trait_lookup final {

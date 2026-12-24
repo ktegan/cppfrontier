@@ -479,7 +479,7 @@ private:
     // Whether the function returns nothing on success.
     static auto succeeds_with_nothing(const declaration& output) -> bool {
         return !output.error_type.empty() &&
-            output.type.components.back().arguments.front().is_void();
+            success_type(output).is_void();
     }
 
     // `return;` and the end of the body of a function that returns nothing on

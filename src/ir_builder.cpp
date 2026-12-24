@@ -756,7 +756,7 @@ auto read_named_return_names(const std::vector<ir_declaration>& declarations)
         if (named_return_form(member.name)) result.names.emplace_back(space, member.name);
         if (member.kind == declaration_kind::function && !member.named_returns.empty() &&
             !is_function_expression_name(member.name)) {
-            result.names.emplace_back(space, named_return_type(member).text);
+            result.names.emplace_back(space, success_type(member).text);
         }
     });
     return result;
@@ -824,7 +824,7 @@ auto name_named_return_types(ir_program& program,
             is_function_expression_name(member.name)) {
             return;
         }
-        const auto base = named_return_type(member).text;
+        const auto base = success_type(member).text;
         const auto scope = type == nullptr ? find(space) : space;
         auto name = base;
         for (auto count = 2; taken.contains({scope + "::" + name, type}) ||

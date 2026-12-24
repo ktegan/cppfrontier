@@ -1525,15 +1525,6 @@ auto piece_graph::provider(const ir_declaration& target, binding_need need) cons
     return declaring != dependency_graph::none ? declaring : defining;
 }
 
-// Whether `at` is in the trait that an `@impl` of `type` names.
-static auto in_implemented_trait(const ir_declaration& type, source_position at) -> bool {
-    return std::ranges::any_of(type.metafunctions, [&](const metafunction_use& use) {
-        return use.name == "impl" && !use.arguments.empty() &&
-            line_column(use.arguments.front().span.begin) <= line_column(at) &&
-            line_column(at) < line_column(use.arguments.front().span.end);
-    });
-}
-
 // The edges of piece `from` by the bindings of `value`: all of them, or
 // only those of its declaration, which needs declared only what it names
 // other than as a qualifier or in a default argument. With
@@ -1706,11 +1697,6 @@ auto piece_graph::add_bound_edges(std::size_t from, const ir_declaration& value,
             binding.name->use != name_use::qualifier && value.kind == declaration_kind::object &&
             value.scope == declaration_scope::type_scope && value.alias.empty() && !value.is_lazy;
         auto need = binding.need;
-        // An argument of the trait an `@impl` names, `B` in `@impl<Into<B>>`.
-        if (value.kind == declaration_kind::type && binding.piece == binding_piece::body &&
-            in_implemented_trait(value, binding.name->span.begin)) {
-            need = binding_need::declared;
-        }
         if (!all && need == binding_need::complete &&
             binding.name->use != name_use::qualifier &&
             !(binding.piece == binding_piece::signature &&
