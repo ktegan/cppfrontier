@@ -139,6 +139,7 @@ add_library(cppfrontier
   src/borrow_rules.cpp
   src/inspect_patterns.cpp
   src/expression_parser.cpp
+  src/expression_problems.cpp
   src/check/holder_types.cpp
   src/check/assignment_index.cpp
   src/check/loan.cpp

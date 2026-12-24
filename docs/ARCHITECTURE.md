@@ -576,6 +576,11 @@ The project, its namespace, include paths and targets are named
   whether a `type` keyword is the marker of a type-id or the kind of a type
   declaration (`is_type_marker`, `is_type_kind`), and parser diagnostics, including those that give a Cpp1 declaration's Cpp2
   spelling (`token_cursor::diagnose_cpp1_declaration`).
+- `src/expression_problems.*`: why an expression's text is not Cpp2.
+  `find_expression_problem` gives the first problem in the tree and tokens of
+  `parse_expression_text`: its code, the token it is on and its message. Each
+  check of `problem_finder` finds one kind of problem, in the order of its
+  tables; the parser maps the token to the source and reports it.
 - `src/brackets.hpp`, `src/cpp1_text.hpp`: bracket and template-list
   matching over tokens, and the scanning of Cpp1 text: literals, comments,
   pp-numbers, whole-word matches and the reading of interpolations
