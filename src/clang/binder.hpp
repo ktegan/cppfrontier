@@ -84,8 +84,6 @@ struct binding_report final {
     std::vector<std::string> detail;
 };
 
-[[nodiscard]] auto binding_state_name(binding_state state) -> const char*;
-
 class body_summaries;
 
 // A member of a class, as code completion and signature help list it.
@@ -140,8 +138,6 @@ public:
     [[nodiscard]] auto report(const cpp2_ref& node) const -> binding_report;
     // The nodes with bindings.
     [[nodiscard]] auto nodes() const -> std::vector<cpp2_ref>;
-    // The number of CPP2_UFCS calls outside templates' patterns, and of those decoded.
-    [[nodiscard]] auto ufcs_counts() const -> std::pair<std::size_t, std::size_t> { return ufcs_; }
 
 private:
     friend class binder;
@@ -183,7 +179,6 @@ private:
     // The output ranges of each declaration.
     std::map<cpp2_ref, std::vector<std::pair<std::uint32_t, std::uint32_t>>> entity_ranges_;
     std::map<std::pair<std::string, std::string>, bool> satisfied_;
-    std::pair<std::size_t, std::size_t> ufcs_{};
     // The Clang declaration of each function a call resolves to.
     std::map<decl_ref, const clang::FunctionDecl*> functions_;
     // Made by the binder, read lazily.

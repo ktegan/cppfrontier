@@ -124,8 +124,6 @@ public:
     declaration_scan(const declaration_scan&) = delete;
     auto operator=(const declaration_scan&) -> declaration_scan& = delete;
 
-    // The identifier tokens by position, for the names in a declaration's text.
-    [[nodiscard]] auto identifiers() const -> const std::vector<const token*>& { return identifiers_; }
     // The tokens by position.
     [[nodiscard]] auto source_tokens() const -> const std::vector<const token*>& {
         return source_tokens_;
@@ -153,7 +151,6 @@ public:
         -> operator_callees;
 private:
     const scope_model& scopes_;
-    std::vector<const token*> identifiers_;
     std::vector<const token*> source_tokens_;
     operator_functions operators_;
     call_overloads overloads_;

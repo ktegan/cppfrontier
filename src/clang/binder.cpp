@@ -1038,7 +1038,6 @@ private:
         entry.fact.source = binding_source::ufcs;
         entry.fact.type = interner_.type_ref_of(call->getType());
         entry.fact.category = category_of(call);
-        if (!call->isTypeDependent() && !stack_.back().dependent) ++result_.ufcs_.first;
         if (call->isTypeDependent() || call->getDirectCallee() == nullptr) {
             entry.fact.resolved = false;
             entry.fact.signature = "dependent";
@@ -1050,7 +1049,6 @@ private:
             static constexpr const char* forms[] = {"member", "free", "member-callable", "operator"};
             const auto how = std::string{forms[static_cast<int>(target.how)]};
             if (target.function) {
-                if (!stack_.back().dependent) ++result_.ufcs_.second;
                 const auto member = target.how == idioms::ufcs_decoder::form::member ||
                     target.how == idioms::ufcs_decoder::form::member_callable;
                 const auto* receiver = dyn_cast_or_null<CallExpr>(idioms::strip(idioms::called(call)));

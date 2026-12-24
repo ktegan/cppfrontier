@@ -3412,13 +3412,16 @@ auto is_base_pack(const ir_declaration::member_initializer& base) -> bool {
     return base.is_base && base.member.ends_with("...");
 }
 
+// What a member initializer sets, `Ts` for a pack of bases.
+auto initialized_name(const ir_declaration::member_initializer& value) -> std::string {
+    return is_base_pack(value) ? value.member.substr(0, value.member.size() - 3) : value.member;
+}
+
 // The base type of a member initializer, `Ts` for a pack of bases. Its member
 // templates of a dependent scope take `template`, but not `typename`.
 auto render_base_type(const ir_declaration::member_initializer& base,
                       const cpp1_expression_options& options) -> std::string {
-    auto type = parse_dependent_type(
-        is_base_pack(base) ? base.member.substr(0, base.member.size() - 3) : base.member,
-        options.scopes, options.point);
+    auto type = parse_dependent_type(initialized_name(base), options.scopes, options.point);
     type.is_dependent = false;
     type.has_type_marker = false;
     return render_cpp1_type(type, options.context);
@@ -3711,9 +3714,7 @@ auto render_member_initializers(const ir_declaration& declaration,
         // value keeps `B{x}`, since an abstract `B` cannot be a `braced` result.
         const auto held_type = !initializer.is_base || !initializer.type.empty()
             ? initializer.type
-            : parse_type(is_base_pack(initializer)
-                             ? initializer.member.substr(0, initializer.member.size() - 3)
-                             : initializer.member);
+            : parse_type(initialized_name(initializer));
         const auto copies_that = from_that || (!initializer.is_base && !initializer.source &&
             (initializer.value == "that." + render_name(initializer.member) ||
              initializer.value == "cpp2::move(that)." + render_name(initializer.member)));

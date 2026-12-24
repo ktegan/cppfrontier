@@ -37,13 +37,6 @@ inline auto name_spelling(const expression_text& text, const expression& node) -
     return result;
 }
 
-// Whether `node` names a member: a single-token name, or an operator name such
-// as `operator+=` or `operator()`.
-inline auto is_member_name(const expression_text& text, const expression& node) -> bool {
-    return is_single_name(node) ||
-        (node.kind == expression_kind::name && text.tokens[node.first].text == "operator");
-}
-
 // The expression a text consists of, ignoring a trailing `;` and grouping
 // parentheses `(x)`, or null. A pack expansion `(xs...)` is a list.
 inline auto whole_expression(const expression_text& text) -> const expression* {

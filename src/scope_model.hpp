@@ -342,9 +342,6 @@ public:
     [[nodiscard]] auto members_of(const entry& owner) const -> std::vector<const entry*>;
     // The kind of `scope`, the scope that encloses it, and the source it spans.
     [[nodiscard]] auto kind_of(std::size_t scope) const -> scope_kind { return scopes_[scope].kind; }
-    [[nodiscard]] auto spans_of(std::size_t scope) const -> const std::vector<source_span>& {
-        return scopes_[scope].spans;
-    }
 
 private:
     // What a lookup finds: any entry; before `::`, only a namespace or a

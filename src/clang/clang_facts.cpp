@@ -36,17 +36,6 @@ const auto no_bindings = std::vector<binding>{};
 
 }
 
-auto binding_state_name(binding_state state) -> const char* {
-    switch (state) {
-    case binding_state::bound: return "bound";
-    case binding_state::dependent_only: return "bound-dependent-only";
-    case binding_state::callee_unresolved: return "callee-unresolved";
-    case binding_state::ambiguous: return "ambiguous";
-    case binding_state::unbound: return "unbound";
-    }
-    return "";
-}
-
 auto clang_facts::contexts(const cpp2_ref& entity) const -> std::vector<context_id> {
     auto result = std::vector<context_id>{pattern_context};
     const auto found = entity_ranges_.find(entity);

@@ -37,14 +37,6 @@ auto cpp1_declared_names(const cpp1_model& cpp1) -> std::set<std::string> {
 declaration_scan::declaration_scan(const ir_program& program, const scope_model& scopes,
                                    const token_list& tokens)
     : scopes_{scopes}, operators_{program, scopes}, overloads_{program, scopes} {
-    // The identifier tokens by position, for the names in a declaration's text.
-    for (const auto& value : tokens) {
-        if (value.kind == token_kind::identifier) identifiers_.push_back(&value);
-    }
-    std::stable_sort(identifiers_.begin(), identifiers_.end(),
-        [&](const auto* left, const auto* right) {
-            return line_column(left->span.begin) < line_column(right->span.begin);
-        });
     for (const auto& value : tokens) source_tokens_.push_back(&value);
     std::stable_sort(source_tokens_.begin(), source_tokens_.end(),
         [&](const auto* left, const auto* right) {

@@ -57,6 +57,17 @@ auto kind_name(unit_kind kind) -> const char* {
     return "?";
 }
 
+auto state_name(binding_state state) -> const char* {
+    switch (state) {
+    case binding_state::bound: return "bound";
+    case binding_state::dependent_only: return "bound-dependent-only";
+    case binding_state::callee_unresolved: return "callee-unresolved";
+    case binding_state::ambiguous: return "ambiguous";
+    case binding_state::unbound: return "unbound";
+    }
+    return "?";
+}
+
 struct unit final {
     unit_kind kind = unit_kind::name;
     std::uint32_t line = 0;
@@ -358,7 +369,7 @@ auto main(int argc, char** argv) -> int {
         for (const auto& value : units) {
             const auto where = port + ":" + std::to_string(value.line) + ":" + std::to_string(value.column);
             auto report = value.node ? facts.report(*value.node) : binding_report{};
-            const auto status = std::string{value.node ? binding_state_name(report.state) : "no-node"};
+            const auto status = std::string{value.node ? state_name(report.state) : "no-node"};
             ++totals[kind_name(value.kind)][status];
             ++per_file[status];
             ++units_total;
@@ -404,10 +415,8 @@ auto main(int argc, char** argv) -> int {
                 }
             }
         }
-        const auto [ufcs, decoded] = facts.ufcs_counts();
         std::cout << port << ": " << units.size() << " units, clang " << static_cast<int>(bound.parse_seconds * 1000)
-                  << " ms, bind " << static_cast<int>(bound.bind_seconds * 1000) << " ms, ufcs " << decoded << "/"
-                  << ufcs;
+                  << " ms, bind " << static_cast<int>(bound.bind_seconds * 1000) << " ms";
         for (const auto& [status, count] : per_file) std::cout << ", " << status << " " << count;
         std::cout << "\n";
     }
