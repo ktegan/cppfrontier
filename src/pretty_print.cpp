@@ -1,8 +1,8 @@
 #include <cppfrontier/pipeline.hpp>
 
 #include "brackets.hpp"
-#include "cpp1_expression_renderer.hpp"
 #include "cpp1_text.hpp"
+#include "interpolation.hpp"
 
 #include <algorithm>
 #include <array>

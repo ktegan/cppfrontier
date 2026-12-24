@@ -1,5 +1,6 @@
 #include "check/safety_detail.hpp"
 #include "chain.hpp"
+#include "cpp1_type_renderer.hpp"
 
 namespace cppfrontier::safety_detail {
 

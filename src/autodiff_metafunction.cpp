@@ -376,12 +376,6 @@ public:
                 return node{&tree, &only};
             }
         }
-        // The postfix `?` and a for-comprehension of experiments.
-        if (std::ranges::any_of(tree.tokens, [](const auto& token) { return token.text == "?"; }) ||
-            (!tree.tokens.empty() && tree.tokens.front().text == "for")) {
-            error("AD: Alpha limitation: experiment syntax is not differentiated: " + text.source());
-            return std::nullopt;
-        }
         error("AD: Could not parse expression: " + text.source());
         return std::nullopt;
     }

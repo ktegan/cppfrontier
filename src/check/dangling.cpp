@@ -1,6 +1,8 @@
 // The safety checks of what may dangle: returns and escaping captures that
 // refer into the function, and temporaries that a view or pointer outlives.
 
+#include "../interpolation.hpp"
+#include "../source_nodes.hpp"
 #include "safety_detail.hpp"
 #include "../chain.hpp"
 #include "typed_detail.hpp"

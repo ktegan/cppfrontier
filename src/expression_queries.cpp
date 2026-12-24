@@ -1,0 +1,146 @@
+#include "expression_queries.hpp"
+
+#include <cppfrontier/pipeline.hpp>
+
+#include <algorithm>
+#include <array>
+#include <span>
+
+namespace cppfrontier {
+namespace {
+
+constexpr std::array support_names{
+    std::string_view{"unchecked_narrow"}, std::string_view{"unchecked_cast"},
+    std::string_view{"unchecked_cmp_less"}, std::string_view{"unchecked_cmp_less_eq"},
+    std::string_view{"unchecked_cmp_greater"},
+    std::string_view{"unchecked_cmp_greater_eq"}, std::string_view{"unchecked_div"},
+    std::string_view{"unchecked_dereference"}, std::string_view{"unchecked_subscript"},
+    std::string_view{"unchecked_offset"}, std::string_view{"unchecked_difference"},
+    std::string_view{"finally"}, std::string_view{"cpp1_ref"},
+    std::string_view{"cpp1_rvalue_ref"},
+};
+
+// Support names of `-checked-arithmetic`.
+constexpr std::array wrapping_names{
+    std::string_view{"wrapping_add"}, std::string_view{"wrapping_sub"},
+    std::string_view{"wrapping_mul"},
+};
+
+}
+
+auto is_integer_type(const type_id& type) -> bool {
+    if (pointer_depth(type) != 0) return false;
+    const auto& core = type.core();
+    auto text = std::string_view{core.text};
+    if (core.kind == type_kind::fundamental) {
+        if (const auto cpp1 = cpp1_fundamental_spelling(text); !cpp1.empty()) text = cpp1;
+        if (text == "size_t") return true;
+    }
+    else if (core.kind != type_kind::name) {
+        return false;
+    }
+    if (text.starts_with("std::")) text.remove_prefix(5);
+    static constexpr auto cstdint_names = std::array<std::string_view, 14>{
+        "int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t", "uint32_t",
+        "uint64_t", "size_t", "ptrdiff_t", "intptr_t", "uintptr_t", "intmax_t", "uintmax_t"};
+    if (std::find(cstdint_names.begin(), cstdint_names.end(), text) != cstdint_names.end()) {
+        return true;
+    }
+    if (core.kind != type_kind::fundamental) return false;
+    auto words = 0;
+    for (auto position = std::size_t{0}; position < text.size();) {
+        const auto end = std::min(text.find(' ', position), text.size());
+        if (!is_cpp1_fundamental_word(text.substr(position, end - position)) ||
+            text.substr(position, end - position) == "double") {
+            return false;
+        }
+        ++words;
+        position = end + 1;
+    }
+    return words > 0;
+}
+
+auto is_constant_value(const std::vector<expression_token>& tokens, const expression& value,
+                      const scope_model* scopes, scope_point point) -> bool {
+    const auto* node = &value;
+    while ((node->kind == expression_kind::group || node->kind == expression_kind::sequence) &&
+           node->children.size() == 1) {
+        node = &node->children.front();
+    }
+    if (node->kind == expression_kind::prefix && node->children.size() == 1 &&
+        node->children.front().first == node->first + 1 &&
+        (tokens[node->first].text == "-" || tokens[node->first].text == "+")) {
+        node = &node->children.front();
+    }
+    if (node->kind == expression_kind::literal) return true;
+    if (node->kind == expression_kind::binary) {
+        return std::ranges::all_of(node->children, [&](const expression& operand) {
+            return is_constant_value(tokens, operand, scopes, point);
+        });
+    }
+    if (tokens[node->first].text == "sizeof" || tokens[node->first].text == "alignof") {
+        auto open = node->first + 1;
+        if (open < node->last && tokens[open].text == "...") ++open;
+        if (open >= node->last || tokens[open].text != "(") return false;
+        auto depth = 0;
+        for (auto at = open; at < node->last; ++at) {
+            if (tokens[at].text == "(") ++depth;
+            if (tokens[at].text == ")" && --depth == 0) return at + 1 == node->last;
+        }
+        return false;
+    }
+    // A call of a function declared with `==`, every overload of it, with
+    // constant arguments.
+    if (node->kind == expression_kind::call && scopes != nullptr && point.valid() &&
+        node->children.front().kind == expression_kind::name) {
+        const auto& callee = node->children.front();
+        auto name = std::string{};
+        for (auto at = callee.first; at < callee.last; ++at) name += tokens[at].text;
+        const auto overloads = scopes->lookup_overloads(name, point);
+        return !overloads.empty() &&
+            std::ranges::all_of(overloads, [](const auto* entry) {
+                return entry->is_constexpr_function;
+            }) &&
+            std::ranges::all_of(std::span{node->children}.subspan(1), [&](const expression& argument) {
+                return is_constant_value(tokens, argument, scopes, point);
+            });
+    }
+    if (node->kind != expression_kind::name) return false;
+    if (scopes != nullptr && point.valid()) {
+        auto name = std::string{};
+        for (auto at = node->first; at < node->last; ++at) name += tokens[at].text;
+        if (const auto* found = scopes->lookup(name, point); found != nullptr) {
+            const auto* resolved = scopes->resolve(*found);
+            return resolved != nullptr && resolved->is_constant;
+        }
+    }
+    if (node->last != node->first + 1) return false;
+    const auto& text = tokens[node->first].text;
+    return text == "true" || text == "false" || text == "nullptr";
+}
+
+auto is_cpp2_support_name(std::string_view name) -> bool {
+    return std::find(support_names.begin(), support_names.end(), name) != support_names.end();
+}
+
+auto is_cpp2_support_name(std::string_view name, bool checked_arithmetic) -> bool {
+    return is_cpp2_support_name(name) ||
+        (checked_arithmetic &&
+         std::find(wrapping_names.begin(), wrapping_names.end(), name) != wrapping_names.end());
+}
+
+auto binary_operator(const std::vector<expression_token>& tokens, const expression& node,
+                     std::size_t index) -> std::string {
+    auto result = std::string{};
+    for (auto at = node.children[index - 1].last; at < node.children[index].first; ++at) {
+        result += tokens[at].text;
+    }
+    return result;
+}
+
+auto comparison_kind(std::string_view op) noexcept -> char {
+    return op == "<" || op == "<=" ? 'l' : op == ">" || op == ">=" ? 'g'
+        : op == "==" ? 'e' : op == "!=" ? 'n' : '\0';
+}
+
+}

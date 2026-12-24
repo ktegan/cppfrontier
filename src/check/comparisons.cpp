@@ -2,6 +2,9 @@
 // and `as`, which read no types: check/operand_types.cpp checks operands by
 // their types.
 
+#include "../cpp1_expression_renderer.hpp"
+#include "../expression_queries.hpp"
+#include "../interpolation.hpp"
 #include "safety_detail.hpp"
 
 namespace cppfrontier::safety_detail {

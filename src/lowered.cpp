@@ -1,6 +1,7 @@
 #include <cppfrontier/lowered.hpp>
 
 #include "generated_members.hpp"
+#include "source_nodes.hpp"
 
 namespace cppfrontier {
 

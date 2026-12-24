@@ -5,9 +5,10 @@
 #include "check/check.hpp"
 #include "check/typed_detail.hpp"
 #include "check/typed_entities.hpp"
+#include "expression_queries.hpp"
 #include "facts.hpp"
 
-#include "cpp1_expression_renderer.hpp"
+#include "interpolation.hpp"
 #include "ir_walk.hpp"
 #include "parser_context.hpp"
 

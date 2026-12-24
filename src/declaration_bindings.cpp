@@ -9,7 +9,7 @@
 #include <optional>
 #include <unordered_set>
 
-#include "cpp1_expression_renderer.hpp"
+#include "expression_queries.hpp"
 #include "generated_members.hpp"
 #include "ir_walk.hpp"
 
@@ -1148,19 +1148,6 @@ auto declaration_bindings::uses_of_itself(symbol_id declaration) const
     return bindings_in(self_uses_, self_ranges_, declaration);
 }
 
-namespace {
-
-// The name a declaration declares: for a using-declaration `using a::b;`, `b`.
-auto unit_name(const ir_declaration& value) -> std::string_view {
-    if (value.kind != declaration_kind::using_declaration) return value.name;
-    const auto& name = value.using_name;
-    const auto separator = name.rfind("::");
-    return separator == std::string::npos ? std::string_view{name}
-                                          : std::string_view{name}.substr(separator + 2);
-}
-
-}
-
 auto has_unevaluated_operand(const type_id& type) -> bool {
     if (type.kind == type_kind::decltype_of) return true;
     if (type.kind == type_kind::expression &&
@@ -1171,174 +1158,6 @@ auto has_unevaluated_operand(const type_id& type) -> bool {
         if (std::ranges::any_of(component.arguments, has_unevaluated_operand)) return true;
     }
     return std::ranges::any_of(type.children, has_unevaluated_operand);
-}
-
-auto compare_bindings(const declaration_bindings& bindings, const ir_program& program,
-                      const scope_model& scopes, const std::vector<scanned_names>& scans)
-    -> std::vector<std::string> {
-    // The declarations the scans look for: those of namespaces, and types.
-    auto units = std::map<std::string, std::vector<const ir_declaration*>, std::less<>>{};
-    auto unit_symbols = std::unordered_map<symbol_id, const ir_declaration*>{};
-    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
-        if (is_function_expression_name(value.name) || value.symbol == invalid_symbol) return;
-        if (value.scope == declaration_scope::file ||
-            value.scope == declaration_scope::namespace_scope ||
-            value.kind == declaration_kind::type) {
-            // A using-directive `using N::_;` names nothing.
-            if (unit_name(value) == "_") return;
-            units[std::string{unit_name(value)}].push_back(&value);
-            unit_symbols.emplace(value.symbol, &value);
-        }
-    });
-    const auto unit_of = [&](const scope_model::entry* entry) -> const ir_declaration* {
-        if (entry == nullptr) return nullptr;
-        const auto found = unit_symbols.find(entry->symbol);
-        return found == unit_symbols.end() ? nullptr : found->second;
-    };
-    const auto parts_of = [](std::string_view name) {
-        auto parts = std::vector<std::string_view>{};
-        if (name.starts_with("::")) name.remove_prefix(2);
-        for (std::size_t begin = 0; begin <= name.size();) {
-            const auto end = std::min(name.find("::", begin), name.size());
-            parts.push_back(name.substr(begin, end - begin));
-            begin = end + 2;
-        }
-        return parts;
-    };
-    auto result = std::vector<std::string>{};
-    for (const auto& scan : scans) {
-        const auto& declaration = *scan.declaration;
-        // The bindings the scan covers, and the names of nested declarations.
-        auto covered = std::vector<const declaration_binding*>{};
-        auto nested_names = std::set<std::string, std::less<>>{};
-        auto nested = std::set<const ir_declaration*>{};
-        auto generated = !declaration.generated_members.empty();
-        const auto collect = [&](const auto& self, const ir_declaration& value) -> void {
-            for (const auto& binding : bindings.of(value.symbol)) covered.push_back(&binding);
-            for (const auto& member : value.members) {
-                nested_names.insert(member.name);
-                nested.insert(&member);
-                generated = generated || member.is_generated || !member.generated_members.empty();
-                self(self, member);
-            }
-        };
-        collect(collect, declaration);
-        // The units each binding names, by name.
-        auto bound = std::map<std::string_view, std::set<const ir_declaration*>>{};
-        for (const auto* binding : covered) {
-            if (binding->kind != binding_kind::declaration) continue;
-            for (const auto* entry : {binding->name->found, binding->target}) {
-                if (const auto* unit = unit_of(entry); unit != nullptr && unit != &declaration &&
-                                                       unit_name(*unit) != declaration.name) {
-                    bound[unit_name(*unit)].insert(unit);
-                }
-            }
-        }
-        const auto report = [&](std::string_view direction, std::string_view name,
-                                const std::set<std::string>& classes) {
-            auto line = std::to_string(declaration.span.begin.line) + ": " + scan.scan + ": " +
-                declaration.name + ": " + std::string{direction} + " '" + std::string{name} + "':";
-            for (const auto& value : classes) line += " " + value;
-            result.push_back(std::move(line));
-        };
-        for (const auto& name : scan.names) {
-            if (!units.contains(name) || name == declaration.name) continue;
-            const auto found = bound.find(name);
-            if (found != bound.end()) {
-                // The text scan takes the name for each unit of that name;
-                // the bindings, for those of the scopes it names.
-                auto scopes_named = std::set<std::size_t>{};
-                auto scopes_all = std::set<std::size_t>{};
-                for (const auto* unit : found->second) {
-                    if (const auto inside = scopes.outside(unit->symbol); inside.valid()) {
-                        scopes_named.insert(inside.scope);
-                    }
-                }
-                for (const auto* unit : units.at(name)) {
-                    if (unit == &declaration) continue;
-                    if (const auto inside = scopes.outside(unit->symbol); inside.valid()) {
-                        scopes_all.insert(inside.scope);
-                    }
-                }
-                if (scopes_named.size() < scopes_all.size()) {
-                    report("same-named", name, {"other-scope-declaration"});
-                }
-                continue;
-            }
-            // What the tokens spelling the name bind to instead.
-            auto classes = std::set<std::string>{};
-            for (const auto* binding : covered) {
-                const auto parts = parts_of(binding->name->name);
-                if (std::ranges::find(parts, name) == parts.end()) continue;
-                const auto use = binding->name->use;
-                if (parts.back() != name && use != name_use::qualifier) continue;
-                switch (binding->kind) {
-                case binding_kind::local: classes.insert("local"); break;
-                case binding_kind::declaration:
-                    classes.insert(unit_of(binding->target) != nullptr ? "other-unit" : "member");
-                    break;
-                case binding_kind::dependent: classes.insert("dependent"); break;
-                case binding_kind::cpp1:
-                case binding_kind::maybe_cpp1:
-                case binding_kind::unresolved:
-                    // The last part of a name another namespace qualifies, as `std::plus`.
-                    if (parts.size() > 1 && parts.back() == name) {
-                        classes.insert("qualified-elsewhere");
-                    }
-                    else if (use == name_use::member) {
-                        classes.insert("unknown-member");
-                    }
-                    else {
-                        classes.insert(binding->kind == binding_kind::unresolved ? "unresolved"
-                                                                                 : "cpp1");
-                    }
-                }
-            }
-            if (classes.empty()) {
-                if (nested_names.contains(name)) classes.insert("nested-declaration-name");
-                else if (generated) classes.insert("generated");
-                else classes.insert(scan.scan == "names_in" ? "rendered-only" : "no-token");
-            }
-            report("text-only", name, classes);
-        }
-        for (const auto& [name, targets] : bound) {
-            if (scan.names.contains(std::string{name})) continue;
-            auto classes = std::set<std::string>{};
-            const auto own = [&](const ir_declaration* unit) { return nested.contains(unit); };
-            if (std::ranges::all_of(targets, own)) {
-                // The text leaves out the declaration's own members.
-                report("binding-only", name, {"own-member"});
-                continue;
-            }
-            for (const auto* binding : covered) {
-                if (binding->kind != binding_kind::declaration ||
-                    (!targets.contains(unit_of(binding->target)) &&
-                     !targets.contains(unit_of(binding->name->found)))) {
-                    continue;
-                }
-                const auto parts = parts_of(binding->name->name);
-                auto kind = std::string{};
-                if (binding->name->use == name_use::ufcs) kind = "ufcs";
-                else if (binding->name->use == name_use::member) kind = "member-access";
-                else if (binding->name->use == name_use::capture) kind = "capture";
-                else if (binding->name->origin == name_origin::interpolation) {
-                    kind = "interpolation";
-                }
-                else if (binding->name->origin == name_origin::capture) kind = "capture-expression";
-                else if (std::ranges::find(parts, "__identifier__" + std::string{name}) !=
-                         parts.end()) {
-                    kind = "escaped-name";
-                }
-                else if (name.starts_with("operator")) kind = "operator";
-                else if (std::ranges::find(parts, name) == parts.end()) kind = "through-alias";
-                else kind = "text-miss";
-                if (binding->piece == binding_piece::template_head) kind += "@template-head";
-                classes.insert(kind);
-            }
-            report("binding-only", name, classes);
-        }
-    }
-    return result;
 }
 
 }

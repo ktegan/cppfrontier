@@ -365,7 +365,6 @@ auto included_headers::include(const source_text& source, const ir_program& prog
         auto header_options = options;
         header_options.source_path = path;
         header_options.header_guard.clear();
-        header_options.binding_shadow = nullptr;
         header.translation = translate_(*text, std::move(header_options), *this);
         header.names = read_named_return_names(header.translation.program.declarations);
         for (const auto& [space, name] : header.names.names) {

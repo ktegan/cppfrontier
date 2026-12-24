@@ -1,9 +1,11 @@
 #include "cpp1_type_renderer.hpp"
 #include "cpp1_expression_renderer.hpp"
 #include "declaration_bindings.hpp"
+#include "expression_queries.hpp"
 #include "lowering_context.hpp"
 #include "lowering_detail.hpp"
 #include "scope_model.hpp"
+#include "source_nodes.hpp"
 
 #include <cppfrontier/token.hpp>
 
@@ -349,7 +351,7 @@ auto spell(const type_id& type, spelling_options options) -> spelled_type {
 
 auto render(const type_id& type, spelling_options options) -> std::string {
     auto scope = lowering_detail::tag_scope{type.written()
-        ? lowering_detail::source_node(type.span, node_kind::type) : std::nullopt};
+        ? source_node(type.span, node_kind::type) : std::nullopt};
     return scope.close(spelling(spell(type, options)), piece_role::verbatim);
 }
 

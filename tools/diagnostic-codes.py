@@ -21,8 +21,8 @@ TABLE = os.path.join(repo, 'tools', 'diagnostic-codes.txt')
 OUTPUT = os.path.join(repo, 'docs', 'DIAGNOSTICS.md')
 
 # Hyphenated string literals in src/ that are not diagnostic codes: message
-# words, experiment names, command-line flags, LSP strings, the report keys
-# of the flow analysis and the binding-shadow tool's categories.
+# words, experiment names, command-line flags, LSP strings, and the
+# report keys of the flow analysis.
 NOT_CODES = set('''
 access-specifier address-of member-calls
 checked-arithmetic checked-noexcept escaping-store integer-narrowing interface-defaults
@@ -34,9 +34,6 @@ no-subscript-checks translate-only no-default-borrow-rules no-invalidated-view
 no-escaping-store no-use-after-move upstream-warnings library-hardening
 content-length cppfrontier-watch-headers utf-16
 consumed-capture linear-overwritten moved-use same-statement
-binding-only capture-expression escaped-name member-access nested-declaration-name
-no-token other-scope-declaration other-unit own-member qualified-elsewhere
-rendered-only same-named text-miss text-only through-alias unknown-member
 dangling-views returned-views inspect-exhaustiveness inspect-patterns object-names operand-types pointer-safety try-return-type
 bound-dependent-only callee-unresolved member-callable
 '''.split())

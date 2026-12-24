@@ -21,7 +21,6 @@
 #include "lowering.hpp"
 #include "lowering_detail.hpp"
 #include "autodiff_metafunction.hpp"
-#include "cpp1_expression_renderer.hpp"
 #include "cpp1_text.hpp"
 #include "declaration_bindings.hpp"
 #include "declaration_order.hpp"
@@ -29,6 +28,7 @@
 #include "mentions.hpp"
 #include "operator_calls.hpp"
 #include "parser_context.hpp"
+#include "source_nodes.hpp"
 
 namespace cppfrontier {
 
@@ -553,7 +553,7 @@ public:
             const auto header = whole_include_header(line.text);
             if (!header.empty() && output_.has_include(header)) continue;
             write_line(line_number_at(index), lowering_detail::tagged_text(
-                line.text, lowering_detail::cpp1_line_node(line_number_at(index), line.text.size()),
+                line.text, cpp1_line_node(line_number_at(index), line.text.size()),
                 piece_role::cpp1));
         }
     }
@@ -871,7 +871,7 @@ private:
         else {
             output_.add_raw("\n");
             write_line(line_number, lowering_detail::tagged_text(
-                text, lowering_detail::cpp1_line_node(line_number, text.size()), piece_role::cpp1));
+                text, cpp1_line_node(line_number, text.size()), piece_role::cpp1));
         }
         // A `#line` in a group the preprocessor skips is a line of it, so the
         // line after the group's end begins with a `#line`.
@@ -1046,38 +1046,11 @@ auto generated_includes_of(const ir_program& program, const source_text& source,
     return result;
 }
 
-// The text scans of each declaration of a namespace, checked against the bindings.
-auto binding_shadow(const ir_program& program, const scope_model& scopes,
-                    const declaration_bindings& bindings,
-                    const rendered_names& text_names, const lowering_options& options)
-    -> std::vector<std::string> {
-    auto scans = std::vector<scanned_names>{};
-    ir_detail::visit_declarations(ir_detail::emitted_declarations{program}, [&](const ir_declaration& value) {
-        if ((value.scope != declaration_scope::file &&
-             value.scope != declaration_scope::namespace_scope) ||
-            value.kind == declaration_kind::namespace_node ||
-            value.kind == declaration_kind::using_declaration || value.is_generated) {
-            return;
-        }
-        // As first declared, with its default arguments.
-        auto first = options;
-        first.first_declaration = true;
-        const auto rendered = render_declaration(value, first);
-        const auto checks_own = value.kind == declaration_kind::object || is_type(value);
-        auto own = checks_own ? text_names.own_names(value) : std::set<std::string>{};
-        auto& in = scans.emplace_back(scanned_names{"names_in", &value});
-        for (const auto& name : text_names.names_in(rendered)) {
-            if (!own.contains(name) && (checks_own || name != value.name)) in.names.insert(name);
-        }
-    });
-    return compare_bindings(bindings, program, scopes, scans);
-}
-
 auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_model& scopes,
                   const name_table& names, const source_text& source, const token_list& tokens,
                   const translation_options& options, const initialization_plan& plan)
     -> emit_result {
-    const auto tagged = lowering_detail::tagged_source{source, input};
+    const auto tagged = tagged_source{source, input};
     // As upstream, a file without Cpp2 passes through unchanged, but that an
     // `#include "x.h2"` or `<x.h2>` includes `x.h`, and a header has its guard.
     const auto guard_opening = options.header_guard.empty() ? std::string{}
@@ -1104,7 +1077,6 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
         return result;
     }
     auto lazy_objects = std::vector<lazy_object>{};
-    auto call_shadow = std::vector<std::string>{};
     auto context = lowering_context{
         .checks = {.division_by_zero = options.check_division_by_zero,
                    .subscripts = options.check_subscripts,
@@ -1114,7 +1086,6 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
         .experiments = options.experiments,
         .lazy_objects = &lazy_objects,
         .names = &names,
-        .call_shadow = options.binding_shadow != nullptr ? &call_shadow : nullptr,
         .decided = options.decided ? &*options.decided : nullptr};
     // Function expressions are rendered where they are used, not as
     // declarations: the passes read the program's other declarations
@@ -1219,8 +1190,6 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
                                                   expression_options};
     context.function_expression_names = &expressions.source_names();
     expression_options.capture_free_lambdas = &expressions.capture_free();
-    // What the text that lowering produced names.
-    const auto text_names = rendered_names{neighbors, scopes, bindings, expressions};
     const auto code_begin = code_begin_index(source);
     const auto top_index = prologue ? prologue->end : code_begin;
     auto writer = program_writer{output, source, input, regions, layout, top_index};
@@ -1293,12 +1262,6 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
         lowered.constraint_messages.emplace_back(declaration.requires_span, declaration.requires_message);
     });
     std::ranges::sort(lowered.declared_noexcept);
-    if (options.binding_shadow != nullptr) {
-        *options.binding_shadow = binding_shadow(input, scopes, bindings, text_names,
-                                                 expression_options);
-        options.binding_shadow->insert(options.binding_shadow->end(), call_shadow.begin(),
-                                       call_shadow.end());
-    }
     auto cpp1_text = lowered.text;
     return {std::move(cpp1_text), std::move(lowered), std::move(graph.order_diagnostics)};
 }

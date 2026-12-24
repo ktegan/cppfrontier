@@ -17,9 +17,9 @@
 
 #include "generated_members.hpp"
 #include "ir_walk.hpp"
-#include "lowering.hpp"
 #include "mentions.hpp"
 #include "scope_model.hpp"
+#include "source_nodes.hpp"
 
 namespace cppfrontier {
 namespace {
@@ -104,7 +104,7 @@ auto exclusive(passing value) -> bool {
 }
 
 // The node of the name `name` written at `begin`.
-auto name_node(source_position begin, std::string_view name) -> cpp2_ref {
+auto name_ref(source_position begin, std::string_view name) -> cpp2_ref {
     return {0, {begin, {begin.line, begin.column + static_cast<std::uint32_t>(name.size())}}, node_kind::name};
 }
 
@@ -359,7 +359,7 @@ private:
                   declaration.kind == declaration_kind::function)) {
             auto declared = std::vector<cpp2_ref>{};
             if (declaration.kind == declaration_kind::object) {
-                declared.push_back(name_node(declaration.span.begin, declaration.name));
+                declared.push_back(name_ref(declaration.span.begin, declaration.name));
                 if (const auto node = declaration_node(declaration)) declared.push_back(*node);
             }
             check(declaration.body, scopes_.inside(declaration.symbol), declaration.span, declared);
@@ -384,7 +384,7 @@ private:
                 else if (form.declaration->kind == declaration_kind::object &&
                          !form.declaration->is_alias && !form.declaration->initializer.empty()) {
                     const auto& declared = *form.declaration;
-                    check_text(declared.initializer, point, {name_node(value.span.begin, declared.name)});
+                    check_text(declared.initializer, point, {name_ref(value.span.begin, declared.name)});
                 }
             }
             else if constexpr (std::is_same_v<form_type, statement::destructuring_form>) {
@@ -394,7 +394,7 @@ private:
                 for (const auto& parameter : form.parameters) {
                     auto declared = std::vector<cpp2_ref>{};
                     if (constructs_from_list(parameter)) {
-                        declared.push_back(name_node(parameter.value.name_span.begin, parameter.value.name));
+                        declared.push_back(name_ref(parameter.value.name_span.begin, parameter.value.name));
                     }
                     check_text(parameter.initializer, scopes_.at(parameter), declared);
                 }
@@ -707,7 +707,7 @@ private:
     [[nodiscard]] auto referent(const scope_entry& value) const -> std::optional<referred_text> {
         const auto* parameter = value.declared_parameter;
         const auto reference = [&](source_position begin, std::string_view name) {
-            const auto* type = type_at(name_node(begin, name));
+            const auto* type = type_at(name_ref(begin, name));
             return type != nullptr && type->reference;
         };
         const auto refers = [&](const cppfrontier::parameter& found) {
@@ -723,7 +723,7 @@ private:
                 if (&found.value != parameter) continue;
                 const auto point = scopes_.at(found);
                 if (const auto* range = comprehension_range(found.initializer,
-                        name_node(found.value.name_span.begin, found.value.name))) {
+                        name_ref(found.value.name_span.begin, found.value.name))) {
                     return referred_text{&found.initializer, point, false, range};
                 }
                 if (constructs_from_list(found) || !refers(found.value)) return std::nullopt;
@@ -759,7 +759,7 @@ private:
         if (data.kind != declaration_kind::object || data.is_alias || data.initializer.empty()) {
             return std::nullopt;
         }
-        if (const auto* range = comprehension_range(data.initializer, name_node(declaring.span.begin, data.name))) {
+        if (const auto* range = comprehension_range(data.initializer, name_ref(declaring.span.begin, data.name))) {
             return referred_text{&data.initializer, point, false, range};
         }
         if (!reference(declaring.span.begin, data.name)) return std::nullopt;

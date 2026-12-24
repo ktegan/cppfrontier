@@ -12,6 +12,7 @@
 #include "generated_members.hpp"
 #include "ir_walk.hpp"
 #include "mentions.hpp"
+#include "source_nodes.hpp"
 
 namespace cppfrontier {
 
@@ -205,15 +206,14 @@ auto piece_graph::collect_pieces() -> void {
         }
         for (; next != declarations_.end(); ++next) add_leaf(*next, path);
     }
-    definition_piece_ = std::vector<std::size_t>(definitions.size());
     for (std::size_t index = 0; index < definitions.size(); ++index) {
         const auto& chunk = definitions[index];
         const auto* defined = defines_entity(index) ? chunk.declaration : nullptr;
-        auto value = output_piece{defined == nullptr ? definition_leaf_[index] : defined,
-                                  paths_[index], {}, chunk.line, chunk.end_line, index};
-        definition_piece_[index] = add_piece(std::move(value),
+        auto value = output_piece{defined == nullptr ? infos_[index].leaf : defined,
+                                  infos_[index].path, {}, chunk.line, chunk.end_line, index};
+        infos_[index].piece = add_piece(std::move(value),
                                             {1, static_cast<std::uint32_t>(index), 0, 0});
-        if (defined != nullptr) defining_piece_.emplace(defined, definition_piece_[index]);
+        if (defined != nullptr) defining_piece_.emplace(defined, infos_[index].piece);
     }
     {
         auto directive_lines = std::set<std::uint32_t>{};
@@ -871,7 +871,7 @@ auto piece_graph::add_run_use_edges() -> void {
                 for (auto run = first_run_naming(defined->name, 0, at); run != dependency_graph::none;
                      run = first_run_naming(defined->name, pieces[run].end_line + 1, at)) {
                     if (naming.contains(run)) {
-                        add_edge(run, definition_piece_[index], binding_need::defined, true);
+                        add_edge(run, infos_[index].piece, binding_need::defined, true);
                         break;
                     }
                 }
@@ -883,7 +883,7 @@ auto piece_graph::add_run_use_edges() -> void {
                 ? first_run_calling(*defined)
                 : first_run_naming(defined->name, 0, line);
             if (run != dependency_graph::none) {
-                add_edge(run, definition_piece_[index], binding_need::defined, true);
+                add_edge(run, infos_[index].piece, binding_need::defined, true);
             }
             // And the first run after an object, when a cycle cuts the first.
             if (run == dependency_graph::none || pieces[run].line > line ||
@@ -892,7 +892,7 @@ auto piece_graph::add_run_use_edges() -> void {
             }
             if (const auto after = first_run_naming(defined->name, defined->span.end.line + 1, line);
                 after != dependency_graph::none) {
-                add_edge(after, definition_piece_[index], binding_need::defined, true);
+                add_edge(after, infos_[index].piece, binding_need::defined, true);
             }
         }
         for (std::size_t index = 0; index < pieces.size(); ++index) {
@@ -963,7 +963,7 @@ auto piece_graph::add_run_use_edges() -> void {
         }
     }
     for (std::size_t index = 0; index < definitions.size() && !instantiating.empty(); ++index) {
-        const auto* leaf = definition_leaf_[index];
+        const auto* leaf = infos_[index].leaf;
         const auto found = instantiating.find(leaf->name);
         if (found == instantiating.end() || leaf->template_parameters.empty() ||
             (!is_type(*leaf) && leaf->kind != declaration_kind::function)) {
@@ -971,7 +971,7 @@ auto piece_graph::add_run_use_edges() -> void {
         }
         for (const auto run : found->second) {
             if (pieces[run].line > leaf->span.end.line) {
-                add_edge(run, definition_piece_[index], binding_need::defined, true);
+                add_edge(run, infos_[index].piece, binding_need::defined, true);
             }
         }
     }
@@ -996,7 +996,6 @@ auto piece_graph::index_definitions() -> void {
         const auto& defined = *definitions[index].declaration;
         if (defined.kind == declaration_kind::object && defined.alias.empty()) objects_.push_back(index);
     }
-    member_names_of_ = std::vector<std::set<std::string>>(definitions.size());
     for (std::size_t index = 0; index < definitions.size(); ++index) {
         if (!defines_entity(index)) continue;
         auto free_uses = std::set<std::string>{};
@@ -1008,44 +1007,39 @@ auto piece_graph::index_definitions() -> void {
             if (use != name_use::member && use != name_use::ufcs && use != name_use::maybe_ufcs) {
                 free_uses.insert(std::move(name));
             }
-            else if (!known_member_call(*binding.name)) member_names_of_[index].insert(std::move(name));
+            else if (!known_member_call(*binding.name)) infos_[index].member_names.insert(std::move(name));
         }
-        for (const auto& name : free_uses) member_names_of_[index].erase(name);
+        for (const auto& name : free_uses) infos_[index].member_names.erase(name);
     }
-    operators_of_ = std::vector<operator_callees>(definitions.size());
-    certain_operators_of_ = std::vector<std::unordered_set<const ir_declaration*>>(definitions.size());
     for (std::size_t index = 0; index < definitions.size(); ++index) {
         if (defines_entity(index)) {
-            operators_of_[index] = operator_targets(*definitions[index].declaration, std::nullopt,
-                                                    &certain_operators_of_[index]);
+            infos_[index].operators = operator_targets(*definitions[index].declaration, std::nullopt,
+                                                    &infos_[index].certain_operators);
         }
     }
-    is_constant_ = std::vector<bool>(definitions.size(), false);
-    is_deduced_ = std::vector<bool>(definitions.size(), false);
     for (std::size_t index = 0; index < definitions.size(); ++index) {
         if (!defines_entity(index)) continue;
         const auto& defined = *definitions[index].declaration;
         if (defined.symbol != invalid_symbol) chunk_of_.emplace(defined.symbol, index);
-        is_constant_[index] = defined.kind == declaration_kind::object &&
+        infos_[index].is_constant = defined.kind == declaration_kind::object &&
             (!defined.alias.empty() || layout_.declared_at_definition.contains(&defined));
     }
-    for (const auto& [name, index] : deduced_) is_deduced_[index] = true;
+    for (const auto& [name, index] : deduced_) infos_[index].is_deduced = true;
     auto template_members = std::unordered_set<const ir_declaration*>{};
-    is_templated_ = std::vector<bool>(definitions.size(), false);
     for (std::size_t index = 0; index < definitions.size(); ++index) {
         if (!defines_entity(index)) continue;
         const auto& defined = *definitions[index].declaration;
-        const auto* leaf = definition_leaf_[index];
-        if (index == 0 || leaf != definition_leaf_[index - 1]) add_template_members(*leaf, false, template_members);
-        is_templated_[index] = !defined.template_parameters.empty() || is_function_template(defined) ||
+        const auto* leaf = infos_[index].leaf;
+        if (index == 0 || leaf != infos_[index - 1].leaf) add_template_members(*leaf, false, template_members);
+        infos_[index].is_templated = !defined.template_parameters.empty() || is_function_template(defined) ||
             template_members.contains(&defined);
     }
-    for (const auto& callees : operators_of_) {
-        for (const auto& name : callees.any_named) {
+    for (const auto& info : infos_) {
+        for (const auto& name : info.operators.any_named) {
             if (!deduced_operators_.try_emplace(name).second) continue;
             for (const auto* function : scan_.operators().named(name)) {
                 if (const auto found = chunk_of_.find(function->symbol);
-                    found != chunk_of_.end() && is_deduced_[found->second]) {
+                    found != chunk_of_.end() && infos_[found->second].is_deduced) {
                     deduced_operators_[name].push_back(found->second);
                 }
             }
@@ -1077,7 +1071,7 @@ auto piece_graph::add_definition_edges() -> void {
         for (const auto [other, possible] : waited) add_definition_edge(index, other, possible);
     }
     for (std::size_t each = 1; each < objects_.size(); ++each) {
-        add_edge(definition_piece_[objects_[each]], definition_piece_[objects_[each - 1]], std::nullopt);
+        add_edge(infos_[objects_[each]].piece, infos_[objects_[each - 1]].piece, std::nullopt);
     }
 }
 
@@ -1196,7 +1190,7 @@ auto piece_graph::break_dependency_cycles() -> void {
             if (pieces[node].is_operator_set()) continue;
             auto cut = std::vector<std::size_t>{};
             for (const auto id : value.needs(node)) {
-                if (soft_[id] && !value.edge_at(id).removed && in_cycle.contains(value.edge_at(id).to)) {
+                if (const auto& edge = value.edge_at(id); edge.soft && !edge.removed && in_cycle.contains(edge.to)) {
                     cut.push_back(id);
                 }
             }
@@ -1212,8 +1206,8 @@ auto piece_graph::break_dependency_cycles() -> void {
                 for (const auto each : set_edges) {
                     const auto& edge = value.edge_at(each);
                     if (edge.removed) continue;
-                    if (soft_[each] && in_cycle.contains(edge.to)) callees.push_back(edge.to);
-                    else add_edge(node, edge.to, edge_needs_[each], soft_[each]);
+                    if (edge.soft && in_cycle.contains(edge.to)) callees.push_back(edge.to);
+                    else add_edge(node, edge.to, edge.need, edge.soft);
                 }
             }
             for (const auto to : callees) {
@@ -1300,7 +1294,7 @@ auto piece_graph::break_dependency_cycles() -> void {
         auto used = std::array<bool, 4>{};
         for (const auto id : cycle) {
             static constexpr const char* need_names[] = {"declared", "complete", "defined"};
-            const auto need = edge_needs_[id];
+            const auto need = graph_.edge_at(id).need;
             used[need ? static_cast<std::size_t>(*need) : 3] = true;
             if (id != cycle.front()) message += ", which";
             message += need ? " needs " + describe(graph_.edge_at(id).to) + " " +
@@ -1751,8 +1745,7 @@ auto piece_graph::add_definitions(const ir_declaration& leaf, const std::vector<
         definitions.push_back({leaf.span.begin.line, std::move(text), leaf.span.end.line, &leaf});
     }
     for (auto index = first; index < definitions.size(); ++index) {
-        paths_.push_back(path);
-        definition_leaf_.push_back(&leaf);
+        infos_.push_back({.path = path, .leaf = &leaf});
     }
 }
 
@@ -1809,9 +1802,7 @@ auto piece_graph::add_leaf(const ir_declaration& leaf, std::vector<const ir_decl
 auto piece_graph::add_edge(std::size_t from, std::size_t to, std::optional<binding_need> need,
                   bool weak) -> void {
     if (from == to || to == dependency_graph::none) return;
-    static_cast<void>(graph_.add_edge(from, to));
-    soft_.push_back(weak);
-    edge_needs_.push_back(need);
+    graph_.add_edge(from, to, need, weak);
 }
 
 auto piece_graph::named_calls(const ir_declaration& declaration) const -> call_map {
@@ -2290,7 +2281,7 @@ auto piece_graph::bound_waits(std::size_t index, const ir_declaration& defined,
                                                : called_overloads(function, *name, calls);
         for (const auto* overload : overloads) {
             if (const auto other = chunk(overload);
-                other != dependency_graph::none && is_deduced_[other]) {
+                other != dependency_graph::none && infos_[other].is_deduced) {
                 add(other, overloads.size() > 1);
             }
         }
@@ -2303,7 +2294,7 @@ auto piece_graph::bound_waits(std::size_t index, const ir_declaration& defined,
         }
         for (const auto* constructor : scopes_.declared(named->inner, "operator=")) {
             if (const auto other = chunk(constructor);
-                other != dependency_graph::none && is_deduced_[other]) {
+                other != dependency_graph::none && infos_[other].is_deduced) {
                 add(other);
             }
         }
@@ -2315,7 +2306,7 @@ auto piece_graph::bound_waits(std::size_t index, const ir_declaration& defined,
         else if (target.kind == kind::type) wait_constructors(target);
         else if (target.kind == kind::object && constants_) {
             if (const auto other = chunk(&target);
-                other != dependency_graph::none && is_constant_[other]) {
+                other != dependency_graph::none && infos_[other].is_constant) {
                 add(other);
             }
         }
@@ -2389,13 +2380,13 @@ auto piece_graph::bound_waits(std::size_t index, const ir_declaration& defined,
     for (const auto& binding : bindings_.of(defined.symbol)) wait_binding(binding);
     // A function's calls of its own name may call its other overloads.
     for (const auto& binding : bindings_.uses_of_itself(defined.symbol)) wait_binding(binding);
-    for (const auto* function : operators_of_[index].functions) {
+    for (const auto* function : infos_[index].operators.functions) {
         if (const auto found = chunk_of_.find(function->symbol);
-            found != chunk_of_.end() && is_deduced_[found->second]) {
-            add(found->second, !certain_operators_of_[index].contains(function));
+            found != chunk_of_.end() && infos_[found->second].is_deduced) {
+            add(found->second, !infos_[index].certain_operators.contains(function));
         }
     }
-    for (const auto& name : operators_of_[index].any_named) {
+    for (const auto& name : infos_[index].operators.any_named) {
         for (const auto other : deduced_operators_.at(name)) add(other, true);
     }
 }
@@ -2409,12 +2400,12 @@ auto piece_graph::bound_waits(std::size_t index, const ir_declaration& defined,
 // used.
 auto piece_graph::add_definition_edge(std::size_t index, std::size_t other, bool possible) -> void {
     const auto& defined = *definitions[other].declaration;
-    add_edge(definition_piece_[index], definition_piece_[other], binding_need::defined,
+    add_edge(infos_[index].piece, infos_[other].piece, binding_need::defined,
              defined.kind == declaration_kind::function &&
-                 (is_templated_[index] ||
-                  ((possible || member_names_of_[index].contains(defined.name) ||
+                 (infos_[index].is_templated ||
+                  ((possible || infos_[index].member_names.contains(defined.name) ||
                     !deduces_result_type(defined)) &&
-                   !certain_operators_of_[index].contains(&defined))));
+                   !infos_[index].certain_operators.contains(&defined))));
 }
 
 auto piece_graph::qualified_space(const std::vector<const ir_declaration*>& path, std::size_t size)

@@ -8,6 +8,7 @@
 #include "generated_members.hpp"
 #include "ir_walk.hpp"
 #include "lowering.hpp"
+#include "source_nodes.hpp"
 
 namespace cppfrontier {
 
@@ -1812,86 +1813,6 @@ auto program_layout::named_with_aliases(const ir_declaration& declaration) const
         }
     }
     return named;
-}
-
-
-rendered_names::rendered_names(const cpp1_neighbors& neighbors, const scope_model& scopes,
-                               const declaration_bindings& bindings,
-                               const function_expressions& expressions)
-    : neighbors_{neighbors}, scopes_{scopes}, bindings_{bindings}, expressions_{expressions} {}
-
-auto rendered_names::names_in(const line_text& rendered) const -> std::set<std::string> {
-    auto names = std::set<std::string>{};
-    for (const auto& piece : rendered.pieces()) {
-        const auto& text = piece.text;
-        // Whether the word at hand is qualified by `cpp2::`, a runtime name
-        // such as `cpp2::impl::in`, which no declaration names.
-        auto runtime = false;
-        for (std::size_t at = 0; at < text.size();) {
-            // A literal or comment names nothing.
-            if (const auto lexeme = detail::lexeme_at(text, at);
-                lexeme.kind != detail::lexeme_kind::none) {
-                at = std::max(lexeme.end, at + 1);
-                continue;
-            }
-            const auto first = static_cast<unsigned char>(text[at]);
-            if (!std::isalnum(first) && first != '_') {
-                ++at;
-                continue;
-            }
-            auto end = at;
-            while (end < text.size() &&
-                   (std::isalnum(static_cast<unsigned char>(text[end])) || text[end] == '_')) {
-                ++end;
-            }
-            const auto qualified = at >= 3 && text.compare(at - 2, 2, "::") == 0 &&
-                (detail::is_identifier_continue(text[at - 3]) || text[at - 3] == '>');
-            const auto word = std::string_view{text}.substr(at, end - at);
-            runtime = qualified ? runtime : word == "cpp2";
-            if (!std::isdigit(first) && !(qualified && runtime)) {
-                const auto name = std::string_view{text}.substr(at, end - at);
-                if (const auto found = expressions_.source_names().find(name);
-                    found != expressions_.source_names().end()) {
-                    names.insert(found->second.begin(), found->second.end());
-                }
-                else names.emplace(name);
-                // `cpp2_class` renders the name `class`.
-                if (constexpr auto escape = std::string_view{"cpp2_"};
-                    name.starts_with(escape) && is_escapable_cpp1_name(name.substr(escape.size()))) {
-                    names.emplace(name.substr(escape.size()));
-                }
-            }
-            at = end;
-        }
-    }
-    // A macro names the words of its definition.
-    neighbors_.add_macro_words(names);
-    return names;
-}
-
-auto rendered_names::own_names(const ir_declaration& declaration) const
-    -> std::set<std::string> {
-    auto names = std::set<std::string>{declaration.name};
-    if (is_type(declaration)) {
-        for (const auto& member : declaration.members) names.insert(member.name);
-    }
-    // A name qualified as another declaration's, `::k` or `n::k`, in the
-    // text of `declaration` or of a declaration nested in it.
-    const auto erase_qualified = [&](const ir_declaration& value) {
-        for (const auto& binding : bindings_.of(value.symbol)) {
-            const auto& name = binding.name->name;
-            const auto last = name.rfind("::");
-            const auto* target = binding.name->found;
-            if (last == std::string::npos ||
-                (target != nullptr && scopes_.enclosing_namespace(target->scope) != target->scope)) {
-                continue;
-            }
-            names.erase(name.substr(last + 2));
-        }
-    };
-    erase_qualified(declaration);
-    ir_detail::visit_declarations(declaration.members, erase_qualified);
-    return names;
 }
 
 type_heads::type_heads(const ir_program& program, const program_layout& layout,

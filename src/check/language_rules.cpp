@@ -1,6 +1,7 @@
 // The safety checks of language rules: argument markers, initialization order,
 // captures, namespace names, deduced lists, references and object names.
 
+#include "../interpolation.hpp"
 #include "safety_detail.hpp"
 
 namespace cppfrontier::safety_detail {

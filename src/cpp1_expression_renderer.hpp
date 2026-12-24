@@ -208,10 +208,6 @@ struct cpp1_expression_options {
 [[nodiscard]] auto render_cpp1_type_expression(const type_id& type,
                                                cpp1_expression_options options) -> std::string;
 
-// Whether `type` is a known integer type: a Cpp2 or Cpp1 fundamental integer
-// spelling (not `bool` or a wide character type), or a `<cstdint>` name such
-// as `std::int64_t` or `std::size_t`, possibly `const`. Pointers are not.
-[[nodiscard]] auto is_integer_type(const type_id& type) -> bool;
 
 // Each item of `expression` when it is a list `(a, b, ...)` (see `whole_list`),
 // else the whole expression.
@@ -291,35 +287,6 @@ auto qualify_dependent_types(type_id& type, const scope_model& scopes, scope_poi
                                   const lowering_context* context, bool expressions = false)
     -> void;
 
-struct interpolation final {
-    std::string expression;
-    std::optional<std::string> format;
-};
-// The interpolations `(expr)$` and `(expr:format)$` in a string literal token, in order.
-[[nodiscard]] auto read_interpolations(std::string_view literal) -> std::vector<interpolation>;
-// The expressions of the interpolations in a string literal token, in order.
-[[nodiscard]] auto interpolated_expressions(std::string_view literal) -> std::vector<std::string>;
-// The expressions of the interpolations in string token `token` of `text`,
-// parsed, each beginning where its piece of the literal is when `text` knows
-// where it is written, so that they read the name table as other text does.
-[[nodiscard]] auto interpolated_texts(const expression_text& text, std::size_t token)
-    -> std::vector<expression_text>;
-// The offset in `literal` of the character at `offset` in the interpolated
-// expression `ordinal` of `interpolated_expressions(literal)`.
-[[nodiscard]] auto interpolated_offset(std::string_view literal, std::size_t ordinal,
-                                       std::size_t offset) -> std::size_t;
-// The offset in `literal` of the character `extra` characters into token
-// `token` of `parsed`, the interpolated expression `ordinal` of
-// `interpolated_expressions(literal)`.
-[[nodiscard]] auto interpolated_token_offset(std::string_view literal, std::size_t ordinal,
-                                             const expression_text& parsed, std::size_t token,
-                                             std::size_t extra = 0) -> std::size_t;
-// The offset in `literal` and the size of the token that `path` names in its
-// interpolations, as a mention's path does: an interpolation's ordinal and a
-// token of its expression, then the same for a string literal token there.
-[[nodiscard]] auto interpolated_path_offset(std::string_view literal,
-                                            std::span<const std::size_t> path)
-    -> std::optional<std::pair<std::size_t, std::size_t>>;
 // Whether the subject `node` of an `is` or `inspect` is visibly a type at
 // `point`, which makes `node is X` a compile-time query on the type.
 [[nodiscard]] auto is_type_subject(const std::vector<expression_token>& tokens,
@@ -338,13 +305,6 @@ struct interpolation final {
                                               const expression& value,
                                               const scope_model* scopes, scope_point point)
     -> bool;
-// Whether `value` is a constant whose narrowing `T{x}` checks by its value: a
-// literal, possibly grouped or signed, `true`, `false` or `nullptr`, a
-// `sizeof`, `sizeof...` or `alignof`, a name of an object declared with `==`
-// or of a value template parameter, or a binary operation on these.
-[[nodiscard]] auto is_constant_value(const std::vector<expression_token>& tokens,
-                                     const expression& value, const scope_model* scopes,
-                                     scope_point point) -> bool;
 // Whether the expression `:T = x`, with `T` the `type` and `x` the one value
 // `value`, is `cpp2::impl::braced<T>(x)`: where `initializes_through_braced`,
 // and, for an `x` that is not a literal or a list, where `T` may be a Cpp1
@@ -360,11 +320,6 @@ struct interpolation final {
                                                     const expression& value,
                                                     const scope_model* scopes, scope_point point)
     -> bool;
-// Whether `name` is a Cpp2 support name such as `finally`, which Cpp1 spells `cpp2::finally`.
-[[nodiscard]] auto is_cpp2_support_name(std::string_view name) -> bool;
-// Whether `name` renders as `cpp2::name` in an expression: a support name, and
-// with `checked-arithmetic` a `wrapping_*` helper. Declaring one is an error.
-[[nodiscard]] auto is_cpp2_support_name(std::string_view name, bool checked_arithmetic) -> bool;
 
 // `text`, copied from source line `line`, between the marks that place it on
 // that line; unchanged if `line` is 0.
@@ -378,12 +333,5 @@ struct interpolation final {
 // breaks it keeps in a raw string, or nothing.
 [[nodiscard]] auto lines_back(std::string_view copy) -> std::string;
 
-// The operator between operands `index - 1` and `index` of the binary `node`,
-// as one string: `>=` may be lexed as `>` `=`.
-[[nodiscard]] auto binary_operator(const std::vector<expression_token>& tokens,
-                                   const expression& node, std::size_t index) -> std::string;
-// The kind of a comparison operator in a chain: 'l' for `<` and `<=`, 'g' for
-// `>` and `>=`, 'e' for `==`, 'n' for `!=`, or '\0' for another operator.
-[[nodiscard]] auto comparison_kind(std::string_view op) noexcept -> char;
 
 }

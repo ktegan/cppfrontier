@@ -1,12 +1,15 @@
 #include "cpp1_expression_renderer.hpp"
 #include "chain.hpp"
 #include "declaration_bindings.hpp"
+#include "expression_queries.hpp"
+#include "interpolation.hpp"
 #include "known_types.hpp"
 #include "brackets.hpp"
 #include "cpp1_text.hpp"
 #include "ir_walk.hpp"
 #include "generated_members.hpp"
 #include "lowering_detail.hpp"
+#include "source_nodes.hpp"
 
 #include <cppfrontier/ast.hpp>
 #include <cppfrontier/decisions.hpp>
@@ -113,23 +116,6 @@ auto macro_argument(std::string text, macro_lines& lines) -> std::string {
     return comma ? "(" + text + ")" : text;
 }
 
-constexpr std::array support_names{
-    std::string_view{"unchecked_narrow"}, std::string_view{"unchecked_cast"},
-    std::string_view{"unchecked_cmp_less"}, std::string_view{"unchecked_cmp_less_eq"},
-    std::string_view{"unchecked_cmp_greater"},
-    std::string_view{"unchecked_cmp_greater_eq"}, std::string_view{"unchecked_div"},
-    std::string_view{"unchecked_dereference"}, std::string_view{"unchecked_subscript"},
-    std::string_view{"unchecked_offset"}, std::string_view{"unchecked_difference"},
-    std::string_view{"finally"}, std::string_view{"cpp1_ref"},
-    std::string_view{"cpp1_rvalue_ref"},
-};
-
-// Support names of `-checked-arithmetic`.
-constexpr std::array wrapping_names{
-    std::string_view{"wrapping_add"}, std::string_view{"wrapping_sub"},
-    std::string_view{"wrapping_mul"},
-};
-
 // Whether the Cpp1 type `type` is arithmetic, so that a constant converts to it
 // without narrowing only before it is forwarded: a fundamental type, a Cpp2
 // alias, or a `<cstdint>` or `<cstddef>` alias, qualified or not.
@@ -182,58 +168,12 @@ auto is_integer_literal(std::string_view text) -> bool {
 
 }  // namespace
 
-// Whether `type` is a known integer type: a Cpp2 or Cpp1 fundamental integer
-// spelling (not `bool` or a wide character type), or a `<cstdint>` name such
-// as `std::int64_t` or `std::size_t`, possibly `const`. Pointers are not.
-auto is_integer_type(const type_id& type) -> bool {
-    if (pointer_depth(type) != 0) return false;
-    const auto& core = type.core();
-    auto text = std::string_view{core.text};
-    if (core.kind == type_kind::fundamental) {
-        if (const auto cpp1 = cpp1_fundamental_spelling(text); !cpp1.empty()) text = cpp1;
-        if (text == "size_t") return true;
-    }
-    else if (core.kind != type_kind::name) {
-        return false;
-    }
-    if (text.starts_with("std::")) text.remove_prefix(5);
-    static constexpr auto cstdint_names = std::array<std::string_view, 14>{
-        "int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t", "uint32_t",
-        "uint64_t", "size_t", "ptrdiff_t", "intptr_t", "uintptr_t", "intmax_t", "uintmax_t"};
-    if (std::find(cstdint_names.begin(), cstdint_names.end(), text) != cstdint_names.end()) {
-        return true;
-    }
-    if (core.kind != type_kind::fundamental) return false;
-    auto words = 0;
-    for (auto position = std::size_t{0}; position < text.size();) {
-        const auto end = std::min(text.find(' ', position), text.size());
-        if (!is_cpp1_fundamental_word(text.substr(position, end - position)) ||
-            text.substr(position, end - position) == "double") {
-            return false;
-        }
-        ++words;
-        position = end + 1;
-    }
-    return words > 0;
-}
-
 namespace {
 
 // Whether the number token `text` is an integer literal, including a hexadecimal
 // or binary one.
 auto is_integer_literal_token(std::string_view text) -> bool {
     return detail::integer_literal_suffix(text).has_value();
-}
-
-// The expression that the ordinary-string interpolation text [begin, end) spells.
-auto unescape_interpolation(std::string_view literal, std::size_t begin, std::size_t end)
-    -> std::string {
-    auto chunk = std::string{};
-    detail::read_interpolation(literal, begin, end, false, [&](char value, std::size_t, bool) {
-        chunk += value;
-        return false;
-    });
-    return chunk;
 }
 
 // `expression` with each comment replaced by a space: a line comment in an
@@ -325,9 +265,6 @@ auto format_argument(std::string_view spec) -> std::string {
     }
     return result + "}\"";
 }
-
-auto is_literal_value(const std::vector<expression_token>& tokens, const expression& value,
-                      const scope_model* scopes, scope_point point) -> bool;
 
 class tree_renderer final {
 public:
@@ -727,12 +664,12 @@ private:
             : node_kind::expression);
         // A token standing for other source text, such as a capture's, is an idiom's.
         if (node && rewritten_at(index) == nullptr &&
-            !lowering_detail::written_at(node->span, spelled(index))) {
+            !written_at(node->span, spelled(index))) {
             node.reset();
             // The name of a capture `(e)$` after `is` or `as`, which keeps its parentheses.
             const auto open = index > 0 && token(index - 1) == "(" && token(index + 1) == ")"
                 ? located_tokens()->position_of(index - 1) : std::nullopt;
-            if (const auto span = open ? lowering_detail::parenthesized_capture(*open) : std::nullopt) {
+            if (const auto span = open ? parenthesized_capture(*open) : std::nullopt) {
                 node = cpp2_ref{0, *span, node_kind::capture};
             }
         }
@@ -1577,7 +1514,7 @@ private:
         // by `token_text`.
         if (tagged && node.last == node.first + 1 &&
             (rewritten_at(node.first) != nullptr ||
-             !lowering_detail::written_at(tagged->span, spelled(node.first)) ||
+             !written_at(tagged->span, spelled(node.first)) ||
              last_use_at(node.first) != nullptr)) {
             tagged.reset();
         }
@@ -2683,10 +2620,7 @@ private:
             return std::nullopt;
         }
         const auto* bound = binding(member.first);
-        if (bound != nullptr && bound->call.kind != cppfrontier::call_kind::none) {
-            if (options_.lowering().call_shadow != nullptr) shadow_call(node, member, bound->call);
-            return bound->call;
-        }
+        if (bound != nullptr && bound->call.kind != cppfrontier::call_kind::none) return bound->call;
         if (options_.scopes == nullptr) return std::nullopt;
         if (!options_.point.valid()) return member_call{cppfrontier::call_kind::ufcs};
         return decided_call(node);
@@ -2707,32 +2641,6 @@ private:
             return std::pair{node.children.size(), static_cast<std::size_t>(expansions)};
         };
         return decide_member_call(site, *options_.scopes, options_.point);
-    }
-
-    // Compares the name table's decision `bound` for the call `node` with
-    // `decide_member_call`'s at `point`, for the binding shadow check.
-    auto shadow_call(const expression& node, const expression& member,
-                     const member_call& bound) const -> void {
-        if (options_.scopes == nullptr || !options_.point.valid()) return;
-        const auto decided = decided_call(node);
-        static constexpr const char* kinds[] = {"none", "member", "ufcs", "free"};
-        const auto at = source_->position_of(member.first);
-        const auto hidden = [&](const member_call& call) {
-            return call.hidden == nullptr ? std::string{}
-                                          : " " + hidden_function_name(*call.hidden, *options_.scopes);
-        };
-        const auto here = options_.scopes->at(*at);
-        const auto point = here.scope != options_.point.scope ||
-            here.ordinal != options_.point.ordinal;
-        auto line = std::to_string(at->line) + ":" + std::to_string(at->column) + ": call_kind: " +
-            (options_.member_calls ? "member-calls" : "body") + ": " +
-            kinds[static_cast<int>(decided.kind)] + hidden(decided) + "->" +
-            kinds[static_cast<int>(bound.kind)] + hidden(bound) + " '" +
-            std::string{token(member.first)} + "': ";
-        options_.lowering().call_shadow->push_back(line + (decided.kind == bound.kind &&
-                                                       decided.hidden == bound.hidden
-                                                   ? "agree"
-                                               : point ? "differs point" : "differs"));
     }
 
     // The receiver `x` of a call `x.f(args)`, through parentheses.
@@ -3577,7 +3485,7 @@ private:
                 // A later `(x)` assigns as any other target's does,
                 // `cpp2::impl::assign_one(x.value(), x)`.
                 if (reassigned && value.kind == expression_kind::group && !is_list_value(value) &&
-                    !is_literal_value(*tokens_, value, options_.scopes, options_.point)) {
+                    !is_constant_value(*tokens_, value, options_.scopes, options_.point)) {
                     return "cpp2::impl::assign_one(" + name + ".value(), " +
                         operator_line_breaks(node, 1) + inner(value) + ")";
                 }
@@ -3601,7 +3509,7 @@ private:
                 // initializes it in place, either of which needs no copy or move
                 // constructor.
                 const auto constant = !reassigned && !parameter->type.empty() &&
-                    !is_arithmetic_type(parameter->type) && is_literal_value(*tokens_, value, options_.scopes, options_.point);
+                    !is_arithmetic_type(parameter->type) && is_constant_value(*tokens_, value, options_.scopes, options_.point);
                 if (!parameter->type.empty() && (value.kind == expression_kind::group || constant ||
                         (is_arithmetic_type(parameter->type) && !reassigned))) {
                     text = "std::type_identity_t<" +
@@ -3658,7 +3566,7 @@ private:
                     : "{ " + inner(value) + " }";
             }
             else if (type != nullptr ||
-                     !is_literal_value(*tokens_, value, options_.scopes, options_.point)) {
+                     !is_constant_value(*tokens_, value, options_.scopes, options_.point)) {
                 return "cpp2::impl::assign_one(" + texts[0] + ", " + inner(value) + ")";
             }
             else {
@@ -4187,274 +4095,7 @@ auto with_body_expressions(type_id type, const cpp1_expression_options& options)
     return type;
 }
 
-auto read_interpolations(std::string_view literal) -> std::vector<interpolation> {
-    auto result = std::vector<interpolation>{};
-    const auto raw = literal.starts_with("$R\"");
-    for (const auto& [open, close] : detail::scan_interpolations(literal).parts) {
-        const auto text = raw ? std::string{literal.substr(open + 1, close - open - 1)}
-                              : unescape_interpolation(literal, open + 1, close);
-        const auto [expression, format] = detail::split_interpolation(text);
-        result.push_back({std::string{expression},
-                          format ? std::optional<std::string>{*format} : std::nullopt});
-    }
-    return result;
-}
-
-auto interpolated_expressions(std::string_view literal) -> std::vector<std::string> {
-    auto result = std::vector<std::string>{};
-    for (auto& part : read_interpolations(literal)) result.push_back(std::move(part.expression));
-    return result;
-}
-
 namespace {
-
-// `parsed`, an interpolation of a literal whose captures `x$` are written as
-// their names, located where `place`, the interpolation as written, is: each
-// capture's name stands for the capture. Unlocated when they differ otherwise.
-auto located_captures(expression_text parsed, const expression_text& place) -> expression_text {
-    const auto spelled = [](const expression_token& value) -> const std::string& {
-        return value.spelling.empty() ? value.text : value.spelling;
-    };
-    auto rewritten = std::vector<rewritten_token>{};
-    // The columns the names make the text shorter by, on the line it reads.
-    auto shift = std::int64_t{0};
-    auto shift_line = std::uint32_t{0};
-    auto at = std::size_t{0};
-    for (auto index = std::size_t{0}; index < parsed.tokens.size(); ++index, ++at) {
-        if (!place.begin || at >= place.tokens.size()) return parsed;
-        auto& value = parsed.tokens[index];
-        const auto& first = place.tokens[at];
-        if (first.line != shift_line) {
-            shift = 0;
-            shift_line = first.line;
-        }
-        value.line = first.line;
-        value.column = static_cast<std::uint32_t>(first.column - shift);
-        if (value.text == first.text) continue;
-        auto last = at;
-        while (last < place.tokens.size() && !place.tokens[last].text.ends_with('$')) ++last;
-        if (value.kind != expression_token_kind::identifier || last == place.tokens.size() ||
-            place.tokens[last].line != first.line) {
-            return parsed;
-        }
-        const auto begin = place.position_of(at);
-        auto end = place.position_of(last);
-        if (!begin || !end) return parsed;
-        end->column += static_cast<std::uint32_t>(spelled(place.tokens[last]).size());
-        auto written = std::string{};
-        for (auto part = at; part <= last; ++part) {
-            written += (part == at ? "" : place.tokens[part].leading) + spelled(place.tokens[part]);
-        }
-        shift += static_cast<std::int64_t>(end->column - begin->column) -
-            static_cast<std::int64_t>(value.text.size());
-        rewritten.push_back({index, {*begin, *end}, std::move(written)});
-        at = last;
-    }
-    if (at != place.tokens.size()) return parsed;
-    parsed.begin = place.begin;
-    parsed.rewritten = std::move(rewritten);
-    return parsed;
-}
-
-}
-
-auto interpolated_texts(const expression_text& text, std::size_t token)
-    -> std::vector<expression_text> {
-    // A literal written otherwise, whose interpolations name captures.
-    if (const auto* rewritten = text.rewritten_at(token)) {
-        auto written = expression_text{.grammar = text.grammar};
-        written.tokens.push_back(text.tokens[token]);
-        auto& literal = written.tokens.back();
-        literal.text = rewritten->written;
-        literal.spelling.clear();
-        literal.leading.clear();
-        literal.line = 0;
-        literal.column = 0;
-        written.begin = rewritten->span.begin;
-        const auto places = interpolated_texts(written, 0);
-        auto result = std::vector<expression_text>{};
-        for (const auto& expression : interpolated_expressions(text.tokens[token].text)) {
-            auto parsed = parse_expression_text(expression, text.grammar);
-            const auto ordinal = result.size();
-            result.push_back(ordinal < places.size() ? located_captures(std::move(parsed), places[ordinal])
-                                                     : std::move(parsed));
-        }
-        return result;
-    }
-    const auto& value = text.tokens[token];
-    const auto& literal = value.text;
-    const auto begin = text.position_of(token);
-    auto result = std::vector<expression_text>{};
-    const auto parts = detail::scan_interpolations(literal).parts;
-    const auto expressions = interpolated_expressions(literal);
-    // A literal in an interpolation is written with a backslash before each
-    // character that an enclosing literal escapes, once for each such literal:
-    // `written_at` maps each offset of `literal` to where it is written.
-    const auto& written = value.spelling.empty() ? literal : value.spelling;
-    auto written_at = std::vector<std::size_t>(written.size() + 1);
-    std::iota(written_at.begin(), written_at.end(), std::size_t{0});
-    for (auto spelled = written; spelled.size() > literal.size();) {
-        auto unescaped = std::string{};
-        auto at = std::vector<std::size_t>{};
-        for (auto index = std::size_t{0}; index < spelled.size(); ++index) {
-            if (spelled[index] == '\\' && index + 1 < spelled.size()) ++index;
-            unescaped += spelled[index];
-            at.push_back(written_at[index]);
-        }
-        at.push_back(written.size());
-        if (unescaped.size() == spelled.size()) break;
-        spelled = std::move(unescaped);
-        written_at = std::move(at);
-    }
-    // The source position of offset `offset` of `literal`, read in order.
-    auto position = begin.value_or(source_position{});
-    auto read = std::size_t{0};
-    const auto position_at = [&](std::size_t offset) {
-        const auto to = written_at[std::min(offset, written_at.size() - 1)];
-        for (; read < to; ++read) {
-            if (written[read] == '\n') position = {position.line + 1, 1};
-            else ++position.column;
-        }
-        return position;
-    };
-    const auto raw = literal.starts_with("$R\"");
-    for (auto ordinal = std::size_t{0}; ordinal < parts.size(); ++ordinal) {
-        auto& parsed = result.emplace_back(parse_expression_text(expressions[ordinal], text.grammar));
-        if (!begin) continue;
-        const auto [open, close] = parts[ordinal];
-        const auto start = position_at(open + 1);
-        parsed.begin = start;
-        // Each token begins where its first character is written, and a
-        // string literal written otherwise than its text keeps that spelling.
-        auto origin = std::vector<std::size_t>{};
-        detail::read_interpolation(literal, open + 1, close, raw,
-            [&](char, std::size_t offset, bool) {
-                origin.push_back(offset);
-                return false;
-            });
-        origin.push_back(close);
-        auto offset = std::size_t{0};
-        for (auto& part : parsed.tokens) {
-            offset += part.leading.size();
-            const auto at = position_at(origin[std::min(offset, origin.size() - 1)]);
-            part.line = at.line - start.line;
-            part.column = part.line == 0 ? at.column - start.column : at.column - 1;
-            const auto from = read;
-            offset += (part.spelling.empty() ? part.text : part.spelling).size();
-            position_at(origin[std::min(offset, origin.size() - 1)]);
-            if (part.kind == expression_token_kind::string && part.spelling.empty() &&
-                written.compare(from, read - from, part.text) != 0) {
-                part.spelling = written.substr(from, read - from);
-            }
-        }
-    }
-    return result;
-}
-
-auto interpolated_offset(std::string_view literal, std::size_t ordinal, std::size_t offset)
-    -> std::size_t {
-    const auto [open, close] = detail::scan_interpolations(literal).parts.at(ordinal);
-    if (literal.starts_with("$R\"")) return open + 1 + offset;
-    auto read = std::size_t{0};
-    const auto at = detail::read_interpolation(literal, open + 1, close, false,
-        [&](char, std::size_t, bool) { return read++ == offset; });
-    return at == std::string_view::npos ? close : at;
-}
-
-auto interpolated_token_offset(std::string_view literal, std::size_t ordinal,
-                               const expression_text& parsed, std::size_t token,
-                               std::size_t extra) -> std::size_t {
-    auto at = extra;
-    for (auto index = std::size_t{0}; index <= token && index < parsed.tokens.size(); ++index) {
-        const auto& value = parsed.tokens[index];
-        at += value.leading.size();
-        if (index < token) at += (value.spelling.empty() ? value.text : value.spelling).size();
-    }
-    return interpolated_offset(literal, ordinal, at);
-}
-
-auto interpolated_path_offset(std::string_view literal, std::span<const std::size_t> path)
-    -> std::optional<std::pair<std::size_t, std::size_t>> {
-    if (path.size() < 2) return std::nullopt;
-    const auto nested = interpolated_expressions(literal);
-    if (path[0] >= nested.size()) return std::nullopt;
-    const auto parsed = expression_text{.tokens = expression_tokens(nested[path[0]])};
-    if (path[1] >= parsed.tokens.size()) return std::nullopt;
-    const auto& value = parsed.tokens[path[1]];
-    auto inner = std::pair{std::size_t{0}, value.text.size()};
-    if (path.size() > 2) {
-        const auto found = interpolated_path_offset(value.text, path.subspan(2));
-        if (!found) return std::nullopt;
-        inner = *found;
-    }
-    return std::pair{interpolated_token_offset(literal, path[0], parsed, path[1], inner.first),
-                     inner.second};
-}
-
-namespace {
-
-// Whether `value` is a literal, possibly grouped or signed, `true`, `false`
-// or `nullptr`, a `sizeof`, `sizeof...` or `alignof`, a name of an object
-// declared with `==` or of a value template parameter, or a binary operation
-// on these: a constant, whose narrowing `T{x}` checks by its value.
-auto is_literal_value(const std::vector<expression_token>& tokens, const expression& value,
-                      const scope_model* scopes, scope_point point) -> bool {
-    const auto* node = &value;
-    while ((node->kind == expression_kind::group || node->kind == expression_kind::sequence) &&
-           node->children.size() == 1) {
-        node = &node->children.front();
-    }
-    if (node->kind == expression_kind::prefix && node->children.size() == 1 &&
-        node->children.front().first == node->first + 1 &&
-        (tokens[node->first].text == "-" || tokens[node->first].text == "+")) {
-        node = &node->children.front();
-    }
-    if (node->kind == expression_kind::literal) return true;
-    if (node->kind == expression_kind::binary) {
-        return std::ranges::all_of(node->children, [&](const expression& operand) {
-            return is_literal_value(tokens, operand, scopes, point);
-        });
-    }
-    if (tokens[node->first].text == "sizeof" || tokens[node->first].text == "alignof") {
-        auto open = node->first + 1;
-        if (open < node->last && tokens[open].text == "...") ++open;
-        if (open >= node->last || tokens[open].text != "(") return false;
-        auto depth = 0;
-        for (auto at = open; at < node->last; ++at) {
-            if (tokens[at].text == "(") ++depth;
-            if (tokens[at].text == ")" && --depth == 0) return at + 1 == node->last;
-        }
-        return false;
-    }
-    // A call of a function declared with `==`, every overload of it, with
-    // constant arguments.
-    if (node->kind == expression_kind::call && scopes != nullptr && point.valid() &&
-        node->children.front().kind == expression_kind::name) {
-        const auto& callee = node->children.front();
-        auto name = std::string{};
-        for (auto at = callee.first; at < callee.last; ++at) name += tokens[at].text;
-        const auto overloads = scopes->lookup_overloads(name, point);
-        return !overloads.empty() &&
-            std::ranges::all_of(overloads, [](const auto* entry) {
-                return entry->is_constexpr_function;
-            }) &&
-            std::ranges::all_of(std::span{node->children}.subspan(1), [&](const expression& argument) {
-                return is_literal_value(tokens, argument, scopes, point);
-            });
-    }
-    if (node->kind != expression_kind::name) return false;
-    if (scopes != nullptr && point.valid()) {
-        auto name = std::string{};
-        for (auto at = node->first; at < node->last; ++at) name += tokens[at].text;
-        if (const auto* found = scopes->lookup(name, point); found != nullptr) {
-            const auto* resolved = scopes->resolve(*found);
-            return resolved != nullptr && resolved->is_constant;
-        }
-    }
-    if (node->last != node->first + 1) return false;
-    const auto& text = tokens[node->first].text;
-    return text == "true" || text == "false" || text == "nullptr";
-}
 
 // The type part of `initializes_through_braced`: a class type that may have
 // an initializer_list constructor, which is a specialization such as
@@ -4519,12 +4160,7 @@ auto initializes_through_braced(const type_id& type, const std::vector<expressio
     // So is a pack expansion `(xs...)`.
     if (node->last > node->first && tokens[node->last - 1].text == "...") return false;
     auto followed = chain<const scope_model::entry*>{};
-    return !is_literal_value(tokens, value, scopes, point) && names_braced_type(type, scopes, point, followed);
-}
-
-auto is_constant_value(const std::vector<expression_token>& tokens, const expression& value,
-                       const scope_model* scopes, scope_point point) -> bool {
-    return is_literal_value(tokens, value, scopes, point);
+    return !is_constant_value(tokens, value, scopes, point) && names_braced_type(type, scopes, point, followed);
 }
 
 auto value_initializes_through_braced(const type_id& type,
@@ -4532,7 +4168,7 @@ auto value_initializes_through_braced(const type_id& type,
                                       const expression& value, const scope_model* scopes,
                                       scope_point point) -> bool {
     if (initializes_through_braced(type, tokens, value, scopes, point)) return true;
-    return !is_list_group(tokens, value) && !is_literal_value(tokens, value, scopes, point) &&
+    return !is_list_group(tokens, value) && !is_constant_value(tokens, value, scopes, point) &&
         may_be_reference_type(type, scopes, point);
 }
 
@@ -4559,30 +4195,6 @@ auto is_type_subject(const std::vector<expression_token>& tokens, const expressi
                      const scope_model& scopes, scope_point point) -> bool {
     const auto options = cpp1_expression_options{.scopes = &scopes, .point = point};
     return tree_renderer{options}.is_type_subject(tokens, node);
-}
-
-auto is_cpp2_support_name(std::string_view name) -> bool {
-    return std::find(support_names.begin(), support_names.end(), name) != support_names.end();
-}
-
-auto is_cpp2_support_name(std::string_view name, bool checked_arithmetic) -> bool {
-    return is_cpp2_support_name(name) ||
-        (checked_arithmetic &&
-         std::find(wrapping_names.begin(), wrapping_names.end(), name) != wrapping_names.end());
-}
-
-auto binary_operator(const std::vector<expression_token>& tokens, const expression& node,
-                     std::size_t index) -> std::string {
-    auto result = std::string{};
-    for (auto at = node.children[index - 1].last; at < node.children[index].first; ++at) {
-        result += tokens[at].text;
-    }
-    return result;
-}
-
-auto comparison_kind(std::string_view op) noexcept -> char {
-    return op == "<" || op == "<=" ? 'l' : op == ">" || op == ">=" ? 'g'
-        : op == "==" ? 'e' : op == "!=" ? 'n' : '\0';
 }
 
 }

@@ -16,6 +16,7 @@
 #include "cpp1_expression_renderer.hpp"
 #include "lowering_context.hpp"
 #include "lowering_detail.hpp"
+#include "source_nodes.hpp"
 
 // Rendering a piece of the program: a declaration, its parts and statements,
 // for the emitter (emitter.cpp), which places the pieces.
@@ -238,12 +239,6 @@ struct line_chunk final {
                               const scope_model* scopes,
                               std::string_view qualifier = {}, bool is_inline = false)
     -> std::string;
-
-// The node of `declaration`, or none if it is generated.
-[[nodiscard]] auto declaration_node(const ir_declaration& declaration) -> std::optional<cpp2_ref>;
-
-// The node of text a metafunction or lowering made for `declaration`.
-[[nodiscard]] auto generated_node(const ir_declaration& declaration) -> std::optional<cpp2_ref>;
 
 // `make()`, text made for `declaration`, tagged with it.
 template<class Make>

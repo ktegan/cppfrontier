@@ -6,8 +6,9 @@
 #include <span>
 #include <string>
 
-#include "../cpp1_expression_renderer.hpp"
 #include "../cpp1_text.hpp"
+#include "../expression_queries.hpp"
+#include "../interpolation.hpp"
 
 namespace cppfrontier::flow {
 namespace {

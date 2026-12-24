@@ -2,6 +2,7 @@
 #include "cpp1_text.hpp"
 #include "generated_members.hpp"
 #include "ir_walk.hpp"
+#include "source_nodes.hpp"
 #include <cppfrontier/include_policy.hpp>
 
 #include <algorithm>
@@ -26,8 +27,6 @@ namespace {
 // The records of the scopes closed inside each open scope with a node.
 thread_local std::vector<std::vector<tag_record>> open_scopes;
 thread_local std::uint64_t closed_scopes = 0;
-thread_local const source_text* translated = nullptr;
-thread_local const std::map<std::uint32_t, source_span>* origins = nullptr;
 
 auto encloses_first(const text_tag& left, const text_tag& right) -> bool {
     if (left.begin != right.begin) return left.begin < right.begin;
@@ -393,100 +392,6 @@ auto add_tags(line_text& text, line_text::position begin, const cpp2_ref* node, 
 
 }
 
-auto written_at(source_span span, std::string_view text) -> bool {
-    return translated == nullptr || translated->text_between(span.begin, span.end) == text;
-}
-
-tagged_source::tagged_source(const source_text& source, const ir_program& program)
-    : previous_{translated}, previous_origins_{origins} {
-    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
-        if (value.is_generated || value.span.begin.line == 0 ||
-            value.span.begin.column >= generated_column || value.span.end < value.span.begin) {
-            return;
-        }
-        const auto [at, added] = origins_.try_emplace(value.span.begin.line, value.span);
-        if (!added && value.span.begin < at->second.begin) at->second = value.span;
-    });
-    translated = &source;
-    origins = &origins_;
-}
-
-tagged_source::~tagged_source() {
-    translated = previous_;
-    origins = previous_origins_;
-}
-
-// The end of the first parenthesized group at or after `from` in the
-// translated file, before any `;`, `{` or `}`.
-auto group_end(source_position from) -> std::optional<source_position> {
-    if (translated == nullptr || from.line == 0 || from.line > translated->line_starts().size()) {
-        return std::nullopt;
-    }
-    const auto& text = translated->data();
-    auto depth = 0;
-    auto end = from;
-    for (auto at = translated->line_starts()[from.line - 1] + from.column - 1; at < text.size();
-         ++at) {
-        const auto character = text[at];
-        const auto advance = [&](char value) {
-            if (value == '\n') end = {end.line + 1, 1};
-            else ++end.column;
-        };
-        advance(character);
-        const auto quote = character == '"' ||
-            (character == '\'' && (at == 0 || std::isalnum(static_cast<unsigned char>(text[at - 1])) == 0));
-        if (quote) {
-            // A raw string is not looked into.
-            if (at > 0 && text[at - 1] == 'R') return std::nullopt;
-            for (++at; at < text.size() && text[at] != character; ++at) {
-                if (text[at] == '\n') return std::nullopt;
-                advance(text[at]);
-                if (text[at] == '\\' && at + 1 < text.size()) advance(text[++at]);
-            }
-            if (at < text.size()) advance(text[at]);
-            continue;
-        }
-        if (depth == 0 && (character == ';' || character == '{' || character == '}')) break;
-        if (character == '(') ++depth;
-        else if (character == ')' && --depth == 0) return end;
-    }
-    return std::nullopt;
-}
-
-auto parenthesized_capture(source_position open) -> std::optional<source_span> {
-    if (translated == nullptr || open.line == 0 || open.line > translated->line_starts().size()) {
-        return std::nullopt;
-    }
-    const auto& text = translated->data();
-    const auto begin = translated->line_starts()[open.line - 1] + open.column - 1;
-    if (begin >= text.size() || text[begin] != '(') return std::nullopt;
-    const auto end = group_end(open);
-    if (!end || end->line > translated->line_starts().size()) return std::nullopt;
-    const auto after = translated->line_starts()[end->line - 1] + end->column - 1;
-    if (after >= text.size() || text[after] != '$') return std::nullopt;
-    return source_span{open, {end->line, end->column + 1}};
-}
-
-auto generated_origin(source_position position) -> std::optional<source_span> {
-    if (origins == nullptr) return std::nullopt;
-    const auto found = origins->find(position.line);
-    if (found == origins->end()) return std::nullopt;
-    return found->second;
-}
-
-auto source_node(source_span span, node_kind kind) -> std::optional<cpp2_ref> {
-    if (span.begin.line == 0 || span.begin.column >= generated_column || span.end < span.begin) {
-        return std::nullopt;
-    }
-    return cpp2_ref{0, span, kind};
-}
-
-auto name_node(source_position begin, std::string_view name) -> std::optional<cpp2_ref> {
-    const auto end = source_position{begin.line, begin.column + static_cast<std::uint32_t>(name.size())};
-    if (name.empty() || !written_at({begin, end}, name)) return std::nullopt;
-    return source_node({begin, end}, node_kind::name);
-}
-
 auto tagged_text(std::string text, std::optional<cpp2_ref> node, piece_role role) -> line_text {
     auto result = line_text{std::move(text)};
     if (node && !result.tail().empty()) {
@@ -496,10 +401,6 @@ auto tagged_text(std::string text, std::optional<cpp2_ref> node, piece_role role
     return result;
 }
 
-auto cpp1_line_node(std::uint32_t line, std::size_t size) -> std::optional<cpp2_ref> {
-    return source_node({{line, 1}, {line, static_cast<std::uint32_t>(size) + 1}},
-                       node_kind::declaration);
-}
 
 auto tag_name(source_position begin, std::string_view name, std::string text) -> std::string {
     const auto role = text == name ? piece_role::verbatim : piece_role::synthesized;

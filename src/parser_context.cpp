@@ -1,7 +1,8 @@
 #include "parser_context.hpp"
 
-#include "cpp1_expression_renderer.hpp"
 #include "cpp1_text.hpp"
+#include "interpolation.hpp"
+#include "source_nodes.hpp"
 
 #include <algorithm>
 #include <array>

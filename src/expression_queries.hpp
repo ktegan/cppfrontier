@@ -1,0 +1,44 @@
+#pragma once
+
+#include <cppfrontier/expression.hpp>
+#include <cppfrontier/type.hpp>
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "scope_model.hpp"
+
+// What an expression, its operators and names are, which checks and lowering ask alike.
+
+namespace cppfrontier {
+
+// Whether `type` is a known integer type: a Cpp2 or Cpp1 fundamental integer
+// spelling (not `bool` or a wide character type), or a `<cstdint>` name such
+// as `std::int64_t` or `std::size_t`, possibly `const`. Pointers are not.
+[[nodiscard]] auto is_integer_type(const type_id& type) -> bool;
+
+// Whether `value` is a constant whose narrowing `T{x}` checks by its value: a
+// literal, possibly grouped or signed, `true`, `false` or `nullptr`, a
+// `sizeof`, `sizeof...` or `alignof`, a name of an object declared with `==`
+// or of a value template parameter, or a binary operation on these.
+[[nodiscard]] auto is_constant_value(const std::vector<expression_token>& tokens,
+                                     const expression& value, const scope_model* scopes,
+                                     scope_point point) -> bool;
+
+// Whether `name` is a Cpp2 support name such as `finally`, which Cpp1 spells `cpp2::finally`.
+[[nodiscard]] auto is_cpp2_support_name(std::string_view name) -> bool;
+// Whether `name` renders as `cpp2::name` in an expression: a support name, and
+// with `checked-arithmetic` a `wrapping_*` helper. Declaring one is an error.
+[[nodiscard]] auto is_cpp2_support_name(std::string_view name, bool checked_arithmetic) -> bool;
+
+// The operator between operands `index - 1` and `index` of the binary `node`,
+// as one string: `>=` may be lexed as `>` `=`.
+[[nodiscard]] auto binary_operator(const std::vector<expression_token>& tokens,
+                                   const expression& node, std::size_t index) -> std::string;
+// The kind of a comparison operator in a chain: 'l' for `<` and `<=`, 'g' for
+// `>` and `>=`, 'e' for `==`, 'n' for `!=`, or '\0' for another operator.
+[[nodiscard]] auto comparison_kind(std::string_view op) noexcept -> char;
+
+}

@@ -692,35 +692,6 @@ private:
     std::string_view returns_space_;
 };
 
-// What the Cpp1 text that lowering produced names, which the ordering of the
-// definitions and the function expressions' placeholders read.
-class rendered_names final {
-public:
-    rendered_names(const cpp1_neighbors& neighbors, const scope_model& scopes,
-                   const declaration_bindings& bindings,
-                   const function_expressions& expressions);
-    rendered_names(const rendered_names&) = delete;
-    auto operator=(const rendered_names&) -> rendered_names& = delete;
-
-    // The names in `rendered`, but those qualified by `cpp2::`, with the names
-    // in the source of each function expression it holds a placeholder of. A
-    // macro names the words of its definition.
-    [[nodiscard]] auto names_in(const line_text& rendered) const -> std::set<std::string>;
-    // The names by which the Cpp1 text of `declaration`, an object or a
-    // type, names only itself or its members: its own name, its
-    // declarator, since an object that reads itself is an error, and for a
-    // type its members' names, which hide an outer declaration in it, unless
-    // a binding of its text qualifies one as another declaration's, `::k` or
-    // `n::k`, not a type's member's, `t::k`.
-    [[nodiscard]] auto own_names(const ir_declaration& declaration) const -> std::set<std::string>;
-
-private:
-    const cpp1_neighbors& neighbors_;
-    const scope_model& scopes_;
-    const declaration_bindings& bindings_;
-    const function_expressions& expressions_;
-};
-
 // What is emitted with the type declarations, before every other declaration:
 // the concepts that are not defined in source order, and the type aliases and
 // constants defined early.

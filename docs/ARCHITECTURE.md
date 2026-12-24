@@ -226,6 +226,14 @@ The project, its namespace, include paths and targets are named
   (`known_types::name_at`), so a capture `_0` is the function expression's
   own copy, its entry in the scope model, and not a declaration named `_0`.
 - `src/pretty_print.cpp`: `pretty_print_declaration`, the `@print` output.
+- `src/expression_queries.*`: what an expression, its operators and names are
+  (`binary_operator`, `is_constant_value`, `is_integer_type`,
+  `is_cpp2_support_name`), which checks and lowering ask alike.
+- `src/interpolation.*`: the interpolations `(expr)$` of string literals, their
+  expressions and where they are written.
+- `src/source_nodes.*`: the `cpp2_ref` of each declaration, parameter,
+  expression and name of the file being translated, by which lowered text and
+  Clang's facts name them.
 - `src/ir_walk.hpp`: small declaration and statement traversal helpers shared by
   IR transforms. Traversal is post-order for declarations; it is not a general
   visitor framework.
@@ -356,7 +364,7 @@ The project, its namespace, include paths and targets are named
   reads it (`declaration_bindings::calls_function_object`) for the call's
   name and marks such a call `CPP2_UFCS_OBJECT(f)`. Text that lowering
   parses again carries where it is written (a constant's value from
-  `ir_declaration::alias_begin`, a type alias's type from the span it
+  `ir_declaration::alias`, a type alias's type from the span it
   begins), so its names are the source's. Text without a source position,
   which a metafunction generated or that is spelled before the names are
   bound (as reflection compares types), calls no function object. The
@@ -398,11 +406,6 @@ The project, its namespace, include paths and targets are named
   A member generated with its type's span, as `@delegate`'s forwarding
   functions, is bound so too; a special member a type gets without one
   written, which has the type's span too, names nothing.
-  With `translation_options::binding_shadow` set, `emit_program` compares
-  the table with its text scans of names (`compare_bindings`), and the
-  expression renderer compares each call kind the name table holds with
-  `decide_member_call`'s where the call is rendered, and they report
-  where they disagree.
 - `src/operator_calls.hpp`, `src/operator_calls.cpp`: `operator_calls`, the
   operator functions a declaration's tokens may call, each with its
   operands' Cpp2 types when all are known (a literal, `this`, an object or
@@ -625,8 +628,7 @@ The project, its namespace, include paths and targets are named
   rest of the head by position (the late concepts, by symbol, the
   constrained types, the types whose template heads call a UFCS function
   object); `declaration_forms` renders a type's declarations in each stage
-  (early, defaults, late) and a type's definition; `rendered_names` answers
-  what lowered text names, for the binding shadow check; `early_definitions` decides from bindings which
+  (early, defaults, late) and a type's definition; `early_definitions` decides from bindings which
   aliases, constants and concepts are defined with the type declarations,
   and in which order: one that names no function, object, concept,
   using-declaration, declaration of a Cpp1 line or type declared late, and
@@ -674,7 +676,7 @@ The project, its namespace, include paths and targets are named
   around written pieces.
 - `src/lowering_context.hpp`: `lowering_context`, the configuration of
   lowering one program: its runtime checks, experiments, lazy objects, name
-  table and binding-shadow report, and lowering's tables of the program
+  table, and lowering's tables of the program
   (template holds, alias types, alias decisions, the names of function
   expressions, the Cpp1 deduction guides, the named-return namespace), each
   set in it once `emit_program` builds it. Every expression renders with it
@@ -926,6 +928,13 @@ The project, its namespace, include paths and targets are named
   earlier run left.
 
 ## Layers
+
+The parser, the analyses (`src/flow/`, `src/mentions.hpp`,
+`src/declaration_bindings.*`, `src/known_types.*`) and the checks do not depend
+on lowering: they take what they share with it from `expression_queries`,
+`interpolation` and `source_nodes`. Only `lowering`, `layout`, `piece_graph`,
+`emitter` and the type renderer include the expression renderer or
+`lowering_detail`; `check/comparisons.cpp` does too, for `is_type_subject`.
 
 Lowering runs before Clang with the translator's own type model
 (`src/known_types.*` and the Cpp1 model); the typed checks and the decision
@@ -1943,11 +1952,6 @@ documentation.
   these run as one ctest test, `scaling-cases`, alone (`RUN_SERIAL`), so
   that no compile shares the processors with them, in six shards; it
   prints the output of a shard that fails, with each case's time.
-- The `binding-shadow` test (`tests/tools/binding_shadow.cpp`, label
-  `corpus`) translates every port and upstream regression test with the
-  binding shadow check and lists, with a class for each, where the binding
-  table and lowering's text scans disagree; `--dump` prints a file's
-  bindings.
 - The `binder-coverage` test (`tests/tools/binder_coverage.cpp`) binds 32
   ports and collects their calls, names, members, `is`/`as`, inspects and
   declarations, interpolations included. It fails when under 99.4% of them

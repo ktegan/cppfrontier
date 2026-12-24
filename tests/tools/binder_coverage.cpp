@@ -7,6 +7,7 @@
 // problems listed below. Also reports the time Clang and the binder take.
 #include "../../src/clang/binder.hpp"
 #include "../../src/cpp1_expression_renderer.hpp"
+#include "../../src/interpolation.hpp"
 #include "../../src/ir_walk.hpp"
 
 #include <cppfrontier/translator.hpp>

@@ -6,9 +6,11 @@
 #include <type_traits>
 #include <variant>
 
+#include "expression_queries.hpp"
+#include "interpolation.hpp"
 #include "ir_walk.hpp"
-#include "lowering.hpp"
 #include "mentions.hpp"
+#include "source_nodes.hpp"
 
 namespace cppfrontier {
 namespace {

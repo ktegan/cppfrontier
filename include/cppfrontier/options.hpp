@@ -77,9 +77,6 @@ struct translation_options final {
     // is one the translator knows takes a non-const lvalue reference
     // (decision 43).
     std::optional<decisions> decided;
-    // A test hook: when set, lowering also compares the declaration bindings
-    // with its text scans of names, and stores here where they disagree.
-    std::vector<std::string>* binding_shadow = nullptr;
 };
 
 }

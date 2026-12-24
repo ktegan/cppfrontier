@@ -53,9 +53,6 @@ struct lowering_context final {
     const name_table* names = nullptr;
     // The binding table, which decides which UFCS calls call function objects.
     const declaration_bindings* bindings = nullptr;
-    // With `translation_options::binding_shadow`, a line for each call whose
-    // kind the renderer decides otherwise than the name table.
-    std::vector<std::string>* call_shadow = nullptr;
     // `translation_options::decided`: the definite last uses passed without a move.
     const decisions* decided = nullptr;
 

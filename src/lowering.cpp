@@ -15,6 +15,8 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include "expression_queries.hpp"
+#include "interpolation.hpp"
 #include "ir_walk.hpp"
 #include "lowering.hpp"
 #include "lowering_detail.hpp"
@@ -28,6 +30,7 @@
 #include "no_return.hpp"
 #include "operator_calls.hpp"
 #include "parser_context.hpp"
+#include "source_nodes.hpp"
 
 namespace cppfrontier {
 
@@ -93,12 +96,6 @@ auto render_parameter_name(const parameter& value, std::size_t ordinal) -> std::
     return lowering_detail::tag_name(value.name_span.begin, value.name, render_name(value.name));
 }
 
-// The node of a parameter, from its name to the end of its type.
-auto parameter_node(const parameter& value) -> std::optional<cpp2_ref> {
-    auto span = value.name_span;
-    if (value.type.written() && span.end < value.type.span.end) span.end = value.type.span.end;
-    return lowering_detail::source_node(span, node_kind::parameter);
-}
 
 // A Cpp1 template parameter `kind name = default_argument`.
 struct cpp1_template_parameter final {
@@ -981,7 +978,7 @@ auto deduced_constraint_assertion(const type_id& type, const std::string& name,
     }
     // The assertion is tagged with the constrained type.
     auto scope = lowering_detail::tag_scope{type.written()
-        ? lowering_detail::source_node(type.span, node_kind::type) : std::nullopt};
+        ? source_node(type.span, node_kind::type) : std::nullopt};
     return scope.close("static_assert(" +
         render_cpp1_constraint(*constraint, "CPP2_TYPEOF(" + name + ")", context) + ");");
 }
@@ -1364,38 +1361,9 @@ auto continue_on_line(const lowering_options& options, line_text& output,
 
 // The node of the contract `form`, through its parenthesized arguments.
 auto contract_node(const contract_clause& form) -> std::optional<cpp2_ref> {
-    const auto end = lowering_detail::group_end(form.begin);
-    return end ? lowering_detail::source_node({form.begin, *end}, node_kind::contract)
+    const auto end = group_end(form.begin);
+    return end ? source_node({form.begin, *end}, node_kind::contract)
                : std::nullopt;
-}
-
-// Where the expression `text` is written, when it knows and its last token
-// is on one line.
-auto expression_span(const parsed_expression& text) -> std::optional<source_span> {
-    const auto& tokens = text.tree().tokens;
-    const auto begin = text.position_of(0);
-    const auto last = tokens.empty() ? std::nullopt : text.position_of(tokens.size() - 1);
-    if (!begin || !last || text.tree().rewritten_at(tokens.size() - 1) != nullptr) {
-        return std::nullopt;
-    }
-    const auto& spelled = tokens.back().spelling.empty() ? tokens.back().text
-                                                         : tokens.back().spelling;
-    if (spelled.find('\n') != std::string::npos) return std::nullopt;
-    return source_span{*begin, {last->line, last->column + static_cast<std::uint32_t>(spelled.size())}};
-}
-
-auto expression_node(const parsed_expression& text) -> std::optional<cpp2_ref> {
-    const auto span = expression_span(text);
-    return span ? lowering_detail::source_node(*span, node_kind::expression) : std::nullopt;
-}
-
-// The node of the capture `x$` whose expression is `captured`.
-auto capture_node(const parsed_expression& captured) -> std::optional<cpp2_ref> {
-    const auto span = expression_span(captured);
-    if (!span) return std::nullopt;
-    const auto dollar = source_span{span->end, {span->end.line, span->end.column + 1}};
-    if (!lowering_detail::written_at(dollar, "$")) return std::nullopt;
-    return lowering_detail::source_node({span->begin, dollar.end}, node_kind::capture);
 }
 
 // `if (flags && group.is_active() && !(condition) ) { group.report_violation(message); }`,
@@ -1700,7 +1668,7 @@ auto render_statement(const statement& statement, line_text& output, int depth,
     const auto in_jump_target = expression_options.in_jump_target;
     const auto* declared = statement.kind == statement_kind::declaration_statement
         ? &statement.as<statement::declaration_form>().declaration : nullptr;
-    auto scope = lowering_detail::tag_scope{output, lowering_detail::source_node(statement.span,
+    auto scope = lowering_detail::tag_scope{output, source_node(statement.span,
         declared != nullptr && *declared && (*declared)->kind == declaration_kind::object
             ? node_kind::local : node_kind::statement)};
     render_statement_text(statement, output, depth, expression_options, loop);
@@ -3595,29 +3563,6 @@ auto render_postfix_signature(const ir_declaration& postfix, const lowering_cont
         (postfix.is_constexpr ? "constexpr " : "") +
         render_function_signature(postfix, false, context, qualifier) +
         render_function_constraint(postfix, context, scopes);
-}
-
-auto declaration_node(const ir_declaration& declaration) -> std::optional<cpp2_ref> {
-    if (declaration.made_for) return lowering_detail::source_node(*declaration.made_for, node_kind::generated);
-    if (!declaration.is_generated && declaration.span.begin.column < generated_column) {
-        return lowering_detail::source_node(declaration.span, node_kind::declaration);
-    }
-    // A member a metafunction parsed, which ends at a generated position, and
-    // the members nested in it are tagged with the declaration it was
-    // generated for.
-    auto span = declaration.span;
-    if (span.end.column >= generated_column) {
-        const auto origin = lowering_detail::generated_origin(span.begin);
-        if (!origin) return std::nullopt;
-        span = *origin;
-    }
-    return lowering_detail::source_node(span, node_kind::generated);
-}
-
-auto generated_node(const ir_declaration& declaration) -> std::optional<cpp2_ref> {
-    auto node = declaration_node(declaration);
-    if (node) node->kind = node_kind::generated;
-    return node;
 }
 
 auto declared_name(const ir_declaration& declaration) -> std::string {

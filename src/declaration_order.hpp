@@ -14,6 +14,8 @@
 
 namespace cppfrontier {
 
+enum class binding_need : std::uint8_t;
+
 // The pieces of emitted output and what each needs emitted before it. An
 // edge `from -> to` means `to` comes before `from`.
 class dependency_graph final {
@@ -35,14 +37,17 @@ public:
     struct edge final {
         node_id from = none;
         node_id to = none;
-        // Why `from` needs `to`, for a diagnostic.
-        std::string reason;
+        // What `from` needs of `to`, or none when it only follows it.
+        std::optional<binding_need> need;
+        // A cycle loses it first.
+        bool soft = false;
         bool removed = false;
     };
 
     auto add_node(key value) -> node_id;
     // `from` needs `to` emitted first.
-    auto add_edge(node_id from, node_id to, std::string reason = {}) -> edge_id;
+    auto add_edge(node_id from, node_id to, std::optional<binding_need> need = {}, bool soft = false)
+        -> edge_id;
     auto remove_edge(edge_id id) -> void;
 
     [[nodiscard]] auto size() const -> std::size_t { return keys_.size(); }
@@ -212,9 +217,6 @@ struct first_need_order final {
     std::vector<dependency_graph::node_id> placed_by;
 };
 using node_filter = std::function<bool(dependency_graph::node_id)>;
-[[nodiscard]] auto first_need_places(const dependency_graph& graph, const node_filter& fixed,
-                                     const node_filter& passing = {})
-    -> std::vector<dependency_graph::node_id>;
 [[nodiscard]] auto sort_by_first_need(const dependency_graph& graph, const node_filter& fixed,
                                       const node_filter& passing = {})
     -> first_need_order;

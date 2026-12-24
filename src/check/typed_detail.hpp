@@ -4,14 +4,14 @@
 // with the types Clang gives its operands: check/operand_types.cpp and
 // check/pointer_checks.cpp.
 
+#include "../interpolation.hpp"
+#include "../source_nodes.hpp"
 #include "check.hpp"
 #include "../facts.hpp"
 
 #include "safety_detail.hpp"
 
 #include "../generated_members.hpp"
-#include "../lowering.hpp"
-#include "../lowering_detail.hpp"
 
 namespace cppfrontier::typed_detail {
 

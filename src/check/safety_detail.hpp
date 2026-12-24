@@ -35,7 +35,6 @@
 #include <vector>
 
 #include "../brackets.hpp"
-#include "../cpp1_expression_renderer.hpp"
 #include "../ir_walk.hpp"
 #include "../capture_changes.hpp"
 #include "check.hpp"

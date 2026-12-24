@@ -4,6 +4,7 @@
 
 #include "check/check.hpp"
 #include "check/typed_detail.hpp"
+#include "source_nodes.hpp"
 
 namespace cppfrontier {
 namespace {
@@ -58,7 +59,7 @@ private:
         if (name != "std::expected" && name != "std::unexpected") return;
         // A function may return a `std::expected` as its value.
         const auto& result = function.type.components.back().arguments.front();
-        const auto* declared = texts_.type_at(lowering_detail::source_node(result.span, node_kind::type));
+        const auto* declared = texts_.type_at(source_node(result.span, node_kind::type));
         if (declared == nullptr || typed_detail::template_name(facts_, *declared) == name) return;
         const auto returned = written(text.tree(), *value);
         found.push_back({"typed-throws-return", diagnostic_severity::error, span,

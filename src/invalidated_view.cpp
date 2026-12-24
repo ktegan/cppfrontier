@@ -1,6 +1,8 @@
 #include "check/typed_detail.hpp"
 #include "check/typed_entities.hpp"
 #include "facts.hpp"
+#include "interpolation.hpp"
+#include "source_nodes.hpp"
 
 #include <cctype>
 

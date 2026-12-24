@@ -1,6 +1,8 @@
 // `check_pointer_safety`: cppfront's pointer-safety rules, on the types Clang
 // gives the operands in each instantiation.
 
+#include "../expression_queries.hpp"
+#include "../source_nodes.hpp"
 #include "typed_detail.hpp"
 
 namespace cppfrontier {
@@ -233,24 +235,24 @@ private:
         if (declaration.is_generated) return;
         if (declaration.kind == declaration_kind::object && !declaration.body.empty()) {
             const auto* type = texts_.type_at(declaration_node(declaration));
-            if (type == nullptr) type = texts_.type_at(lowering_detail::name_node(declaration.span.begin, declaration.name));
+            if (type == nullptr) type = texts_.type_at(name_node(declaration.span.begin, declaration.name));
             check_initializer(type, declaration.body, declaration.span);
         }
         // A constant `p: *int == nullptr`.
         if (declaration.kind == declaration_kind::object && declaration.alias.begin()) {
-            check_initializer(texts_.type_at(lowering_detail::name_node(declaration.span.begin, declaration.name)),
+            check_initializer(texts_.type_at(name_node(declaration.span.begin, declaration.name)),
                               declaration.alias, declaration.span);
         }
         for (const auto& parameter : declaration.parameters) {
             if (parameter.default_value.empty()) continue;
             auto span = parameter.name_span;
             if (parameter.type.written() && span.end < parameter.type.span.end) span.end = parameter.type.span.end;
-            check_initializer(texts_.type_at(lowering_detail::source_node(span, node_kind::parameter)),
+            check_initializer(texts_.type_at(source_node(span, node_kind::parameter)),
                               parameter.default_value, parameter.name_span);
         }
         for (const auto& parameter : declaration.template_parameters) {
             if (parameter.default_value.empty()) continue;
-            check_initializer(texts_.type_at(lowering_detail::name_node(parameter.name_span.begin, parameter.name)),
+            check_initializer(texts_.type_at(name_node(parameter.name_span.begin, parameter.name)),
                               parameter.default_value, parameter.name_span);
         }
         if (!body) return;
@@ -258,7 +260,7 @@ private:
             if (value.kind == statement_kind::block) {
                 for (const auto& parameter : value.as<statement::block_form>().parameters) {
                     if (parameter.initializer.empty()) continue;
-                    check_initializer(texts_.type_at(lowering_detail::name_node(parameter.value.name_span.begin,
+                    check_initializer(texts_.type_at(name_node(parameter.value.name_span.begin,
                                                                                  parameter.value.name)),
                                       parameter.initializer, parameter.value.name_span);
                 }
@@ -267,7 +269,7 @@ private:
             if (value.kind != statement_kind::declaration_statement) return;
             const auto& declared = value.as<statement::declaration_form>().declaration;
             if (!declared || declared->kind != declaration_kind::object || declared->initializer.empty()) return;
-            check_initializer(texts_.type_at(lowering_detail::source_node(value.span, node_kind::local)),
+            check_initializer(texts_.type_at(source_node(value.span, node_kind::local)),
                               declared->initializer, value.span);
         });
     }

@@ -99,6 +99,9 @@ add_library(cppfrontier
   src/piece_graph.cpp
   src/lowered.cpp
   src/lowering_detail.cpp
+  src/expression_queries.cpp
+  src/interpolation.cpp
+  src/source_nodes.cpp
   src/cpp1_expression_renderer.cpp
   src/cpp1_type_renderer.cpp
   src/type_model.cpp
@@ -130,10 +133,6 @@ add_executable(cppfrontier-bin src/main.cpp)
 set_target_properties(cppfrontier-bin PROPERTIES OUTPUT_NAME cppfrontier)
 
 add_executable(cppfrontier-lsp src/lsp_main.cpp)
-
-# Compares the declaration bindings with lowering's text scans (tests/tools/binding_shadow.cpp).
-add_executable(cppfrontier-binding-shadow tests/tools/binding_shadow.cpp)
-target_link_libraries(cppfrontier-binding-shadow PRIVATE cppfrontier)
 
 # Clang and LLVM 21 compile the translated Cpp1 in process. Only src/clang/
 # includes their headers; it is built without RTTI, as LLVM is.
@@ -381,7 +380,7 @@ target_link_libraries(cppfrontier-tests PRIVATE
 # partially by design, leaving the other members to their defaults. A function
 # name used as a condition, such as `!f`, is an error.
 foreach(target cppfrontier cppfrontier_clang cppfrontier_lsp cppfrontier-bin cppfrontier-lsp cppfrontier-lsp-latency
-    cppfrontier-binding-shadow cppfrontier-binder-coverage cppfrontier-diagnostics-check cppfrontier-tests)
+    cppfrontier-binder-coverage cppfrontier-diagnostics-check cppfrontier-tests)
   target_compile_options(${target} PRIVATE -Wall -Wextra -Wswitch -Wno-missing-field-initializers
     -Werror=address)
 endforeach()
@@ -544,11 +543,6 @@ set(poison_environment ${CPPFRONTIER_CORPUS_ENVIRONMENT})
 list(FILTER poison_environment EXCLUDE REGEX "^CXX=")
 set_tests_properties(poison-last-use PROPERTIES LABELS corpus PROCESSORS 4
   ENVIRONMENT "${poison_environment};JOBS=4;OUT=${CMAKE_CURRENT_BINARY_DIR}/corpus/poison-last-use")
-# The declaration bindings beside lowering's text scans of names, over the ports
-# and the upstream corpus; the log lists where they disagree.
-add_test(NAME binding-shadow COMMAND cppfrontier-binding-shadow
-  ${CMAKE_CURRENT_SOURCE_DIR}/tests/ports ${CMAKE_CURRENT_SOURCE_DIR}/../cppfront/regression-tests)
-set_tests_properties(binding-shadow PROPERTIES LABELS corpus TIMEOUT 900)
 # Large generated inputs that once took quadratic time or worse (label `scaling`).
 add_test(NAME scaling COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/scaling.py
   --bin $<TARGET_FILE:cppfrontier-bin> --out ${CMAKE_CURRENT_BINARY_DIR}/scaling)
@@ -556,7 +550,7 @@ set_tests_properties(scaling PROPERTIES LABELS scaling TIMEOUT 900)
 # The longest tests start first until ctest has measured them (COST, about their
 # seconds in a -j6 run); a test that needs 4 processors otherwise waits until no
 # other test is left to start.
-foreach(cost corpus-pure2:160 binding-shadow:110 fuzz-truncation:80 corpus-mixed:80
+foreach(cost corpus-pure2:160 fuzz-truncation:80 corpus-mixed:80
     self-host:45 diff-fuzz:45 fuzz-mutation:30 scaling:30 poison-last-use:30 strict-compile:15)
   string(REPLACE ":" ";" cost "${cost}")
   list(GET cost 0 test)

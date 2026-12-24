@@ -10,6 +10,7 @@
 
 #include "cpp1_text.hpp"
 #include "declaration_bindings.hpp"
+#include "interpolation.hpp"
 #include "ir_walk.hpp"
 #include "mentions.hpp"
 

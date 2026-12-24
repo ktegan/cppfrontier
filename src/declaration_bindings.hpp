@@ -234,24 +234,8 @@ private:
     std::unordered_set<const name_resolution*> object_calls_;
 };
 
-// The names one of lowering's text scans finds in the text of a declaration
-// of a namespace, which `compare_bindings` checks against the bindings.
-struct scanned_names final {
-    std::string scan;
-    const ir_declaration* declaration = nullptr;
-    std::set<std::string> names;
-};
-
 // Whether `type` holds an operand of `decltype`, `sizeof` or `alignof`, or a
 // requires-expression, whose names it does not evaluate.
 [[nodiscard]] auto has_unevaluated_operand(const type_id& type) -> bool;
-
-// Where the bindings and the text scans disagree about the namespace-scope
-// declarations and types a declaration names, one line each:
-// `line: scan: declaration: text-only|binding-only|same-named 'name': class`.
-[[nodiscard]] auto compare_bindings(const declaration_bindings& bindings,
-                                    const ir_program& program, const scope_model& scopes,
-                                    const std::vector<scanned_names>& scans)
-    -> std::vector<std::string>;
 
 }

@@ -3,6 +3,9 @@
 // narrow, division by zero, `is std::nullopt_t` and pointers compared with
 // string literals.
 
+#include "../expression_queries.hpp"
+#include "../interpolation.hpp"
+#include "../source_nodes.hpp"
 #include "typed_detail.hpp"
 
 namespace cppfrontier {
@@ -495,7 +498,7 @@ private:
         if (value == nullptr || !typed_detail::number_literal(text.tree(), *value) || written.span.begin.line == 0) {
             return;
         }
-        const auto* type = texts_.type_at(lowering_detail::source_node(written.span, node_kind::type));
+        const auto* type = texts_.type_at(source_node(written.span, node_kind::type));
         if (type == nullptr) return;
         check_literal(text.tree(), *value, *type, written.text, target,
                       (returned ? "returning it as " : "passing it to ") + target, returned ? "return" : "pass",

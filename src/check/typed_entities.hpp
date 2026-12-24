@@ -9,7 +9,7 @@
 
 #include "../generated_members.hpp"
 #include "../ir_walk.hpp"
-#include "../lowering.hpp"
+#include "../source_nodes.hpp"
 
 namespace cppfrontier {
 

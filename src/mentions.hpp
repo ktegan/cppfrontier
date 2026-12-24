@@ -12,7 +12,7 @@
 #include <variant>
 #include <vector>
 
-#include "cpp1_expression_renderer.hpp"
+#include "interpolation.hpp"
 #include "scope_model.hpp"
 
 namespace cppfrontier {

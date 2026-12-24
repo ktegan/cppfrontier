@@ -17,10 +17,11 @@
 #include "autodiff_metafunction.hpp"
 #include "borrow_rules.hpp"
 #include "check/runner.hpp"
-#include "cpp1_expression_renderer.hpp"
 #include "declaration_bindings.hpp"
+#include "expression_queries.hpp"
 #include "generated_members.hpp"
 #include "included_headers.hpp"
+#include "interpolation.hpp"
 #include "ir_walk.hpp"
 #include "scope_model.hpp"
 

@@ -209,8 +209,7 @@ TEST_CASE("@autodiff diagnoses a name of a derivative and experiment syntax", "[
         "    }\n"
         "}\n", options);
     REQUIRE(experiment.diagnostics.size() == 1);
-    CHECK(experiment.diagnostics.front().message ==
-          "AD: Alpha limitation: experiment syntax is not differentiated: for v do (e) yield e * 2.0");
+    CHECK(experiment.diagnostics.front().message == "AD: Comprehensions are not yet handled.");
 }
 
 TEST_CASE("@autodiff diagnoses a next expression with an active value", "[autodiff][hunt]") {

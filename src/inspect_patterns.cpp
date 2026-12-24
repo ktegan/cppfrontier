@@ -20,11 +20,11 @@
 #include <vector>
 
 #include "brackets.hpp"
-#include "cpp1_expression_renderer.hpp"
+#include "interpolation.hpp"
 #include "ir_walk.hpp"
-#include "lowering.hpp"
 #include "parser_context.hpp"
 #include "scope_model.hpp"
+#include "source_nodes.hpp"
 
 namespace cppfrontier {
 

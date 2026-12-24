@@ -24,9 +24,10 @@ auto dependency_graph::add_node(key value) -> node_id {
     return node;
 }
 
-auto dependency_graph::add_edge(node_id from, node_id to, std::string reason) -> edge_id {
+auto dependency_graph::add_edge(node_id from, node_id to, std::optional<binding_need> need, bool soft)
+    -> edge_id {
     const auto id = edges_.size();
-    edges_.push_back({from, to, std::move(reason)});
+    edges_.push_back({from, to, need, soft});
     needs_[from].push_back(id);
     needed_by_[to].push_back(id);
     return id;
@@ -176,6 +177,9 @@ auto break_cycles(dependency_graph& graph, const dependency_split& split)
     return unbroken;
 }
 
+namespace {
+
+// The node whose key places each node; see `first_need_order`.
 auto first_need_places(const dependency_graph& graph, const node_filter& fixed,
                        const node_filter& passing) -> std::vector<node_id> {
     // The nodes, each after every node that needs it.
@@ -211,6 +215,8 @@ auto first_need_places(const dependency_graph& graph, const node_filter& fixed,
         }
     }
     return placed_by;
+}
+
 }
 
 auto sort_by_first_need(const dependency_graph& graph, const node_filter& fixed,

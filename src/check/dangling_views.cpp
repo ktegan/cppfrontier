@@ -2,6 +2,7 @@
 // or reference stored past its full-expression refers into, with the
 // functions and types Clang gives each instantiation.
 
+#include "../source_nodes.hpp"
 #include "typed_detail.hpp"
 
 #include <limits>
@@ -377,7 +378,7 @@ private:
             ir_detail::visit_statements(state.function->function_statements->statements, [&](const statement& value) {
                 if (value.kind != statement_kind::declaration_statement) return;
                 const auto& declared = value.as<statement::declaration_form>().declaration;
-                const auto local = lowering_detail::source_node(value.span, node_kind::local);
+                const auto local = source_node(value.span, node_kind::local);
                 if (!declared || declared->initializer.empty() || local != at) return;
                 const auto stored_type = type_at(local);
                 if (!stored_type) return;
@@ -657,7 +658,7 @@ private:
         if (declaration.kind == declaration_kind::object && !declaration.body.empty() && declaration.alias.empty()) {
             const auto node = declaration_node(declaration);
             auto type = type_at(node);
-            if (!type) type = type_at(lowering_detail::name_node(declaration.span.begin, declaration.name));
+            if (!type) type = type_at(name_node(declaration.span.begin, declaration.name));
             fallback_ = declaration.span;
             if (type) check_stored(declaration.body, *type, callee_at(node));
             return;
@@ -676,7 +677,7 @@ private:
                 // Another statement parameter holds the temporary it binds into.
                 for (const auto& parameter : value.as<statement::block_form>().parameters) {
                     if (parameter.initializer.empty() || parameter.value.passing != passing_style::copy) continue;
-                    const auto type = type_at(lowering_detail::name_node(parameter.value.name_span.begin,
+                    const auto type = type_at(name_node(parameter.value.name_span.begin,
                                                                          parameter.value.name));
                     if (type) check_stored(parameter.initializer, *type, std::nullopt);
                 }
@@ -688,7 +689,7 @@ private:
                     declared->initializer.empty()) {
                     return;
                 }
-                const auto local = lowering_detail::source_node(value.span, node_kind::local);
+                const auto local = source_node(value.span, node_kind::local);
                 if (const auto type = type_at(local)) check_stored(declared->initializer, *type, callee_at(local));
                 return;
             }

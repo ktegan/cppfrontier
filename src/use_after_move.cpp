@@ -1,6 +1,7 @@
 #include "check/safety_detail.hpp"
 #include "check/typed_entities.hpp"
 #include "facts.hpp"
+#include "source_nodes.hpp"
 
 // The `use-after-move` check and the experiment `linear`: a flow analysis of
 // each function body, in each instantiation, that follows the moves of locals

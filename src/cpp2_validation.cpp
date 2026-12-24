@@ -4,6 +4,7 @@
 #include "cpp1_text.hpp"
 #include "parser_context.hpp"
 #include "regex_metafunction.hpp"
+#include "source_nodes.hpp"
 
 #include <algorithm>
 #include <cctype>

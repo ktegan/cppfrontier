@@ -315,8 +315,24 @@ private:
     std::unordered_map<const ir_declaration*, std::size_t> defining_piece_;
     std::unordered_map<const ir_declaration*, std::size_t> member_piece_;
     std::unordered_map<const ir_declaration*, const ir_declaration*> leaf_of_;
-    std::vector<std::vector<const ir_declaration*>> paths_;
-    std::vector<const ir_declaration*> definition_leaf_;
+    // What is known of each of `definitions`.
+    struct definition_info final {
+        // The namespaces around it, and the declaration at namespace scope that holds it.
+        std::vector<const ir_declaration*> path;
+        const ir_declaration* leaf = nullptr;
+        std::size_t piece = 0;
+        // The names it uses only in member calls `x.f()` of an unknown function.
+        std::set<std::string> member_names;
+        operator_callees operators;
+        std::unordered_set<const ir_declaration*> certain_operators;
+        // A constant, or an object first declared there.
+        bool is_constant = false;
+        // A function whose result type is deduced, constexpr or first declared there.
+        bool is_deduced = false;
+        // A template's, or in a type template's, whose body is instantiated where it is used.
+        bool is_templated = false;
+    };
+    std::vector<definition_info> infos_;
     // The declarations other than functions at namespace scope by qualified
     // name, more than one of which are in different conditional branches.
     std::unordered_map<std::string, std::vector<const ir_declaration*>> alternates_;
@@ -326,16 +342,6 @@ private:
     // outside Cpp1 braces that follows a statement's end, so a declaration
     // may come between two Cpp1 declarations.
     std::vector<std::size_t> runs_;
-    // The definitions follow the declarations, in source order.
-    std::vector<std::size_t> definition_piece_;
-    // The edges a cycle loses first (a run's on a piece before it that it may
-    // follow, a run's on a definition it names, a definition's on a
-    // function it calls that it needs only declared, and a type's on a type
-    // it holds only through a Cpp1 template), and what each edge's
-    // piece needs of the other, declared, complete or defined, or none when
-    // it only follows it.
-    std::vector<bool> soft_;
-    std::vector<std::optional<binding_need>> edge_needs_;
     // The type that declares each member, and, for each piece, the types
     // in it whose data members hold a type of it whole (piece, holder, held).
     std::unordered_map<const ir_declaration*, const ir_declaration*> type_of_member_;
@@ -348,11 +354,6 @@ private:
     std::multimap<std::string, std::size_t> deduced_;
     // Objects keep their order, which is their order of initialization.
     std::vector<std::size_t> objects_;
-    // The names each definition uses only in member calls `x.f()` of an
-    // unknown function.
-    std::vector<std::set<std::string>> member_names_of_;
-    std::vector<operator_callees> operators_of_;
-    std::vector<std::unordered_set<const ir_declaration*>> certain_operators_of_;
     // The deduced operator functions of each name a definition may call any of.
     std::map<std::string, std::vector<std::size_t>> deduced_operators_;
     // Each operator set by its name and need, and the pieces it follows.
@@ -361,15 +362,8 @@ private:
     mutable std::unordered_map<const ir_declaration*,
                                std::vector<std::pair<source_order, const ir_declaration*>>>
         alias_templates_named_;
-    // The definition of each declaration, by symbol, and whether each is a
-    // constant or an object first declared there, or a function whose result type is deduced, constexpr or first
-    // declared there.
+    // The definition of each declaration, by symbol.
     std::unordered_map<symbol_id, std::size_t> chunk_of_;
-    std::vector<bool> is_constant_;
-    std::vector<bool> is_deduced_;
-    // Whether each definition is a template's, or in a type template's,
-    // whose body is instantiated where it is used.
-    std::vector<bool> is_templated_;
     // The definition of each type defined late, and those of
     // `late_result_chunks` by symbol.
     std::unordered_map<const ir_declaration*, std::size_t> late_chunk_;
