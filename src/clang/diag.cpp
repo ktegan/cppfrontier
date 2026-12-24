@@ -480,6 +480,35 @@ public:
     std::vector<const CallExpr*> found;
 };
 
+// The expression that stands for the failed call of a `ufcs_receiver` at
+// `offset` of the lowered file `file`, whose parts are the receiver and the
+// arguments.
+class failed_call_finder final : public RecursiveASTVisitor<failed_call_finder> {
+public:
+    failed_call_finder(const SourceManager& sources, unit_sources& files, std::uint32_t file, std::uint32_t offset)
+        : sources_{sources}, files_{files}, file_{file}, offset_{offset} {}
+
+    auto VisitRecoveryExpr(RecoveryExpr* value) -> bool {
+        const auto location = sources_.getSpellingLoc(value->getBeginLoc());
+        if (value->subExpressions().empty() || sources_.getFileOffset(location) != offset_ ||
+            files_.file_of(sources_.getFileID(location)) != file_) {
+            return true;
+        }
+        const auto* record = value->subExpressions().front()->getType()->getAsCXXRecordDecl();
+        if (record == nullptr || without_angles(record->getQualifiedNameAsString()) != "cpp2::ufcs_receiver") return true;
+        found = value;
+        return false;
+    }
+
+    const RecoveryExpr* found = nullptr;
+
+private:
+    const SourceManager& sources_;
+    unit_sources& files_;
+    std::uint32_t file_;
+    std::uint32_t offset_;
+};
+
 // The type and the name of the `int::make` at `offset` of `text`, the offset of
 // `int` or of `::`; empty for other text.
 auto member_of_type(const std::string& text, std::size_t offset) -> std::pair<std::string, std::string> {
@@ -495,11 +524,6 @@ auto member_of_type(const std::string& text, std::size_t offset) -> std::pair<st
     return {match.str(1), match.str(2)};
 }
 
-auto has_constraint_messages(const lowered_unit& lowered) -> bool {
-    return !lowered.main.constraint_messages.empty() ||
-        std::ranges::any_of(lowered.headers, [](const auto& header) { return !header.constraint_messages.empty(); });
-}
-
 // The type that a structured binding could not take apart, as Clang's
 // error names it, or empty.
 auto undecomposed_type(const clang_report& report) -> std::string {
@@ -513,6 +537,25 @@ auto undecomposed_type(const clang_report& report) -> std::string {
                                                                              : std::string{};
 }
 
+}
+
+// The form of a failed UFCS call that the call is meant to be, 0 for
+// `obj.f(...)` and 1 for `f(obj, ...)`, and its report: the one with candidates
+// that the program declares, or else the first with any.
+static auto failed_form(const std::array<std::vector<clang_report_group>, 2>& forms)
+    -> std::pair<std::size_t, const clang_report_group*> {
+    for (const auto own : {true, false}) {
+        for (auto form = std::size_t{0}; form < forms.size(); ++form) {
+            for (const auto& group : forms[form]) {
+                if (std::ranges::any_of(group.notes, [&](const clang_report& note) {
+                        return candidate_note(note.id) && (!own || note.offset || note.header);
+                    })) {
+                    return {form, &group};
+                }
+            }
+        }
+    }
+    return {};
 }
 
 auto diag_translator::constraint_messages(const clang_report_group& group) const -> std::vector<std::string> {
@@ -532,33 +575,60 @@ auto diag_translator::constraint_messages(const clang_report_group& group) const
     return result;
 }
 
-auto diag_translator::ufcs_reports(const FunctionDecl& receiver) -> clang_report_group {
-    const auto* record = dyn_cast<ClassTemplateSpecializationDecl>(receiver.getParent());
-    const auto* types = receiver.getTemplateSpecializationArgs();
-    if (record == nullptr || types == nullptr || types->size() != 1 || record->getTemplateArgs().size() < 2) return {};
+auto diag_translator::ufcs_reports(const clang_report_group& group) -> std::array<std::vector<clang_report_group>, 2> {
+    // The `ufcs_receiver<F, Obj>`, and the types of the arguments.
+    const ClassTemplateSpecializationDecl* record = nullptr;
+    auto types = std::vector<std::pair<QualType, ExprValueKind>>{};
+    const auto forwarded = [](QualType type) {
+        return std::pair{type.getNonReferenceType(), type->isLValueReferenceType() ? VK_LValue : VK_XValue};
+    };
+    const auto receiver = std::ranges::find_if(group.notes, [](const clang_report& note) {
+        return note.function == "cpp2::ufcs_receiver::operator()" && note.specialization != nullptr;
+    });
+    if (receiver != group.notes.end()) {
+        record = dyn_cast<ClassTemplateSpecializationDecl>(receiver->specialization->getParent());
+        const auto* passed = receiver->specialization->getTemplateSpecializationArgs();
+        if (passed == nullptr || passed->size() != 1) return {};
+        for (const auto& type : passed->get(0).pack_elements()) types.push_back(forwarded(type.getAsType()));
+    }
+    else if (group.primary.function == "cpp2::ufcs_receiver" && (group.primary.offset || group.primary.header)) {
+        // A namespace-scope call.
+        const auto [file, offset] = group.primary.offset ? std::pair{std::size_t{0}, *group.primary.offset}
+                                                         : std::pair{group.primary.header->first + 1, group.primary.header->second};
+        auto finder = failed_call_finder{context_->getSourceManager(), *sources_, static_cast<std::uint32_t>(file), offset};
+        finder.TraverseDecl(context_->getTranslationUnitDecl());
+        if (finder.found == nullptr) return {};
+        const auto written = finder.found->subExpressions();
+        record = dyn_cast_or_null<ClassTemplateSpecializationDecl>(written.front()->getType()->getAsCXXRecordDecl());
+        for (const auto* argument : written.drop_front(1)) {
+            types.emplace_back(argument->getType(), argument->isLValue() ? VK_LValue : VK_XValue);
+        }
+    }
+    if (record == nullptr || record->getTemplateArgs().size() < 2) return {};
     const auto* closure = record->getTemplateArgs()[0].getAsType()->getAsCXXRecordDecl();
     const auto* form = closure != nullptr && closure->isLambda() ? closure->getLambdaCallOperator() : nullptr;
     if (form == nullptr) return {};
     const auto location = closure->getLocation();
-    const auto value = [&](QualType type) -> Expr* {
-        return new (*context_) OpaqueValueExpr{location, type.getNonReferenceType(),
-                                               type->isLValueReferenceType() ? VK_LValue : VK_XValue};
+    const auto value = [&](const std::pair<QualType, ExprValueKind>& type) -> Expr* {
+        return new (*context_) OpaqueValueExpr{location, type.first, type.second};
     };
-    auto* object = value(record->getTemplateArgs()[1].getAsType());
+    auto* object = value(forwarded(record->getTemplateArgs()[1].getAsType()));
     auto arguments = SmallVector<Expr*>{};
-    for (const auto& type : types->get(0).pack_elements()) arguments.push_back(value(type.getAsType()));
+    for (const auto& type : types) arguments.push_back(value(type));
 
     // The diagnostics of the calls are groups of their own; a swap keeps the
     // group being translated where it is.
     auto parsed = std::vector<clang_report_group>{};
     std::swap(groups_, parsed);
     const auto counts = result_.counts;
+    auto result = std::array<std::vector<clang_report_group>, 2>{};
     auto calls = call_collector{};
     calls.TraverseStmt(form->getBody());
     for (const auto* call : calls.found) {
         auto* callee = const_cast<Expr*>(call->getCallee()->IgnoreParens());
         auto passed = arguments;
-        if (const auto* member = dyn_cast<CXXDependentScopeMemberExpr>(callee)) {
+        const auto* member = dyn_cast<CXXDependentScopeMemberExpr>(callee);
+        if (member != nullptr) {
             auto qualifier = CXXScopeSpec{};
             qualifier.Adopt(member->getQualifierLoc());
             auto written = TemplateArgumentListInfo{};
@@ -566,15 +636,14 @@ auto diag_translator::ufcs_reports(const FunctionDecl& receiver) -> clang_report
             const auto reference = sema_->BuildMemberReferenceExpr(
                 object, object->getType(), location, false, qualifier, SourceLocation{}, nullptr,
                 member->getMemberNameInfo(), member->hasExplicitTemplateArgs() ? &written : nullptr, nullptr);
-            if (reference.isInvalid()) continue;
-            callee = reference.get();
+            callee = reference.isInvalid() ? nullptr : reference.get();
         }
         else if (isa<UnresolvedLookupExpr>(callee)) passed.insert(passed.begin(), object);
         else continue;
-        static_cast<void>(sema_->BuildCallExpr(nullptr, callee, location, passed, location));
+        if (callee != nullptr) static_cast<void>(sema_->BuildCallExpr(nullptr, callee, location, passed, location));
+        std::ranges::move(groups_, std::back_inserter(result[member != nullptr ? 0 : 1]));
+        groups_.clear();
     }
-    auto result = clang_report_group{};
-    for (auto& group : groups_) std::ranges::move(group.notes, std::back_inserter(result.notes));
     std::swap(groups_, parsed);
     result_.counts = counts;
     return result;
@@ -619,15 +688,19 @@ auto diag_translator::translate_at
     auto& output = header ? result_.headers[*header] : result_.diagnostics;
     auto place = offset ? places.at(*offset) : std::nullopt;
     auto phrasing = phrase(group, place ? place->range->node.kind : node_kind::generated);
+    // Of a UFCS call, the notes on the candidates of the form that has some.
+    auto candidates = std::vector<clang_report>{};
     // The message of a constraint that fails says why better than its text.
     if (primary.level >= DiagnosticsEngine::Error) {
         auto messages = constraint_messages(group);
-        const auto receiver = std::ranges::find_if(group.notes, [](const clang_report& note) {
-            return note.function == "cpp2::ufcs_receiver::operator()" && note.specialization != nullptr;
-        });
-        if (messages.empty() && phrasing.code == "ufcs-no-viable" && context != nullptr && sema_ != nullptr &&
-            receiver != group.notes.end() && has_constraint_messages(lowered_)) {
-            messages = constraint_messages(ufcs_reports(*receiver->specialization));
+        auto forms = std::array<std::vector<clang_report_group>, 2>{};
+        if (phrasing.code == "ufcs-no-viable" && context != nullptr && sema_ != nullptr) forms = ufcs_reports(group);
+        for (const auto& form : forms) {
+            for (const auto& call : form) {
+                for (auto& message : constraint_messages(call)) {
+                    if (std::ranges::find(messages, message) == messages.end()) messages.push_back(std::move(message));
+                }
+            }
         }
         if (!messages.empty()) {
             if (phrasing.code == "constraint-not-satisfied") phrasing.message.resize(phrasing.message.find(": "));
@@ -637,7 +710,15 @@ auto diag_translator::translate_at
         else if (phrasing.code == "ufcs-no-viable" && context != nullptr) {
             // The message begins `no 'f'`.
             const auto written = std::string{phrasing.message, 4, phrasing.message.find('\'', 4) - 4};
-            phrasing.message += trait_phrasing::call_suggestion(*context, written);
+            const auto suggestion = trait_phrasing::call_suggestion(*context, written);
+            phrasing.message += suggestion;
+            const auto [form, failed] = failed_form(forms);
+            const auto reason = failed != nullptr ? call_failure(*failed) : std::string{};
+            if (suggestion.empty() && !reason.empty()) {
+                phrasing.message = "no '" + written + "' can be called as '" +
+                    (form == 0 ? "obj." + written + "(...)" : written + "(obj, ...)") + "': " + reason;
+            }
+            if (failed != nullptr) candidates = failed->notes;
         }
     }
     // `int::make` is a syntax error, and `i32::make` names no class.
@@ -793,7 +874,8 @@ auto diag_translator::translate_at
                              .span = {place->position, place->position},
                              .message = std::move(message)};
     // A note's place is in the translated file.
-    for (const auto& note : header || call ? std::span<const clang_report>{} : std::span{group.notes}) {
+    candidates.insert(candidates.begin(), group.notes.begin(), group.notes.end());
+    for (const auto& note : header || call ? std::span<const clang_report>{} : std::span<const clang_report>{candidates}) {
         auto text = std::string{};
         auto at = note.offset ? places.at(*note.offset) : std::nullopt;
         if (note.id == diag::note_function_template_spec_here && note.user && at) {

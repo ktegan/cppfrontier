@@ -57,9 +57,9 @@ private:
     // The messages of the `requires C else "message"` clauses whose `C` the
     // notes of `group` say is not satisfied.
     [[nodiscard]] auto constraint_messages(const clang_report_group& group) const -> std::vector<std::string>;
-    // What Clang reports for the calls `obj.f(args...)` and `f(obj, args...)` of
-    // the failed UFCS call whose `ufcs_receiver::operator()` is `receiver`.
-    [[nodiscard]] auto ufcs_reports(const clang::FunctionDecl& receiver) -> clang_report_group;
+    // What Clang reports for the calls `obj.f(args...)`, the first, and
+    // `f(obj, args...)` of the failed UFCS call that `group` is of.
+    [[nodiscard]] auto ufcs_reports(const clang_report_group& group) -> std::array<std::vector<clang_report_group>, 2>;
 
     const lowered_unit& lowered_;
     const lowered_file& main_;

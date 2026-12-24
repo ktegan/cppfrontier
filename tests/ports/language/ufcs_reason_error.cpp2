@@ -1,0 +1,29 @@
+// A call `x.f(...)` that no member or function fits says why, where one reason
+// holds for each candidate; else it lists the types. At namespace scope too, it
+// ends with the message of `requires C else "message"`.
+// errors-from: clang
+// expect-error: no 'half' can be called as 'half(obj, ...)': no 'half' accepts these arguments: 'double' does not satisfy 'integral'
+// expect-error: no 'named' can be called as 'named(obj, ...)': argument 2 of 'named' has type 'const char[2]', which does not convert to 'int'
+// expect-error: no 'named' can be called as 'named(obj, ...)': argument 1 of 'named' has type 'double', which does not convert to 'const std::string'
+// expect-error: no 'named' can be called as 'named(obj, ...)': 'named' takes 2 arguments, but this call passes 3
+// expect-error: no 'two' can be called as 'obj.two(...)' or 'two(obj, ...)', where the object is 'std::vector<int>'
+// expect-error: ufcs_reason_error.cpp2(19,17): error: no 'third' can be called as 'obj.third(...)' or 'third(obj, ...)', where the object is 'double': divide an integer
+#include <concepts>
+#include <string>
+#include <vector>
+half: <T: std::integral> (x: T) -> T = x / 2;
+named: (s: std::string, n: int) -> int = s.ssize() as int + n;
+two: (x: int) -> int = x;
+two: (x: std::string) -> int = 2;
+third: <T> (x: T) -> T requires std::integral<T> else "divide an integer" = x / 3;
+global: int == (1.5).third();
+main: () = {
+    d := 2.5;
+    s: std::string = "s";
+    v: std::vector<int> = ();
+    _ = d.half();
+    _ = s.named("x");
+    _ = d.named(1);
+    _ = s.named(1, 2);
+    _ = v.two();
+}

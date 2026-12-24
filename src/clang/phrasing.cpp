@@ -393,14 +393,7 @@ auto table() -> const std::map<unsigned, phrase_function>& {
                     .message = "no conversion from " + shown(group.primary, 1) + " to " +
                         shown(group.primary, 2)};
         }},
-        {diag::err_ovl_no_viable_member_function_in_call, [](const clang_report_group& group, node_kind) -> phrased {
-            if (const auto* note = note_with(group, {diag::note_ovl_candidate_bad_conv})) {
-                return {.code = "argument-conversion",
-                        .message = "no " + shown(group.primary, 0) + " takes " + shown(*note, 3)};
-            }
-            return {.code = "no-viable-call",
-                    .message = "no member " + shown(group.primary, 0) + " can be called with these arguments"};
-        }},
+        {diag::err_ovl_no_viable_member_function_in_call, no_viable_call},
         {diag::err_ovl_no_viable_function_in_init, [](const clang_report_group& group, node_kind) -> phrased {
             // The counts, when every candidate takes another number of arguments.
             auto takes = std::set<std::string>{};
@@ -474,6 +467,27 @@ auto phrase(const clang_report_group& group, node_kind kind) -> phrased {
     const auto warning = group.primary.level == DiagnosticsEngine::Warning;
     return {.code = warning ? "compiler-warning" : "compiler-error", .message = group.primary.message,
             .clang_text = true, .notes_explain = true};
+}
+
+auto call_failure(const clang_report_group& all) -> std::string {
+    if (all.primary.id != diag::err_ovl_no_viable_function_in_call &&
+        all.primary.id != diag::err_ovl_no_viable_member_function_in_call) {
+        return {};
+    }
+    const auto group = own_candidates(all);
+    const auto whole = no_viable_call(group, node_kind::generated);
+    if (whole.code == "argument-count") return whole.message;
+    // Each candidate's notes: its own, and those after it.
+    auto candidates = std::vector<clang_report_group>{};
+    for (const auto& note : group.notes) {
+        if (candidate_note(note.id)) candidates.push_back({group.primary, {}});
+        if (!candidates.empty()) candidates.back().notes.push_back(note);
+    }
+    const auto same = std::ranges::all_of(candidates, [&](const clang_report_group& candidate) {
+        const auto reason = no_viable_call(candidate, node_kind::generated);
+        return reason.code != "no-viable-call" && reason.message == whole.message;
+    });
+    return same && !candidates.empty() ? whole.message : std::string{};
 }
 
 auto undefined_behavior(const clang_report& report) -> bool {
