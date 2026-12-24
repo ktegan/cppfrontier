@@ -24,7 +24,7 @@ auto restates(std::string_view code, clang_rule rule) -> bool {
     case clang_rule::shift_count: return code == "shift-count";
     case clang_rule::division_by_zero: return code == "division-by-zero";
     case clang_rule::pure_virtual_call: return code == "pure-virtual-call";
-    case clang_rule::returned_address: 
+    case clang_rule::returned_address:
         return code == "escaping-borrow" || code == "owned-address-return" || code == "dangling-view";
     case clang_rule::dangling: return code == "dangling-view";
     case clang_rule::other: return false;

@@ -581,6 +581,7 @@ auto rule_of(const clang_report& report) -> clang_rule {
     case diag::warn_shift_gt_typewidth: return clang_rule::shift_count;
     case diag::warn_remainder_division_by_zero: return clang_rule::division_by_zero;
     case diag::warn_call_to_pure_virtual_member_function_from_ctor_dtor: return clang_rule::pure_virtual_call;
+    case diag::warn_ret_local_temp_addr_ref:
     case diag::warn_ret_stack_addr_ref: return clang_rule::returned_address;
     default: break;
     }
