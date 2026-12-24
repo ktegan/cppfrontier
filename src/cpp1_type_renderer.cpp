@@ -379,22 +379,22 @@ auto parenthesizes_argument(const type_id& type, std::size_t argument,
                                names->scopes().at(type.span.begin));
 }
 
-// `type` with each name of a nested type of a dependent base qualified by that
-// base where the type is written, or null if none is.
+// `type` with its names qualified where it is written, as by
+// `qualify_dependent_types`, or null where none can be.
 auto qualified_where_written(const type_id& type, const lowering_context* context)
     -> std::optional<type_id> {
     if (context == nullptr || context->names == nullptr || !type.written()) return std::nullopt;
     const auto& scopes = context->names->scopes();
     const auto point = scopes.at(type.span.begin);
     if (!point.valid()) return std::nullopt;
-    auto has_base = false;
-    for (const auto* scope = scopes.enclosing_type(point); scope != nullptr && !has_base;
+    auto qualifies = scopes.has_traits();
+    for (const auto* scope = scopes.enclosing_type(point); scope != nullptr && !qualifies;
          scope = scopes.enclosing_type(scope->point())) {
-        has_base = !scope->bases.empty();
+        qualifies = !scope->bases.empty();
     }
-    if (!has_base) return std::nullopt;
+    if (!qualifies) return std::nullopt;
     auto result = type;
-    qualify_dependent_base_types(result, scopes, point, context, true);
+    qualify_dependent_types(result, scopes, point, context, true);
     return result;
 }
 

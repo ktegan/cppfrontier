@@ -206,9 +206,10 @@ that caused it.
 | `hashable-without-members` | an @hashable type without data members |  |
 | `hidden-named-return` | a bare `return;` where a local or parameter hides a named return value | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Named return values |
 | `impl-arguments` | an @impl without a trait, with more than a trait and a type, or for another type with another metafunction | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `impl-associated-type` | an @impl that does not declare an associated type of its trait | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-function-conflict` | a type that implements two traits with the same function, which one of them provides | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-instance-parameter` | a function of an @impl for another type whose first parameter is not of that type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `impl-member-kind` | a member of an @impl for another type that is not a function | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `impl-member-kind` | a member of an @impl for another type that is neither a function nor an associated type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-not-trait` | an @impl of a name that is not a trait declared here | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-repeated` | a second @impl of a trait for a type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-scope` | an @impl for another type outside namespace scope | [experiments/trait.md, Rules](experiments/trait.md#rules) |
@@ -459,6 +460,7 @@ that caused it.
 | `throws-noexcept-function` | `throws` on a destructor, move or swap function |  |
 | `top-level-comma` | a `,` at the top level of a statement |  |
 | `trait-as-type` | a trait used as a type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `trait-associated-type` | an associated type that the trait constraining a template parameter does not have | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-deduced-return` | a trait function with a deduced return type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-default-argument` | a trait function parameter with a default argument | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-function-conflict` | a trait with two functions of the same name from different traits | [experiments/trait.md, Rules](experiments/trait.md#rules) |
@@ -468,10 +470,11 @@ that caused it.
 | `trait-generated-code` | (internal) an @trait that generated code that is not valid Cpp2 |  |
 | `trait-generated-name` | a declaration with a name a trait generates | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-generic-parameter` | a trait function parameter without a type, or `forward` | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `trait-member-kind` | a trait member that is not a function or a required trait | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `trait-requirement` | a required trait that is not a trait, or that requires this one | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `trait-member-kind` | a trait member that is not a function, an associated type or a required trait | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `trait-requirement` | a required trait or a bound that is not a trait, or a required trait that requires this one | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-scope` | a trait outside namespace scope | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-template` | a trait that is a template | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `trait-type-conflict` | a trait with two associated types of the same name | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `try-operator-context` | a `?` where it cannot return early | [experiments/try-operator.md, Rules and diagnostics](experiments/try-operator.md#rules-and-diagnostics) |
 | `try-operator-return-type` | a `?` in a function that does not return std::expected or std::optional | [experiments/try-operator.md, Rules and diagnostics](experiments/try-operator.md#rules-and-diagnostics) |
 | `try-operator-short-circuit` | a `?` on the right of `&&` or `\|\|` | [experiments/try-operator.md, Rules and diagnostics](experiments/try-operator.md#rules-and-diagnostics) |

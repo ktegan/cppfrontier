@@ -110,7 +110,8 @@ auto tokenize(std::string_view text, expression_text& result) -> void {
     result.trailing = std::move(leading);
     auto& tokens = result.tokens;
     // `type` marks a type before a name other than the operator `is` or `as`,
-    // or before `*`s and `const`s that a name follows.
+    // or before `*`s and `const`s that a name follows; the name may begin
+    // with `::`.
     for (auto index = std::size_t{0}; index + 1 < tokens.size(); ++index) {
         if (keyword_text(tokens[index]) != "type") continue;
         const auto previous = index == 0 ? std::string_view{} : keyword_text(tokens[index - 1]);
@@ -122,8 +123,9 @@ auto tokenize(std::string_view text, expression_text& result) -> void {
         const auto next = keyword_text(tokens[after]);
         tokens[index].type_marker = previous != "." &&
             previous != ".." && previous != "::" &&
-            tokens[after].kind == expression_token_kind::identifier && next != "is" &&
-            next != "as";
+            (tokens[after].text == "::" ||
+             (tokens[after].kind == expression_token_kind::identifier && next != "is" &&
+              next != "as"));
     }
 }
 

@@ -25,6 +25,10 @@ A trait is not a type. It is used as:
 - a source of functions: `x.describe()` calls a function of a trait that is in
   scope, also when `x` is an `int`.
 
+A trait may leave types to its implementations: with `Item: type;` in
+`Iterator`, each implementation declares its own `Item`, and generic code over
+`<I: Iterator>` names it `I::Item`.
+
 ## Why it is useful
 
 - **Behavior is added sideways.** A trait with one required function can
@@ -141,6 +145,46 @@ main: () = { u: User = (); std::cout << u.label() << "\n"; }
 user#3
 ```
 
+A trait has an associated type for a type that each implementation chooses. A
+bound, `Item: Show;`, is a trait or a Cpp1 concept that the type satisfies:
+
+```cpp
+Iterator: @trait type = {
+    Item: type;
+    next: (inout this) -> std::optional<Item>;
+    collect: (inout this) -> std::vector<Item> = {
+        result: std::vector<Item> = ();
+        value := next();
+        while value.has_value() next value = next() { result.push_back(value*); }
+        return result;
+    }
+}
+Count: @impl<Iterator> @basic_value type = {
+    Item: type == int;
+    i: int = 0;
+    next: (inout this) -> std::optional<int> = {
+        if i == 3 { return std::nullopt; }
+        i++;
+        return i;
+    }
+}
+total: <I: Iterator> (copy it: I) -> I::Item requires std::integral<I::Item> = {
+    result: I::Item = 0;
+    value := it.next();
+    while value.has_value() next value = it.next() { result += value*; }
+    return result;
+}
+main: () = {
+    c: dyn_Iterator<int> = Count();
+    std::cout << total(Count()) << " " << c.collect().ssize() << "\n";
+    _ = c;
+}
+```
+
+```
+6 3
+```
+
 Rejected at the definition, with no caller: a body that uses more than its
 trait.
 
@@ -195,8 +239,8 @@ bad3.cpp2(2,12): error: 'Shape' is a trait, not a type; use 'dyn_Shape' for a va
 
 Each is a port that runs:
 
-- An iterator trait with one required function, provided consumers, and
-  adapters that are iterators themselves, as Rust's `Iterator`:
+- An iterator trait with one required function, an associated type, provided
+  consumers, and adapters that are iterators themselves, as Rust's `Iterator`:
   [`trait_pattern_iterator.cpp2`](../../tests/ports/experiments/trait_pattern_iterator.cpp2).
 - A writer trait whose decorators wrap any writer, as `std::io::Write`:
   [`trait_pattern_writer.cpp2`](../../tests/ports/experiments/trait_pattern_writer.cpp2).
@@ -233,6 +277,11 @@ to use, unless the base implements the trait.
 | `trait Entity: Named` | `this: Named;` in the trait |
 | `impl Shape for Circle { ... }` | `Circle: @impl<Shape> type = { ... }` |
 | `impl Shape for f64 { ... }` | `Name: @impl<Shape, double> type = { ... }` |
+| `type Item;`, `type Item: Show;` in the trait | `Item: type;`, `Item: Show;` |
+| `type Item = i32;` in the `impl` | `Item: type == int;` |
+| `I::Item`, `<Words as Iterator>::Item` | `I::Item`, `Iterator_Item<Words>` |
+| `I: Iterator<Item = i32>` | `<I: Iterator>` with `requires std::same_as<I::Item, int>` |
+| `Box<dyn Iterator<Item = i32>>` | `dyn_Iterator<int>` |
 | orphan rule, by crate | the same, by namespace |
 | `use io::Write;` | `using io::Write;` |
 | `fn f<T: Shape>(x: T)`, `x: impl Shape` | `f: <T: Shape> (x: T)`, `x: _ is Shape` |
@@ -252,11 +301,13 @@ Differences:
   translation units implement a trait for a type in the same way.
 - A body is checked against its trait only as the template rule below says;
   Rust checks each.
+- The associated types of a type's own implementations are its members, so an
+  `Item` serves each trait with an associated type of that name.
 
-Not covered: associated types and constants, functions without `this`, generic
-traits and functions, operators, implementations for every type that satisfies
-a bound (`impl<T: Show> Print for T`), and an `@impl<Trait, Type>` that is a
-template.
+Not covered: associated constants, defaults of associated types, functions
+without `this`, generic traits and functions, operators, implementations for
+every type that satisfies a bound (`impl<T: Show> Print for T`), and an
+`@impl<Trait, Type>` that is a template.
 
 ## Rules and diagnostics
 
@@ -264,16 +315,19 @@ template.
 
 ```
 trait-body:
-    ( required-trait | trait-function )*
+    ( required-trait | associated-type | trait-function )*
 
 required-trait:
     'this' ':' trait-name ';'
+
+associated-type:
+    identifier ':' ( 'type' | trait-name | concept-name ) ';'
 
 trait-function:
     identifier ':' '(' ( 'this' | 'inout this' ) ( ',' parameter )* ')' ( '->' 'forward'? type-id )? ( ';' | '=' body )
 
 external-implementation:
-    identifier ':' '@impl' '<' trait-name ',' type-id '>' 'type' '=' '{' function* '}'
+    identifier ':' '@impl' '<' trait-name ',' type-id '>' 'type' '=' '{' ( type | function )* '}'
 ```
 
 Each parameter after `this` has a declared type, any passing style other
@@ -283,20 +337,30 @@ than `forward`, and no default argument. A function without `->` returns
 ### Rules
 
 - A `@trait` type is declared at namespace scope, is not a template, and
-  has only required traits and non-template functions taking `this` or
-  `inout this`, other than operator functions, without contracts.
+  has only required traits, associated types, and non-template functions
+  taking `this` or `inout this`, other than operator functions, without
+  contracts.
 - A type implements a trait when it has `@impl<Trait>`, a base that does, or
   an `@impl<Trait, Type>`. It then has each function of the trait: `x.f(args)`
   is valid and its result converts to the declared return type. For a `void`
   function, any result is discarded. For `-> forward T`, the result is an
   lvalue that binds to `T const&`, or to `T&` for `inout this`.
+- An implementation declares a type member, an alias or a nested type, for each
+  associated type of the trait and of those the trait requires, which satisfies
+  its bound. A trait has at most one associated type of a name, its own or that
+  of a trait it requires.
+- `I::Item` is the associated type `Item` where the constraint of the template
+  parameter `I` is a trait that has it, and `I::Item::Next` that of a trait that
+  bounds `Item`. It needs no `type` before it. `Iterator_Item<T>` names it for
+  any type `T` that implements `Iterator`, such as one with an implementation
+  from outside, or an associated type in the trait's own signatures.
 - A provided body is looked up in the trait's scope. In it a plain `f()` and
   `this.f()` call the implementing type's functions.
 - `@impl<Trait>` may be on a type template. A type implementing a trait also
   implements each trait it requires, with an `@impl` of its own for each.
 - An `@impl<Trait, Type>` is at namespace scope, in the namespace of the trait
-  or of the type, and is not a template. It has functions only, each taking
-  the type first instead of `this`, `inout` for `inout this`. It may be in a
+  or of the type, and is not a template. It has the
+  trait's associated types, and functions, each taking the type first instead of `this`, `inout` for `inout this`. It may be in a
   header or in the file that includes the trait's header. A type has at most
   one implementation of a trait.
 - A call `x.f()` finds a function of a trait where the trait is in scope: name
@@ -313,20 +377,31 @@ than `forward`, and no default argument. A function without `->` returns
   trait-constrained, with no `requires` clause, no overloads and no
   deduced (`_`) or variadic parameters, is instantiated with the
   archetypes. Its overloads include those in another block of a reopened
-  namespace.
-- `dyn_Trait` implements the trait and those it requires. It holds any type
+  namespace. An associated type of an archetype is a type without members, or
+  the archetype of the trait that bounds it. Nothing is instantiated for a trait
+  with an associated type that a Cpp1 concept bounds.
+- `dyn_Trait` is a template for the associated types of the trait, those of the
+  traits it requires first, and holds types with those associated types. It
+  implements the trait and those it requires. It holds any type
   that satisfies the trait and is `std::copy_constructible`, since it copies by
   cloning; a move-only type is rejected at the conversion.
-- The names `Trait_types`, `Trait_calls`, `Trait_defaults`, `Trait_functions`,
+- The names `Trait_implemented`, `Trait_types`, `Trait_Item` for each associated
+  type `Item`, `Trait_calls`, `Trait_defaults`, `Trait_functions`,
   `Trait_archetype` and `dyn_Trait` belong to the trait in its scope.
 
 Diagnostics:
 
 - `trait-scope`: the trait is not declared at namespace scope.
 - `trait-template`: the trait is a template.
-- `trait-member-kind`: a member that is not a function or a required trait.
+- `trait-member-kind`: a member that is not a function, an associated type or a
+  required trait, or an associated type that is a template or `final` or has
+  metafunctions.
 - `trait-requirement`: `this: Name;` where `Name` is not a trait, or requires
-  this one.
+  this one, or `Item: Name;` where `Name` is neither a trait nor a concept.
+- `trait-type-conflict`: a trait has two associated types of the same name.
+- `trait-associated-type`: `I::Name` in a function template that is checked
+  against the archetypes, where the trait that constrains `I` has no associated
+  type `Name`.
 - `trait-function-conflict`: two traits that a trait consists of have a
   function of the same name.
 - `trait-function-contract`: a trait function has a contract.
@@ -355,12 +430,13 @@ Diagnostics:
 - `impl-repeated`: a second implementation of a trait for the same type.
 - `impl-function-conflict`: a type implements two traits with a function of the
   same name that at least one of them provides, and does not declare it.
+- `impl-associated-type`: an implementation does not declare an associated type.
 - `impl-member-kind`, `impl-this`: a member of an `@impl<Trait, Type>` that is
-  not a function, or a function that takes `this`.
+  neither a function nor an associated type of the trait, or a function that takes `this`.
 - `impl-instance-parameter`: a function of an `@impl<Trait, Type>` without a
   first parameter of a written type.
 - `static-assertion`: what the compiler checks, as that the type has each
-  function, that the first parameter of an external function has the type
+  function, that an associated type satisfies its bound, that the first parameter of an external function has the type
   (also through an alias), that the implementation is in the right namespace,
   and that the type implements each required trait.
 

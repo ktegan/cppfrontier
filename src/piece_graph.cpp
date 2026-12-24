@@ -369,14 +369,16 @@ auto piece_graph::add_directive_edges() -> void {
 }
 
 auto piece_graph::add_trait_edges() -> void {
-    // A trait's concept and `Trait_calls`, by which it checks a type, need the
-    // function `__cpp2_implements` of each `@impl<Trait, Type>`, whose signature
-    // names the trait's archetype, which begins where they do, and the type
-    // that declares it, complete.
+    // A trait's concept and the templates for the types implementing it, as
+    // `Trait_calls`, by which it checks a type, need the function
+    // `__cpp2_implements` of each `@impl<Trait, Type>`, whose signature names
+    // the trait's archetype, which begins where they do, and the type that
+    // declares it, complete.
     auto users = std::map<std::pair<std::uint32_t, std::uint32_t>, std::vector<std::size_t>>{};
     for (std::size_t index = 0; index < pieces.size(); ++index) {
         if (pieces[index].declaration != nullptr && !pieces[index].is_definition() &&
-            !pieces[index].declaration->template_parameters.empty()) {
+            !pieces[index].declaration->template_parameters.empty() &&
+            pieces[index].declaration->template_parameters.front().name == "__cpp2_T") {
             users[line_column(pieces[index].declaration->span.begin)].push_back(index);
         }
     }
@@ -397,6 +399,22 @@ auto piece_graph::add_trait_edges() -> void {
             else if (const auto found = users.find(line_column(target->second->span.begin));
                      found != users.end() && target->second->is_generated) {
                 for (const auto user : found->second) add_edge(user, function, binding_need::declared);
+            }
+        }
+    }
+    // The functions that a trait adds to a type have types that may name the
+    // associated types of the type's own ones, `Iterator_Item<Item>`, which
+    // needs them complete; a cycle loses that first.
+    for (std::size_t index = 0, count = pieces.size(); index < count; ++index) {
+        const auto* type = pieces[index].declaration;
+        if (type == nullptr || pieces[index].is_definition() || !has_metaclass(*type, "impl")) continue;
+        for (const auto& member : type->members) {
+            if (member.kind != declaration_kind::type || member.alias.empty() || member.is_generated) continue;
+            for (const auto& binding : bindings_.of(member.symbol)) {
+                const auto target = binding.target == nullptr ? declaration_of_.end()
+                                                              : declaration_of_.find(binding.target->symbol);
+                if (target == declaration_of_.end() || !is_type(*target->second)) continue;
+                add_edge(index, provider(*target->second, binding_need::complete), binding_need::complete, true);
             }
         }
     }

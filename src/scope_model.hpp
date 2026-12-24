@@ -168,6 +168,13 @@ public:
     // namespace `Trait_functions` of the trait that declares it.
     [[nodiscard]] auto trait_functions(std::string_view name, scope_point point) const
         -> std::vector<const entry*>;
+    // Whether a trait is declared.
+    [[nodiscard]] auto has_traits() const noexcept -> bool { return !traits_.empty(); }
+    // The associated types that the components of `name` after its first name
+    // at `point`: `Item` for `I::Item` where a trait constrains the template
+    // parameter `I`, then one of the trait that bounds `Item`, and so on.
+    [[nodiscard]] auto associated_types(const type_id& name, scope_point point) const
+        -> std::vector<const associated_type*>;
     // The entries of the overload set that `lookup` finds `name` in: those
     // declared with its name in its scope and, for an unqualified name found
     // at namespace scope, the members of the namespaces nominated there.
@@ -394,8 +401,8 @@ private:
 
     std::vector<scope> scopes_;
     std::vector<entry> entries_;
-    // Each trait's entry, and the functions it and those it requires declare.
-    std::vector<std::pair<std::size_t, const std::vector<trait_function>*>> traits_;
+    // Each trait's entry and declaration.
+    std::vector<std::pair<std::size_t, const ir_declaration*>> traits_;
     // The entries of the Cpp1 declarations, and their indexes by qualified
     // name without a leading `::`.
     std::vector<entry> cpp1_entries_;
@@ -464,6 +471,8 @@ private:
                                                  symbol_id parent) const -> symbol_id;
     auto add_declaration(const ir_declaration& declaration, std::size_t scope, bool generated)
         -> void;
+    // The declaration of the trait `trait`; null for another entry.
+    [[nodiscard]] auto trait_declaration(const entry& trait) const -> const ir_declaration*;
     // The Cpp1 declaration of `declaration` of an included header in `scope`.
     auto included_cpp1(const ir_declaration& declaration, std::size_t scope)
         -> const cpp1_model::declaration&;

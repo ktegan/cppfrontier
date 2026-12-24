@@ -1070,7 +1070,10 @@ private:
         const auto enclosing = std::exchange(
             namespace_, output.kind == declaration_kind::namespace_node ? &output : namespace_);
         const auto reported = std::exchange(this_reported_, false);
+        const auto in_trait = std::exchange(in_trait_, context_.experiment_enabled("trait") &&
+            std::ranges::find(output.metaclasses, "trait") != output.metaclasses.end());
         const auto result = parse_member_list(output, open);
+        in_trait_ = in_trait;
         namespace_ = enclosing;
         this_reported_ = reported;
         return result;
@@ -1361,7 +1364,8 @@ private:
                 }
                 else if (token_at(index_).text == ";") {
                     apply_error_type(*member);
-                    complete = !diagnose_missing_body(*member, index_);
+                    member->is_associated_type = in_trait_ && member->kind == declaration_kind::type;
+                    complete = member->is_associated_type || !diagnose_missing_body(*member, index_);
                     ++index_;
                     break;
                 }
@@ -1966,6 +1970,8 @@ private:
     // functions was reported for a `this` or `that` parameter.
     const declaration* namespace_ = nullptr;
     bool this_reported_ = false;
+    // Whether the members being parsed are those of a `@trait`.
+    bool in_trait_ = false;
 };
 
 // The `{` inside the block of the unclosed `{` at `open` whose indentation

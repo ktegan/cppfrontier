@@ -1,7 +1,8 @@
 // `type T::x` marks a dependent type wherever a type-id may appear, and a
 // local or member alias of a dependent type, including a `decltype` of a
 // generic parameter, is itself a dependent scope. A marked name that is not
-// qualified, `type T` or `type int`, lowers without `typename`.
+// qualified, `type T` or `type int`, lowers without `typename`. The marked
+// name may begin with `::`.
 #include <array>
 #include <iostream>
 #include <vector>
@@ -52,7 +53,16 @@ member: <T> type = {
     get: (this) -> A::x = z;
 }
 
+global: <T> (t: T) -> type ::box::y<T> = {
+    v: type ::box::y<T> = (t, t);
+    w := t as type ::box::x;
+    z: std::vector<type ::box::x> = (w);
+    v.push_back(z[0]);
+    return v;
+}
+
 main: () = {
     std::cout << marked(box()) << " " << aliased(box()) << " " << member<box>().get() << " "
-              << generic(std::vector<int>(1, 1)) << " " << unqualified(box()) << "\n";
+              << generic(std::vector<int>(1, 1)) << " " << unqualified(box()) << " "
+              << global(3).ssize() << "\n";
 }

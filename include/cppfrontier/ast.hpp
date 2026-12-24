@@ -177,6 +177,8 @@ struct declaration_signature {
     type_id error_type;
     // A `final type`.
     bool is_final = false;
+    // Experiment `trait`: `Item: type;` in a `@trait`, an associated type.
+    bool is_associated_type = false;
     // Experiment `lazy`: a `name: lazy T = init` object, initialized on first use.
     bool is_lazy = false;
     std::vector<function_contract> contracts;

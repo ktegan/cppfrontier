@@ -1,0 +1,77 @@
+// Experiment trait: the associated types of traits of an included header, with
+// an implementation in an unnamed namespace, one that is a template over another,
+// a trait that requires the header's, and an associated type of an associated type.
+// flags: -experiment=trait
+#include "trait_associated_types_header.h2"
+_: namespace = {
+    Ones: @impl<lib::Iterator> @copyable type = {
+        operator=: (out this) = { }
+        Item: type == long;
+        left: int = 2;
+        next: (inout this) -> std::optional<Item> = {
+            if left == 0 { return std::nullopt; }
+            left--;
+            return 1;
+        }
+    }
+    Ones_source: @impl<lib::Source> @basic_value type = {
+        Iter: type == Ones;
+        iterate: (this) -> Iter = Ones();
+    }
+}
+Peekable: @impl<lib::Iterator> <I: lib::Iterator> type = {
+    Item: type == I::Item;
+    it: I;
+    peeked: std::optional<I::Item> = ();
+    operator=: (out this, copy i: I) = { it = i; }
+    peek: (inout this) -> std::optional<I::Item> = {
+        if !peeked.has_value() { peeked = it.next(); }
+        return peeked;
+    }
+    next: (inout this) -> std::optional<Item> = {
+        r := peek();
+        peeked = :std::optional<I::Item> = ();
+        return r;
+    }
+}
+Named: @trait type = {
+    this: lib::Iterator;
+    Name: type;
+    name: (this) -> Name;
+    size: (inout this) -> int = unchecked_narrow<int>(collect().ssize());
+}
+Down: @impl<lib::Iterator> @impl<Named> @copyable type = {
+    operator=: (out this) = { }
+    Item: type == int;
+    Name: type == std::string;
+    n: int = 3;
+    next: (inout this) -> std::optional<int> = {
+        if n == 0 { return std::nullopt; }
+        n--;
+        return n;
+    }
+    name: (this) -> std::string = "down";
+}
+first: <S: lib::Source> (s: S) -> S::Iter::Item requires std::integral<S::Iter::Item> = {
+    i: S::Iter = s.iterate();
+    r: S::Iter::Item = i.next().value();
+    _ = i;
+    return r + s.first().value();
+}
+both: <N: Named> (copy e: N) -> std::pair<int, N::Name> = {
+    v: std::vector<N::Item> = e.collect();
+    x: N::Name = e.name();
+    _ = e;
+    return (unchecked_narrow<int>(v.ssize()), x);
+}
+main: () = {
+    o: Ones = ();
+    std::cout << lib::sum(o) << first(Ones_source()) << "\n"; _ = o;
+    p: Peekable<Ones> = (Ones());
+    std::cout << p.peek().value() << lib::sum(p) << "\n"; _ = p;
+    d := Down();
+    std::cout << d.map(:(i: int) -> int = i * 2)[0] << d.size() << "\n"; _ = d;
+    std::cout << both(Down()).first << both(Down()).second << "\n";
+    e: dyn_Named<int, std::string> = Down();
+    std::cout << e.size() << e.name() << "\n"; _ = e;
+}

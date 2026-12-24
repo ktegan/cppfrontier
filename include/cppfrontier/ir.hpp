@@ -41,6 +41,21 @@ struct symbol_reference final {
     source_span span;
 };
 
+// An associated type of a `@trait`, `Item: type;`, or `Item: Show;`, which
+// satisfies the trait or Cpp1 concept `Show`.
+struct associated_type final {
+    std::string name;
+    // The qualified name of a trait, or a concept as written; may be empty.
+    std::string bound;
+    // The type it is in the trait's archetype, that of the trait `bound`.
+    // Empty for an opaque type without a bound, and for a bound that no
+    // archetype satisfies.
+    std::string archetype;
+    // The template `::geo::Shape_Item`, whose `::geo::Shape_Item<T>` is the
+    // type for a `T` that implements the trait.
+    std::string alias;
+};
+
 // One function of a `@trait`.
 struct trait_function final {
     struct parameter final {
@@ -65,6 +80,8 @@ struct trait_function final {
     // its position among that trait's functions.
     std::string trait;
     std::size_t index = 0;
+    // The associated types of that trait and of those it requires.
+    std::vector<associated_type> associated;
 };
 
 struct ir_declaration final : declaration_signature {
@@ -151,6 +168,7 @@ struct ir_declaration final : declaration_signature {
     // requires, whose qualified names are `required_traits`.
     std::vector<trait_function> trait_functions;
     std::vector<std::string> required_traits;
+    std::vector<associated_type> associated_types;
     // The object that `this` names in a body that a `@trait` provides, which
     // is not `*this`; empty in any other function.
     std::string this_object;

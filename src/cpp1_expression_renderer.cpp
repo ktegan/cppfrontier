@@ -1432,11 +1432,23 @@ private:
             type_of(node).is_dependent;
     }
 
+    // An associated type, `I::Item`, or a member of one, `I::Item::x`.
+    [[nodiscard]] auto names_associated_type(const expression& node) const -> bool {
+        return node.first + 1 < node.last && token(node.first + 1) == "::" &&
+            options_.scopes != nullptr && options_.point.valid() && options_.scopes->has_traits() &&
+            !options_.scopes->associated_types(parse_type(raw(node)), options_.point).empty();
+    }
+
     auto render_name(const expression& node) -> std::string {
         // A name marked `type` is a type: `type T::y<int>` is `typename T::template y<int>`,
         // as is one that names a type of a dependent scope.
         if ((*tokens_)[node.first].type_marker || names_dependent_type(node)) {
             return render_cpp1_expression_type(type_of(node), options_.context);
+        }
+        if (names_associated_type(node)) {
+            auto type = type_of(node);
+            type.is_dependent = false;
+            return render_cpp1_expression_type(type, options_.context);
         }
         const auto saved = template_name_;
         template_name_ = node.first + 1 < node.last && token(node.first + 1) == "<"
@@ -4016,7 +4028,7 @@ auto declared_types(type_id type,
 
 auto with_declared_types(type_id type, const cpp1_expression_options& options) -> type_id {
     if (options.scopes != nullptr && options.point.valid()) {
-        qualify_dependent_base_types(type, *options.scopes, options.point, options.context,
+        qualify_dependent_types(type, *options.scopes, options.point, options.context,
                                      !options.qualifying);
     }
     auto followed = chain<const scope_model::entry*>{};
@@ -4042,21 +4054,28 @@ auto type_expression_options(const type_id& type, const lowering_context* contex
     return options;
 }
 
-auto qualify_dependent_base_types(type_id& type, const scope_model& scopes, scope_point point,
+auto qualify_dependent_types(type_id& type, const scope_model& scopes, scope_point point,
                                   const lowering_context* context, bool expressions) -> void {
     // An expression that names a nested type or static data member of a
-    // dependent base renders as Cpp1 at `point`, which qualifies it; its
+    // dependent base, or an associated type, renders as Cpp1 at `point`, which qualifies it; its
     // rendering qualifies its own types without rendering them again.
     if (type.kind == type_kind::expression || type.kind == type_kind::decltype_of) {
         if (!expressions) return;
         const auto parsed = parse_expression_text(type.text);
+        const auto names_associated = [&](std::size_t index) {
+            return scopes.has_traits() && index + 2 < parsed.tokens.size() &&
+                parsed.tokens[index + 1].text == "::" &&
+                !scopes.associated_types(parse_type(parsed.tokens[index].text + "::" +
+                                                    parsed.tokens[index + 2].text), point).empty();
+        };
         for (std::size_t index = 0; index < parsed.tokens.size(); ++index) {
             const auto& token = parsed.tokens[index];
             const auto previous = index == 0 ? std::string_view{} : parsed.tokens[index - 1].text;
             if (token.kind != expression_token_kind::identifier || previous == "." ||
                 previous == ".." || previous == "::" ||
                 (dependent_base_declaring(scopes, point, token.text) == nullptr &&
-                 dependent_base_declaring(scopes, point, token.text, true) == nullptr)) {
+                 dependent_base_declaring(scopes, point, token.text, true) == nullptr &&
+                 !names_associated(index))) {
                 continue;
             }
             auto options = type_expression_options(type, context);
@@ -4076,9 +4095,27 @@ auto qualify_dependent_base_types(type_id& type, const scope_model& scopes, scop
             scope.components.push_back({name, {}, false, false});
             qualify_name(type, name, scope, true);
         }
+        else if (const auto associated = scopes.associated_types(type, point); !associated.empty()) {
+            type.is_dependent = type.is_dependent && associated.size() + 1 < type.components.size();
+            type.dependent_scope = type.dependent_scope && associated.size() + 1 < type.components.size();
+            auto argument = type_id{};
+            argument.kind = type_kind::name;
+            argument.components.push_back(std::move(type.components.front()));
+            for (const auto* value : associated) {
+                auto instance = parse_type(value->alias);
+                instance.components.back().arguments.push_back(std::move(argument));
+                instance.components.back().has_arguments = true;
+                argument = std::move(instance);
+            }
+            const auto rest = type.components.begin() + static_cast<std::ptrdiff_t>(associated.size()) + 1;
+            argument.components.insert(argument.components.end(), std::make_move_iterator(rest),
+                                       std::make_move_iterator(type.components.end()));
+            type.components = std::move(argument.components);
+            type.is_global = true;
+        }
     }
     for (auto& child : type.children) {
-        qualify_dependent_base_types(child, scopes, point, context, expressions);
+        qualify_dependent_types(child, scopes, point, context, expressions);
     }
     for (auto& component : type.components) {
         for (auto& argument : component.arguments) {
@@ -4095,7 +4132,7 @@ auto qualify_dependent_base_types(type_id& type, const scope_model& scopes, scop
                 argument.components.clear();
                 continue;
             }
-            qualify_dependent_base_types(argument, scopes, point, context, expressions);
+            qualify_dependent_types(argument, scopes, point, context, expressions);
         }
     }
 }

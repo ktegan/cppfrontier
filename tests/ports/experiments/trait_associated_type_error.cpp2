@@ -1,0 +1,28 @@
+// Experiment trait: an associated type is 'Item: type;' or has a trait or a
+// concept as its bound, comes from one trait, and is declared by each
+// implementation.
+// flags: -experiment=trait
+// expect-error: an associated type of a trait cannot be a template or 'final', or have metafunctions
+// expect-error: a trait may only declare functions, associated types, as in 'Item: type;', and the traits it requires, as in 'this: Shape;'
+// expect-error: 'Plain' is not a trait or concept that can bound the associated type 'Item'
+// expect-error: the trait 'Both' has an associated type 'Item' from 'One' and another from 'Two'
+// expect-error: the trait 'Calls' declares 'Calls_calls'; rename its associated type 'calls'
+// expect-error: 'One' has the associated type 'Item'; declare it in 'Missing', as in 'Item: type == int;'
+// expect-error: an '@impl<Trait, Type>' may only declare functions and the associated types of the trait
+// expect-error: the trait 'One', which constrains 'T', has no associated type 'Itm'
+Plain: type = { }
+Template: @trait type = { Item: <T> type; }
+Default: @trait type = { Item: type == int; }
+Bound: @trait type = { Item: Plain; }
+One: @trait type = { Item: type; one: (this) -> Item; }
+Two: @trait type = { Item: type; }
+Both: @trait type = { this: One; this: Two; }
+Calls: @trait type = { calls: type; }
+Missing: @impl<One> type = { one: (this) -> int = 1; }
+Other: @impl<One, int> type = {
+    Item: type == int;
+    Extra: type == int;
+    one: (i: int) -> int = i;
+}
+misspelled: <T: One> (x: T) -> std::optional<T::Itm> = x.one();
+main: () = { }

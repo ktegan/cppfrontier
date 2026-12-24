@@ -130,18 +130,24 @@ entry here is the reference for its exact rules and implementation.
   `src/lowering.cpp`.
 - [`trait`](experiments/trait.md) (none): metafunctions `@trait` and `@impl`, modeled on
   Rust's traits. A `@trait` type at namespace scope declares functions of `this`
-  or `inout this`, may provide their bodies, and may require other traits
-  (`this: Named;`). A type implements it only by `@impl<Trait>`, with its members
+  or `inout this`, may provide their bodies, may have associated types (`Item: type;`,
+  or `Item: Show;` with a trait or concept as the bound), and may require other
+  traits (`this: Named;`). A type implements it only by `@impl<Trait>`, with its members
   and the provided functions it does not declare, or by a namespace-scope
   `X: @impl<Trait, Type> type = { f: (x: Type, ...) = ...; }`, whose functions
   take the instance first. Each implementation declares a function
   `__cpp2_implements` of the trait's archetype and the type, which overload
   resolution finds by argument-dependent lookup, so an implementation is in
-  the namespace of the trait or of the type.
-  All else is generated as Cpp2: the concept `Trait` asks `Trait_calls<T>`
-  whether `T` implements the trait and has its functions; `Trait_calls` also
+  the namespace of the trait or of the type. It returns the
+  `std::type_identity` of the type that has the implementation's members.
+  All else is generated as Cpp2: the concept `Trait_implemented` asks for that
+  function; the concept `Trait` asks also `Trait_calls<T>` whether `T` has the
+  trait's functions; `Trait_calls` also
   calls them, a member first; `Trait_types` names the types in the trait's
-  signatures; `Trait_defaults` holds the provided bodies, looked up where the
+  signatures; `Trait_Item<T>` is the associated type `Item` of `T`, as which
+  `I::Item` renders where the trait constrains `I`
+  (`scope_model::associated_types`, `qualify_dependent_types`), and
+  `Trait_types` and `dyn_Trait` are templates for the associated types; `Trait_defaults` holds the provided bodies, looked up where the
   trait is; `Trait_archetype` has exactly the trait's functions;
   `dyn_Trait` is a type-erased value, through an inner `@interface` and a model
   template; and the namespace `Trait_functions` has a function template for
@@ -156,8 +162,8 @@ entry here is the reference for its exact rules and implementation.
   since Cpp2 has no namespace-scope `static_assert`. A trait used as a
   type, or within one, of an object, parameter, return value or type alias is
   `trait-as-type`. Touches `src/trait_metafunction.cpp`, `src/reflection.cpp`,
-  `src/scope_model.cpp`, `src/member_calls.cpp`, `src/piece_graph.cpp`
-  (`add_trait_edges`) and `src/cpp1_expression_renderer.cpp`.
+  `src/parser.cpp` (`Item: type;`), `src/scope_model.cpp`, `src/member_calls.cpp`,
+  `src/piece_graph.cpp` (`add_trait_edges`) and `src/cpp1_expression_renderer.cpp`.
 - [`try-operator`](experiments/try-operator.md) (none): a postfix `e?` unwraps a `std::expected` or
   `std::optional` and returns `cpp2::try_failure(e)` (`std::unexpected` of
   the error, or `std::nullopt`) from the enclosing function when there is no

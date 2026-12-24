@@ -21,9 +21,12 @@ struct trait_info final {
     std::string qualified_name;
     // The functions of the traits it requires, then its own.
     std::vector<trait_function> functions;
+    // The associated types of the traits it requires, then its own.
+    std::vector<associated_type> associated;
     // The qualified names of the traits it requires, directly or not.
     std::vector<std::string> required;
-    // Its members `this: T;` that name no trait, or one that requires it.
+    // Its members `this: T;` that name no trait, or one that requires it, and
+    // `Item: T;` that name neither a trait nor a concept.
     std::vector<symbol_id> invalid_requirements;
 };
 
@@ -48,8 +51,9 @@ struct trait_table final {
 [[nodiscard]] auto collect_traits(const ir_program& program) -> trait_table;
 
 // `@trait`: `type`, declared in `parent` (null at file scope), becomes the
-// concept `Trait`, preceded by the types `Trait_calls` and, when it provides
-// functions, `Trait_defaults`, and followed by the types `Trait_archetype` and
+// concept `Trait`, preceded by the concept `Trait_implemented`, the types
+// `Trait_types`, `Trait_Item` for each associated type `Item` and `Trait_calls`,
+// and, when it provides functions, `Trait_defaults`, and followed by the types `Trait_archetype` and
 // `dyn_Trait` and the namespace `Trait_functions`, all generated as Cpp2.
 [[nodiscard]] auto apply_trait(ir_program& program, ir_declaration& type,
                                const ir_declaration* parent, const trait_table& traits,

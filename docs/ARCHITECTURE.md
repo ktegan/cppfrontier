@@ -1427,8 +1427,8 @@ remove exception or RTTI syntax from user source.
   a default argument or a data member's initializer calls), the types a type alias it needs complete holds, what a
   concept it names names, the operator functions it may call
   (`operator_calls`), the other declarations of a name in other
-  conditional branches, the functions of a trait's givens (for the trait's
-  generated declarations), and the Cpp2 using-directives of its namespaces.
+  conditional branches, the implementations of a trait (for its concept
+  and generated templates), and the Cpp2 using-directives of its namespaces.
   A run follows the declarations before it (softly, when it has no directive
   but `#include`, `#define`, `#undef`, `#error`, `#warning` and the
   conditional groups it holds whole, and no using-directive, names none

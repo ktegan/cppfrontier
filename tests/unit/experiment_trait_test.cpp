@@ -85,7 +85,7 @@ TEST_CASE("@trait generates a concept, an archetype and a dyn type", "[experimen
     // The concept follows the type forward declarations.
     const auto concept_at = cpp1.find("\n#line 2 \"input.cpp2\"\n"
                                       "template<typename __cpp2_T> concept Shape = "
-                                      "Shape_calls<__cpp2_T>::__cpp2_implemented() && "
+                                      "Shape_implemented<__cpp2_T> && "
                                       "Shape_calls<__cpp2_T>::__cpp2_satisfied();\n");
     CHECK(concept_at != std::string::npos);
     CHECK(cpp1.find("template<typename __cpp2_T> struct Shape_calls;\n") < concept_at);
@@ -103,7 +103,7 @@ TEST_CASE("@trait generates a concept, an archetype and a dyn type", "[experimen
     REQUIRE(calls != std::string::npos);
     REQUIRE(implements != std::string::npos);
     CHECK(implements < calls);
-    CHECK(cpp1.find("[[maybe_unused]] friend auto __cpp2_implements(::Shape_archetype const*, Circle const*) -> void {}")
+    CHECK(cpp1.find("[[maybe_unused]] friend auto __cpp2_implements(::Shape_archetype const*, Circle const*) -> std::type_identity<Circle> { return {}; }")
           != std::string::npos);
     CHECK(cpp1.find("struct Shape_archetype {\n#line 2\n[[nodiscard]] auto area() const& -> double;")
           != std::string::npos);
@@ -169,6 +169,46 @@ TEST_CASE("a trait-constrained function template is checked against the archetyp
         REQUIRE_FALSE(other.has_errors());
         CHECK(other.cpp1.find("static_assert((static_cast<void>") == std::string::npos);
     }
+}
+
+TEST_CASE("an associated type names that of the implementing type", "[experiments][trait]") {
+    const auto result = translate(
+        "geo: namespace = {\n"
+        "    Iterator: @trait type = {\n"
+        "        Item: type;\n"
+        "        next: (inout this) -> std::optional<Item>;\n"
+        "    }\n"
+        "    Source: @trait type = { Iter: Iterator; Size: std::integral; iterate: (this) -> Iter; }\n"
+        "}\n"
+        "Ones: @impl<geo::Iterator> @basic_value type = {\n"
+        "    Item: type == int;\n"
+        "    next: (inout this) -> std::optional<int> = 1;\n"
+        "}\n"
+        "f: <S: geo::Source> (s: S) -> std::vector<S::Iter::Item> = {\n"
+        "    i: S::Iter = s.iterate();\n"
+        "    x := S::Size(1);\n"
+        "    y := S::Iter::Item::max();\n"
+        "    return ();\n"
+        "}\n"
+        "g: <T> (x: T) -> T::Item = x.a;\n"
+        "d: (x: geo::dyn_Iterator<int>) = { }\n"
+        "main: () = { }\n");
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    for (const auto* expected : {
+             "auto f(S const& s) -> std::vector<::geo::Iterator_Item<::geo::Source_Iter<S>>>;",
+             "    ::geo::Source_Iter<S> i {",
+             "auto x = ::geo::Source_Size<S>(1);",
+             "auto y = ::geo::Iterator_Item<::geo::Source_Iter<S>>::max();",
+             "auto g(T const& x) -> typename T::Item;",
+             "__cpp2_bound_Iter() -> bool { return ::geo::Iterator_implemented<Iter>; }",
+             "__cpp2_bound_Size() -> bool { return std::integral<Size>; }",
+             "template<typename __cpp2_Item> struct dyn_Iterator {"}) {
+        INFO(expected);
+        CHECK(result.cpp1.find(expected) != std::string::npos);
+    }
+    // No archetype satisfies 'std::integral', so 'f' is not checked.
+    CHECK(result.cpp1.find("the body of f") == std::string::npos);
 }
 
 TEST_CASE("a trait inside a namespace checks types and functions there", "[experiments][trait]") {

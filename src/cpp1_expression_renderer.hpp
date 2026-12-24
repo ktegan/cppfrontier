@@ -143,7 +143,7 @@ struct cpp1_expression_options {
     const lowering_context* context = nullptr;
     // The text is a type parsed with experiment `type-operators`.
     bool type_operators = false;
-    // The text is the expression of a type that `qualify_dependent_base_types`
+    // The text is the expression of a type that `qualify_dependent_types`
     // renders, which qualifies its own types without rendering them again.
     bool qualifying = false;
     // UFCS calls use the `_NONLOCAL` macros, for code outside function bodies.
@@ -268,7 +268,7 @@ struct cpp1_condition_operand final {
 // `type` with each `decltype(x)`, or `decltype(x)::member`, whose `x` finds a
 // deferred local or `out` parameter at `options.point` replaced by its declared
 // type; without a point, those in `options.wrapped_parameters`; and qualified
-// as by `qualify_dependent_base_types`.
+// as by `qualify_dependent_types`.
 [[nodiscard]] auto with_declared_types(type_id type, const cpp1_expression_options& options)
     -> type_id;
 // The options a value template argument or `decltype(e)`, `type`, renders with
@@ -278,9 +278,11 @@ struct cpp1_condition_operand final {
 // Qualifies each name in `type` that names, at `point`, a nested type of a
 // dependent base declared here, `vt` as `typename b<T>::vt`, or a static data
 // member of one as a value argument, `k` as `b<T>::k`, since Cpp1 does not
-// look into a dependent base; with `expressions`, a value argument or
-// `decltype(e)` that names either renders as Cpp1 at `point`.
-auto qualify_dependent_base_types(type_id& type, const scope_model& scopes, scope_point point,
+// look into a dependent base; and each associated type of a template parameter
+// that a trait constrains, `I::Item` as `Iterator_Item<I>`; with
+// `expressions`, a value argument or `decltype(e)` that names one of these
+// renders as Cpp1 at `point`.
+auto qualify_dependent_types(type_id& type, const scope_model& scopes, scope_point point,
                                   const lowering_context* context, bool expressions = false)
     -> void;
 
