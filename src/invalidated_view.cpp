@@ -1,8 +1,12 @@
+#include "check/dangling.hpp"
 #include "check/loan.hpp"
+#include "flow/definite_init.hpp"
+#include "flow/last_use.hpp"
 #include "check/typed_detail.hpp"
 #include "check/typed_entities.hpp"
 #include "facts.hpp"
 #include "interpolation.hpp"
+#include "no_return.hpp"
 #include "source_nodes.hpp"
 
 #include <cctype>
@@ -24,10 +28,10 @@ using typed_detail::spelled;
 using typed_detail::token_at;
 
 // The object that `this` names, as a loan's root.
-const auto this_object = scope_entry{};
+const auto this_object = scope_model::entry{};
 // A namespace-scope or static object that a Cpp1 body stores into, as a
 // loan's root; its path begins with the object's name.
-const auto global_object = scope_entry{};
+const auto global_object = scope_model::entry{};
 
 // The depth of a change `end` makes by a write that changes no structure.
 constexpr auto written = std::uint8_t{0xFF};
@@ -233,10 +237,10 @@ struct summary final {
     // each part stored into, and what the stored values refer into.
     std::vector<std::pair<loan, loans>> stored;
     // The root of each parameter, in order.
-    std::vector<const scope_entry*> parameters;
+    std::vector<const scope_model::entry*> parameters;
     // A function expression's, and the root of each of its captures, in order.
     const function_expression* expression = nullptr;
-    std::vector<const scope_entry*> captures;
+    std::vector<const scope_model::entry*> captures;
     // Whether the last parameter is a pack, which takes the remaining arguments.
     bool pack = false;
 };
@@ -302,7 +306,7 @@ public:
     // Declares `entry`: a borrow or a reference is followed, from what its
     // initializer, just evaluated, refers into; the parameter of a range
     // for loop also follows the loop's range.
-    auto declare(facts& facts, const scope_entry& entry, int) -> void {
+    auto declare(facts& facts, const scope_model::entry& entry, int) -> void {
         auto& local = facts.locals.insert(scopes_, entry);
         if (const auto found = bound_.find(&entry); found != bound_.end()) {
             local = found->second;
@@ -501,7 +505,7 @@ public:
     static auto jump(const facts&, int, const view_context&) -> void {}
     static auto leaving(facts&, source_span, flow::function_exit, const view_context&) -> void {}
     // A borrow stored into what outlives the function and still there when it returns escapes.
-    auto left(facts& facts, source_span, flow::function_exit, const scope_entry*, const view_context& context) -> void {
+    auto left(facts& facts, source_span, flow::function_exit, const scope_model::entry*, const view_context& context) -> void {
         for (const auto& each : facts.escapes) {
             const auto& name = each.value.root->name;
             if (!first_report(each.value.root, each.at, "escaping-borrow", context)) continue;
@@ -523,7 +527,7 @@ public:
         });
     }
 
-    static auto returned_name(const parsed_expression&, scope_point) -> const scope_entry* { return nullptr; }
+    static auto returned_name(const parsed_expression&, scope_point) -> const scope_model::entry* { return nullptr; }
 
     // The analyses before Clang (src/safety.cpp) report these.
     static auto let_else_completes(source_span, const view_context&) -> void {}
@@ -554,7 +558,7 @@ private:
     bool escaping_store_ = false;
     // The function analyzed, for its result's form in a summary.
     const ir_declaration* function_ = nullptr;
-    std::set<std::tuple<const scope_entry*, std::uint32_t, std::uint32_t, std::string_view>> reported_;
+    std::set<std::tuple<const scope_model::entry*, std::uint32_t, std::uint32_t, std::string_view>> reported_;
 
     // The range of each range for loop, by its statement: what the
     // iteration and its parameter refer into, how it is written, and what
@@ -584,7 +588,7 @@ private:
     // The bindings of the condition being evaluated.
     std::span<const statement::binding> tested_;
     // The locals that a condition, a let-else or a destructuring binds, as evaluating it leaves them.
-    std::map<const scope_entry*, view_local> bound_;
+    std::map<const scope_model::entry*, view_local> bound_;
 
     // An operand that accesses the objects `in`, a glvalue, which `++` or
     // `--` (`op`) changes.
@@ -665,12 +669,12 @@ private:
     }
 
     [[nodiscard]] auto name_at(const expression_text& text, std::size_t index, scope_point point) const
-        -> const scope_entry* {
+        -> const scope_model::entry* {
         return typed_detail::name_at(in_.names, scopes_, text, index, point);
     }
 
     // The range of the range for loop whose parameter is `entry`.
-    [[nodiscard]] auto range_of(const scope_entry& entry) const -> const range_value* {
+    [[nodiscard]] auto range_of(const scope_model::entry& entry) const -> const range_value* {
         for (const auto& [statement, range] : ranges_) {
             const auto& loop = statement->as<statement::loop_form>();
             if (loop.range_parameter && scopes_.declared_as(*loop.range_parameter) == &entry) return &range;
@@ -724,14 +728,14 @@ private:
             "change" + (local->range_state == validity::invalid ? "s" : "") + " " + ended.owner + what + fix});
     }
 
-    [[nodiscard]] auto first_report(const scope_entry* entry, source_span at, std::string_view code,
+    [[nodiscard]] auto first_report(const scope_model::entry* entry, source_span at, std::string_view code,
                                     const view_context& context, bool carried = false) -> bool {
         return (context.loop_diagnostics == nullptr || carried) &&
             reported_.insert({entry, at.begin.line, at.begin.column, code}).second;
     }
 
     // Reports the use at `at` of the borrow `entry`, whose state is not valid.
-    auto report_use(const scope_entry* entry, const view_local& local, source_span at, const view_context& context)
+    auto report_use(const scope_model::entry* entry, const view_local& local, source_span at, const view_context& context)
         -> void {
         if (summary_ != nullptr) return;
         const auto report = [&](const ending& ended, bool maybe, std::vector<diagnostic>& into) {
@@ -773,7 +777,7 @@ private:
     // coroutine's frame reads within the objects (`loan::frame`); at depth
     // `written`, a write that changes no structure, only those.
     auto end(facts& facts, const loans& objects, std::uint8_t depth, bool positions, bool conditional,
-             const std::shared_ptr<const ending>& why, const scope_entry* through = nullptr, bool lifetimes = true,
+             const std::shared_ptr<const ending>& why, const scope_model::entry* through = nullptr, bool lifetimes = true,
              bool removes = true) -> void {
         if (objects.empty()) return;
         const auto structure = depth != written;
@@ -916,7 +920,7 @@ private:
     // a call of `callee` says why.
     auto end_changed(facts& facts, const std::vector<body_effect::place>& changed, const referents& value, bool is_owner,
                      bool pointer, bool conditional, const std::shared_ptr<const ending>& known, const callee_info& callee,
-                     const scope_entry* through) -> void {
+                     const scope_model::entry* through) -> void {
         for (const auto& place : changed) {
             const auto why = place.assumed ? assumed(known, reason(callee.function, callee.dispatched)) : known;
             if (is_owner) {
@@ -1460,7 +1464,7 @@ private:
     }
 
     // The local `p` of an operand `p*`.
-    auto pointed_by(const expression_text& text, const expression& operand, reading& reader) -> const scope_entry* {
+    auto pointed_by(const expression_text& text, const expression& operand, reading& reader) -> const scope_model::entry* {
         if (operand.kind != expression_kind::postfix || text.tokens[operand.op].text != "*") return nullptr;
         const auto& pointer = ungrouped(text.tokens, operand.children.front());
         return pointer.kind == expression_kind::name ? local_entry(text, pointer, reader) : nullptr;
@@ -1553,7 +1557,7 @@ private:
         // the object; `how`, how it is passed.
         const auto changes_operand = [&](const referents& value, bool is_owner, std::optional<passing> how,
                                          std::optional<std::size_t> parameter, bool pointer,
-                                         const std::shared_ptr<const ending>& why, const scope_entry* through) {
+                                         const std::shared_ptr<const ending>& why, const scope_model::entry* through) {
             auto& facts = reader.state.facts;
             const auto changing = pointer || (how && changes(*how));
             if (callee.invalidates != invalidation::derived) {
@@ -1806,7 +1810,7 @@ private:
     }
 
     // Whether `entry` is a named return value.
-    static auto named_return(const scope_entry& entry) -> bool {
+    static auto named_return(const scope_model::entry& entry) -> bool {
         const auto* form = entry.declaring_statement != nullptr
             ? std::get_if<statement::declaration_form>(&entry.declaring_statement->form) : nullptr;
         return form != nullptr && form->declaration && form->declaration->is_named_return;
@@ -2231,9 +2235,9 @@ private:
     }
 
     // The names that `statement`, a declaration or a destructuring, declares.
-    [[nodiscard]] auto declared_names(const statement& statement) const -> std::vector<const scope_entry*> {
-        auto result = std::vector<const scope_entry*>{};
-        const auto declares = [&](const scope_entry* entry) {
+    [[nodiscard]] auto declared_names(const statement& statement) const -> std::vector<const scope_model::entry*> {
+        auto result = std::vector<const scope_model::entry*>{};
+        const auto declares = [&](const scope_model::entry* entry) {
             if (entry != nullptr) result.push_back(entry);
         };
         if (const auto* form = std::get_if<statement::destructuring_form>(&statement.form)) {
@@ -2245,7 +2249,7 @@ private:
 
     // The local `entry` that a destructuring `(a, b) := value` declares, or a
     // pattern that binds a temporary, an object of its own whose borrows refer into what those of `value` do.
-    [[nodiscard]] auto element_local(const scope_entry& entry, const referents& value) const -> view_local {
+    [[nodiscard]] auto element_local(const scope_model::entry& entry, const referents& value) const -> view_local {
         auto local = view_local{};
         local.declaration = entry.span;
         local.name = flow::local_name(entry);
@@ -2263,7 +2267,7 @@ private:
     // `value`: a reference to the subject, to what the `as` that makes the
     // bound value returns, as a variant's alternative, or to an element of
     // it. A value that `as` converts is an object of its own.
-    [[nodiscard]] auto bound_local(const scope_entry& entry, const expression_text& text, const expression& subject,
+    [[nodiscard]] auto bound_local(const scope_model::entry& entry, const expression_text& text, const expression& subject,
                                    const referents& value) const -> view_local {
         auto local = view_local{};
         local.declaration = entry.span;
@@ -2347,7 +2351,7 @@ private:
         return result;
     }
 
-    auto assign(const scope_entry* entry, const expression_text& text, const expression& target,
+    auto assign(const scope_model::entry* entry, const expression_text& text, const expression& target,
                 const initialized& value, reading& reader) -> void {
         const auto* local = reader.state.facts.locals.find(entry);
         if (local == nullptr || !(local->borrow || local->holder)) return;
@@ -2366,7 +2370,7 @@ private:
     }
 
     [[nodiscard]] auto local_entry(const expression_text& text, const expression& node, const reading& reader) const
-        -> const scope_entry* {
+        -> const scope_model::entry* {
         if (node.last != node.first + 1) return nullptr;
         const auto* entry = name_at(text, node.first, reader.point);
         return entry != nullptr && reader.state.facts.locals.contains(entry) ? entry : nullptr;
@@ -2418,7 +2422,7 @@ private:
     // Reports the use `node` of the reference `entry` to a borrow, or to an
     // object with borrows, of a followed local whose borrows are not valid,
     // unless a use of that local is reported.
-    auto report_referred(const scope_entry& entry, const view_local& local, const expression_text& text,
+    auto report_referred(const scope_model::entry& entry, const view_local& local, const expression_text& text,
                          const expression& node, const reading& reader, use part) -> void {
         const auto type = code_.declared_type(entry);
         if (!type) return;

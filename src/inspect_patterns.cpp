@@ -3,8 +3,9 @@
 // `@sealed` type.
 
 #include <cppfrontier/pipeline.hpp>
+#include "cpp1_text.hpp"
 #include "check/check.hpp"
-#include "check/safety_detail.hpp"
+#include "check/program_texts.hpp"
 #include "check/typed_entities.hpp"
 #include "facts.hpp"
 

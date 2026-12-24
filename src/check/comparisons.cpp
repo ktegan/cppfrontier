@@ -5,7 +5,8 @@
 #include "../cpp1_expression_renderer.hpp"
 #include "../expression_queries.hpp"
 #include "../interpolation.hpp"
-#include "safety_detail.hpp"
+#include "comparisons.hpp"
+#include "program_texts.hpp"
 
 namespace cppfrontier::safety_detail {
 

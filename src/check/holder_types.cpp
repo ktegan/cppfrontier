@@ -1,4 +1,6 @@
 #include "holder_types.hpp"
+#include "../ir_walk.hpp"
+#include "../mentions.hpp"
 
 #include "../chain.hpp"
 #include "../expression_queries.hpp"
@@ -124,27 +126,6 @@ auto holder_types::undecltyped(known_type type) const -> known_type {
     return type;
 }
 
-auto holder_types::unseen_type(const type_id& type, scope_point point) const -> bool {
-    const auto named = unaliased(type, scopes_, point);
-    const auto& core = named.core();
-    if (pointer_depth(named) != 0) return false;
-    if (dependent_type(named, point) || core.is_dependent) return true;
-    return core.kind == type_kind::name && !core.components.empty() &&
-        core.components.front().identifier != "std" &&
-        types_.declared_type({named, point}) == nullptr &&
-        cpp1_class(core, point) == nullptr;
-}
-
-auto holder_types::type_erased_callable(const type_id& type, scope_point point) const -> bool {
-    const auto named = unaliased(type, scopes_, point);
-    const auto& names = named.core().components;
-    return named.core().kind == type_kind::name && pointer_depth(named) == 0 &&
-        names.size() == 2 && names[0].identifier == "std" &&
-        (names[1].identifier == "function" || names[1].identifier == "move_only_function" ||
-         names[1].identifier == "copyable_function" ||
-         names[1].identifier == "function_ref");
-}
-
 auto holder_types::receiver_cpp1_class(const expression_text& tree, const expression& receiver,
                                        scope_point point) const
     -> const cpp1_model::declaration* {
@@ -175,10 +156,6 @@ auto holder_types::cpp1_declarations(std::string_view name, scope_point point) c
     return result;
 }
 
-auto holder_types::is_decltype(const type_id& type, scope_point point) const -> bool {
-    return unaliased(type, scopes_, point).core().kind == type_kind::decltype_of;
-}
-
 auto holder_types::dependent_type(const type_id& type, scope_point point) const -> bool {
     const auto named = unaliased(type, scopes_, point);
     const auto& core = named.core();
@@ -186,11 +163,6 @@ auto holder_types::dependent_type(const type_id& type, scope_point point) const 
     if (core.kind != type_kind::name || core.components.size() != 1) return false;
     const auto* entry = scopes_.lookup(core.components.front().identifier, point);
     return entry != nullptr && entry->kind == scope_model::entry_kind::template_parameter;
-}
-
-auto holder_types::holder_result(const type_id& type, scope_point point) const -> bool {
-    const auto named = unaliased(type, scopes_, point);
-    return pointer_depth(named) > 0 || is_holder_type(named, point);
 }
 
 auto holder_types::mutable_span(const std::optional<known_type>& type) const -> bool {

@@ -1,4 +1,5 @@
 #include "assignment_index.hpp"
+#include "dangling.hpp"
 
 #include "../expression_queries.hpp"
 

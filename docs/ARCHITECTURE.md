@@ -478,9 +478,9 @@ The project, its namespace, include paths and targets are named
   initialization, every path returning a value and unsequenced increments,
   clients of `flow::forward_analysis`. Also `member_copy_checker`
   (`member-copied-not-moved`) and `check_recursive_construction`. The checks
-  it runs are in `src/check/`, sharing `src/check/safety_detail.hpp`
-  (namespace `safety_detail`: `known_callees`, the text visitors and the
-  functions one file defines for another):
+  it runs are in `src/check/` (namespace `safety_detail`), each file with a
+  header of what others use, and sharing `known_callees.hpp`, how the callees
+  of a call take its arguments, and `program_texts.hpp`, the text visitors:
   - `holder_sites.cpp`: `holder_sites`, the `flow::last_use_sources` of the
     definite last uses (`find_last_uses_with_holders`): the mentions in each
     text with what the known callees make of each (`move`, `inout` and
@@ -488,7 +488,9 @@ The project, its namespace, include paths and targets are named
     there, and the locals whose destructors join. `holder_types.*` says
     what a type refers to, owns or observes, from the types alone, and
     `assignment_index.*` which values are assigned to each local, its parts
-    and what its pointers point to; both are built before the sites. A
+    and what its pointers point to; both are built before the sites.
+    `holder_reach.*` finds from them what each local refers to, also through
+    others (`holder_reach::reachable`). A
     holder whose type should decide (`decider`) marks its uses; the finder
     (`src/flow/last_use.cpp`) scans again without each set of them and gives
     a last use that only they keep `last_use::holders`, which the renderer

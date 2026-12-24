@@ -1,6 +1,14 @@
-#include "check/safety_detail.hpp"
+#include "check/comparisons.hpp"
+#include "check/dangling.hpp"
+#include "check/holder_sites.hpp"
+#include "check/language_rules.hpp"
+#include "check/program_texts.hpp"
+#include "capture_changes.hpp"
 #include "chain.hpp"
 #include "cpp1_type_renderer.hpp"
+#include "flow/definite_init.hpp"
+#include "flow/last_use.hpp"
+#include "no_return.hpp"
 
 namespace cppfrontier::safety_detail {
 
@@ -14,15 +22,6 @@ auto captures_whole(const parsed_expression& capture, std::string_view name) -> 
 }
 
 }  // namespace
-
-// The span of `value`, a mention in `text`: a capture's in the capture, and
-// one in an interpolation in it.
-auto mention_span(const parsed_expression& text, const mention& value, source_span fallback)
-    -> source_span {
-    if (value.capture != nullptr) return token_span(*value.capture, value.token, fallback);
-    return interpolated_span(text, value.path)
-        .value_or(token_span(text, value.path.front(), fallback));
-}
 
 namespace {
 
@@ -41,7 +40,7 @@ using flow_context = flow::walk_context<flow_facts, function_flow_data>;
 
 // A diagnostic of the flow analysis about a local, keyed by a code and a
 // position, which is reported once.
-using flow_report = std::tuple<const scope_entry*, std::string_view, std::uint32_t, std::uint32_t>;
+using flow_report = std::tuple<const scope_model::entry*, std::string_view, std::uint32_t, std::uint32_t>;
 
 // The flow analyses of one function body, a client of `flow::forward_analysis`:
 // definite initialization (`flow::definite_init`) and the sequencing of `++`,
@@ -66,7 +65,7 @@ public:
         return {flow::definite_init::join(before.init, init)};
     }
 
-    auto declare(facts& facts, const scope_entry& entry, int) const -> void {
+    auto declare(facts& facts, const scope_model::entry& entry, int) const -> void {
         init_.declare(facts.init, entry);
     }
 
@@ -95,7 +94,7 @@ public:
                   const flow_context& context) -> void {
         const auto point = scopes_.at(statement);
         // The first read of each local.
-        auto reads = std::map<const scope_entry*, source_span>{};
+        auto reads = std::map<const scope_model::entry*, source_span>{};
         for (const auto* text : texts) {
             const auto uses = uses_of_locals(*text, state.facts, point);
             for (const auto& [entry, local_uses] : uses) {
@@ -152,7 +151,7 @@ public:
         flow::definite_init::leaving(facts.init, at, exit == flow::function_exit::end, *context.diagnostics);
     }
 
-    static auto left(facts& facts, source_span at, flow::function_exit exit, const scope_entry*,
+    static auto left(facts& facts, source_span at, flow::function_exit exit, const scope_model::entry*,
                      const flow_context& context) -> void {
         flow::definite_init::left(facts.init, at, exit == flow::function_exit::end, *context.diagnostics);
     }
@@ -163,7 +162,7 @@ public:
     }
 
     auto returned_name(const parsed_expression& text, scope_point point) const
-        -> const scope_entry* {
+        -> const scope_model::entry* {
         const auto* value = whole_expression(text.tree());
         return value != nullptr && is_single_name(*value)
             ? callees_.types().name_at(text.tree(), value->first, point) : nullptr;
@@ -191,7 +190,7 @@ public:
         auto point = scopes_.inside(declaration.symbol);
         const auto none = statement_list{};
         // The named return values a default initializes.
-        auto initialized = std::vector<const scope_entry*>{};
+        auto initialized = std::vector<const scope_model::entry*>{};
         for (const auto& statement : declaration.function_statements
                                          ? declaration.function_statements->statements : none) {
             const auto* form = std::get_if<statement::declaration_form>(&statement->form);
@@ -276,7 +275,7 @@ private:
 
     // Whether `entry` has no report `code` at `at` yet, which records it.
     // While a loop is analyzed again, nothing is reported.
-    [[nodiscard]] auto first_report(const scope_entry& entry, std::string_view code,
+    [[nodiscard]] auto first_report(const scope_model::entry& entry, std::string_view code,
                                     source_span at, const flow_context& context) -> bool {
         return context.loop_diagnostics == nullptr &&
             reported_.insert({&entry, code, at.begin.line, at.begin.column}).second;
@@ -285,8 +284,8 @@ private:
     // The uses in `text` of the locals of `facts` its mentions name at `point`,
     // in declaration order.
     auto uses_of_locals(const parsed_expression& text, const facts& facts, scope_point point) const
-        -> local_uses {
-        auto result = local_uses{};
+        -> flow::local_uses {
+        auto result = flow::local_uses{};
         for_each_mention(text.tree(), scopes_, [&](const mention& value) {
             if (value.compile_time || value.function_name) return;
             const auto* entry = callees_.types().name_at(*value.text, value.token, point);
@@ -299,7 +298,7 @@ private:
                 }
             }
             if (entry == nullptr || !facts.init.contains(entry)) return;
-            auto& use = result[entry].emplace_back(local_use{value.role, value.path.front()});
+            auto& use = result[entry].emplace_back(flow::local_use{value.role, value.path.front()});
             use.path = value.path;
             flow::locate_use(text.tree(), value.path.front(), use);
             if (value.capture == nullptr && value.path.size() >= 3) use.interpolated = &text;
@@ -322,11 +321,11 @@ private:
 
     // Reports the local `entry` passed as `out` twice in `text`, or
     // incremented or decremented there unsequenced with another use of it.
-    auto report_unsequenced(const scope_entry& entry, const std::vector<local_use>& uses,
+    auto report_unsequenced(const scope_model::entry& entry, const std::vector<flow::local_use>& uses,
                             const parsed_expression& text, source_span fallback,
                             const flow_context& context) -> void {
         const auto name = flow::local_name(entry);
-        const auto where = [&](const local_use& use) {
+        const auto where = [&](const flow::local_use& use) {
             return use.where().value_or(token_span(text, use.token, fallback));
         };
         if (const auto* twice = flow::repeated_out(uses)) {
@@ -737,13 +736,13 @@ auto check_recursive_construction(const ir_program& program, const scope_model& 
                                   std::vector<diagnostic>& diagnostics) -> void {
     struct constructor final {
         const ir_declaration* function = nullptr;
-        const scope_entry* type = nullptr;
-        const scope_entry* that = nullptr;
-        const scope_entry* self = nullptr;
+        const scope_model::entry* type = nullptr;
+        const scope_model::entry* that = nullptr;
+        const scope_model::entry* self = nullptr;
         bool moves = false;
     };
     // Each constructor from `that`, by its `that`.
-    auto constructors = std::unordered_map<const scope_entry*, constructor>{};
+    auto constructors = std::unordered_map<const scope_model::entry*, constructor>{};
     auto lambdas = std::unordered_map<std::string_view, symbol_id>{};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& function) {
         if (is_function_expression_name(function.name)) {
@@ -827,7 +826,7 @@ auto check_recursive_construction(const ir_program& program, const scope_model& 
                      ++index) {
                     deduces = value.text->tokens[index].text != "<";
                 }
-                const auto deduced = [&](const type_id& type, const scope_entry& parameter) {
+                const auto deduced = [&](const type_id& type, const scope_model::entry& parameter) {
                     if (!deduces || type.kind != type_kind::name || type.is_global ||
                         type.components.size() != 1 || type.components.front().has_arguments) {
                         return false;
@@ -1138,7 +1137,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes, const 
     auto& diagnostics = output.diagnostics;
     const auto types = known_types{program, scopes, names};
     const auto callees = known_callees{types};
-    find_last_uses_with_holders(program, scopes, callees, experiments, decided == nullptr,
+    find_last_uses_with_holders(program, scopes, callees, decided == nullptr,
                                 output.plan, diagnostics);
     auto lambdas = unchanged_capture_lambdas(program, types, decided);
     output.plan.unchanged_captures = std::move(lambdas.unchanged);

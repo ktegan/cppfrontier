@@ -103,6 +103,7 @@ add_library(cppfrontier
   src/check/comparisons.cpp
   src/check/operand_types.cpp
   src/check/dangling.cpp
+  src/check/holder_reach.cpp
   src/check/holder_sites.cpp
   src/check/language_rules.cpp
   src/check/upstream_meaning.cpp

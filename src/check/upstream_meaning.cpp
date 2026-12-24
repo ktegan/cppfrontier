@@ -2,7 +2,7 @@
 // upstream cppfront accept and give different meanings, which a program
 // moved from cppfront may rely on (`upstream-meaning`).
 
-#include "safety_detail.hpp"
+#include "program_texts.hpp"
 #include "typed_detail.hpp"
 
 namespace cppfrontier {

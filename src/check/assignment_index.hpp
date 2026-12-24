@@ -1,7 +1,8 @@
 #pragma once
 
 #include "holder_types.hpp"
-#include "safety_detail.hpp"
+#include "known_callees.hpp"
+#include "program_texts.hpp"
 
 #include "../chain.hpp"
 

@@ -10,7 +10,7 @@
 #include "../facts.hpp"
 
 #include "code_facts.hpp"
-#include "safety_detail.hpp"
+#include "program_texts.hpp"
 #include "typed_entities.hpp"
 
 #include "../generated_members.hpp"

@@ -1,6 +1,7 @@
 #pragma once
 
-#include "safety_detail.hpp"
+#include "../known_types.hpp"
+#include "../scope_model.hpp"
 
 #include <optional>
 #include <string>
@@ -10,6 +11,8 @@
 #include <vector>
 
 namespace cppfrontier::safety_detail {
+
+using scope_entry = scope_model::entry;
 
 // What the type of a value says of the objects it refers to or owns, for the
 // last uses (`holder_sites`): the types lowering knows, `known_types`,
@@ -45,28 +48,11 @@ public:
     [[nodiscard]] auto declared_type_of(const scope_entry& entry) const
         -> std::optional<known_type>;
 
-    // Whether the translator cannot see the type `type`, at `point`, other
-    // than a pointer: a template parameter, a `decltype` or a type depending
-    // on one, or a class neither of `std` nor declared here or by a Cpp1 line.
-    [[nodiscard]] auto unseen_type(const type_id& type, scope_point point) const -> bool;
-
-    // Whether `type`, at `point`, is a standard wrapper of any callable,
-    // `std::function`, `std::move_only_function`, `std::copyable_function`
-    // or `std::function_ref`, whose callable may hold what it is made from.
-    [[nodiscard]] auto type_erased_callable(const type_id& type, scope_point point) const -> bool;
-
     // The class that Cpp1 lines declare of the type of `receiver` of `tree`,
     // at `point`, not a pointer.
     [[nodiscard]] auto receiver_cpp1_class(const expression_text& tree, const expression& receiver,
                                            scope_point point) const
         -> const cpp1_model::declaration*;
-
-    // Whether `type` is a `decltype`, also through a type alias.
-    [[nodiscard]] auto is_decltype(const type_id& type, scope_point point) const -> bool;
-
-    // Whether a value of `type`, at `point`, may refer to objects, also
-    // through a type alias: a pointer or a holder type (`is_holder_type`).
-    [[nodiscard]] auto holder_result(const type_id& type, scope_point point) const -> bool;
 
     // Whether `type` is a `std::span` whose elements may be written,
     // `std::span<T>` or one whose arguments a call deduces, `std::span(v)`.

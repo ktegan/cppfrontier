@@ -3,10 +3,14 @@
 // narrow, division by zero, `is std::nullopt_t` and pointers compared with
 // string literals.
 
+#include "../cpp1_text.hpp"
 #include "../expression_queries.hpp"
 #include "../interpolation.hpp"
 #include "../source_nodes.hpp"
 #include "typed_detail.hpp"
+
+#include <cmath>
+#include <limits>
 
 namespace cppfrontier {
 namespace {

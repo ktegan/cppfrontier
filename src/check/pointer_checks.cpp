@@ -1,6 +1,7 @@
 // `check_pointer_safety`: cppfront's pointer-safety rules, on the types Clang
 // gives the operands in each instantiation.
 
+#include "../cpp1_text.hpp"
 #include "../expression_queries.hpp"
 #include "../source_nodes.hpp"
 #include "typed_detail.hpp"

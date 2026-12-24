@@ -3,7 +3,10 @@
 
 #include "../interpolation.hpp"
 #include "../cpp1_text.hpp"
-#include "safety_detail.hpp"
+#include "../parser_context.hpp"
+#include "language_rules.hpp"
+#include "dangling.hpp"
+#include "program_texts.hpp"
 
 namespace cppfrontier::safety_detail {
 
@@ -234,7 +237,7 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
         }
         // The base that `object` declares holds the data member `entry`; a
         // base is named where its type is declared.
-        const auto holds = [&](const ir_declaration& object, const scope_entry& entry,
+        const auto holds = [&](const ir_declaration& object, const scope_model::entry& entry,
                                scope_point point) {
             const auto* owner = scopes.enclosing_type(point);
             return object.name == "this" && entry.kind == scope_model::entry_kind::object &&
@@ -742,7 +745,7 @@ auto check_own_initializers(const ir_program& program, const scope_model& scopes
     };
     const auto deduced_type = [](const type_id& type) { return type.core().is_wildcard(); };
     // With a deduced type, no mention is of use: its type is the initializer's.
-    const auto check = [&](const parsed_expression& initializer, const scope_entry* entry,
+    const auto check = [&](const parsed_expression& initializer, const scope_model::entry* entry,
                            scope_point point, source_span span, bool deduced) {
         if (entry == nullptr || initializer.empty()) return;
         auto reported = false;

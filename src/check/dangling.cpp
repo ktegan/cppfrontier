@@ -3,13 +3,25 @@
 
 #include "../interpolation.hpp"
 #include "../source_nodes.hpp"
-#include "safety_detail.hpp"
+#include "dangling.hpp"
+#include "program_texts.hpp"
 #include "../chain.hpp"
 #include "typed_detail.hpp"
 
 namespace cppfrontier::safety_detail {
 
 namespace {
+
+// The member functions that return an iterator, a pair of iterators or a
+// pointer into the object they are called on, or into the object a smart pointer owns (`get`).
+constexpr auto iterator_members = std::array<std::string_view, 15>{
+    "begin", "end", "cbegin", "cend", "rbegin", "rend", "crbegin", "crend", "find",
+    "lower_bound", "upper_bound", "equal_range", "data", "c_str", "get"};
+
+// The inserting member functions of a standard container that return an
+// iterator into it or a pair of one and a `bool`.
+constexpr auto inserting_members = std::array<std::string_view, 4>{
+    "emplace", "try_emplace", "insert", "insert_or_assign"};
 
 // The name a returned value refers into: the leading name of a chain of member
 // accesses, subscripts, calls, postfix operators and `as` casts, which may

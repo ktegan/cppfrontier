@@ -1,7 +1,11 @@
 #include "check/code_facts.hpp"
-#include "check/safety_detail.hpp"
+#include "check/dangling.hpp"
 #include "check/typed_entities.hpp"
+#include "cpp1_text.hpp"
 #include "facts.hpp"
+#include "flow/definite_init.hpp"
+#include "flow/last_use.hpp"
+#include "no_return.hpp"
 #include "source_nodes.hpp"
 
 // The `use-after-move` check and the experiment `linear`: a flow analysis of
@@ -84,7 +88,7 @@ struct move_access final {
     auto operator<=>(const move_access&) const = default;
 };
 
-auto add_use(move_access& result, const local_use& use, bool linear, bool contract) -> void {
+auto add_use(move_access& result, const flow::local_use& use, bool linear, bool contract) -> void {
     if (use.role == mention_role::assigned || use.role == mention_role::out) {
         result.assigned = true;
     }
@@ -103,14 +107,14 @@ auto add_use(move_access& result, const local_use& use, bool linear, bool contra
 // those in the patterns and guards of the alternatives before it, which may
 // have failed before or after them; a path through `&&` or `||` makes the
 // uses in its operands up to one where it stops.
-auto move_accesses(const std::vector<const local_use*>& uses, bool linear, bool contract,
+auto move_accesses(const std::vector<const flow::local_use*>& uses, bool linear, bool contract,
                    std::size_t depth = 0) -> std::vector<move_access> {
     const auto sum = [](const move_access& a, const move_access& b) {
         return move_access{a.moves + b.moves, a.reads + b.reads, a.assigned || b.assigned};
     };
     auto common = move_access{};
     // The uses in the tests and in the values of each alternative or operand.
-    using groups = std::pair<std::vector<const local_use*>, std::vector<const local_use*>>;
+    using groups = std::pair<std::vector<const flow::local_use*>, std::vector<const flow::local_use*>>;
     auto nodes = std::map<const expression*, std::map<std::size_t, groups>>{};
     for (const auto* use : uses) {
         if (use->choices.size() == depth) {
@@ -122,7 +126,7 @@ auto move_accesses(const std::vector<const local_use*>& uses, bool linear, bool 
             (use->in_values[depth] ? group.second : group.first).push_back(use);
         }
     }
-    const auto accesses = [&](const std::vector<const local_use*>& group) {
+    const auto accesses = [&](const std::vector<const flow::local_use*>& group) {
         return group.empty() ? std::vector<move_access>{{}}
                              : move_accesses(group, linear, contract, depth + 1);
     };
@@ -180,7 +184,7 @@ auto same_position(const source_span& left, const source_span& right) -> bool {
 
 // The value that `entry` refers into when it is a let-else name or a
 // condition binding, or null.
-auto referred_value(const scope_entry& entry)
+auto referred_value(const scope_model::entry& entry)
     -> std::pair<const expression_text*, const expression*> {
     if (entry.declaring_statement == nullptr || entry.declared_parameter != nullptr) return {};
     if (const auto* initializer = let_else_initializer(*entry.declaring_statement)) {
@@ -213,7 +217,7 @@ auto leading_operand(const expression_text& tree, const expression& value) -> co
 }
 
 // What `entry` refers into, which is bound to `value` of `tree`, written at `at`.
-auto referent_of(const scope_entry& entry, const expression_text& tree, const expression& bound,
+auto referent_of(const scope_model::entry& entry, const expression_text& tree, const expression& bound,
                  scope_point at, const scope_model& scopes) -> binding_referent {
     const auto& value = leading_operand(tree, bound);
     if (value.kind == expression_kind::postfix) return binding_referent::borrowed;
@@ -243,7 +247,7 @@ auto referent_of(const scope_entry& entry, const expression_text& tree, const ex
         ? binding_referent::owned : binding_referent::borrowed;
 }
 
-auto binding_referent_of(const scope_entry& entry, const scope_model& scopes) -> binding_referent {
+auto binding_referent_of(const scope_model::entry& entry, const scope_model& scopes) -> binding_referent {
     const auto referred = referred_value(entry);
     return referent_of(entry, *referred.first, *referred.second, scopes.at(*entry.declaring_statement), scopes);
 }
@@ -262,7 +266,7 @@ struct move_facts final {
 struct move_function_data final {
     // The locals the postconditions read where they are checked, after every
     // return, each with its first mention there.
-    std::vector<std::pair<const scope_entry*, source_span>> postcondition_reads;
+    std::vector<std::pair<const scope_model::entry*, source_span>> postcondition_reads;
     // A constructor's leading member statements `m = x;`, which initialize `m`.
     std::set<statement_id> member_initializations;
     // Its result may be a reference, `-> forward T`.
@@ -272,7 +276,7 @@ struct move_function_data final {
 using move_context = flow::walk_context<move_facts, move_function_data>;
 
 // A diagnostic about a local, keyed by a code and a position, which is reported once.
-using move_report = std::tuple<const scope_entry*, std::string_view, std::uint32_t, std::uint32_t>;
+using move_report = std::tuple<const scope_model::entry*, std::string_view, std::uint32_t, std::uint32_t>;
 
 // The `@linear` types of the unit's files, or without a unit of the
 // program, by the position of their declarations in their files; none
@@ -372,7 +376,7 @@ public:
     // Whether `entry`, which refers into a `referent`, is followed as linear:
     // it owns its value, or is an `inout` or `out` parameter. `that` is not: a
     // move function hands its obligation to `this`.
-    [[nodiscard]] auto may_be_linear(const scope_entry& entry, const move_local& local,
+    [[nodiscard]] auto may_be_linear(const scope_model::entry& entry, const move_local& local,
                                      binding_referent referent) const -> bool {
         return !local.named_return && referent == binding_referent::owned &&
             entry.name != "that" && !entry.is_expression_binding &&
@@ -383,7 +387,7 @@ public:
     // `loop_depth`. The moves are followed of one that owns its value or is
     // an `inout` or `out` parameter, when its type is known: when it is
     // linear, and with `use_after_move` unless it is a scalar.
-    auto declare(facts& facts, const scope_entry& entry, int loop_depth) -> void {
+    auto declare(facts& facts, const scope_model::entry& entry, int loop_depth) -> void {
         if (const auto tested = tested_.extract(&entry)) {
             facts.moves.insert(scopes_, entry) = tested.mapped();
             return;
@@ -436,7 +440,7 @@ public:
                   path& state, const move_context& context, int loop_depth, flow::text_kind kind,
                   scope_point point) -> void {
         // The bindings of a condition, which its later operands may mention.
-        auto bound = std::vector<const scope_entry*>{};
+        auto bound = std::vector<const scope_model::entry*>{};
         for (const auto& binding : bindings_of(statement, text)) {
             const auto* entry = scopes_.declared_by(binding);
             if (entry == nullptr) continue;
@@ -593,7 +597,7 @@ public:
     // `out` parameter, and each linear value must have been consumed. The
     // defers see the name intact, since such a return copies a name a defer
     // mentions.
-    auto left(facts& facts, source_span at, flow::function_exit exit, const scope_entry* returned_name,
+    auto left(facts& facts, source_span at, flow::function_exit exit, const scope_model::entry* returned_name,
               const move_context& context) -> void {
         if (context.function != nullptr && exit != flow::function_exit::error) {
             for (const auto& [entry, mention] : context.function->postcondition_reads) {
@@ -613,7 +617,7 @@ public:
     }
 
     // Whether returning `name` returns a reference to the caller's object.
-    [[nodiscard]] static auto returns_reference(const facts& facts, const scope_entry* name, const move_context& context)
+    [[nodiscard]] static auto returns_reference(const facts& facts, const scope_model::entry* name, const move_context& context)
         -> bool {
         const auto* found = facts.moves.find(name);
         return found != nullptr && found->borrowed && context.function != nullptr && context.function->forwards;
@@ -633,7 +637,7 @@ public:
     }
 
     auto returned_name(const parsed_expression& text, scope_point point) const
-        -> const scope_entry* {
+        -> const scope_model::entry* {
         const auto* value = whole_expression(text.tree());
         return value != nullptr && is_single_name(*value)
             ? name_at(text.tree(), value->first, point) : nullptr;
@@ -658,8 +662,8 @@ public:
     // read, apart from their captures, each with its first mention.
     auto postcondition_reads(const ir_declaration& declaration, const facts& facts,
                              const move_context& context) const
-        -> std::vector<std::pair<const scope_entry*, source_span>> {
-        auto result = std::vector<std::pair<const scope_entry*, source_span>>{};
+        -> std::vector<std::pair<const scope_model::entry*, source_span>> {
+        auto result = std::vector<std::pair<const scope_model::entry*, source_span>>{};
         const auto point = scopes_.inside(declaration.symbol);
         for (const auto& contract : declaration.contracts) {
             if (!contract.is_post || contract.is_unevaluated()) continue;
@@ -673,7 +677,7 @@ public:
                     if (std::none_of(result.begin(), result.end(),
                                      [&](const auto& read) { return read.first == entry; })) {
                         result.emplace_back(entry, uses.front().where().value_or(
-                            token_span(*text, uses.front().token, declaration.span)));
+                            flow::token_span(*text, uses.front().token, declaration.span)));
                     }
                 }
             }
@@ -689,7 +693,7 @@ public:
         const auto& text = declaration.body;
         const auto& tokens = text.tree().tokens;
         if (!tokens.empty() && tokens.front().text == "throw") return;
-        const auto at = token_span(text, 0, declaration.span);
+        const auto at = flow::token_span(text, 0, declaration.span);
         const auto reference = returns_reference(state.facts, returned_name(text, point), context);
         analyze_text_moves(walk, at, text, uses_of_locals(text, state.facts, context, point, !reference),
                            state, context, false);
@@ -701,14 +705,14 @@ private:
     const scope_model& scopes_;
     std::set<move_report> reported_;
     // The bindings of the condition last evaluated, as it leaves them for its body.
-    std::map<const scope_entry*, move_local> tested_;
+    std::map<const scope_model::entry*, move_local> tested_;
     // The names that the inspect alternatives of the text being evaluated bind,
     // each with the local that its subject leads with, or null.
-    std::map<const scope_entry*, const scope_entry*> inspected_;
+    std::map<const scope_model::entry*, const scope_model::entry*> inspected_;
 
     // The local a name at token `index` of `text` names.
     [[nodiscard]] auto name_at(const expression_text& text, std::size_t index, scope_point point) const
-        -> const scope_entry* {
+        -> const scope_model::entry* {
         return typed_detail::name_at(in_.names, scopes_, text, index, point);
     }
 
@@ -804,7 +808,7 @@ private:
 
     // Whether `entry` has no report `code` at `at` yet, which records it.
     // While a loop is analyzed again, only `move-in-loop`, a report of `carried`, is made.
-    [[nodiscard]] auto first_report(const scope_entry& entry, std::string_view code,
+    [[nodiscard]] auto first_report(const scope_model::entry& entry, std::string_view code,
                                     source_span at, const move_context& context,
                                     bool carried = false) -> bool {
         return (context.loop_diagnostics == nullptr || carried) &&
@@ -831,7 +835,7 @@ private:
 
     // Reports a `@linear` value that a path leaving its scope has not consumed,
     // or for an `inout` or `out` parameter, has left moved from.
-    auto report_unconsumed(const scope_entry& entry, const move_local& local,
+    auto report_unconsumed(const scope_model::entry& entry, const move_local& local,
                            const move_context& context) -> void {
         if (local.linear_type.empty() || local.captured ||
             local.moved == (local.borrowed ? move_state::not_moved : move_state::moved) ||
@@ -857,7 +861,7 @@ private:
     // Whether the local `entry` is a view that a for-comprehension
     // initializes, which reads the locals the comprehension mentions where it
     // is used: of a type not known to own its data, as a range view is.
-    auto viewing_comprehension(const scope_entry& entry) const -> const parsed_expression* {
+    auto viewing_comprehension(const scope_model::entry& entry) const -> const parsed_expression* {
         const auto* declaring = entry.declaring_statement;
         const auto* form = declaring != nullptr
             ? std::get_if<statement::declaration_form>(&declaring->form) : nullptr;
@@ -883,8 +887,8 @@ private:
     auto uses_of_locals(const parsed_expression& text, const facts& facts,
                         const move_context& context, scope_point point, bool initializer,
                         int loop_depth = 0, bool member_initialization = false) const
-        -> local_uses {
-        auto result = local_uses{};
+        -> flow::local_uses {
+        auto result = flow::local_uses{};
         const auto* initialized = [&]() -> const expression* {
             const auto* whole = whole_expression(text.tree());
             if (initializer || whole == nullptr || whole->kind != expression_kind::assignment ||
@@ -941,7 +945,7 @@ private:
             const auto role = value.role == mention_role::read && local.tracks_moves &&
                     local.linear_type.empty() && refilled(value)
                 ? mention_role::assigned : value.role;
-            auto& use = result[entry].emplace_back(local_use{role, value.path.front(), passes});
+            auto& use = result[entry].emplace_back(flow::local_use{role, value.path.front(), passes});
             use.path = value.path;
             use.unmoved = passes && value.role != mention_role::moved && !local.captured &&
                 ((context.defer_entry != nullptr && context.defer_entry->moves.contains(entry)) ||
@@ -969,7 +973,7 @@ private:
             }
             // A name that refers into a local, a let-else name, a condition or
             // inspect binding or a reference, reads that local where it is used.
-            const auto referred_local = [&](const scope_entry& from) -> const scope_entry* {
+            const auto referred_local = [&](const scope_model::entry& from) -> const scope_model::entry* {
                 if (const auto found = inspected_.find(&from); found != inspected_.end()) return found->second;
                 if (from.declaring_statement == nullptr) return nullptr;
                 const auto name = bound_name(from, scopes_);
@@ -989,7 +993,7 @@ private:
     }
 
     // Decides an undecided local by the type of its mention `value`.
-    auto decide_at(const facts& facts, const scope_entry& entry, const mention& value) const
+    auto decide_at(const facts& facts, const scope_model::entry& entry, const mention& value) const
         -> void {
         if (value.capture != nullptr) return;
         const auto node = expression_node(*value.text, value.token, value.token + 1,
@@ -1012,7 +1016,7 @@ private:
     // Reports a use in `statement` of `local`, moved on some path reaching
     // it, once per move: as `move-in-loop` when the move reached it from the
     // previous iteration of a loop.
-    auto report_moved_use(const scope_entry& entry, const move_local& local, source_span at,
+    auto report_moved_use(const scope_model::entry& entry, const move_local& local, source_span at,
                           bool consumes, const move_context& context) -> void {
         if (local.carried && first_report(entry, "moved-use", *local.carried, context, true)) {
             context.loop_diagnostics->push_back({"move-in-loop", severity_of(local),
@@ -1046,12 +1050,12 @@ private:
     // is reported, unless the use is read before the move (`read_before`).
     // Under `linear`, assigning a linear value that is not consumed drops it.
     auto analyze_moves(const parsed_expression& text, source_span statement_span,
-                       const local_uses& uses, facts& facts, const move_context& context,
+                       const flow::local_uses& uses, facts& facts, const move_context& context,
                        bool contract) -> void {
         for (const auto& [entry, local_uses] : uses) {
             if (local_uses.empty()) continue;
             if (!facts.moves.at(entry).tracks_moves) {
-                if (std::ranges::any_of(local_uses, [](const local_use& use) {
+                if (std::ranges::any_of(local_uses, [](const flow::local_use& use) {
                         return use.role == mention_role::assigned || use.role == mention_role::out;
                     }) && facts.moves.at(entry).value != value_state::assigned) {
                     facts.moves.edit(entry).value = value_state::assigned;
@@ -1060,16 +1064,16 @@ private:
             }
             auto& local = facts.moves.edit(entry);
             const auto linear = !local.linear_type.empty();
-            const auto span_of = [&](const local_use& use) {
-                return use.where().value_or(token_span(text, use.token, statement_span));
+            const auto span_of = [&](const flow::local_use& use) {
+                return use.where().value_or(flow::token_span(text, use.token, statement_span));
             };
-            const auto at = span_of(*std::ranges::min_element(local_uses, {}, &local_use::token));
-            const auto access_of = [&](const local_use& use) {
+            const auto at = span_of(*std::ranges::min_element(local_uses, {}, &flow::local_use::token));
+            const auto access_of = [&](const flow::local_use& use) {
                 auto access = move_access{};
                 add_use(access, use, linear, contract);
                 return access;
             };
-            const auto moving = std::ranges::find_if(local_uses, [&](const local_use& use) {
+            const auto moving = std::ranges::find_if(local_uses, [&](const flow::local_use& use) {
                 return access_of(use).moves > 0;
             });
             const auto moved_at = moving == local_uses.end() ? at : span_of(*moving);
@@ -1081,7 +1085,7 @@ private:
                     "parameter"});
             }
             if (std::any_of(local_uses.begin(), local_uses.end(),
-                            [](const local_use& use) { return use.unmoved; }) &&
+                            [](const flow::local_use& use) { return use.unmoved; }) &&
                 first_report(*entry, "linear-not-consumed", at, context)) {
                 const auto deferred = context.defer_entry != nullptr &&
                     context.defer_entry->moves.contains(entry);
@@ -1093,7 +1097,7 @@ private:
                     at, reason + ", so passing it on does not consume it - write 'move " +
                         local.name + "'"});
             }
-            auto pointers = std::vector<const local_use*>{};
+            auto pointers = std::vector<const flow::local_use*>{};
             for (const auto& use : local_uses) pointers.push_back(&use);
             const auto paths = move_accesses(pointers, linear, contract);
             const auto any = [&](const auto& test) {
@@ -1102,9 +1106,9 @@ private:
             const auto moves = any([](const move_access& path) { return path.moves > 0; });
             // Whether an assignment in the text after the mention `from`, if any, comes before `use`.
             const auto assigns = any([](const move_access& path) { return path.assigned; });
-            const auto assigned_before = [&](const local_use& use, const local_use* from) {
+            const auto assigned_before = [&](const flow::local_use& use, const flow::local_use* from) {
                 if (!assigns) return false;
-                auto assigning = std::vector<const local_use*>{};
+                auto assigning = std::vector<const flow::local_use*>{};
                 for (const auto& other : local_uses) {
                     if (access_of(other).assigned &&
                         (from == nullptr || flow::evaluated_before(text.tree(), from->token, other.token))) {
@@ -1113,12 +1117,12 @@ private:
                 }
                 return flow::outs_initialize_before(text.tree(), assigning, use.token);
             };
-            if (std::ranges::any_of(local_uses, [&](const local_use& use) {
+            if (std::ranges::any_of(local_uses, [&](const flow::local_use& use) {
                     return !access_of(use).assigned && !assigned_before(use, nullptr);
                 })) {
                 report_moved_use(*entry, local, at, linear && moves, context);
             }
-            const auto repeated = std::ranges::find_if(local_uses, [&](const local_use& use) {
+            const auto repeated = std::ranges::find_if(local_uses, [&](const flow::local_use& use) {
                 return use.repeated &&
                     (use.role == mention_role::moved || (linear && !contract && use.passes));
             });
@@ -1162,9 +1166,9 @@ private:
                     " is assigned before it is consumed" + local.linear_advice});
             }
             // Whether a move comes after every assignment on its path.
-            const auto moved_last = std::ranges::any_of(local_uses, [&](const local_use& use) {
+            const auto moved_last = std::ranges::any_of(local_uses, [&](const flow::local_use& use) {
                 return access_of(use).moves > 0 &&
-                    std::ranges::all_of(local_uses, [&](const local_use& other) {
+                    std::ranges::all_of(local_uses, [&](const flow::local_use& other) {
                         return !access_of(other).assigned || flow::exclusive(use, other) ||
                             flow::evaluated_before(text.tree(), other.token, use.token);
                     });
@@ -1198,7 +1202,7 @@ private:
     // Records the moves of `uses`, the uses of `text`, which a statement at
     // `span` evaluates; `?` may return early between its groups.
     auto analyze_text_moves(walk& walk, source_span span, const parsed_expression& text,
-                            local_uses uses, path& state, const move_context& context,
+                            flow::local_uses uses, path& state, const move_context& context,
                             bool contract) -> void {
         const auto groups = flow::evaluation_groups(text, std::move(uses), in_.try_operator);
         for (auto index = std::size_t{0}; index < groups.size(); ++index) {
