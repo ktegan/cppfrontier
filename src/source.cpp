@@ -40,7 +40,7 @@ auto trimmed(std::string_view text) -> std::string_view {
 // a function body. `(A, B):` may be a Cpp1 constructor's parameters.
 auto begins_destructuring_declaration(std::string_view text) -> bool {
     if (!starts_with(text, "(")) return false;
-    const auto tokens = parse_expression_text(text).tokens;
+    const auto tokens = expression_tokens(text);
     const auto close = detail::destructuring_names_end(tokens, 0, [](const expression_token& value) {
         return value.kind == expression_token_kind::identifier;
     });

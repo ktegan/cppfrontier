@@ -614,14 +614,14 @@ auto scope_model::add_declaration(const ir_declaration& declaration, std::size_t
         receiver(declaration) != nullptr;
     value.is_static_or_alias = !declaration.alias.empty();
     value.is_constant = declaration.kind == declaration_kind::object && !declaration.alias.empty();
-    value.is_literal_constant = value.is_constant && detail::integer_literal_value(declaration.alias).has_value();
+    value.is_literal_constant = value.is_constant && detail::integer_literal_value(declaration.alias.source()).has_value();
     value.is_constexpr_function =
         declaration.kind == declaration_kind::function && declaration.is_constexpr;
     value.holds_generic_function =
         holds_generic_function(declaration.kind, declaration.type,
                                declaration.alias.empty() ? declaration.body.source()
-                                                         : declaration.alias);
-    if (declaration.kind == declaration_kind::type) value.alias = declaration.alias;
+                                                         : declaration.alias.source());
+    if (declaration.kind == declaration_kind::type) value.alias = declaration.alias.source();
     if (declaration.kind == declaration_kind::using_declaration) {
         const auto separator = declaration.using_name.rfind("::");
         value.name = separator == std::string::npos ? declaration.using_name
@@ -629,7 +629,7 @@ auto scope_model::add_declaration(const ir_declaration& declaration, std::size_t
         value.target = declaration.using_name;
     }
     if (declaration.kind == declaration_kind::namespace_node && !declaration.alias.empty()) {
-        value.target = declaration.alias;
+        value.target = declaration.alias.source();
     }
     switch (declaration.kind) {
     // A concept's or variable template's scope holds its template parameters.
@@ -1299,7 +1299,7 @@ auto scope_model::base_type(const type_id& base, scope_point point, scope_point 
     const auto names_dependent = [&](const auto& self, const type_id& argument) -> bool {
         if (argument.kind == type_kind::decltype_of || argument.kind == type_kind::expression ||
             argument.kind == type_kind::cpp1) {
-            const auto tokens = parse_expression_text(argument.text).tokens;
+            const auto tokens = expression_tokens(argument.text);
             return std::ranges::any_of(tokens, [&](const expression_token& value) {
                 const auto at = &value - tokens.data();
                 return value.kind == expression_token_kind::identifier &&
@@ -2407,9 +2407,9 @@ auto is_dependent_scope(const scope_model::entry* entry, const scope_model& scop
     auto reached = false;
     const auto dependent = [&] {
         if (mentions_decltype(parse_type(entry->alias))) return true;
-        const auto parsed = parse_expression_text(entry->alias);
+        const auto tokens = expression_tokens(entry->alias);
         const auto point = entry->point();
-        return std::any_of(parsed.tokens.begin(), parsed.tokens.end(), [&](const auto& value) {
+        return std::ranges::any_of(tokens, [&](const auto& value) {
             return value.kind == expression_token_kind::identifier &&
                 is_dependent_scope(scopes.lookup(value.text, point), scopes, known, deciding, reached);
         });

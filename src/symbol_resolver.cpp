@@ -476,7 +476,7 @@ auto resolve_all(const ir_program& program, const scope_model& scopes,
             }
             auto text = std::string{};
             for (auto at = first; at <= object; ++at) text += tokens[at].text + " ";
-            const auto parsed = parse_expression_text(text);
+            const auto parsed = parse_expression_text(text, program.grammar);
             const auto* root = &parsed.root;
             if (root->kind == expression_kind::sequence && root->children.size() == 1) {
                 root = &root->children.front();
@@ -529,7 +529,7 @@ auto resolve_all(const ir_program& program, const scope_model& scopes,
                     else if (tokens[at].text == ")" && --depth == 0) break;
                     if (at != open) text += tokens[at].text + " ";
                 }
-                const auto parsed = parse_expression_text(text + ")");
+                const auto parsed = parse_expression_text(text + ")", program.grammar);
                 const auto* call = &parsed.root;
                 if (call->kind == expression_kind::sequence && !call->children.empty()) {
                     call = &call->children.front();

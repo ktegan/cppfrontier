@@ -658,8 +658,8 @@ public:
         auto result = std::vector<std::pair<const scope_entry*, source_span>>{};
         const auto point = scopes_.inside(declaration.symbol);
         for (const auto& contract : declaration.contracts) {
-            if (!contract.is_post || contract.group == "unevaluated") continue;
-            const auto group = contract_group_text(contract);
+            if (!contract.is_post || contract.is_unevaluated()) continue;
+            const auto group = contract.group_expression();
             auto texts = std::vector<const parsed_expression*>{&contract.condition,
                                                                &contract.message, &group};
             for (const auto& flag : contract.flags) texts.push_back(&flag);

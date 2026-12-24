@@ -1353,7 +1353,7 @@ auto program_layout::collect_directives(const ir_declaration& declaration) -> vo
     }
     if (declaration.kind != declaration_kind::namespace_node) return;
     // A namespace alias, like a using-directive, needs its namespace declared.
-    if (!declaration.alias.empty()) add_directive_namespace(declaration.alias);
+    if (!declaration.alias.empty()) add_directive_namespace(declaration.alias.source());
     for (const auto& member : declaration.members) collect_directives(member);
 }
 
@@ -1765,8 +1765,8 @@ auto program_layout::find_early_aliases(const ir_declaration& declaration) -> vo
             })) {
             return true;
         }
-        if (!alias.alias_begin) return false;
-        const auto callees = scan_.operator_targets(alias, source_span{*alias.alias_begin, alias.span.end});
+        if (!alias.alias.begin()) return false;
+        const auto callees = scan_.operator_targets(alias, source_span{*alias.alias.begin(), alias.span.end});
         const auto free = [](const ir_declaration* function) {
             return function->scope != declaration_scope::type_scope;
         };

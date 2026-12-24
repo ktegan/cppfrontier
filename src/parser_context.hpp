@@ -187,10 +187,10 @@ auto spaced_text(const Tokens& tokens, std::size_t begin, std::size_t end) -> st
 // `end` when all of it does and `begin` when none does.
 template<class Tokens>
 auto inspect_pattern_end(const Tokens& tokens, std::size_t begin, std::size_t end,
-                         bool try_operator, bool comprehension) -> std::size_t {
+                         expression_grammar grammar) -> std::size_t {
     const auto parses = [&](std::size_t last) {
         return parse_inspect_alternative("is " + spaced_text(tokens, begin, last) + " = 0 ;",
-                                         try_operator, comprehension)
+                                         grammar)
             .has_value();
     };
     if (parses(end)) return end;
@@ -313,6 +313,7 @@ public:
                  const std::vector<source_replacement>* replacements = nullptr,
                  const experiment_set* experiments = nullptr);
     [[nodiscard]] auto experiment_enabled(experiment_id id) const noexcept -> bool;
+    [[nodiscard]] auto grammar() const -> expression_grammar;
     [[nodiscard]] auto token_at(std::size_t position) const -> const token&;
     // The expression `text`, parsed with the enabled experiments; `begin` is
     // where it begins when it is taken from the source as written.
@@ -322,8 +323,7 @@ public:
                                   std::optional<source_position> begin = std::nullopt,
                                   const std::vector<source_replacement>& own = {}) const
         -> parsed_expression {
-        auto result = parsed_expression{std::move(text), experiment_enabled("try-operator"),
-                                        experiment_enabled("comprehension"), begin};
+        auto result = parsed_expression{std::move(text), grammar(), begin};
         if (begin) locate_rewritten(result, *begin, own);
         return result;
     }
@@ -382,8 +382,6 @@ public:
     auto check_parameter_pack_type(const type_id& type, std::string_view name) -> void;
     // Reports the first token of [begin, end) after the type-id it begins.
     auto check_type_tokens(std::size_t begin, std::size_t end) -> void;
-    // The options for `parse_type` under the enabled experiments.
-    [[nodiscard]] auto type_options() const noexcept -> type_parse_options;
     // Reports an operand missing from a type operator anywhere in `type`, and
     // `&` where a type rather than a constraint is expected.
     auto check_type_operators(const type_id& type, bool constraint) -> void;

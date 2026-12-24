@@ -75,7 +75,7 @@ auto question_operands(const expression_text& text, const expression& node,
             for (auto ordinal = std::size_t{0}; ordinal < nested.size(); ++ordinal) {
                 auto path = prefix;
                 path.insert(path.end(), {index, ordinal});
-                const auto parsed = parse_expression_text(nested[ordinal], true);
+                const auto parsed = parse_expression_text(nested[ordinal], text.grammar);
                 question_operands(parsed, parsed.root, path, result);
             }
         }

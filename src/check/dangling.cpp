@@ -1372,9 +1372,7 @@ auto check_temporary_lifetimes(const ir_program& program, const known_types& typ
         const auto inside = scopes.inside(declaration.symbol);
         if (declaration.kind == declaration_kind::object) {
             if (!declaration.alias.empty()) {
-                report(parsed_expression{declaration.alias, false, false,
-                                         declaration.alias_begin},
-                       declaration.span, inside, true, declaration.type, inside);
+                report(declaration.alias, declaration.span, inside, true, declaration.type, inside);
             }
             else {
                 report(declaration.body, declaration.span, inside, false, declaration.type,

@@ -871,9 +871,9 @@ private:
 }
 
 auto pretty_print_declaration(std::string_view text) -> std::optional<std::string> {
-    const auto parsed = parse_expression_text(text);
+    const auto tokens = expression_tokens(text);
     try {
-        return printer{parsed.tokens}.top_level();
+        return printer{tokens}.top_level();
     }
     catch (const print_failure&) {
         return std::nullopt;

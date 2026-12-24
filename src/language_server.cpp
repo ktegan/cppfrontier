@@ -1345,9 +1345,14 @@ auto hidden_name(std::string_view name) -> bool {
 }
 
 struct language_server::state final {
-    // The translation of a header with the text it was translated from.
-    struct header final {
+    // The files that a translation looked for as headers, by canonical path,
+    // each with its text, if there was one.
+    using header_texts = std::map<std::string, std::optional<std::string>>;
+
+    // A translation with the texts it was made from.
+    struct translated_text final {
         std::string text;
+        header_texts read;
         translation_result translated;
     };
 
@@ -1355,10 +1360,9 @@ struct language_server::state final {
         std::uint64_t version = 0;
         std::string source;
         std::vector<std::string> lines;
-        // The path of a `file:` URI's document, and the paths its
-        // translation looked for headers at, each as `canonical_path` gives it.
+        // The path of a `file:` URI's document, as `canonical_path` gives it.
         std::string path;
-        std::vector<std::string> headers;
+        header_texts read;
         translation_result translation;
         document_symbols symbols;
         definitions bound;
@@ -1369,7 +1373,7 @@ struct language_server::state final {
         std::vector<std::string> header_paths;
         // The headers, by canonical path, that the last whole check lowered
         // with the decisions of a round, which a check of some bodies starts from.
-        std::map<std::string, header> decided_headers;
+        std::map<std::string, translated_text> decided_headers;
         // Whether the translation, and those of its headers, have no errors.
         bool checkable = false;
         // Whether the translation is not checked yet, and whether its last
@@ -1396,7 +1400,7 @@ struct language_server::state final {
     std::string workspace;
     std::unique_ptr<clang_session> session;
     std::map<std::string, document> documents;
-    std::map<std::string, header> headers;
+    std::map<std::string, translated_text> headers;
 
     // The URI of the open document at `path`, else its `file:` URI.
     auto uri_of(const std::string& path) const -> std::string {
@@ -1410,6 +1414,8 @@ struct language_server::state final {
         for (const auto& [uri, open] : documents) {
             if (open.path == path) return open.source;
         }
+        auto error = std::error_code{};
+        if (!std::filesystem::is_regular_file(path, error)) return std::nullopt;
         auto input = std::ifstream{path, std::ios::binary};
         if (!input) return std::nullopt;
         auto text = std::ostringstream{};
@@ -2084,32 +2090,32 @@ struct language_server::state final {
         return result;
     }
 
-    // The options that translate the document `uri`, whose text is at
-    // canonical `path`: a header that is open is read from its text. Each path
-    // looked at is added to `searched`, if given.
-    auto options_of(const std::string& uri, const std::string& path, std::vector<std::string>* searched) const
-        -> translation_options {
-        auto result = options;
-        if (!path.empty()) result.source_path = path;
-        result.decided.emplace();
-        result.read_file = [this, uri, searched](const std::string& header) -> std::optional<std::string> {
+    // The translation of `text`, that of the document at canonical `path`, or
+    // of a header there for Clang, as lowered with `decided`. A header that it
+    // includes is read from its document when it is open.
+    auto translation_of(std::string text, const std::string& path, bool as_header, decisions decided) const
+        -> translated_text {
+        auto lowering = options;
+        if (!path.empty()) lowering.source_path = path;
+        if (as_header) lowering.header_guard = lowered_header_guard(path);
+        lowering.decided = std::move(decided);
+        auto read = header_texts{};
+        lowering.read_file = [&](const std::string& header) {
             const auto key = canonical_path(header);
-            if (searched != nullptr) searched->push_back(key);
-            for (const auto& [other, open] : documents) {
-                if (other != uri && !open.path.empty() && open.path == key) return open.source;
-            }
-            return std::nullopt;
+            const auto [found, added] = read.try_emplace(key);
+            if (added) found->second = key == path ? text : header_text(key);
+            return found->second;
         };
-        return result;
+        auto translated = translate(text, std::move(lowering));
+        translated.options.read_file = nullptr;
+        return {std::move(text), std::move(read), std::move(translated)};
     }
 
-    // The options that translate the header at canonical `path` for Clang.
-    auto header_options_of(const std::string& path) const -> translation_options {
-        auto result = options;
-        result.source_path = path;
-        result.header_guard = lowered_header_guard(path);
-        result.decided.emplace();
-        return result;
+    // Whether `value` was translated from `text` and the headers as they are.
+    auto is_current(const translated_text& value, const std::string& text) const -> bool {
+        return value.text == text && std::ranges::all_of(value.read, [&](const auto& header) {
+            return header.second == header_text(header.first);
+        });
     }
 
     // The lowered text that a document's translation includes as header `index`, at `path`.
@@ -2125,7 +2131,8 @@ struct language_server::state final {
     auto header_of(const document& value, const std::string& path) const -> const translation_result& {
         const auto& cached = headers.at(path);
         const auto decided = value.decided_headers.find(path);
-        return decided != value.decided_headers.end() && decided->second.text == cached.text
+        return decided != value.decided_headers.end() && decided->second.text == cached.text &&
+                decided->second.read == cached.read
             ? decided->second.translated : cached.translated;
     }
 
@@ -2139,8 +2146,8 @@ struct language_server::state final {
             auto text = header_text(path);
             if (!text) return false;
             auto& cached = headers[path];
-            if (cached.text != *text || cached.translated.lowered.main.text.empty()) {
-                cached = {*text, translate(*text, header_options_of(path))};
+            if (cached.translated.lowered.main.text.empty() || !is_current(cached, *text)) {
+                cached = translation_of(std::move(*text), path, true, {});
             }
             if (cached.translated.has_errors()) return false;
             const auto& translated = header_of(value, path);
@@ -2196,7 +2203,7 @@ struct language_server::state final {
         for (const auto& path : value.header_paths) translations.push_back(&header_of(value, path));
         auto unit = lowered_unit_of(value);
         auto files = value.files;
-        auto redone = std::map<std::uint32_t, translation_result>{};
+        auto redone = std::map<std::uint32_t, translated_text>{};
         const auto lower = [&](const decisions& decided) {
             for (std::uint32_t file = 0; file < translations.size(); ++file) {
                 auto own = decided.of_file(file);
@@ -2204,10 +2211,9 @@ struct language_server::state final {
                 const auto path = file == 0 ? value.path : value.header_paths[file - 1];
                 if (own.empty()) translations[file] = file == 0 ? &value.translation : &headers.at(path).translated;
                 else {
-                    auto lowering = file == 0 ? options_of(uri, path, nullptr) : header_options_of(path);
-                    lowering.decided = std::move(own);
-                    translations[file] = &(redone[file] =
-                        translate(file == 0 ? value.source : headers.at(path).text, lowering));
+                    redone[file] = translation_of(file == 0 ? value.source : headers.at(path).text, path, file != 0,
+                                                  std::move(own));
+                    translations[file] = &redone[file].translated;
                 }
                 const auto& again = *translations[file];
                 if (file == 0) unit.main = again.lowered.main;
@@ -2292,8 +2298,7 @@ struct language_server::state final {
             value.decided_headers.clear();
             for (auto& [file, translated] : redone) {
                 if (file == 0) continue;
-                const auto& path = value.header_paths[file - 1];
-                value.decided_headers[path] = {headers.at(path).text, std::move(translated)};
+                value.decided_headers[value.header_paths[file - 1]] = std::move(translated);
             }
             value.lowered_headers = std::move(unit.headers);
             value.files = std::move(files);
@@ -2339,20 +2344,18 @@ auto language_server::open_document(const document_request& request) -> document
 
 auto language_server::translate_document(const document_request& request) -> document_symbols {
     auto& documents = state_->documents;
-    const auto path = uri_path(request.uri);
-    // The paths looked at, so that opening a header there translates this document again.
-    auto searched = std::vector<std::string>{};
-    auto translated = translate(request.source,
-                                state_->options_of(request.uri, path.empty() ? path : canonical_path(path), &searched));
+    const auto written_path = uri_path(request.uri);
+    const auto path = written_path.empty() ? std::string{} : canonical_path(written_path);
+    auto [source, read, translated] = state_->translation_of(request.source, path, false, {});
     auto& document = documents[request.uri];
     if (document.checkable && document.checked && document.checked->lines == document.lines) {
         document.checked_translation = std::move(document.translation);
     }
     document.version = request.version;
-    document.source = request.source;
-    document.lines = split_lines(request.source);
-    document.path = path.empty() ? std::string{} : canonical_path(path);
-    document.headers = std::move(searched);
+    document.source = std::move(source);
+    document.lines = split_lines(document.source);
+    document.path = path;
+    document.read = std::move(read);
     document.translation = std::move(translated);
     document.symbols = document_symbols{.version = request.version, .symbols = {}};
     // The names the source declares: not block scopes, function expressions,
@@ -2481,7 +2484,7 @@ auto language_server::dependents(const std::string& uri) const -> std::vector<st
         : file.empty() ? std::string{} : canonical_path(file);
     if (path.empty()) return result;
     for (const auto& [other, open] : documents) {
-        if (other != uri && std::ranges::find(open.headers, path) != open.headers.end()) {
+        if (other != uri && open.read.contains(path)) {
             result.push_back(other);
         }
     }

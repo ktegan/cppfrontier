@@ -388,12 +388,12 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                     initialized.insert(bases.begin(), bases.end());
                 }
                 for (const auto& contract : function.contracts) {
-                    if (contract.is_post || contract.group == "unevaluated") continue;
+                    if (contract.is_post || contract.is_unevaluated()) continue;
                     const auto point = scopes.inside(function.symbol);
                     for (const auto& flag : contract.flags) {
                         check(flag, 0, point, function.span, false);
                     }
-                    check(contract_group_text(contract), 0, point, function.span, false);
+                    check(contract.group_expression(), 0, point, function.span, false);
                     check(contract.condition, 0, point, function.span, false);
                     check(contract.message, 0, point, function.span, false);
                 }
@@ -528,7 +528,7 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
                     // A nested literal is located only where it is reported.
                     const auto literal = path.empty() ? span_of(index) : at;
                     for (auto ordinal = std::size_t{0}; ordinal < nested.size(); ++ordinal) {
-                        const auto parsed = parse_expression_text(nested[ordinal]);
+                        const auto parsed = parse_expression_text(nested[ordinal], in.grammar);
                         auto inner = path;
                         inner.insert(inner.end(), {index, ordinal});
                         self(self, located, inner, parsed, parsed.root, literal);
@@ -659,7 +659,7 @@ auto check_namespace_names(const ir_program& program, const scope_model& scopes,
         }
         else if (declaration.kind == declaration_kind::namespace_node &&
                  !declaration.alias.empty()) {
-            check(declaration.alias, true, declaration.span);
+            check(declaration.alias.source(), true, declaration.span);
         }
     };
     ir_detail::visit_declarations(program.declarations, check_declaration,
@@ -805,10 +805,7 @@ auto check_own_initializers(const ir_program& program, const scope_model& scopes
         }
         const auto point = scopes.inside(declaration.symbol);
         const auto* entry = point.valid() ? scopes.lookup(declaration.name, point) : nullptr;
-        check(declaration.alias.empty()
-                  ? declaration.body
-                  : parsed_expression{declaration.alias, false, false,
-                                      declaration.alias_begin},
+        check(declaration.alias.empty() ? declaration.body : declaration.alias,
               entry, point, declaration.span, deduced_type(declaration.type));
     }, [&](const statement& value) {
         if (const auto* form = std::get_if<statement::declaration_form>(&value.form);
@@ -1154,7 +1151,7 @@ auto check_constant_captures(const ir_program& program, std::vector<diagnostic>&
         const auto check_type = [&](const auto& self, const type_id& type, bool argument) -> void {
             if (type.kind == type_kind::decltype_of) return;
             if (type.kind == type_kind::expression) {
-                check_text(parsed_expression{type.text}, true, type.span);
+                check_text(parsed_expression{type.text, type.grammar}, true, type.span);
                 return;
             }
             if (argument && type.kind == type_kind::name && type.components.size() == 1 &&
@@ -1403,7 +1400,7 @@ auto check_deduced_lists(const ir_program& program, std::vector<diagnostic>& dia
                           declaration.span);
                 }
                 else if (deduced(declaration.type)) {
-                    check(declaration.type, parsed_expression{declaration.alias},
+                    check(declaration.type, declaration.alias,
                           declaration.name, declaration.span, true);
                 }
             }

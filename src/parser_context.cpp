@@ -286,6 +286,10 @@ auto token_cursor::experiment_enabled(experiment_id id) const noexcept -> bool {
     return experiments_ != nullptr && experiments_->enabled(id);
 }
 
+auto token_cursor::grammar() const -> expression_grammar {
+    return experiments_ != nullptr ? grammar_of(*experiments_) : expression_grammar{};
+}
+
 auto token_cursor::token_at(std::size_t position) const -> const token& {
     return position < tokens_->size() ? (*tokens_)[position] : tokens_->back();
 }
@@ -439,7 +443,7 @@ auto token_cursor::syntax_type(std::size_t begin, std::size_t end, bool pack) ->
     end = std::min(end, token_count());
     auto result = parse_type(syntax_text(begin, end),
                              {token_at(begin).span.begin, token_at(end - 1).span.end},
-                             type_options());
+                             grammar());
     check_type_operators(result, false);
     check_type_tokens(begin, end);
     check_type_parts(result, true, true);
@@ -661,15 +665,11 @@ auto token_cursor::diagnose_cpp1_declarator(std::size_t begin, std::size_t end) 
     return true;
 }
 
-auto token_cursor::type_options() const noexcept -> type_parse_options {
-    return {.type_operators = experiment_enabled("type-operators")};
-}
-
 auto token_cursor::check_alias_type(std::size_t begin, std::size_t end) -> void {
     if (begin >= end) return;
     const auto parsed = parse_type(syntax_text(begin, end),
                                    {token_at(begin).span.begin, token_at(end - 1).span.end},
-                                   type_options());
+                                   grammar());
     check_type_operators(parsed, false);
     check_type_tokens(begin, end);
     // An alias names a type, which no initializer deduces.
@@ -757,7 +757,7 @@ auto token_cursor::check_type_operators(const type_id& type, bool constraint) ->
             check_type_operators(argument, false);
             if (argument.kind != type_kind::expression) continue;
             // `std::vector<int | std::string>` is an expression, which `int` cannot be part of.
-            const auto combined = parse_type(argument.text, argument.span, type_options());
+            const auto combined = parse_type(argument.text, argument.span, grammar());
             if (combined.is_operator() &&
                 std::any_of(combined.children.begin(), combined.children.end(),
                             [](const type_id& operand) {
@@ -1537,8 +1537,7 @@ auto source_text(const expression_text& tree, std::size_t begin, std::size_t end
 using pack_test = std::function<bool(std::string_view)>;
 
 auto find_expression_problem(const expression_text& tree, bool statement, bool list,
-                             bool try_operator, bool comprehension, bool address_arithmetic,
-                             const pack_test& is_pack)
+                             bool address_arithmetic, const pack_test& is_pack)
     -> std::optional<expression_problem>;
 
 // Why the inspect expression at `tree.tokens[start]` does not parse: the first
@@ -1550,8 +1549,8 @@ struct inspect_fault final {
     bool validated = false;
 };
 
-auto find_inspect_fault(const expression_text& tree, std::size_t start, bool try_operator,
-                        bool comprehension, bool address_arithmetic, const pack_test& is_pack) -> inspect_fault {
+auto find_inspect_fault(const expression_text& tree, std::size_t start,
+                        bool address_arithmetic, const pack_test& is_pack) -> inspect_fault {
     const auto& tokens = tree.tokens;
     const auto text = [&](std::size_t at) -> std::string_view {
         return at < tokens.size() ? std::string_view{tokens[at].text} : "";
@@ -1572,11 +1571,9 @@ auto find_inspect_fault(const expression_text& tree, std::size_t start, bool try
     // that validation reports, is validated.
     const auto piece = [&](std::size_t begin, std::size_t end) -> inspect_fault {
         if (begin == end) return {expression_problem{"incomplete-expression", end, tokens[end].text}};
-        const auto parsed = parse_expression_text(spaced_text(tokens, begin, end), try_operator,
-                                                  comprehension);
+        const auto parsed = parse_expression_text(spaced_text(tokens, begin, end), tree.grammar);
         if (parsed.tokens.size() != end - begin) return {};
-        auto found = find_expression_problem(parsed, false, true, try_operator, comprehension,
-                                             address_arithmetic, is_pack);
+        auto found = find_expression_problem(parsed, false, true, address_arithmetic, is_pack);
         if (!found) return {.validated = !find_unparsed_tokens(parsed).empty()};
         found->token += begin;
         return {found};
@@ -1599,8 +1596,7 @@ auto find_inspect_fault(const expression_text& tree, std::size_t start, bool try
         if (text(at + 1) == "(" && find(at + 2, {")", ","}) == equals - 1) {
             if (auto found = piece(at + 2, equals - 1); found.problem || found.validated) return found;
         }
-        else if (inspect_pattern_end(tokens, at + 1, equals, try_operator, comprehension) <
-                 equals) {
+        else if (inspect_pattern_end(tokens, at + 1, equals, tree.grammar) < equals) {
             return {.validated = true};
         }
         const auto end = find(equals + 1, {";", "}"});
@@ -1614,8 +1610,7 @@ auto find_inspect_fault(const expression_text& tree, std::size_t start, bool try
 // The first problem in `tree`, then in the interpolations of its string
 // literals, whose `token` is the literal's.
 auto find_expression_problem(const expression_text& tree, bool statement, bool list,
-                             bool try_operator, bool comprehension, bool address_arithmetic,
-                             const pack_test& is_pack)
+                             bool address_arithmetic, const pack_test& is_pack)
     -> std::optional<expression_problem> {
     const auto problem = [&](std::string_view code, std::size_t token) {
         auto found = expression_problem{code, token, tree.tokens[token].text};
@@ -1659,7 +1654,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                                     previous->text != ">" && previous->text != "..." &&
                                     previous->text != "$" && previous->text != "*" &&
                                     previous->text != "&" && previous->text != "~" &&
-                                    !(previous->text == "?" && try_operator))) {
+                                    !(previous->text == "?" && tree.grammar.try_operator))) {
             return problem("bracket-operand", index);
         }
     }
@@ -1667,7 +1662,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                                     [&](auto index) { return tree.tokens[index].text == "{"; });
     // With the `comprehension` experiment, a `for` that does not begin one is
     // missing its `yield`, or, when one follows, has a malformed head.
-    if (comprehension) {
+    if (tree.grammar.comprehension) {
         if (const auto stray = find_stray_for(tree);
             stray && (brace == unparsed.end() || *stray < *brace)) {
             auto found = problem("comprehension-yield", *stray);
@@ -1691,7 +1686,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
     });
     if (keyword != brace) {
         // Without the `comprehension` experiment, a `for` with a `yield` after it names it.
-        if (!comprehension && tree.tokens[*keyword].text == "for" &&
+        if (!tree.grammar.comprehension && tree.tokens[*keyword].text == "for" &&
             std::any_of(tree.tokens.begin() + static_cast<std::ptrdiff_t>(*keyword),
                         tree.tokens.end(), [](const auto& value) {
                             return value.text == "yield" &&
@@ -1727,8 +1722,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
     // An inspect expression that does not parse holds the problem, which its
     // patterns, not operands, may be in.
     if (!unparsed.empty() && tree.tokens[unparsed.front()].text == "inspect") {
-        auto fault = find_inspect_fault(tree, unparsed.front(), try_operator, comprehension,
-                                        address_arithmetic, is_pack);
+        auto fault = find_inspect_fault(tree, unparsed.front(), address_arithmetic, is_pack);
         if (fault.validated) return std::nullopt;
         if (fault.problem) return fault.problem;
     }
@@ -2113,7 +2107,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         }
         // An inspect expression that does not parse holds the problem.
         if (keyword_text(tree.tokens[*first]) == "inspect") {
-            auto fault = find_inspect_fault(tree, *first, try_operator, comprehension, address_arithmetic,
+            auto fault = find_inspect_fault(tree, *first, address_arithmetic,
                                             is_pack);
             if (fault.validated) return std::nullopt;
             if (fault.problem) return fault.problem;
@@ -2248,7 +2242,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         }
         return found;
     }
-    if (const auto item = comprehension ? find_list_range_item(tree, false) : std::nullopt) {
+    if (const auto item = tree.grammar.comprehension ? find_list_range_item(tree, false) : std::nullopt) {
         return problem("deduced-list", *item);
     }
     for (auto index = std::size_t{0}; index < tree.tokens.size(); ++index) {
@@ -2263,7 +2257,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                 found.word = "(" + nested + ")$";
                 return found;
             }
-            const auto parsed = parse_expression_text(nested, try_operator, comprehension);
+            const auto parsed = parse_expression_text(nested, tree.grammar);
             const auto comment = [](const std::string& space) {
                 return space.find("//") != std::string::npos ||
                     space.find("/*") != std::string::npos;
@@ -2276,8 +2270,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                 found.offset = interpolated_offset(literal, ordinal, 0) - 1;
                 return found;
             }
-            auto inner = find_expression_problem(parsed, false, false, try_operator,
-                                                 comprehension, address_arithmetic, is_pack);
+            auto inner = find_expression_problem(parsed, false, false, address_arithmetic, is_pack);
             // An interpolation is an expression, which no `;` ends.
             if (!inner && !parsed.root.children.empty() &&
                 parsed.root.children.back().last < parsed.tokens.size()) {
@@ -2564,7 +2557,7 @@ auto token_cursor::check_template_arguments(const parsed_expression& value, std:
         }
         check_type_arguments(parse_type(syntax_text(*first, *last + 1),
                                         {token_at(*first).span.begin, token_at(*last).span.end},
-                                        type_options()),
+                                        grammar()),
                              *first, *last + 1);
     };
     walk(walk, tree.root);
@@ -2596,8 +2589,6 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
         return false;
     };
     auto problem = find_expression_problem(tree, statement, list,
-                                           experiment_enabled("try-operator"),
-                                           experiment_enabled("comprehension"),
                                            !in_unsafe_block(token_at(begin).span.begin), is_pack);
     // Validation reports each `@`, and each `?` without the `try-operator` experiment.
     if (!problem) return check_template_arguments(value, begin, end);
@@ -3002,7 +2993,7 @@ auto token_cursor::template_parameters(std::size_t& index,
     auto parameter_type = [&](std::size_t begin, std::size_t end) {
         auto result = parse_type(parameter_text(begin, end),
                                  {token_at(begin).span.begin, token_at(end - 1).span.end},
-                                 type_options());
+                                 grammar());
         check_type_arguments(result, begin, end);
         return result;
     };
@@ -3031,7 +3022,7 @@ auto token_cursor::template_parameters(std::size_t& index,
         if (default_begin && *default_begin < position) {
             // A default that can only be a type, as in `T: C = int`, makes `C` a concept.
             const auto default_kind =
-                parse_type(parameter_text(*default_begin, position), {}, type_options()).kind;
+                parse_type(parameter_text(*default_begin, position), {}, grammar()).kind;
             if (parsed.is_type_parameter() ||
                 (parsed.type.kind == type_kind::name &&
                  (default_kind == type_kind::fundamental || default_kind == type_kind::pointer ||
@@ -3075,7 +3066,7 @@ auto token_cursor::template_parameters(std::size_t& index,
         }
         // `N := 3` is `N: _ = 3`.
         const auto deduced = current.text == ":=" && !kind_begin && !default_begin && !parsed.name.empty();
-        if (deduced) parsed.type = parse_type("_", current.span, type_options());
+        if (deduced) parsed.type = parse_type("_", current.span, grammar());
         if ((current.text == "=" || deduced) && !default_begin) {
             default_token = position;
             default_begin = position + 1;
@@ -3266,9 +3257,7 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
         taken.insert(value.text);
         if (value.kind != token_kind::string_literal) continue;
         for (const auto& nested : interpolated_expressions(value.text)) {
-            for (const auto& token : parse_expression_text(nested).tokens) {
-                taken.insert(token.text);
-            }
+            for (const auto& token : expression_tokens(nested)) taken.insert(token.text);
         }
     }
     // The text of [begin, end) with each `$` capture, also one in a string
@@ -3365,8 +3354,6 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
     for (const auto& [begin, end] : group_items) {
         auto text = captured_text(begin, end);
         if (!text) return false;
-        // The group is kept as text, which knows where it begins unless rewritten.
-        const auto at = own.empty() ? std::optional{token_at(begin).span.begin} : std::nullopt;
         if (joined_close && &begin == &group_items.back().first) *text += ">";
         auto parsed = expression(*text, token_at(begin).span.begin, own);
         diagnose_juxtaposition(parsed, begin, end);
@@ -3375,8 +3362,7 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
             const auto& first = token_at(begin);
             output.group = end == begin + 1 && first.escaped_identifier &&
                     !is_cpp1_reserved_name(first.text)
-                ? first.text : *text;
-            output.group_begin = at;
+                ? expression(first.text, first.span.begin) : std::move(parsed);
         }
         else {
             output.flags.push_back(std::move(parsed));
@@ -3392,7 +3378,7 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
     }
     // An `unevaluated` contract is never evaluated, so once parsed it keeps
     // nothing for the analyses to read, use or move.
-    if (output.group == "unevaluated") {
+    if (output.is_unevaluated()) {
         output.flags.clear();
         output.condition = {};
         output.message = {};

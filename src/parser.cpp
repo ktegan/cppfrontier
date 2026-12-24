@@ -1776,8 +1776,9 @@ private:
         output.body_span = {token_at(begin).span.begin, token_at(index_ - 1).span.end};
         expect_semicolon();
         // A namespace alias names its target, which lookup reads.
-        output.alias = output.kind == declaration_kind::namespace_node
-            ? unescaped_names(syntax_text(begin, index_)) : syntax_text(begin, index_);
+        output.alias = parsed_expression{output.kind == declaration_kind::namespace_node
+            ? unescaped_names(syntax_text(begin, index_)) : syntax_text(begin, index_),
+            context_.grammar(), output.body_span.begin};
         check_alias_value(output, begin, index_);
         return true;
     }

@@ -65,8 +65,8 @@ class type_parser final {
 public:
     // Parses within tokens [first, last).
     type_parser(const std::vector<expression_token>& tokens, std::size_t first, std::size_t last,
-                std::optional<source_span> span, type_parse_options options = {})
-        : tokens_{tokens}, first_{first}, span_{span}, options_{options} {
+                std::optional<source_span> span, expression_grammar grammar = {})
+        : tokens_{tokens}, first_{first}, span_{span}, grammar_{grammar} {
         offsets_.reserve(last - first);
         for (auto index = first; index < last; ++index) {
             joined_ += tokens[index].leading;
@@ -89,8 +89,8 @@ public:
     auto parse(std::size_t first, std::size_t last, bool uncombined = false) -> type_id {
         auto result = type_id{};
         if (first >= last) return result;
-        const auto marked = marks_type_id(tokens_, first, last, options_.type_operators);
-        if (options_.type_operators) {
+        const auto marked = marks_type_id(tokens_, first, last, grammar_.type_operators);
+        if (grammar_.type_operators) {
             // `type A | B` is `A | B`, and `type (A)` is `(A)`, as in a template
             // argument marked a type.
             const auto begin = marked ? first + 1 : first;
@@ -140,7 +140,7 @@ private:
     const std::vector<expression_token>& tokens_;
     std::size_t first_;
     std::optional<source_span> span_;
-    type_parse_options options_;
+    expression_grammar grammar_;
     // The tokens from `first_` with their leading text, the offset of each
     // token's text in it, and, with a span, which parses all the tokens, each
     // token's source position.
@@ -304,7 +304,7 @@ private:
             const auto close = matching(first + 1, last);
             if (!close) return passthrough();
             result.kind = type_kind::decltype_of;
-            result.type_operators = options_.type_operators;
+            result.grammar = grammar_;
             position = *close + 1;
         }
         else if (is_cpp1_fundamental_word(text(first)) && identifier(first) && text(first + 1) != "::") {
@@ -390,8 +390,8 @@ private:
     // `std::bitset<A | B>`, `std::vector<type A | B>`.
     auto argument(std::size_t first, std::size_t last) -> type_id {
         auto is_expression = first < last && text(first) == ":";
-        const auto marked = marks_type_id(tokens_, first, last, options_.type_operators);
-        if (marked && options_.type_operators) {
+        const auto marked = marks_type_id(tokens_, first, last, grammar_.type_operators);
+        if (marked && grammar_.type_operators) {
             auto combined = parse(first + 1, last);
             if (combined.is_operator()) return combined;
         }
@@ -417,7 +417,7 @@ private:
         }
         auto result = type_id{};
         result.kind = type_kind::expression;
-        result.type_operators = options_.type_operators;
+        result.grammar = grammar_;
         locate(result, first, last);
         // A value keeps the escapes of its names, which its parse reads.
         result.text.clear();
@@ -495,8 +495,7 @@ private:
 // `decltype(x)::value_type`, whose scope may depend on a template parameter,
 // including the implicit one of a generic function.
 auto is_decltype_scope(std::string_view text) -> bool {
-    const auto parsed = parse_expression_text(text);
-    const auto& tokens = parsed.tokens;
+    const auto tokens = expression_tokens(text);
     if (tokens.size() < 4 || (tokens[0].text != "decltype" && tokens[0].text != "type_of") ||
         tokens[1].text != "(") {
         return false;
@@ -506,11 +505,11 @@ auto is_decltype_scope(std::string_view text) -> bool {
 }
 
 auto token_mentions(std::string_view text, std::string_view name) -> bool {
-    const auto parsed = parse_expression_text(text);
-    for (auto index = std::size_t{0}; index < parsed.tokens.size(); ++index) {
-        const auto& token = parsed.tokens[index];
+    const auto tokens = expression_tokens(text);
+    for (auto index = std::size_t{0}; index < tokens.size(); ++index) {
+        const auto& token = tokens[index];
         if (token.kind != expression_token_kind::identifier || token.text != name) continue;
-        const auto previous = index > 0 ? std::string_view{parsed.tokens[index - 1].text}
+        const auto previous = index > 0 ? std::string_view{tokens[index - 1].text}
                                         : std::string_view{};
         if (previous != "::" && previous != "." && previous != "..") return true;
     }
@@ -540,17 +539,17 @@ auto expected_type(type_id value, const type_id& error) -> type_id {
     return result;
 }
 
-auto parse_type(std::string_view text, source_span span, type_parse_options options) -> type_id {
-    const auto parsed = parse_expression_text(text);
+auto parse_type(std::string_view text, source_span span, expression_grammar options) -> type_id {
+    const auto tokens = expression_tokens(text);
     const auto has_span = span.begin.line != 0 &&
         (span.begin.line != span.end.line || span.begin.column != span.end.column);
-    auto parser = type_parser{parsed.tokens, 0, parsed.tokens.size(),
+    auto parser = type_parser{tokens, 0, tokens.size(),
                               has_span ? std::optional{span} : std::nullopt, options};
-    return parser.parse(0, parsed.tokens.size());
+    return parser.parse(0, tokens.size());
 }
 
 auto parse_type(const std::vector<expression_token>& tokens, std::size_t first, std::size_t last,
-                type_parse_options options) -> type_id {
+                expression_grammar options) -> type_id {
     last = std::min(last, tokens.size());
     if (first >= last) return {};
     auto parser = type_parser{tokens, first, last, std::nullopt, options};
@@ -656,10 +655,9 @@ auto template_instance(const std::string& name, const std::string& first,
 
 auto with_names_replaced(std::string_view text, const std::vector<std::string>& names,
                          const std::vector<std::string>& values) -> std::string {
-    const auto parsed = parse_expression_text(text);
     auto result = std::string{};
     auto previous = std::string_view{};
-    for (const auto& token : parsed.tokens) {
+    for (const auto& token : expression_tokens(text)) {
         const auto found = token.kind == expression_token_kind::identifier && previous != "::" &&
                 previous != "." && previous != ".."
             ? std::ranges::find(names, token.text) : names.end();

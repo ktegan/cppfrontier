@@ -187,7 +187,7 @@ auto visit_declaration_texts(const ir_declaration& declaration, const scope_mode
     };
     const auto check_contract = [&](const contract_clause& clause, source_span span) {
         for (const auto& flag : clause.flags) check(flag, span);
-        check(contract_group_text(clause), span);
+        check(clause.group_expression(), span);
         check(clause.condition, span);
         check(clause.message, span);
     };
@@ -238,9 +238,7 @@ auto visit_declaration_texts(const ir_declaration& declaration, const scope_mode
         }
         check(declaration.requires_clause, declaration.span);
         if (declaration.kind == declaration_kind::object && !declaration.alias.empty()) {
-            check(parsed_expression{declaration.alias, false, false,
-                                    declaration.alias_begin},
-                  declaration.span);
+            check(declaration.alias, declaration.span);
         }
     }
     if (declaration.function_statements) {

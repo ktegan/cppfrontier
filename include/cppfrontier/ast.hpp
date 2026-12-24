@@ -123,12 +123,19 @@ struct template_parameter final {
 struct contract_clause {
     // Where the `pre`, `post` or `assert` begins in the source.
     source_position begin;
-    std::string group;
-    // Where the group begins in the source.
-    std::optional<source_position> group_begin;
+    parsed_expression group;
     std::vector<parsed_expression> flags;
     parsed_expression condition;
     parsed_expression message;
+
+    [[nodiscard]] auto is_unevaluated() const -> bool { return group.source() == "unevaluated"; }
+    // The group as an expression, as in `assert<group*>(c)`; empty for the
+    // default group and `unevaluated`.
+    [[nodiscard]] auto group_expression() const -> const parsed_expression& {
+        static const auto none = parsed_expression{};
+        const auto& name = group.source();
+        return name == "_" || name == "default" || is_unevaluated() ? none : group;
+    }
 };
 
 // A function's `pre<group, flags...>(condition, message)` or `post(...)`.
@@ -501,7 +508,7 @@ struct declaration final : ast_node, declaration_signature {
     source_span body_span;
     std::unique_ptr<expression_statement> body;
     std::unique_ptr<function_body> block_body;
-    std::string alias;
+    parsed_expression alias;
     std::string using_name;
     // A pack using-declaration `using Ts::f...;`.
     bool using_pack = false;

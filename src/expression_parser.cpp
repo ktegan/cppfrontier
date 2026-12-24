@@ -156,9 +156,9 @@ auto contains(const std::array<std::string_view, N>& values, std::string_view va
 
 class parser final {
 public:
-    parser(const std::vector<expression_token>& tokens, bool try_operator, bool comprehension,
+    parser(const std::vector<expression_token>& tokens, expression_grammar grammar,
            bool bindings = false)
-        : tokens_{tokens}, try_operator_{try_operator}, comprehension_{comprehension},
+        : tokens_{tokens}, grammar_{grammar},
           bindings_{bindings}, template_closes_{template_closes(tokens)} {}
 
     auto sequence(std::size_t begin, std::size_t end) -> expression {
@@ -233,10 +233,7 @@ private:
     }
 
     const std::vector<expression_token>& tokens_;
-    // `?` is the postfix propagation operator rather than a conditional's.
-    bool try_operator_ = false;
-    // `for` begins a for-comprehension.
-    bool comprehension_ = false;
+    expression_grammar grammar_;
     // An `is` may be a pattern test with bindings.
     bool bindings_ = false;
     std::size_t position_ = 0;
@@ -704,7 +701,7 @@ private:
                                *std::move(operand), *std::move(member));
             }
             else if (value == "++" || value == "--" || value == "..." || value == "$" ||
-                     (value == "?" && try_operator_) || value == "~" ||
+                     (value == "?" && grammar_.try_operator) || value == "~" ||
                      ((value == "*" || value == "&") && is_postfix_dereference(op))) {
                 ++position_;
                 const auto first = operand->first;
@@ -760,7 +757,7 @@ private:
         if (!value) return std::nullopt;
         if (*value == expression_token_kind::identifier) {
             if (text(start) == "inspect") return inspect();
-            if (text(start) == "for" && comprehension_) return comprehension();
+            if (text(start) == "for" && grammar_.comprehension) return comprehension();
             if (text(start) == "requires") return requires_expression();
             if (is_type_marker(start)) return name();
             // A contextual word such as `type` or `pre` is a name where an
@@ -1593,22 +1590,27 @@ auto inspect_alternative_of(const std::vector<expression_token>& tokens,
     return result;
 }
 
-auto parse_inspect_alternative(std::string_view text, bool try_operator, bool comprehension)
-    -> std::optional<expression_text> {
+auto expression_tokens(std::string_view text) -> std::vector<expression_token> {
     auto result = expression_text{};
     tokenize(text, result);
-    auto parsed = parser{result.tokens, try_operator, comprehension}.whole_alternative();
+    return std::move(result.tokens);
+}
+
+auto parse_inspect_alternative(std::string_view text, expression_grammar grammar)
+    -> std::optional<expression_text> {
+    auto result = expression_text{.grammar = grammar};
+    tokenize(text, result);
+    auto parsed = parser{result.tokens, grammar}.whole_alternative();
     if (!parsed) return std::nullopt;
     result.root = *std::move(parsed);
     return result;
 }
 
-auto parse_expression_text(std::string_view text, bool try_operator, bool comprehension,
-                           bool bindings) -> expression_text {
-    auto result = expression_text{};
+auto parse_expression_text(std::string_view text, expression_grammar grammar, bool bindings)
+    -> expression_text {
+    auto result = expression_text{.grammar = grammar};
     tokenize(text, result);
-    result.root = parser{result.tokens, try_operator, comprehension, bindings}
-                      .sequence(0, result.tokens.size());
+    result.root = parser{result.tokens, grammar, bindings}.sequence(0, result.tokens.size());
     return result;
 }
 

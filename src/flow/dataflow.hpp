@@ -873,7 +873,7 @@ private:
             }
             else if (const auto* contract =
                          std::get_if<statement::contract_form>(&statement.form)) {
-                const auto group = contract_group_text(*contract);
+                const auto group = contract->group_expression();
                 auto texts = std::vector<const parsed_expression*>{&group, &contract->condition,
                                                                    &contract->message};
                 for (const auto& flag : contract->flags) texts.push_back(&flag);
@@ -1069,7 +1069,7 @@ public:
             const auto& form = value.as<statement::contract_form>();
             auto mentioned = probe(value, key(message), form.message, point) ||
                 probe(value, key(condition), form.condition, point) ||
-                probe(value, key(group), contract_group_text(form), point);
+                probe(value, key(group), form.group_expression(), point);
             for (auto index = std::size_t{0}; !mentioned && index < form.flags.size(); ++index) {
                 mentioned = probe(value, key(flag, index), form.flags[index], point);
             }
@@ -1199,7 +1199,7 @@ public:
             const auto& form = value.as<statement::contract_form>();
             on_text(key(message), form.message, point, nullptr);
             on_text(key(condition), form.condition, point, nullptr);
-            on_text(key(group), contract_group_text(form), point, nullptr);
+            on_text(key(group), form.group_expression(), point, nullptr);
             for (auto index = std::size_t{0}; index < form.flags.size(); ++index) {
                 on_text(key(flag, index), form.flags[index], point, nullptr);
             }

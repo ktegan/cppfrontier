@@ -140,9 +140,9 @@ struct ir_declaration final : declaration_signature {
     symbol_id symbol = invalid_symbol;
     source_span span;
     std::vector<ir_declaration> members;
-    std::string alias;
-    // Where the alias's value begins, for a declaration read from the source.
-    std::optional<source_position> alias_begin;
+    // What an alias names, a value, type or namespace. One read from the source
+    // knows where it begins.
+    parsed_expression alias;
     std::string using_name;
     // A pack using-declaration `using Ts::f...;`.
     bool using_pack = false;
@@ -393,6 +393,8 @@ struct function_expression final {
 }
 
 struct ir_program final {
+    // The grammar of the source, which the text that a pass writes follows.
+    expression_grammar grammar;
     std::vector<symbol> symbols;
     std::vector<ir_declaration> declarations;
     // The declarations of the included `.h2` headers, each with the span of

@@ -890,9 +890,9 @@ auto in_postcondition(const ir_declaration& declaration, const scope_model& scop
     };
     return std::any_of(declaration.contracts.begin(), declaration.contracts.end(),
         [&](const function_contract& contract) {
-            return contract.is_post == post && contract.group != "unevaluated" &&
+            return contract.is_post == post && !contract.is_unevaluated() &&
                 (mentions(contract.condition) || mentions(contract.message) ||
-                 mentions(contract_group_text(contract)) ||
+                 mentions(contract.group_expression()) ||
                  std::any_of(contract.flags.begin(), contract.flags.end(), mentions) ||
                  (is_constructor(declaration) &&
                   std::any_of(contract.captures.begin(), contract.captures.end(),

@@ -539,16 +539,6 @@ inline auto let_else_initializer(const statement& value) -> const parsed_express
     return nullptr;
 }
 
-// The group of a contract as an expression, as in `assert<group*>(c)`; empty
-// for the default group and `unevaluated`.
-inline auto contract_group_text(const contract_clause& clause) -> parsed_expression {
-    if (clause.group.empty() || clause.group == "_" || clause.group == "default" ||
-        clause.group == "unevaluated") {
-        return {};
-    }
-    return parsed_expression{clause.group, false, false, clause.group_begin};
-}
-
 // Whether a precondition of `function` names `this`, a data member of a
 // base, or calls a member function with `this`, its type's or a base's, at
 // `point` in it; a constructor checks such a precondition after its bases.
@@ -583,8 +573,8 @@ inline auto precondition_names_object(const ir_declaration& function, const scop
         });
     };
     for (const auto& contract : function.contracts) {
-        if (contract.is_post || contract.group == "unevaluated") continue;
-        scan(contract_group_text(contract));
+        if (contract.is_post || contract.is_unevaluated()) continue;
+        scan(contract.group_expression());
         scan(contract.condition);
         scan(contract.message);
         for (const auto& flag : contract.flags) scan(flag);
@@ -596,7 +586,7 @@ inline auto precondition_names_object(const ir_declaration& function, const scop
 inline auto expression_body_text(const parsed_expression& body) -> parsed_expression {
     const auto& tokens = body.tree().tokens;
     if (tokens.size() > 2 && tokens[0].text == "_" && tokens[1].text == "=") {
-        return parsed_expression{body.source().substr(body.source().find('=') + 1)};
+        return parsed_expression{body.source().substr(body.source().find('=') + 1), body.tree().grammar};
     }
     return body;
 }

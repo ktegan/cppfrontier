@@ -72,8 +72,7 @@ auto alias_spelling(std::string_view name, bool aliases) -> std::string {
 // Text kept as written: names are spelled for Cpp1 and fundamental type
 // keywords are mapped.
 auto render_words(std::string_view text, bool aliases) -> std::string {
-    const auto parsed = parse_expression_text(text);
-    const auto& tokens = parsed.tokens;
+    const auto tokens = expression_tokens(text);
     auto result = std::string{};
     for (std::size_t index = 0; index < tokens.size(); ++index) {
         const auto& token = tokens[index];
@@ -149,7 +148,7 @@ auto names_dependent_type(const type_id& type, spelling_options options) -> bool
 // A call without arguments, `pt()`.
 auto is_empty_call(const type_id& argument) -> bool {
     if (argument.kind != type_kind::expression) return false;
-    const auto parsed = parse_expression_text(argument.text);
+    const auto parsed = parse_expression_text(argument.text, {});
     const auto& root = parsed.root;
     const auto& call = root.kind == expression_kind::sequence && root.children.size() == 1
         ? root.children.front() : root;

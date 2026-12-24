@@ -188,7 +188,7 @@ auto pure_cpp2_diagnostics(const source_text& source) -> std::vector<diagnostic>
 // a name beginning with the translator's prefix.
 auto interpolation_names_reserved(std::string_view literal) -> bool {
     for (const auto& expression : interpolated_expressions(literal)) {
-        for (const auto& value : parse_expression_text(expression).tokens) {
+        for (const auto& value : expression_tokens(expression)) {
             if (value.kind == expression_token_kind::identifier
                     ? value.text.starts_with(generated_name_prefix)
                     : value.kind == expression_token_kind::string &&
@@ -327,7 +327,7 @@ auto translate(const std::string& source_data, translation_options options,
     result.diagnostics.insert(result.diagnostics.end(), line_ends.begin(), line_ends.end());
     const auto source_checks = result.diagnostics.size();
     auto all_tokens = token_list{};
-    auto program = ir_program{};
+    auto program = ir_program{.grammar = grammar_of(options.experiments)};
     // The tokens of the declarations generated for function expressions,
     // which follow each section's source tokens, where those leave a `{` open.
     auto swallowed = std::vector<source_span>{};

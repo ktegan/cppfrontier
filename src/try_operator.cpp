@@ -59,21 +59,23 @@ auto question_span(const token_list& tokens, source_span span) -> source_span {
     return result.value_or(span);
 }
 
-auto has_question(const parsed_expression& text) -> bool {
-    for (const auto& value : text.tree().tokens) {
+auto has_question(const std::vector<expression_token>& tokens) -> bool {
+    for (const auto& value : tokens) {
         if (value.kind == expression_token_kind::punctuation && value.text == "?") return true;
         if (value.kind == expression_token_kind::string) {
             for (const auto& nested : interpolated_expressions(value.text)) {
-                if (has_question(parsed_expression{nested, true})) return true;
+                if (has_question(expression_tokens(nested))) return true;
             }
         }
     }
     return false;
 }
 
+auto has_question(const parsed_expression& text) -> bool { return has_question(text.tree().tokens); }
+
 auto has_question(const contract_clause& contract) -> bool {
     return has_question(contract.condition) || has_question(contract.message) ||
-        has_question(parsed_expression{contract.group, true}) ||
+        has_question(contract.group) ||
         std::any_of(contract.flags.begin(), contract.flags.end(),
                     [](const parsed_expression& flag) { return has_question(flag); });
 }
@@ -142,7 +144,7 @@ auto uses_of(const parsed_expression& text) -> text_uses {
         }
         if (tokens[index].kind == expression_token_kind::string) {
             for (const auto& nested : interpolated_expressions(tokens[index].text)) {
-                const auto inner = uses_of(parsed_expression{nested, true});
+                const auto inner = uses_of(parsed_expression{nested, text.tree().grammar});
                 uses.question = uses.question || inner.question;
                 uses.short_circuit = uses.short_circuit || inner.short_circuit;
                 uses.inspect = uses.inspect || inner.inspect;

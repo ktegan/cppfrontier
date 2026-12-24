@@ -1654,7 +1654,7 @@ auto piece_graph::operator_targets(const ir_declaration& value, std::optional<so
     auto seen = std::unordered_set<const ir_declaration*>{};
     const auto expand = [&](const auto& self, const ir_declaration& alias) -> void {
         if (!seen.insert(&alias).second) return;
-        const auto callees = scan_.operator_targets(alias, source_span{*alias.alias_begin, alias.span.end});
+        const auto callees = scan_.operator_targets(alias, source_span{*alias.alias.begin(), alias.span.end});
         for (const auto* function : callees.functions) {
             if (function != &value && std::ranges::find(result.functions, function) == result.functions.end()) {
                 result.functions.push_back(function);
@@ -1686,7 +1686,7 @@ auto piece_graph::alias_templates_named(const ir_declaration& value) const
         if (target == declaration_of_.end()) continue;
         const auto& alias = *target->second;
         if (alias.kind == declaration_kind::type && !alias.alias.empty() &&
-            !alias.template_parameters.empty() && alias.alias_begin) {
+            !alias.template_parameters.empty() && alias.alias.begin()) {
             found->second.emplace_back(line_column(binding.name->span.begin), &alias);
         }
     }

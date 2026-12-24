@@ -260,7 +260,7 @@ private:
 
     auto check_contract(const contract_clause& clause) -> void {
         for (const auto& flag : clause.flags) text(flag, read);
-        if (!clause.group.empty()) text(parsed_expression{clause.group}, read);
+        text(clause.group, read);
         text(clause.condition, read);
         text(clause.message, read);
     }

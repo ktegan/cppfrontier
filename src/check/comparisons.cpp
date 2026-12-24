@@ -86,7 +86,7 @@ private:
                 const auto at = path_.empty() ? span_of(index, span) : span;
                 const auto nested = interpolated_expressions(text.tokens[index].text);
                 for (auto ordinal = std::size_t{0}; ordinal < nested.size(); ++ordinal) {
-                    const auto interpolated = parse_expression_text(nested[ordinal]);
+                    const auto interpolated = parse_expression_text(nested[ordinal], text.grammar);
                     path_.insert(path_.end(), {index, ordinal});
                     check(interpolated, interpolated.root, at, point);
                     path_.resize(path_.size() - 2);

@@ -1395,7 +1395,7 @@ static auto check_functions(const ir_declaration& type, const std::string& insta
                             const trait_info* trait, const experiment_set& experiments, std::vector<diagnostic>& diagnostics)
     -> std::optional<std::string> {
     const auto instance_type = render_cpp1_type(
-        parse_type(instance, {}, {experiments.enabled("type-operators")}), nullptr);
+        parse_type(instance, {}, grammar_of(experiments)), nullptr);
     const auto message = "the first parameter of this function must have the type the trait is "
         "implemented for, '" + instance + "'";
     auto result = std::string{};
@@ -1821,10 +1821,10 @@ auto check_trait_uses(ir_program& program, const trait_table& traits,
             if (declaration.is_generated) continue;
             self(self, declaration.members);
             if (declaration.kind == declaration_kind::type && !declaration.alias.empty()) {
-                const auto at = declaration.alias_begin
-                    ? source_span{*declaration.alias_begin, declaration.span.end}
+                const auto at = declaration.alias.begin()
+                    ? source_span{*declaration.alias.begin(), declaration.span.end}
                     : declaration.span;
-                check(parse_type(declaration.alias, at), at, scopes.outside(declaration.symbol));
+                check(parse_type(declaration.alias.source(), at), at, scopes.outside(declaration.symbol));
             }
             if (declaration.kind != declaration_kind::function &&
                 declaration.kind != declaration_kind::object) {

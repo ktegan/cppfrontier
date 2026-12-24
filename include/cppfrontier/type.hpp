@@ -88,9 +88,8 @@ struct type_id final {
     // of a Cpp2 template that takes a value there: Cpp1 reads it as a
     // function type unless it is parenthesized.
     bool parenthesized = false;
-    // An expression or `decltype` parsed with the `type-operators` experiment,
-    // which its rendering follows.
-    bool type_operators = false;
+    // The grammar of an expression or `decltype`, which its rendering follows.
+    expression_grammar grammar;
     // The template parameters in scope that an expression or `decltype` names,
     // whose qualified names it renders as dependent.
     std::vector<std::string> dependent_names;
@@ -125,19 +124,12 @@ struct type_id final {
     [[nodiscard]] auto core() noexcept -> type_id&;
 };
 
-struct type_parse_options final {
-    // Experiment `type-operators`: `A | B` and `A & B` are type operators.
-    // `|` binds loosest, then `&`; `*` and `const` apply to one operand and a
-    // parenthesized operand groups. A function type takes the whole range.
-    bool type_operators = false;
-};
-
 // Parses the type-id `text`, written at `span` when it comes from source.
 [[nodiscard]] auto parse_type(std::string_view text, source_span span = {},
-                              type_parse_options options = {}) -> type_id;
+                              expression_grammar options = {}) -> type_id;
 // Parses tokens [first, last) of an expression as a type-id.
 [[nodiscard]] auto parse_type(const std::vector<expression_token>& tokens, std::size_t first,
-                              std::size_t last, type_parse_options options = {}) -> type_id;
+                              std::size_t last, expression_grammar options = {}) -> type_id;
 
 // `std::expected<value, error>`, which a function declared `throws(E)` returns.
 [[nodiscard]] auto expected_type(type_id value, const type_id& error) -> type_id;

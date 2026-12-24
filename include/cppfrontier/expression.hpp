@@ -7,6 +7,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <cppfrontier/grammar.hpp>
 #include <cppfrontier/source.hpp>
 
 namespace cppfrontier {
@@ -109,6 +110,8 @@ struct expression_text final {
     std::vector<expression_token> tokens;
     std::string trailing;
     expression root;
+    // The grammar it was parsed with, that of any text in it, as an interpolation.
+    expression_grammar grammar;
     // Where text taken from the source as written begins, and its tokens
     // that stand for other source text, in order.
     std::optional<source_position> begin;
@@ -205,20 +208,19 @@ struct inspect_alternative final {
 [[nodiscard]] auto is_wildcard_pattern(const std::vector<expression_token>& tokens,
                                        const expression& node) -> bool;
 
+// The tokens of `text`, which no grammar changes.
+[[nodiscard]] auto expression_tokens(std::string_view text) -> std::vector<expression_token>;
+
 // Parses statement or expression text. Tokens that do not form an expression
 // stay in the root sequence, so rendering every token reproduces the input.
-// With `try_operator`, `?` is a postfix operator (the `try-operator` experiment);
-// with `comprehension`, `for` begins a for-comprehension (the `comprehension`
-// experiment); with `bindings`, as in a `parsed_expression` but not in an
-// interpolation, an `is` may be a `pattern_test`.
-[[nodiscard]] auto parse_expression_text(std::string_view text, bool try_operator = false,
-                                         bool comprehension = false, bool bindings = false)
-    -> expression_text;
+// With `bindings`, as in a `parsed_expression` but not in an interpolation, an
+// `is` may be a `pattern_test`.
+[[nodiscard]] auto parse_expression_text(std::string_view text, expression_grammar grammar,
+                                         bool bindings = false) -> expression_text;
 
 // Parses `text` as one inspect alternative, `is pattern = value;`, the root;
 // nullopt when it is not exactly one.
-[[nodiscard]] auto parse_inspect_alternative(std::string_view text, bool try_operator = false,
-                                             bool comprehension = false)
+[[nodiscard]] auto parse_inspect_alternative(std::string_view text, expression_grammar grammar)
     -> std::optional<expression_text>;
 
 // The index of the first token of an operand that directly follows another
@@ -306,11 +308,9 @@ struct type_operand_use final {
 class parsed_expression final {
 public:
     parsed_expression() = default;
-    explicit parsed_expression(std::string source, bool try_operator = false,
-                               bool comprehension = false,
-                               std::optional<source_position> begin = std::nullopt)
-        : source_{std::move(source)},
-          tree_{parse_expression_text(source_, try_operator, comprehension, true)} {
+    parsed_expression(std::string source, expression_grammar grammar,
+                      std::optional<source_position> begin = std::nullopt)
+        : source_{std::move(source)}, tree_{parse_expression_text(source_, grammar, true)} {
         tree_.begin = begin;
     }
 
@@ -321,6 +321,9 @@ public:
     [[nodiscard]] auto position_of(std::size_t index) const -> std::optional<source_position> {
         return tree_.position_of(index);
     }
+    // Where the text begins, when it knows.
+    [[nodiscard]] auto begin() const noexcept -> const std::optional<source_position>& { return tree_.begin; }
+    auto move_to(std::optional<source_position> begin) noexcept -> void { tree_.begin = begin; }
     // Forgets where the text begins, as for generated text, whose source is not the file's.
     auto forget_position() noexcept -> void {
         tree_.begin.reset();

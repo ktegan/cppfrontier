@@ -309,10 +309,10 @@ class context final {
 public:
     context(const autodiff_options& value, const std::unordered_map<const ir_declaration*,
             ir_declaration*>& parents, differentiated_set& differentiated,
-            std::vector<diagnostic>& diagnostics)
+            std::vector<diagnostic>& diagnostics, expression_grammar grammar)
         : fwd_suffix{value.fwd_suffix}, rws_suffix{value.rws_suffix}, order_{value.order},
           reverse_{value.reverse}, parents_{&parents}, differentiated_{&differentiated},
-          diagnostics_{&diagnostics} {
+          diagnostics_{&diagnostics}, grammar_{grammar} {
         if (order_ != 1) {
             if (reverse_) {
                 fwd_ad_type = "cpp2::taylor<double, " + std::to_string(order_ - 1) + ">";
@@ -361,7 +361,7 @@ public:
 
     // Parses `text`; the node lives as long as the context.
     auto parse(std::string text) -> std::optional<node> {
-        return root(parsed_.emplace_back(std::move(text)));
+        return root(parsed_.emplace_back(std::move(text), grammar_));
     }
 
     // The expression a statement or initializer consists of.
@@ -570,7 +570,7 @@ public:
                 if (scope->kind != declaration_kind::namespace_node) return nullptr;
                 const auto step = chain<const ir_declaration*>::step{namespace_aliases_, scope};
                 if (!step.entered()) return nullptr;
-                const auto aliased = parse_type(scope->alias);
+                const auto aliased = parse_type(scope->alias.source());
                 scope = qualified_scope(aliased, aliased.components.size());
                 if (scope == nullptr) return nullptr;
             }
@@ -637,7 +637,7 @@ public:
                           ? parameter.default_value.source() : parameter.default_type.text,
                           words));
             }
-            auto alias = declaration.alias;
+            auto alias = declaration.alias.source();
             if (!qualifier.empty()) {
                 const auto qualified = qualified_from(*parent_of(declaration), alias, words);
                 if (!qualified) break;
@@ -1155,6 +1155,7 @@ private:
     const std::unordered_map<const ir_declaration*, ir_declaration*>* parents_;
     differentiated_set* differentiated_;
     std::vector<diagnostic>* diagnostics_;
+    expression_grammar grammar_;
 
     [[nodiscard]] auto options_key() const -> std::string {
         return fwd_suffix + " " + rws_suffix + " " + std::to_string(order_) +
@@ -2107,10 +2108,10 @@ public:
             // The derivative checks an assertion where the function does, in
             // the forward or the primal pass.
             const auto& form = value.as<statement::contract_form>();
-            if (form.group == "unevaluated" || !checks) return;
+            if (form.is_unevaluated() || !checks) return;
             auto check = std::string{"assert"};
             if (!form.group.empty() || !form.flags.empty()) {
-                check += "<" + (form.group.empty() ? std::string{"_"} : form.group);
+                check += "<" + (form.group.empty() ? std::string{"_"} : form.group.source());
                 for (const auto& flag : form.flags) check += ", " + flag.source();
                 check += ">";
             }
@@ -2466,7 +2467,7 @@ private:
                 return;
             }
             const auto desugared = parsed_expression{lhs.to_string() + " = " + lhs.to_string() +
-                " " + std::string{op.substr(0, 1)} + " (" + rhs.to_string() + ")"};
+                " " + std::string{op.substr(0, 1)} + " (" + rhs.to_string() + ")", value.tree->grammar};
             if (const auto parsed = ctx.root(desugared)) assignment(*parsed);
             return;
         }
@@ -2810,7 +2811,7 @@ private:
         for (const auto& contract : f.contracts) {
             contracts += contract.is_post ? " post" : " pre";
             if (!contract.group.empty() || !contract.flags.empty()) {
-                contracts += "<" + (contract.group.empty() ? std::string{"_"} : contract.group);
+                contracts += "<" + (contract.group.empty() ? std::string{"_"} : contract.group.source());
                 for (const auto& flag : contract.flags) contracts += ", " + flag.source();
                 contracts += ">";
             }
@@ -3093,7 +3094,7 @@ auto autodiff(ir_program& program, symbol_id type_symbol,
     file_scope.members = std::move(program.declarations);
     auto parents = std::unordered_map<const ir_declaration*, ir_declaration*>{};
     parents_of(file_scope.members, &file_scope, parents);
-    auto ctx = context{settings, parents, differentiated, diagnostics};
+    auto ctx = context{settings, parents, differentiated, diagnostics, program.grammar};
     ctx.span = type->span;
     auto chain = std::vector<ir_declaration*>{};
     for (auto* scope = parents[type]; scope != nullptr; scope = parents[scope]) {

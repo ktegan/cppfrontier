@@ -340,7 +340,7 @@ private:
                 }
             }
             for (const auto& contract : declaration.contracts) {
-                if (contract.group == "unevaluated") continue;
+                if (contract.is_unevaluated()) continue;
                 check(contract.condition, contracts, declaration.span);
                 check(contract.message, contracts, declaration.span);
                 for (const auto& capture : contract.captures) {

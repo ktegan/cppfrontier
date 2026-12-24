@@ -11,7 +11,7 @@ namespace {
 auto make_statement(std::string name) -> std::unique_ptr<cppfrontier::statement> {
     auto statement = std::make_unique<cppfrontier::statement>();
     statement->as<cppfrontier::statement::expression_form>().text =
-        cppfrontier::parsed_expression{std::move(name)};
+        cppfrontier::parsed_expression{std::move(name), {}};
     return statement;
 }
 
@@ -29,7 +29,7 @@ TEST_CASE("IR declaration traversal is post-order and visits nested statements",
     auto body = std::make_shared<cppfrontier::function_body>();
     auto parent = std::make_unique<cppfrontier::statement>(cppfrontier::statement_kind::if_statement);
     auto& branch = parent->as<cppfrontier::statement::if_form>();
-    branch.condition = cppfrontier::parsed_expression{"parent"};
+    branch.condition = cppfrontier::parsed_expression{"parent", {}};
     branch.body.push_back(make_statement("child"));
     branch.else_body.push_back(make_statement("else_child"));
     body->statements.push_back(std::move(parent));

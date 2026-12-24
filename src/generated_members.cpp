@@ -48,7 +48,7 @@ auto forget_positions(std::vector<initialized_parameter>& parameters) -> void {
 }
 
 auto forget_positions(contract_clause& clause) -> void {
-    clause.group_begin.reset();
+    clause.group.forget_position();
     for (auto& flag : clause.flags) flag.forget_position();
     clause.condition.forget_position();
     clause.message.forget_position();
@@ -114,7 +114,10 @@ auto relocate(statement_list& statements, source_span origin) -> void {
 
 auto relocate(ir_declaration& declaration, source_span origin) -> void {
     relocate(declaration.span, origin);
-    if (declaration.alias_begin) relocate(*declaration.alias_begin, origin);
+    if (auto begin = declaration.alias.begin()) {
+        relocate(*begin, origin);
+        declaration.alias.move_to(begin);
+    }
     declaration.body.forget_position();
     declaration.requires_clause.forget_position();
     forget_positions(declaration.parameters);
@@ -203,7 +206,7 @@ auto parse_generated_members(std::string_view text, const ir_declaration& target
     const auto source = source_text::from_bytes(wrapper);
     // The members are built after the program's symbols, which are given
     // back without the members' on an error.
-    auto scratch = ir_program{};
+    auto scratch = ir_program{.grammar = program.grammar};
     scratch.symbols = std::move(program.symbols);
     const auto first_symbol = scratch.symbols.size();
     const auto fail = [&](std::vector<symbol>& symbols, std::string error) -> generated_members {

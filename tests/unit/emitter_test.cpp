@@ -342,7 +342,7 @@ TEST_CASE("typed forwarding parameters contribute conversion constraints",
     auto declaration = function_with_parameters({
         {cppfrontier::passing_style::forward, cppfrontier::parse_type("std::string"), "text"},
     });
-    declaration.requires_clause = cppfrontier::parsed_expression{"true"};
+    declaration.requires_clause = cppfrontier::parsed_expression{"true", {}};
     auto program = cppfrontier::ir_program{};
     program.declarations.push_back(std::move(declaration));
     const auto source = cppfrontier::source_text::from_bytes(

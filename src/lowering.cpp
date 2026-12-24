@@ -111,8 +111,8 @@ struct cpp1_template_parameter final {
 };
 
 // A type alias's target is a type position.
-auto alias_type_options(const cpp1_expression_options& options) -> type_parse_options {
-    return {.type_operators = options.lowering().experiments.enabled("type-operators")};
+auto alias_type_options(const cpp1_expression_options& options) -> expression_grammar {
+    return grammar_of(options.lowering().experiments);
 }
 
 auto render_default_argument(const parsed_expression& text, const type_id& type,
@@ -165,7 +165,7 @@ auto qualify_outside(type_id& type, const enclosing_type* outside, const scope_m
                 const auto point = scopes != nullptr && nested.symbol != invalid_symbol
                     ? scopes->outside(nested.symbol) : scope_point{};
                 substitute_name(type, nested.name,
-                                parse_dependent_type(nested.alias, scopes, point));
+                                parse_dependent_type(nested.alias.source(), scopes, point));
                 substituted = true;
             }
         }
@@ -730,12 +730,12 @@ auto braced_call(const type_id& type, std::string_view value,
 
 // The value of the alias `declaration`, which knows where it is written.
 auto written_alias(const ir_declaration& declaration) -> parsed_expression {
-    return parsed_expression{declaration.alias, false, false, declaration.alias_begin};
+    return declaration.alias;
 }
 
 // Where the value of the alias `declaration` is written, or nothing.
 auto alias_span(const ir_declaration& declaration) -> source_span {
-    return declaration.alias_begin ? source_span{*declaration.alias_begin, declaration.span.end}
+    return declaration.alias.begin() ? source_span{*declaration.alias.begin(), declaration.span.end}
                                    : source_span{};
 }
 
@@ -1418,8 +1418,9 @@ auto render_contract_check(const statement::contract_form& form,
     };
     // The check and the report are tagged with the contract.
     auto check_scope = lowering_detail::tag_scope{contract_node(form)};
-    auto group = form.group.empty() || form.group == "_" || form.group == "default"
-        ? std::string{"cpp2_default"} : form.group;
+    const auto& written_group = form.group.source();
+    auto group = written_group.empty() || written_group == "_" || written_group == "default"
+        ? std::string{"cpp2_default"} : written_group;
     auto bound_group = std::string{};
     static constexpr auto predefined = std::array<std::string_view, 5>{
         "cpp2_default", "bounds_safety", "null_safety", "type_safety", "testing"};
@@ -1438,7 +1439,7 @@ auto render_contract_check(const statement::contract_form& form,
              (found->kind == kind::template_parameter && !found->type.empty()));
     };
     if (std::find(predefined.begin(), predefined.end(), group) != predefined.end() &&
-        (form.group != group || expression_options.scopes == nullptr || !names_object())) {
+        (written_group != group || expression_options.scopes == nullptr || !names_object())) {
         group = "cpp2::" + group;
     }
     else {
@@ -1449,7 +1450,7 @@ auto render_contract_check(const statement::contract_form& form,
         auto group_options = cpp1_expression_options{expression_options};
         group_options.last_uses = nullptr;
         // The written group is positioned, so the facts bind its nodes.
-        const auto text = contract_group_text(form);
+        const auto text = form.group_expression();
         group = text.empty() ? render_cpp1_expression(group, group_options)
                              : render_cpp1_expression(text, group_options);
         // An operand of `.`: a name, or parenthesized.
@@ -1536,7 +1537,7 @@ auto append_on_line(line_anchor* anchor, line_text& output,
 
 auto has_postconditions(const ir_declaration& declaration) -> bool {
     return std::any_of(declaration.contracts.begin(), declaration.contracts.end(),
-        [](const auto& contract) { return contract.is_post && contract.group != "unevaluated"; });
+        [](const auto& contract) { return contract.is_post && !contract.is_unevaluated(); });
 }
 
 auto add_mentioned_names(const expression_text& text, std::vector<std::string>& names) -> void {
@@ -1544,7 +1545,7 @@ auto add_mentioned_names(const expression_text& text, std::vector<std::string>& 
         if (token.kind == expression_token_kind::identifier) names.push_back(token.text);
         if (token.kind != expression_token_kind::string) continue;
         for (const auto& nested : interpolated_expressions(token.text)) {
-            add_mentioned_names(parse_expression_text(nested), names);
+            add_mentioned_names(parse_expression_text(nested, text.grammar), names);
         }
     }
 }
@@ -1575,7 +1576,7 @@ auto add_mentioned_names(const statement_list& statements, std::vector<std::stri
                 add_mentioned_names(form.next.tree(), names);
             }
             else if constexpr (std::is_same_v<form_type, statement::contract_form>) {
-                add_mentioned_names(parse_expression_text(form.group), names);
+                add_mentioned_names(form.group.tree(), names);
                 add_mentioned_names(form.condition.tree(), names);
                 add_mentioned_names(form.message.tree(), names);
                 for (const auto& flag : form.flags) add_mentioned_names(flag.tree(), names);
@@ -1665,7 +1666,7 @@ auto render_function_contract(const function_contract& contract,
 auto function_contracts(const ir_declaration& declaration, bool post) {
     auto result = std::vector<const function_contract*>{};
     for (const auto& contract : declaration.contracts) {
-        if (contract.group != "unevaluated" && contract.is_post == post) {
+        if (!contract.is_unevaluated() && contract.is_post == post) {
             result.push_back(&contract);
         }
     }
@@ -2429,7 +2430,7 @@ auto render_statement_text(const statement& statement, line_text& output, int de
     }
     case statement_kind::contract_statement: {
         const auto& form = statement.as<statement::contract_form>();
-        if (form.group == "unevaluated") break;
+        if (form.is_unevaluated()) break;
         auto check = render_contract_check(form, expression_options, &statement);
         check.front().insert(0, indent);
         check.back() += "\n";
@@ -3569,14 +3570,14 @@ auto postfix_counterpart(const ir_declaration& declaration) -> std::optional<ir_
     result.function_statements.reset();
     result.body = {};
     result.cpp1_body.clear();
-    result.alias.clear();
+    result.alias = {};
     // A template of an operand `CPP2_T` that is `X` and can be copied, for an
     // operand type `X` that may not be copyable.
     if (declaration.postfix_if_copyable) {
         auto parameter = template_parameter{};
         parameter.name = "CPP2_T";
         result.requires_clause = parsed_expression{"std::same_as<CPP2_T, " +
-            result.parameters.front().type.text + "> && std::copy_constructible<CPP2_T>"};
+            result.parameters.front().type.text + "> && std::copy_constructible<CPP2_T>", declaration.body.tree().grammar};
         result.template_parameters = {std::move(parameter)};
         result.parameters.front().type = parse_type("CPP2_T");
         if (result.type.text == declaration.parameters.front().type.text) {
@@ -3825,7 +3826,8 @@ auto initializer_target(const statement* source)
 // `member = value;` it replaces, if any, writes it; for a pack of bases,
 // `Ts... = ts...;` gives the pattern `ts`.
 auto initializer_value(const ir_declaration::member_initializer& base,
-                       const statement* source = nullptr) -> parsed_expression {
+                       expression_grammar grammar, const statement* source = nullptr)
+    -> parsed_expression {
     auto value = is_base_pack(base) && base.value.ends_with("...")
         ? base.value.substr(0, base.value.size() - 3) : base.value;
     auto begin = std::optional<source_position>{};
@@ -3837,7 +3839,7 @@ auto initializer_value(const ir_declaration::member_initializer& base,
             begin = text.position_of(static_cast<std::size_t>(equals + 1 - text.tokens.begin()));
         }
     }
-    return parsed_expression{std::move(value), false, false, begin};
+    return parsed_expression{std::move(value), grammar, begin};
 }
 
 // Whether a base's value is `that` or `(that)`, a copy or move from `that`.
@@ -3851,7 +3853,7 @@ auto is_that_value(std::string_view value) -> bool {
 auto render_base_from_that(const ir_declaration::member_initializer& base,
                            const cpp1_expression_options& options) -> std::string {
     const auto moves = base.move_that ||
-        (base.source && render_cpp1_expression(parsed_expression{base.value}, options)
+        (base.source && render_cpp1_expression(base.value, options)
                             .find("cpp2::move(that)") != std::string::npos);
     return "static_cast<" + render_base_type(base, options) + (moves ? "&&" : " const&") + ">(that)";
 }
@@ -4056,7 +4058,7 @@ auto render_member_initializers(const ir_declaration& declaration,
         auto options = expression_options;
         if (source != nullptr) options.last_uses = &uses;
         // A pack of bases is initialized as `Ts{ts}...`.
-        const auto value = initializer_value(initializer, source);
+        const auto value = initializer_value(initializer, grammar_of(expression_options.lowering().experiments), source);
         const auto target = initializer_target(source);
         const auto name = lowering_detail::tag_name(target ? target->second : source_position{},
             target ? std::string_view{target->first} : std::string_view{},
@@ -4339,8 +4341,8 @@ auto alias_decider::complete_in(const ir_declaration& scope, const ir_declaratio
 
 auto alias_decider::in_size_operand(const ir_declaration& member,
                                     const declaration_binding& binding) const -> bool {
-    if (!member.alias_begin) return false;
-    const auto value = parsed_expression{member.alias, false, false, member.alias_begin};
+    if (!member.alias.begin()) return false;
+    const auto value = member.alias;
     const auto& tokens = value.tree().tokens;
     const auto at = binding.name->span.begin;
     for (std::size_t index = 2; index + 1 < tokens.size(); ++index) {
@@ -4993,7 +4995,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
     if (!declaration.alias.empty()) {
         if (declaration.kind == declaration_kind::namespace_node) {
             return "namespace " + declared_name(declaration) + " = " +
-                render_qualified_name(declaration.alias) + ";";
+                render_qualified_name(declaration.alias.source()) + ";";
         }
         if (declaration.kind == declaration_kind::type) {
             // An alias has no scope of its own, so its template parameters are passed.
@@ -5005,7 +5007,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 render_constraint(declaration, context, scopes) +
                 "using " + declared_name(declaration) + " = " +
                 render_cpp1_type(with_declared_types(
-                    parse_dependent_type(declaration.alias, expression_options.scopes,
+                    parse_dependent_type(declaration.alias.source(), expression_options.scopes,
                                          expression_options.point, std::move(parameters),
                                          alias_type_options(expression_options),
                                          alias_span(declaration)),
@@ -5069,7 +5071,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         auto lines = copied_lines{declaration.span.begin.line};
         for (const auto& assignment : declaration.that_assignments) {
             const auto* source = sources.find(assignment);
-            const auto text = initializer_value(assignment, source);
+            const auto text = initializer_value(assignment, grammar_of(expression_options_with_out.lowering().experiments), source);
             that_assignment_lines.emplace_back(
                 lines.next(source != nullptr ? statement_line(declaration, source)
                                : that_assignment_lines.empty() ? declaration.span.begin.line : 0,
@@ -5239,7 +5241,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             if (defers) {
                 auto names = name_list{};
                 for (const auto* contract : function_contracts(declaration, true)) {
-                    add_mentioned_names(parse_expression_text(contract->group), names.names);
+                    add_mentioned_names(contract->group.tree(), names.names);
                     add_mentioned_names(contract->condition.tree(), names.names);
                     add_mentioned_names(contract->message.tree(), names.names);
                     for (const auto& flag : contract->flags) add_mentioned_names(flag.tree(), names.names);
@@ -5617,7 +5619,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                         ? std::string{"auto "} + declared_name(member)
                         : render_cpp1_type_declaration(member.type, declared_name(member),
                                                        context)) +
-                    " " + breaks_before(member, member.alias_begin) +
+                    " " + breaks_before(member, member.alias.begin()) +
                     render_declared_initializer(written_alias(member), member.type,
                         nonlocal_options(scopes == nullptr ? expression_options
                             : options_at(expression_options, scopes->inside(member.symbol)))) +
@@ -5670,7 +5672,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                     (declaration.type.is_wildcard()
                     ? render_deduced_type(declaration.type, context) + " " + name
                     : render_cpp1_type_declaration(declaration.type, name, context)) +
-                " " + breaks_before(declaration, declaration.alias_begin) +
+                " " + breaks_before(declaration, declaration.alias.begin()) +
                 render_declared_initializer(written_alias(declaration), declaration.type,
                                             expression_options) + ";";
             if (const auto assertion =
@@ -5796,7 +5798,7 @@ auto render_out_of_line_members(
                     alias_type, qualifier + declared_name(member), context);
                 return heads + render_template_prefix(member, context, scopes, true, &enclosing_scope) +
                     render_constraint(member, context, scopes) + "inline constexpr " +
-                    declarator + " " + breaks_before(member, member.alias_begin) +
+                    declarator + " " + breaks_before(member, member.alias.begin()) +
                     render_declared_initializer(written_alias(member), alias_type,
                                                 nonlocal_options(member_options)) +
                     ";";

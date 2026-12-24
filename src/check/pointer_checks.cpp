@@ -236,11 +236,10 @@ private:
             if (type == nullptr) type = texts_.type_at(lowering_detail::name_node(declaration.span.begin, declaration.name));
             check_initializer(type, declaration.body, declaration.span);
         }
-        // A constant `p: *int == nullptr`, whose value is text.
-        if (declaration.kind == declaration_kind::object && declaration.alias_begin) {
+        // A constant `p: *int == nullptr`.
+        if (declaration.kind == declaration_kind::object && declaration.alias.begin()) {
             check_initializer(texts_.type_at(lowering_detail::name_node(declaration.span.begin, declaration.name)),
-                              parsed_expression{declaration.alias, false, false, declaration.alias_begin},
-                              declaration.span);
+                              declaration.alias, declaration.span);
         }
         for (const auto& parameter : declaration.parameters) {
             if (parameter.default_value.empty()) continue;

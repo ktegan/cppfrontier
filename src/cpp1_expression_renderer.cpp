@@ -336,9 +336,7 @@ public:
         : options_{options}, source_{source} {}
 
     auto render_text(std::string_view text) -> std::string {
-        const auto& experiments = options_.lowering().experiments;
-        return render_parsed(parse_expression_text(text, experiments.enabled("try-operator"),
-                                                   experiments.enabled("comprehension")));
+        return render_parsed(parse_expression_text(text, grammar()));
     }
 
     auto render_condition(const expression_text& parsed, std::string_view name)
@@ -986,10 +984,7 @@ private:
     auto render_interpolation(std::string_view expression,
                               const std::vector<expression_text>* located, std::size_t ordinal)
         -> std::string {
-        const auto& experiments = options_.lowering().experiments;
-        const auto parsed = parse_expression_text(without_comments(expression),
-                                                  experiments.enabled("try-operator"),
-                                                  experiments.enabled("comprehension"));
+        const auto parsed = parse_expression_text(without_comments(expression), grammar());
         const auto* place = located != nullptr && ordinal < located->size()
             ? &(*located)[ordinal] : nullptr;
         const auto same = place != nullptr && std::equal(parsed.tokens.begin(), parsed.tokens.end(),
@@ -1526,7 +1521,7 @@ private:
                 return argument.first < argument.second &&
                     (token(argument.first) == "*" || token(argument.first) == "const" ||
                      marks_type_id(*tokens_, argument.first, argument.second,
-                                   type_options().type_operators) ||
+                                   grammar().type_operators) ||
                      is_function_type(argument));
             };
             // A value argument of a Cpp2 template written as a call without
@@ -1560,7 +1555,7 @@ private:
                     ? render_cpp1_expression_type(parse_dependent_type(
                           *tokens_, argument.first, argument.second, options_.scopes,
                           options_.point, dependent_names_in(argument.first, argument.second),
-                          type_options()), options_.context)
+                          grammar()), options_.context)
                     : is_empty_call(argument) ? "(" + render_text(spelling) + ")"
                     : render_text(spelling);
                 path_.pop_back();
@@ -1779,7 +1774,7 @@ private:
         const auto type = parse_dependent_type(*tokens_, type_node.first, type_node.last,
                                                options_.scopes, options_.point,
                                                dependent_names_in(type_node.first, type_node.last),
-                                               type_options());
+                                               grammar());
         auto result = render_cpp1_type_declaration(type,
             std::string{type.core().is_function() ? "" : qualifier} +
                 (token(node.op + 1) == "..." ? "..." : "")
@@ -1981,7 +1976,7 @@ private:
         };
         const auto qualifier = spelling(with_declared_types(
             parse_dependent_type(*tokens_, node.first, separator, options_.scopes,
-                                 options_.point, {}, type_options()),
+                                 options_.point, {}, grammar()),
             options_));
         return std::ranges::any_of(type->bases, [&](const type_id& base) {
             return spelling(base.kind == type_kind::pack ? base.children.front() : base) ==
@@ -2013,7 +2008,7 @@ private:
         -> bool {
         const auto qualifier = parse_dependent_type(*tokens_, node.first, separator,
                                                     options_.scopes, options_.point, {},
-                                                    type_options());
+                                                    grammar());
         if (qualifier.kind != type_kind::name) return false;
         if (std::ranges::any_of(qualifier.components, &type_name_component::has_arguments) ||
             standard_class(qualifier)) {
@@ -2040,7 +2035,7 @@ private:
         if (type == nullptr || type->kind != type_kind::name) return false;
         const auto qualifier = parse_dependent_type(*tokens_, node.first, separator,
                                                     options_.scopes, options_.point, {},
-                                                    type_options());
+                                                    grammar());
         const auto spelling = [this](const type_id& value) {
             auto text = render_cpp1_expression_type(value, options_.context);
             return text.starts_with("::") ? text.substr(2) : text;
@@ -2156,15 +2151,16 @@ private:
         return result;
     }
 
-    [[nodiscard]] auto type_options() const -> type_parse_options {
-        return {.type_operators = options_.type_operators ||
-                                  options_.lowering().experiments.enabled("type-operators")};
+    [[nodiscard]] auto grammar() const -> expression_grammar {
+        auto result = grammar_of(options_.lowering().experiments);
+        result.type_operators = result.type_operators || options_.type_operators;
+        return result;
     }
 
     [[nodiscard]] auto type_of(const expression& node) const -> type_id {
         return with_declared_types(parse_dependent_type(*tokens_, node.first, node.last,
             options_.scopes, options_.point, dependent_names_in(node.first, node.last),
-            type_options()), options_);
+            grammar()), options_);
     }
 
     // An immediately invoked lambda, capturing by reference in a function,
@@ -2422,8 +2418,8 @@ private:
             }
             if (value.kind != expression_token_kind::string) continue;
             for (const auto& nested : interpolated_expressions(value.text)) {
-                const auto parsed = parse_expression_text(nested);
-                if (holds_capture(parsed.tokens, 0, parsed.tokens.size(), any)) return true;
+                const auto tokens = expression_tokens(nested);
+                if (holds_capture(tokens, 0, tokens.size(), any)) return true;
             }
         }
         return false;
@@ -3779,18 +3775,14 @@ private:
 }
 
 auto render_cpp1_expression(std::string_view text, cpp1_expression_options options) -> std::string {
-    const auto& experiments = options.lowering().experiments;
-    auto parsed = parsed_expression{std::string{text}, experiments.enabled("try-operator"),
-                                    experiments.enabled("comprehension")};
+    const auto parsed = parsed_expression{std::string{text}, grammar_of(options.lowering().experiments)};
     return render_cpp1_expression(parsed, std::move(options));
 }
 
 auto render_cpp1_type_expression(const type_id& type, cpp1_expression_options options)
     -> std::string {
-    const auto& experiments = options.lowering().experiments;
     const auto written = type.written() ? std::optional{type.span.begin} : std::nullopt;
-    auto parsed = parsed_expression{type.text, experiments.enabled("try-operator"),
-                                    experiments.enabled("comprehension"), written};
+    const auto parsed = parsed_expression{type.text, grammar_of(options.lowering().experiments), written};
     return render_cpp1_expression(parsed, std::move(options));
 }
 
@@ -3921,18 +3913,17 @@ auto mark_dependent(type_id type, const std::vector<expression_token>& tokens, s
 
 auto parse_dependent_type(const std::vector<expression_token>& tokens, std::size_t first,
                           std::size_t last, const scope_model* scopes, scope_point point,
-                          std::vector<std::string> parameters, type_parse_options type_options)
+                          std::vector<std::string> parameters, expression_grammar grammar)
     -> type_id {
-    return mark_dependent(parse_type(tokens, first, last, type_options), tokens, first, last,
+    return mark_dependent(parse_type(tokens, first, last, grammar), tokens, first, last,
                           scopes, point, std::move(parameters));
 }
 
 auto parse_dependent_type(std::string_view text, const scope_model* scopes, scope_point point,
-                          std::vector<std::string> parameters, type_parse_options type_options,
+                          std::vector<std::string> parameters, expression_grammar grammar,
                           source_span span) -> type_id {
-    const auto parsed = parse_expression_text(text);
-    return mark_dependent(parse_type(text, span, type_options), parsed.tokens, 0,
-                          parsed.tokens.size(), scopes, point, std::move(parameters));
+    const auto tokens = expression_tokens(text);
+    return mark_dependent(parse_type(text, span, grammar), tokens, 0, tokens.size(), scopes, point, std::move(parameters));
 }
 
 namespace {
@@ -3953,8 +3944,7 @@ auto wrapped_type(const scope_model::entry& found) -> const type_id* {
 
 // `decltype(name)` and the rest of `text` after it, such as `::value_type`.
 auto decltype_operand(std::string_view text) -> std::optional<std::pair<std::string, std::string>> {
-    const auto parsed = parse_expression_text(text);
-    const auto& tokens = parsed.tokens;
+    const auto tokens = expression_tokens(text);
     if (tokens.size() < 4 || (tokens[0].text != "decltype" && tokens[0].text != "type_of") ||
         tokens[1].text != "(" || tokens[2].kind != expression_token_kind::identifier ||
         tokens[3].text != ")" || (tokens.size() > 4 && tokens[4].text != "::")) {
@@ -4065,7 +4055,7 @@ auto type_expression_options(const type_id& type, const lowering_context* contex
          names->scopes().in_template(names->scopes().at(type.span.begin)));
     options.constant = true;
     options.type_argument = type.kind == type_kind::expression;
-    options.type_operators = type.type_operators;
+    options.type_operators = type.grammar.type_operators;
     options.dependent_names = type.dependent_names;
     return options;
 }
@@ -4082,7 +4072,7 @@ auto qualify_dependent_types(type_id& type, const scope_model& scopes, scope_poi
     // rendering qualifies its own types without rendering them again.
     if (type.kind == type_kind::expression || type.kind == type_kind::decltype_of) {
         if (!expressions) return;
-        const auto parsed = parse_expression_text(type.text);
+        const auto parsed = parse_expression_text(type.text, type.grammar);
         const auto names_associated = [&](std::size_t index) {
             return scopes.has_traits() && index + 2 < parsed.tokens.size() &&
                 parsed.tokens[index + 1].text == "::" &&
@@ -4175,7 +4165,7 @@ auto with_body_expressions(type_id type, const cpp1_expression_options& options)
         body.member_calls = false;
         body.constant = true;
         body.type_argument = type.kind == type_kind::expression;
-        body.type_operators = body.type_operators || type.type_operators;
+        body.type_operators = body.type_operators || type.grammar.type_operators;
         body.dependent_names = type.dependent_names;
         auto result = type_id{};
         result.kind = type_kind::cpp1;
@@ -4272,7 +4262,7 @@ auto interpolated_texts(const expression_text& text, std::size_t token)
     -> std::vector<expression_text> {
     // A literal written otherwise, whose interpolations name captures.
     if (const auto* rewritten = text.rewritten_at(token)) {
-        auto written = expression_text{};
+        auto written = expression_text{.grammar = text.grammar};
         written.tokens.push_back(text.tokens[token]);
         auto& literal = written.tokens.back();
         literal.text = rewritten->written;
@@ -4284,7 +4274,7 @@ auto interpolated_texts(const expression_text& text, std::size_t token)
         const auto places = interpolated_texts(written, 0);
         auto result = std::vector<expression_text>{};
         for (const auto& expression : interpolated_expressions(text.tokens[token].text)) {
-            auto parsed = parse_expression_text(expression);
+            auto parsed = parse_expression_text(expression, text.grammar);
             const auto ordinal = result.size();
             result.push_back(ordinal < places.size() ? located_captures(std::move(parsed), places[ordinal])
                                                      : std::move(parsed));
@@ -4329,7 +4319,7 @@ auto interpolated_texts(const expression_text& text, std::size_t token)
     };
     const auto raw = literal.starts_with("$R\"");
     for (auto ordinal = std::size_t{0}; ordinal < parts.size(); ++ordinal) {
-        auto& parsed = result.emplace_back(parse_expression_text(expressions[ordinal]));
+        auto& parsed = result.emplace_back(parse_expression_text(expressions[ordinal], text.grammar));
         if (!begin) continue;
         const auto [open, close] = parts[ordinal];
         const auto start = position_at(open + 1);
@@ -4388,7 +4378,7 @@ auto interpolated_path_offset(std::string_view literal, std::span<const std::siz
     if (path.size() < 2) return std::nullopt;
     const auto nested = interpolated_expressions(literal);
     if (path[0] >= nested.size()) return std::nullopt;
-    const auto parsed = parse_expression_text(nested[path[0]]);
+    const auto parsed = expression_text{.tokens = expression_tokens(nested[path[0]])};
     if (path[1] >= parsed.tokens.size()) return std::nullopt;
     const auto& value = parsed.tokens[path[1]];
     auto inner = std::pair{std::size_t{0}, value.text.size()};

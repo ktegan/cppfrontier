@@ -742,7 +742,7 @@ private:
             add_text(type.text, point, piece, use_context::unevaluated);
             return;
         case type_kind::expression:
-            add_located_expression(parse_expression_text(type.text), point, piece,
+            add_located_expression(parse_expression_text(type.text, type.grammar), point, piece,
                                    use_context::constant);
             return;
         case type_kind::pointer:
@@ -781,20 +781,20 @@ private:
         text(value.body, at, piece, context);
         // A value written in the source, as an `@enum`'s enumerator's, binds
         // its source tokens.
-        if (value.body.empty() && value.alias_begin && value.alias_begin->column < generated_column) {
-            ranges_.push_back({key(*value.alias_begin), key(value.span.end), owners_.size() - 1,
+        if (value.body.empty() && value.alias.begin() && value.alias.begin()->column < generated_column) {
+            ranges_.push_back({key(*value.alias.begin()), key(value.span.end), owners_.size() - 1,
                                piece, context, true});
         }
-        else if (value.body.empty()) add_text(value.alias, at, piece, context);
+        else if (value.body.empty()) add_text(value.alias.source(), at, piece, context);
         if (value.kind == declaration_kind::using_declaration) {
             add_text(value.using_name, at, piece, context);
         }
         add_text(value.cpp1_body, at, piece, context);
         for (const auto& initializer : value.member_initializers) {
-            add_located_expression(parse_expression_text(initializer.value), at, piece, context);
+            add_located_expression(parse_expression_text(initializer.value, value.body.tree().grammar), at, piece, context);
         }
         for (const auto& initializer : value.that_assignments) {
-            add_located_expression(parse_expression_text(initializer.value), at, piece, context);
+            add_located_expression(parse_expression_text(initializer.value, value.body.tree().grammar), at, piece, context);
         }
         if (value.kind == declaration_kind::object) {
             add_located_type(value.type, at, binding_piece::type, true);
@@ -888,10 +888,9 @@ private:
         if (value.function_statements) add_statement_operands(*value.function_statements, piece);
         // The `decltype` operands of a type alias, as that of `decltype(T().x)`,
         // and the types it holds whole.
-        if (value.kind == declaration_kind::type && !value.alias.empty() && value.alias_begin) {
-            add_operands(parsed_expression{value.alias, false, false, value.alias_begin},
-                         piece);
-            add_type(parse_type(value.alias, {*value.alias_begin, value.span.end}), piece, true,
+        if (value.kind == declaration_kind::type && !value.alias.empty() && value.alias.begin()) {
+            add_operands(value.alias, piece);
+            add_type(parse_type(value.alias.source(), {*value.alias.begin(), value.span.end}), piece, true,
                      use_context::alias);
         }
         for (const auto& parameter : value.template_parameters) {
@@ -1165,7 +1164,7 @@ auto unit_name(const ir_declaration& value) -> std::string_view {
 auto has_unevaluated_operand(const type_id& type) -> bool {
     if (type.kind == type_kind::decltype_of) return true;
     if (type.kind == type_kind::expression &&
-        !operator_operands(parse_expression_text(type.text), true).empty()) {
+        !operator_operands(parse_expression_text(type.text, type.grammar), true).empty()) {
         return true;
     }
     for (const auto& component : type.components) {

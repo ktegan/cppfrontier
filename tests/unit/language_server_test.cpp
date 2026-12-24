@@ -1051,6 +1051,40 @@ TEST_CASE("language server checks an included header through the decision round"
     CHECK(server.diagnostics(header, 1).empty());
 }
 
+TEST_CASE("language server translates a header again when one that it includes changes",
+          "[language-server][headers]") {
+    const auto root = test_support::scratch_dir("cppfrontier-language-server-nested-header");
+    // How the call is lowered depends on the parameter that the nested header declares.
+    const auto by_value = std::string{"f: (x: int) = { _ = x; }\n"};
+    const auto by_out = std::string{"f: (out x: int) = { x = 2; }\n"};
+    test_support::write_file(root / "inner.h2", by_value);
+    test_support::write_file(root / "outer.h2",
+                             "#include \"inner.h2\"\ng: () -> int = { v: int = 1; f(v); return v; }\n");
+    const auto main = "file://" + (root / "main.cpp2").string();
+    const auto outer = "file://" + std::filesystem::canonical(root / "outer.h2").string();
+    const auto inner = "file://" + std::filesystem::canonical(root / "inner.h2").string();
+    const auto text = std::string{"#include \"outer.h2\"\nmain: () -> int = g();\n"};
+    cppfrontier::language_server server;
+    const auto clean = [&](std::uint64_t version) {
+        server.translate_document({main, version, text});
+        server.check_document(main);
+        return server.diagnostics(main, version).empty() && server.diagnostics(outer, 0).empty();
+    };
+    CHECK(clean(1));
+    SECTION("saved") {
+        test_support::write_file(root / "inner.h2", by_out);
+        CHECK(clean(2));
+        test_support::write_file(root / "inner.h2", by_value);
+        CHECK(clean(3));
+    }
+    SECTION("open with unsaved text") {
+        server.translate_document({inner, 1, by_out});
+        CHECK(clean(2));
+        server.translate_document({inner, 2, by_value});
+        CHECK(clean(3));
+    }
+}
+
 TEST_CASE("language server parses an edited generic function's body on a partial check",
           "[language-server][facts]") {
     cppfrontier::language_server server;

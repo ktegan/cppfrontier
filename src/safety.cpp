@@ -205,7 +205,7 @@ public:
         for (std::size_t index = 0; index < ordered.size(); ++index) {
             if (index == preconditions) initialize();
             const auto& contract = *ordered[index];
-            if (contract.group == "unevaluated") continue;
+            if (contract.is_unevaluated()) continue;
             auto texts = std::vector<const parsed_expression*>{};
             if (contract.is_post) {
                 for (const auto& capture : contract.captures) texts.push_back(&capture.expression);
@@ -214,7 +214,7 @@ public:
                 texts = {&contract.condition, &contract.message};
                 for (const auto& flag : contract.flags) texts.push_back(&flag);
             }
-            const auto group = contract_group_text(contract);
+            const auto group = contract.group_expression();
             texts.push_back(&group);
             for (const auto* text : texts) {
                 for (const auto& [entry, uses] : uses_of_locals(*text, state.facts, point)) {

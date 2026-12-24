@@ -156,7 +156,7 @@ auto names_own_type(const ir_program& program, const ir_declaration& type,
         std::ranges::any_of(type.members, [&](const ir_declaration& other) {
             return other.kind == declaration_kind::type && !other.alias.empty() &&
                 other.name == value.components.front().identifier &&
-                spells_own_type(type, parse_type(other.alias));
+                spells_own_type(type, parse_type(other.alias.source()));
         })) {
         return true;
     }
@@ -853,12 +853,12 @@ auto make_singleton_instance(const ir_declaration& type) -> ir_declaration {
     auto& declaration = value->as<statement::declaration_form>().declaration.emplace();
     declaration.name = "_instance";
     declaration.type = parse_type(type.name);
-    declaration.initializer = parsed_expression{"()"};
+    declaration.initializer = parsed_expression{"()", {}};
     declaration.is_static = true;
 
     auto result = std::make_unique<statement>(statement_kind::return_statement);
     result->span = type.span;
-    result->as<statement::expression_form>().text = parsed_expression{"_instance"};
+    result->as<statement::expression_form>().text = parsed_expression{"_instance", {}};
 
     auto body = std::make_shared<function_body>();
     body->statements.push_back(std::move(value));
@@ -1086,7 +1086,7 @@ auto add_memberwise_constructor(ir_program& program, ir_declaration& declaration
             std::make_unique<statement>(statement_kind::expression));
         assignment->span = declaration.span;
         assignment->as<statement::expression_form>().text =
-            parsed_expression{"this." + code_name(member.name) + " = " + member.name + "_"};
+            parsed_expression{"this." + code_name(member.name) + " = " + member.name + "_", {}};
     }
     if (constructor.parameters.size() == 1) return;
     constructor.function_statements = std::move(body);
@@ -1352,9 +1352,9 @@ auto template_argument_text(const type_id& type) -> std::string {
 
 // The type a metafunction argument names, `@enum<T::x>`, whose names are
 // dependent as in the templates around `type`.
-auto argument_type(std::string_view text, const ir_declaration& type, bool type_operators)
+auto argument_type(std::string_view text, const ir_declaration& type, expression_grammar grammar)
     -> type_id {
-    auto result = parse_type(text, {}, {type_operators});
+    auto result = parse_type(text, {}, grammar);
     mark_dependent_names(result, type.template_names_in_scope);
     return result;
 }
@@ -1511,8 +1511,7 @@ auto apply_enum(ir_program& program, ir_declaration& declaration,
         // type, as in Cpp1; a name other than `f32` and `f64`, or a
         // `decltype(x)`, may be one. Any other argument, as a pointer, a
         // `const` type, a function type, `_` or an expression, is none.
-        const auto type = argument_type(underlying, declaration,
-                                        experiments.enabled("type-operators"));
+        const auto type = argument_type(underlying, declaration, program.grammar);
         static const auto characters = std::set<std::string_view>{
             "wchar_t", "char8_t", "char16_t", "char32_t"};
         known_non_integer = type.kind == type_kind::fundamental
@@ -1645,7 +1644,7 @@ auto apply_enum(ir_program& program, ir_declaration& declaration,
     }
     if (known_non_integer) return;
     const auto underlying_type =
-        argument_type(underlying, declaration, experiments.enabled("type-operators"));
+        argument_type(underlying, declaration, program.grammar);
     const auto first_generated = declaration.members.size();
     add_generated_members(program, declaration,
                           enum_members(declaration.name, template_argument_text(underlying_type),
@@ -1661,7 +1660,7 @@ auto apply_enum(ir_program& program, ir_declaration& declaration,
             continue;
         }
         member.span = *written->span;
-        member.alias_begin = written->value_begin;
+        member.alias.move_to(written->value_begin);
         if (member.symbol != invalid_symbol) program.symbols[member.symbol - 1].span = member.span;
         ++written;
     }
@@ -1970,7 +1969,7 @@ auto without_aliases(const ir_program& program, const alias_names& aliases,
         const auto* parent = path.size() < 2 ? nullptr : path[path.size() - 2];
         const auto* alias = find_type_declaration(program, *scope, parent, named, true);
         if (alias == nullptr || alias->alias.empty() || !followed.add(alias)) break;
-        named = parse_type(alias->alias);
+        named = parse_type(alias->alias.source());
         path = declaration_path(program, *alias);
         scope = path.size() >= 2 && path[path.size() - 2]->kind == declaration_kind::type
             ? path[path.size() - 2] : alias;
@@ -2234,7 +2233,7 @@ auto apply_member_initialization(const ir_program& program, const alias_names& a
         // a member with, its declared initializer included.
         const auto checks_preconditions = std::any_of(function.contracts.begin(),
             function.contracts.end(), [](const function_contract& contract) {
-                return !contract.is_post && contract.group != "unevaluated";
+                return !contract.is_post && !contract.is_unevaluated();
             });
         // Leading `out` parameter initializations are kept with the next member's.
         const auto out_initialization = [&]() -> const statement* {
@@ -2461,7 +2460,7 @@ auto add_that_mentions(const expression_text& parsed, that_mentions& output) -> 
     for (auto index = std::size_t{0}; index < tokens.size(); ++index) {
         if (tokens[index].kind == expression_token_kind::string) {
             for (const auto& expression : interpolated_expressions(tokens[index].text)) {
-                add_that_mentions(parse_expression_text(expression), output);
+                add_that_mentions(parse_expression_text(expression, parsed.grammar), output);
             }
             continue;
         }
@@ -2512,7 +2511,7 @@ auto add_that_mentions(const statement_list& statements, that_mentions& output) 
                 add_that_mentions(form.next.tree(), output);
             }
             else if constexpr (std::is_same_v<form_type, statement::contract_form>) {
-                add_that_mentions(parse_expression_text(form.group), output);
+                add_that_mentions(form.group.tree(), output);
                 add_that_mentions(form.condition.tree(), output);
                 add_that_mentions(form.message.tree(), output);
                 for (const auto& flag : form.flags) add_that_mentions(flag.tree(), output);
@@ -2550,7 +2549,7 @@ auto apply_moves_from_that(const ir_program& program, ir_declaration& type) -> v
             add_that_mentions(function.function_statements->statements, mentions);
         }
         for (const auto& contract : function.contracts) {
-            add_that_mentions(parse_expression_text(contract.group), mentions);
+            add_that_mentions(contract.group.tree(), mentions);
             add_that_mentions(contract.condition.tree(), mentions);
             add_that_mentions(contract.message.tree(), mentions);
             for (const auto& flag : contract.flags) add_that_mentions(flag.tree(), mentions);
@@ -2919,7 +2918,7 @@ auto is_partially_ordered(const ir_program& program, const ir_declaration& scope
     // An alias, `real: type == double;`, is the type it names.
     if (!declared->alias.empty()) {
         result = is_partially_ordered(program, inner_scope, declared_parent,
-                                      parse_type(declared->alias), known, &parameters);
+                                      parse_type(declared->alias.source()), known, &parameters);
     }
     else if (!result && (has("ordered") || has("weakly_ordered") || has("value") ||
                          has("weakly_ordered_value"))) {
@@ -3033,14 +3032,14 @@ auto apply_hashable(ir_program& program, const alias_names& aliases,
         printed += (kind == statement_kind::return_statement ? "    return " : "    ") + text + ";\n";
         auto& added = body->statements.emplace_back(std::make_unique<statement>(kind));
         added->span = declaration.span;
-        added->as<statement::expression_form>().text = parsed_expression{std::move(text)};
+        added->as<statement::expression_form>().text = parsed_expression{std::move(text), {}};
     };
     auto result = std::make_unique<statement>(statement_kind::declaration_statement);
     result->span = declaration.span;
     auto& ret = result->as<statement::declaration_form>().declaration.emplace();
     ret.name = "ret";
     ret.type = parse_type("std::size_t");
-    ret.initializer = parsed_expression{"0"};
+    ret.initializer = parsed_expression{"0", {}};
     body->statements.push_back(std::move(result));
     for (const auto& member : declaration.members) {
         if (!is_instance_object(member)) continue;
@@ -3580,8 +3579,7 @@ auto apply_newtype(metafunction_context& context) -> void {
     // Cpp2 spells no conversion function. `t as U` is `cpp2::impl::as_<U>(t)`,
     // which converts a type that declares `cpp2_newtype_rep` by this one.
     const auto cpp1_underlying = render_cpp1_type(
-        argument_type(underlying, declaration,
-                      context.experiments.enabled("type-operators")), nullptr);
+        argument_type(underlying, declaration, context.program.grammar), nullptr);
     auto conversions = ir_declaration{};
     conversions.kind = declaration_kind::function;
     conversions.name = "operator " + underlying;
@@ -3624,7 +3622,7 @@ auto apply_newtype(metafunction_context& context) -> void {
     const auto q = unhiding_name("q", {outermost});
     scaled.parameters = {parameter{passing_style::in, std::move(scalar), k},
                          parameter{passing_style::in, parse_type(self), q}};
-    scaled.body = parsed_expression{q + " * " + k};
+    scaled.body = parsed_expression{q + " * " + k, {}};
     auto following = surrounding_declarations{};
     following.after.push_back(std::move(scaled));
     context.surrounding.emplace_back(
@@ -3676,15 +3674,16 @@ auto apply_unit(metafunction_context& context) -> void {
     exponents.resize(dimension_count, "0");
     auto dims = std::string{};
     for (const auto& exponent : exponents) dims += (dims.empty() ? "" : ", ") + exponent;
-    declaration.alias = "cpp2::quantity<" + underlying + ", cpp2::dims<" + dims + ">>";
+    declaration.alias = parsed_expression{
+        "cpp2::quantity<" + underlying + ", cpp2::dims<" + dims + ">>", context.program.grammar};
     if (!declaration.template_parameters.empty()) return;
-    const auto spelling = render_cpp1_type(parse_type(declaration.alias), nullptr);
+    const auto spelling = render_cpp1_type(parse_type(declaration.alias.source()), nullptr);
     const ir_declaration* same = nullptr;
     ir_detail::visit_declarations(context.program.declarations,
         [&](const ir_declaration& other) {
             if (same == nullptr && &other != &declaration && !other.alias.empty() &&
                 other.template_parameters.empty() && has_metaclass(other, "unit") &&
-                render_cpp1_type(parse_type(other.alias), nullptr) == spelling) {
+                render_cpp1_type(parse_type(other.alias.source()), nullptr) == spelling) {
                 same = &other;
             }
         });
@@ -3849,7 +3848,7 @@ auto apply_sample_traverser(metafunction_context& context) -> void {
     add_1.span = {parent->span.end, parent->span.end};
     add_1.is_generated = true;
     add_1.parameters = {parameter{passing_style::in, {}, "x"}};
-    add_1.body = parsed_expression{"x+1"};
+    add_1.body = parsed_expression{"x+1", {}};
     context.namespace_members.emplace_back(parent, std::move(add_1));
 }
 
@@ -3920,7 +3919,7 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
                 if (declaration->alias.empty()) return name;
                 const auto step = chain<const ir_declaration*>::step{aliases_followed, declaration};
                 if (!step.entered()) return std::string{};
-                return self(self, declaration->alias,
+                return self(self, declaration->alias.source(),
                             name.substr(0, name.size() - declaration->name.size() - 2));
             }
             return std::nullopt;
@@ -4054,7 +4053,7 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
                                                                                     : value,
             value_parent,
             parse_type(value.kind == declaration_kind::using_declaration ? value.using_name
-                                                                         : value.alias),
+                                                                         : value.alias.source()),
             false, followed);
     };
     const auto through_using = [&](scope value) {
@@ -4063,7 +4062,7 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
             !value.front()->alias.empty()) {
             const auto* alias = value.front();
             const auto name = qualified_name_of(*alias);
-            return declarations_named(namespace_named(namespace_named, alias->alias,
+            return declarations_named(namespace_named(namespace_named, alias->alias.source(),
                 name.substr(0, name.size() - std::min(name.size(), alias->name.size() + 2))));
         }
         if (value.front()->kind != declaration_kind::using_declaration) return value;
@@ -4317,10 +4316,9 @@ auto qualify_names(const std::string& text, const std::vector<const ir_declarati
                    const std::vector<ir_declaration>& file_scope,
                    const std::vector<std::string>& hidden) -> std::string {
     using members = std::vector<ir_declaration>;
-    const auto parsed = parse_expression_text(text);
     auto result = std::string{};
     auto previous = std::string_view{};
-    for (const auto& token : parsed.tokens) {
+    for (const auto& token : expression_tokens(text)) {
         result += token.leading;
         const auto qualifies = token.kind == expression_token_kind::identifier &&
             previous != "::" && previous != "." && std::ranges::find(hidden, token.text) == hidden.end();
@@ -4446,7 +4444,7 @@ auto make_forwarding_function(const ir_declaration& type, std::string_view membe
     forwarding.deduction = function.deduction;
     const auto qualify_expression = [&](parsed_expression& value) {
         if (auto text = qualify(value.source()); text != value.source()) {
-            value = parsed_expression{std::move(text)};
+            value = parsed_expression{std::move(text), value.tree().grammar};
         }
     };
     forwarding.template_parameters = function.template_parameters;
@@ -4475,7 +4473,7 @@ auto make_forwarding_function(const ir_declaration& type, std::string_view membe
     const auto form = return_form_of(function);
     // An expression body forwards as one, so the return type is deduced alike.
     if (form == return_form::implicit_deduced) {
-        forwarding.body = parsed_expression{std::move(call)};
+        forwarding.body = parsed_expression{std::move(call), function.body.tree().grammar};
         return forwarding;
     }
     auto body = std::make_shared<function_body>();
@@ -4483,7 +4481,7 @@ auto make_forwarding_function(const ir_declaration& type, std::string_view membe
         form == return_form::implicit_void ? statement_kind::expression
                                            : statement_kind::return_statement));
     added->span = type.span;
-    added->as<statement::expression_form>().text = parsed_expression{std::move(call)};
+    added->as<statement::expression_form>().text = parsed_expression{std::move(call), function.body.tree().grammar};
     forwarding.function_statements = std::move(body);
     return forwarding;
 }

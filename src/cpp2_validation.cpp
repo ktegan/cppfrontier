@@ -1212,8 +1212,7 @@ auto pattern_alternative(const token_list& tokens, std::size_t begin, std::size_
                          const experiment_set& experiments)
     -> std::variant<alternative_match, std::string> {
     const auto text = parser_detail::spaced_text(tokens, begin, end) + " 0;";
-    const auto parsed = parse_inspect_alternative(text, experiments.enabled("try-operator"),
-                                                  experiments.enabled("comprehension"));
+    const auto parsed = parse_inspect_alternative(text, grammar_of(experiments));
     if (!parsed) {
         // The expression's diagnostic reports a parenthesized value's problem.
         if (tokens[begin + 1].text == "(" && top_level_end(tokens, begin + 2, {")"}) + 2 == end) {
@@ -1432,7 +1431,7 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
                                                         : pattern + 1;
             if (valid && (text(pattern) != "(" || group_end != index)) {
                 const auto stop = parser_detail::inspect_pattern_end(tokens, pattern, index,
-                    experiments.enabled("try-operator"), experiments.enabled("comprehension"));
+                                                                     grammar_of(experiments));
                 if (stop < index && destructuring_after_bar(tokens, pattern, index)) {
                     add(keyword, "a destructuring cannot be combined with '|' patterns");
                     valid = false;

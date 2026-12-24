@@ -253,12 +253,12 @@ struct cpp1_condition_operand final {
                                         std::size_t first, std::size_t last,
                                         const scope_model* scopes, scope_point point,
                                         std::vector<std::string> parameters = {},
-                                        type_parse_options type_options = {}) -> type_id;
+                                        expression_grammar grammar = {}) -> type_id;
 // The same for `text`, written at `span` when it comes from source.
 [[nodiscard]] auto parse_dependent_type(std::string_view text, const scope_model* scopes,
                                         scope_point point,
                                         std::vector<std::string> parameters = {},
-                                        type_parse_options type_options = {},
+                                        expression_grammar grammar = {},
                                         source_span span = {}) -> type_id;
 
 // `type` with each `decltype(e)` and value argument rendered as in a function

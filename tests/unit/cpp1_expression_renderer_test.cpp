@@ -490,7 +490,7 @@ auto spelling(const cppfrontier::expression_text& text, const cppfrontier::expre
 TEST_CASE("folds are parsed with their operands", "[emitter][expressions][folds]") {
     using cppfrontier::expression_kind;
     const auto operands = [](std::string_view source) {
-        const auto text = cppfrontier::parse_expression_text(source);
+        const auto text = cppfrontier::parse_expression_text(source, {});
         auto result = std::vector<std::string>{};
         const auto& root = text.root;
         if (root.children.size() != 1 || root.children.front().kind != expression_kind::fold) {
@@ -522,7 +522,7 @@ TEST_CASE("requires-expressions are parsed into parameters and requirements",
     using cppfrontier::expression_kind;
     const auto text = cppfrontier::parse_expression_text(
         "requires (T const& c, inout m: T) { c.f(); typename T::v; "
-        "{ c.g() } noexcept -> C<int>; requires N > 1; }");
+        "{ c.g() } noexcept -> C<int>; requires N > 1; }", {});
     REQUIRE(text.root.children.size() == 1);
     const auto& node = text.root.children.front();
     REQUIRE(node.kind == expression_kind::requires_expression);

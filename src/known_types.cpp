@@ -167,7 +167,7 @@ known_types::known_types(const ir_program& program, const scope_model& scopes,
     ir_detail::visit_declarations(program.included, declaration_facts, statement_facts);
     for (const auto* object : objects) {
         const auto found = function_expressions_.find(trimmed(
-            object->alias.empty() ? object->body.source() : object->alias));
+            (object->alias.empty() ? object->body : object->alias).source()));
         const auto scope = scopes.outside(object->symbol).scope;
         if (found != function_expressions_.end() && scope != scope_point::none) {
             function_objects_.emplace(std::pair{scope, object->name}, found->second);

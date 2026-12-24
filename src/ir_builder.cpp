@@ -148,7 +148,7 @@ auto build_statement(const statement& input, ir_program& program, symbol_id pare
 }
 
 // Whether the type alias `alias` names a type that depends on `names`.
-auto is_dependent_alias(const std::string& alias, const std::vector<std::string>& names) -> bool {
+auto is_dependent_alias(std::string_view alias, const std::vector<std::string>& names) -> bool {
     if (alias.empty()) return false;
     const auto type = parse_type(alias);
     return mentions_decltype(type) || std::any_of(names.begin(), names.end(),
@@ -199,8 +199,7 @@ auto mark_statement_types(statement_list& statements, std::vector<std::string> n
 auto replace_decltype(type_id& type, std::string_view name, const type_id& declared) -> void {
     if (type.kind == type_kind::decltype_of || type.kind == type_kind::cpp1 ||
         type.kind == type_kind::expression) {
-        const auto parsed = parse_expression_text(type.text);
-        const auto& tokens = parsed.tokens;
+        const auto tokens = expression_tokens(type.text);
         if (tokens.size() < 4 || (tokens[0].text != "decltype" && tokens[0].text != "type_of") ||
             tokens[1].text != "(" || tokens[2].text != name || tokens[3].text != ")") {
             return;
@@ -296,7 +295,7 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
             for (const auto& member : input.members) {
                 if (member->kind != declaration_kind::type) continue;
                 if (member->alias.empty()) nested(nested, *member, member->name);
-                if (member->alias.empty() || is_dependent_alias(member->alias, names)) {
+                if (member->alias.empty() || is_dependent_alias(member->alias.source(), names)) {
                     names.push_back(member->name);
                 }
             }
@@ -340,7 +339,6 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
         output.is_type_member = fallback_scope == declaration_scope::type_scope;
         output.span = input.span;
         output.alias = input.alias;
-        if (!input.alias.empty()) output.alias_begin = input.body_span.begin;
         output.using_name = input.using_name;
         output.using_pack = input.using_pack;
         output.special_member = ir_declaration::special_member_kind::none;
@@ -535,7 +533,7 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
         for (const auto& member : input.members) {
             if (member->kind == declaration_kind::type &&
                 ((in_template && member->alias.empty()) ||
-                 is_dependent_alias(member->alias, template_names))) {
+                 is_dependent_alias(member->alias.source(), template_names))) {
                 template_names.push_back(member->name);
             }
         }
