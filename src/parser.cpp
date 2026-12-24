@@ -770,16 +770,22 @@ private:
         ++index_;
         // Arguments, such as `@enum<u8>`, `@struct<noforward>` and
         // `@autodiff<"order=2">`, follow the name directly. As upstream, a list
-        // after a space, or containing ':', is the type's template parameters.
+        // after a space, or containing ':' outside parentheses, is the type's
+        // template parameters.
         const auto& name_end = token_at(index_ - 1).span.end;
         if (!at_eof() && token_at(index_).text == "<" &&
             token_at(index_).span.begin.line == name_end.line &&
             token_at(index_).span.begin.column == name_end.column) {
             const auto open = index_;
             const auto close = parser_detail::angle_close(tokens_, open, context_.token_count());
+            auto depth = 0;
+            const auto is_outer_colon = [&](const token& value) {
+                depth += value.text == "(" ? 1 : value.text == ")" ? -1 : 0;
+                return depth == 0 && value.text == ":";
+            };
             if (close && std::none_of(tokens_.begin() + static_cast<std::ptrdiff_t>(open),
                                       tokens_.begin() + static_cast<std::ptrdiff_t>(*close),
-                                      [](const token& value) { return value.text == ":"; })) {
+                                      is_outer_colon)) {
                 consume_metafunction_arguments(open, *close, output.metafunctions.back());
                 index_ = *close + 1;
             }

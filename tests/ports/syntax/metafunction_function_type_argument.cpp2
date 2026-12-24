@@ -1,0 +1,13 @@
+// A function type in the arguments of a metafunction: its ':' is not that of
+// a template parameter.
+// flags: -experiment=trait
+#include <functional>
+#include <iostream>
+Apply: @trait type = { apply: (this, x: int) -> int; }
+Apply_function: @impl<Apply, std::function<(x: int) -> int>> type = {
+    apply: (f: std::function<(x: int) -> int>, x: int) -> int = f(x);
+}
+main: () = {
+    f: std::function<(x: int) -> int> = :(x: int) -> int = x + 1;
+    std::cout << f.apply(2) << "\n";
+}
