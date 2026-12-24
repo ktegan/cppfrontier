@@ -3974,12 +3974,10 @@ auto render_using_declaration(const ir_declaration& declaration, const lowering_
         }
         if (found != nullptr && found->kind == scope_model::entry_kind::type &&
             !declaration.using_pack && !scopes->has_value_template_parameter(*found)) {
-            const auto separator = declaration.using_name.rfind("::");
+            const auto name = render_name(std::string{detail::simple_name(declaration.using_name)});
             const auto arguments = std::string{generated_name_prefix} + "arguments";
-            return "template<typename... " + arguments + "> using " +
-                render_name(declaration.using_name.substr(separator + 2)) + " = typename " +
-                render_qualified_name(declaration.using_name.substr(0, separator)) +
-                "::template " + render_name(declaration.using_name.substr(separator + 2)) +
+            return "template<typename... " + arguments + "> using " + name + " = typename " +
+                render_qualified_name(std::string{detail::qualifier_name(declaration.using_name)}) + "::template " + name +
                 "<" + arguments + "...>;";
         }
     }

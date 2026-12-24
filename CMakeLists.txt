@@ -70,6 +70,7 @@ add_library(cppfrontier
   src/member_calls.cpp
   src/declaration_order.cpp
   src/operator_calls.cpp
+  src/scope_builder.cpp
   src/scope_model.cpp
   src/trait_lookup.cpp
   src/include_policy.cpp

@@ -291,7 +291,7 @@ The project, its namespace, include paths and targets are named
   reports about the generated code.
 - `src/autodiff_metafunction.cpp`: `@autodiff`, which generates derivatives
   as Cpp2 text and parses them into IR members before other reflection runs.
-- `src/scope_model.hpp`, `src/scope_model.cpp`: the scope tree (namespace,
+- `src/scope_model.*`, built by `src/scope_builder.cpp`: the scope tree (namespace,
   type, function, block, statement-parameter and function-expression scopes)
   and Cpp2 name lookup at a statement, parameter, declaration or source
   position. Function bodies, blocks and statement parameters are ordered: a

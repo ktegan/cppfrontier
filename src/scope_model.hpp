@@ -412,6 +412,9 @@ private:
         std::unordered_set<std::string, name_hash, std::equal_to<>> unknown_kinds;
     };
 
+    // Fills in the members below, in scope_builder.cpp.
+    class builder;
+
     std::vector<scope> scopes_;
     std::vector<entry> entries_;
     // Each trait's entry and declaration.
@@ -426,8 +429,6 @@ private:
     std::unordered_map<std::string, std::vector<std::pair<std::size_t, entry_kind>>, name_hash,
                        std::equal_to<>>
         cpp1_declared_;
-    // The names of the function expressions that have template parameters.
-    std::unordered_set<std::string, name_hash, std::equal_to<>> generic_function_expressions_;
     // Whether each type scope has a base of Cpp1 code; see `has_unseen_base`.
     std::vector<bool> unseen_bases_;
     // The names declared in any type scope, which a search of bases can find.
@@ -440,14 +441,6 @@ private:
     std::unordered_map<const function_expression::capture*, std::size_t> capture_entries_;
     std::unordered_map<symbol_id, std::size_t> declaration_entries_;
     std::unordered_map<symbol_id, std::size_t> declaration_scopes_;
-    // Symbols declared inside others by name and position, used while
-    // building to find the symbols of parameters.
-    std::map<std::tuple<std::string, std::uint32_t, std::uint32_t>, std::vector<const symbol*>>
-        parameter_symbols_;
-    // While building, the function expressions that default arguments hold.
-    std::unordered_set<std::string> default_argument_expressions_;
-    // While adding the declarations of included headers.
-    bool including_ = false;
     // The Cpp1 declarations of the entries of included headers.
     std::deque<cpp1_model::declaration> included_cpp1_;
     // The lookups in progress, which `qualified`, `resolve` and
@@ -467,40 +460,6 @@ private:
     [[nodiscard]] auto memoizes() const -> bool;
     bool built_ = false;
     friend auto is_dependent_entry(const entry* entry, const scope_model& scopes) -> bool;
-
-    // Whether a declaration of `kind`, `type` and `initializer` is an object
-    // that holds a generic function expression, see `entry::holds_generic_function`.
-    [[nodiscard]] auto holds_generic_function(declaration_kind kind, const type_id& type,
-                                              std::string_view initializer) const -> bool;
-    auto add_scope(scope_kind kind, std::size_t parent, std::size_t anchor,
-                   std::vector<source_span> spans, bool generated) -> std::size_t;
-    auto add_item(std::size_t scope, source_span span) -> std::size_t;
-    auto add_region(std::size_t scope, source_span span, std::size_t child) -> void;
-    auto add_entry(entry value) -> std::size_t;
-    // The symbol of `value`, declared in `parent` when one is given.
-    [[nodiscard]] auto parameter_symbol(const parameter& value,
-                                        std::optional<symbol_id> parent) const -> symbol_id;
-    [[nodiscard]] auto template_parameter_symbol(const template_parameter& value,
-                                                 symbol_id parent) const -> symbol_id;
-    auto add_declaration(const ir_declaration& declaration, std::size_t scope, bool generated)
-        -> void;
-    // The Cpp1 declaration of `declaration` of an included header in `scope`.
-    auto included_cpp1(const ir_declaration& declaration, std::size_t scope)
-        -> const cpp1_model::declaration&;
-    auto add_function_scope(const ir_declaration& declaration, scope_kind kind,
-                            std::size_t parent, std::size_t anchor, bool generated)
-        -> std::size_t;
-    auto add_statements(const statement_list& statements, std::size_t scope, bool generated)
-        -> void;
-    auto add_statement(const statement& value, std::size_t scope, bool generated) -> void;
-    // Adds a scope for the names a condition of `value` binds, in which `body`
-    // is nested, and returns the body's block scope; just the block without them.
-    auto add_bound(const statement& value, const std::vector<statement::binding>& bindings,
-                   const statement_list& body, std::size_t parent, std::size_t anchor,
-                   bool generated) -> std::size_t;
-    // Adds a block scope for `statements` and `leading`, unless both are empty, and returns it.
-    auto add_nested(const statement_list& statements, std::size_t parent, std::size_t anchor,
-                    const parameter* leading, bool generated) -> std::size_t;
 
     [[nodiscard]] auto ordered(std::size_t scope) const -> bool;
     [[nodiscard]] auto find_in(std::size_t scope, std::size_t ordinal, std::string_view name,
