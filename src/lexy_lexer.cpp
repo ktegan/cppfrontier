@@ -590,9 +590,7 @@ auto is_cpp2_name(const token& value) noexcept -> bool {
 }
 
 auto is_declaration_name(const token& value) noexcept -> bool {
-    if (!value.escaped_identifier && value.text.starts_with("operator") &&
-        value.text.size() > 8 && value.text[8] != '_' &&
-        std::isalnum(static_cast<unsigned char>(value.text[8])) == 0) {
+    if (!value.escaped_identifier && is_operator_name(value.text)) {
         return true;
     }
     if (!is_contextual_name(value) && !value.escaped_identifier) return false;
@@ -628,6 +626,11 @@ auto unescaped_names(std::string text) -> std::string {
         else at = end;
     }
     return text;
+}
+
+auto is_operator_name(std::string_view name) noexcept -> bool {
+    return name.starts_with("operator") && name.size() > 8 && name[8] != '_' &&
+        std::isalnum(static_cast<unsigned char>(name[8])) == 0;
 }
 
 auto is_escapable_cpp1_name(std::string_view value) noexcept -> bool {

@@ -11,6 +11,7 @@
 #include <variant>
 #include <vector>
 
+#include "emit_support.hpp"
 #include "test_support.hpp"
 #include "../support/typed_translation.hpp"
 
@@ -1321,7 +1322,7 @@ TEST_CASE("the initialization plan applies to a copy of the program",
     clone_bodies(copy.declarations);
     // The copy refers to no statement of the original.
     result.program = {};
-    const auto emitted = cppfrontier::emit_cpp1(copy, source, result.tokens, result.options, plan);
+    const auto emitted = test_support::emit_cpp1(copy, source, result.tokens, result.options, plan);
     CHECK(emitted.cpp1 == result.cpp1);
     for (const auto* expected : {"t.construct(CPP2_FORWARD(s));", "cmp_less_literal(n,10)",
                                  "[_0 = cpp2::move(t.value())]", "return cpp2::move(g)();",

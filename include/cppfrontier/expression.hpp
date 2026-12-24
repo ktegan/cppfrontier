@@ -228,8 +228,6 @@ struct inspect_alternative final {
 [[nodiscard]] auto find_juxtaposed_operand(const expression_text& text)
     -> std::optional<std::size_t>;
 
-// The first `for` token that does not begin a for-comprehension (experiment
-// `comprehension`).
 // The `{` of a Cpp1 braced list that begins an argument or list item.
 [[nodiscard]] auto find_braced_list(const expression_text& text) -> std::optional<std::size_t>;
 
@@ -301,6 +299,8 @@ struct type_operand_use final {
 // `throw` and the trailing `;`s.
 [[nodiscard]] auto find_unparsed_tokens(const expression_text& text) -> std::vector<std::size_t>;
 
+// The first `for` token that does not begin a for-comprehension (experiment
+// `comprehension`).
 [[nodiscard]] auto find_stray_for(const expression_text& text) -> std::optional<std::size_t>;
 
 // Expression source text and its parse. Text taken from the source as written

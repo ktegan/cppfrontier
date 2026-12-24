@@ -52,12 +52,6 @@ constexpr auto operand_words = std::array<std::string_view, 13>{
     "in", "copy", "inout", "out", "move", "forward", "in_ref", "forward_ref", "implicit",
     "const", "virtual", "override", "final"};
 
-auto is_operator_name(std::string_view name) -> bool {
-    name = detail::simple_name(name);
-    return name.starts_with("operator") && name.size() > 8 && name[8] != '_' &&
-        std::isalnum(static_cast<unsigned char>(name[8])) == 0;
-}
-
 auto unqualified(std::string_view name) -> std::string {
     return std::string{detail::simple_name(name)};
 }
@@ -553,7 +547,7 @@ private:
     // The name at the current token, `text` without a dereference's `*`.
     auto name(std::string_view text, const token& value) -> operand {
         ++at_;
-        if (is_operator_name(text)) {
+        if (is_operator_name(detail::simple_name(text))) {
             record(unqualified(text), {}, false);
             return {operand_kind::function};
         }
@@ -604,7 +598,7 @@ private:
                 const auto called = stars == 0 && text() == "(" && named_ != nullptr;
                 const auto receiver = argument_of(result);
                 const auto* type = result.kind == operand_kind::object ? result.type : nullptr;
-                if (is_operator_name(spelled)) {
+                if (is_operator_name(detail::simple_name(spelled))) {
                     record(std::string{spelled}, type != nullptr ? std::vector{type} : std::vector<const entry*>{},
                            type != nullptr);
                     result = {operand_kind::function};
@@ -899,7 +893,7 @@ operator_functions::operator_functions(const ir_program& program, const scope_mo
     : scopes_{scopes} {
     const auto add = [&](const ir_declaration& function) {
         if (function.kind != declaration_kind::function ||
-            !(is_operator_name(function.name) || function.name == "begin" || function.name == "end")) {
+            !(is_operator_name(detail::simple_name(function.name)) || function.name == "begin" || function.name == "end")) {
             return;
         }
         all_[function.name].push_back(&function);

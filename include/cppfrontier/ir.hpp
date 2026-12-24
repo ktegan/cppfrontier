@@ -324,8 +324,11 @@ enum class return_form : std::uint8_t {
 // may not use.
 inline constexpr auto generated_name_prefix = std::string_view{"__cpp2_"};
 
+// The name of the declaration of a function expression: this and its number.
+inline constexpr auto function_expression_prefix = std::string_view{"__cpp2_function_expression_"};
+
 [[nodiscard]] inline auto is_function_expression_name(std::string_view name) -> bool {
-    return name.starts_with("__cpp2_function_expression_");
+    return name.starts_with(function_expression_prefix);
 }
 
 // An unnamed function expression, parsed as the function declaration `name`
@@ -350,7 +353,7 @@ struct function_expression final {
     const std::vector<function_expression>& expressions, std::string_view name)
     -> const function_expression* {
     if (!is_function_expression_name(name)) return nullptr;
-    const auto digits = name.substr(std::string_view{"__cpp2_function_expression_"}.size());
+    const auto digits = name.substr(function_expression_prefix.size());
     auto index = std::size_t{0};
     const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), index);
     if (error == std::errc{} && end == digits.data() + digits.size() &&

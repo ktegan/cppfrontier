@@ -16,8 +16,12 @@ namespace cppfrontier {
 using reflection_detail::find_type_declaration;
 using reflection_detail::is_base_member;
 
+namespace {
+
+// The types whose base names the `@sealed` type `base` and that are declared
+// in its scope; those declared elsewhere are added to `elsewhere`.
 auto sealed_derived_types(const ir_program& program, const ir_declaration& base,
-                          std::vector<const ir_declaration*>* elsewhere)
+                          std::vector<const ir_declaration*>& elsewhere)
     -> std::vector<const ir_declaration*> {
     // Every type with the declaration it is declared in (null at file scope)
     // and the qualified name of that scope, which a reopened namespace shares.
@@ -48,10 +52,12 @@ auto sealed_derived_types(const ir_program& program, const ir_declaration& base,
                 continue;
             }
             if (scope == base_entry->scope) result.push_back(type);
-            else if (elsewhere != nullptr) elsewhere->push_back(type);
+            else elsewhere.push_back(type);
         }
     }
     return result;
+}
+
 }
 
 }
@@ -236,7 +242,7 @@ auto seal_hierarchies(ir_program& program, std::vector<diagnostic>& diagnostics)
     for (auto* base : sealed) {
         auto elsewhere = std::vector<const ir_declaration*>{};
         auto friends = std::string{};
-        for (const auto* derived : sealed_derived_types(program, *base, &elsewhere)) {
+        for (const auto* derived : sealed_derived_types(program, *base, elsewhere)) {
             // A class template is a friend through its template head.
             auto head = std::string{};
             for (const auto& parameter : derived->template_parameters) {

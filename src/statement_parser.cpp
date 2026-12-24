@@ -897,8 +897,7 @@ auto block_parser::flush() -> void {
         }
         else if (!inferred && is_function_signature(tokens, prefix.name + 2, index)) {
             const auto& name = tokens[prefix.name].text;
-            const auto operator_name = name.starts_with("operator") && name.size() > 8 &&
-                name[8] != '_' && std::isalnum(static_cast<unsigned char>(name[8])) == 0;
+            const auto operator_name = is_operator_name(name);
             context.add_diagnostic(
                 "local-function", diagnostic_severity::error, tokens[prefix.name].span,
                 operator_name

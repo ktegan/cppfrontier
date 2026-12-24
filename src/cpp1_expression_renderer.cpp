@@ -61,11 +61,10 @@ struct macro_lines final {
 auto macro_argument(std::string text, macro_lines& lines) -> std::string {
     if (has_line_moves(text)) text = without_line_marks(text, lines.back);
     // A function expression is a placeholder for a lambda, whose captures may hold commas.
-    constexpr auto function_expression = std::string_view{"__cpp2_function_expression_"};
     auto comma = false;
     const auto marked = line_mark_text(line_mark_kind::macro_lambda) + " ";
-    for (auto found = text.find(function_expression); found != std::string::npos;
-         found = text.find(function_expression, found + function_expression.size())) {
+    for (auto found = text.find(function_expression_prefix); found != std::string::npos;
+         found = text.find(function_expression_prefix, found + function_expression_prefix.size())) {
         comma = lines.lambda = true;
         if (std::string_view{text}.substr(0, found).ends_with(marked)) continue;
         text.insert(found, marked);
@@ -1038,10 +1037,16 @@ private:
         auto result = std::string{};
         auto count = 0;
         for (const auto* root : try_roots(operand)) {
-            const auto held = std::string{name} + "_root_" + std::to_string(count++);
-            result += "auto&& " + held + " = " + render(*root) + "; ";
-            try_roots_[root] = "CPP2_FORWARD(" + held + ")";
+            result += hold_root(*root, std::string{name} + "_root_" + std::to_string(count++));
         }
+        return result;
+    }
+
+    // The declaration `auto&& name = root;`, through which `root` is rendered
+    // from now on.
+    auto hold_root(const expression& root, const std::string& name) -> std::string {
+        auto result = "auto&& " + name + " = " + render(root) + "; ";
+        try_roots_[&root] = "CPP2_FORWARD(" + name + ")";
         return result;
     }
 
@@ -2203,7 +2208,7 @@ private:
     [[nodiscard]] auto subject_typed_by_copy(const expression& node) const -> bool {
         for (auto index = node.first; index < node.last; ++index) {
             const auto& value = (*tokens_)[index];
-            if (value.text.starts_with("__cpp2_function_expression_") ||
+            if (value.text.starts_with(function_expression_prefix) ||
                 value.text == "++" || value.text == "--" ||
                 (value.kind == expression_token_kind::identifier &&
                  (value.text == "inspect" || value.text == "for"))) {
@@ -2263,7 +2268,7 @@ private:
                 continue;
             }
             if (value.text == "for" && value.kind != expression_token_kind::string) return true;
-            if (value.text.starts_with("__cpp2_function_expression_") &&
+            if (value.text.starts_with(function_expression_prefix) &&
                 (any || options_.capture_free_lambdas == nullptr ||
                  !options_.capture_free_lambdas->contains(value.text))) {
                 return true;
@@ -3622,7 +3627,7 @@ auto applicable(const parsed_expression& expression, cpp1_expression_options opt
     auto opaque = false;
     for (const auto& token : tokens) {
         opaque = opaque || token.kind == expression_token_kind::string ||
-            token.text.starts_with("__cpp2_function_expression_");
+            token.text.starts_with(function_expression_prefix);
         if (token.kind == expression_token_kind::identifier) named.emplace(token.text);
     }
     options.wrapped_parameters = options.wrapped_parameters.applied(

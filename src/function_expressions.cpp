@@ -1160,7 +1160,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                 "right after the ';' to call it"});
         }
         auto expression = function_expression{};
-        expression.name = "__cpp2_function_expression_" +
+        expression.name = std::string{function_expression_prefix} +
             std::to_string(first_index + result.expressions.size());
         auto body = token_list{};
         body.reserve(found->end - position);

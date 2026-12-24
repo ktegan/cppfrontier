@@ -273,12 +273,6 @@ inline constexpr auto forward_temporary_message = std::string_view{
 inline constexpr auto inspect_wildcard_message = std::string_view{
     "an inspect expression must have an `is _` match-anything wildcard alternative"};
 
-// The types whose base names the `@sealed` type `base` and that are declared
-// in its scope; those declared elsewhere are added to `elsewhere` when given.
-[[nodiscard]] auto sealed_derived_types(const ir_program& program, const ir_declaration& base,
-                                        std::vector<const ir_declaration*>* elsewhere = nullptr)
-    -> std::vector<const ir_declaration*>;
-
 struct emit_result final {
     std::string cpp1;
     // `cpp1`, with its pieces and the Cpp2 nodes its text was made for.
@@ -292,9 +286,5 @@ struct emit_result final {
                              const name_table& names, const source_text& source,
                              const token_list& tokens, const translation_options& options,
                              const initialization_plan& plan) -> emit_result;
-// As above, with the scope model of `program`.
-[[nodiscard]] auto emit_cpp1(const ir_program& program, const source_text& source,
-                             const token_list& tokens, const translation_options& options,
-                             const initialization_plan& plan = {}) -> emit_result;
 
 }

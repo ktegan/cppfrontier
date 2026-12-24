@@ -28,7 +28,6 @@
 #include "declaration_order.hpp"
 #include "generated_members.hpp"
 #include "mentions.hpp"
-#include "operator_calls.hpp"
 #include "parser_context.hpp"
 #include "source_nodes.hpp"
 
@@ -229,14 +228,6 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
                   const translation_options& options, const initialization_plan& plan)
     -> emit_result;
 
-}
-
-auto emit_cpp1(const ir_program& input, const source_text& source,
-               const token_list& tokens, const translation_options& options,
-               const initialization_plan& plan) -> emit_result {
-    const auto scopes = scope_model{input};
-    return emit_program(input, read_cpp1_model(source), scopes,
-                        name_table{input, scopes, tokens, &source}, source, tokens, options, plan);
 }
 
 namespace {

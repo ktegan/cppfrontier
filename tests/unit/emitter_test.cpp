@@ -7,6 +7,7 @@
 
 #include <algorithm>
 
+#include "emit_support.hpp"
 #include "test_support.hpp"
 
 namespace {
@@ -35,7 +36,7 @@ TEST_CASE("function parameters lower from typed records", "[emitter][parameters]
     });
     const auto source = cppfrontier::source_text::from_bytes("update: () -> bool = { return true; }\n");
     const auto tokens = cppfrontier::tokenize(source, 1, 2);
-    const auto output = cppfrontier::emit_cpp1(program, source, tokens, {});
+    const auto output = test_support::emit_cpp1(program, source, tokens, {});
     REQUIRE(output.cpp1.find("auto update(std::string& text, cpp2::impl::in<int> count, cpp2::impl::out<int> value) -> bool") !=
             std::string::npos);
 }
@@ -47,7 +48,7 @@ TEST_CASE("typed in parameters use the Cpp2 support type", "[emitter][parameters
     const auto source = cppfrontier::source_text::from_bytes(
         "update: () -> bool = { return true; }\n");
     const auto tokens = cppfrontier::tokenize(source, 1, 2);
-    const auto output = cppfrontier::emit_cpp1(program, source, tokens, {});
+    const auto output = test_support::emit_cpp1(program, source, tokens, {});
     INFO(output.cpp1);
     CHECK(output.cpp1.find("auto update(cpp2::impl::in<int> count) -> bool") != std::string::npos);
 }
@@ -65,7 +66,7 @@ TEST_CASE("dependent typed in parameters remain const references",
     const auto source = cppfrontier::source_text::from_bytes(
         "update: <T> (value: T) -> bool = { return true; }\n");
     const auto tokens = cppfrontier::tokenize(source, 1, 2);
-    const auto output = cppfrontier::emit_cpp1(program, source, tokens, {});
+    const auto output = test_support::emit_cpp1(program, source, tokens, {});
     INFO(output.cpp1);
     CHECK(output.cpp1.find("auto update(T const& value) -> bool") != std::string::npos);
     CHECK(output.cpp1.find("cpp2::impl::in<T>") == std::string::npos);
@@ -79,7 +80,7 @@ TEST_CASE("unnamed parameters receive deterministic unused names", "[emitter][pa
     const auto source = cppfrontier::source_text::from_bytes(
         "update: () -> bool = { return true; }\n");
     const auto tokens = cppfrontier::tokenize(source, 1, 2);
-    const auto output = cppfrontier::emit_cpp1(program, source, tokens, {});
+    const auto output = test_support::emit_cpp1(program, source, tokens, {});
     INFO(output.cpp1);
     CHECK(output.cpp1.find("[[maybe_unused]] cpp2::impl::in<int> unnamed_param_1") !=
           std::string::npos);
@@ -95,7 +96,7 @@ TEST_CASE("template return types remain intact", "[emitter][returns]") {
     const auto source = cppfrontier::source_text::from_bytes(
         "update: () -> std::vector<int> = { return {}; }\n");
     const auto tokens = cppfrontier::tokenize(source, 1, 2);
-    const auto output = cppfrontier::emit_cpp1(templated, source, tokens, {});
+    const auto output = test_support::emit_cpp1(templated, source, tokens, {});
     INFO(output.cpp1);
     CHECK(output.cpp1.find("auto update() -> std::vector<int>") != std::string::npos);
 }
@@ -109,7 +110,7 @@ TEST_CASE("parameter passing styles lower to distinct Cpp1 forms", "[emitter][pa
     const auto source = cppfrontier::source_text::from_bytes(
         "update: () -> bool = { return true; }\n");
     const auto tokens = cppfrontier::tokenize(source, 1, 2);
-    const auto output = cppfrontier::emit_cpp1(program, source, tokens, {});
+    const auto output = test_support::emit_cpp1(program, source, tokens, {});
     INFO(output.cpp1);
     CHECK(output.cpp1.find(
         "auto update(std::string copy_text, std::string&& moved_text, auto&& forwarded_text) -> bool") !=
@@ -304,7 +305,7 @@ TEST_CASE("reference-forced kinds lower to const references", "[emitter][paramet
     const auto source = cppfrontier::source_text::from_bytes(
         "update: () -> bool = { return true; }\n");
     const auto tokens = cppfrontier::tokenize(source, 1, 2);
-    const auto output = cppfrontier::emit_cpp1(program, source, tokens, {});
+    const auto output = test_support::emit_cpp1(program, source, tokens, {});
     INFO(output.cpp1);
     CHECK(output.cpp1.find("auto update(std::string const& text) -> bool") != std::string::npos);
 }
@@ -318,7 +319,7 @@ TEST_CASE("forward_ref deduced returns lower to auto references", "[emitter][ret
     const auto source = cppfrontier::source_text::from_bytes(
         "update: () -> forward_ref _ = { return value; }\n");
     const auto tokens = cppfrontier::tokenize(source, 1, 2);
-    const auto output = cppfrontier::emit_cpp1(forwarded, source, tokens, {});
+    const auto output = test_support::emit_cpp1(forwarded, source, tokens, {});
     INFO(output.cpp1);
     CHECK(output.cpp1.find("auto update() -> auto&&") != std::string::npos);
 }
@@ -332,7 +333,7 @@ TEST_CASE("typed forwarding returns retain reference qualification", "[emitter][
     const auto source = cppfrontier::source_text::from_bytes(
         "update: () -> forward std::string = { return value; }\n");
     const auto tokens = cppfrontier::tokenize(source, 1, 2);
-    const auto output = cppfrontier::emit_cpp1(program, source, tokens, {});
+    const auto output = test_support::emit_cpp1(program, source, tokens, {});
     INFO(output.cpp1);
     CHECK(output.cpp1.find("auto update() -> std::string&") != std::string::npos);
 }
@@ -348,7 +349,7 @@ TEST_CASE("typed forwarding parameters contribute conversion constraints",
     const auto source = cppfrontier::source_text::from_bytes(
         "update: (forward text: std::string) requires true = { }\n");
     const auto tokens = cppfrontier::tokenize(source, 1, 2);
-    const auto output = cppfrontier::emit_cpp1(program, source, tokens, {});
+    const auto output = test_support::emit_cpp1(program, source, tokens, {});
     INFO(output.cpp1);
     CHECK(output.cpp1.find(
         "requires (true && std::is_convertible_v<CPP2_TYPEOF(text), "
@@ -363,7 +364,7 @@ TEST_CASE("emitter source map covers generated and verbatim lines", "[emitter][s
     const auto parsed = cppfrontier::parse_cpp2(source, tokens);
     REQUIRE(parsed.diagnostics.empty());
     const auto built = cppfrontier::build_ir(parsed.tree);
-    const auto output = cppfrontier::emit_cpp1(built.program, source, tokens, {});
+    const auto output = test_support::emit_cpp1(built.program, source, tokens, {});
     const auto source_map = output.lowered.line_map();
 
     const auto maps_line = [&](std::uint32_t generated_line, std::uint32_t source_line) {
@@ -390,7 +391,7 @@ TEST_CASE("template declarations emit one shared template prefix", "[emitter][te
     for (const auto& issue : parsed.diagnostics) INFO(issue.code << ": " << issue.message);
     REQUIRE(parsed.diagnostics.empty());
     const auto built = cppfrontier::build_ir(parsed.tree);
-    const auto output = cppfrontier::emit_cpp1(built.program, source, tokens, {});
+    const auto output = test_support::emit_cpp1(built.program, source, tokens, {});
 
     INFO(output.cpp1);
     CHECK(output.cpp1.find("template<typename T = int, int N = 3> struct box") != std::string::npos);
@@ -409,7 +410,7 @@ TEST_CASE("constraints follow the upstream declaration grammar", "[emitter][temp
     const auto parsed = cppfrontier::parse_cpp2(source, tokens);
     REQUIRE(parsed.diagnostics.empty());
     const auto built = cppfrontier::build_ir(parsed.tree);
-    const auto output = cppfrontier::emit_cpp1(built.program, source, tokens, {});
+    const auto output = test_support::emit_cpp1(built.program, source, tokens, {});
 
     INFO(output.cpp1);
     CHECK(output.cpp1.find("auto f() -> decltype(auto) requires (std::regular<T>)") !=
@@ -425,7 +426,7 @@ TEST_CASE("variadic template parameters render before their names", "[emitter][t
     const auto parsed = cppfrontier::parse_cpp2(source, tokens);
     REQUIRE(parsed.diagnostics.empty());
     const auto built = cppfrontier::build_ir(parsed.tree);
-    const auto output = cppfrontier::emit_cpp1(built.program, source, tokens, {});
+    const auto output = test_support::emit_cpp1(built.program, source, tokens, {});
 
     INFO(output.cpp1);
     CHECK(output.cpp1.find("template<typename ...Ts>") != std::string::npos);
@@ -437,7 +438,7 @@ TEST_CASE("unnamed template parameters receive deterministic names", "[emitter][
     const auto parsed = cppfrontier::parse_cpp2(source, tokens);
     REQUIRE(parsed.diagnostics.empty());
     const auto built = cppfrontier::build_ir(parsed.tree);
-    const auto output = cppfrontier::emit_cpp1(built.program, source, tokens, {});
+    const auto output = test_support::emit_cpp1(built.program, source, tokens, {});
 
     INFO(output.cpp1);
     CHECK(output.cpp1.find("template<int UnnamedTemplateParam1, int UnnamedTemplateParam2>") !=

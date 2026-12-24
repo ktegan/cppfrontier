@@ -1543,9 +1543,7 @@ auto cannot_follow_declaration_colon(const token& value, const token& next) -> b
 
 // `operator+` or another operator function's name.
 auto is_operator_name(const token& value) -> bool {
-    return !value.escaped_identifier && value.text.starts_with("operator") &&
-        value.text.size() > 8 && value.text[8] != '_' &&
-        std::isalnum(static_cast<unsigned char>(value.text[8])) == 0;
+    return !value.escaped_identifier && is_operator_name(value.text);
 }
 
 auto validate_declaration_names(const token_list& tokens,
@@ -2294,21 +2292,30 @@ auto validate_interpolations(const token_list& tokens, const experiment_set& exp
     }
 }
 
-// The checks of an expression outside a declaration: an interpolation's or a capture's.
-auto validate_expression(const token_list& tokens, const experiment_set& experiments,
-                         std::vector<diagnostic>& diagnostics) -> void {
-    const auto try_operator = experiments.enabled("try-operator");
-    const auto roles = roles_of(tokens, try_operator, experiments.enabled("type-operators"));
+// The checks of expressions, wherever they are.
+auto validate_expressions(const token_list& tokens, const token_roles& roles,
+                          const experiment_set& experiments, std::vector<diagnostic>& diagnostics)
+    -> void {
     validate_prefix_operators(tokens, roles, diagnostics);
     validate_is_as_chains(tokens, roles, diagnostics);
     validate_requires_as(tokens, roles, diagnostics);
-    if (!try_operator) validate_conditional_operator(tokens, diagnostics);
+    if (!experiments.enabled("try-operator")) validate_conditional_operator(tokens, diagnostics);
     validate_pointer_to_member(tokens, diagnostics);
     validate_cpp1_words(tokens, diagnostics);
     validate_legacy_types(tokens, diagnostics);
     validate_template_arguments(tokens, roles.template_close, diagnostics);
     validate_function_type_colon(tokens, diagnostics);
     validate_typed_value_initializer(tokens, diagnostics);
+}
+
+auto roles_with(const token_list& tokens, const experiment_set& experiments) -> token_roles {
+    return roles_of(tokens, experiments.enabled("try-operator"), experiments.enabled("type-operators"));
+}
+
+// The checks of an expression outside a declaration: an interpolation's or a capture's.
+auto validate_expression(const token_list& tokens, const experiment_set& experiments,
+                         std::vector<diagnostic>& diagnostics) -> void {
+    validate_expressions(tokens, roles_with(tokens, experiments), experiments, diagnostics);
     validate_inspect(tokens, experiments, diagnostics, true);
     validate_interpolations(tokens, experiments, diagnostics);
 }
@@ -2319,26 +2326,16 @@ auto validate_cpp2(const token_list& tokens, const experiment_set& experiments,
     auto diagnostics = std::vector<diagnostic>{};
     // The parser reports nesting that is too deep, and nothing else.
     if (validate_nesting_depth(tokens)) return diagnostics;
-    const auto try_operator = experiments.enabled("try-operator");
-    const auto roles = roles_of(tokens, try_operator, experiments.enabled("type-operators"));
+    const auto roles = roles_with(tokens, experiments);
+    validate_expressions(tokens, roles, experiments, diagnostics);
     validate_mismatched_closers(tokens, diagnostics);
-    validate_prefix_operators(tokens, roles, diagnostics);
-    validate_is_as_chains(tokens, roles, diagnostics);
-    validate_requires_as(tokens, roles, diagnostics);
     validate_metafunction_markers(tokens, roles, diagnostics);
-    if (!try_operator) validate_conditional_operator(tokens, diagnostics);
-    validate_pointer_to_member(tokens, diagnostics);
     validate_incomplete_statement(tokens, diagnostics);
     validate_contract_condition(tokens, diagnostics);
     validate_declaration_names(tokens, diagnostics);
     validate_captures(tokens, diagnostics, source);
-    validate_cpp1_words(tokens, diagnostics);
-    validate_legacy_types(tokens, diagnostics);
     validate_throw(tokens, diagnostics);
-    validate_template_arguments(tokens, roles.template_close, diagnostics);
     validate_requires_parameters(tokens, diagnostics);
-    validate_function_type_colon(tokens, diagnostics);
-    validate_typed_value_initializer(tokens, diagnostics);
     validate_inspect(tokens, experiments, diagnostics);
     validate_interpolations(tokens, experiments, diagnostics, source);
     for (const auto& expression : expressions) {

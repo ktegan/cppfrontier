@@ -91,6 +91,8 @@ add_library(cppfrontier
   src/regex_metafunction.cpp
   src/trait_metafunction.cpp
   src/pretty_print.cpp
+  src/printed_source.cpp
+  src/recovery.cpp
   src/autodiff_metafunction.cpp
   src/generated_members.cpp
   src/known_types.cpp
@@ -121,7 +123,9 @@ add_library(cppfrontier
   src/piece_graph.cpp
   src/ufcs_objects.cpp
   src/lowered.cpp
+  src/line_text.cpp
   src/lowering_detail.cpp
+  src/text_tags.cpp
   src/expression_queries.cpp
   src/interpolation.cpp
   src/source_nodes.cpp
@@ -218,7 +222,7 @@ add_custom_target(cppfrontier-clang-pch ALL DEPENDS ${CPPFRONTIER_CLANG_PCH_FILE
 
 add_library(cppfrontier_clang STATIC src/clang/backend.cpp src/clang/binder.cpp src/clang/body_summary.cpp src/clang/clang_facts.cpp
   src/clang/decide.cpp src/clang/delete_through_base.cpp src/clang/oracle.cpp
-  src/clang/compile.cpp src/clang/declared_noexcept.cpp src/clang/diag.cpp src/clang/idioms.cpp src/clang/phrasing.cpp src/clang/preamble.cpp src/clang/session.cpp
+  src/clang/compile.cpp src/clang/declared_noexcept.cpp src/clang/diag.cpp src/clang/fact_interner.cpp src/clang/idioms.cpp src/clang/phrasing.cpp src/clang/preamble.cpp src/clang/session.cpp
   src/clang/trait_phrasing.cpp
   src/clang/type_printer.cpp src/clang/type_shape.cpp src/clang/unknown_holder.cpp src/clang/unit_sources.cpp src/unit_check.cpp)
 target_include_directories(cppfrontier_clang SYSTEM PRIVATE ${CLANG_INCLUDE_DIRS} ${LLVM_INCLUDE_DIRS})

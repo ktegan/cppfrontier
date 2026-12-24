@@ -39,6 +39,9 @@ using token_list = std::vector<token>;
 [[nodiscard]] auto is_type_name(const token& value) noexcept -> bool;
 [[nodiscard]] auto is_cpp1_reserved_name(std::string_view value) noexcept -> bool;
 [[nodiscard]] auto is_escapable_cpp1_name(std::string_view value) noexcept -> bool;
+// Whether the unqualified `name` is an operator function's, `operator+`, unlike
+// `operator_name`, `operators` and `operator new`.
+[[nodiscard]] auto is_operator_name(std::string_view name) noexcept -> bool;
 [[nodiscard]] auto cpp1_identifier(std::string_view value) -> std::string;
 // `text` with each escaped name, also in a qualified name, spelled as the
 // name, unless it is a Cpp1 keyword, which keeps the escape that gives its

@@ -145,6 +145,7 @@ public:
 
 private:
     friend class binder;
+    friend class fact_interner;
 
     struct type_entry final {
         type_info info;

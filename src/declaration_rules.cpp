@@ -1,6 +1,7 @@
 #include "declaration_rules.hpp"
 
 #include "ir_walk.hpp"
+#include "expression_queries.hpp"
 #include "mentions.hpp"
 
 #include <algorithm>
@@ -118,6 +119,45 @@ auto check_default_arguments(const ir_program& program, const ir_declaration& fu
     }
 }
 
+}
+
+auto check_declared_names(const ir_program& program, bool checked_arithmetic,
+                          std::vector<diagnostic>& diagnostics) -> void {
+    const auto reserve = [&](const std::string& name, source_span span) {
+        if (is_cpp2_support_name(name, checked_arithmetic)) {
+            report(diagnostics, "reserved-support-name", span, "'" + name + "' is a Cpp2 support name (cpp2::" + name +
+                ") and cannot be declared");
+        }
+        // `cpp2_class` is the Cpp1 spelling of `__identifier__class`.
+        if (name.starts_with("cpp2_") && is_escapable_cpp1_name(std::string_view{name}.substr(5))) {
+            report(diagnostics, "reserved-name", span,
+                "'" + name + "' is the Cpp1 spelling of the name '" + name.substr(5) +
+                "' (__identifier__" + name.substr(5) + ") and cannot be declared");
+        }
+    };
+    // The Cpp1 code names `cpp2::` and `std::`, which a namespace, type or type
+    // template parameter of that name would hide; a namespace at file scope
+    // reopens it.
+    const auto reserve_namespace = [&](const std::string& name, source_span span) {
+        if (name == "cpp2" || name == "std") {
+            report(diagnostics, "reserved-namespace-name", span, "'" + name + "' names a namespace the translated code uses (" + name +
+                "::), so it can be declared only as a namespace with a body at file scope, which reopens it");
+        }
+    };
+    for (const auto& declared : program.symbols) {
+        reserve(declared.name, declared.span);
+        if (declared.kind == declaration_kind::type ||
+            (declared.kind == declaration_kind::namespace_node &&
+             declared.parent != invalid_symbol)) {
+            reserve_namespace(declared.name, declared.span);
+        }
+    }
+    // A namespace alias at file scope does not reopen the namespace.
+    for (const auto& declaration : program.declarations) {
+        if (declaration.kind == declaration_kind::namespace_node && !declaration.alias.empty()) {
+            reserve_namespace(declaration.name, declaration.span);
+        }
+    }
 }
 
 auto check_reflected_declarations(const ir_program& program, std::span<const symbol_id> declared,

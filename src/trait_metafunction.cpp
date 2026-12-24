@@ -296,9 +296,7 @@ auto declared_functions(const ir_declaration& type, const trait_instance& trait,
             continue;
         }
         // `operator+` or another operator function.
-        const auto is_operator = member.name.starts_with("operator") &&
-            member.name.size() > 8 && member.name[8] != '_' &&
-            std::isalnum(static_cast<unsigned char>(member.name[8])) == 0;
+        const auto is_operator = is_operator_name(member.name);
         if (!member.template_parameters.empty() || is_operator) {
             error(member.span, "trait-function-form",
                   "a trait function cannot be a template or an operator function");

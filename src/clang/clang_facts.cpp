@@ -1,10 +1,16 @@
 #include "binder.hpp"
 #include "body_summary.hpp"
+#include "fact_interner.hpp"
+#include "type_printer.hpp"
+
+#include <clang/AST/DeclTemplate.h>
 
 #include <algorithm>
 #include <set>
 
 namespace cppfrontier {
+
+using namespace clang;
 
 namespace {
 
@@ -251,6 +257,89 @@ auto clang_facts::report(const cpp2_ref& node) const -> binding_report {
         result.state = binding_state::callee_unresolved;
     }
     else result.state = binding_state::bound;
+    return result;
+}
+
+auto clang_facts::class_key(type_ref value) const -> const std::string& { return types_.at(value).class_key; }
+
+auto clang_facts::members(type_ref value) const -> std::vector<class_member> {
+    auto result = std::vector<class_member>{};
+    const auto& entry = types_.at(value);
+    if (context_ == nullptr || entry.class_key.empty()) return result;
+    const auto type = QualType::getFromOpaquePtr(entry.clang_type).getCanonicalType().getNonReferenceType();
+    const auto* record = type->getAsCXXRecordDecl();
+    if (record == nullptr || !record->hasDefinition()) return result;
+    // A base's member of a name the class or a nearer base declares is hidden.
+    auto hidden = std::set<std::string>{};
+    auto searched = std::vector<std::pair<const CXXRecordDecl*, bool>>{{record->getDefinition(), true}};
+    auto seen = std::set<const CXXRecordDecl*>{};
+    const auto spelled = [&](QualType written) { return cpp2_type_name(written, *context_); };
+    const auto describe = [&](const FunctionDecl& function, class_member& member) {
+        constexpr std::string_view names[] = {"in", "inout", "out", "move", "forward", "copy"};
+        member.detail = "(";
+        for (const auto* parameter : function.parameters()) {
+            const auto passing = std::string{names[static_cast<std::size_t>(passing_of(parameter))]};
+            const auto type = spelled(parameter->getType());
+            if (member.detail.size() > 1) member.detail += ", ";
+            member.detail += passing + " " + type;
+            // A library's reserved name reads without its underscores: `n` for `__n`.
+            const auto name = parameter->getName().ltrim('_');
+            member.parameters.push_back(passing + " " + (name.empty() ? "_" : name.str()) +
+                                        (parameter->isParameterPack() ? "...: " : ": ") + type);
+        }
+        member.detail += ")";
+        if (function.getReturnType()->isVoidType()) return;
+        member.result = spelled(function.getReturnType());
+        member.detail += " -> " + member.result;
+    };
+    for (auto index = std::size_t{0}; index < searched.size(); ++index) {
+        const auto [current, accessible] = searched[index];
+        if (!seen.insert(current).second) continue;
+        auto names = std::set<std::string>{};
+        for (const auto* declaration : current->decls()) {
+            const auto* named = dyn_cast<NamedDecl>(declaration);
+            if (named == nullptr || named->isImplicit()) continue;
+            const auto* function = dyn_cast<FunctionDecl>(named);
+            if (const auto* pattern = dyn_cast<FunctionTemplateDecl>(named)) function = pattern->getTemplatedDecl();
+            if (isa_and_nonnull<CXXConstructorDecl>(function)) {
+                if (index > 0 || function->isDeleted()) continue;
+                auto member = class_member{.name = record->getName().str(), .of = class_member::kind::constructor};
+                member.is_public = named->getAccess() == AS_public;
+                describe(*function, member);
+                member.result.clear();
+                result.push_back(std::move(member));
+                continue;
+            }
+            if (named->getIdentifier() == nullptr) continue;
+            auto member = class_member{.name = named->getName().str()};
+            if (hidden.contains(member.name)) continue;
+            if (const auto* field = dyn_cast<FieldDecl>(named)) member.detail = spelled(field->getType());
+            else if (const auto* variable = dyn_cast<VarDecl>(named)) {
+                member.detail = spelled(variable->getType());
+                member.is_static = true;
+            }
+            else if (const auto* method = dyn_cast_or_null<CXXMethodDecl>(function)) {
+                member.of = class_member::kind::function;
+                describe(*method, member);
+                member.is_static = method->isStatic();
+            }
+            else if (isa<TypeDecl, TypeAliasTemplateDecl, ClassTemplateDecl>(named)) {
+                if (isa<CXXRecordDecl>(named) && cast<CXXRecordDecl>(named)->isInjectedClassName()) continue;
+                member.of = class_member::kind::type;
+            }
+            else continue;
+            member.is_public = accessible && named->getAccess() == AS_public;
+            names.insert(member.name);
+            result.push_back(std::move(member));
+        }
+        hidden.insert(names.begin(), names.end());
+        for (const auto& base : current->bases()) {
+            const auto* found = base.getType()->getAsCXXRecordDecl();
+            if (found != nullptr && found->hasDefinition()) {
+                searched.emplace_back(found->getDefinition(), accessible && base.getAccessSpecifier() == AS_public);
+            }
+        }
+    }
     return result;
 }
 

@@ -232,7 +232,9 @@ The project, its namespace, include paths and targets are named
   Safety finds the locals that a mention names the same way
   (`known_types::name_at`), so a capture `_0` is the function expression's
   own copy, its entry in the scope model, and not a declaration named `_0`.
-- `src/pretty_print.cpp`: `pretty_print_declaration`, the `@print` output.
+- `src/printed_source.*`: what `@print` prints of a declaration, its source with
+  the members generated for it; `src/pretty_print.cpp`:
+  `pretty_print_declaration`, which lays that text out.
 - `src/expression_queries.*`: what an expression, its operators and names are
   (`binary_operator`, `is_constant_value`, `is_integer_type`,
   `is_cpp2_support_name`), which checks and lowering ask alike.
@@ -263,9 +265,9 @@ The project, its namespace, include paths and targets are named
   and those generated for it), `value_set` (what `(out this, that)`
   generates), `member_initialization` and `member_checks`. `type_lookup`
   finds the declaration a type names before the scope model exists.
-- `src/declaration_rules.*`: the rules on declarations that hold once the
-  metafunctions are applied, as that a function has a body and a virtual one
-  states its return type.
+- `src/declaration_rules.*`: the names a program may not declare, and the rules
+  on declarations that hold once the metafunctions are applied, as that a
+  function has a body and a virtual one states its return type.
 - `src/generated_members.*`: parses metafunction-generated Cpp2 members into
   IR and maps diagnostics in them back to the source.
 - `src/regex_metafunction.cpp`: the `@regex` pattern parser and the Cpp2
@@ -467,8 +469,9 @@ The project, its namespace, include paths and targets are named
   `run_nested` runs from one loop, so a decision that waits for those of
   the declarations it names, as whether an alias or an object is defined
   in the early phase, nests to any depth without growing the stack.
-- `src/safety.cpp`: `analyze_safety`, which runs the safety analyses in
-  order and fills the plan, and its flow analyses (`flow_analyses`):
+- `src/safety.cpp`: `analyze_safety`, which fills the plan, runs the rules on
+  what each function returns and then those of one list that write nothing to
+  the plan (`independent_rules`), and its flow analyses (`flow_analyses`):
   initialization, every path returning a value and unsequenced increments,
   clients of `flow::forward_analysis`. Also `member_copy_checker`
   (`member-copied-not-moved`) and `check_recursive_construction`. The checks
@@ -587,7 +590,9 @@ The project, its namespace, include paths and targets are named
   piece of one (`render_declaration`, `render_function_signature`,
   `render_function_declaration`, the out-of-line members), expression text
   lowering, include deduplication, and source mapping
-  (`lowering_detail::line_text`, `output_builder`). The type renderer
+  (`output_builder`). `src/line_text.*` is rendered text in pieces with the
+  marks on it, and `src/text_tags.*` finds the Cpp2 node that each part of
+  text was made for. The type renderer
   qualifies a name of a nested type of a dependent base by that base where
   the type is written (`qualify_dependent_base_types` at the scope of its
   position), as Cpp1 needs it.
@@ -737,14 +742,15 @@ The project, its namespace, include paths and targets are named
   through `cpp1_expression_options::context`, the type renderer takes it for
   the expressions in a type, and lowering's helpers take it as a parameter.
   An `unsafe` block renders with a copy without checks (`unchecked`). The
-  renderers and lowering keep no per-thread state.
+  renderers and lowering keep no state of the program outside it; the open
+  `tag_scope`s of `src/text_tags.*` are state of the thread.
 - `include/cppfrontier/options.hpp`, `include/cppfrontier/experiments.hpp`:
   `translation_options`, and the table of opt-in language experiments that
   stages query through `options.experiments.enabled("name")`; see
   `EXPERIMENTS.md`.
 - `src/translator.cpp`: core pipeline and whole-file parallel driver, whose
   optional `finish` step runs on each result in the worker that translated
-  it.
+  it. `src/recovery.*` says which diagnostics to report after a syntax error.
 - `src/language_server.cpp`: in-process document snapshots, symbols,
   diagnostics, go to definition, hover, references, rename, completion and
   signature help; with `src/lsp.cpp` and `src/lsp/`
@@ -1006,7 +1012,8 @@ translator and Clang, and none of them includes Clang's:
 - `src/clang/binder.hpp`: `clang_facts`, the `facts` of one parsed
   translation, and the ways to build them: `bind_translation` parses a
   `lowered_unit` with a `clang_session` and binds it, and `bind_facts` binds an
-  `ASTContext` already parsed. The binder walks the AST of the main file
+  `ASTContext` already parsed. `src/clang/fact_interner.*` makes the facts'
+  tables of types, declarations and callees. The binder walks the AST of the main file
   and the lowered `.h2` headers, instantiations included, and finds the
   Cpp2 node each Clang node's location was made for in its file's lowered
   map, the files read as one text one after another. It decodes the idioms lowering
@@ -1074,7 +1081,8 @@ translator and Clang, and none of them includes Clang's:
   (`src/clang/finish_parse.hpp`), which `document_checker` ends a parse with
   too, decides another round or else reports what Clang does not, translates
   the diagnostics and binds the facts. `src/clang/unit_sources.*` finds the
-  lowered file of the unit that a location of the parse is in.
+  lowered file of the unit that a location of the parse is in, and its offset
+  in them all.
   `src/clang/diag.*`, a
   `DiagnosticConsumer`, prints each type argument with the type printer,
   places a diagnostic in the lowered map (a `CPP2_UFCS` call at its name, a

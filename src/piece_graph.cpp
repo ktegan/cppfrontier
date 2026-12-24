@@ -43,10 +43,10 @@ auto add_template_members(const ir_declaration& type, bool templated,
 
 // The names of the function expressions in `text`.
 auto function_expressions_in(std::string_view text) -> std::vector<std::string_view> {
-    static constexpr auto prefix = std::string_view{"__cpp2_function_expression_"};
     auto result = std::vector<std::string_view>{};
-    for (auto at = text.find(prefix); at != std::string_view::npos; at = text.find(prefix, at + 1)) {
-        auto end = at + prefix.size();
+    for (auto at = text.find(function_expression_prefix); at != std::string_view::npos;
+         at = text.find(function_expression_prefix, at + 1)) {
+        auto end = at + function_expression_prefix.size();
         while (end < text.size() && detail::is_identifier_continue(text[end])) ++end;
         result.push_back(text.substr(at, end - at));
     }

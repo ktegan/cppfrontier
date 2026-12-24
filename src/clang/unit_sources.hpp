@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <vector>
 
 namespace cppfrontier {
 
@@ -30,6 +31,24 @@ private:
     const clang::SourceManager& sources_;
     const lowered_unit& lowered_;
     std::map<clang::FileID, std::optional<std::uint32_t>> files_;
+};
+
+// Offsets in the lowered files of a unit read as one text: the translated file,
+// then each lowered header.
+class unit_offsets final {
+public:
+    unit_offsets(const clang::SourceManager& sources, const lowered_unit& lowered);
+
+    // Where the lowered file `file` begins in the whole, if it is one.
+    [[nodiscard]] auto base_of(clang::FileID file) -> std::optional<std::uint32_t>;
+    // The offset of `location`, if a lowered file has it.
+    [[nodiscard]] auto offset(clang::SourceLocation location) -> std::optional<std::uint32_t>;
+
+private:
+    const clang::SourceManager& sources_;
+    unit_sources files_;
+    // Where each header begins in the whole.
+    std::vector<std::uint32_t> bases_;
 };
 
 }

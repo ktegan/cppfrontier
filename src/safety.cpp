@@ -954,6 +954,155 @@ auto check_recursive_construction(const ir_program& program, const scope_model& 
     });
 }
 
+// What the rules on a program read.
+struct rule_input final {
+    const ir_program& program;
+    const scope_model& scopes;
+    const known_types& types;
+    const known_callees& callees;
+    const name_table* names;
+};
+
+using rule = void (*)(const rule_input&, std::vector<diagnostic>&);
+
+// The rules that write nothing to the plan. `check_temporary_lifetimes` reads
+// the diagnostics of the rules on what functions return.
+constexpr rule independent_rules[] = {
+    [](const rule_input& in, auto& out) { check_own_initializers(in.program, in.scopes, out); },
+    [](const rule_input& in, auto& out) { check_capture_scopes(in.program, in.scopes, in.types, out); },
+    [](const rule_input& in, auto& out) {
+        if (in.names != nullptr) check_uncaptured_names(in.program, in.scopes, *in.names, out);
+    },
+    [](const rule_input& in, auto& out) { check_constant_captures(in.program, out); },
+    [](const rule_input& in, auto& out) { check_template_signature_lambdas(in.program, in.scopes, out); },
+    [](const rule_input& in, auto& out) { check_deferred_references(in.program, in.scopes, out); },
+    [](const rule_input& in, auto& out) { check_deduced_lists(in.program, out); },
+    [](const rule_input& in, auto& out) { check_member_reads(in.program, in.scopes, out); },
+    [](const rule_input& in, auto& out) { check_namespace_object_reads(in.program, in.scopes, out); },
+    [](const rule_input& in, auto& out) { check_namespace_names(in.program, in.scopes, out); },
+    [](const rule_input& in, auto& out) { check_comparisons(in.program, in.scopes, out); },
+    [](const rule_input& in, auto& out) { check_marked_arguments(in.program, in.types, out); },
+    [](const rule_input& in, auto& out) { check_temporary_lifetimes(in.program, in.types, out); },
+};
+
+auto has_expression_body(const ir_declaration& declaration) -> bool {
+    return declaration.kind == declaration_kind::function && !declaration.function_statements &&
+        !declaration.body.empty() && !declaration.is_generated;
+}
+
+// How a function returns what its body does.
+struct forwarding final {
+    // As a reference, which must not refer into the function.
+    bool reference = false;
+    // As `-> forward _`, which returns a value where a reference would.
+    bool forwards = false;
+};
+
+auto forwarding_of(const ir_declaration& declaration) -> forwarding {
+    if (declaration.is_generated) return {};
+    if (declaration.deduction == return_deduction::by_forwarding_ref ||
+        declaration.deduction == return_deduction::by_forwarding_typed) {
+        return {true, true};
+    }
+    // An expression body returns `-> forward _` by default (functions.md).
+    return {false, declaration.deduction == return_deduction::by_forwarding ||
+                       (has_expression_body(declaration) &&
+                        return_form_of(declaration) == return_form::implicit_deduced)};
+}
+
+// The rules on what the expression body of `declaration` returns.
+auto check_expression_body(const ir_declaration& declaration, const rule_input& in,
+                           initialization_plan& plan, std::vector<diagnostic>& diagnostics) -> void {
+    const auto body = expression_body_text(declaration.body);
+    // A discard `_ = value` returns nothing.
+    if (body.source() != declaration.body.source()) return;
+    const auto report = [&](std::string_view code, std::string_view message) {
+        diagnostics.push_back({std::string{code}, diagnostic_severity::error,
+                               token_span(declaration.body, 0, declaration.span), std::string{message}});
+    };
+    const auto [reference, forwards] = forwarding_of(declaration);
+    const auto list = is_returned_list(declaration.body);
+    if (list && !reference && deduces_result_type(declaration)) {
+        report("deduced-return-list", deduced_list_message);
+    }
+    if (list && reference) report("forward-return-reference", forward_temporary_message);
+    else if (forwards && returns_into_function(declaration.body, declaration, in.program, in.scopes, {},
+                                               reference, {{}, {}, &in.types})) {
+        if (reference) report("forward-return-reference", forward_return_message);
+        else plan.value_returns.insert({declaration.symbol, text_key::part::body});
+    }
+    if (const auto message = owned_return_message(declaration.body, declaration, in.scopes, {},
+                                                  {{}, {}, &in.types});
+        !message.empty()) {
+        report("owned-address-return", message);
+    }
+    const auto* whole = whole_expression(body.tree());
+    if (whole != nullptr &&
+        captures_into_function(body.tree(), *whole, declaration, in.program.function_expressions,
+                               in.scopes, {}, {{}, {}, &in.types})) {
+        report("dangling-capture", dangling_capture_message);
+    }
+}
+
+// The rules on what the statements of `declaration` return.
+auto check_statement_body(const ir_declaration& declaration, const rule_input& in,
+                          initialization_plan& plan, std::vector<diagnostic>& diagnostics) -> void {
+    const auto& statements = declaration.function_statements->statements;
+    const auto referents = referents_of(declaration, in.scopes, in.types);
+    if (const auto [reference, forwards] = forwarding_of(declaration); forwards) {
+        // `-> forward _` returns a value where the initializer of an
+        // assigned local refers into the function, which is always valid.
+        auto followed = referents;
+        if (!reference) followed.assigned.clear();
+        check_forward_returns(statements, declaration, in.program, in.scopes, followed, reference, plan,
+                              diagnostics);
+    }
+    check_returns(statements, declaration, in.scopes, referents, diagnostics);
+    check_escaping_captures(statements, declaration, in.program, in.scopes, referents, diagnostics);
+}
+
+// The analyses that follow the paths through the body of `declaration`.
+auto analyze_flow(const ir_declaration& declaration, const rule_input& in, bool try_operator,
+                  initialization_plan& plan, std::vector<diagnostic>& diagnostics) -> void {
+    auto analyses = flow_analyses{plan, in.scopes, in.program.function_expressions, in.callees,
+                                  try_operator};
+    auto walk = flow_analyses::walk{analyses, in.scopes, flow::early_exit_of(declaration)};
+    const auto data = function_flow_data{returns_value(declaration, in.scopes)};
+    auto context = flow_context{&diagnostics};
+    context.function = &data;
+    auto state = flow_analyses::path{};
+    for (const auto& parameter : declaration.parameters) {
+        // The body initializes an `out` parameter, which `_` cannot name.
+        if (parameter.passing == passing_style::out && parameter.name == "_") {
+            diagnostics.push_back({"unnamed-out-parameter", diagnostic_severity::error,
+                parameter.name_span, "an 'out' parameter must be named, since the "
+                "function must initialize it"});
+        }
+        const auto* entry = in.scopes.declared_as(parameter);
+        if (entry != nullptr && !is_this_parameter(parameter) && parameter.name != "_") {
+            analyses.declare(state.facts, *entry, 0);
+        }
+    }
+    if (const auto* expression = find_function_expression(in.program.function_expressions,
+                                                          declaration.name)) {
+        for (const auto& capture : expression->captures) {
+            if (const auto* entry = in.scopes.declared_as(capture)) {
+                analyses.declare(state.facts, *entry, 0);
+            }
+        }
+    }
+    analyses.check_entry_contracts(declaration, state, context);
+    if (!declaration.function_statements) analyses.analyze_expression_body(declaration, state, context);
+    else {
+        // The closing brace of the body.
+        auto brace = declaration.span.end;
+        if (brace.column > 1) --brace.column;
+        walk.analyze_body(declaration.function_statements->statements, state, context,
+                          source_span{brace, brace});
+    }
+    flow::definite_init::report_uninitialized(state.facts.init, !state.leaves, diagnostics);
+}
+
 }  // namespace
 
 }  // namespace cppfrontier::safety_detail
@@ -995,18 +1144,9 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes, const 
     output.plan.unchanged_captures = std::move(lambdas.unchanged);
     output.plan.assumed_const = std::move(lambdas.assumed_const);
     find_out_arguments(program, callees, output.plan);
+    const auto input = rule_input{program, scopes, types, callees, names};
     // A generated member may share its source member's body, which is analyzed once.
     auto analyzed = std::set<const function_body*>{};
-    check_own_initializers(program, scopes, diagnostics);
-    check_capture_scopes(program, scopes, types, diagnostics);
-    if (names != nullptr) check_uncaptured_names(program, scopes, *names, diagnostics);
-    check_constant_captures(program, diagnostics);
-    check_template_signature_lambdas(program, scopes, diagnostics);
-    check_deferred_references(program, scopes, diagnostics);
-    check_deduced_lists(program, diagnostics);
-    check_member_reads(program, scopes, diagnostics);
-    check_namespace_object_reads(program, scopes, diagnostics);
-    check_namespace_names(program, scopes, diagnostics);
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         if (auto message = comparison_return_error(declaration, scopes); !message.empty()) {
             diagnostics.push_back({"comparison-return-type", diagnostic_severity::error,
@@ -1019,128 +1159,21 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes, const 
                 "uninitialized-namespace-object", diagnostic_severity::error,
                 declaration.span, "namespace-scope object must have an initializer"});
         }
-        const auto expression_body = declaration.kind == declaration_kind::function &&
-            !declaration.function_statements && !declaration.body.empty() &&
-            !declaration.is_generated;
-        // An expression body returns `-> forward _` by default (functions.md).
-        const auto reference = !declaration.is_generated &&
-            (declaration.deduction == return_deduction::by_forwarding_ref ||
-             declaration.deduction == return_deduction::by_forwarding_typed);
-        const auto forwards = reference || (!declaration.is_generated &&
-            (declaration.deduction == return_deduction::by_forwarding ||
-             (expression_body && return_form_of(declaration) == return_form::implicit_deduced)));
-        // A discard `_ = value` returns nothing.
-        const auto discards = expression_body &&
-            expression_body_text(declaration.body).source() != declaration.body.source();
-        if (!reference && !declaration.is_generated && deduces_result_type(declaration)) {
-            if (expression_body && !discards && is_returned_list(declaration.body)) {
-                diagnostics.push_back({"deduced-return-list", diagnostic_severity::error,
-                    token_span(declaration.body, 0, declaration.span),
-                    std::string{deduced_list_message}});
-            }
-            else if (!expression_body && declaration.function_statements) {
-                check_deduced_list_returns(declaration.function_statements->statements,
-                                           diagnostics);
-            }
+        if (has_expression_body(declaration)) {
+            check_expression_body(declaration, input, output.plan, diagnostics);
         }
-        if (reference && expression_body && is_returned_list(declaration.body)) {
-            diagnostics.push_back({"forward-return-reference", diagnostic_severity::error,
-                token_span(declaration.body, 0, declaration.span),
-                std::string{forward_temporary_message}});
-        }
-        else if (forwards && expression_body && !discards &&
-                 returns_into_function(declaration.body, declaration, program, scopes, {},
-                                       reference, {{}, {}, &types})) {
-            if (reference) {
-                diagnostics.push_back({"forward-return-reference", diagnostic_severity::error,
-                    token_span(declaration.body, 0, declaration.span),
-                    std::string{forward_return_message}});
-            }
-            else {
-                output.plan.value_returns.insert({declaration.symbol, text_key::part::body});
-            }
-        }
-        if (const auto message = expression_body && !discards
-                ? owned_return_message(declaration.body, declaration, scopes, {}, {{}, {}, &types})
-                : std::string_view{};
-            !message.empty()) {
-            diagnostics.push_back({"owned-address-return", diagnostic_severity::error,
-                token_span(declaration.body, 0, declaration.span), std::string{message}});
-        }
-        if (expression_body && !discards) {
-            const auto body = expression_body_text(declaration.body);
-            const auto* whole = whole_expression(body.tree());
-            if (whole != nullptr &&
-                captures_into_function(body.tree(), *whole, declaration,
-                                       program.function_expressions, scopes, {},
-                                       {{}, {}, &types})) {
-                diagnostics.push_back({"dangling-capture", diagnostic_severity::error,
-                    token_span(declaration.body, 0, declaration.span),
-                    std::string{dangling_capture_message}});
-            }
-        }
-        if (!expression_body && (!declaration.function_statements ||
-                                 !analyzed.insert(declaration.function_statements.get()).second)) {
-            return;
-        }
-        if (!expression_body) {
-            const auto referents = referents_of(declaration, scopes, types);
-            if (forwards) {
-                // `-> forward _` returns a value where the initializer of an
-                // assigned local refers into the function, which is always valid.
-                auto followed = referents;
-                if (!reference) followed.assigned.clear();
-                check_forward_returns(declaration.function_statements->statements, declaration,
-                                      program, scopes, followed, reference, output.plan,
-                                      diagnostics);
-            }
-            check_returns(declaration.function_statements->statements, declaration, scopes,
-                          referents, diagnostics);
-            check_escaping_captures(declaration.function_statements->statements, declaration,
-                                    program, scopes, referents, diagnostics);
-        }
-
-        auto analyses = flow_analyses{output.plan, scopes, program.function_expressions, callees,
-                                      experiments.enabled("try-operator")};
-        auto walk = flow_analyses::walk{analyses, scopes, flow::early_exit_of(declaration)};
-        const auto data = function_flow_data{returns_value(declaration, scopes)};
-        auto context = flow_context{&diagnostics};
-        context.function = &data;
-        auto state = flow_analyses::path{};
-        for (const auto& parameter : declaration.parameters) {
-            // The body initializes an `out` parameter, which `_` cannot name.
-            if (parameter.passing == passing_style::out && parameter.name == "_") {
-                diagnostics.push_back({"unnamed-out-parameter", diagnostic_severity::error,
-                    parameter.name_span, "an 'out' parameter must be named, since the "
-                    "function must initialize it"});
-            }
-            const auto* entry = scopes.declared_as(parameter);
-            if (entry != nullptr && !is_this_parameter(parameter) && parameter.name != "_") {
-                analyses.declare(state.facts, *entry, 0);
-            }
-        }
-        if (const auto* expression = find_function_expression(program.function_expressions,
-                                                              declaration.name)) {
-            for (const auto& capture : expression->captures) {
-                if (const auto* entry = scopes.declared_as(capture)) {
-                    analyses.declare(state.facts, *entry, 0);
-                }
-            }
-        }
-        analyses.check_entry_contracts(declaration, state, context);
-        if (expression_body) analyses.analyze_expression_body(declaration, state, context);
         else {
-            // The closing brace of the body.
-            auto brace = declaration.span.end;
-            if (brace.column > 1) --brace.column;
-            walk.analyze_body(declaration.function_statements->statements, state, context,
-                              source_span{brace, brace});
+            if (!declaration.function_statements) return;
+            if (!declaration.is_generated && !forwarding_of(declaration).reference &&
+                deduces_result_type(declaration)) {
+                check_deduced_list_returns(declaration.function_statements->statements, diagnostics);
+            }
+            if (!analyzed.insert(declaration.function_statements.get()).second) return;
+            check_statement_body(declaration, input, output.plan, diagnostics);
         }
-        flow::definite_init::report_uninitialized(state.facts.init, !state.leaves, diagnostics);
+        analyze_flow(declaration, input, experiments.enabled("try-operator"), output.plan, diagnostics);
     });
-    safety_detail::check_comparisons(program, scopes, diagnostics);
-    check_marked_arguments(program, types, diagnostics);
-    check_temporary_lifetimes(program, types, diagnostics);
+    for (const auto check : independent_rules) check(input, diagnostics);
     check_recursive_construction(program, scopes, callees, output.plan, diagnostics);
     auto copies = member_copy_checker{scopes, output.plan, diagnostics};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {

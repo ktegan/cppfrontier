@@ -67,16 +67,13 @@ private:
     // Whether every base of `type`, and of its bases, is a type declared here,
     // whose members lookup finds.
     [[nodiscard]] auto bases_known(const scope_model::entry& type) const -> bool;
-    // A lambda in a member function with `this` captures `this` when its text,
+    // Whether a lambda in a member function with `this` captures `this`: when its text,
     // its interpolations and the captures of the lambdas nested in it
     // included, names `this`, a non-static data member or member function of
     // a type, or a name that a base not declared here may declare, outside an
     // unevaluated operand. A name after `.` that is not called, or that the
     // call makes a member call, names a member of that object. Its own
     // captures are evaluated outside it, and its text has none.
-    // Whether a function expression in a member function with `this` needs
-    // `this`: a name in it binds to a member with `this`, or a called name
-    // after `.` makes a UFCS call whose fallback `f(x, args)` names one.
     [[nodiscard]] auto captures_this(const ir_declaration& lambda) const -> bool;
 
     const ir_program& input_;

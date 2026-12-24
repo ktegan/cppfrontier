@@ -56,9 +56,7 @@ auto is_friend_operator(const ir_declaration& declaration) -> bool {
         "operator new[]", "operator delete", "operator delete[]"};
     return declaration.kind == declaration_kind::function &&
         declaration.scope == declaration_scope::type_scope &&
-        declaration.name.starts_with("operator") && declaration.name.size() > 8 &&
-        declaration.name[8] != '_' &&
-        std::isalnum(static_cast<unsigned char>(declaration.name[8])) == 0 &&
+        is_operator_name(declaration.name) &&
         receiver(declaration) == nullptr &&
         declaration.special_member == ir_declaration::special_member_kind::none &&
         !declaration.is_static_function && !members_only.contains(declaration.name);

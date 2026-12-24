@@ -1,11 +1,10 @@
 #include "binder.hpp"
 
 #include "body_summary.hpp"
+#include "fact_interner.hpp"
 #include "idioms.hpp"
-#include "type_shape.hpp"
 #include "../borrow_rules.hpp"
 #include "type_printer.hpp"
-#include "unit_sources.hpp"
 
 #include <clang/AST/ASTContext.h>
 #include <clang/AST/Attr.h>
@@ -210,36 +209,6 @@ auto type_name_location(TypeLoc value) -> SourceLocation {
     return {};
 }
 
-// A parameter's passing, from its type as the function's pattern declares it.
-auto passing_of(const ParmVarDecl* parameter) -> passing {
-    auto written = parameter->getOriginalType();
-    // A pack's parameters are each passed as its pattern says.
-    if (const auto* pack = written->getAs<PackExpansionType>()) written = pack->getPattern();
-    if (const auto* alias = written->getAs<TemplateSpecializationType>(); alias && alias->isTypeAlias()) {
-        if (const auto* pattern = alias->getTemplateName().getAsTemplateDecl(); pattern && pattern->getIdentifier()) {
-            const auto name = pattern->getName();
-            if (name == "in" || name == "in_ref") return passing::in;
-        }
-    }
-    if (const auto* record = written.getCanonicalType()->getAsCXXRecordDecl(); record && record->getIdentifier() &&
-        record->getName() == "out" && isa<ClassTemplateSpecializationDecl>(record)) {
-        return passing::out;
-    }
-    if (const auto* reference = written->getAs<LValueReferenceType>()) {
-        return reference->getPointeeType().isConstQualified() ? passing::in : passing::inout;
-    }
-    if (const auto* reference = written->getAs<RValueReferenceType>()) {
-        const auto pointee = reference->getPointeeType();
-        if (!pointee.hasLocalQualifiers() &&
-            (isa<TemplateTypeParmType>(pointee.getTypePtr()) || isa<SubstTemplateTypeParmType>(pointee.getTypePtr()) ||
-             pointee->getContainedAutoType())) {
-            return passing::forward;
-        }
-        return passing::move;
-    }
-    return passing::copy;
-}
-
 // A Clang node's facts before they are placed on the Cpp2 node its text was made for.
 struct record final {
     binding fact;
@@ -281,39 +250,16 @@ auto only_qualifiers(std::string_view text) -> bool {
     return found;
 }
 
-// The bits and signedness of the integer whose values an enumeration holds
-// ([dcl.enum]): its fixed underlying type's, or else those of the smallest
-// bit-field that holds its enumerators, as Clang's constant evaluation decides
-// (EnumDecl::getValueRange). Nothing for an incomplete enumeration.
-auto enumeration_range(const EnumType& type, const ASTContext& context)
-    -> std::optional<std::pair<std::uint32_t, bool>> {
-    const auto* definition = type.getDecl()->getDefinition();
-    if (definition == nullptr) return std::nullopt;
-    if (definition->isFixed()) {
-        const auto underlying = definition->getIntegerType();
-        return std::pair{static_cast<std::uint32_t>(context.getIntWidth(underlying)),
-                         underlying->isSignedIntegerType()};
-    }
-    const auto negative = definition->getNumNegativeBits();
-    const auto positive = definition->getNumPositiveBits();
-    return std::pair{negative > 0 ? std::max(negative, positive + 1) : positive, negative > 0};
-}
-
 }
 
 class binder final : public RecursiveASTVisitor<binder> {
 public:
     binder(ASTContext& context, const lowered_unit& unit, clang_facts& result)
         : context_{context}, sources_{context.getSourceManager()}, unit_{unit},
-          unit_sources_{sources_, unit}, combined_{concatenated(unit)}, lowered_{combined_ ? *combined_ : unit.main}, tree_{lowered_},
-          result_{result}, ufcs_{context}, shapes_{context, unit.rules.get()} {
+          offsets_{sources_, unit}, combined_{concatenated(unit)}, lowered_{combined_ ? *combined_ : unit.main}, tree_{lowered_},
+          result_{result}, ufcs_{context}, interner_{context, unit, offsets_, result} {
         result_.effects_ = std::make_shared<body_summaries>(context, unit.rules);
         result_.context_ = &context;
-        auto base = static_cast<std::uint32_t>(unit.main.text.size());
-        for (const auto& header : unit.headers) {
-            bases_.push_back(base);
-            base += static_cast<std::uint32_t>(header.text.size());
-        }
     }
 
     auto run() -> void {
@@ -345,7 +291,7 @@ public:
         auto* function = dyn_cast<FunctionDecl>(declaration);
         if (!function) return RecursiveASTVisitor::TraverseDecl(declaration);
         if (!visited_.insert(declaration).second) return true;
-        if (const auto* method = dyn_cast<CXXMethodDecl>(function)) note_overrider(method, method);
+        if (const auto* method = dyn_cast<CXXMethodDecl>(function)) interner_.note_overrider(method, method);
         const auto instantiated = !function->isDependentContext() &&
             (function->isTemplateInstantiation() || is_variant(function));
         push(function->isDependentContext(), instantiated ? declaration : nullptr);
@@ -385,7 +331,7 @@ public:
         if (value->getOpcode() != UO_Deref) return true;
         auto entry = record{};
         entry.fact.source = binding_source::dereference;
-        entry.fact.type = type_ref_of(value->getType());
+        entry.fact.type = interner_.type_ref_of(value->getType());
         entry.fact.category = category_of(value);
         entry.fact.signature = value->getType().getCanonicalType().getAsString();
         entry.fact.text = "UnaryOperator * => " + value->getType().getAsString();
@@ -411,7 +357,7 @@ public:
         const auto object = value->getType()->getPointeeType();
         auto entry = record{};
         entry.fact.source = binding_source::name;
-        entry.fact.type = type_ref_of(object);
+        entry.fact.type = interner_.type_ref_of(object);
         entry.fact.category = value_category::lvalue;
         entry.fact.entity = "this";
         entry.fact.signature = "this|" + object.getCanonicalType().getAsString();
@@ -441,9 +387,9 @@ public:
         if (const auto* member = idioms::initialized_member(initializer)) {
             auto value = record{};
             value.fact.source = binding_source::name;
-            value.fact.type = type_ref_of(member->getType());
+            value.fact.type = interner_.type_ref_of(member->getType());
             value.fact.category = value_category::lvalue;
-            value.fact.declaration = decl_ref_of(member);
+            value.fact.declaration = interner_.decl_ref_of(member);
             value.fact.entity = simple_name(member);
             value.fact.signature = signature(member, member->getType());
             value.fact.text = "member initializer -> " + member->getQualifiedNameAsString() + " : " +
@@ -458,7 +404,7 @@ public:
         auto entry = record{};
         entry.fact.source = binding_source::name;
         entry.fact.resolved = !value->isValueDependent();
-        entry.fact.declaration = decl_ref_of(named);
+        entry.fact.declaration = interner_.decl_ref_of(named);
         entry.fact.entity = simple_name(named);
         const auto state = value->isValueDependent() ? "dependent" : value->isSatisfied() ? "satisfied" : "unsatisfied";
         entry.fact.signature = named->getQualifiedNameAsString() + "|" + state;
@@ -478,9 +424,9 @@ public:
     auto VisitSizeOfPackExpr(SizeOfPackExpr* value) -> bool {
         auto entry = record{};
         entry.fact.source = binding_source::name;
-        entry.fact.type = type_ref_of(value->getType());
+        entry.fact.type = interner_.type_ref_of(value->getType());
         entry.fact.category = value_category::prvalue;
-        entry.fact.declaration = decl_ref_of(value->getPack());
+        entry.fact.declaration = interner_.decl_ref_of(value->getPack());
         entry.fact.entity = simple_name(value->getPack());
         entry.fact.signature = value->getPack()->getQualifiedNameAsString();
         entry.fact.text = "sizeof... " + entry.fact.signature +
@@ -495,9 +441,9 @@ public:
         const auto known = idioms::template_parameter_value(value, context_);
         auto entry = record{};
         entry.fact.source = binding_source::name;
-        entry.fact.type = type_ref_of(value->getType());
+        entry.fact.type = interner_.type_ref_of(value->getType());
         entry.fact.category = category_of(value);
-        entry.fact.declaration = decl_ref_of(parameter);
+        entry.fact.declaration = interner_.decl_ref_of(parameter);
         entry.fact.entity = simple_name(parameter);
         entry.fact.signature = parameter->getQualifiedNameAsString() + (known ? " = " + *known : "") + "|" +
             value->getType().getAsString();
@@ -518,8 +464,8 @@ public:
         if (!seen_variables_.insert(value).second) return true;
         auto entry = record{};
         entry.fact.source = binding_source::declaration;
-        entry.fact.type = type_ref_of(value->getType());
-        entry.fact.declaration = decl_ref_of(value);
+        entry.fact.type = interner_.type_ref_of(value->getType());
+        entry.fact.declaration = interner_.decl_ref_of(value);
         entry.fact.entity = simple_name(value);
         entry.fact.signature = value->getType().getCanonicalType().getAsString();
         entry.fact.text = std::string{value->getDeclKindName()} + " " + value->getNameAsString() + " : " +
@@ -548,8 +494,8 @@ public:
         const auto callee = constructor_called(value->getInClassInitializer());
         auto entry = record{};
         entry.fact.source = binding_source::declaration;
-        entry.fact.type = type_ref_of(value->getType());
-        entry.fact.declaration = decl_ref_of(value);
+        entry.fact.type = interner_.type_ref_of(value->getType());
+        entry.fact.declaration = interner_.decl_ref_of(value);
         entry.fact.callee = callee;
         entry.fact.entity = simple_name(value);
         entry.fact.signature = value->getType().getCanonicalType().getAsString();
@@ -563,8 +509,8 @@ public:
     auto VisitNonTypeTemplateParmDecl(NonTypeTemplateParmDecl* value) -> bool {
         auto entry = record{};
         entry.fact.source = binding_source::declaration;
-        entry.fact.type = type_ref_of(value->getType());
-        entry.fact.declaration = decl_ref_of(value);
+        entry.fact.type = interner_.type_ref_of(value->getType());
+        entry.fact.declaration = interner_.decl_ref_of(value);
         entry.fact.entity = simple_name(value);
         entry.fact.signature = value->getType().getCanonicalType().getAsString();
         entry.fact.text = "NonTypeTemplateParm " + value->getNameAsString() + " : " + value->getType().getAsString();
@@ -580,8 +526,8 @@ public:
         if (value->getType().isNull()) return true;
         auto entry = record{};
         entry.fact.source = binding_source::declaration;
-        entry.fact.type = type_ref_of(value->getType());
-        entry.fact.declaration = decl_ref_of(value);
+        entry.fact.type = interner_.type_ref_of(value->getType());
+        entry.fact.declaration = interner_.decl_ref_of(value);
         entry.fact.entity = simple_name(value);
         entry.fact.signature = value->getType().getCanonicalType().getAsString();
         if (const auto* whole = dyn_cast_or_null<VarDecl>(value->getDecomposedDecl())) {
@@ -601,11 +547,11 @@ public:
     auto VisitTypeLoc(TypeLoc value) -> bool {
         auto entry = record{};
         entry.fact.source = binding_source::type;
-        entry.fact.type = type_ref_of(value.getType());
+        entry.fact.type = interner_.type_ref_of(value.getType());
         entry.fact.entity = type_simple(value.getType());
         entry.fact.signature = value.getType().getCanonicalType().getAsString();
         entry.fact.text = "type " + value.getType().getAsString();
-        if (const auto* tag = value.getType()->getAsTagDecl()) entry.fact.declaration = decl_ref_of(tag);
+        if (const auto* tag = value.getType()->getAsTagDecl()) entry.fact.declaration = interner_.decl_ref_of(tag);
         // A pointer is at its pointee's name. A qualified type, whose
         // qualifiers Clang does not locate, extends its unqualified type's text.
         auto name = type_name_location(value);
@@ -666,7 +612,7 @@ public:
         if (const auto* lambda = idioms::inspect_lambda(call)) {
             auto entry = record{};
             entry.fact.source = binding_source::inspect;
-            entry.fact.type = type_ref_of(call->getType());
+            entry.fact.type = interner_.type_ref_of(call->getType());
             entry.fact.category = category_of(call);
             entry.fact.signature = call->getType().getCanonicalType().getAsString();
             entry.fact.text = "inspect => " + call->getType().getAsString();
@@ -677,11 +623,11 @@ public:
         auto entry = record{};
         const auto* function = call->getDirectCallee();
         entry.fact.source = idioms::is_as_function(function) ? binding_source::is_as : binding_source::call;
-        entry.fact.type = type_ref_of(call->getType());
+        entry.fact.type = interner_.type_ref_of(call->getType());
         entry.fact.category = category_of(call);
         auto who = std::string{};
         if (function) {
-            entry.fact.callee = callee_of(function, isa<CXXMemberCallExpr>(call), {}, object_of(call));
+            entry.fact.callee = interner_.callee_of(function, isa<CXXMemberCallExpr>(call), {}, object_of(call));
             who = function_text(function);
         }
         else if (call->isTypeDependent() || call->isValueDependent()) {
@@ -716,7 +662,7 @@ public:
         if (!whole || expression_ranges(whole->first, whole->second, keyword).empty()) return true;
         auto entry = record{};
         entry.fact.source = binding_source::expression;
-        entry.fact.type = type_ref_of(value->getType());
+        entry.fact.type = interner_.type_ref_of(value->getType());
         entry.fact.category = category_of(value);
         entry.fact.signature = value->getType().getCanonicalType().getAsString();
         entry.fact.text = std::string{value->getStmtClassName()} + " => " + value->getType().getAsString();
@@ -814,7 +760,7 @@ private:
         if (const auto* method = dyn_cast<CXXMethodDecl>(instantiation); method && method->getParent()->isLambda()) {
             location = method->getParent()->getBeginLoc();
         }
-        if (const auto at = offset(location)) {
+        if (const auto at = offsets_.offset(location)) {
             entry.offset = *at;
             pending_entities_.emplace_back(result_.contexts_.size(), *at);
         }
@@ -886,30 +832,15 @@ private:
         if (isa<TranslationUnitDecl>(declaration)) return false;
         const auto location = declaration->getLocation();
         if (location.isInvalid()) return false;
-        return !base_of(sources_.getFileID(sources_.getExpansionLoc(location)));
-    }
-
-    // Where the lowered file `file` begins in the whole, if it is one.
-    [[nodiscard]] auto base_of(FileID file) -> std::optional<std::uint32_t> {
-        const auto unit_file = unit_sources_.file_of(file);
-        if (!unit_file) return std::nullopt;
-        return *unit_file == 0 ? 0 : bases_[*unit_file - 1];
-    }
-
-    [[nodiscard]] auto offset(SourceLocation location) -> std::optional<std::uint32_t> {
-        if (location.isInvalid()) return std::nullopt;
-        const auto [file, at] = sources_.getDecomposedLoc(sources_.getFileLoc(location));
-        const auto base = base_of(file);
-        if (!base) return std::nullopt;
-        return *base + at;
+        return !offsets_.base_of(sources_.getFileID(sources_.getExpansionLoc(location)));
     }
 
     // The node's extent, when both ends are in one lowered file.
     [[nodiscard]] auto extent(SourceRange range) -> std::optional<std::pair<std::uint32_t, std::uint32_t>> {
         if (range.isInvalid()) return std::nullopt;
-        const auto begin = offset(range.getBegin());
+        const auto begin = offsets_.offset(range.getBegin());
         const auto last = sources_.getFileLoc(range.getEnd());
-        const auto end = offset(last);
+        const auto end = offsets_.offset(last);
         if (!begin || !end || *end < *begin ||
             sources_.getFileID(sources_.getFileLoc(range.getBegin())) != sources_.getFileID(last)) {
             return std::nullopt;
@@ -918,7 +849,7 @@ private:
     }
 
     auto add(record value, SourceLocation name, SourceRange range) -> void {
-        const auto at = offset(name);
+        const auto at = offsets_.offset(name);
         if (!at) return;
         value.at = *at;
         value.begin = *at;
@@ -978,9 +909,9 @@ private:
         if (!whole) return;
         auto entry = record{};
         entry.fact.source = binding_source::conversion;
-        entry.fact.type = type_ref_of(to);
+        entry.fact.type = interner_.type_ref_of(to);
         // The source's own type, not an alias's spelling, as `ssize()`'s `std::common_type_t<...>`.
-        entry.fact.from = type_ref_of(from.getCanonicalType().getUnqualifiedType());
+        entry.fact.from = interner_.type_ref_of(from.getCanonicalType().getUnqualifiedType());
         entry.fact.signature = to.getCanonicalType().getAsString();
         entry.fact.text = "conversion " + from.getAsString() + " => " + to.getAsString();
         entry.at = entry.begin = whole->first;
@@ -1000,10 +931,10 @@ private:
     auto add_name(const Expr* value, SourceLocation name, const ValueDecl* declaration) -> void {
         auto entry = record{};
         entry.fact.source = binding_source::name;
-        entry.fact.type = type_ref_of(value->getType());
+        entry.fact.type = interner_.type_ref_of(value->getType());
         entry.fact.category = category_of(value);
         entry.fact.resolved = declaration != nullptr;
-        if (declaration) entry.fact.declaration = decl_ref_of(declaration);
+        if (declaration) entry.fact.declaration = interner_.decl_ref_of(declaration);
         entry.fact.entity = declaration ? simple_name(declaration) : expression_name(value);
         const auto who = declaration ? declaration->getQualifiedNameAsString() : std::string{"<none>"};
         entry.fact.signature = who + "|" + value->getType().getCanonicalType().getAsString();
@@ -1044,7 +975,7 @@ private:
         const auto* construct = dyn_cast_or_null<CXXConstructExpr>(idioms::strip(initializer));
         if (!construct) construct = idioms::braced_construction(initializer);
         if (!construct || construct->isStdInitListInitialization()) return std::nullopt;
-        return callee_of(construct->getConstructor(), true, {});
+        return interner_.callee_of(construct->getConstructor(), true, {});
     }
 
     // The callee of the `bound_value<T>(x)` or `as<T>(x)` that a name a pattern binds is initialized with.
@@ -1052,16 +983,16 @@ private:
         const auto* call = dyn_cast_or_null<CallExpr>(idioms::strip(initializer));
         const auto* function = call ? call->getDirectCallee() : nullptr;
         if (!idioms::is_binding_function(function)) return std::nullopt;
-        return callee_of(function, false, {});
+        return interner_.callee_of(function, false, {});
     }
 
     auto add_construct(const Expr* value, const CXXConstructorDecl* constructor, TypeLoc written) -> void {
         auto entry = record{};
         entry.fact.source = binding_source::construct;
-        entry.fact.type = type_ref_of(value->getType());
+        entry.fact.type = interner_.type_ref_of(value->getType());
         entry.fact.category = category_of(value);
         entry.fact.resolved = constructor != nullptr || !value->isTypeDependent();
-        if (constructor) entry.fact.callee = callee_of(constructor, true, {});
+        if (constructor) entry.fact.callee = interner_.callee_of(constructor, true, {});
         const auto who = constructor ? function_text(constructor) : std::string{"<no constructor>"};
         entry.fact.signature = who + "|" + value->getType().getCanonicalType().getAsString();
         entry.fact.text = std::string{value->getStmtClassName()} + " " + who + " => " + value->getType().getAsString();
@@ -1093,9 +1024,9 @@ private:
         -> void {
         auto entry = record{};
         entry.fact.source = binding_source::operator_call;
-        entry.fact.type = type_ref_of(call->getType());
+        entry.fact.type = interner_.type_ref_of(call->getType());
         entry.fact.category = category_of(call);
-        entry.fact.callee = callee_of(function, false, {}, object_of(call));
+        entry.fact.callee = interner_.callee_of(function, false, {}, object_of(call));
         entry.fact.entity = simple_name(function);
         entry.fact.signature = function_text(function) + "|" + call->getType().getCanonicalType().getAsString();
         entry.fact.text = "operator " + function_text(function) + " => " + call->getType().getAsString();
@@ -1105,7 +1036,7 @@ private:
     auto add_ufcs(const CallExpr* call, const idioms::ufcs_parts& parts) -> void {
         auto entry = record{};
         entry.fact.source = binding_source::ufcs;
-        entry.fact.type = type_ref_of(call->getType());
+        entry.fact.type = interner_.type_ref_of(call->getType());
         entry.fact.category = category_of(call);
         if (!call->isTypeDependent() && !stack_.back().dependent) ++result_.ufcs_.first;
         if (call->isTypeDependent() || call->getDirectCallee() == nullptr) {
@@ -1125,7 +1056,7 @@ private:
                 const auto* receiver = dyn_cast_or_null<CallExpr>(idioms::strip(idioms::called(call)));
                 const auto* object = target.how == idioms::ufcs_decoder::form::member && receiver && receiver->getNumArgs() > 0
                     ? receiver->getArg(receiver->getNumArgs() - 1) : nullptr;
-                entry.fact.callee = callee_of(target.function, member, target.how, object);
+                entry.fact.callee = interner_.callee_of(target.function, member, target.how, object);
                 add_ufcs_conversions(call, target.call);
             }
             const auto who = target.function ? function_text(target.function) : "<" + target.failure + ">";
@@ -1134,7 +1065,7 @@ private:
                 category_name(category_of(call)) + (target.member.empty() ? "" : " via member " + target.member);
             entry.fact.entity = target.member.empty() ? simple_name(target.function) : target.member;
         }
-        const auto at = offset(ufcs_.name_location(parts));
+        const auto at = offsets_.offset(ufcs_.name_location(parts));
         if (!at) return;
         const auto whole = extent(call->getSourceRange());
         entry.at = *at;
@@ -1183,360 +1114,10 @@ private:
         return declaration->getQualifiedNameAsString() + "|" + type.getCanonicalType().getAsString();
     }
 
-    auto cpp2_qualified(const NamedDecl* declaration) -> std::string {
-        auto name = declaration->getQualifiedNameAsString();
-        for (auto at = name.find("cpp2::impl::"); at != std::string::npos; at = name.find("cpp2::impl::")) {
-            name.replace(at, 12, "cpp2::");
-        }
-        return name;
-    }
-
-    // Whether `value` names, through its aliases, a member type of a class
-    // that one of the class's `begin()` overloads returns.
-    auto names_iterator(QualType value) -> bool {
-        for (auto type = value.getNonReferenceType(); !type.isNull();) {
-            if (const auto* alias = type->getAs<TypedefType>()) {
-                const auto* named = alias->getDecl()->getCanonicalDecl();
-                if (const auto* record = dyn_cast<CXXRecordDecl>(named->getDeclContext())) {
-                    for (const auto* found : record->lookup(DeclarationName{&context_.Idents.get("begin")})) {
-                        const auto* method = dyn_cast<CXXMethodDecl>(found);
-                        const auto* returned = method ? method->getReturnType()->getAs<TypedefType>() : nullptr;
-                        if (returned && returned->getDecl()->getCanonicalDecl() == named) return true;
-                    }
-                }
-                type = alias->desugar();
-            }
-            else return false;
-        }
-        return false;
-    }
-
-    auto ownership_of(QualType value) -> ownership {
-        if (value.isNull() || value->isDependentType()) return ownership::unknown;
-        value = value.getCanonicalType().getNonReferenceType();
-        if (value->isPointerType() || value->isMemberPointerType() || value->isNullPtrType()) return ownership::pointer;
-        if (value->isScalarType()) return ownership::value;
-        if (const auto* array = context_.getAsArrayType(value)) return ownership_of(array->getElementType());
-        const auto* record = value->getAsCXXRecordDecl();
-        if (!record || !record->hasDefinition() || record->isLambda()) return ownership::unknown;
-        const auto attribute = shapes_.attribute(record);
-        if (attribute == gsl_category::owner) return ownership::owner;
-        if (attribute == gsl_category::pointer) return ownership::pointer;
-        auto result = ownership::value;
-        const auto join = [&](ownership part) {
-            if (part == ownership::pointer || part == ownership::unknown) result = ownership::unknown;
-            else if (part == ownership::owner && result == ownership::value) result = ownership::owner;
-        };
-        for (const auto& base : record->getDefinition()->bases()) join(ownership_of(base.getType()));
-        for (const auto* field : record->getDefinition()->fields()) {
-            join(field->getType()->isReferenceType() ? ownership::pointer : ownership_of(field->getType()));
-        }
-        return result;
-    }
-
-    auto type_ref_of(QualType value) -> std::optional<type_ref> {
-        if (value.isNull()) return std::nullopt;
-        const auto key = value.getAsOpaquePtr();
-        if (const auto found = types_.find(key); found != types_.end()) return found->second;
-        auto entry = clang_facts::type_entry{};
-        entry.info.cpp2 = cpp2_type_name(value, context_);
-        auto policy = PrintingPolicy{context_.getLangOpts()};
-        policy.SuppressTagKeyword = true;
-        entry.info.cpp1 = value.getAsString(policy);
-        const auto canonical = value.getCanonicalType();
-        entry.canonical = canonical.getAsString(policy);
-        entry.info.dependent = value->isDependentType();
-        entry.info.reference = canonical->isReferenceType();
-        const auto object = type_shape::held_type(canonical.getNonReferenceType());
-        entry.info.scalar = object->isScalarType();
-        entry.info.integral = object->isIntegralOrEnumerationType() && !object->isEnumeralType();
-        entry.info.is_signed = object->isSignedIntegerOrEnumerationType();
-        entry.info.pointer = object->isAnyPointerType();
-        entry.info.iterator = entry.info.pointer && names_iterator(value);
-        entry.info.is_const = object.isConstQualified();
-        entry.info.array = object->isArrayType();
-        entry.info.floating = object->isRealFloatingType();
-        entry.info.boolean = object->isBooleanType();
-        entry.info.plain_char = object->isSpecificBuiltinType(BuiltinType::Char_S) ||
-            object->isSpecificBuiltinType(BuiltinType::Char_U);
-        if (const auto* builtin = dyn_cast<BuiltinType>(object.getTypePtr());
-            builtin && (builtin->isInteger() || builtin->isFloatingPoint())) {
-            entry.info.bits = entry.info.boolean ? 1 : static_cast<std::uint32_t>(context_.getTypeSize(object));
-        }
-        if (const auto* tag = object->getAsTagDecl()) entry.info.declaration = decl_ref_of(tag);
-        if (const auto* enumeration = object->getAs<EnumType>()) {
-            if (const auto range = enumeration_range(*enumeration, context_)) {
-                std::tie(entry.info.enumeration_bits, entry.info.enumeration_signed) = *range;
-            }
-        }
-        entry.owns = ownership_of(value);
-        entry.unqualified = canonical.getUnqualifiedType().getAsString(policy);
-        entry.clang_type = key;
-        if (const auto* record = canonical.getNonReferenceType()->getAsCXXRecordDecl(); record && !record->isLambda()) {
-            entry.class_key = canonical.getNonReferenceType().getUnqualifiedType().getAsString(policy);
-        }
-        entry.info.refers = shapes_.refers(canonical);
-        entry.info.may_refer = shapes_.refers(canonical, true);
-        entry.info.holds = holds_of(object);
-        if (const auto* record = object->getAsCXXRecordDecl()) {
-            entry.info.attribute = shapes_.attribute(record);
-            entry.info.erases = shapes_.marks(record).erases;
-            entry.info.owner = entry.info.attribute == gsl_category::owner;
-            entry.info.inferred = shapes_.inferred(record);
-            entry.info.handle = (entry.info.owner || entry.info.inferred == gsl_category::owner) && shapes_.handle(record);
-        }
-        result_.types_.push_back(std::move(entry));
-        const auto reference = static_cast<type_ref>(result_.types_.size() - 1);
-        types_.emplace(key, reference);
-        // The type arguments and elements may name this type again.
-        auto arguments = std::vector<type_ref>{};
-        for (const auto argument : type_shape::type_arguments(object)) {
-            if (const auto found = type_ref_of(argument)) arguments.push_back(*found);
-        }
-        auto elements = std::vector<type_ref>{};
-        for (const auto element : elements_of(object)) {
-            if (const auto found = type_ref_of(element)) elements.push_back(*found);
-        }
-        auto pointee = std::optional<type_ref>{};
-        if (canonical->isReferenceType()) pointee = type_ref_of(canonical.getNonReferenceType());
-        else if (object->isPointerType() && !object->isFunctionPointerType()) pointee = type_ref_of(object->getPointeeType());
-        result_.types_[reference].info.arguments = std::move(arguments);
-        result_.types_[reference].info.elements = std::move(elements);
-        result_.types_[reference].info.pointee = pointee;
-        return reference;
-    }
-
-    // Records `overrider` as an overrider of what `method` overrides, and of what that overrides.
-    auto note_overrider(const CXXMethodDecl* method, const CXXMethodDecl* overrider) -> void {
-        for (const auto* overridden : method->overridden_methods()) {
-            auto& found = overriders_[overridden->getCanonicalDecl()];
-            const auto* canonical = overrider->getCanonicalDecl();
-            if (std::ranges::find(found, canonical, &std::pair<const FunctionDecl*, decl_ref>::first) != found.end()) continue;
-            found.emplace_back(canonical, *decl_ref_of(overrider));
-            note_overrider(overridden, overrider);
-        }
-    }
-
-
-    // What a list initializes in order (`type_info::elements`).
-    [[nodiscard]] auto elements_of(QualType value) -> std::vector<QualType> {
-        auto result = std::vector<QualType>{};
-        const auto* record = value->getAsCXXRecordDecl();
-        if (!record || !record->hasDefinition() || value->isDependentType()) return result;
-        record = record->getDefinition();
-        if (type_shape::in_library(record)) {
-            const auto name = record->getName();
-            if (name == "pair" || name == "tuple") return type_shape::type_arguments(value);
-            return result;
-        }
-        if (!record->isAggregate()) return result;
-        for (const auto& base : record->bases()) result.push_back(base.getType().getCanonicalType());
-        for (const auto* field : record->fields()) {
-            if (!field->isUnnamedBitField()) result.push_back(field->getType().getCanonicalType());
-        }
-        return result;
-    }
-
-    // `type_info::holds`.
-    auto holds_of(QualType value) -> bool {
-        if (value.isNull() || value->isDependentType()) return false;
-        value = type_shape::held_type(value.getCanonicalType());
-        if (const auto* array = context_.getAsArrayType(value)) {
-            const auto element = array->getElementType();
-            return element->isScalarType() ? !element->isPointerType() : holds_of(element);
-        }
-        const auto* record = value->getAsCXXRecordDecl();
-        if (!record || !record->hasDefinition() || record->isLambda()) return false;
-        record = record->getDefinition();
-        const auto attribute = shapes_.attribute(record);
-        if (attribute == gsl_category::owner || attribute == gsl_category::value) return true;
-        if (attribute == gsl_category::pointer) return false;
-        if (shapes_.inferred(record) == gsl_category::owner) return true;
-        if (type_shape::in_library(record) && !shapes_.iterator(record) && !type_shape::range(record)) return true;
-        return std::ranges::any_of(record->bases(), [&](const CXXBaseSpecifier& base) { return holds_of(base.getType()); }) ||
-            std::ranges::any_of(record->fields(), [&](const FieldDecl* field) {
-                return !field->getType()->isReferenceType() && holds_of(field->getType());
-            });
-    }
-
-    // One declaration per entity: a parameter of its function's definition,
-    // else the first declaration.
-    auto decl_ref_of(const Decl* declaration) -> std::optional<decl_ref> {
-        if (!declaration) return std::nullopt;
-        if (const auto* parameter = dyn_cast<ParmVarDecl>(declaration)) {
-            if (const auto* function = dyn_cast_or_null<FunctionDecl>(parameter->getDeclContext())) {
-                const auto* definition = function->getDefinition();
-                const auto index = parameter->getFunctionScopeIndex();
-                if (definition && index < definition->getNumParams()) declaration = definition->getParamDecl(index);
-            }
-        }
-        else declaration = declaration->getCanonicalDecl();
-        if (const auto found = decls_.find(declaration); found != decls_.end()) return found->second;
-        auto entry = decl_info{};
-        const auto* named = dyn_cast<NamedDecl>(declaration);
-        entry.qualified_name = named ? cpp2_qualified(named) : declaration->getDeclKindName();
-        auto location = declaration->getLocation();
-        if (const auto* function = dyn_cast<FunctionDecl>(declaration); function && function->getDefinition()) {
-            location = function->getDefinition()->getLocation();
-        }
-        // A static member defined after its class, as an `@enum`'s value.
-        if (const auto* variable = dyn_cast<VarDecl>(declaration);
-            variable && variable->isStaticDataMember() && variable->getDefinition()) {
-            location = variable->getDefinition()->getLocation();
-        }
-        const auto presumed = sources_.getPresumedLoc(sources_.getExpansionLoc(location));
-        if (presumed.isValid()) {
-            entry.file = presumed.getFilename();
-            entry.line = presumed.getLine();
-        }
-        if (const auto* parent = dyn_cast<TagDecl>(declaration->getDeclContext())) entry.parent = decl_ref_of(parent);
-        entry.field = isa<FieldDecl>(declaration);
-        if (const auto* bound = dyn_cast<BindingDecl>(declaration)) entry.element = element_of(bound);
-        if (const auto at = offset(location)) declarations_.emplace_back(result_.decls_.size(), *at);
-        result_.decls_.push_back(std::move(entry));
-        const auto reference = static_cast<decl_ref>(result_.decls_.size() - 1);
-        decls_.emplace(declaration, reference);
-        return reference;
-    }
-
-    // The member that a structured binding names.
-    static auto element_of(const BindingDecl* binding) -> std::string {
-        if (const auto* member = dyn_cast_or_null<MemberExpr>(idioms::strip(binding->getBinding()))) {
-            return member->getMemberDecl()->getNameAsString();
-        }
-        const auto* whole = dyn_cast_or_null<VarDecl>(binding->getDecomposedDecl());
-        if (whole == nullptr) return {};
-        const auto names = cast<DecompositionDecl>(whole)->bindings();
-        const auto index = std::ranges::find(names, binding) - names.begin();
-        const auto* record = whole->getType().getNonReferenceType()->getAsCXXRecordDecl();
-        if (record && record->isInStdNamespace() && record->getIdentifier() && record->getName() == "pair") {
-            return index == 0 ? "first" : "second";
-        }
-        return "get<" + std::to_string(index) + ">";
-    }
-
-    // The type of the `value_type` that `record` or a base of it declares.
-    auto value_type_of(const CXXRecordDecl* record) -> std::optional<type_ref> {
-        if (record == nullptr || !record->hasDefinition()) return std::nullopt;
-        record = record->getDefinition();
-        for (const auto* found : record->lookup(&context_.Idents.get("value_type"))) {
-            if (const auto* alias = dyn_cast<TypedefNameDecl>(found)) return type_ref_of(alias->getUnderlyingType());
-        }
-        for (const auto& base : record->bases()) {
-            if (auto found = value_type_of(base.getType()->getAsCXXRecordDecl())) return found;
-        }
-        return std::nullopt;
-    }
-
     // The object of `call` when it calls a member function, or null.
     [[nodiscard]] static auto object_of(const CallExpr* call) -> const Expr* {
         if (const auto* member = dyn_cast<CXXMemberCallExpr>(call)) return member->getImplicitObjectArgument();
         return isa<CXXOperatorCallExpr>(call) && call->getNumArgs() > 0 ? call->getArg(0) : nullptr;
-    }
-
-    // The callee `function` of a call, and with `object`, the object of a member call, whether it may run an override.
-    auto callee_of(const FunctionDecl* function, bool member, std::optional<idioms::ufcs_decoder::form> how,
-                   const Expr* object = nullptr) -> std::uint32_t {
-        auto value = callee_info{};
-        value.function = *decl_ref_of(function);
-        value.member = member;
-        if (how) value.member = *how == idioms::ufcs_decoder::form::member;
-        const auto* pattern = function->getTemplateInstantiationPattern();
-        for (unsigned index = 0; index < function->getNumParams(); ++index) {
-            const auto* parameter = function->getParamDecl(index);
-            const auto* written = parameter;
-            // A pack's parameters are each passed as the pack is.
-            if (pattern && pattern->getNumParams() > 0) {
-                written = pattern->getParamDecl(std::min(index, pattern->getNumParams() - 1));
-                if (index >= pattern->getNumParams() || written->isParameterPack()) {
-                    written = pattern->getParamDecl(pattern->getNumParams() - 1);
-                }
-            }
-            value.parameters.push_back({.how = passing_of(written), .type = *type_ref_of(parameter->getType())});
-        }
-        // A rule names the class of the object the call is on, which may inherit the member.
-        const auto* object_class = [&]() -> const CXXRecordDecl* {
-            if (!object) return nullptr;
-            const auto type = object->IgnoreParenImpCasts()->getType();
-            return type->isPointerType() ? type->getPointeeType()->getAsCXXRecordDecl() : type->getAsCXXRecordDecl();
-        }();
-        const auto marks = shapes_.marks(function, object_class);
-        const auto mark = [&](const auto& indexes, bool parameter_info::* marked) {
-            for (const auto index : indexes) {
-                if (index < value.parameters.size()) value.parameters[index].*marked = true;
-            }
-        };
-        mark(marks.bound, &parameter_info::lifetimebound);
-        mark(marks.owning, &parameter_info::takes_ownership);
-        mark(marks.reinitialized, &parameter_info::reinitializes);
-        value.object_lifetimebound = marks.this_bound;
-        value.reinitializes_object = marks.reinitializes_this;
-        const auto* method = dyn_cast<CXXMethodDecl>(function);
-        const auto implicit_object = method && method->isImplicitObjectMemberFunction();
-        for (unsigned index = 0; index < value.parameters.size(); ++index) {
-            auto& captures = value.parameters[index].captured_by;
-            const auto by_object = [&] {
-                if (std::ranges::find(captures, parameter_info::captured_by_object) == captures.end()) {
-                    captures.push_back(parameter_info::captured_by_object);
-                }
-            };
-            if (implicit_object && std::ranges::find(marks.captured, index) != marks.captured.end()) by_object();
-            // Clang's own markings are not read: the default borrow rules write them.
-            const auto* capture = function->getParamDecl(index)->getAttr<LifetimeCaptureByAttr>();
-            if (!capture || capture->isImplicit()) continue;
-            // In a member function, 0 is the object and n the parameter n - 1.
-            for (const auto by : capture->params()) {
-                if (implicit_object && by == LifetimeCaptureByAttr::This) by_object();
-                else if (by >= (implicit_object ? 1 : 0)) captures.push_back(by - (implicit_object ? 1 : 0));
-            }
-        }
-        // A forwarding parameter of a member a rule marks as a whole makes an
-        // element of the object from its argument, unless the source marks a parameter.
-        const auto written = std::ranges::any_of(function->parameters(), [](const ParmVarDecl* parameter) {
-            const auto* capture = parameter->getAttr<LifetimeCaptureByAttr>();
-            return capture != nullptr && !capture->isImplicit();
-        });
-        const auto element = implicit_object && marks.captures && !written ? value_type_of(object_class) : std::nullopt;
-        for (auto& parameter : value.parameters) {
-            if (!element || parameter.how != passing::forward) continue;
-            if (parameter.captured_by.empty()) parameter.captured_by.push_back(parameter_info::captured_by_object);
-            parameter.captured_as = element;
-        }
-        value.invalidates = marks.effect == borrow_effect::lifetime_const ? invalidation::none
-            : marks.effect == borrow_effect::keeps_addresses              ? invalidation::positions
-            : marks.effect == borrow_effect::keeps_handles                ? invalidation::moves
-            : marks.effect == borrow_effect::invalidates                  ? invalidation::all
-                                                                          : invalidation::derived;
-        value.result = marks.result == borrow_result::positions ? result_borrow::positions
-            : marks.result == borrow_result::addresses          ? result_borrow::addresses
-            : marks.result == borrow_result::nothing            ? result_borrow::nothing
-                                                                : result_borrow::derived;
-        value.aliasing_index = marks.aliasing_index;
-        if (const auto* constructor = dyn_cast<CXXConstructorDecl>(function)) {
-            value.constructor = true;
-            for (unsigned index = 0; index < constructor->getNumParams(); ++index) {
-                value.parameters[index].may_keep = may_keep(shapes_, *constructor, index);
-            }
-        }
-        const FunctionDecl* definition = nullptr;
-        value.coroutine = function->hasBody(definition) && isa_and_nonnull<CoroutineBodyStmt>(definition->getBody());
-        value.pure = function->isPureVirtual();
-        if (implicit_object && !value.constructor) {
-            value.object = method->isConst() ? passing::in
-                : method->getRefQualifier() == RQ_RValue ? passing::move : passing::inout;
-            value.dispatched = dispatches(*method, object);
-            if (value.dispatched) {
-                const auto* parent = method->getParent();
-                value.overriders_known = method->hasAttr<FinalAttr>() || parent->hasAttr<FinalAttr>() ||
-                    base_of(sources_.getFileID(sources_.getExpansionLoc(parent->getLocation()))) == 0u;
-                dispatched_.emplace_back(result_.callees_.size(), method->getCanonicalDecl());
-            }
-        }
-        // Filled in when the callee's Cpp2 declaration is placed.
-        callee_functions_.push_back({result_.callees_.size(), value.function, function->getCanonicalDecl()});
-        result_.functions_.emplace(value.function, function);
-        result_.callees_.push_back(std::move(value));
-        return static_cast<std::uint32_t>(result_.callees_.size() - 1);
     }
 
     // The `expression` and `call` ranges of the output bytes [begin, end),
@@ -1717,22 +1298,10 @@ private:
             }
             return range.node;
         };
-        for (const auto& [index, at] : declarations_) result_.decls_[index].cpp2 = owner(at);
-        const auto context_of = [&](const FunctionDecl* declaration) {
+        interner_.place(owner, [&](const FunctionDecl* declaration) {
             const auto found = function_contexts_.find(declaration);
             return found != function_contexts_.end() ? found->second : pattern_context;
-        };
-        for (const auto& [index, function, declaration] : callee_functions_) {
-            result_.callees_[index].cpp2_declaration = result_.decls_[function].cpp2;
-            result_.callees_[index].context = context_of(declaration);
-        }
-        for (const auto& [index, method] : dispatched_) {
-            const auto found = overriders_.find(method);
-            if (found == overriders_.end()) continue;
-            for (const auto& [overrider, reference] : found->second) {
-                result_.callees_[index].overriders.push_back({result_.decls_[reference].cpp2, context_of(overrider)});
-            }
-        }
+        });
         for (const auto& [index, at] : pending_entities_) {
             const auto found = tree_.up(tree_.innermost(at), [](const lowered_range& range) {
                 return range.node.kind == node_kind::declaration;
@@ -1761,16 +1330,14 @@ private:
     ASTContext& context_;
     const SourceManager& sources_;
     const lowered_unit& unit_;
-    unit_sources unit_sources_;
+    unit_offsets offsets_;
     // The lowered files one after another, when there are headers.
     std::optional<lowered_file> combined_;
     const lowered_file& lowered_;
     range_tree tree_;
-    // Where each header begins in the whole.
-    std::vector<std::uint32_t> bases_;
     clang_facts& result_;
     idioms::ufcs_decoder ufcs_;
-    type_shape shapes_;
+    fact_interner interner_;
     std::vector<frame> stack_{{pattern_context, false}};
     std::set<const Decl*> visited_;
     std::set<const VarDecl*> seen_variables_;
@@ -1780,108 +1347,10 @@ private:
     unsigned pack_depth_ = 0;
     // The UFCS calls whose function a member hides, and where the lambda around each begins.
     std::vector<record> records_;
-    std::unordered_map<const void*, type_ref> types_;
-    // `type_info::inferred` of each class inferred.
-    std::unordered_map<const Decl*, decl_ref> decls_;
-    std::vector<std::pair<std::size_t, std::uint32_t>> declarations_;
-    struct callee_function final {
-        std::size_t index = 0;
-        decl_ref function{};
-        const FunctionDecl* declaration = nullptr;
-    };
-    std::vector<callee_function> callee_functions_;
-    // The callees that are virtual functions, by their canonical declarations.
-    std::vector<std::pair<std::size_t, const CXXMethodDecl*>> dispatched_;
-    // The overriders of each virtual function that the translation defines,
-    // with their declarations, by canonical declaration.
-    std::unordered_map<const CXXMethodDecl*, std::vector<std::pair<const FunctionDecl*, decl_ref>>> overriders_;
     // The context of each function that is one of its own, by canonical declaration.
     std::unordered_map<const FunctionDecl*, context_id> function_contexts_;
     std::vector<std::pair<std::size_t, std::uint32_t>> pending_entities_;
 };
-
-auto clang_facts::class_key(type_ref value) const -> const std::string& { return types_.at(value).class_key; }
-
-auto clang_facts::members(type_ref value) const -> std::vector<class_member> {
-    auto result = std::vector<class_member>{};
-    const auto& entry = types_.at(value);
-    if (context_ == nullptr || entry.class_key.empty()) return result;
-    const auto type = QualType::getFromOpaquePtr(entry.clang_type).getCanonicalType().getNonReferenceType();
-    const auto* record = type->getAsCXXRecordDecl();
-    if (record == nullptr || !record->hasDefinition()) return result;
-    // A base's member of a name the class or a nearer base declares is hidden.
-    auto hidden = std::set<std::string>{};
-    auto searched = std::vector<std::pair<const CXXRecordDecl*, bool>>{{record->getDefinition(), true}};
-    auto seen = std::set<const CXXRecordDecl*>{};
-    const auto spelled = [&](QualType written) { return cpp2_type_name(written, *context_); };
-    const auto describe = [&](const FunctionDecl& function, class_member& member) {
-        constexpr std::string_view names[] = {"in", "inout", "out", "move", "forward", "copy"};
-        member.detail = "(";
-        for (const auto* parameter : function.parameters()) {
-            const auto passing = std::string{names[static_cast<std::size_t>(passing_of(parameter))]};
-            const auto type = spelled(parameter->getType());
-            if (member.detail.size() > 1) member.detail += ", ";
-            member.detail += passing + " " + type;
-            // A library's reserved name reads without its underscores: `n` for `__n`.
-            const auto name = parameter->getName().ltrim('_');
-            member.parameters.push_back(passing + " " + (name.empty() ? "_" : name.str()) +
-                                        (parameter->isParameterPack() ? "...: " : ": ") + type);
-        }
-        member.detail += ")";
-        if (function.getReturnType()->isVoidType()) return;
-        member.result = spelled(function.getReturnType());
-        member.detail += " -> " + member.result;
-    };
-    for (auto index = std::size_t{0}; index < searched.size(); ++index) {
-        const auto [current, accessible] = searched[index];
-        if (!seen.insert(current).second) continue;
-        auto names = std::set<std::string>{};
-        for (const auto* declaration : current->decls()) {
-            const auto* named = dyn_cast<NamedDecl>(declaration);
-            if (named == nullptr || named->isImplicit()) continue;
-            const auto* function = dyn_cast<FunctionDecl>(named);
-            if (const auto* pattern = dyn_cast<FunctionTemplateDecl>(named)) function = pattern->getTemplatedDecl();
-            if (isa_and_nonnull<CXXConstructorDecl>(function)) {
-                if (index > 0 || function->isDeleted()) continue;
-                auto member = class_member{.name = record->getName().str(), .of = class_member::kind::constructor};
-                member.is_public = named->getAccess() == AS_public;
-                describe(*function, member);
-                member.result.clear();
-                result.push_back(std::move(member));
-                continue;
-            }
-            if (named->getIdentifier() == nullptr) continue;
-            auto member = class_member{.name = named->getName().str()};
-            if (hidden.contains(member.name)) continue;
-            if (const auto* field = dyn_cast<FieldDecl>(named)) member.detail = spelled(field->getType());
-            else if (const auto* variable = dyn_cast<VarDecl>(named)) {
-                member.detail = spelled(variable->getType());
-                member.is_static = true;
-            }
-            else if (const auto* method = dyn_cast_or_null<CXXMethodDecl>(function)) {
-                member.of = class_member::kind::function;
-                describe(*method, member);
-                member.is_static = method->isStatic();
-            }
-            else if (isa<TypeDecl, TypeAliasTemplateDecl, ClassTemplateDecl>(named)) {
-                if (isa<CXXRecordDecl>(named) && cast<CXXRecordDecl>(named)->isInjectedClassName()) continue;
-                member.of = class_member::kind::type;
-            }
-            else continue;
-            member.is_public = accessible && named->getAccess() == AS_public;
-            names.insert(member.name);
-            result.push_back(std::move(member));
-        }
-        hidden.insert(names.begin(), names.end());
-        for (const auto& base : current->bases()) {
-            const auto* found = base.getType()->getAsCXXRecordDecl();
-            if (found != nullptr && found->hasDefinition()) {
-                searched.emplace_back(found->getDefinition(), accessible && base.getAccessSpecifier() == AS_public);
-            }
-        }
-    }
-    return result;
-}
 
 auto bind_facts(const lowered_unit& lowered, ASTContext& context) -> std::unique_ptr<clang_facts> {
     auto result = std::make_unique<clang_facts>();

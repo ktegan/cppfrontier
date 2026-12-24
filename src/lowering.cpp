@@ -28,7 +28,6 @@
 #include "generated_members.hpp"
 #include "mentions.hpp"
 #include "no_return.hpp"
-#include "operator_calls.hpp"
 #include "parser_context.hpp"
 #include "source_nodes.hpp"
 
@@ -650,7 +649,7 @@ auto render_default_argument(const parsed_expression& text, const type_id& type,
     const auto holds = [&](std::string_view text) {
         return result.find(text) != std::string::npos;
     };
-    if (holds("CPP2_UFCS") || holds("__cpp2_function_expression_")) return "(" + result + ")";
+    if (holds("CPP2_UFCS") || holds(function_expression_prefix)) return "(" + result + ")";
     return result;
 }
 
@@ -1980,15 +1979,15 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         }
         const auto condition = render_cpp1_expression(form.condition,
                                                       text_options_for(text_key::part::condition));
-        auto compact = condition;
-        std::erase_if(compact, [](char value) { return value == ' '; });
         // An else-if continues the enclosing `} else ` line. `if consteval` and
         // `if !consteval` take no parentheses, and their else is a compound
         // statement.
-        const auto is_consteval = compact == "consteval" || compact == "!consteval";
+        const auto& tokens = form.condition.tree().tokens;
+        const auto is_consteval = !tokens.empty() && tokens.size() <= 2 &&
+            tokens.back().text == "consteval" && (tokens.size() == 1 || tokens.front().text == "!");
         output += (form.is_else_if ? std::string{} : indent) + "if " +
             (form.is_constexpr ? "constexpr " : "") +
-            (is_consteval ? compact
+            (is_consteval ? std::string{tokens.size() == 2 ? "!consteval" : "consteval"}
                           : "(" + breaks_before(statement, form.condition) + condition + ")") +
             " {\n";
         auto then_options = expression_options;
