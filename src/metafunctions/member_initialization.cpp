@@ -354,20 +354,7 @@ auto apply_member_initialization(const ir_program& program, const alias_names& a
     }
     // A constructor inherited by `using B::operator=;` or `using B::B;` sets
     // only the bases, so each data member needs a default initializer.
-    const auto inherits = std::find_if(type.members.begin(), type.members.end(),
-        [](const ir_declaration& member) {
-            if (member.scope != declaration_scope::type_scope) return false;
-            auto name = std::string_view{member.using_name};
-            if (name.ends_with("::operator=")) return true;
-            const auto last = name.rfind("::");
-            if (last == std::string_view::npos) return false;
-            const auto constructor = name.substr(last + 2);
-            name = name.substr(0, last);
-            if (name.ends_with('>')) name = name.substr(0, name.find('<'));
-            const auto previous = name.rfind("::");
-            return name.substr(previous == std::string_view::npos ? 0 : previous + 2) ==
-                constructor;
-        });
+    const auto inherits = std::ranges::find_if(type.members, inherits_constructors);
     if (inherits != type.members.end()) {
         for (const auto* object : objects) {
             if (is_base_member(*object) || !object->body.empty() || object->is_generated ||

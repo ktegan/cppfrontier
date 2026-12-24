@@ -18,6 +18,10 @@ namespace cppfrontier::reflection_detail {
 [[nodiscard]] auto names_own_type(const ir_program& program, const ir_declaration& type,
                                   const ir_declaration* parent, const type_id& value) -> bool;
 
+// Whether `declaration` inherits the constructors of a base, as
+// `using B::operator=;` or `using B::B;`, and so declares no `B`.
+[[nodiscard]] auto inherits_constructors(const ir_declaration& declaration) -> bool;
+
 // What keeps a data member of type `type` from being assigned: `const`, or a
 // type that is visibly a reference; empty when it can be.
 [[nodiscard]] auto unassignable_kind(const type_id& type) -> std::string_view;

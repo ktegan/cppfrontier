@@ -1,6 +1,7 @@
 #include "type_lookup.hpp"
 
 #include "../chain.hpp"
+#include "../cpp1_text.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -119,7 +120,7 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
     };
     const auto declares = [](const ir_declaration& candidate, std::string_view name) {
         return candidate.kind == declaration_kind::using_declaration
-            ? candidate.using_name.ends_with("::" + std::string{name})
+            ? detail::simple_name(candidate.using_name) == name && !inherits_constructors(candidate)
             : candidate.name == name;
     };
     // `name` as declared in the members of the namespace `prefix` (or of a
@@ -224,7 +225,7 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
             value_parent,
             parse_type(value.kind == declaration_kind::using_declaration ? value.using_name
                                                                          : value.alias.source()),
-            false, followed);
+            keep_alias && value.kind == declaration_kind::using_declaration, followed);
     };
     const auto through_using = [&](scope value) {
         if (value.size() != 1) return value;
@@ -256,6 +257,18 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
     return alias.alias.empty() || keep_alias ? &alias : named(alias);
 }
 
+}
+
+auto inherits_constructors(const ir_declaration& declaration) -> bool {
+    if (declaration.kind != declaration_kind::using_declaration ||
+        declaration.scope != declaration_scope::type_scope) {
+        return false;
+    }
+    const auto constructor = detail::simple_name(declaration.using_name);
+    if (constructor == "operator=") return true;
+    auto base = detail::qualifier_name(declaration.using_name);
+    if (base.ends_with('>')) base = base.substr(0, base.find('<'));
+    return !base.empty() && detail::simple_name(base) == constructor;
 }
 
 auto names_own_type(const ir_program& program, const ir_declaration& type,

@@ -1791,3 +1791,24 @@ TEST_CASE("a base is a class type", "[reflection][bases][diagnostics][hunt]") {
         "b: type = { }\nd: type = { this: b; this: std::vector<int>; }\n");
     CHECK_FALSE(valid.has_errors());
 }
+
+TEST_CASE("a using-declaration hides no base or alias from the metafunctions", "[reflection]") {
+    const auto codes = [](const std::string& source) {
+        auto found = std::vector<std::string>{};
+        for (const auto& issue : cppfrontier::translator{}.translate_source(source).diagnostics) found.push_back(issue.code);
+        return found;
+    };
+    const auto unassignable = std::vector<std::string>{"generated-assignment-member"};
+    // One that inherits the constructors of `B` declares no `B`.
+    for (const auto* use : {"", "using B::B;", "using B::operator=;"}) {
+        INFO(use);
+        CHECK(codes(std::string{"B: type = { operator=: (out this) = { } operator=: (out this, move that) = { } }\n"
+                                "E: @copyable type = { this: B = (); "} + use + " }\n") == unassignable);
+    }
+    // One of an alias names what the alias does.
+    for (const auto* use : {"Ref: type == detail::Ref;", "using detail::Ref;", "using detail::_;"}) {
+        INFO(use);
+        CHECK(codes(std::string{"lib: namespace = {\n    detail: namespace = { Ref: type == cpp1_ref<int>; }\n    "} + use +
+                    "\n    H: @copyable type = { r: Ref; operator=: (out this, x: Ref) = { r = x; } }\n}\n") == unassignable);
+    }
+}
