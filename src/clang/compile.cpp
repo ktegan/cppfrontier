@@ -94,10 +94,10 @@ auto decision_rounds(decisions first,
     }
     if (result.decided.at_bound()) {
         result.compiled.diagnostics.push_back(
-            {.code = "decision-round-bound", .severity = diagnostic_severity::warning,
-             .message = "the decision round reached its bound of " + std::to_string(max_rounds) +
+            {{.code = "decision-round-bound", .severity = diagnostic_severity::warning,
+              .message = "the decision round reached its bound of " + std::to_string(max_rounds) +
                  " parses: every last use is unmoved and every function "
-                 "expression whose body may change a capture is mutable"});
+                 "expression whose body may change a capture is mutable"}});
     }
     return result;
 }

@@ -67,7 +67,9 @@ auto traits_with(const ASTContext& context, const std::string& name) -> std::vec
 
 // Whether several implementations of a trait match a type.
 auto is_implemented_repeatedly(const clang_report_group& group) -> bool {
-    return note_with(group, "call to '__cpp2_implements' is ambiguous") != nullptr;
+    return std::ranges::any_of(group.notes, [](const clang_report& note) {
+        return note.message.find("call to '__cpp2_implements' is ambiguous") != std::string::npos;
+    });
 }
 
 }

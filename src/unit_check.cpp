@@ -12,8 +12,34 @@
 
 namespace cppfrontier {
 
-auto drop_restated(std::vector<diagnostic>& compiled, const std::vector<diagnostic>& typed,
-                   const ir_program& program) -> void {
+namespace {
+
+// Whether `rule` is the one that the typed check with `code` reports by its own rules.
+auto restates(std::string_view code, clang_rule rule) -> bool {
+    switch (rule) {
+    case clang_rule::narrowing: return code == "narrowing-assignment";
+    case clang_rule::empty_return: return code == "try-operator-return-type";
+    case clang_rule::address_comparison: return code == "pointer-string-comparison";
+    case clang_rule::ignored_result: return code == "typed-throws-ignored";
+    case clang_rule::shift_count: return code == "shift-count";
+    case clang_rule::division_by_zero: return code == "division-by-zero";
+    case clang_rule::pure_virtual_call: return code == "pure-virtual-call";
+    case clang_rule::returned_address: 
+        return code == "escaping-borrow" || code == "owned-address-return" || code == "dangling-view";
+    case clang_rule::dangling: return code == "dangling-view";
+    case clang_rule::other: return false;
+    }
+    return false;
+}
+
+auto within(const source_span& outer, const source_position& at) -> bool {
+    return outer.begin <= at && at <= outer.end;
+}
+
+}
+
+auto with_typed(std::vector<compiled_diagnostic> compiled, const std::vector<diagnostic>& typed,
+                const ir_program& program) -> std::vector<diagnostic> {
     // The functions that hold a typed error, by where they begin.
     auto functions = std::vector<source_span>{};
     if (!typed.empty()) {
@@ -24,64 +50,38 @@ auto drop_restated(std::vector<diagnostic>& compiled, const std::vector<diagnost
     const auto in_copy = [&](const diagnostic& error, const diagnostic& value) {
         return value.severity == diagnostic_severity::error &&
             std::ranges::any_of(functions, [&](const source_span& function) {
-                return function.begin == value.span.begin && function.begin <= error.span.begin &&
-                    error.span.end <= function.end;
+                return function.begin == value.span.begin && within(function, error.span.begin) &&
+                    within(function, error.span.end);
             });
     };
-    const auto restates = [](std::string_view typed_code, std::string_view code) {
-        if (typed_code == "mixed-sign-comparison") return code == typed_code;
-        // Clang's -Wdangling: "object backing the pointer 'a' will be destroyed ...".
-        if (typed_code == "dangling-view") return code == "compiler-warning";
-        return typed_code == "narrowing-assignment" && (code == "narrowing-conversion" || code == "compiler-warning");
+    const auto placed_alike = [&](const diagnostic& error, const compiled_diagnostic& value) {
+        const auto at = value.span.begin;
+        switch (value.rule) {
+        // Clang reports the early return of a `?` at the start of its operand.
+        case clang_rule::empty_return: return at.line == error.span.begin.line && at <= error.span.begin;
+        // Clang places these at the operator or the call, on the line of the typed error.
+        case clang_rule::address_comparison:
+        case clang_rule::ignored_result:
+        case clang_rule::shift_count:
+        case clang_rule::division_by_zero:
+        case clang_rule::pure_virtual_call: return at.line == error.span.begin.line;
+        case clang_rule::returned_address: return within(error.span, at);
+        default: return within(error.span, at) || in_copy(error, value);
+        }
     };
-    // Clang reports the early return of a `?` at the start of its operand,
-    // "cannot return 'std::nullopt_t' from ...".
-    const auto restates_try = [](const diagnostic& error, const diagnostic& value) {
-        return error.code == "try-operator-return-type" && value.code == "return-conversion" &&
-            value.span.begin.line == error.span.begin.line && value.span.begin <= error.span.begin &&
-            (value.message.starts_with("cannot return 'std::nullopt_t'") ||
-             value.message.starts_with("cannot return 'std::unexpected<"));
-    };
-    // Clang's -Wstring-compare and -Wdeprecated-array-compare, placed at the operator.
-    const auto restates_comparison = [](const diagnostic& error, const diagnostic& value) {
-        return error.code == "pointer-string-comparison" && value.code == "compiler-warning" &&
-            value.span.begin.line == error.span.begin.line &&
-            (value.message.starts_with("result of comparison against a string literal") ||
-             value.message.starts_with("comparison between two arrays"));
-    };
-    // Clang's -Wunused-result.
-    const auto restates_ignored = [](const diagnostic& error, const diagnostic& value) {
-        return error.code == "typed-throws-ignored" && value.code == "compiler-warning" &&
-            value.span.begin.line == error.span.begin.line &&
-            value.message.starts_with("ignoring return value");
-    };
-    // Clang's -Wshift-count-*, also of a compound shift, -Wdivision-by-zero
-    // and -Wcall-to-pure-virtual-from-ctor-dtor, placed at the operator or
-    // the call, on the line of the translator's rule.
-    const auto restates_undefined = [](const diagnostic& error, const diagnostic& value) {
-        return (error.code == "shift-count" || error.code == "division-by-zero" ||
-                error.code == "pure-virtual-call") &&
-            (value.code == "undefined-behavior" ||
-             (error.code == "shift-count" && value.code == "compiler-warning")) &&
-            value.span.begin.line == error.span.begin.line;
-    };
-    std::erase_if(compiled, [&](const diagnostic& value) {
-        return std::ranges::any_of(typed, [&](const diagnostic& error) {
-            return error.severity == diagnostic_severity::error &&
-                ((restates(error.code, value.code) &&
-                  ((error.span.begin <= value.span.begin && value.span.begin <= error.span.end) ||
-                   in_copy(error, value))) ||
-                 restates_try(error, value) || restates_comparison(error, value) || restates_ignored(error, value) || restates_undefined(error, value));
+    auto result = std::vector<diagnostic>{};
+    for (auto& value : compiled) {
+        const auto restated = std::ranges::any_of(typed, [&](const diagnostic& error) {
+            // The runtime's assertion has the typed check's own code.
+            const auto same = restates(error.code, value.rule) ||
+                (error.code == "mixed-sign-comparison" && value.code == error.code);
+            return error.severity == diagnostic_severity::error && same && placed_alike(error, value);
         });
-    });
-    // Clang's -Wreturn-stack-address of a return that a typed check reports.
-    std::erase_if(compiled, [&](const diagnostic& value) {
-        return value.code == "owned-address-return" && std::ranges::any_of(typed, [&](const diagnostic& error) {
-            return (error.code == "escaping-borrow" || error.code == "owned-address-return") &&
-                error.severity == diagnostic_severity::error && error.span.begin <= value.span.begin &&
-                value.span.begin <= error.span.end;
-        });
-    });
+        if (!restated) result.push_back(std::move(value));
+    }
+    result.insert(result.end(), typed.begin(), typed.end());
+    std::ranges::stable_sort(result, compare_by_source);
+    return result;
 }
 
 auto session_options_of(const translation_options& options) -> clang_session_options {
@@ -120,13 +120,6 @@ auto run_typed_checks(const facts& types, std::span<const translation_result* co
                    {checked.program, scopes, checked.tokens, checked.options, &known[file], &unit}, result[file]);
     }
     return result;
-}
-
-auto add_typed_diagnostics(std::vector<diagnostic>& compiled, const std::vector<diagnostic>& typed,
-                           const ir_program& program) -> void {
-    drop_restated(compiled, typed, program);
-    compiled.insert(compiled.end(), typed.begin(), typed.end());
-    std::ranges::stable_sort(compiled, compare_by_source);
 }
 
 }

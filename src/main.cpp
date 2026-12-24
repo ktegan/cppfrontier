@@ -372,19 +372,16 @@ auto compile_translation(const command_line& values, const clang_session& sessio
     outcome.unmoved = decided.decided.unmoved().size();
     outcome.made_mutable = decided.decided.mutable_lambdas().size();
     auto& compiled = decided.compiled;
-    add_typed_diagnostics(compiled.diagnostics, typed.front(), translation.program);
     compiled.headers.resize(headers.size());
-    for (std::size_t index = 0; index < headers.size(); ++index) {
-        add_typed_diagnostics(compiled.headers[index], typed[index + 1], header_result(index).program);
-    }
     const auto error = [](const diagnostic& value) { return value.severity == diagnostic_severity::error; };
     outcome.failed = !compiled.compiled ||
         std::ranges::any_of(typed, [&](const auto& list) { return std::ranges::any_of(list, error); });
-    for (const auto& issue : compiled.diagnostics) {
+    for (const auto& issue : with_typed(std::move(compiled.diagnostics), typed.front(), translation.program)) {
         (outcome.failed ? issues : warnings).push_back(diagnostic_text(input.name, issue, values.colon_errors));
     }
     for (std::size_t index = 0; index < compiled.headers.size(); ++index) {
-        for (const auto& issue : compiled.headers[index]) {
+        for (const auto& issue : with_typed(std::move(compiled.headers[index]), typed[index + 1],
+                                            header_result(index).program)) {
             (outcome.failed ? issues : warnings)
                 .push_back(diagnostic_text(translation.headers[index], issue, values.colon_errors));
         }

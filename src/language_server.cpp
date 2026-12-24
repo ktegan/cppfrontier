@@ -395,14 +395,12 @@ struct language_server::state final {
         });
         if (!checked) return {};
         auto& compiled = checked->compiled;
-        result.diagnostics = std::move(compiled.diagnostics);
-        add_typed_diagnostics(result.diagnostics, typed.front(), translations.front()->program);
+        result.diagnostics = with_typed(std::move(compiled.diagnostics), typed.front(), translations.front()->program);
         for (const auto& other : compiled.elsewhere) result.diagnostics.push_back(placed(other, value.path));
         std::stable_sort(result.diagnostics.begin(), result.diagnostics.end(), compare_by_source);
         compiled.headers.resize(value.header_paths.size());
         for (auto index = std::size_t{0}; index < value.header_paths.size(); ++index) {
-            auto& list = compiled.headers[index];
-            add_typed_diagnostics(list, typed[index + 1], translations[index + 1]->program);
+            auto list = with_typed(std::move(compiled.headers[index]), typed[index + 1], translations[index + 1]->program);
             if (!list.empty()) result.headers[value.header_paths[index]] = std::move(list);
         }
         if (whole && !checked->decided.at_bound()) {

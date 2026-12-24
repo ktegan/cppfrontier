@@ -120,63 +120,63 @@ TEST_CASE("an assigned literal is checked against the target's type",
     CHECK(found[0].message.starts_with("'300' does not fit in x, of type u8 (0 to 255)"));
 }
 
+namespace {
+
+auto at(std::uint32_t line, std::uint32_t column) -> cppfrontier::source_span {
+    return {{line, column}, {line, column}};
+}
+
+auto of_clang(std::string code, cppfrontier::source_span span, cppfrontier::clang_rule rule)
+    -> cppfrontier::compiled_diagnostic {
+    return {{.code = std::move(code), .severity = cppfrontier::diagnostic_severity::warning, .span = span}, rule};
+}
+
+}
+
 TEST_CASE("Clang's diagnostics that restate a typed error at its place are dropped", "[operand-types]") {
-    using cppfrontier::diagnostic;
-    const auto at = [](std::uint32_t line, std::uint32_t column) {
-        return cppfrontier::source_span{{line, column}, {line, column}};
-    };
-    auto typed = std::vector<diagnostic>{
+    using cppfrontier::clang_rule;
+    const auto typed = std::vector<cppfrontier::diagnostic>{
         {.code = "mixed-sign-comparison", .span = {{1, 5}, {1, 10}}},
-        {.code = "narrowing-assignment", .span = {{2, 9}, {2, 13}}}};
-    auto compiled = std::vector<diagnostic>{
-        {.code = "mixed-sign-comparison", .span = at(1, 5)},
-        {.code = "mixed-sign-comparison", .span = at(3, 5)},
-        {.code = "narrowing-conversion", .span = at(2, 10)},
-        {.code = "compiler-warning", .severity = cppfrontier::diagnostic_severity::warning, .span = at(2, 10)},
-        {.code = "compiler-warning", .severity = cppfrontier::diagnostic_severity::warning, .span = at(1, 6)}};
-    cppfrontier::drop_restated(compiled, typed, {});
-    REQUIRE(compiled.size() == 2);
-    CHECK(compiled[0].span == at(3, 5));
-    CHECK(compiled[1].span == at(1, 6));
+        {.code = "narrowing-assignment", .span = {{2, 9}, {2, 13}}},
+        {.code = "shift-count", .span = {{4, 9}, {4, 13}}}};
+    const auto found = cppfrontier::with_typed(
+        {of_clang("mixed-sign-comparison", at(1, 5), clang_rule::other),
+         of_clang("compiler-warning", at(1, 6), clang_rule::narrowing),
+         of_clang("narrowing-conversion", at(2, 10), clang_rule::narrowing),
+         of_clang("compiler-warning", at(2, 10), clang_rule::narrowing),
+         of_clang("compiler-warning", at(2, 11), clang_rule::other),
+         of_clang("mixed-sign-comparison", at(3, 5), clang_rule::other),
+         of_clang("undefined-behavior", at(4, 2), clang_rule::shift_count),
+         of_clang("undefined-behavior", at(4, 3), clang_rule::division_by_zero)},
+        typed, {});
+    auto places = std::vector<cppfrontier::source_span>{};
+    for (const auto& value : found) places.push_back(value.span);
+    CHECK(places == std::vector{typed[0].span, at(1, 6), typed[1].span, at(2, 11), at(3, 5), at(4, 3), typed[2].span});
 }
 
 TEST_CASE("Clang's error at a `?`'s early return gives way to the typed return-type error",
           "[operand-types][try-operator]") {
-    using cppfrontier::diagnostic;
-    const auto at = [](std::uint32_t line, std::uint32_t column) {
-        return cppfrontier::source_span{{line, column}, {line, column}};
-    };
-    auto typed = std::vector<diagnostic>{{.code = "try-operator-return-type", .span = at(6, 18)}};
-    auto compiled = std::vector<diagnostic>{
-        {.code = "return-conversion", .span = at(6, 5),
-         .message = "cannot return 'std::nullopt_t' from a function whose return type is 'int'"},
-        {.code = "return-conversion", .span = at(6, 5),
-         .message = "cannot return 'std::unexpected<int>' from a function whose return type is 'int'"},
-        {.code = "return-conversion", .span = at(4, 5),
-         .message = "cannot return 'std::nullopt_t' from a function whose return type is 'int'"},
-        {.code = "return-conversion", .span = at(6, 5),
-         .message = "cannot return 'const char *' from a function whose return type is 'int'"}};
-    cppfrontier::drop_restated(compiled, typed, {});
-    REQUIRE(compiled.size() == 2);
-    CHECK(compiled[0].span == at(4, 5));
-    CHECK(compiled[1].message.starts_with("cannot return 'const char *'"));
+    using cppfrontier::clang_rule;
+    const auto found = cppfrontier::with_typed(
+        {of_clang("return-conversion", at(6, 5), clang_rule::empty_return),
+         of_clang("return-conversion", at(4, 5), clang_rule::empty_return),
+         of_clang("return-conversion", at(6, 6), clang_rule::other)},
+        {{.code = "try-operator-return-type", .span = at(6, 18)}}, {});
+    REQUIRE(found.size() == 3);
+    CHECK(found[0].span == at(4, 5));
+    CHECK(found[1].span == at(6, 6));
 }
 
 TEST_CASE("Clang's -Wreturn-stack-address of a return a typed error reports gives way to it",
           "[operand-types][invalidated-view]") {
-    using cppfrontier::diagnostic;
-    using cppfrontier::diagnostic_severity;
-    const auto at = [](std::uint32_t line, std::uint32_t column) {
-        return cppfrontier::source_span{{line, column}, {line, column}};
-    };
-    auto typed = std::vector<diagnostic>{
-        {.code = "escaping-borrow", .span = {{3, 1}, {3, 50}}},
-        {.code = "escaping-borrow", .severity = diagnostic_severity::warning, .span = {{5, 5}, {5, 14}}}};
-    auto compiled = std::vector<diagnostic>{
-        {.code = "owned-address-return", .severity = diagnostic_severity::warning, .span = at(3, 43)},
-        {.code = "owned-address-return", .severity = diagnostic_severity::warning, .span = at(5, 12)}};
-    cppfrontier::drop_restated(compiled, typed, {});
-    REQUIRE(compiled.size() == 1);
-    CHECK(compiled.front().span.begin.line == 5);
-    CHECK(typed.size() == 2);
+    using cppfrontier::clang_rule;
+    const auto found = cppfrontier::with_typed(
+        {of_clang("owned-address-return", at(3, 43), clang_rule::returned_address),
+         of_clang("owned-address-return", at(5, 12), clang_rule::returned_address)},
+        {{.code = "escaping-borrow", .span = {{3, 1}, {3, 50}}},
+         {.code = "escaping-borrow", .severity = cppfrontier::diagnostic_severity::warning, .span = {{5, 5}, {5, 14}}}},
+        {});
+    REQUIRE(found.size() == 3);
+    CHECK(found[0].code == "escaping-borrow");
+    CHECK(found[2].span == at(5, 12));
 }

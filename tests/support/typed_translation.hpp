@@ -30,7 +30,9 @@ inline auto translate_typed(const std::string& source, translation_options optio
         UNSCOPED_INFO("clang " << issue.line << ":" << issue.column << ": " << issue.message);
     }
     const auto files = std::array<const translation_result*, 1>{&result};
-    add_typed_diagnostics(result.diagnostics, run_typed_checks(*bound.facts, files, 1).front(), result.program);
+    const auto typed = run_typed_checks(*bound.facts, files, 1).front();
+    result.diagnostics.insert(result.diagnostics.end(), typed.begin(), typed.end());
+    std::ranges::stable_sort(result.diagnostics, compare_by_source);
     return result;
 }
 

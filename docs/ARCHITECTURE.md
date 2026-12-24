@@ -172,11 +172,11 @@ The project, its namespace, include paths and targets are named
   that `src/main.cpp` and `src/language_server.cpp` share: Clang's settings for
   the translation options (`session_options_of`), each header's lowered text as
   a file of the unit (`as_unit_file`), the typed checks of every file
-  (`run_typed_checks`), and their diagnostics among Clang's
-  (`add_typed_diagnostics`). `drop_restated` removes Clang's diagnostics that a
-  typed error restates at its place or in the function a metafunction generates from the one the
-  typed error is in, and Clang's `-Wreturn-stack-address` of a return that a
-  typed `escaping-borrow` or `owned-address-return` error reports.
+  (`run_typed_checks`), and their diagnostics among Clang's (`with_typed`),
+  without Clang's that a typed error restates at its place or in the function
+  a metafunction generates from the one the typed error is in. Each
+  `compiled_diagnostic` names the `clang_rule` it is of, from Clang's
+  diagnostic ID.
 - `src/constraint_checker.cpp`: `check_constraints`, that a type constraint
   names a concept, and that a member of a base not dependent does not hide a
   type's template parameter.

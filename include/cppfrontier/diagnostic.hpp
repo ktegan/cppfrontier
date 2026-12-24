@@ -17,7 +17,7 @@ struct diagnostic_note final {
     std::string message;
 };
 
-struct diagnostic final {
+struct diagnostic {
     std::string code;
     diagnostic_severity severity = diagnostic_severity::error;
     source_span span;

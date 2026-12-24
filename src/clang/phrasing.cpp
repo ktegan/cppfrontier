@@ -17,11 +17,11 @@
 
 namespace cppfrontier {
 
-auto note_with(const clang_report_group& group, std::string_view text) -> const clang_report* {
-    for (const auto& note : group.notes) {
-        if (note.message.find(text) != std::string::npos) return &note;
-    }
-    return nullptr;
+auto note_with(const clang_report_group& group, std::initializer_list<unsigned> ids) -> const clang_report* {
+    const auto found = std::ranges::find_if(group.notes, [&](const clang_report& note) {
+        return std::ranges::find(ids, note.id) != ids.end();
+    });
+    return found != group.notes.end() ? &*found : nullptr;
 }
 
 auto quoted(const std::string& message, std::size_t n) -> std::string {
@@ -60,11 +60,27 @@ auto shown(const clang_report& report, std::size_t index) -> std::string {
     return index < report.spelled.size() ? report.spelled[index] : std::string{};
 }
 
-// The argument index of a note's "for 2nd argument".
-auto argument_index(const std::string& message) -> unsigned {
-    static const auto ordinal = std::regex{R"(for (\d+)(st|nd|rd|th) argument)"};
-    auto match = std::smatch{};
-    return std::regex_search(message, match, ordinal) ? static_cast<unsigned>(std::stoul(match[1]) - 1) : 0;
+// The index of the call's argument that a note counts from 1 in its argument
+// `ordinal`, or 0 for the object, which its argument `object` says.
+auto argument_index(const clang_report& note, std::size_t object, std::size_t ordinal) -> unsigned {
+    return argument(note, object) == "0" ? static_cast<unsigned>(std::stoul(argument(note, ordinal)) - 1) : 0;
+}
+
+// Why a candidate that does not take the number of arguments given does not.
+struct arity_mismatch final {
+    // "at least ", "at most " or empty, and the number.
+    std::string bound;
+    std::string count;
+    std::string given;
+};
+
+auto arity_of(const clang_report& note) -> std::optional<arity_mismatch> {
+    // The note for one named parameter has its name in place of the number.
+    const auto one = note.id == diag::note_ovl_candidate_arity_one;
+    if (!one && note.id != diag::note_ovl_candidate_arity) return std::nullopt;
+    const auto kind = argument(note, 3);
+    return arity_mismatch{kind == "0" ? "at least " : kind == "1" ? "at most " : "",
+                          one ? "1" : argument(note, 4), argument(note, 5)};
 }
 
 // The message for a returned `std::unexpected<X>`, `from`, that does not
@@ -223,12 +239,23 @@ auto own_candidates(const clang_report_group& group) -> clang_report_group {
     return result;
 }
 
+auto unsatisfied_constraint(unsigned id) -> bool {
+    switch (id) {
+    case diag::note_atomic_constraint_evaluated_to_false:
+    case diag::note_atomic_constraint_evaluated_to_false_elaborated:
+    case diag::note_concept_specialization_constraint_evaluated_to_false:
+    case diag::note_single_arg_concept_specialization_constraint_evaluated_to_false:
+    case diag::note_expr_requirement_constraints_not_satisfied_simple:
+        return true;
+    default: return false;
+    }
+}
+
 // Why a constraint is not satisfied, as Clang's notes say.
 auto unsatisfied(const clang_report_group& group) -> std::string {
     auto first = std::string{};
     for (const auto& note : group.notes) {
-        if (note.message.find("does not satisfy") != std::string::npos ||
-            note.message.find("evaluated to false") != std::string::npos) {
+        if (unsatisfied_constraint(note.id)) {
             const auto text = note.message.starts_with("because ") ? note.message.substr(8) : note.message;
             if (first.empty()) first = text;
             if (auto trait = trait_phrasing::unimplemented(group, text)) return *std::move(trait);
@@ -240,18 +267,15 @@ auto unsatisfied(const clang_report_group& group) -> std::string {
 auto no_viable_call(const clang_report_group& all, node_kind) -> phrased {
     const auto group = own_candidates(all);
     const auto name = argument(group.primary, 0);
-    static const auto arity = std::regex{
-        R"((?:requires|allows) (at least |at most |)(?:(\d+|single) )?arguments?(?: '[^']*')?, but (\d+|no) )"};
     // The count is wrong when no candidate takes this many arguments.
     auto counts = std::vector<std::string>{};
     auto passed = std::string{};
     auto counted = true;
     for (const auto& note : group.notes) {
-        auto match = std::smatch{};
-        if (std::regex_search(note.message, match, arity)) {
-            const auto count = match[1].str() + (!match[2].matched || match[2] == "single" ? "1" : match[2].str());
+        if (const auto arity = arity_of(note)) {
+            const auto count = arity->bound + arity->count;
             if (std::ranges::find(counts, count) == counts.end()) counts.push_back(count);
-            passed = match[3] == "no" ? "0" : match[3].str();
+            passed = arity->given;
         }
         else if (candidate_note(note.id)) counted = false;
     }
@@ -263,22 +287,25 @@ auto no_viable_call(const clang_report_group& all, node_kind) -> phrased {
                 .message = "'" + name + "' takes " + takes + (counts.back().ends_with(" 1") || counts.back() == "1"
                         ? " argument" : " arguments") + ", but this call passes " + passed};
     }
-    if (const auto* note = note_with(group, "expects an lvalue for")) {
-        const auto index = argument_index(note->message);
+    if (const auto* note = note_with(group, {diag::note_ovl_candidate_bad_value_category});
+        note != nullptr && argument(*note, 5) == "0") {
+        const auto index = argument_index(*note, 3, 4);
         return {.code = "argument-not-lvalue",
                 .message = "argument " + std::to_string(index + 1) + " of '" + name +
                     "' must be an lvalue: its parameter is 'inout' or 'out'",
                 .at = phrased::place::argument, .argument = index};
     }
-    if (note_with(group, "constraints not satisfied")) {
+    if (note_with(group, {diag::note_ovl_candidate_constraints_not_satisfied,
+                          diag::note_ovl_candidate_unsatisfied_constraints,
+                          diag::note_ovl_surrogate_constraints_not_satisfied})) {
         return {.code = "constraint-not-satisfied",
                 .message = "no '" + name + "' accepts these arguments: " + unsatisfied(group)};
     }
-    if (const auto* note = note_with(group, "no known conversion from")) {
-        const auto index = argument_index(note->message);
+    if (const auto* note = note_with(group, {diag::note_ovl_candidate_bad_conv})) {
+        const auto index = argument_index(*note, 5, 6);
         return {.code = "argument-conversion",
-                .message = "argument " + std::to_string(index + 1) + " of '" + name + "' has type '" +
-                    quoted(note->message, 0) + "', which does not convert to '" + quoted(note->message, 1) + "'",
+                .message = "argument " + std::to_string(index + 1) + " of '" + name + "' has type " +
+                    shown(*note, 3) + ", which does not convert to " + shown(*note, 4),
                 .at = phrased::place::argument, .argument = index};
     }
     return {.code = "no-viable-call", .message = "no '" + name + "' can be called with these arguments"};
@@ -367,27 +394,24 @@ auto table() -> const std::map<unsigned, phrase_function>& {
                         shown(group.primary, 2)};
         }},
         {diag::err_ovl_no_viable_member_function_in_call, [](const clang_report_group& group, node_kind) -> phrased {
-            if (const auto* note = note_with(group, "no known conversion from")) {
+            if (const auto* note = note_with(group, {diag::note_ovl_candidate_bad_conv})) {
                 return {.code = "argument-conversion",
-                        .message = "no " + shown(group.primary, 0) + " takes '" + quoted(note->message, 0) + "'"};
+                        .message = "no " + shown(group.primary, 0) + " takes " + shown(*note, 3)};
             }
             return {.code = "no-viable-call",
                     .message = "no member " + shown(group.primary, 0) + " can be called with these arguments"};
         }},
         {diag::err_ovl_no_viable_function_in_init, [](const clang_report_group& group, node_kind) -> phrased {
-            static const auto counts =
-                std::regex{R"(requires (single argument|(at least |at most |)\d+ arguments?)[^,]*, but (\d+))"};
             // The counts, when every candidate takes another number of arguments.
             auto takes = std::set<std::string>{};
             auto given = std::string{};
             auto other = false;
             for (const auto& note : group.notes) {
-                auto match = std::smatch{};
-                if (std::regex_search(note.message, match, counts)) {
-                    takes.insert(match[1] == "single argument" ? "1 argument" : match[1].str());
-                    given = match[3];
+                if (const auto arity = arity_of(note)) {
+                    takes.insert(arity->bound + plural(arity->count, "argument"));
+                    given = arity->given;
                 }
-                else if (note.message.starts_with("candidate")) other = true;
+                else if (candidate_note(note.id)) other = true;
             }
             if (!given.empty() && !other) {
                 auto list = std::string{};
@@ -510,16 +534,58 @@ auto declaration_note(unsigned id) -> bool {
     }
 }
 
-auto candidate_note(unsigned id) -> bool {
-    static const auto candidates = [] {
-        auto ids = std::set<unsigned>{};
+namespace {
+
+// The IDs of Clang's semantic diagnostics whose names `accept` takes.
+template <typename Accept>
+auto ids_named(const Accept& accept) -> std::set<unsigned> {
+    auto ids = std::set<unsigned>{};
 #define DIAG(ENUM, ...) \
-    if (std::string_view{#ENUM}.starts_with("note_ovl_candidate")) ids.insert(diag::ENUM);
+    if (accept(std::string_view{#ENUM})) ids.insert(diag::ENUM);
 #include <clang/Basic/DiagnosticSemaKinds.inc>
 #undef DIAG
-        return ids;
-    }();
+    return ids;
+}
+
+}
+
+auto candidate_note(unsigned id) -> bool {
+    static const auto candidates = ids_named([](std::string_view name) { return name.starts_with("note_ovl_candidate"); });
     return candidates.contains(id);
+}
+
+auto rule_of(const clang_report& report) -> clang_rule {
+    // -Wconstant-conversion and the like, and -Wdangling.
+    static const auto conversions = ids_named([](std::string_view name) { return name.starts_with("warn_impcast_"); });
+    static const auto dangling = ids_named([](std::string_view name) {
+        return name.starts_with("warn_") && name.find("dangling") != std::string_view::npos;
+    });
+    switch (report.id) {
+    case diag::err_typecheck_nonviable_condition: {
+        // The early return of a `?` returns one of these types.
+        const auto type = argument(report, 1);
+        return argument(report, 0) == "1" && (type == "std::nullopt_t" || type.starts_with("std::unexpected<"))
+            ? clang_rule::empty_return : clang_rule::other;
+    }
+    case diag::ext_init_list_type_narrowing:
+    case diag::ext_init_list_variable_narrowing:
+    case diag::ext_init_list_constant_narrowing:
+    case diag::warn_float_overflow:
+    case diag::warn_float_underflow: return clang_rule::narrowing;
+    case diag::warn_stringcompare:
+    case diag::warn_array_comparison:
+    case diag::warn_depr_array_comparison:
+    case diag::warn_array_comparison_cxx26: return clang_rule::address_comparison;
+    case diag::warn_unused_result: return clang_rule::ignored_result;
+    case diag::warn_shift_negative:
+    case diag::warn_shift_gt_typewidth: return clang_rule::shift_count;
+    case diag::warn_remainder_division_by_zero: return clang_rule::division_by_zero;
+    case diag::warn_call_to_pure_virtual_member_function_from_ctor_dtor: return clang_rule::pure_virtual_call;
+    case diag::warn_ret_stack_addr_ref: return clang_rule::returned_address;
+    default: break;
+    }
+    if (conversions.contains(report.id)) return clang_rule::narrowing;
+    return dangling.contains(report.id) ? clang_rule::dangling : clang_rule::other;
 }
 
 }

@@ -831,15 +831,15 @@ auto diag_translator::translate_at
     const auto same = [&](const diagnostic& other) {
         return other.span == result.span && other.code == result.code && other.message == result.message;
     };
-    if (std::ranges::none_of(output, same)) output.push_back(std::move(result));
+    if (std::ranges::none_of(output, same)) output.push_back({std::move(result), rule_of(primary)});
 }
 
 auto diag_translator::results() -> compiled_translation {
     for (; translated_ < groups_.size(); ++translated_) translate_group(groups_[translated_], nullptr);
     // Clang warns of a constant that a braced initialization, an error, narrows.
-    const auto drop_narrowed = [](std::vector<diagnostic>& diagnostics) {
-        std::erase_if(diagnostics, [&](const diagnostic& value) {
-            return value.code == "compiler-warning" && value.message.starts_with("implicit conversion from ") &&
+    const auto drop_narrowed = [](std::vector<compiled_diagnostic>& diagnostics) {
+        std::erase_if(diagnostics, [&](const compiled_diagnostic& value) {
+            return value.rule == clang_rule::narrowing && value.severity == diagnostic_severity::warning &&
                 std::ranges::any_of(diagnostics, [&](const diagnostic& error) {
                     return error.code == "narrowing-conversion" && error.span.begin == value.span.begin;
                 });

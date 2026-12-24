@@ -8,6 +8,7 @@
 #include <cppfrontier/lowered.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -62,13 +63,35 @@ struct diagnostic_counts final {
     std::size_t clang_text = 0;
 };
 
+// The rules of Clang's that a typed check reports too, at the same place.
+enum class clang_rule : std::uint8_t {
+    other,
+    // An error or warning on a value that a conversion does not keep.
+    narrowing,
+    // A return of `std::nullopt` or a `std::unexpected` that does not convert.
+    empty_return,
+    // A comparison with a string literal, or of two arrays.
+    address_comparison,
+    ignored_result,
+    shift_count,
+    division_by_zero,
+    pure_virtual_call,
+    returned_address,
+    dangling
+};
+
+// A Cpp2 diagnostic made of one of Clang's, and the rule it is of.
+struct compiled_diagnostic final : diagnostic {
+    clang_rule rule = clang_rule::other;
+};
+
 struct compiled_translation final {
     // Cpp2 diagnostics on the translated file, in source order.
-    std::vector<diagnostic> diagnostics;
+    std::vector<compiled_diagnostic> diagnostics;
     // Cpp2 diagnostics on each lowered header, by its index in
     // `lowered_unit::headers`, in source order: those that no location in the
     // translated file, such as where an instantiation was requested, places.
-    std::vector<std::vector<diagnostic>> headers;
+    std::vector<std::vector<compiled_diagnostic>> headers;
     // Diagnostics with no place in the translated file, such as an error in a
     // header that the translated file does not instantiate, as Clang reported them.
     std::vector<clang_diagnostic> elsewhere;

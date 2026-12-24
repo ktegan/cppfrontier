@@ -1,10 +1,13 @@
 #pragma once
 
+#include "compile.hpp"
+
 #include <cppfrontier/lowered.hpp>
 
 #include <clang/Basic/Diagnostic.h>
 
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -98,8 +101,11 @@ struct phrased final {
 // Whether `id` is a note that says where something is declared.
 [[nodiscard]] auto declaration_note(unsigned id) -> bool;
 
-// The first note of `group` whose message contains `text`, or null.
-[[nodiscard]] auto note_with(const clang_report_group& group, std::string_view text) -> const clang_report*;
+// The first note of `group` with one of `ids`, or null.
+[[nodiscard]] auto note_with(const clang_report_group& group, std::initializer_list<unsigned> ids) -> const clang_report*;
+
+// The rule that `report` is of, if a typed check reports the same.
+[[nodiscard]] auto rule_of(const clang_report& report) -> clang_rule;
 
 // The `n`th quoted text of `message`.
 [[nodiscard]] auto quoted(const std::string& message, std::size_t n = 0) -> std::string;

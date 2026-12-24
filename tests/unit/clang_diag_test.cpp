@@ -10,7 +10,7 @@ namespace {
 
 using cppfrontier::diagnostic;
 
-auto lines_of(const std::vector<diagnostic>& diagnostics, const std::string& code) -> std::vector<std::uint32_t> {
+auto lines_of(const std::vector<cppfrontier::compiled_diagnostic>& diagnostics, const std::string& code) -> std::vector<std::uint32_t> {
     auto result = std::vector<std::uint32_t>{};
     for (const auto& value : diagnostics) {
         if (value.code == code) result.push_back(value.span.begin.line);
@@ -68,6 +68,29 @@ main: () = {
                                                "namespace 'std' has no member 'strng'; did you mean 'string'?"});
 }
 
+TEST_CASE("a call with the wrong number of arguments names what the function takes", "[clang-diag]") {
+    const auto diagnostics = cppfrontier::test::compile_phrased(R"(void one(int x);
+void most(int x, int y = 0);
+void least(int x, int y, ...);
+void either(int x); void either(int x, int y, int z);
+template <typename T> void first(T x, int y = 0);
+main: () = {
+    one();
+    most(1, 2, 3);
+    least(1);
+    either(1, 2);
+    first();
+}
+)", {}).diagnostics;
+    auto messages = std::vector<std::string>{};
+    for (const auto& value : diagnostics) messages.push_back(value.message);
+    CHECK(messages == std::vector<std::string>{"'one' takes 1 argument, but this call passes 0",
+                                               "'most' takes at most 2 arguments, but this call passes 3",
+                                               "'least' takes at least 2 arguments, but this call passes 1",
+                                               "'either' takes 1 or 3 arguments, but this call passes 2",
+                                               "'first' takes at least 1 argument, but this call passes 0"});
+}
+
 TEST_CASE("a constructor count mismatch is named only when no candidate takes that many arguments",
           "[clang-diag]") {
     const auto diagnostics = cppfrontier::test::compile_phrased(R"(struct two { two(int& x, int& y); };
@@ -90,7 +113,7 @@ namespace {
 // declared as `declaration`, is used after the last use of `s`, with
 // `experiment` enabled unless it is empty.
 auto holder_diagnostics(const std::string& prelude, const std::string& declaration,
-                        std::string_view experiment = {}) -> std::vector<diagnostic> {
+                        std::string_view experiment = {}) -> std::vector<cppfrontier::compiled_diagnostic> {
     auto options = cppfrontier::translation_options{};
     if (!experiment.empty()) REQUIRE(options.experiments.enable(experiment));
     return cppfrontier::test::compile_phrased(prelude + R"(
@@ -104,7 +127,7 @@ main: () = {
 )", options).diagnostics;
 }
 
-auto codes(const std::vector<diagnostic>& diagnostics) -> std::vector<std::string> {
+auto codes(const std::vector<cppfrontier::compiled_diagnostic>& diagnostics) -> std::vector<std::string> {
     auto result = std::vector<std::string>{};
     for (const auto& value : diagnostics) result.push_back(value.code);
     return result;
