@@ -1,0 +1,18 @@
+#include <iostream>
+
+Transaction: @linear<"commit or roll back the transaction"> type = {
+    commit:   (move this) = { std::cout << "commit\n"; }
+    rollback: (move this) = { std::cout << "rollback\n"; }
+}
+
+transfer: (amount: int, balance: int) = {
+    t: Transaction = ();
+    if amount <= balance { t.commit(); }
+}
+
+main: () = { }
+
+// The example of docs/highlights/experiments.md, whose line numbers the messages have.
+// flags: -experiment=linear
+// errors-from: clang
+// expect-error: Transaction t is not consumed on every path - commit or roll back the transaction

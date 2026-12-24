@@ -1,0 +1,16 @@
+#include <string>
+#include <vector>
+
+greet: (name: std::string, times: int) = { _ = name; _ = times; }
+
+main: () = {
+    names: std::vector<std::string> = ("Ada");
+    greet(3, names);
+    count: int = names;
+    std::cout << count;
+}
+
+// The example of docs/highlights/tools.md, whose line numbers the messages have.
+// errors-from: clang
+// expect-error: argument 1 of 'greet' has type 'int', which does not convert to 'const std::string'
+// expect-error: no conversion from 'std::vector<std::string>' to 'int'

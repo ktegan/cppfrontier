@@ -48,6 +48,9 @@ in `// upstream-output:`, `// upstream-error:`, `// upstream-cpp1-error:` or
 other directories may have these lines too. The script builds upstream from
 `../cppfront`; run it after changing such a port or updating upstream.
 
+`highlights/` holds the examples of the pages in `docs/highlights/`; change both
+together.
+
 A comment at the top of each file gives its source and what it exercises, and
 any difference from upstream cppfront. Run them with `ctest -L '^ports$'`,
 and the g++ run with `ctest -L ports-gcc`.

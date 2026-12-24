@@ -1,0 +1,28 @@
+#include <expected>
+#include <iostream>
+#include <string>
+#include <vector>
+
+parse: (text: std::string) -> std::expected<int, std::string> = {
+    if text.empty() || text.find_first_not_of("0123456789") != std::string::npos {
+        return std::unexpected("not a number: " + text);
+    }
+    return std::stoi(text);
+}
+
+add: (a: std::string, b: std::string) -> std::expected<int, std::string> = {
+    defer std::cout << "added " << a << " and " << b << "\n";
+    return parse(a)? + parse(b)?;
+}
+
+main: () = {
+    std::cout << add("2", "40").value() << "\n";
+    std::cout << add("2", "x").error() << "\n";
+
+    numbers: std::vector<int> = (1, 2, 3, 4, 5, 6);
+    for (for numbers do (n) if n % 2 == 0 yield n * n) do (square) { std::cout << square << " "; }
+    std::cout << "\n";
+}
+
+// The example of docs/highlights/experiments.md, whose line numbers the messages have.
+// flags: -experiment=try-operator -experiment=defer -experiment=comprehension

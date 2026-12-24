@@ -4,6 +4,30 @@ cppfrontier is a Cpp2 compiler based on Herb Sutter's
 [cppfront](https://github.com/hsutter/cppfront). It uses Clang to get exact C++
 types and can output `.cpp` files or, through LLVM, executables.
 
+## Highlights
+
+What cppfrontier adds to Cpp2 and cppfront. Each page has a short example you
+can run.
+
+- **[Dangling references are compile errors](docs/highlights/memory-safety.md).**
+  Using a pointer, view or iterator after its container has changed is
+  reported, by default and without annotations.
+- **[Sum types and pattern matching](docs/highlights/pattern-matching.md).**
+  Declare a type's cases in one line each, take them apart by pattern, and get
+  an error for a case you forgot.
+- **[Traits](docs/highlights/traits.md)** (experiment). Rust-style traits for
+  shared behavior, generic code checked where it is written, and run-time
+  interfaces, also for types you did not write.
+- **[One command, and errors about your code](docs/highlights/tools.md).** Clang
+  is built in: compile to an executable in one step, read errors in terms of
+  Cpp2, debug Cpp2 lines, and use a language server in your editor.
+- **[A place to try language ideas](docs/highlights/experiments.md).** Fifteen
+  opt-in experiments, among them `?`, `defer` and linear types, and a
+  short path to adding your own.
+
+[How it works](docs/HOW_IT_WORKS.md) is a brief tour of the design: the
+stages, and how Clang tells us what the Cpp2 source cannot.
+
 ## Goals
 
 - **A reference implementation that is easy to understand, modify, and
@@ -201,6 +225,9 @@ patches listed in `runtime/README.md`, under upstream's license
 
 ## Documentation
 
+- [docs/highlights/](docs/highlights/): the main additions, each with a short
+  example.
+- [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md): a brief tour of the design.
 - [docs/LANGUAGE.md](docs/LANGUAGE.md): the language rules where the Cpp2
   documentation is silent or open to more than one reading;
   [docs/language/](docs/language/) has a page with the motivation, prior art

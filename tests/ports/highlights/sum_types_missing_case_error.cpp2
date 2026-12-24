@@ -1,0 +1,16 @@
+Shape: @adt type = {
+    Circle:   (radius: double);
+    Rect:     (width: double, height: double);
+    Triangle: (base: double, height: double);
+}
+
+area: (s: Shape) -> double = inspect s -> double {
+    is Shape::Circle(r)  = 3.14159 * r * r;
+    is Shape::Rect(w, h) = w * h;
+};
+
+main: () = { }
+
+// The example of docs/highlights/pattern-matching.md, whose line numbers the messages have.
+// errors-from: clang
+// expect-error: inspect of 'Shape' does not cover Shape::Triangle - add alternatives or 'is _'

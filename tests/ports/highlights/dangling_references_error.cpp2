@@ -1,0 +1,31 @@
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+first_word: (text: std::string) -> std::string_view = {
+    view: std::string_view = text;
+    return view.substr(0, text.find(' '));
+}
+
+main: () = {
+    names: std::vector<std::string> = ("Ada", "Grace");
+    first := names.front()&;
+    names.push_back("Edsger");              // may move every element
+    std::cout << first* << "\n";
+
+    title: std::string = "hello world";
+    word := first_word(title);
+    title = "goodbye";                      // word refers into title
+    std::cout << word << "\n";
+
+    for names do (name) {
+        if name == "Ada" { names.push_back("Alan"); }
+    }
+}
+
+// The example of docs/highlights/memory-safety.md, whose line numbers the messages have.
+// errors-from: clang
+// expect-error: first refers into names, which 'names.push_back("Edsger")' on line 14 may invalidate - take first again after the change, or copy what it refers to before it
+// expect-error: word refers into title, which 'title = "goodbye"' on line 19 may invalidate - take word again after the change, or copy what it refers to before it
+// expect-error: 'names.push_back("Alan")' may change names, the range of the enclosing for loop over names, which invalidates its iteration - change names after the loop, or loop over its indexes

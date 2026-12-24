@@ -1,0 +1,17 @@
+#include <iostream>
+#include <string>
+#include <vector>
+
+send: (inout outbox: std::vector<std::string>, move msg: std::string) = {
+    outbox.push_back(move msg);
+}
+
+main: () = {
+    outbox: std::vector<std::string> = ();
+    msg: std::string = "hello";
+    send(outbox, move msg);
+    std::cout << "sent " << msg << " to " << outbox.size() << "\n";
+}
+
+// The example of docs/highlights/memory-safety.md, whose line numbers the messages have.
+// expect-warning: msg was moved on line 12 and is used here
