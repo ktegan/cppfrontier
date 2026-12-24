@@ -80,14 +80,15 @@ auto changed_source(const source_text& source, const ir_declaration& declaration
         // A member without a place is written before the type's closing brace.
         const auto text = source.text_between(type.span.begin, type.span.end);
         const auto close = text.rfind('}');
-        for (const auto& member : type.generated_members) {
+        const auto& printed = type.printed.value_or(ir_declaration::print_data{});
+        for (const auto& member : printed.generated) {
             if (member.before) inserted.emplace_back(*member.before, member.text + "\n");
             else if (close != std::string::npos) {
                 inserted.emplace_back(advance(type.span.begin, text, close),
                                       "\n" + member.text + "\n");
             }
         }
-        for (const auto& span : type.replaced_members) {
+        for (const auto& span : printed.replaced) {
             inserted.emplace_back(span.begin, "");
             skips[{span.begin.line, span.begin.column}] = span.end;
         }

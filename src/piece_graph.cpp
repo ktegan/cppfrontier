@@ -306,18 +306,18 @@ auto piece_graph::add_directive_edges() -> void {
 
 auto piece_graph::index_implementations() -> void {
     for (const auto& [declaration, _] : leaf_of_) {
-        if (declaration->implementation == invalid_symbol) continue;
+        if (declaration->trait.implementation == invalid_symbol) continue;
         const auto function = provider(*declaration, binding_need::declared);
         if (function == dependency_graph::none) continue;
-        implementations_[declaration->trait].insert(function);
-        if (layout_.declaration_of(declaration->trait) == nullptr) header_implementations_.insert(function);
+        implementations_[declaration->trait.symbol].insert(function);
+        if (layout_.declaration_of(declaration->trait.symbol) == nullptr) header_implementations_.insert(function);
     }
 }
 
 auto piece_graph::add_trait_edges() -> void {
     // The function that declares an implementation needs its type complete.
     for (const auto& [declaration, _] : leaf_of_) {
-        const auto* type = layout_.declaration_of(declaration->implementation);
+        const auto* type = layout_.declaration_of(declaration->trait.implementation);
         if (type == nullptr) continue;
         const auto function = provider(*declaration, binding_need::declared);
         if (function == dependency_graph::none) continue;
@@ -1587,8 +1587,8 @@ auto piece_graph::add_bound_edges(std::size_t from, const ir_declaration& value,
         if (!step.entered()) return;
         // What names a trait's concept, or a template for the types that
         // implement it, may need any implementation of the trait.
-        if (const auto found = implementations_.find(target.trait);
-            target.implementation == invalid_symbol && found != implementations_.end()) {
+        if (const auto found = implementations_.find(target.trait.symbol);
+            target.trait.implementation == invalid_symbol && found != implementations_.end()) {
             for (const auto function : found->second) add_edge(from, function, binding_need::declared, true);
         }
         // Checking a constraint evaluates what its concept names.

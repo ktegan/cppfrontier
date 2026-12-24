@@ -1055,9 +1055,9 @@ auto collect_traits(const ir_program& program) -> trait_table {
                     info.parameters.push_back({value.name, value.type.text, {}, false});
                 }
             }
-            info.functions = declaration.trait_functions;
-            info.associated = declaration.associated_types;
-            info.required = declaration.required_traits;
+            info.functions = declaration.trait.functions;
+            info.associated = declaration.trait.associated;
+            info.required = declaration.trait.required;
         }
     });
     if (!needs_scopes) return result;
@@ -1347,7 +1347,7 @@ auto apply_trait(ir_program& program, ir_declaration& type, const ir_declaration
         defaults.members.push_back(std::move(member));
     }
     for (auto* declarations : {&before, &concept_declaration, &after}) {
-        for (auto& declaration : *declarations) declaration.trait = type.symbol;
+        for (auto& declaration : *declarations) declaration.trait.symbol = type.symbol;
     }
     // The trait becomes the concept, keeping its symbol.
     auto& generated = concept_declaration.front();
@@ -1357,10 +1357,7 @@ auto apply_trait(ir_program& program, ir_declaration& type, const ir_declaration
     }
     program.symbols[type.symbol - 1].kind = declaration_kind::concept_declaration;
     type.kind = declaration_kind::concept_declaration;
-    type.trait = type.symbol;
-    type.trait_functions = functions;
-    type.required_traits = info.required;
-    type.associated_types = associated;
+    type.trait = {.symbol = type.symbol, .functions = functions, .required = info.required, .associated = associated};
     type.template_parameters = std::move(generated.template_parameters);
     type.body = std::move(generated.body);
     type.members.clear();
@@ -1711,8 +1708,7 @@ auto apply_impl(ir_program& program, ir_declaration& type, const ir_declaration*
             (applied.arguments.empty() || !deduced_by_type ? "" : declared(trait_names::any(applied.name))),
         parent, type, program, experiments, diagnostics);
     for (auto& declaration : after) {
-        declaration.trait = trait->symbol;
-        declaration.implementation = type.symbol;
+        declaration.trait = {.symbol = trait->symbol, .implementation = type.symbol};
     }
     // The checks need the declaration of `__cpp2_implements`.
     if (!after.empty()) after.front().trailing_cpp1 = std::exchange(type.trailing_cpp1, {});

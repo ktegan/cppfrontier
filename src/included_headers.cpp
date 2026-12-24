@@ -443,9 +443,7 @@ auto add_included_declarations(ir_program& program, const included_headers& head
         const auto copy = [&](const auto& recurse, ir_declaration& value) -> void {
             value.symbol = renumbered(value.symbol);
             for (auto& id : value.sum_cases) id = renumbered(id);
-            for (auto& member : value.generated_members) {
-                for (auto& id : member.symbols) id = renumbered(id);
-            }
+            value.printed.reset();
             value.span = {at, at};
             value.function_statements.reset();
             for (auto& member : value.members) recurse(recurse, member);

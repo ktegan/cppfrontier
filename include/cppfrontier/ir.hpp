@@ -148,20 +148,22 @@ struct ir_declaration final : declaration_signature {
     std::string base_helper;
     // Leading body statements already lowered into `member_initializers`.
     std::size_t initializer_statements = 0;
-    // The Cpp2 text of members metafunctions generated, for `@print`. Each is
-    // inserted before the source member at `before`, or else at the end.
-    struct generated_member final {
-        std::string text;
-        std::optional<source_position> before;
-        // The members parsed from `text`.
-        std::vector<symbol_id> symbols;
+    // How `@print` prints a type: one with `@print` or nested in one.
+    struct print_data final {
+        // The Cpp2 text of members metafunctions generated. Each is inserted
+        // before the source member at `before`, or else at the end.
+        struct generated_member final {
+            std::string text;
+            std::optional<source_position> before;
+            // The members parsed from `text`.
+            std::vector<symbol_id> symbols;
+        };
+        std::vector<generated_member> generated;
+        // The source members a metafunction replaced, as `@enum`'s
+        // enumerators, which are left out.
+        std::vector<source_span> replaced;
     };
-    std::vector<generated_member> generated_members;
-    // The source members a metafunction replaced, as `@enum`'s enumerators,
-    // which `@print` leaves out.
-    std::vector<source_span> replaced_members;
-    // A type that `@print` prints: one with `@print` or nested in one.
-    bool printed = false;
+    std::optional<print_data> printed;
     // Cpp1 text emitted verbatim for a generated member, such as the `@enum` conversion.
     std::string cpp1_text;
     // Cpp1 text emitted after every function definition, in the namespace
@@ -173,16 +175,19 @@ struct ir_declaration final : declaration_signature {
     // `is _`: the case types of an `@adt`, the enumerators of an `@enum`, or
     // the derived types of a `@sealed` type.
     std::vector<symbol_id> sum_cases;
-    // The functions of the `@trait` that a concept was, and of the traits it
-    // requires, `required_traits`.
-    std::vector<trait_function> trait_functions;
-    std::vector<trait_instance> required_traits;
-    std::vector<associated_type> associated_types;
-    // The trait that this is the concept of, or was generated for: a template
-    // that asks for its implementations, or a function that declares one, that
-    // of the type `implementation`.
-    symbol_id trait = invalid_symbol;
-    symbol_id implementation = invalid_symbol;
+    struct trait_data final {
+        // The trait that this is the concept of, or was generated for: a
+        // template that asks for its implementations, or a function that
+        // declares one, that of the type `implementation`.
+        symbol_id symbol = invalid_symbol;
+        symbol_id implementation = invalid_symbol;
+        // The functions of the `@trait` that a concept was, and of the traits
+        // it requires.
+        std::vector<trait_function> functions;
+        std::vector<trait_instance> required;
+        std::vector<associated_type> associated;
+    };
+    trait_data trait;
     // The object that `this` names in a body that a `@trait` provides, which
     // is not `*this`; empty in any other function.
     std::string this_object;

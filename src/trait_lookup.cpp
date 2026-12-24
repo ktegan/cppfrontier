@@ -56,7 +56,7 @@ auto trait_lookup::functions(std::string_view name, scope_point point,
             if (reached[index] == &trait) return true;
             const auto* bounded = declaration(*reached[index]);
             if (bounded == nullptr) continue;
-            for (const auto& value : bounded->associated_types) add(value.bound.name);
+            for (const auto& value : bounded->trait.associated) add(value.bound.name);
         }
         return false;
     };
@@ -71,7 +71,7 @@ auto trait_lookup::functions(std::string_view name, scope_point point,
         });
     };
     for (const auto& [trait, declaration] : scopes_.traits()) {
-        const auto& functions = declaration->trait_functions;
+        const auto& functions = declaration->trait.functions;
         const auto function = std::ranges::find(functions, name, &trait_function::name);
         if (function == functions.end() || !selects(*function)) continue;
         const auto* visible = scopes_.lookup(trait->name, point);
@@ -101,7 +101,7 @@ auto trait_lookup::applied(const trait_instance& bound, const std::string& type,
     }
     auto values = bound.arguments;
     if (values.size() != names.size()) return std::nullopt;
-    for (const auto& value : trait->associated_types) {
+    for (const auto& value : trait->trait.associated) {
         auto arguments = with_names_replaced(value.trait.arguments, names, values);
         names.push_back(value.name);
         values.push_back(trait_names::member_of({value.name, {value.trait.name, arguments}, {}}, type));
@@ -127,7 +127,7 @@ auto trait_lookup::associated_types(const type_id& name, scope_point point) cons
         for (const auto& value : bounds_of(*found, written, bound)) {
             const auto trait = applied(value, type, index == 1 ? found->point() : point);
             if (!trait) continue;
-            const auto& types = trait->declaration->associated_types;
+            const auto& types = trait->declaration->trait.associated;
             const auto member = std::ranges::find(types, component.identifier, &associated_type::name);
             if (member == types.end() || member->is_self()) continue;
             result.push_back(*member);
@@ -162,7 +162,7 @@ auto trait_lookup::bounding_function(const type_id& type, std::string_view funct
     for (const auto& bound : bounds) {
         const auto trait = applied(bound, type.text, point);
         if (!trait) continue;
-        const auto& functions = trait->declaration->trait_functions;
+        const auto& functions = trait->declaration->trait.functions;
         const auto found = std::ranges::find(functions, function, &trait_function::name);
         if (found == functions.end()) continue;
         auto arguments = trait->substituted(found->trait.arguments);
@@ -189,7 +189,7 @@ auto trait_lookup::static_function(const type_id& name, scope_point point) const
     if (!scopes_.has_traits() || name.kind != type_kind::name || name.components.size() < 2) return std::nullopt;
     const auto& function = name.components.back().identifier;
     if (std::ranges::none_of(scopes_.traits(), [&](const auto& trait) {
-            const auto& functions = trait.second->trait_functions;
+            const auto& functions = trait.second->trait.functions;
             const auto found = std::ranges::find(functions, function, &trait_function::name);
             return found != functions.end() && found->is_static;
         })) {

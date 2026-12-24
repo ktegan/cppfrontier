@@ -549,13 +549,13 @@ auto add_generated_members(ir_program& program, ir_declaration& type, const std:
                                                           "Cpp2 (" + parsed.error + ")") + ":\n" + text});
         return;
     }
-    auto printed = ir_declaration::generated_member{text, std::nullopt, {}};
+    auto printed = ir_declaration::print_data::generated_member{text, std::nullopt, {}};
     for (auto& member : parsed.members) {
         classify_special_member(program, nullptr, type, member, diagnostics);
         printed.symbols.push_back(member.symbol);
         type.members.push_back(std::move(member));
     }
-    if (type.printed) type.generated_members.push_back(std::move(printed));
+    if (type.printed) type.printed->generated.push_back(std::move(printed));
 }
 
 auto make_virtual_destructor(const ir_declaration& type) -> ir_declaration {

@@ -319,7 +319,7 @@ auto apply_hashable(metafunction_context& context) -> void {
     hash.function_statements = std::move(body);
     add_member(program, declaration, std::move(hash));
     if (declaration.printed) {
-        declaration.generated_members.push_back(
+        declaration.printed->generated.push_back(
             {printed + "}", std::nullopt, {declaration.members.back().symbol}});
     }
 }

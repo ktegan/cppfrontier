@@ -278,6 +278,16 @@ auto find_metafunction(std::string_view name, const experiment_set& experiments)
     return !found->experiment || experiments.enabled(*found->experiment) ? &*found : nullptr;
 }
 
+// Marks each type with `@print` or nested in one, `within` one or not.
+auto mark_printed(std::vector<ir_declaration>& declarations, bool within) -> void {
+    for (auto& declaration : declarations) {
+        const auto printed = declaration.kind == declaration_kind::type &&
+            (within || has_metafunction(declaration, "print"));
+        if (printed) declaration.printed.emplace();
+        mark_printed(declaration.members, printed);
+    }
+}
+
 // For `@print`, the Cpp2 text of the functions without a body that the
 // metafunctions built rather than parsed, as the memberwise
 // `operator=: (out this, that) = { }` and the defaulted `operator<=>`.
@@ -289,10 +299,10 @@ auto add_printed_members(ir_declaration& type, const std::vector<source_span>& w
                 member.span.begin.line == span.begin.line &&
                 member.span.begin.column == span.begin.column;
         });
-        if (!kept) type.replaced_members.push_back(span);
+        if (!kept) type.printed->replaced.push_back(span);
     }
     auto parsed = std::set<symbol_id>{};
-    for (const auto& printed : type.generated_members) {
+    for (const auto& printed : type.printed->generated) {
         parsed.insert(printed.symbols.begin(), printed.symbols.end());
     }
     const auto passing = [](passing_style value) -> std::string_view {
@@ -343,7 +353,7 @@ auto add_printed_members(ir_declaration& type, const std::vector<source_span>& w
             text += " -> " + member.type.text;
         }
         text += special || member.name == "operator=" ? " = { }" : ";";
-        type.generated_members.push_back({std::move(text), std::nullopt, {member.symbol}});
+        type.printed->generated.push_back({std::move(text), std::nullopt, {member.symbol}});
     }
 }
 
@@ -571,6 +581,7 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
         return std::find(unjudged.begin(), unjudged.end(), symbol) != unjudged.end();
     });
     std::sort(declared_functions.begin(), declared_functions.end());
+    mark_printed(program.declarations, false);
     apply_autodiff(program, experiments, result.diagnostics);
     auto state = reflection_state{program, experiments, result.diagnostics,
                                   experiments.enabled("trait") ? collect_traits(program) : trait_table{}};
@@ -585,8 +596,6 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
     const auto visit = [&](const auto& self, std::vector<ir_declaration>& declarations,
                            ir_declaration* parent) -> void {
         for (auto& declaration : declarations) {
-            declaration.printed = declaration.kind == declaration_kind::type &&
-                ((parent != nullptr && parent->printed) || has_metafunction(declaration, "print"));
             self(self, declaration.members, &declaration);
             if (declaration.kind == declaration_kind::type) {
                 reflect_type(state, declaration, parent);
