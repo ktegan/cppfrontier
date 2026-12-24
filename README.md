@@ -40,6 +40,8 @@ cmake -B build -G Ninja
 cmake --build build --target cppfrontier-bin cppfrontier-lsp
 ```
 
+The build takes about five minutes on 16 cores, and 3 GB of disk.
+
 Then, with `hello.cpp2`:
 
 ```cpp
