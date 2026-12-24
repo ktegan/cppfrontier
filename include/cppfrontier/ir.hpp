@@ -41,19 +41,26 @@ struct symbol_reference final {
     source_span span;
 };
 
+// A trait or concept with arguments, `Into<int>`; the implementing type, its
+// first argument as a concept, is not one of them.
+struct trait_instance final {
+    // The qualified name of a trait, `::geo::Shape`, or a Cpp1 concept as written.
+    std::string name;
+    // `int, 4`; empty without arguments.
+    std::string arguments;
+
+    [[nodiscard]] friend auto operator==(const trait_instance&, const trait_instance&) -> bool = default;
+};
+
 // An associated type of a `@trait`, `Item: type;`, or `Item: Show;`, which
 // satisfies the trait or Cpp1 concept `Show`.
 struct associated_type final {
     std::string name;
-    // The qualified name of a trait, or a concept as written; may be empty.
-    std::string bound;
-    // The type it is in the trait's archetype, that of the trait `bound`.
-    // Empty for an opaque type without a bound, and for a bound that no
-    // archetype satisfies.
-    std::string archetype;
-    // The template `::geo::Shape_Item`, whose `::geo::Shape_Item<T>` is the
-    // type for a `T` that implements the trait.
-    std::string alias;
+    // The trait that declares it.
+    trait_instance trait;
+    // Without a name for none.
+    trait_instance bound;
+    bool is_bounded_by_trait = false;
 };
 
 // One function of a `@trait`.
@@ -76,9 +83,8 @@ struct trait_function final {
     std::vector<parameter> parameters;
     // It has a body, which a type implementing the trait may replace.
     bool is_provided = false;
-    // The qualified name of the trait that declares it, `::geo::Shape`, and
-    // its position among that trait's functions.
-    std::string trait;
+    // The trait that declares it, and its position among that trait's functions.
+    trait_instance trait;
     std::size_t index = 0;
     // The associated types of that trait and of those it requires.
     std::vector<associated_type> associated;
@@ -165,9 +171,9 @@ struct ir_declaration final : declaration_signature {
     // the derived types of a `@sealed` type.
     std::vector<symbol_id> sum_cases;
     // The functions of the `@trait` that a concept was, and of the traits it
-    // requires, whose qualified names are `required_traits`.
+    // requires, `required_traits`.
     std::vector<trait_function> trait_functions;
-    std::vector<std::string> required_traits;
+    std::vector<trait_instance> required_traits;
     std::vector<associated_type> associated_types;
     // The object that `this` names in a body that a `@trait` provides, which
     // is not `*this`; empty in any other function.

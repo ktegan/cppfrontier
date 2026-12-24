@@ -15,27 +15,48 @@
 
 namespace cppfrontier {
 
+// A template parameter of a generic trait.
+struct trait_parameter final {
+    // Its name, or its argument in an instance of the trait.
+    std::string name;
+    // `i32` in `N: i32`; empty for `T` and `T: Show`.
+    std::string type;
+    // The trait or concept `Show`, declared in Cpp2 or the standard library's,
+    // that its argument satisfies.
+    trait_instance bound;
+    bool is_bounded_by_trait = false;
+};
+
+// A trait, or an instance of a generic one, `Into<int>`.
 struct trait_info final {
     std::string name;
     // `::geo::Shape`.
     std::string qualified_name;
+    std::vector<trait_parameter> parameters;
     // The functions of the traits it requires, then its own.
     std::vector<trait_function> functions;
     // The associated types of the traits it requires, then its own.
     std::vector<associated_type> associated;
-    // The qualified names of the traits it requires, directly or not.
-    std::vector<std::string> required;
-    // Its members `this: T;` that name no trait, or one that requires it, and
-    // `Item: T;` that name neither a trait nor a concept.
-    std::vector<symbol_id> invalid_requirements;
+    // The traits it requires, directly or not.
+    std::vector<trait_instance> required;
+    // What is wrong with a member `this: T;` or `Item: T;`, by its symbol.
+    std::map<symbol_id, std::string> invalid_requirements;
+
+    // The names or arguments of its parameters, `T, N`.
+    [[nodiscard]] auto arguments() const -> std::string;
+    // `Into<int>`, for a diagnostic.
+    [[nodiscard]] auto described() const -> std::string;
 };
 
-// The `@trait` types of a program, by symbol, and the trait that each `@impl`
-// names, by the symbol of its type and its position in the metafunctions.
+// The `@trait` types of a program, by symbol, and the trait, or instance of a
+// generic one, that each `@impl` names, by the symbol of its type and its
+// position in the metafunctions.
 struct trait_table final {
     using impl_key = std::pair<symbol_id, std::size_t>;
     std::map<symbol_id, trait_info> traits;
-    std::map<impl_key, symbol_id> named;
+    std::map<impl_key, trait_info> named;
+    // What is wrong with the template arguments of the trait an `@impl` names.
+    std::map<impl_key, std::string> misapplied;
     // Each `@impl` whose trait this translation unit does not declare, as a
     // Cpp1 concept.
     std::set<impl_key> undeclared;
@@ -53,7 +74,8 @@ struct trait_table final {
 // `@trait`: `type`, declared in `parent` (null at file scope), becomes the
 // concept `Trait`, preceded by the concept `Trait_implemented`, the types
 // `Trait_types`, `Trait_Item` for each associated type `Item` and `Trait_calls`,
-// and, when it provides functions, `Trait_defaults`, and followed by the types `Trait_archetype` and
+// `Trait_any` and `Trait_only` for a generic trait, and, when it provides
+// functions, `Trait_defaults`, and followed by the types `Trait_archetype` and
 // `dyn_Trait` and the namespace `Trait_functions`, all generated as Cpp2.
 [[nodiscard]] auto apply_trait(ir_program& program, ir_declaration& type,
                                const ir_declaration* parent, const trait_table& traits,

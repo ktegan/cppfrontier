@@ -1,0 +1,23 @@
+// Experiment trait: a member for one instance of a generic trait and external
+// implementations for others, whose functions are used for theirs.
+// flags: -experiment=trait
+#include <array>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+Into: @trait <T> type = { into: (this) -> T; name: (this) -> std::string = "default"; }
+W: @struct @impl<Into<int>> type = {
+    v: int = 1;
+    into: (this) -> int = v;
+}
+Wd: @impl<Into<double>, W> type = { into: (_: W) -> double = 0.5; name: (_: W) -> std::string = "double"; }
+Ws: @impl<Into<std::string>, W> type = { into: (_: W) -> std::string = "w"; }
+all: <X: Into<int>> (x: X) -> std::string requires Into<X, double> && Into<X, std::string>
+    = "(x.into())$ (x.into<double>())$ (x.into<std::string>())$ (x.name())$ (x.name<double>())$";
+main: () = {
+    w: W = ();
+    std::cout << all(w) << " " << w.into() << " " << w.into<double>() << " " << w.name() << "\n";
+}

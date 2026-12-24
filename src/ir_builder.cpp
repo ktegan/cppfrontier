@@ -640,7 +640,9 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
                     }
                     return false;
                 };
-                if (names_member_type(built.type)) {
+                // `this: Into<Item>;` in a trait requires a trait.
+                if (names_member_type(built.type) &&
+                    std::ranges::find(output.metaclasses, "trait") == output.metaclasses.end()) {
                     error("base-names-member-type", "a base type cannot name a member type of "
                           "the type it is declared in, because a Cpp1 base list cannot see it");
                 }

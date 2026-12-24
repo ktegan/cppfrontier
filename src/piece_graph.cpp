@@ -377,8 +377,9 @@ auto piece_graph::add_trait_edges() -> void {
     auto users = std::map<std::pair<std::uint32_t, std::uint32_t>, std::vector<std::size_t>>{};
     for (std::size_t index = 0; index < pieces.size(); ++index) {
         if (pieces[index].declaration != nullptr && !pieces[index].is_definition() &&
-            !pieces[index].declaration->template_parameters.empty() &&
-            pieces[index].declaration->template_parameters.front().name == "__cpp2_T") {
+            std::ranges::find(pieces[index].declaration->template_parameters, "__cpp2_T",
+                              &template_parameter::name) !=
+                pieces[index].declaration->template_parameters.end()) {
             users[line_column(pieces[index].declaration->span.begin)].push_back(index);
         }
     }
@@ -1950,6 +1951,19 @@ auto piece_graph::in_defaulted_parameter(const ir_declaration& function, source_
     });
 }
 
+// Whether `at` is in the trait that an `@impl` of `type` names.
+static auto in_implemented_trait(const ir_declaration& type, source_position at) -> bool {
+    for (std::size_t index = 0; index < type.metaclass_argument_spans.size(); ++index) {
+        const auto& spans = type.metaclass_argument_spans[index];
+        if (type.metaclasses[index] == "impl" && !spans.empty() &&
+            line_column(spans.front().begin) <= line_column(at) &&
+            line_column(at) < line_column(spans.front().end)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // The edges of piece `from` by the bindings of `value`: all of them, or
 // only those of its declaration, which needs declared only what it names
 // other than as a qualifier or in a default argument. With
@@ -2103,6 +2117,11 @@ auto piece_graph::add_bound_edges(std::size_t from, const ir_declaration& value,
             binding.name->use != name_use::qualifier && value.kind == declaration_kind::object &&
             value.scope == declaration_scope::type_scope && value.alias.empty() && !value.is_lazy;
         auto need = binding.need;
+        // An argument of the trait an `@impl` names, `B` in `@impl<Into<B>>`.
+        if (value.kind == declaration_kind::type && binding.piece == binding_piece::body &&
+            in_implemented_trait(value, binding.name->span.begin)) {
+            need = binding_need::declared;
+        }
         if (!all && need == binding_need::complete &&
             binding.name->use != name_use::qualifier &&
             !(binding.piece == binding_piece::signature &&

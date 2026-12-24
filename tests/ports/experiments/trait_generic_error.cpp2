@@ -1,0 +1,26 @@
+// Experiment trait: malformed generic traits and arguments.
+// flags: -experiment=trait
+// expect-error: the trait 'Into' takes 1 template argument, as in 'Into<T>'
+// expect-error: the trait 'Shape' takes no template arguments
+// expect-error: a template parameter of a trait cannot be a pack or have a default
+// expect-error: 'Loop<int>' is not a trait that 'Loop' can require
+// expect-error: the trait 'Two' has a function 'into' from 'Into<int>' and another from 'Into<double>'
+// expect-error: 'Both' implements both 'Pair<int>' and 'Pair<double>', which have a function 'twice'; declare the one to use in 'Both'
+// expect-error: 'Into<int>' is already implemented for 'C'
+// expect-error: the trait 'Fill' declares 'Fill_T'; rename its associated type 'T'
+// expect-error: 'Into<int>' is a trait, not a type; use 'dyn_Into<int>'
+Into: @trait <T> type = { into: (this) -> T; }
+Shape: @trait type = { area: (this) -> double; }
+A: @impl<Into> type = { into: (this) -> int = 1; }
+B: @impl<Shape<int>> type = { area: (this) -> double = 1.0; }
+Late: @trait <T: type = int> type = { x: (this) -> T; }
+Loop: @trait <T> type = { this: Loop<int>; x: (this) -> T; }
+Two: @trait type = { this: Into<int>; this: Into<double>; }
+Pair: @trait <T> type = { one: (this) -> T; twice: (this) -> T = one(); }
+Both: @impl<Pair<int>> @impl<Pair<double>> type = { one: (this) -> int = 1; }
+C: type = { }
+C1: @impl<Into<int>, C> type = { into: (c: C) -> int = 1; }
+C2: @impl<Into<int>, C> type = { into: (c: C) -> int = 2; }
+Fill: @trait <T> type = { T: type; x: (this) -> int; }
+f: (x: Into<int>) = { }
+main: () = { }

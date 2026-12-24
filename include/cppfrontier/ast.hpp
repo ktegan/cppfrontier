@@ -106,7 +106,9 @@ struct template_parameter final {
     // A value parameter's default value.
     parsed_expression default_value;
     // `T: A & B` or `T: A | B` (experiment `type-operators`): the parameter is a
-    // type and the declaration requires the conjunction or disjunction.
+    // type and the declaration requires the conjunction or disjunction. Also
+    // `T: C<T>` and `T: C<U>, U`, whose concept names a parameter that a Cpp1
+    // template head has not declared yet.
     type_id constraint;
     bool is_variadic = false;
 

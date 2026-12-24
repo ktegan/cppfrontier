@@ -3144,6 +3144,16 @@ auto token_cursor::template_parameters(std::size_t& index,
         ++position;
     }
     flush();
+    // `T: C<T>` and `T: C<U>, U` become a requirement, since a Cpp1 template
+    // head declares a parameter after its constraint.
+    for (auto parameter = output.begin(); parameter != output.end(); ++parameter) {
+        if (parameter->type.kind == type_kind::name && !arguments_of(parameter->type).empty() &&
+            std::any_of(parameter, output.end(), [&](const template_parameter& other) {
+                return !other.name.empty() && mentions_name(parameter->type, other.name);
+            })) {
+            parameter->constraint = std::exchange(parameter->type, {});
+        }
+    }
     if (output.empty()) {
         add_diagnostic("empty-template-parameter-list", diagnostic_severity::error,
                        token_at(open).span, "template parameter list must not be empty");

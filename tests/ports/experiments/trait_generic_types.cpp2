@@ -1,0 +1,57 @@
+// Experiment trait: generic traits with associated types, value parameters, a
+// parameter that a std concept constrains and a generic trait they require.
+// flags: -experiment=trait
+#include <array>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+Named: @trait type = { name: (this) -> std::string; }
+Convert: @trait <T: std::integral, N: int> type = {
+    this: Named;
+    Out: std::copyable;
+    convert: (this, x: T) -> Out;
+    all: (this, xs: std::vector<T>) -> std::vector<Out> = {
+        r: std::vector<Out> = ();
+        for xs do (x) { r.push_back(convert(x)); r.push_back(convert(x + N as T)); }
+        return r;
+    }
+}
+Half: @struct @impl<Named> @impl<Convert<int, 3>> type = {
+    Out: type == double;
+    name: (this) -> std::string = "half";
+    convert: (this, x: int) -> double = x / 2.0;
+}
+sum: <C: Convert<int, 3>> (c: C) -> C::Out = {
+    r: C::Out = ();
+    for c.all(:std::vector<int> = (1, 2)) do (v) r = v;
+    return r;
+}
+Box: @struct @impl<Convert<T, 1>> @impl<Named> <T: std::integral> type = {
+    Out: type == T;
+    name: (this) -> std::string = "box";
+    convert: (this, x: T) -> T = x * 10;
+}
+Strict: @trait <U> type = {
+    this: Convert<U, 1>;
+    strict: (this, u: U) -> Out = convert(u);
+}
+S: @struct @impl<Named> @impl<Convert<long, 1>> @impl<Strict<long>> type = {
+    Out: type == std::string;
+    name: (this) -> std::string = "s";
+    convert: (this, x: long) -> std::string = "<(x)$>";
+}
+go: <X: Strict<long>> (x: X) -> X::Out = x.strict(5) + x.convert(6) + x.name();
+main: () = {
+    h: Half = ();
+    std::cout << sum(h) << " " << h.name() << "\n";
+    b: Box<int> = ();
+    for b.all(:std::vector<int> = (1, 2)) do (v) std::cout << v << " ";
+    std::cout << go(:S = ()) << "\n";
+    d: dyn_Convert<int, 3, double> = h;
+    std::cout << d.convert(9) << d.name() << "\n";
+    e: dyn_Strict<long, std::string> = :S = ();
+    std::cout << e.strict(1) << go(e) << "\n";
+}

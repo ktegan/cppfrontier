@@ -211,6 +211,40 @@ TEST_CASE("an associated type names that of the implementing type", "[experiment
     CHECK(result.cpp1.find("the body of f") == std::string::npos);
 }
 
+TEST_CASE("a call takes the arguments of a generic trait from the bound", "[experiments][trait]") {
+    const auto result = translate(
+        "geo: namespace = {\n"
+        "    Into: @trait <T> type = { into: (this) -> T; }\n"
+        "    Source: @trait <T> type = { Item: Into<T>; this: Into<int>; item: (this) -> Item; }\n"
+        "}\n"
+        "f: <W: geo::Into<int>> (w: W) -> int = w.into();\n"
+        "g: <T, W: geo::Into<std::vector<T>>> (w: W) -> std::vector<T> = w.into();\n"
+        "h: <S: geo::Source<double>> (s: S) = { i: S::Item = s.item(); _ = i.into(); _ = s.into(); }\n"
+        "a: (w: _ is geo::Into<int>) -> int = w.into();\n"
+        "e: <W: geo::Into<int>> (w: W) -> int = w.into<int>();\n"
+        "k: <A: geo::Into<A>> (x: A) -> A = x.into();\n"
+        "main: () = { }\n");
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    const auto count = [&](std::string_view text) {
+        auto found = 0;
+        for (auto at = result.cpp1.find(text); at != std::string::npos; at = result.cpp1.find(text, at + 1)) ++found;
+        return found;
+    };
+    CHECK(count("CPP2_UFCS_TEMPLATE(into<int>)") == 4);
+    CHECK(count("CPP2_UFCS_TEMPLATE(into<double>)") == 1);
+    CHECK(count("CPP2_UFCS_TEMPLATE(into<std::vector<T>>)") == 1);
+    CHECK(count("CPP2_UFCS_TEMPLATE(into<A>)") == 1);
+    for (const auto* expected : {
+             "::geo::Source_Item<S, double> i {",
+             "&f<::geo::Into_archetype<int>>)",
+             "&h<::geo::Source_archetype<double>>)",
+             "auto k(A const& x) -> A requires (geo::Into<A, A>)"}) {
+        INFO(expected);
+        CHECK(result.cpp1.find(expected) != std::string::npos);
+    }
+}
+
 TEST_CASE("a trait inside a namespace checks types and functions there", "[experiments][trait]") {
     const auto result = translate(
         "geo: namespace = {\n"
@@ -238,7 +272,7 @@ TEST_CASE("@trait and @impl diagnose malformed traits and uses", "[experiments][
         "    ded: (this) -> _;\n"                        // 6
         "}\n"                                            // 7
         "Marker: @trait type = { }\n"                    // 8
-        "Tpl: @trait <T> type = { f: (this) -> T; }\n"   // 9
+        "Tpl: @trait <T: type = int> type = { }\n"       // 9
         "C: @impl type = { }\n"                          // 10
         "D: @impl<Shape, Shape, Shape> type = { }\n"     // 11
         "E: @impl<Shape, C> type = { y: int = 0; }\n"    // 12
@@ -253,7 +287,7 @@ TEST_CASE("@trait and @impl diagnose malformed traits and uses", "[experiments][
     CHECK(has_diagnostic(result, "trait-member-kind", 4));
     CHECK(has_diagnostic(result, "trait-function-this", 5));
     CHECK(has_diagnostic(result, "trait-deduced-return", 6));
-    CHECK(has_diagnostic(result, "trait-template", 9));
+    CHECK(has_diagnostic(result, "trait-template-parameter", 9));
     CHECK(has_diagnostic(result, "impl-arguments", 10));
     CHECK(has_diagnostic(result, "impl-arguments", 11));
     CHECK(has_diagnostic(result, "impl-member-kind", 12));

@@ -2977,10 +2977,16 @@ private:
         const auto decided = call_of(node);
         const auto fallbacks = decided && options_.scopes != nullptr
             ? fallback_functions(*decided, *options_.scopes) : std::vector<const scope_model::entry*>{};
-        if (is_allocation(member) || has_template_arguments(member)) macro += "_TEMPLATE";
+        if (decided && !decided->trait_arguments.empty()) {
+            const auto arguments = render_cpp1_type(parse_type(template_instance("T", {}, decided->trait_arguments)),
+                                                    &options_.lowering());
+            name += arguments.substr(arguments.find('<'));
+            macro += "_TEMPLATE";
+        }
+        else if (is_allocation(member) || has_template_arguments(member)) macro += "_TEMPLATE";
         if (macro == "CPP2_UFCS" && calls_object(node)) macro += "_OBJECT";
         else if (options_.nonlocal || requirements_ > 0) macro += "_NONLOCAL";
-        else if (member.last == member.first + 1) {
+        else if (macro == "CPP2_UFCS" && member.last == member.first + 1) {
             if (const auto* use = last_use_at(member.first)) {
                 macro += use->kind == last_use_kind::forward ? "_FORWARD" : "_MOVE";
             }
@@ -4103,9 +4109,11 @@ auto qualify_dependent_types(type_id& type, const scope_model& scopes, scope_poi
             auto argument = type_id{};
             argument.kind = type_kind::name;
             argument.components.push_back(std::move(type.components.front()));
-            for (const auto* value : associated) {
-                auto instance = parse_type(value->alias);
-                instance.components.back().arguments.push_back(std::move(argument));
+            for (const auto& value : associated) {
+                auto instance = parse_type(template_instance(value.trait.name + "_" + value.name, {},
+                                                             value.trait.arguments));
+                auto& arguments = instance.components.back().arguments;
+                arguments.insert(arguments.begin(), std::move(argument));
                 instance.components.back().has_arguments = true;
                 argument = std::move(instance);
             }

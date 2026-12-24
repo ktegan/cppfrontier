@@ -68,6 +68,9 @@ struct member_call final {
     // For `ufcs` and `free`, the functions `f` of the traits in scope, which
     // the fallback names through using-declarations.
     std::vector<const scope_model::entry*> trait_functions;
+    // The arguments of the generic trait that bounds the type of `x`, which
+    // choose its implementation: `int` for an `x` of a type `T: Into<int>`.
+    std::string trait_arguments;
 };
 
 // Whether `value` is an object or parameter that no call can name: one of

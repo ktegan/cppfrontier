@@ -37,21 +37,12 @@ auto visibly_not_callable(const scope_model::entry& value) -> bool {
 
 namespace {
 
-// The name a declared type names, `T` in `T<int>`, without template arguments.
-auto type_name(const type_id& type) -> std::string {
-    auto name = std::string{type.is_global ? "::" : ""};
-    for (const auto& component : type.components) {
-        name += (&component == &type.components.front() ? "" : "::") + component.identifier;
-    }
-    return name;
-}
-
 // The declaration the type `type` names at `point`, also a member of an
 // alias of a specialization, as `f` in `A<int>::f`.
 auto declaration_of(const type_id& type, const scope_model& scopes, scope_point point)
     -> const scope_model::entry* {
     if (type.kind != type_kind::name) return nullptr;
-    const auto* found = scopes.lookup(type_name(type), point);
+    const auto* found = scopes.lookup(name_without_arguments(type), point);
     if (found == nullptr && type.components.size() > 1) {
         auto qualifier = type;
         qualifier.components.pop_back();
@@ -147,7 +138,7 @@ auto lacks_member(const call_receiver& receiver, std::string_view name,
         const auto declared = receiver.point.valid() ? receiver.point
             : receiver.entry == nullptr ? point
             : scope_point{receiver.entry->scope, receiver.entry->ordinal};
-        const auto* type = scopes.lookup(type_name(*receiver.type), declared);
+        const auto* type = scopes.lookup(name_without_arguments(*receiver.type), declared);
         return without(type == nullptr ? nullptr : scopes.resolve(*type));
     }
     case call_receiver::form::other:
@@ -165,18 +156,21 @@ auto decide_member_call(const member_call_site& site, const scope_model& scopes,
     const auto ufcs = [&](const scope_model::entry* hidden) {
         return member_call{lacks_member(site.receiver, site.name, scopes, point) ? call_kind::free
                                                                                  : call_kind::ufcs,
-                           hidden, function, {}};
+                           hidden, function, {}, {}};
     };
-    const auto member = member_call{call_kind::member, nullptr, function, {}};
+    const auto member = member_call{call_kind::member, nullptr, function, {}, {}};
     const auto* receiver = site.receiver.kind == call_receiver::form::this_object
         ? scopes.enclosing_type(point) : declared_receiver_type(site, scopes, point);
     const auto has_member = receiver != nullptr && scopes.member(*receiver, site.name) != nullptr;
-    if (auto trait_functions = has_member ? std::vector<const scope_model::entry*>{}
-                                          : scopes.trait_functions(site.name, point);
+    if (auto trait_functions = scopes.trait_functions(site.name, point, has_member);
         !trait_functions.empty()) {
         auto call = ufcs(found != nullptr && function != nullptr && function->kind == kind::function
             ? hidden_function(site, *function, site.operands(), scopes, point) : nullptr);
         call.trait_functions = std::move(trait_functions);
+        if (!site.templated && site.receiver.type != nullptr) {
+            call.trait_arguments = scopes.trait_arguments(*site.receiver.type, site.name,
+                site.receiver.point.valid() ? site.receiver.point : point);
+        }
         return call;
     }
     if (found == nullptr) return ufcs(nullptr);

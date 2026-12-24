@@ -131,8 +131,8 @@ entry here is the reference for its exact rules and implementation.
 - [`trait`](experiments/trait.md) (none): metafunctions `@trait` and `@impl`, modeled on
   Rust's traits. A `@trait` type at namespace scope declares functions of `this`
   or `inout this`, may provide their bodies, may have associated types (`Item: type;`,
-  or `Item: Show;` with a trait or concept as the bound), and may require other
-  traits (`this: Named;`). A type implements it only by `@impl<Trait>`, with its members
+  or `Item: Show;` with a trait or concept as the bound), may require other
+  traits (`this: Named;`), and may be generic (`Into: @trait <T> type`). A type implements it only by `@impl<Trait>`, with its members
   and the provided functions it does not declare, or by a namespace-scope
   `X: @impl<Trait, Type> type = { f: (x: Type, ...) = ...; }`, whose functions
   take the instance first. Each implementation declares a function
@@ -143,7 +143,7 @@ entry here is the reference for its exact rules and implementation.
   All else is generated as Cpp2: the concept `Trait_implemented` asks for that
   function; the concept `Trait` asks also `Trait_calls<T>` whether `T` has the
   trait's functions; `Trait_calls` also
-  calls them, a member first; `Trait_types` names the types in the trait's
+  calls them, that of an `@impl` from outside first; `Trait_types` names the types in the trait's
   signatures; `Trait_Item<T>` is the associated type `Item` of `T`, as which
   `I::Item` renders where the trait constrains `I`
   (`scope_model::associated_types`, `qualify_dependent_types`), and
@@ -153,7 +153,14 @@ entry here is the reference for its exact rules and implementation.
   template; and the namespace `Trait_functions` has a function template for
   each trait function, which a call `x.f()` names where the trait is in scope
   (`scope_model::trait_functions`) and the type is not known to have a member
-  `f`. A declaration named like a generated one in the trait's scope is
+  `f`. The templates of a generic trait take its arguments after the
+  implementing type, `Into_calls<T, int>`, and `ir.hpp`'s `trait_instance` is
+  such a trait with its arguments. `__cpp2_implements` then returns the identity
+  of a `std::tuple` of the implementation and `Trait_calls`, and `Trait_only<T>`
+  finds the only one for `T` by an argument `Trait_any`, which converts to a
+  pointer to each archetype. A call on a type that a generic trait bounds
+  passes the bound's arguments, `into<int>`
+  (`scope_model::trait_arguments`). A declaration named like a generated one in the trait's scope is
   `trait-generated-name`.
   A namespace-scope function template whose template parameters are all
   traits gets a `static_assert` that instantiates it with the archetypes, so

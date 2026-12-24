@@ -1,0 +1,61 @@
+// Experiment trait: a generic trait in a namespace, one required with an
+// associated type as its argument, one whose parameter a trait bounds, and
+// implementations by a base, a template and for a fundamental type.
+// flags: -experiment=trait
+#include <array>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+geo: namespace = {
+    Into: @trait <T> type = {
+        into: (this) -> T;
+        both: (this) -> std::pair<T, T> = (into(), this.into());
+    }
+    Unit: @struct type = { v: int = 4; }
+}
+Show: @trait type = { show: (this) -> std::string; }
+Source: @trait type = {
+    Item: type;
+    this: geo::Into<Item>;
+    item: (this) -> Item = into();
+}
+Pipe: @trait <T: Show, U> type = {
+    pipe: (this, x: T) -> U;
+    label: (this, x: T) -> std::string = "[" + x.show() + "]";
+}
+Num: @struct @impl<Show> type = { n: int = 0; show: (this) -> std::string = "#(n)$"; }
+Src: @struct @impl<geo::Into<Num>> @impl<Source> type = {
+    Item: type == Num;
+    into: (this) -> Num = Num(7);
+}
+P: @struct @impl<Pipe<Num, std::vector<int>>> type = {
+    pipe: (this, x: Num) -> std::vector<int> = :std::vector<int> = (x.n, x.n);
+}
+U: @impl<geo::Into<geo::Unit>, int> type = {
+    into: (i: int) -> geo::Unit = geo::Unit(i);
+}
+conv: <T, W: geo::Into<T>> (w: W) -> T = w.into();
+shown: <T: Show, W: geo::Into<T>> (w: W) -> std::string = w.into().show();
+src: <S: Source> (s: S) -> S::Item = s.into();
+src2: <S: Source> (s: S) -> S::Item = s.both().second;
+pp: <X: Show, Q: Pipe<X, std::vector<int>>> (q: Q, x: X) -> i64 = q.pipe(x).ssize() + q.label(x).ssize();
+Base: @struct @impl<geo::Into<int>> type = { into: (this) -> int = 3; }
+Derived: type = { this: Base = (); operator=: (out this) = { } }
+Boxed: @struct @impl<geo::Into<T>> <T> type = { t: T; into: (this) -> T = t; }
+using geo::Into;
+main: () = {
+    std::cout << conv<Num>(Src()).n << shown<Num>(Src()) << src(Src()).show() << src2(Src()).n << "\n";
+    std::cout << pp(P(), Num(3)) << " " << P().pipe(Num(2)).size() << "\n";
+    i := 5;
+    std::cout << conv<geo::Unit>(i).v << i.into().v << "\n";
+    d: Derived = ();
+    std::cout << conv<int>(d) << d.both().first << "\n";
+    b: Boxed<std::string> = ("box");
+    std::cout << conv<std::string>(b) << b.both().second << "\n";
+    v: std::vector<geo::dyn_Into<int>> = (); v.push_back(Base()); v.push_back(Boxed<int>(9));
+    for v do (e) std::cout << e.into() << " ";
+    std::cout << "\n";
+}

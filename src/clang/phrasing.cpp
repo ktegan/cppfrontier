@@ -275,6 +275,14 @@ using phrase_function = std::function<phrased(const clang_report_group&, node_ki
 auto table() -> const std::map<unsigned, phrase_function>& {
     static const auto entries = std::map<unsigned, phrase_function>{
         {diag::err_ovl_no_viable_function_in_call, no_viable_call},
+        // `@impl<Into<int>>` and `@impl<Into<Num>>`, `Num` being an alias of `int`.
+        {diag::err_redefinition, [](const clang_report_group& group, node_kind) -> phrased {
+            if (quoted(group.primary.message) != "__cpp2_implements") {
+                return {.code = "compiler-error", .message = group.primary.message, .clang_text = true, .notes_explain = true};
+            }
+            return {.code = "impl-repeated",
+                    .message = "this implements a trait for a type a second time, with arguments that name the same types"};
+        }},
         {diag::err_ovl_no_viable_object_call, [](const clang_report_group& group, node_kind) -> phrased {
             // A namespace-scope UFCS call, which has no static assertion.
             if (group.primary.function == "cpp2::ufcs_receiver" && group.primary.class_types.size() > 1) {

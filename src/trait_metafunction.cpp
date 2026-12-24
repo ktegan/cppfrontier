@@ -1,6 +1,7 @@
 #include "trait_metafunction.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <iterator>
 #include <map>
@@ -129,9 +130,88 @@ auto cpp1_parameter(const type_id& type, passing_style passing, std::size_t inde
     return render_cpp1_type_declaration(type, declarator, nullptr);
 }
 
-// The functions that the trait `type`, `trait` when qualified, declares, or
-// nothing after a diagnostic.
-auto declared_functions(const ir_declaration& type, const std::string& trait,
+// `name<first, arguments>` in Cpp1, `first` being Cpp1 already.
+auto cpp1_instance(const trait_instance& value, const std::string& first = {}) -> std::string {
+    if (value.arguments.empty()) return template_instance(value.name, first, {});
+    const auto rendered = render_cpp1_type(
+        parse_type(template_instance(value.name, {}, value.arguments)), nullptr);
+    const auto open = rendered.find('<');
+    return template_instance(rendered.substr(0, open), first,
+                             rendered.substr(open + 1, rendered.size() - open - 2));
+}
+
+// Whether `name` is a concept of the standard library, `std::integral`.
+auto names_std_concept(std::string_view name) -> bool {
+    constexpr auto concepts = std::array<std::string_view, 75>{
+        "assignable_from", "bidirectional_iterator", "common_reference_with", "common_with",
+        "constructible_from", "contiguous_iterator", "convertible_to", "copy_constructible",
+        "copyable", "default_initializable", "derived_from", "destructible",
+        "equality_comparable", "equality_comparable_with", "equivalence_relation",
+        "floating_point", "formattable", "forward_iterator", "incrementable",
+        "indirect_binary_predicate", "indirect_equivalence_relation",
+        "indirect_strict_weak_order", "indirect_unary_predicate", "indirectly_comparable",
+        "indirectly_copyable", "indirectly_copyable_storable", "indirectly_movable",
+        "indirectly_movable_storable", "indirectly_readable", "indirectly_regular_unary_invocable",
+        "indirectly_swappable", "indirectly_unary_invocable", "indirectly_writable",
+        "input_iterator", "input_or_output_iterator", "integral", "invocable", "mergeable",
+        "movable", "move_constructible", "output_iterator", "permutable", "predicate",
+        "random_access_iterator", "ranges::bidirectional_range", "ranges::borrowed_range",
+        "ranges::common_range", "ranges::constant_range", "ranges::contiguous_range",
+        "ranges::forward_range", "ranges::input_range", "ranges::output_range",
+        "ranges::random_access_range", "ranges::range", "ranges::sized_range", "ranges::view",
+        "ranges::viewable_range", "regular", "regular_invocable", "relation", "same_as",
+        "semiregular", "sentinel_for", "signed_integral", "sized_sentinel_for", "sortable",
+        "strict_weak_order", "swappable", "swappable_with", "three_way_comparable",
+        "three_way_comparable_with", "totally_ordered", "totally_ordered_with",
+        "uniform_random_bit_generator", "unsigned_integral"};
+    if (name.starts_with("::")) name.remove_prefix(2);
+    return name.starts_with("std::") && std::ranges::binary_search(concepts, name.substr(5));
+}
+
+// The instance of the generic trait `trait` with `arguments`, one for each of
+// its parameters.
+auto instantiated(trait_info trait, const std::vector<std::string>& arguments) -> trait_info {
+    auto names = std::vector<std::string>{};
+    for (const auto& value : trait.parameters) names.push_back(value.name);
+    if (names.empty()) return trait;
+    const auto replace = [&](std::string& text) { text = with_names_replaced(text, names, arguments); };
+    const auto replace_types = [&](std::vector<associated_type>& values) {
+        for (auto& value : values) {
+            replace(value.trait.arguments);
+            replace(value.bound.arguments);
+        }
+    };
+    for (auto index = std::size_t{0}; index < names.size(); ++index) {
+        trait.parameters[index].name = arguments[index];
+        replace(trait.parameters[index].bound.arguments);
+    }
+    replace_types(trait.associated);
+    for (auto& value : trait.required) replace(value.arguments);
+    for (auto& function : trait.functions) {
+        replace(function.trait.arguments);
+        replace_types(function.associated);
+        replace(function.return_type);
+        for (auto index = std::size_t{0}; index < function.parameters.size(); ++index) {
+            auto& parameter = function.parameters[index];
+            replace(parameter.type);
+            parameter.cpp1 = cpp1_parameter(parse_type(parameter.type), parameter.passing, index);
+        }
+    }
+    return trait;
+}
+
+// What is wrong with `count` template arguments of `trait`; empty if nothing.
+auto argument_error(const trait_info& trait, std::size_t count) -> std::string {
+    const auto expected = trait.parameters.size();
+    if (count == expected) return {};
+    if (expected == 0) return "the trait '" + trait.name + "' takes no template arguments";
+    return "the trait '" + trait.name + "' takes " + std::to_string(expected) +
+        " template argument" + (expected == 1 ? "" : "s") + ", as in '" + trait.described() + "'";
+}
+
+// The functions that the trait `type`, `trait` when named elsewhere, declares,
+// or nothing after a diagnostic.
+auto declared_functions(const ir_declaration& type, const trait_instance& trait,
                         std::vector<diagnostic>& diagnostics)
     -> std::optional<std::vector<trait_function>> {
     const auto error = [&](const source_span& span, std::string code, std::string message) {
@@ -139,8 +219,11 @@ auto declared_functions(const ir_declaration& type, const std::string& trait,
     };
     auto failed = false;
     auto functions = std::vector<trait_function>{};
-    if (!type.template_parameters.empty()) {
-        error(type.span, "trait-template", "a trait cannot be a template");
+    for (const auto& value : type.template_parameters) {
+        if (!value.is_variadic && !value.has_default() && value.constraint.empty()) continue;
+        error(value.name_span, "trait-template-parameter", "a template parameter of a trait cannot "
+              "be a pack or have a default, and its constraint cannot use '&' or '|', or name the "
+              "parameter itself or a later one");
         failed = true;
     }
     for (const auto& member : type.members) {
@@ -234,27 +317,36 @@ auto type_alias(const trait_function& function, std::optional<std::size_t> index
         (index ? std::to_string(*index) : "result");
 }
 
-// `function` with its types named by their aliases, as another scope names
-// them, where `name` names an associated type.
-template <typename Name>
-auto with_type_aliases(trait_function function, const Name& name) -> trait_function {
-    auto scope = function.trait + "_types";
-    if (!function.associated.empty()) {
-        auto arguments = std::string{};
-        for (const auto& value : function.associated) {
-            arguments += (arguments.empty() ? "" : ", ") + name(value);
-        }
-        scope = "type " + scope + "<" + arguments + ">";
+// `function` with its types named by their aliases in the instance `scope` of
+// `Trait_types`.
+auto with_aliases_of(trait_function function, const std::string& scope) -> trait_function {
+    if (!function.return_type.empty()) {
+        function.return_type = scope + "::" + type_alias(function);
     }
-    scope += "::";
-    if (!function.return_type.empty()) function.return_type = scope + type_alias(function);
     function.return_combines = false;
     for (auto index = std::size_t{0}; index < function.parameters.size(); ++index) {
         auto& parameter = function.parameters[index];
-        parameter.type = scope + type_alias(function, index);
+        parameter.type = scope + "::" + type_alias(function, index);
         parameter.cpp1 = cpp1_parameter(parse_type(parameter.type), parameter.passing, index);
     }
     return function;
+}
+
+// `text, name(value), ...` for each of `associated`.
+template <typename Name>
+auto with_names(std::string text, const std::vector<associated_type>& associated, const Name& name)
+    -> std::string {
+    for (const auto& value : associated) text += (text.empty() ? "" : ", ") + name(value);
+    return text;
+}
+
+// `function` with its types named by their aliases, as another scope names
+// them, where `name` names an associated type.
+template <typename Name>
+auto with_type_aliases(const trait_function& function, const Name& name) -> trait_function {
+    const auto arguments = with_names(function.trait.arguments, function.associated, name);
+    return with_aliases_of(function, (arguments.empty() ? "" : "type ") +
+        template_instance(function.trait.name + "_types", {}, arguments));
 }
 
 // `Item` where the scope declares the associated type `Item`.
@@ -264,7 +356,19 @@ auto declared_name(const associated_type& value) -> std::string {
 
 // The associated type `value` of the type `type`, `::Iterator_Item<T>`.
 auto type_of(const associated_type& value, const std::string& type) -> std::string {
-    return value.alias + "<" + type + ">";
+    return template_instance(value.trait.name + "_" + value.name, type, value.trait.arguments);
+}
+
+// `text`, in which `type` names those of its associated types that it names.
+auto with_associated_types(const std::string& text, const std::vector<associated_type>& associated,
+                           const std::string& type) -> std::string {
+    auto names = std::vector<std::string>{};
+    auto types = std::vector<std::string>{};
+    for (const auto& value : associated) {
+        names.push_back(value.name);
+        types.push_back(type_of(value, type));
+    }
+    return with_names_replaced(text, names, types);
 }
 
 // The declarations of the names of `associated`, those of `type`.
@@ -277,20 +381,6 @@ auto associated_aliases(const std::vector<associated_type>& associated, const st
     return result;
 }
 
-// ` <__cpp2_Item, ...>`, a template parameter for each of `associated`, and
-// the declarations of their names.
-auto associated_parameters(const std::vector<associated_type>& associated)
-    -> std::pair<std::string, std::string> {
-    auto result = std::pair<std::string, std::string>{};
-    for (const auto& value : associated) {
-        const auto name = std::string{generated_name_prefix} + value.name;
-        result.first += (result.first.empty() ? " <" : ", ") + name;
-        result.second += "    " + value.name + ": type == " + name + ";\n";
-    }
-    if (!result.first.empty()) result.first += ">";
-    return result;
-}
-
 auto default_name(const trait_function& function) -> std::string {
     return std::string{generated_name_prefix} + "default_" + std::to_string(function.index);
 }
@@ -299,12 +389,16 @@ auto default_name(const trait_function& function) -> std::string {
 auto call_of(const trait_function& function, const std::string& type, const std::string& name,
              const std::string& object) -> std::string {
     const auto arguments = argument_list(function);
-    return function.trait + "_calls<" + type + ">::" + name + "(" + object +
-        (arguments.empty() ? "" : ", " + arguments) + ")";
+    return template_instance(function.trait.name + "_calls", type, function.trait.arguments) +
+        "::" + name + "(" + object + (arguments.empty() ? "" : ", " + arguments) + ")";
 }
 
 auto calls_name(const trait_function& function) -> std::string {
     return std::string{generated_name_prefix} + "call_" + std::to_string(function.index);
+}
+
+auto bound_name(const associated_type& value) -> std::string {
+    return std::string{generated_name_prefix} + "bound_" + value.name;
 }
 
 // The arguments of a call in Cpp1 passing each parameter of `function` on.
@@ -321,37 +415,13 @@ auto cpp1_arguments(const trait_function& function) -> std::string {
     return result;
 }
 
-// The functions among `functions` that `trait` declares itself.
-auto own_functions(const std::vector<trait_function>& functions, const std::string& trait)
-    -> std::vector<trait_function> {
-    auto result = functions;
-    std::erase_if(result, [&](const trait_function& value) { return value.trait != trait; });
+// The functions among `functions`, or the associated types among them, that
+// the trait `trait` declares itself.
+template <typename Value>
+auto own_of(const std::vector<Value>& values, const std::string& trait) -> std::vector<Value> {
+    auto result = values;
+    std::erase_if(result, [&](const Value& value) { return value.trait.name != trait; });
     return result;
-}
-
-// `Trait_types`, whose aliases name the types of the functions the trait
-// declares, a template for the trait's associated types.
-auto render_types(const std::string& name, const std::vector<trait_function>& functions,
-                  const std::vector<associated_type>& associated) -> std::string {
-    const auto [parameters, aliases] = associated_parameters(associated);
-    auto result = name + "_types: @cpp1_rule_of_zero" + parameters + " type = {\n" + aliases;
-    for (const auto& function : functions) {
-        if (!function.return_type.empty()) {
-            result += "    " + type_alias(function) + ": type == " + function.return_type + ";\n";
-        }
-        for (auto index = std::size_t{0}; index < function.parameters.size(); ++index) {
-            result += "    " + type_alias(function, index) + ": type == " +
-                function.parameters[index].type + ";\n";
-        }
-    }
-    return result + "}\n";
-}
-
-// The implementation that an `@impl<Trait, T>` declares, as the type of the
-// result of `__cpp2_implements`, in terms of pointers to the trait's archetype
-// and to `T`. For a type that implements the trait by its own members, that type.
-auto implementation(const std::string& trait, const std::string& type) -> std::string {
-    return "decltype(__cpp2_implements(" + trait + ", " + type + "))::type";
 }
 
 // A forwarded result of `function`, whose type is named `type`, is an lvalue,
@@ -372,245 +442,467 @@ auto self_signature(trait_function function) -> std::string {
         " __cpp2_self: __cpp2_T" + parameter_list(function, true) + ")" + return_list(function);
 }
 
-auto bound_name(const associated_type& value) -> std::string {
-    return std::string{generated_name_prefix} + "bound_" + value.name;
-}
-
-// `Trait_implemented: <T> concept`, whether an `@impl` of the trait for `T` is
-// declared, and `Trait_Item: <T> type` for each associated type `Item`, the
-// type it is for a `T` that implements the trait.
-auto render_implementation(const std::string& name, const std::vector<associated_type>& associated)
-    -> std::string {
-    const auto type = std::string{"std::remove_cvref_t<__cpp2_T> const*"};
-    auto result = name + "_implemented: <__cpp2_T> concept = requires (" + name +
-        "_archetype const* __cpp2_trait, " + type + " __cpp2_type) "
-        "{ __cpp2_implements(__cpp2_trait, __cpp2_type); };\n";
-    for (const auto& value : associated) {
-        result += name + "_" + value.name + ": <__cpp2_T> type == type " +
-            implementation("std::declval<" + name + "_archetype const*>()",
-                           "std::declval<" + type + ">()") + "::" + value.name + ";\n";
-    }
-    return result;
-}
-
-// `Trait_calls: <T> type`, by which the trait's functions are called on a `T`:
-// `__cpp2_bound_Item()` is whether the associated type `Item` satisfies its
-// bound, `__cpp2_member_i()` whether `T` has the function `i` as a member,
-// `__cpp2_has_i()` whether it has it as the trait declares it, as a member or
-// in its `@impl<Trait, T>`, `__cpp2_call_i` calls it, and
-// `__cpp2_default_i` calls the body the trait provides for the function `i`.
-// A return type with a type operator is marked a type in a template argument.
-auto render_calls(const std::string& name, const std::vector<trait_function>& functions,
-                  const std::vector<associated_type>& associated,
-                  const std::vector<associated_type>& own) -> std::string {
-    const auto pointers = name + "_archetype const* __cpp2_trait, "
-        "std::remove_cvref_t<__cpp2_T> const* __cpp2_type";
-    auto satisfied = std::string{};
-    auto members = associated_aliases(associated, "__cpp2_T");
-    for (const auto& value : own) {
-        if (value.bound.empty()) continue;
-        const auto bound = bound_name(value) + "()";
-        satisfied += (satisfied.empty() ? "" : " && ") + bound;
-        members += "    " + bound_name(value) + ": () -> bool == " + value.bound +
-            (value.archetype.empty() ? "" : "_implemented") + "<" + value.name + ">;\n";
-    }
-    for (const auto& function : functions) {
-        auto parameters = std::string{"__cpp2_T"} + (function.is_inout ? "& " : " const& ") +
-            "__cpp2_self";
-        for (const auto& parameter : function.parameters) parameters += ", " + parameter.cpp1;
-        const auto arguments = argument_list(function);
-        const auto argument = function.return_combines ? "type (" + function.return_type + ")"
-                                                       : function.return_type;
-        const auto requirement = [&](const std::string& call) {
-            return function.return_type.empty() ? call + ";"
-                : function.returns_forward
-                ? "{ (" + call + ")& } -> std::convertible_to<std::add_pointer_t<" +
-                      forwarded_type(function, argument) + ">>;"
-                : "{ " + call + " } -> std::convertible_to<" + argument + ">;";
-        };
-        const auto member = "__cpp2_self.." + function.name + "(" + arguments + ")";
-        const auto index = std::to_string(function.index);
-        const auto has = "__cpp2_has_" + index;
-        satisfied += (satisfied.empty() ? "" : " && ") + has + "()";
-        members += "    __cpp2_member_" + index + ": () -> bool == requires (" + parameters +
-            ") { " + member + "; };\n"
-            "    " + has + ": () -> bool == requires (" + parameters + ") { " +
-            requirement(member) + " } || (!__cpp2_member_" + index + "() && requires (" + pointers +
-            ", " + parameters + ") { " +
-            requirement(implementation("__cpp2_trait", "__cpp2_type") + "::" + function.name +
-                        "(__cpp2_self" + (arguments.empty() ? "" : ", " + arguments) + ")") +
-            " });\n"
-            "    " + calls_name(function) + ": " + self_signature(function) +
-            " = { std::abort(); }\n";
-        if (!function.is_provided) continue;
-        members += "    " + default_name(function) + ": " + self_signature(function) +
-            " = { std::abort(); }\n";
-    }
-    return name + "_calls: <__cpp2_T> type = {\n" + members +
-        "    __cpp2_satisfied: () -> bool == " + (satisfied.empty() ? "true" : satisfied) +
-        ";\n}\n";
-}
-
-// `Trait_functions`, a namespace of the functions the trait declares, each a
-// template for the types implementing it, which a call `x.f()` calls where the
-// trait is in scope.
-auto render_functions(const std::string& name, const std::vector<trait_function>& functions)
-    -> std::string {
-    auto result = name + "_functions: namespace = {\n";
-    for (const auto& function : functions) {
-        const auto aliased = with_type_aliases(function, [](const associated_type& value) {
-            return type_of(value, "__cpp2_T");
-        });
-        result += "    " + function.name + ": <__cpp2_T> " + self_signature(aliased) +
-            " requires " + function.trait + "_implemented<__cpp2_T>" +
-            body(aliased, call_of(function, "__cpp2_T", calls_name(function), "__cpp2_self"));
-    }
-    return result + "}\n";
-}
-
-// `Trait_defaults: <T> type`, whose members are the trait's functions, called
-// on an object of type `T`, or const `T` for those taking `this`, and the
-// bodies the trait provides, which find the trait's functions as members.
-auto render_defaults(const std::string& name, const std::vector<trait_function>& functions,
-                     const std::vector<associated_type>& associated) -> std::string {
-    auto result = name + "_defaults: @struct <__cpp2_T> type = {\n" +
-        associated_aliases(associated, "std::remove_const_t<__cpp2_T>") +
-        "    __cpp2_object: cpp1_ref<__cpp2_T>;\n";
-    for (const auto& function : functions) {
-        result += "    " + function.name + ": " + signature(function, "", true) +
-            body(function, call_of(function, "std::remove_const_t<__cpp2_T>",
-                                   calls_name(function), "__cpp2_object"));
-    }
-    return result + "}\n";
-}
-
-// The Cpp1 body of `__cpp2_call_i`.
-auto call_body(const std::string& name, const trait_function& function) -> std::string {
-    const auto arguments = cpp1_arguments(function);
-    const auto called = cpp1_identifier(function.name) + "(";
-    const auto statement = [&](const std::string& call) {
-        return function.return_type.empty() ? "static_cast<void>(" + call + ");"
-                                            : "return " + call + ";";
-    };
-    const auto has = "__cpp2_has_" + std::to_string(function.index) + "()";
-    return "{ if constexpr (!" + has + ") { static_assert(" + has +
-        ", \"this type does not have the function '" + function.name + "' of the trait '" + name +
-        "'\"); } else if constexpr (__cpp2_member_" + std::to_string(function.index) + "()) { " +
-        statement("__cpp2_self." + called + arguments + ")") + " } else { " +
-        statement(implementation("std::declval<" + cpp1_identifier(name) + "_archetype const*>()",
-                                 "std::declval<std::remove_cvref_t<__cpp2_T> const*>()") +
-                  "::" + called + "__cpp2_self" + (arguments.empty() ? "" : ", " + arguments) + ")") +
-        " } }";
-}
-
-// The Cpp1 body of `__cpp2_default_i`, which calls the function of that name
-// of `Trait_defaults`, an lvalue as its `inout this` functions require.
-auto default_body(const std::string& name, const trait_function& function) -> std::string {
-    return "{ auto __cpp2_defaults = " + cpp1_identifier(name) + "_defaults<__cpp2_T" +
-        (function.is_inout ? "" : " const") + ">{__cpp2_self}; return __cpp2_defaults." +
-        default_name(function) + "(" + cpp1_arguments(function) + "); }";
-}
-
 // Whether an archetype satisfies the bound of each of `associated`.
 auto has_archetypes(const std::vector<associated_type>& associated) -> bool {
     return std::ranges::all_of(associated, [](const associated_type& value) {
-        return value.bound.empty() || !value.archetype.empty();
+        return value.bound.name.empty() || value.is_bounded_by_trait;
     });
 }
 
-// `Trait_archetype`: a type with exactly the trait's functions, which may be
-// instantiated against but never called. A function the trait provides calls
-// its body, which is so checked against the trait's functions. An associated
-// type is a type without members, or the archetype of the trait that bounds it.
-// No body is checked where a concept bounds one, which that type does not satisfy.
-auto render_archetype(const std::string& name, const std::vector<trait_function>& functions,
-                      const std::vector<associated_type>& associated) -> std::string {
-    auto result = name + "_archetype: @cpp1_rule_of_zero type = {\n";
-    for (const auto& value : associated) {
-        result += "    " + value.name + (value.archetype.empty()
-            ? ": @cpp1_rule_of_zero type = { }\n" : ": type == " + value.archetype + ";\n");
+// Generates the declarations of the trait `Trait`. The template parameters of
+// a generic trait, `Into: @trait <T> type`, are also those of each, after the
+// implementing type `__cpp2_T`, as in `Into_calls<__cpp2_T, T>`.
+class trait_generator final {
+public:
+    explicit trait_generator(const trait_info& trait)
+        : trait_{trait}, name_{trait.name}, arguments_{trait.arguments()},
+          functions_{own_of(trait.functions, trait.qualified_name)},
+          associated_{own_of(trait.associated, trait.qualified_name)} {
+        for (const auto& value : trait.parameters) {
+            parameters_ += (parameters_.empty() ? "" : ", ") + value.name +
+                (value.type.empty() ? "" : ": " + value.type);
+        }
     }
-    const auto checked = has_archetypes(associated);
-    for (const auto& function : functions) {
-        const auto calls = checked && function.is_provided;
-        result += "    " + function.name + ": " + signature(function, "", calls) +
-            (calls
-                 ? body(function, call_of(function, name + "_archetype", default_name(function),
-                                          "this"))
-                 : " = { std::abort(); }\n");
+
+    [[nodiscard]] auto functions() const -> const std::vector<trait_function>& { return functions_; }
+
+    // The names that the trait declares in its scope.
+    [[nodiscard]] auto names() const -> std::vector<std::string> {
+        auto result = std::vector{name_ + "_implemented", name_ + "_types", name_ + "_calls",
+                                  name_ + "_functions", name_ + "_defaults", name_ + "_archetype",
+                                  "dyn_" + name_};
+        if (is_generic()) result.insert(result.end(), {name_ + "_any", name_ + "_only"});
+        for (const auto& value : trait_.parameters) {
+            if (is_opaque(value)) result.push_back(name_ + "_" + value.name);
+        }
+        for (const auto& value : associated_) result.push_back(name_ + "_" + value.name);
+        return result;
     }
-    return result + "}\n";
+
+    // `Trait_implemented: <T> concept`, whether an `@impl` of the trait for `T`
+    // is declared, and `Trait_Item: <T> type` for each associated type `Item`,
+    // the type it is for a `T` that implements the trait. For a generic trait,
+    // `Trait_any` converts to a pointer to each archetype, so that `Trait_only`
+    // is `Trait_calls` of the only implementation for `T`, and no type where
+    // several are declared.
+    [[nodiscard]] auto implementations() const -> std::string {
+        auto result = name_ + "_implemented: " + parameters("__cpp2_T") + " concept = requires (" +
+            archetype() + " const* __cpp2_trait, " + type_pointer + " __cpp2_type) "
+            "{ __cpp2_implements(__cpp2_trait, __cpp2_type); };\n";
+        for (const auto& value : associated_) {
+            result += name_ + "_" + value.name + ": " + parameters("__cpp2_T") + " type == type " +
+                implementation("std::declval<" + archetype() + " const*>()",
+                               "std::declval<" + std::string{type_pointer} + ">()") + "::" +
+                value.name + ";\n";
+        }
+        if (!is_generic()) return result;
+        for (const auto& value : trait_.parameters) {
+            if (is_opaque(value)) result += name_ + "_" + value.name + ": @cpp1_rule_of_zero type = { }\n";
+        }
+        return result + name_ + "_any: @cpp1_rule_of_zero type = { }\n" + name_ +
+            "_only: <__cpp2_T> type == std::tuple_element_t<1, type decltype(__cpp2_implements("
+            "std::declval<" + name_ + "_any>(), std::declval<" + type_pointer + ">()))::type>;\n";
+    }
+
+    // `Trait_types`, whose aliases name the types of the functions the trait
+    // declares, a template for the trait's associated types.
+    [[nodiscard]] auto types() const -> std::string {
+        const auto [parameters, aliases] = associated_parameters();
+        auto result = name_ + "_types: @cpp1_rule_of_zero" + parameters + " type = {\n" + aliases;
+        for (const auto& function : functions_) {
+            if (!function.return_type.empty()) {
+                result += "    " + type_alias(function) + ": type == " + function.return_type + ";\n";
+            }
+            for (auto index = std::size_t{0}; index < function.parameters.size(); ++index) {
+                result += "    " + type_alias(function, index) + ": type == " +
+                    function.parameters[index].type + ";\n";
+            }
+        }
+        return result + "}\n";
+    }
+
+    // `Trait_calls: <T> type`, by which the trait's functions are called on a `T`:
+    // `__cpp2_bound_Item()` is whether the associated type `Item` satisfies its
+    // bound, `__cpp2_member_i()` whether `T` has the function `i` as a member,
+    // `__cpp2_external_i()` whether its `@impl<Trait, T>` has it, which goes
+    // first, `__cpp2_has_i()` whether the one used is as the trait declares it,
+    // `__cpp2_call_i` calls it, and
+    // `__cpp2_default_i` calls the body the trait provides for the function `i`.
+    // A return type with a type operator is marked a type in a template argument.
+    [[nodiscard]] auto calls() const -> std::string {
+        const auto pointers = archetype() + " const* __cpp2_trait, " + type_pointer + " __cpp2_type";
+        auto satisfied = std::string{};
+        auto members = associated_aliases(trait_.associated, "__cpp2_T");
+        if (is_generic()) {
+            members += "    __cpp2_types: type == " +
+                template_instance(name_ + "_types", {}, with_names(arguments_, trait_.associated, declared_name)) +
+                ";\n";
+        }
+        for (const auto& value : associated_) {
+            if (value.bound.name.empty()) continue;
+            const auto bound = bound_name(value) + "()";
+            satisfied += (satisfied.empty() ? "" : " && ") + bound;
+            members += "    " + bound_name(value) + ": () -> bool == " + bound_of(value) + ";\n";
+        }
+        for (const auto& function : functions_) {
+            auto parameters = std::string{"__cpp2_T"} + (function.is_inout ? "& " : " const& ") +
+                "__cpp2_self";
+            for (const auto& parameter : function.parameters) parameters += ", " + parameter.cpp1;
+            const auto arguments = argument_list(function);
+            const auto argument = function.return_combines ? "type (" + function.return_type + ")"
+                                                           : function.return_type;
+            const auto requirement = [&](const std::string& call) {
+                return function.return_type.empty() ? call + ";"
+                    : function.returns_forward
+                    ? "{ (" + call + ")& } -> std::convertible_to<std::add_pointer_t<" +
+                          forwarded_type(function, argument) + ">>;"
+                    : "{ " + call + " } -> std::convertible_to<" + argument + ">;";
+            };
+            const auto member = "__cpp2_self.." + function.name + "(" + arguments + ")";
+            const auto external = implementation("__cpp2_trait", "__cpp2_type") + "::" + function.name +
+                "(__cpp2_self" + (arguments.empty() ? "" : ", " + arguments) + ")";
+            const auto index = std::to_string(function.index);
+            const auto has = "__cpp2_has_" + index;
+            satisfied += (satisfied.empty() ? "" : " && ") + has + "()";
+            members += "    __cpp2_member_" + index + ": () -> bool == requires (" + parameters +
+                ") { " + member + "; };\n"
+                "    __cpp2_external_" + index + ": () -> bool == requires (" + pointers + ", " +
+                parameters + ") { " + external + "; };\n"
+                "    " + has + ": () -> bool == requires (" + pointers + ", " + parameters + ") { " +
+                requirement(external) + " } || (!__cpp2_external_" + index + "() && requires (" +
+                parameters + ") { " + requirement(member) + " });\n"
+                "    " + calls_name(function) + ": " + self_signature(function) +
+                " = { std::abort(); }\n";
+            if (!function.is_provided) continue;
+            members += "    " + default_name(function) + ": " + self_signature(function) +
+                " = { std::abort(); }\n";
+        }
+        return name_ + "_calls: " + parameters("__cpp2_T") + " type = {\n" + members +
+            "    __cpp2_satisfied: () -> bool == " + (satisfied.empty() ? "true" : satisfied) +
+            ";\n}\n";
+    }
+
+    // The concept `Trait`.
+    [[nodiscard]] auto concept_declaration() const -> std::string {
+        auto condition = instance("_implemented", "__cpp2_T");
+        for (const auto& value : trait_.parameters) {
+            if (!value.bound.name.empty()) {
+                condition += " && " + template_instance(value.bound.name, value.name, value.bound.arguments);
+            }
+        }
+        for (const auto& value : trait_.required) {
+            condition += " && " + template_instance(value.name, "__cpp2_T",
+                with_associated_types(value.arguments, trait_.associated, "__cpp2_T"));
+        }
+        return name_ + ": " + parameters("__cpp2_T") + " concept = " + condition + " && " +
+            instance("_calls", "__cpp2_T") + "::__cpp2_satisfied();";
+    }
+
+    // `Trait_functions`, a namespace of the functions the trait declares, each a
+    // template for the types implementing it, which a call `x.f()` calls where the
+    // trait is in scope. Each function of a generic trait is several: that of the
+    // only implementation for the type of `x`; that of `Trait<T>`, called as
+    // `x.f<T>()`; and that of the implementation for the types of the arguments.
+    [[nodiscard]] auto function_templates() const -> std::string {
+        auto result = name_ + "_functions: namespace = {\n";
+        const auto add = [&](const trait_function& function, const std::string& parameters,
+                             const std::string& condition, const std::string& call) {
+            result += "    " + function.name + ": <" + parameters + "> " + self_signature(function) +
+                (condition.empty() ? "" : " requires " + condition) + body(function, call);
+        };
+        for (const auto& function : functions_) {
+            const auto aliased = with_type_aliases(function, [](const associated_type& value) {
+                return type_of(value, "__cpp2_T");
+            });
+            const auto call = call_of(function, "__cpp2_T", calls_name(function), "__cpp2_self");
+            const auto implemented = template_instance(trait_.qualified_name + "_implemented", "__cpp2_T", arguments_);
+            if (!is_generic()) {
+                add(aliased, "__cpp2_T", implemented, call);
+                continue;
+            }
+            const auto only = trait_.qualified_name + "_only<__cpp2_T>";
+            const auto arguments = argument_list(function);
+            add(with_aliases_of(function, "type " + only + "::__cpp2_types"), "__cpp2_T", {},
+                only + "::" + calls_name(function) + "(__cpp2_self" +
+                    (arguments.empty() ? "" : ", " + arguments) + ")");
+            const auto has_only = "requires (" + trait_.qualified_name + "_any __cpp2_trait, " + type_pointer +
+                " __cpp2_type) { __cpp2_implements(__cpp2_trait, __cpp2_type); }";
+            auto deduced = aliased;
+            const auto deduces = std::ranges::all_of(trait_.parameters, [&](const trait_parameter& value) {
+                auto found = false;
+                for (auto index = std::size_t{0}; index < function.parameters.size(); ++index) {
+                    if (!value.type.empty() || function.parameters[index].type != value.name) continue;
+                    deduced.parameters[index].type = value.name;
+                    found = true;
+                }
+                return found;
+            });
+            add(aliased, parameters_ + ", __cpp2_T", implemented + (deduces ? " && " + has_only : ""), call);
+            if (deduces) add(deduced, parameters_ + ", __cpp2_T", implemented + " && !" + has_only, call);
+        }
+        return result + "}\n";
+    }
+
+    // `Trait_defaults: <T> type`, whose members are the trait's functions, called
+    // on an object of type `T`, or const `T` for those taking `this`, and the
+    // bodies the trait provides, which find the trait's functions as members.
+    [[nodiscard]] auto defaults() const -> std::string {
+        auto result = name_ + "_defaults: @struct " + parameters("__cpp2_T") + " type = {\n" +
+            associated_aliases(trait_.associated, "std::remove_const_t<__cpp2_T>") +
+            "    __cpp2_object: cpp1_ref<__cpp2_T>;\n";
+        for (const auto& function : trait_.functions) {
+            result += "    " + function.name + ": " + signature(function, "", true) +
+                body(function, call_of(function, "std::remove_const_t<__cpp2_T>",
+                                       calls_name(function), "__cpp2_object"));
+        }
+        return result + "}\n";
+    }
+
+    // The Cpp1 body of `__cpp2_call_i`.
+    [[nodiscard]] auto call_body(const trait_function& function) const -> std::string {
+        const auto arguments = cpp1_arguments(function);
+        const auto called = cpp1_identifier(function.name) + "(";
+        const auto statement = [&](const std::string& call) {
+            return function.return_type.empty() ? "static_cast<void>(" + call + ");"
+                                                : "return " + call + ";";
+        };
+        const auto has = "__cpp2_has_" + std::to_string(function.index) + "()";
+        const auto implementing = implementation(
+            "std::declval<" + cpp1_instance({name_ + "_archetype", arguments_}) + " const*>()",
+            "std::declval<std::remove_cvref_t<__cpp2_T> const*>()");
+        return "{ if constexpr (!" + has + ") { static_assert(" + has +
+            ", \"this type does not have the function '" + function.name + "' of the trait '" + name_ +
+            "'\"); } else if constexpr (__cpp2_external_" + std::to_string(function.index) + "()) { " +
+            statement((is_generic() ? render_cpp1_type(parse_type(implementing), nullptr) : implementing) +
+                      "::" + called + "__cpp2_self" + (arguments.empty() ? "" : ", " + arguments) + ")") +
+            " } else { " + statement("__cpp2_self." + called + arguments + ")") + " } }";
+    }
+
+    // The Cpp1 body of `__cpp2_default_i`, which calls the function of that name
+    // of `Trait_defaults`, an lvalue as its `inout this` functions require.
+    [[nodiscard]] auto default_body(const trait_function& function) const -> std::string {
+        return "{ auto __cpp2_defaults = " +
+            cpp1_instance({name_ + "_defaults", arguments_},
+                          std::string{"__cpp2_T"} + (function.is_inout ? "" : " const")) +
+            "{__cpp2_self}; return __cpp2_defaults." + default_name(function) + "(" +
+            cpp1_arguments(function) + "); }";
+    }
+
+    // `Trait_archetype`: a type with exactly the trait's functions, which may be
+    // instantiated against but never called. A function the trait provides calls
+    // its body, which is so checked against the trait's functions. An associated
+    // type is a type without members, or the archetype of the trait that bounds it.
+    // No body is checked where a concept bounds one, which that type does not satisfy.
+    [[nodiscard]] auto archetype_type() const -> std::string {
+        auto result = name_ + "_archetype: @cpp1_rule_of_zero" + parameters() + " type = {\n";
+        for (const auto& value : trait_.associated) {
+            result += "    " + value.name + (value.is_bounded_by_trait
+                ? ": type == " + template_instance(value.bound.name + "_archetype", {}, value.bound.arguments) + ";\n"
+                : ": @cpp1_rule_of_zero type = { }\n");
+        }
+        const auto checked = has_archetypes(trait_.associated);
+        for (const auto& function : trait_.functions) {
+            const auto calls = checked && function.is_provided;
+            result += "    " + function.name + ": " + signature(function, "", calls) +
+                (calls ? body(function, call_of(function, archetype(), default_name(function), "this"))
+                       : " = { std::abort(); }\n");
+        }
+        return result + "}\n";
+    }
+
+    // The Cpp1 checks of the bodies that a generic trait provides, which name
+    // each in an instance of `Trait_archetype`: with `Trait_T` for a template
+    // parameter `T`, or the archetype of the trait that bounds it. Empty with a
+    // value parameter or another concept.
+    [[nodiscard]] auto body_checks() const -> std::string {
+        if (!is_generic() || !has_archetypes(trait_.associated)) return {};
+        auto names = std::vector<std::string>{};
+        auto archetypes = std::vector<std::string>{};
+        for (const auto& value : trait_.parameters) {
+            if (!is_opaque(value) && !value.is_bounded_by_trait) return {};
+            archetypes.push_back(is_opaque(value) ? name_ + "_" + value.name
+                : template_instance(value.bound.name + "_archetype", {},
+                                    with_names_replaced(value.bound.arguments, names, archetypes)));
+            names.push_back(value.name);
+        }
+        const auto instance = trait_instance{name_ + "_archetype", joined_arguments(archetypes)};
+        auto result = std::string{};
+        for (const auto& function : trait_.functions) {
+            if (!function.is_provided ||
+                std::ranges::count(trait_.functions, function.name, &trait_function::name) != 1) {
+                continue;
+            }
+            result += (result.empty() ? "" : "\n") + std::string{"static_assert((static_cast<void>(&"} +
+                cpp1_instance(instance) + "::" + cpp1_identifier(function.name) + "), true), \"the body of " +
+                function.name + " is checked against " + template_instance(instance.name, {}, instance.arguments) +
+                "\");";
+        }
+        return result;
+    }
+
+    // `dyn_Trait`: a value holding any copyable type satisfying the trait, through
+    // the inner `@interface` `__cpp2_interface` and its implementation
+    // `__cpp2_model<__cpp2_T>`, which holds the value. It is a template for the
+    // trait's associated types.
+    [[nodiscard]] auto dyn() const -> std::string {
+        const auto [parameters, aliases] = associated_parameters();
+        const auto dyn = "dyn_" + name_;
+        const auto held = "<__cpp2_T: " + template_instance(name_, {}, arguments_) + "> ";
+        auto same_types = std::string{};
+        for (const auto& value : trait_.associated) {
+            same_types += " && std::same_as<" + type_of(value, "__cpp2_T") + ", " + value.name + ">";
+        }
+        auto interface = std::string{};
+        auto model = std::string{};
+        auto forwarders = std::string{};
+        for (const auto& function : trait_.functions) {
+            interface += "        " + function.name + ": " + signature(function, "", true) + ";\n";
+            model += "        " + function.name + ": " + signature(function, "override ", true) +
+                body(function, call_of(function, "__cpp2_T", calls_name(function), "__cpp2_value"));
+            // `unique_ptr` does not propagate `const`, so a `this` function calls
+            // through a const reference to reach the interface's `this` overload.
+            const auto target = function.is_inout ? "__cpp2_self*" : "std::as_const(__cpp2_self*)";
+            forwarders += "    " + function.name + ": " + signature(function, "", true) +
+                body(function, std::string{target} + ".." + function.name + "(" +
+                                   argument_list(function) + ")");
+        }
+        return dyn + ":" + parameters + " type = {\n" + aliases +
+            "    __cpp2_interface: @interface type = {\n"
+            "        __cpp2_clone: (this) -> std::unique_ptr<__cpp2_interface>;\n" + interface +
+            "    }\n"
+            "    __cpp2_model: " + held + "type = {\n"
+            "        this: __cpp2_interface = ();\n"
+            "        __cpp2_value: __cpp2_T;\n"
+            "        operator=: (out this, copy value: __cpp2_T) = { __cpp2_value = value; }\n"
+            "        __cpp2_clone: (override this) -> std::unique_ptr<__cpp2_interface> = "
+            "std::make_unique<__cpp2_model>(__cpp2_value);\n" + model +
+            "    }\n"
+            "    __cpp2_self: std::unique_ptr<__cpp2_interface>;\n"
+            "    operator=: " + held + "(implicit out this, copy value: __cpp2_T) "
+            "requires !std::same_as<__cpp2_T, " + dyn + "> && std::copy_constructible<__cpp2_T>" +
+            same_types + " = { __cpp2_self = std::make_unique<__cpp2_model<__cpp2_T>>(value); }\n"
+            "    operator=: (out this, that) = { __cpp2_self = that.__cpp2_self*.__cpp2_clone(); }\n"
+            "    operator=: (out this, move that) = { __cpp2_self = that.__cpp2_self; }\n"
+            "    operator=: (inout this, that) = { __cpp2_self = that.__cpp2_self*.__cpp2_clone(); }\n"
+            "    operator=: (inout this, move that) = { __cpp2_self = that.__cpp2_self; }\n" +
+            forwarders + "}\n";
+    }
+
+    // The conversion of `Trait_any` to a pointer to each archetype.
+    [[nodiscard]] auto any_conversion() const -> std::string {
+        auto parameters = std::string{};
+        for (const auto& value : trait_.parameters) {
+            parameters += (parameters.empty() ? "" : ", ") + (value.type.empty()
+                ? "typename " + cpp1_identifier(value.name)
+                : render_cpp1_type_declaration(parse_type(value.type), cpp1_identifier(value.name), nullptr));
+        }
+        return "template<" + parameters + "> operator " +
+            cpp1_instance({name_ + "_archetype", arguments_}) + " const*() const;";
+    }
+
+private:
+    static constexpr auto type_pointer = "std::remove_cvref_t<__cpp2_T> const*";
+
+    [[nodiscard]] auto is_generic() const -> bool { return !trait_.parameters.empty(); }
+
+    // `Trait_calls<__cpp2_T, T>` for the suffix `_calls`.
+    [[nodiscard]] auto instance(const std::string& suffix, const std::string& type) const -> std::string {
+        return template_instance(name_ + suffix, type, arguments_);
+    }
+
+    [[nodiscard]] auto archetype() const -> std::string { return instance("_archetype", {}); }
+
+    // `<first, T>`, or ` <T>` without `first`, which is empty for no parameters.
+    [[nodiscard]] auto parameters(const std::string& first = {}) const -> std::string {
+        if (first.empty()) return parameters_.empty() ? "" : " <" + parameters_ + ">";
+        return template_instance({}, first, parameters_);
+    }
+
+    // The template parameters of the trait, then `__cpp2_Item` for each
+    // associated type, and the declarations of the names of those.
+    [[nodiscard]] auto associated_parameters() const -> std::pair<std::string, std::string> {
+        auto result = std::pair{parameters_, std::string{}};
+        for (const auto& value : trait_.associated) {
+            const auto name = std::string{generated_name_prefix} + value.name;
+            result.first += (result.first.empty() ? "" : ", ") + name;
+            result.second += "    " + value.name + ": type == " + name + ";\n";
+        }
+        if (!result.first.empty()) result.first = " <" + result.first + ">";
+        return result;
+    }
+
+    // Whether the associated type `value` satisfies its bound.
+    [[nodiscard]] static auto bound_of(const associated_type& value) -> std::string {
+        return template_instance(value.bound.name + (value.is_bounded_by_trait ? "_implemented" : ""),
+                                 value.name, value.bound.arguments);
+    }
+
+    // Whether the bodies are checked with a type without members, `Trait_T`,
+    // for the template parameter `value`.
+    [[nodiscard]] static auto is_opaque(const trait_parameter& value) -> bool {
+        return value.type.empty() && value.bound.name.empty();
+    }
+
+    // The implementation that an `@impl<Trait, T>` declares, as the type of the
+    // result of `__cpp2_implements`, in terms of pointers to the trait's archetype
+    // and to `T`. For a type that implements the trait by its own members, that type.
+    [[nodiscard]] auto implementation(const std::string& trait, const std::string& type) const
+        -> std::string {
+        const auto result = "decltype(__cpp2_implements(" + trait + ", " + type + "))::type";
+        return is_generic() ? "std::tuple_element_t<0, type " + result + ">" : result;
+    }
+
+    const trait_info& trait_;
+    std::string name_;
+    // `T: type, N: i32` as declared, without bounds, and `T, N`.
+    std::string parameters_;
+    std::string arguments_;
+    // Its own functions and associated types.
+    std::vector<trait_function> functions_;
+    std::vector<associated_type> associated_;
+};
+
+// The result of the `__cpp2_implements` that says that the functions of the
+// type `functions` implement `trait` for `type`; a generic trait's also leads
+// to its `Trait_calls`.
+auto implementation_type(const trait_instance& trait, const std::string& functions,
+                         const std::string& calls) -> std::string {
+    return "std::type_identity<" + (trait.arguments.empty()
+        ? functions : "std::tuple<" + functions + ", " + calls + ">") + ">";
 }
 
-// `dyn_Trait`: a value holding any copyable type satisfying the trait, through
-// the inner `@interface` `__cpp2_interface` and its implementation
-// `__cpp2_model<__cpp2_T>`, which holds the value. It is a template for the
-// trait's associated types.
-auto render_dyn(const std::string& name, const std::vector<trait_function>& functions,
-                const std::vector<associated_type>& associated) -> std::string {
-    const auto dyn = "dyn_" + name;
-    const auto [parameters, aliases] = associated_parameters(associated);
-    auto same_types = std::string{};
-    for (const auto& value : associated) {
-        same_types += " && std::same_as<" + type_of(value, "__cpp2_T") + ", " + value.name + ">";
-    }
-    auto interface = std::string{};
-    auto model = std::string{};
-    auto forwarders = std::string{};
-    for (const auto& function : functions) {
-        interface += "        " + function.name + ": " + signature(function, "", true) + ";\n";
-        model += "        " + function.name + ": " + signature(function, "override ", true) +
-            body(function, call_of(function, "__cpp2_T", calls_name(function), "__cpp2_value"));
-        // `unique_ptr` does not propagate `const`, so a `this` function calls
-        // through a const reference to reach the interface's `this` overload.
-        const auto target = function.is_inout ? "__cpp2_self*" : "std::as_const(__cpp2_self*)";
-        forwarders += "    " + function.name + ": " + signature(function, "", true) +
-            body(function, std::string{target} + ".." + function.name + "(" +
-                               argument_list(function) + ")");
-    }
-    return dyn + ":" + parameters + " type = {\n" + aliases +
-        "    __cpp2_interface: @interface type = {\n"
-        "        __cpp2_clone: (this) -> std::unique_ptr<__cpp2_interface>;\n" + interface +
-        "    }\n"
-        "    __cpp2_model: <__cpp2_T: " + name + "> type = {\n"
-        "        this: __cpp2_interface = ();\n"
-        "        __cpp2_value: __cpp2_T;\n"
-        "        operator=: (out this, copy value: __cpp2_T) = { __cpp2_value = value; }\n"
-        "        __cpp2_clone: (override this) -> std::unique_ptr<__cpp2_interface> = "
-        "std::make_unique<__cpp2_model>(__cpp2_value);\n" + model +
-        "    }\n"
-        "    __cpp2_self: std::unique_ptr<__cpp2_interface>;\n"
-        "    operator=: <__cpp2_T: " + name + "> (implicit out this, copy value: __cpp2_T) "
-        "requires !std::same_as<__cpp2_T, " + dyn + "> && std::copy_constructible<__cpp2_T>" + same_types + " = { "
-        "__cpp2_self = std::make_unique<__cpp2_model<__cpp2_T>>(value); }\n"
-        "    operator=: (out this, that) = { __cpp2_self = that.__cpp2_self*.__cpp2_clone(); }\n"
-        "    operator=: (out this, move that) = { __cpp2_self = that.__cpp2_self; }\n"
-        "    operator=: (inout this, that) = { __cpp2_self = that.__cpp2_self*.__cpp2_clone(); }\n"
-        "    operator=: (inout this, move that) = { __cpp2_self = that.__cpp2_self; }\n" +
-        forwarders + "}\n";
+// Adds to `type` the public member `name`, the Cpp1 `text`.
+auto add_cpp1_member(ir_program& program, ir_declaration& type, const std::string& name,
+                     std::string text) -> void {
+    auto member = ir_declaration{};
+    member.kind = declaration_kind::function;
+    member.name = std::string{generated_name_prefix} + name;
+    member.scope = declaration_scope::type_scope;
+    member.access = access_kind::public_access;
+    member.span = type.span;
+    member.is_generated = true;
+    member.is_type_member = true;
+    member.cpp1_text = std::move(text);
+    member.symbol = add_symbol(program, {invalid_symbol, member.name, member.kind, type.symbol, 0,
+                                         member.type, member.span, true});
+    type.members.push_back(std::move(member));
 }
 
 // Adds to `type` the declaration `__cpp2_implements`, found by argument-dependent
 // lookup from the archetype of each of `traits` and `type`, which says that
 // `type`, and so a type derived from it, implements them.
 auto add_implementations(ir_program& program, ir_declaration& type,
-                         const std::vector<std::string>& traits) -> void {
-    auto member = ir_declaration{};
-    member.kind = declaration_kind::function;
-    member.name = std::string{generated_name_prefix} + "implements";
-    member.scope = declaration_scope::type_scope;
-    member.access = access_kind::public_access;
-    member.span = type.span;
-    member.is_generated = true;
-    member.is_type_member = true;
+                         const std::vector<trait_instance>& traits) -> void {
+    const auto name = cpp1_identifier(type.name);
+    auto text = std::string{};
     for (const auto& trait : traits) {
-        member.cpp1_text += (member.cpp1_text.empty() ? "" : " ") + std::string{"[[maybe_unused]] friend auto "} +
-            member.name + "(" + trait + "_archetype const*, " + cpp1_identifier(type.name) +
-            " const*) -> std::type_identity<" + cpp1_identifier(type.name) + "> { return {}; }";
+        text += (text.empty() ? "" : " ") + std::string{"[[maybe_unused]] friend auto "} +
+            std::string{generated_name_prefix} + "implements(" + cpp1_instance({trait.name + "_archetype", trait.arguments}) +
+            " const*, " + name + " const*) -> " +
+            implementation_type(trait, name, cpp1_instance({trait.name + "_calls", trait.arguments}, name)) +
+            " { return {}; }";
     }
-    member.symbol = add_symbol(program, {invalid_symbol, member.name, member.kind, type.symbol, 0,
-                                         member.type, member.span, true});
-    type.members.push_back(std::move(member));
+    add_cpp1_member(program, type, "implements", std::move(text));
 }
 
 // Parses Cpp2 declarations generated for the trait `origin`, declared in
@@ -640,9 +932,17 @@ auto parse_declarations(std::string_view text, const ir_declaration* parent,
 auto trait_table::named_by(const ir_declaration& type, std::size_t index) const
     -> const trait_info* {
     const auto found = named.find({type.symbol, index});
-    if (found == named.end()) return nullptr;
-    const auto trait = traits.find(found->second);
-    return trait == traits.end() ? nullptr : &trait->second;
+    return found == named.end() ? nullptr : &found->second;
+}
+
+auto trait_info::arguments() const -> std::string {
+    auto names = std::vector<std::string>{};
+    for (const auto& value : parameters) names.push_back(value.name);
+    return joined_arguments(names);
+}
+
+auto trait_info::described() const -> std::string {
+    return template_instance(name, {}, arguments());
 }
 
 // The arguments of the `index`th metafunction of `type`, as written.
@@ -666,12 +966,16 @@ auto collect_traits(const ir_program& program) -> trait_table {
         needs_scopes = needs_scopes || has_metaclass(declaration, "impl");
         if (!has_metaclass(declaration, "trait")) return;
         auto& info = add(declaration);
+        for (const auto& value : declaration.template_parameters) {
+            info.parameters.push_back({value.name, value.type.text, {}, false});
+        }
         // `apply_trait` reports the errors.
         auto errors = std::vector<diagnostic>{};
-        if (auto functions = declared_functions(declaration, info.qualified_name, errors)) {
+        if (auto functions = declared_functions(declaration, {info.qualified_name, info.arguments()}, errors)) {
             info.functions = std::move(*functions);
         }
-        needs_scopes = needs_scopes || std::ranges::any_of(declaration.members, [](const auto& member) {
+        needs_scopes = needs_scopes || !info.parameters.empty() ||
+            std::ranges::any_of(declaration.members, [](const auto& member) {
             return is_required_trait(member) || is_associated_type(member);
         });
         declared.push_back(&declaration);
@@ -681,6 +985,11 @@ auto collect_traits(const ir_program& program) -> trait_table {
         if (declaration.kind == declaration_kind::concept_declaration &&
             has_metaclass(declaration, "trait")) {
             auto& info = add(declaration);
+            for (const auto& value : declaration.template_parameters) {
+                if (&value != &declaration.template_parameters.front()) {
+                    info.parameters.push_back({value.name, value.type.text, {}, false});
+                }
+            }
             info.functions = declaration.trait_functions;
             info.associated = declaration.associated_types;
             info.required = declaration.required_traits;
@@ -692,6 +1001,17 @@ auto collect_traits(const ir_program& program) -> trait_table {
         const auto* entry = scopes.lookup(name, point);
         return entry == nullptr ? nullptr : scopes.resolve(*entry);
     };
+    // The trait or concept that `type` names as a bound. A concept without an
+    // entry is that of Cpp1 code.
+    const auto bound_at = [&](const type_id& type, scope_point point)
+        -> std::pair<const scope_model::entry*, trait_info*> {
+        const auto* entry = lookup(name_without_arguments(type), point);
+        const auto found = entry == nullptr ? result.traits.end() : result.traits.find(entry->symbol);
+        return {entry, found == result.traits.end() ? nullptr : &found->second};
+    };
+    const auto is_concept = [](const scope_model::entry* entry) {
+        return entry != nullptr && entry->kind == scope_model::entry_kind::concept_declaration;
+    };
     // Each trait after those it requires, whose functions it has.
     auto complete = std::set<symbol_id>{};
     const auto complete_trait = [&](const auto& self, const ir_declaration& declaration,
@@ -699,50 +1019,76 @@ auto collect_traits(const ir_program& program) -> trait_table {
         if (!complete.insert(declaration.symbol).second) return;
         requiring.push_back(declaration.symbol);
         auto& info = result.traits[declaration.symbol];
+        const auto outside = scopes.outside(declaration.symbol);
+        for (auto index = std::size_t{0}; index < info.parameters.size(); ++index) {
+            const auto& type = declaration.template_parameters[index].type;
+            const auto [entry, trait] = bound_at(type, outside);
+            if (trait == nullptr && !is_concept(entry) &&
+                !names_std_concept(name_without_arguments(type))) {
+                continue;
+            }
+            info.parameters[index].bound = {trait == nullptr ? name_without_arguments(type) : trait->qualified_name,
+                                            joined_arguments(arguments_of(type))};
+            info.parameters[index].is_bounded_by_trait = trait != nullptr;
+            info.parameters[index].type.clear();
+        }
         auto functions = std::vector<trait_function>{};
         for (const auto& member : declaration.members) {
             if (!is_required_trait(member)) continue;
-            const auto* entry = lookup(member.type.text, scopes.outside(declaration.symbol));
-            const auto found = entry == nullptr ? result.traits.end()
-                                                : result.traits.find(entry->symbol);
-            if (found == result.traits.end() ||
+            const auto [entry, found] = bound_at(member.type, outside);
+            const auto arguments = arguments_of(member.type);
+            if (found == nullptr ||
                 std::ranges::find(requiring, entry->symbol) != requiring.end()) {
-                info.invalid_requirements.push_back(member.symbol);
+                info.invalid_requirements[member.symbol] = "'" + member.type.text +
+                    "' is not a trait that '" + info.name + "' can require";
+                continue;
+            }
+            if (auto message = argument_error(*found, arguments.size()); !message.empty()) {
+                info.invalid_requirements[member.symbol] = std::move(message);
                 continue;
             }
             for (const auto* other : declared) {
                 if (other->symbol == entry->symbol) self(self, *other, requiring);
             }
-            auto names = found->second.required;
-            names.push_back(found->second.qualified_name);
-            for (const auto& value : found->second.associated) {
-                if (std::ranges::find(info.associated, value.alias, &associated_type::alias) == info.associated.end()) {
+            const auto required = instantiated(*found, arguments);
+            auto traits = required.required;
+            traits.push_back({required.qualified_name, required.arguments()});
+            for (const auto& value : required.associated) {
+                if (std::ranges::none_of(info.associated, [&](const associated_type& other) {
+                        return other.name == value.name && other.trait == value.trait;
+                    })) {
                     info.associated.push_back(value);
                 }
             }
-            for (const auto& name : names) {
-                if (std::ranges::find(info.required, name) != info.required.end()) continue;
-                info.required.push_back(name);
-                for (const auto& function : found->second.functions) {
-                    if (function.trait == name) functions.push_back(with_type_aliases(function, declared_name));
+            for (const auto& trait : traits) {
+                if (std::ranges::find(info.required, trait) != info.required.end()) continue;
+                info.required.push_back(trait);
+                for (const auto& function : required.functions) {
+                    if (function.trait == trait) functions.push_back(with_type_aliases(function, declared_name));
                 }
             }
         }
         for (const auto& member : declaration.members) {
             if (!is_associated_type(member)) continue;
-            auto value = associated_type{member.name, {}, {}, info.qualified_name + "_" + member.name};
+            auto value = associated_type{member.name, {info.qualified_name, info.arguments()}, {}};
             if (!member.is_associated_type) {
-                const auto* entry = lookup(member.type.text, scopes.outside(declaration.symbol));
-                const auto bound = entry == nullptr ? result.traits.end()
-                                                    : result.traits.find(entry->symbol);
-                if (bound != result.traits.end()) {
-                    value.bound = bound->second.qualified_name;
-                    value.archetype = value.bound + "_archetype";
+                const auto [entry, bound] = bound_at(member.type, outside);
+                const auto arguments = arguments_of(member.type);
+                if (bound != nullptr) {
+                    value.bound = {bound->qualified_name, joined_arguments(arguments)};
+                    value.is_bounded_by_trait = true;
+                    if (auto message = argument_error(*bound, arguments.size()); !message.empty()) {
+                        info.invalid_requirements[member.symbol] = std::move(message);
+                    }
                 }
-                else if (entry == nullptr || entry->kind == scope_model::entry_kind::concept_declaration) {
-                    value.bound = member.type.text;
+                else if (entry == nullptr || is_concept(entry)) {
+                    value.bound = {name_without_arguments(member.type), joined_arguments(arguments)};
                 }
-                else info.invalid_requirements.push_back(member.symbol);
+                else {
+                    info.invalid_requirements[member.symbol] = "'" + member.type.text +
+                        "' is not a trait or concept that can bound the associated type '" +
+                        member.name + "'";
+                }
             }
             info.associated.push_back(std::move(value));
         }
@@ -751,8 +1097,9 @@ auto collect_traits(const ir_program& program) -> trait_table {
         info.functions = std::move(functions);
     };
     for (const auto* declaration : declared) complete_trait(complete_trait, *declaration, {});
-    // The traits implemented for each type, by its symbol or its text.
-    auto implemented = std::set<std::pair<symbol_id, std::string>>{};
+    // The traits implemented for each type, by the symbol or text of the type
+    // and of the trait's arguments.
+    auto implemented = std::set<std::pair<symbol_id, std::vector<std::string>>>{};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         if (declaration.kind != declaration_kind::type) return;
         for (auto index = std::size_t{0}; index < declaration.metaclasses.size(); ++index) {
@@ -760,17 +1107,25 @@ auto collect_traits(const ir_program& program) -> trait_table {
             if (declaration.metaclasses[index] != "impl" || arguments.empty()) continue;
             const auto key = std::pair{declaration.symbol, index};
             const auto outside = scopes.outside(declaration.symbol);
-            const auto* entry = lookup(unescaped_names(arguments.front()), outside);
+            const auto named = parse_type(unescaped_names(arguments.front()));
+            const auto [entry, trait] = bound_at(named, outside);
             if (entry == nullptr) result.undeclared.insert(key);
-            if (entry == nullptr || !result.traits.contains(entry->symbol)) continue;
-            result.named[key] = entry->symbol;
-            auto type = std::to_string(declaration.symbol);
-            if (arguments.size() > 1) {
-                const auto* named = lookup(unescaped_names(arguments[1]), outside);
-                type = named != nullptr ? std::to_string(named->symbol)
-                                        : render_cpp1_type(parse_type(arguments[1]), nullptr);
+            if (trait == nullptr) continue;
+            const auto trait_arguments = arguments_of(named);
+            if (auto message = argument_error(*trait, trait_arguments.size()); !message.empty()) {
+                result.misapplied[key] = std::move(message);
+                continue;
             }
-            if (!implemented.emplace(entry->symbol, type).second) result.repeated.insert(key);
+            result.named[key] = instantiated(*trait, trait_arguments);
+            const auto identity = [&](const std::string& type) {
+                const auto* found = lookup(type, outside);
+                return found != nullptr ? std::to_string(found->symbol)
+                                        : render_cpp1_type(parse_type(type), nullptr);
+            };
+            auto types = std::vector{arguments.size() > 1 ? identity(unescaped_names(arguments[1]))
+                                                          : std::to_string(declaration.symbol)};
+            for (const auto& argument : trait_arguments) types.push_back(identity(argument));
+            if (!implemented.emplace(entry->symbol, std::move(types)).second) result.repeated.insert(key);
         }
     });
     return result;
@@ -785,29 +1140,26 @@ auto apply_trait(ir_program& program, ir_declaration& type, const ir_declaration
         return {};
     }
     const auto& info = traits.traits.at(type.symbol);
-    if (!declared_functions(type, info.qualified_name, diagnostics)) return {};
+    if (!declared_functions(type, {info.qualified_name, info.arguments()}, diagnostics)) return {};
     auto failed = false;
     for (const auto& member : type.members) {
-        if (std::ranges::find(info.invalid_requirements, member.symbol) ==
-            info.invalid_requirements.end()) {
-            continue;
-        }
-        add_error(diagnostics, member.span, "trait-requirement", "'" + member.type.text +
-                  (is_required_trait(member)
-                       ? "' is not a trait that '" + type.name + "' can require"
-                       : "' is not a trait or concept that can bound the associated type '" +
-                             member.name + "'"));
+        const auto found = info.invalid_requirements.find(member.symbol);
+        if (found == info.invalid_requirements.end()) continue;
+        add_error(diagnostics, member.span, "trait-requirement", found->second);
         failed = true;
     }
+    const auto described = [](const trait_instance& trait) {
+        return template_instance(trait.name.substr(2), {}, trait.arguments);
+    };
     const auto& functions = info.functions;
     for (auto function = functions.begin(); function != functions.end(); ++function) {
         const auto other = std::find_if(functions.begin(), function, [&](const auto& value) {
-            return value.name == function->name && value.trait != function->trait;
+            return value.name == function->name && !(value.trait == function->trait);
         });
         if (other == function) continue;
         add_error(diagnostics, type.span, "trait-function-conflict",
                   "the trait '" + type.name + "' has a function '" + function->name + "' from '" +
-                  other->trait.substr(2) + "' and another from '" + function->trait.substr(2) + "'");
+                  described(other->trait) + "' and another from '" + described(function->trait) + "'");
         failed = true;
     }
     const auto& associated = info.associated;
@@ -815,29 +1167,21 @@ auto apply_trait(ir_program& program, ir_declaration& type, const ir_declaration
         const auto other = std::find_if(associated.begin(), value,
             [&](const associated_type& earlier) { return earlier.name == value->name; });
         if (other == value) continue;
-        const auto trait_of = [](const associated_type& named) {
-            return named.alias.substr(2, named.alias.size() - named.name.size() - 3);
-        };
         add_error(diagnostics, type.span, "trait-type-conflict",
                   "the trait '" + type.name + "' has an associated type '" + value->name + "' from '" +
-                  trait_of(*other) + "' and another from '" + trait_of(*value) + "'");
+                  described(other->trait) + "' and another from '" + described(value->trait) + "'");
         failed = true;
     }
     // The declarations of the trait's scope, also in another block of a
     // reopened namespace.
     const auto scope = scope_name(program, type.symbol);
-    auto own_types = associated;
-    std::erase_if(own_types, [&](const associated_type& value) {
-        return value.alias != info.qualified_name + "_" + value.name;
-    });
-    auto names = std::vector{type.name + "_implemented", type.name + "_types", type.name + "_calls",
-                             type.name + "_functions", type.name + "_defaults",
-                             type.name + "_archetype", "dyn_" + type.name};
-    for (const auto& value : own_types) {
-        names.push_back(type.name + "_" + value.name);
-        if (std::ranges::count(names, names.back()) == 1) continue;
+    const auto generator = trait_generator{info};
+    const auto names = generator.names();
+    for (const auto& value : own_of(associated, info.qualified_name)) {
+        const auto name = type.name + "_" + value.name;
+        if (std::ranges::count(names, name) == 1) continue;
         add_error(diagnostics, type.span, "trait-generated-name", "the trait '" + type.name +
-                  "' declares '" + names.back() + "'; rename its associated type '" + value.name + "'");
+                  "' declares '" + name + "'; rename its associated type '" + value.name + "'");
         failed = true;
     }
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
@@ -851,43 +1195,36 @@ auto apply_trait(ir_program& program, ir_declaration& type, const ir_declaration
         failed = true;
     });
     if (failed) return {};
-    const auto own = own_functions(functions, info.qualified_name);
+    const auto& own = generator.functions();
     const auto has_defaults = std::ranges::any_of(own, &trait_function::is_provided);
     auto before = parse_declarations(
-        render_implementation(type.name, own_types) + render_types(type.name, own, associated) +
-            render_calls(type.name, own, associated, own_types) +
-            (has_defaults ? render_defaults(type.name, functions, associated) : std::string{}),
+        generator.implementations() + generator.types() + generator.calls() +
+            (has_defaults ? generator.defaults() : std::string{}),
         parent, type, program, experiments, diagnostics);
-    auto condition = type.name + "_implemented<__cpp2_T>";
-    for (const auto& name : info.required) condition += " && " + name + "<__cpp2_T>";
-    auto concept_declaration = parse_declarations(
-        type.name + ": <__cpp2_T> concept = " + condition + " && " + type.name +
-            "_calls<__cpp2_T>::__cpp2_satisfied();",
-        parent, type, program, experiments, diagnostics);
+    auto concept_declaration = parse_declarations(generator.concept_declaration(), parent, type,
+                                                  program, experiments, diagnostics);
     auto after = parse_declarations(
-        render_archetype(type.name, functions, associated) +
-            render_dyn(type.name, functions, associated) +
-            render_functions(type.name, own),
+        generator.archetype_type() + generator.dyn() + generator.function_templates(),
         parent, type, program, experiments, diagnostics);
-    // `Trait_calls` follows the others.
-    const auto calls_index = own_types.size() + 2;
-    if (before.size() != calls_index + (has_defaults ? 2 : 1) || concept_declaration.size() != 1 ||
-        after.size() != 3) {
-        return {};
+    const auto calls = std::ranges::find(before, type.name + "_calls", &ir_declaration::name);
+    if (calls == before.end() || concept_declaration.size() != 1 || after.size() != 3) return {};
+    if (const auto any = std::ranges::find(before, type.name + "_any", &ir_declaration::name);
+        any != before.end() && !info.parameters.empty()) {
+        add_cpp1_member(program, *any, "any", generator.any_conversion());
     }
+    after.front().trailing_cpp1 = generator.body_checks();
     auto implemented = info.required;
-    implemented.push_back(info.qualified_name);
+    implemented.push_back({info.qualified_name, info.arguments()});
     for (auto& declaration : after) {
         if (declaration.kind == declaration_kind::type) {
             add_implementations(program, declaration, implemented);
         }
     }
     for (const auto& function : own) {
-        for (auto& member : before[calls_index].members) {
-            const auto calls = member.name == calls_name(function);
-            if (!calls && member.name != default_name(function)) continue;
-            member.cpp1_body = calls ? call_body(type.name, function)
-                                     : default_body(type.name, function);
+        for (auto& member : calls->members) {
+            const auto is_call = member.name == calls_name(function);
+            if (!is_call && member.name != default_name(function)) continue;
+            member.cpp1_body = is_call ? generator.call_body(function) : generator.default_body(function);
             member.function_statements.reset();
         }
     }
@@ -929,6 +1266,12 @@ auto apply_trait(ir_program& program, ir_declaration& type, const ir_declaration
     type.body = std::move(generated.body);
     type.members.clear();
     return {std::move(before), std::move(after)};
+}
+
+// `geo::Into<int>`, for a diagnostic.
+static auto described_bound(const trait_instance& value) -> std::string {
+    return unescaped_names(template_instance(
+        value.name.starts_with("::") ? value.name.substr(2) : value.name, {}, value.arguments));
 }
 
 // Checks the functions of `type`, an `@impl` of a trait for `instance`, and
@@ -1010,6 +1353,10 @@ auto apply_impl(ir_program& program, ir_declaration& type, const ir_declaration*
     const auto failed = is_external ? std::optional{surrounding_declarations{}} : std::nullopt;
     const auto* trait = traits.named_by(type, index);
     // A trait this translation unit does not declare is checked as a concept.
+    if (const auto found = traits.misapplied.find({type.symbol, index}); found != traits.misapplied.end()) {
+        error("impl-arguments", found->second);
+        return failed;
+    }
     if (trait == nullptr && !traits.undeclared.contains({type.symbol, index})) {
         error("impl-not-trait", "'" + unescaped_names(arguments[0]) +
               "' does not name a trait declared in this translation unit");
@@ -1033,7 +1380,7 @@ auto apply_impl(ir_program& program, ir_declaration& type, const ir_declaration*
     }
     const auto instance = is_external ? unescaped_names(arguments[1]) : type.name;
     if (traits.repeated.contains({type.symbol, index})) {
-        error("impl-repeated", "'" + trait->name + "' is already implemented for '" + instance + "'");
+        error("impl-repeated", "'" + trait->described() + "' is already implemented for '" + instance + "'");
         return failed;
     }
     if (is_external) {
@@ -1067,16 +1414,17 @@ auto apply_impl(ir_program& program, ir_declaration& type, const ir_declaration*
             std::string{"static_assert("} + condition + ", \"" + message + "\");";
     };
     if (trait == nullptr) {
-        check(render_cpp1_type(parse_type(arguments.front()), nullptr) + "<" + checked + ">",
+        const auto named = parse_type(arguments.front());
+        check(cpp1_instance({name_without_arguments(named), joined_arguments(arguments_of(named))}, checked),
               instance + " does not satisfy " + unescaped_names(arguments[0]));
     }
     // A function that two of its traits have must be the type's own.
     for (auto earlier = std::size_t{0}; trait != nullptr && !is_external && earlier < index; ++earlier) {
         const auto* other = traits.named_by(type, earlier);
         if (other == nullptr) continue;
-        for (const auto& function : own_functions(trait->functions, trait->qualified_name)) {
+        for (const auto& function : own_of(trait->functions, trait->qualified_name)) {
             const auto same = std::ranges::find_if(other->functions, [&](const trait_function& value) {
-                return value.name == function.name && value.trait == other->qualified_name;
+                return value.name == function.name && value.trait.name == other->qualified_name;
             });
             if (same == other->functions.end() ||
                 !(same->is_provided || function.is_provided) ||
@@ -1085,39 +1433,52 @@ auto apply_impl(ir_program& program, ir_declaration& type, const ir_declaration*
                 })) {
                 continue;
             }
-            error("impl-function-conflict", "'" + instance + "' implements both '" + other->name +
-                  "' and '" + trait->name + "', which have a function '" + function.name +
+            error("impl-function-conflict", "'" + instance + "' implements both '" + other->described() +
+                  "' and '" + trait->described() + "', which have a function '" + function.name +
                   "'; declare the one to use in '" + instance + "'");
             return std::nullopt;
         }
     }
     auto generated = std::string{};
     if (trait != nullptr) {
-        const auto calls = trait->qualified_name + "_calls<" + checked + ">::";
-        const auto own = own_functions(trait->functions, trait->qualified_name);
+        const auto described = trait->described();
+        // `Trait_calls<type, T>` for the suffix `_calls`.
+        const auto instance_for = [&](const std::string& suffix, const std::string& implementing) {
+            return cpp1_instance({trait->qualified_name + suffix, trait->arguments()}, implementing);
+        };
+        const auto calls = instance_for("_calls", checked) + "::";
+        const auto own = own_of(trait->functions, trait->qualified_name);
         if (is_external) {
-            check(trait->qualified_name + "_implemented<" + checked + ">", "an implementation of '" + trait->name +
+            check(instance_for("_implemented", checked), "an implementation of '" + described +
                   "' for '" + instance + "' must be declared in the namespace of the trait or "
                   "of the type");
         }
-        for (const auto& name : trait->required) {
-            check(name + "<" + checked + ">", "'" + instance + "' implements '" + trait->name +
-                  "', so it must also implement '" + name.substr(2) + "'");
+        for (const auto& value : trait->parameters) {
+            if (value.bound.name.empty()) continue;
+            check(cpp1_instance(value.bound, render_cpp1_type(parse_type(value.name), nullptr)),
+                  "'" + value.name + "' does not satisfy '" + described_bound(value.bound) +
+                  "', as the trait '" + trait->name + "' requires");
+        }
+        for (const auto& value : trait->required) {
+            check(cpp1_instance({value.name, with_associated_types(value.arguments, trait->associated, checked)},
+                                checked), "'" + instance + "' implements '" + described +
+                  "', so it must also implement '" + described_bound(value) + "'");
         }
         for (const auto& value : trait->associated) {
-            if (value.bound.empty() || value.alias != trait->qualified_name + "_" + value.name) continue;
+            if (value.bound.name.empty() || value.trait.name != trait->qualified_name) continue;
             check(calls + bound_name(value) + "()", "the associated type '" + value.name + "' of '" + instance +
-                  "' does not satisfy '" + unescaped_names(value.bound.starts_with("::") ? value.bound.substr(2) : value.bound) +
+                  "' does not satisfy '" + described_bound(value.bound) +
                   "', as the trait '" + trait->name + "' requires");
         }
         for (const auto& function : own) {
             check(calls + "__cpp2_has_" + std::to_string(function.index) + "()", "'" + instance +
                   "' does not have the function '" + function.name + "' of the trait '" +
-                  trait->name + "'");
+                  described + "'");
         }
         for (const auto& member : type.members) {
             const auto function = std::ranges::find(own, member.name, &trait_function::name);
-            if (!is_external || member.is_generated || function == own.end()) continue;
+            // The member may implement another instance of a generic trait.
+            if (!is_external || !trait->parameters.empty() || member.is_generated || function == own.end()) continue;
             check("!" + calls + "__cpp2_member_" + std::to_string(function->index) + "()", "'" +
                   instance + "' has a member '" + function->name + "', which is called instead of "
                   "the function '" + function->name + "' of this implementation");
@@ -1126,12 +1487,12 @@ auto apply_impl(ir_program& program, ir_declaration& type, const ir_declaration*
             for (const auto& base : type.members) {
                 // `Trait_calls` of a base that implements no trait has no associated types.
                 if (is_external || !trait->associated.empty() || base.name != "this" || base.is_generated) continue;
-                const auto base_type = "<" + render_cpp1_type(base.type, nullptr) + ">";
-                check(trait->qualified_name + "_implemented" + base_type + " || !" +
-                      trait->qualified_name + "_calls" + base_type + "::__cpp2_member_" +
+                const auto base_type = render_cpp1_type(base.type, nullptr);
+                check(instance_for("_implemented", base_type) + " || !" +
+                      instance_for("_calls", base_type) + "::__cpp2_member_" +
                       std::to_string(function.index) + "()", "'" + instance + "' has a function '" +
                       function.name + "' from '" + base.type.text + "' and another from the trait '" +
-                      trait->name + "'; declare the one to use");
+                      described + "'; declare the one to use");
             }
             const auto call = [&](const std::string& object) {
                 return body(function, call_of(function, is_external ? arguments[1] : type.name,
@@ -1143,7 +1504,7 @@ auto apply_impl(ir_program& program, ir_declaration& type, const ir_declaration*
                       call("__cpp2_self")
                 : signature(function, "", true) + call("this"));
         }
-        if (!is_external) add_implementations(program, type, {trait->qualified_name});
+        if (!is_external) add_implementations(program, type, {{trait->qualified_name, trait->arguments()}});
     }
     auto parsed = parse_generated_members(generated, type, program, type.span, experiments);
     if (!parsed.error.empty()) {
@@ -1154,9 +1515,12 @@ auto apply_impl(ir_program& program, ir_declaration& type, const ir_declaration*
     }
     std::ranges::move(parsed.members, std::back_inserter(type.members));
     if (!is_external || trait == nullptr) return failed;
+    const auto applied = trait_instance{trait->qualified_name, trait->arguments()};
     auto after = parse_declarations(
-        "__cpp2_implements: (_: *const " + trait->qualified_name + "_archetype, _: *const " +
-            type.name + "::__cpp2_type) -> std::type_identity<" + type.name + "> = ();",
+        "__cpp2_implements: (_: *const " + template_instance(applied.name + "_archetype", {}, applied.arguments) +
+            ", _: *const " + type.name + "::__cpp2_type) -> " +
+            implementation_type(applied, type.name, template_instance(
+                applied.name + "_calls", type.name + "::__cpp2_type", applied.arguments)) + " = ();",
         parent, type, program, experiments, diagnostics);
     // The checks need the declaration of `__cpp2_implements`.
     if (!after.empty()) after.front().trailing_cpp1 = std::exchange(type.trailing_cpp1, {});
@@ -1169,7 +1533,7 @@ auto check_trait_uses(ir_program& program, const trait_table& traits,
     const auto scopes = scope_model{program};
     const auto trait_at = [&](const type_id& type, scope_point point) -> const trait_info* {
         if (type.kind != type_kind::name || !point.valid()) return nullptr;
-        const auto* entry = scopes.lookup(type.text, point);
+        const auto* entry = scopes.lookup(name_without_arguments(type), point);
         if (entry != nullptr) entry = scopes.resolve(*entry);
         if (entry == nullptr) return nullptr;
         const auto found = traits.traits.find(entry->symbol);
@@ -1182,12 +1546,11 @@ auto check_trait_uses(ir_program& program, const trait_table& traits,
     const auto check_type = [&](const auto& self, const type_id& type, source_span span,
                                 scope_point point) -> void {
         if (type.span.begin.line != 0) span = type.span;
-        const auto* trait = type.components.empty() || !type.components.back().has_arguments
-            ? trait_at(type, point) : nullptr;
-        if (trait != nullptr) {
+        const auto* trait = trait_at(type, point);
+        if (trait != nullptr && arguments_of(type).size() == trait->parameters.size()) {
             diagnostics.push_back({"trait-as-type", diagnostic_severity::error, span,
                                    "'" + type.text + "' is a trait, not a type; use 'dyn_" +
-                                   trait->name + "' for a value of any type satisfying it, or "
+                                   template_instance(trait->name, {}, joined_arguments(arguments_of(type))) + "' for a value of any type satisfying it, or "
                                    "constrain a template parameter with it"});
             return;
         }
@@ -1227,12 +1590,18 @@ auto check_trait_uses(ir_program& program, const trait_table& traits,
         -> std::pair<std::string, std::string> {
         auto result = std::pair<std::string, std::string>{};
         const auto point = scopes.inside(function.symbol);
+        // The parameters before each, which its trait's arguments may name.
+        auto names = std::vector<std::string>{};
+        auto archetypes = std::vector<std::string>{};
         for (const auto& parameter : function.template_parameters) {
             const auto* trait = parameter.is_variadic ? nullptr : trait_at(parameter.type, point);
             if (trait == nullptr || !has_archetypes(trait->associated)) return {};
+            const auto arguments = with_names_replaced(joined_arguments(arguments_of(parameter.type)), names, archetypes);
+            names.push_back(parameter.name);
+            archetypes.push_back(template_instance(trait->qualified_name + "_archetype", {}, arguments));
             const auto separator = result.first.empty() ? "" : ", ";
-            result.first += separator + trait->qualified_name + "_archetype";
-            result.second += separator + trait->name + "_archetype";
+            result.first += separator + cpp1_instance({trait->qualified_name + "_archetype", arguments});
+            result.second += separator + template_instance(trait->name + "_archetype", {}, arguments);
         }
         const auto deduced = std::any_of(function.parameters.begin(), function.parameters.end(),
             [](const parameter& value) { return value.type.is_wildcard() || value.is_variadic; });

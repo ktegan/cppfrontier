@@ -205,7 +205,7 @@ that caused it.
 | `hashable-untyped-member` | an @hashable member without a type | [LANGUAGE.md, Metafunctions](LANGUAGE.md#metafunctions): Combinations |
 | `hashable-without-members` | an @hashable type without data members |  |
 | `hidden-named-return` | a bare `return;` where a local or parameter hides a named return value | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Named return values |
-| `impl-arguments` | an @impl without a trait, with more than a trait and a type, or for another type with another metafunction | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `impl-arguments` | an @impl without a trait, with more than a trait and a type, or for another type with another metafunction, or the wrong number of arguments of the trait | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-associated-type` | an @impl that does not declare an associated type of its trait | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-function-conflict` | a type that implements two traits with the same function, which one of them provides | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-instance-parameter` | a function of an @impl for another type whose first parameter is not of that type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
@@ -473,7 +473,7 @@ that caused it.
 | `trait-member-kind` | a trait member that is not a function, an associated type or a required trait | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-requirement` | a required trait or a bound that is not a trait, or a required trait that requires this one | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-scope` | a trait outside namespace scope | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `trait-template` | a trait that is a template | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `trait-template-parameter` | a template parameter of a trait that is a pack, has a default, or a constraint with '&' or '\|' or naming itself or a later one | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-type-conflict` | a trait with two associated types of the same name | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `try-operator-context` | a `?` where it cannot return early | [experiments/try-operator.md, Rules and diagnostics](experiments/try-operator.md#rules-and-diagnostics) |
 | `try-operator-return-type` | a `?` in a function that does not return std::expected or std::optional | [experiments/try-operator.md, Rules and diagnostics](experiments/try-operator.md#rules-and-diagnostics) |

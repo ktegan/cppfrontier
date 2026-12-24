@@ -548,10 +548,16 @@ public:
     std::vector<const CallExpr*> found;
 };
 
+struct visible_trait final {
+    std::string name;
+    // `T, N` for a generic trait.
+    std::string parameters;
+};
+
 // The traits of this program that have a function `name`, by the function
 // templates `@trait` generates in `Trait_functions`.
-auto traits_with(const ASTContext& context, const std::string& name) -> std::vector<std::string> {
-    auto result = std::vector<std::string>{};
+auto traits_with(const ASTContext& context, const std::string& name) -> std::vector<visible_trait> {
+    auto result = std::vector<visible_trait>{};
     const auto visit = [&](const auto& self, const DeclContext& scope) -> void {
         for (const auto* declaration : scope.noload_decls()) {
             const auto* space = dyn_cast<NamespaceDecl>(declaration);
@@ -568,9 +574,18 @@ auto traits_with(const ASTContext& context, const std::string& name) -> std::vec
                 return function != nullptr && function->getNameAsString() == name;
             });
             const auto short_name = space->getName().drop_back(suffix.size());
-            const auto has_concept = std::ranges::any_of(
-                scope.lookup(&context.Idents.get(short_name)), [](const NamedDecl* member) { return isa<ConceptDecl>(member); });
-            if (has_function && has_concept && std::ranges::find(result, trait) == result.end()) result.push_back(trait);
+            const auto declared = scope.lookup(&context.Idents.get(short_name));
+            const auto found = std::ranges::find_if(declared, [](const NamedDecl* member) { return isa<ConceptDecl>(member); });
+            if (!has_function || found == declared.end() ||
+                std::ranges::find(result, trait, &visible_trait::name) != result.end()) {
+                continue;
+            }
+            auto parameters = std::string{};
+            const auto* list = cast<ConceptDecl>(*found)->getTemplateParameters();
+            for (auto index = 1u; index < list->size(); ++index) {
+                parameters += (parameters.empty() ? "" : ", ") + list->getParam(index)->getNameAsString();
+            }
+            result.push_back({trait, parameters});
         }
     };
     visit(visit, *context.getTranslationUnitDecl());
@@ -742,11 +757,19 @@ auto diag_translator::translate_at
         }
         else if (phrasing.code == "ufcs-no-viable" && context != nullptr) {
             // The message begins `no 'f'`.
-            const auto name = std::string{phrasing.message, 4, phrasing.message.find('\'', 4) - 4};
+            const auto written = std::string{phrasing.message, 4, phrasing.message.find('\'', 4) - 4};
+            const auto name = written.substr(0, written.find('<'));
             if (const auto traits = traits_with(*context, name); !traits.empty()) {
-                phrasing.message += "; the trait " + quoted_names(traits) + " has a function '" + name +
-                    "', which a call finds where the trait is in scope, as after 'using " + traits.front() +
+                auto names = std::vector<std::string>{};
+                for (const auto& trait : traits) names.push_back(trait.name);
+                phrasing.message += "; the trait " + quoted_names(names) + " has a function '" + name +
+                    "', which a call finds where the trait is in scope, as after 'using " + names.front() +
                     ";', and the type implements it";
+                const auto generic = std::ranges::find_if(traits, [](const visible_trait& trait) { return !trait.parameters.empty(); });
+                if (generic != traits.end() && name == written) {
+                    phrasing.message += "; for a type that implements '" + generic->name +
+                        "' several times, write 'obj." + name + "<" + generic->parameters + ">(...)'";
+                }
             }
         }
     }

@@ -1,0 +1,33 @@
+// Experiment trait: implementations of generic traits that lack a function or
+// break a bound, calls that no implementation or several fit, and provided
+// bodies, which are checked without an implementation.
+// flags: -experiment=trait
+// errors-from: clang
+// expect-error: 'A' does not have the function 'into' of the trait 'Into<int>'
+// expect-error: 'int' does not satisfy 'Show', as the trait 'Pipe' requires
+// expect-error: 'double' does not satisfy 'std::integral', as the trait 'Num' requires
+// expect-error: this implements a trait for a type a second time, with arguments that name the same types
+// expect-error: for a type that implements 'Into' several times, write 'obj.into<T>(...)'
+// expect-error: no 'into<double>' can be called
+// expect-error: no 'missing' can be called
+// expect-error: no 'size' can be called as 'obj.size(...)' or 'size(obj, ...)', where the object is 'Bad_T'
+#include <concepts>
+#include <string>
+Into: @trait <T> type = { into: (this) -> T; }
+Show: @trait type = { show: (this) -> std::string; }
+Pipe: @trait <T: Show> type = { pipe: (this, x: T) -> int; }
+Num: @trait <T: std::integral> type = { num: (this) -> T; }
+Bad: @trait <T> type = { b: (this) -> T; c: (this) -> T = this.missing(); d: (this) -> int = b().size(); }
+A: @impl<Into<int>> type = { x: int = 0; }
+B: @impl<Pipe<int>> type = { pipe: (this, x: int) -> int = x; }
+N: @impl<Num<double>> type = { num: (this) -> double = 1.0; }
+Alias: type == int;
+D: @impl<Into<int>> @impl<Into<Alias>> type = { into: (this) -> int = 1; }
+C: @struct type = { x: int = 0; }
+C1: @impl<Into<int>, C> type = { into: (c: C) -> int = c.x; }
+C2: @impl<Into<std::string>, C> type = { into: (c: C) -> std::string = "x"; }
+main: () = {
+    c: C = ();
+    n: int = c.into();
+    d := c.into<double>();
+}

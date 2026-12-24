@@ -193,7 +193,7 @@ global-fundamental-type a fundamental type qualified with `::`
 hashable-untyped-member an @hashable member without a type
 hashable-without-members an @hashable type without data members
 hidden-named-return a bare `return;` where a local or parameter hides a named return value
-impl-arguments an @impl without a trait, with more than a trait and a type, or for another type with another metafunction
+impl-arguments an @impl without a trait, with more than a trait and a type, or for another type with another metafunction, or the wrong number of arguments of the trait
 impl-associated-type an @impl that does not declare an associated type of its trait
 impl-function-conflict a type that implements two traits with the same function, which one of them provides
 impl-instance-parameter a function of an @impl for another type whose first parameter is not of that type
@@ -461,7 +461,7 @@ trait-generic-parameter a trait function parameter without a type, or `forward`
 trait-member-kind a trait member that is not a function, an associated type or a required trait
 trait-requirement a required trait or a bound that is not a trait, or a required trait that requires this one
 trait-scope a trait outside namespace scope
-trait-template a trait that is a template
+trait-template-parameter a template parameter of a trait that is a pack, has a default, or a constraint with '&' or '|' or naming itself or a later one
 trait-type-conflict a trait with two associated types of the same name
 try-operator-context a `?` where it cannot return early
 try-operator-return-type a `?` in a function that does not return std::expected or std::optional

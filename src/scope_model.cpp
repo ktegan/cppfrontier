@@ -392,7 +392,7 @@ scope_model::scope_model(const ir_program& program) {
         if (value.kind != entry_kind::template_parameter || value.type.kind != type_kind::name) {
             continue;
         }
-        const auto* found = lookup(value.type.text, value.point());
+        const auto* found = lookup(name_without_arguments(value.type), value.point());
         if (found != nullptr) found = resolve(*found);
         if (found == nullptr || found->kind != entry_kind::concept_declaration) continue;
         value.concept_type = std::exchange(value.type, {});
@@ -522,6 +522,7 @@ auto scope_model::add_function_scope(const ir_declaration& declaration, scope_ki
         value.kind = entry_kind::template_parameter;
         value.type = parameter.type;
         value.is_constant = !parameter.type.empty();
+        if (parameter.constraint.kind == type_kind::name) value.concept_type = parameter.constraint;
         value.span = declaration.span;
         value.symbol = template_parameter_symbol(parameter, declaration.symbol);
         value.scope = scope;
@@ -672,6 +673,7 @@ auto scope_model::add_declaration(const ir_declaration& declaration, std::size_t
         template_value.kind = entry_kind::template_parameter;
         template_value.type = parameter.type;
         template_value.is_constant = !parameter.type.empty();
+        if (parameter.constraint.kind == type_kind::name) template_value.concept_type = parameter.constraint;
         template_value.span = declaration.span;
         template_value.symbol = template_parameter_symbol(parameter, declaration.symbol);
         template_value.scope = inner;
@@ -1034,7 +1036,13 @@ auto scope_model::lookup_overloads(std::string_view name, scope_point point) con
     return result;
 }
 
-auto scope_model::trait_functions(std::string_view name, scope_point point) const
+// The trait or concept that `type` names, with its arguments.
+static auto instance_named(const type_id& type) -> trait_instance {
+    if (type.kind != type_kind::name) return {};
+    return {name_without_arguments(type), joined_arguments(arguments_of(type))};
+}
+
+auto scope_model::trait_functions(std::string_view name, scope_point point, bool generic) const
     -> std::vector<const entry*> {
     auto result = std::vector<const entry*>{};
     // Whether a type satisfying `type`, or an associated type of it, implements `trait`.
@@ -1045,12 +1053,12 @@ auto scope_model::trait_functions(std::string_view name, scope_point point) cons
             if (found != nullptr) found = resolve(*found);
             if (found != nullptr && std::ranges::find(reached, found) == reached.end()) reached.push_back(found);
         };
-        if (type.kind == type_kind::name) add(type.text);
+        if (type.kind == type_kind::name) add(name_without_arguments(type));
         for (auto index = std::size_t{0}; index < reached.size(); ++index) {
             if (reached[index] == &trait) return true;
             const auto* bounded = trait_declaration(*reached[index]);
             if (bounded == nullptr) continue;
-            for (const auto& value : bounded->associated_types) add(value.bound);
+            for (const auto& value : bounded->associated_types) add(value.bound.name);
         }
         return false;
     };
@@ -1073,11 +1081,11 @@ auto scope_model::trait_functions(std::string_view name, scope_point point) cons
     for (const auto& [index, declaration] : traits_) {
         const auto& functions = declaration->trait_functions;
         const auto function = std::ranges::find(functions, name, &trait_function::name);
-        if (function == functions.end()) continue;
+        if (function == functions.end() || (generic && function->trait.arguments.empty())) continue;
         const auto& trait = entries_[index];
         const auto* visible = lookup(trait.name, point);
         if ((visible == nullptr || resolve(*visible) != &trait) && !constrains(trait)) continue;
-        const auto* found = lookup(function->trait + "_functions::" + std::string{name}, point);
+        const auto* found = lookup(function->trait.name + "_functions::" + std::string{name}, point);
         if (found != nullptr && std::ranges::find(result, found) == result.end()) result.push_back(found);
     }
     return result;
@@ -1090,25 +1098,79 @@ auto scope_model::trait_declaration(const entry& trait) const -> const ir_declar
     return found == traits_.end() ? nullptr : found->second;
 }
 
+auto scope_model::applied_trait(const trait_instance& bound, const std::string& type,
+                                scope_point point) const
+    -> std::optional<std::pair<const ir_declaration*, std::function<void(std::string&)>>> {
+    const auto* found = lookup(bound.name, point);
+    const auto* trait = found == nullptr ? nullptr : trait_declaration(*resolve(*found));
+    if (trait == nullptr) return std::nullopt;
+    // The first parameter of the concept is the implementing type.
+    auto names = std::vector<std::string>{};
+    for (auto index = std::size_t{1}; index < trait->template_parameters.size(); ++index) {
+        names.push_back(trait->template_parameters[index].name);
+    }
+    auto values = arguments_of(parse_type(template_instance("T", {}, bound.arguments)));
+    if (values.size() != names.size()) return std::nullopt;
+    for (const auto& value : trait->associated_types) {
+        auto arguments = with_names_replaced(value.trait.arguments, names, values);
+        names.push_back(value.name);
+        values.push_back(template_instance(value.trait.name + "_" + value.name, type, arguments));
+    }
+    return std::pair{trait, [names, values](std::string& text) {
+        text = with_names_replaced(text, names, values);
+    }};
+}
+
 auto scope_model::associated_types(const type_id& name, scope_point point) const
-    -> std::vector<const associated_type*> {
-    auto result = std::vector<const associated_type*>{};
+    -> std::vector<associated_type> {
+    auto result = std::vector<associated_type>{};
     if (traits_.empty() || name.kind != type_kind::name || name.is_global ||
         name.components.size() < 2 || name.components.front().has_arguments) {
         return result;
     }
-    const auto* found = lookup(name.components.front().identifier, point);
+    auto type = name.components.front().identifier;
+    const auto* found = lookup(type, point);
     if (found == nullptr || found->concept_type.kind != type_kind::name) return result;
-    const auto* constraint = lookup(found->concept_type.text, found->point());
-    for (auto index = std::size_t{1}; index < name.components.size() && constraint != nullptr; ++index) {
-        const auto* trait = trait_declaration(*resolve(*constraint));
-        if (trait == nullptr || name.components[index].has_arguments) break;
-        const auto type = std::ranges::find(trait->associated_types, name.components[index].identifier,
-                                            &associated_type::name);
-        if (type == trait->associated_types.end()) break;
-        result.push_back(&*type);
-        constraint = type->bound.empty() ? nullptr : lookup(type->bound, point);
+    auto bound = instance_named(found->concept_type);
+    for (auto index = std::size_t{1}; index < name.components.size(); ++index) {
+        const auto trait = applied_trait(bound, type, index == 1 ? found->point() : point);
+        if (!trait || name.components[index].has_arguments) break;
+        const auto& types = trait->first->associated_types;
+        const auto value = std::ranges::find(types, name.components[index].identifier,
+                                             &associated_type::name);
+        if (value == types.end()) break;
+        result.push_back(*value);
+        trait->second(result.back().trait.arguments);
+        trait->second(result.back().bound.arguments);
+        type = template_instance(value->trait.name + "_" + value->name, type,
+                                 result.back().trait.arguments);
+        bound = result.back().bound;
     }
+    return result;
+}
+
+auto scope_model::trait_arguments(const type_id& type, std::string_view function,
+                                  scope_point point) const -> std::string {
+    if (traits_.empty()) return {};
+    auto bound = trait_instance{};
+    if (const auto* constraint = type.constraint(); constraint != nullptr) {
+        bound = instance_named(*constraint);
+    }
+    else if (const auto associated = associated_types(type, point);
+             !associated.empty() && associated.size() + 1 == type.components.size()) {
+        bound = associated.back().bound;
+    }
+    else if (type.kind == type_kind::name && type.components.size() == 1) {
+        const auto* found = lookup(name_without_arguments(type), point);
+        if (found != nullptr) bound = instance_named(found->concept_type);
+    }
+    const auto trait = bound.name.empty() ? std::nullopt : applied_trait(bound, type.text, point);
+    if (!trait) return {};
+    const auto& functions = trait->first->trait_functions;
+    const auto found = std::ranges::find(functions, function, &trait_function::name);
+    if (found == functions.end()) return {};
+    auto result = found->trait.arguments;
+    trait->second(result);
     return result;
 }
 

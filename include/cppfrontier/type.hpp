@@ -158,6 +158,19 @@ struct type_parse_options final {
 
 // Whether `name` occurs in `type` as an unqualified identifier.
 [[nodiscard]] auto mentions_name(const type_id& type, std::string_view name) -> bool;
+// The name `type` names, `N::T` for `N::T<int>`, without template arguments.
+[[nodiscard]] auto name_without_arguments(const type_id& type) -> std::string;
+// The template arguments of the name `type`, as written.
+[[nodiscard]] auto arguments_of(const type_id& type) -> std::vector<std::string>;
+// `int, 4`.
+[[nodiscard]] auto joined_arguments(const std::vector<std::string>& values) -> std::string;
+// `name<first, arguments>`, or `name` where both are empty.
+[[nodiscard]] auto template_instance(const std::string& name, const std::string& first,
+                                     const std::string& arguments) -> std::string;
+// The Cpp2 text `text` with each name `names[i]` that nothing qualifies
+// replaced by `values[i]`.
+[[nodiscard]] auto with_names_replaced(std::string_view text, const std::vector<std::string>& names,
+                                       const std::vector<std::string>& values) -> std::string;
 
 // Whether `name` occurs in `type` as an unqualified identifier outside an
 // expansion `T...` in it, so that a parameter pack of type `type` expands the

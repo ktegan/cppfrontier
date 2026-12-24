@@ -112,6 +112,12 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   written one (`converting_assignment_overloads` port)
   (`deduced_constrained_parameter` and `generated_assignment_constrained`
   ports).
+- A template parameter's constraint may name the parameter itself or a later
+  one, `<T: std::totally_ordered_with<T>>` or
+  `<A: std::equality_comparable_with<B>, B>`; it becomes a `requires` clause.
+  Upstream writes it in the template head, before the name is declared, so the
+  Cpp1 does not compile (`constraint_names_parameter_itself` and
+  `constraint_names_parameter` ports).
 - Pack indexing `xs...[0]` and `Ts...[0]` passes through as C++26 pack
   indexing and is not bounds-checked. Upstream does not parse `Ts...[0]` as a
   return type and wraps `xs...[0]` in `CPP2_ASSERT_IN_BOUNDS_LITERAL`, which

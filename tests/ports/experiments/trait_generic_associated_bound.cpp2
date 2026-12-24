@@ -1,0 +1,30 @@
+// Experiment trait: an instance of a generic trait that bounds an associated type.
+// flags: -experiment=trait
+#include <array>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+Into: @trait <T> type = { into: (this) -> T; }
+Iter: @trait type = {
+    Item: Into<int>;
+    next: (inout this) -> std::optional<Item>;
+    sum: (inout this) -> int = {
+        t: int = 0;
+        while true { o := next(); if !o.has_value() { return t; } t += o*.into<int>(); }
+        return t;
+    }
+}
+W: @struct type = { v: int = 1; }
+W1: @impl<Into<int>, W> type = { into: (w: W) -> int = w.v; }
+W2: @impl<Into<std::string>, W> type = { into: (_: W) -> std::string = "w"; }
+S: @struct @impl<Iter> type = {
+    Item: type == W;
+    n: int = 0;
+    next: (inout this) -> std::optional<W> = { if n == 4 { return std::nullopt; } n++; return W(n); }
+}
+total: <I: Iter> (copy i: I) -> int = { r := i.sum(); _ = i; return r; }
+first: <I: Iter> (copy i: I) -> int = { x: I::Item = i.next()*; _ = i; return x.into(); }
+main: () = { std::cout << total(S()) << first(S()) << "\n"; }
