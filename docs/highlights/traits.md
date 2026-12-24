@@ -98,6 +98,7 @@ function is checked with.)
 ## What else traits can do
 
 - have associated types and constants, with defaults;
+- have generic functions, such as `hash: <H: Hasher> (this, inout state: H);`;
 - declare operators, so that `a + b` works for every type with the trait;
 - require other traits, and take parameters of their own;
 - be implemented for every type that has another trait.
