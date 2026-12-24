@@ -1,4 +1,5 @@
 #include "declaration_bindings.hpp"
+#include "cpp1_text.hpp"
 #include "trait_names.hpp"
 
 #include <cppfrontier/pipeline.hpp>
@@ -1029,10 +1030,7 @@ private:
         }
         // A Cpp1 line that holds the name's first part, or any opaque line,
         // may declare it.
-        auto leading = std::string_view{name.name};
-        if (leading.starts_with("::")) leading.remove_prefix(2);
-        leading = leading.substr(0, leading.find("::"));
-        const auto word = cpp1_.words.find(leading);
+        const auto word = cpp1_.words.find(detail::first_name(name.name));
         auto line = word != cpp1_.words.end() && !word->second.empty() ? word->second.front() : 0;
         if (first_opaque_ != 0 && (line == 0 || first_opaque_ < line)) line = first_opaque_;
         if (line != 0) {

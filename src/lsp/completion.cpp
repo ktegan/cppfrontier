@@ -1,4 +1,5 @@
 #include "completion.hpp"
+#include "../cpp1_text.hpp"
 
 #include <cppfrontier/pipeline.hpp>
 #include <cppfrontier/token.hpp>
@@ -75,9 +76,7 @@ auto type_name(std::string_view type) -> std::string {
 // Also without its namespaces, by which UFCS completion compares types:
 // `string` for `const std::string&`.
 auto plain_type_name(std::string_view type) -> std::string {
-    auto text = type_name(type);
-    if (const auto colon = text.rfind("::"); colon != std::string::npos) text.erase(0, colon + 2);
-    return text;
+    return std::string{detail::simple_name(type_name(type))};
 }
 
 auto passing_text(const parameter& value) -> std::string {

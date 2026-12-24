@@ -164,10 +164,6 @@ cpp1_neighbors::cpp1_neighbors(const cpp1_model& cpp1, const source_text& source
     }
     for (auto& [name, lines] : later_declared_) std::ranges::sort(lines);
     // The first uses of aliases, using-declarations and using-directives.
-    const auto first_part = [](std::string_view name) {
-        if (name.starts_with("::")) name.remove_prefix(2);
-        return name.substr(0, name.find("::"));
-    };
     first_unbound_use_ = std::numeric_limits<std::uint32_t>::max();
     for (const auto& line : cpp1_.lines) {
         if (line.category == source_category::cpp1 && line.directive.empty() && !line.words.empty()) {
@@ -189,7 +185,7 @@ cpp1_neighbors::cpp1_neighbors(const cpp1_model& cpp1, const source_text& source
                     first->second = std::min(first->second, line);
                 }
             }
-            const auto part = first_part(binding.name->name);
+            const auto part = detail::first_name(binding.name->name);
             if ((binding.kind == binding_kind::maybe_cpp1 || binding.kind == binding_kind::unresolved) &&
                 (binding.name->use == name_use::name || binding.name->use == name_use::qualifier) &&
                 part != "std" && !is_cpp1_reserved_name(part) && !is_fundamental_type_keyword(part)) {
@@ -341,9 +337,7 @@ auto cpp1_neighbors::binds_cpp1(const ir_declaration& declaration,
              binding.kind != binding_kind::unresolved)) {
             return false;
         }
-        auto name = std::string_view{binding.name->name};
-        if (name.starts_with("::")) name.remove_prefix(2);
-        name = name.substr(0, name.find("::"));
+        const auto name = detail::first_name(binding.name->name);
         if (is_cpp1_reserved_name(name) || is_fundamental_type_keyword(name)) return false;
         const auto word = words_.find(name);
         return (!include_lines_.empty() && line > include_lines_.front()) ||
@@ -440,8 +434,7 @@ auto cpp1_neighbors::cpp1_between(std::uint32_t from, std::uint32_t to,
             if (binding.kind == binding_kind::cpp1) {
                 binds_cpp1 = binds_cpp1 || std::ranges::any_of(cpp1_lines_of(binding), within);
                 if (binding.target->cpp1->kind != cpp1_model::declaration_kind::namespace_node) {
-                    const auto last = text.rfind("::");
-                    bound.insert(last == std::string_view::npos ? text : text.substr(last + 2));
+                    bound.insert(detail::simple_name(text));
                 }
             }
             else if (binding.kind == binding_kind::maybe_cpp1 ||
@@ -472,7 +465,7 @@ auto cpp1_neighbors::cpp1_between(std::uint32_t from, std::uint32_t to,
     // its first part, or, qualified by `std`, by an `#include` or import.
     const auto may_declare = [&](std::string_view name) {
         if (name.starts_with("::")) name.remove_prefix(2);
-        const auto part = name.substr(0, name.find("::"));
+        const auto part = detail::first_name(name);
         if (part == "std") return included && part.size() < name.size();
         if (cpp2_names_.contains(part) || bound.contains(part) ||
             is_cpp1_reserved_name(part) || is_fundamental_type_keyword(part)) {
@@ -566,9 +559,7 @@ auto cpp1_neighbors::names_later_cpp1(const ir_declaration& declaration) const -
                 use == name_use::member || use == name_use::ufcs || use == name_use::maybe_ufcs) {
                 return false;
             }
-            auto name = std::string_view{binding.name->name};
-            if (name.starts_with("::")) name.remove_prefix(2);
-            return later_word(name.substr(0, name.find("::")));
+            return later_word(detail::first_name(binding.name->name));
         });
     };
     if (names_later(declaration)) return true;

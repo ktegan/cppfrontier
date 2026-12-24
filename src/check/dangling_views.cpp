@@ -3,6 +3,7 @@
 // functions and types Clang gives each instantiation.
 
 #include "../source_nodes.hpp"
+#include "../cpp1_text.hpp"
 #include "typed_detail.hpp"
 
 #include <limits>
@@ -681,7 +682,7 @@ private:
         const auto callee = code().callee_of(text, node);
         if (!callee || !callee->object) return;
         const auto name = name_of(callee->function);
-        const auto last = std::string_view{name}.substr(name.rfind("::") + 2);
+        const auto last = detail::simple_name(name);
         if (!name.starts_with("std::") || std::ranges::find(storing_members, last) == storing_members.end()) return;
         const auto [object, arguments] = operands(text, node, *callee);
         if (object == nullptr || arguments.empty()) return;

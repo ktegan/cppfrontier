@@ -249,8 +249,6 @@ private:
     // defined with the other functions, which is late for a call. Types named
     // in `complete` are not late.
     std::set<std::string> deduced_runtime_names_;
-    // The declarations by symbol.
-    std::unordered_map<symbol_id, const ir_declaration*> declaration_of_;
     // The graph of types and concepts whose edges lead from one to the types
     // and concepts whose bindings need it complete, as holding it whole,
     // deriving from it or qualifying a name with it in a template head, a

@@ -1373,12 +1373,6 @@ static auto described_bound(const trait_instance& value) -> std::string {
         value.name.starts_with("::") ? value.name.substr(2) : value.name, {}, value.arguments));
 }
 
-// The namespace part of a qualified name.
-static auto enclosing_namespace(const std::string& name) -> std::string {
-    const auto separator = name.rfind("::");
-    return separator == std::string::npos ? "" : name.substr(0, separator);
-}
-
 // Whether `text`, the type of a function's parameter, deduces the template
 // parameter `name`: it names it other than in `name::member`.
 static auto deduces(std::string_view text, std::string_view name) -> bool {
@@ -1517,7 +1511,7 @@ auto apply_impl(ir_program& program, ir_declaration& type, const ir_declaration*
     for (const auto& parameter : type.template_parameters) {
         if (!is_external) break;
         if (parse_type(arguments[1].text).text == parameter.name &&
-            enclosing_namespace(qualified_name(program, type.symbol)) != enclosing_namespace(trait->qualified_name)) {
+            detail::qualifier_name(qualified_name(program, type.symbol)) != detail::qualifier_name(trait->qualified_name)) {
             error("impl-scope", "an implementation of '" + trait->described() + "' for every type '" + parameter.name +
                   "' must be declared in the namespace of the trait");
             return failed;

@@ -935,8 +935,7 @@ auto piece_graph::index_definitions() -> void {
         auto free_uses = std::set<std::string>{};
         for (const auto& binding : bindings_.of(definitions_[index].declaration->symbol)) {
             if (binding.name->use == name_use::qualifier) continue;
-            const auto& text = binding.name->name;
-            auto name = text.substr(text.rfind("::") == std::string::npos ? 0 : text.rfind("::") + 2);
+            auto name = std::string{detail::simple_name(binding.name->name)};
             const auto use = binding.name->use;
             if (use != name_use::member && use != name_use::ufcs && use != name_use::maybe_ufcs) {
                 free_uses.insert(std::move(name));
@@ -1929,7 +1928,7 @@ auto piece_graph::bound_waits(std::size_t index, const ir_declaration& defined,
         if (use == name_use::qualifier) return;
         const auto& text = binding.name->name;
         const auto qualified = text.find("::") != std::string::npos;
-        const auto name = std::string_view{text}.substr(qualified ? text.rfind("::") + 2 : 0);
+        const auto name = detail::simple_name(text);
         const auto member = use == name_use::member || use == name_use::ufcs ||
             use == name_use::maybe_ufcs;
         if (member && !calls_known(*binding.name)) wait_named(name, true);

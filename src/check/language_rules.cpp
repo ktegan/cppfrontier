@@ -2,6 +2,7 @@
 // captures, namespace names, deduced lists, references and object names.
 
 #include "../interpolation.hpp"
+#include "../cpp1_text.hpp"
 #include "safety_detail.hpp"
 
 namespace cppfrontier::safety_detail {
@@ -606,9 +607,7 @@ auto check_namespace_names(const ir_program& program, const scope_model& scopes,
     // the type as two such declarations do, unless the name's kind is unknown.
     const auto check_hiding = [&](const ir_declaration& declaration) {
         const auto point = scopes.outside(declaration.symbol);
-        const auto separator = declaration.using_name.rfind("::");
-        const auto name = separator == std::string::npos ? declaration.using_name
-                                                         : declaration.using_name.substr(separator + 2);
+        const auto name = std::string{detail::simple_name(declaration.using_name)};
         if (scopes.kind_unknown(point.scope, name)) return;
         const auto entries = scopes.declared(point.scope, name);
         const auto self = std::find_if(entries.begin(), entries.end(), [&](const auto* value) {

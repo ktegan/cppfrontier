@@ -74,9 +74,6 @@ program_layout::program_layout(const program_analyses& known, const lowering_con
 
 auto program_layout::find_names() -> void {
     for (auto& name : cpp1_declared_names(cpp1_)) cpp1_names_.insert(std::move(name));
-    ir_detail::visit_declarations(declarations_, [&](const ir_declaration& value) {
-        if (value.symbol != invalid_symbol) declaration_of_.emplace(value.symbol, &value);
-    });
 }
 
 auto program_layout::decide_directives() -> void {
@@ -141,11 +138,11 @@ auto program_layout::find_complete_types() -> void {
         const auto add = [&](const auto& self, const scope_model::entry& target) -> void {
             if (target.kind != kind::type && target.kind != kind::concept_declaration) return;
             held.push_back(target.symbol);
-            const auto found = declaration_of_.find(target.symbol);
-            if (found == declaration_of_.end() || found->second->alias.empty()) return;
+            const auto* found = declaration_of(target.symbol);
+            if (found == nullptr || found->alias.empty()) return;
             const auto step = chain<symbol_id>::step{followed, target.symbol};
             if (!step.entered()) return;
-            for (const auto* inner : alias_held(*found->second)) self(self, *inner);
+            for (const auto* inner : alias_held(*found)) self(self, *inner);
         };
         for (const auto& binding : bindings_.of(holder.symbol)) {
             if (binding.kind != binding_kind::declaration || binding.target == nullptr ||
@@ -737,8 +734,7 @@ auto program_layout::index_late_types() -> void {
 }
 
 auto program_layout::add_directive_namespace(std::string_view target) -> void {
-    const auto separator = target.rfind("::");
-    auto name = separator == std::string_view::npos ? target : target.substr(separator + 2);
+    auto name = detail::simple_name(target);
     // A namespace's name omits the `__identifier__` that may spell it.
     if (constexpr auto escape = std::string_view{"__identifier__"};
         name.starts_with(escape) && name.size() > escape.size()) {
@@ -782,8 +778,7 @@ auto program_layout::collect_directives(const ir_declaration& declaration) -> vo
 }
 
 auto program_layout::declaration_of(symbol_id symbol) const -> const ir_declaration* {
-    const auto found = declaration_of_.find(symbol);
-    return found == declaration_of_.end() ? nullptr : found->second;
+    return context_.declarations->of(symbol);
 }
 
 auto program_layout::bound_to(const declaration_binding& binding) const -> bound {
@@ -838,9 +833,9 @@ auto program_layout::alias_held(const ir_declaration& alias) const
             binding.target->kind != scope_model::entry_kind::type) {
             continue;
         }
-        const auto found = declaration_of_.find(binding.target->symbol);
+        const auto* found = declaration_of(binding.target->symbol);
         if (binding.held || binding.name->use == name_use::qualifier ||
-            (found != declaration_of_.end() && !found->second->alias.empty())) {
+            (found != nullptr && !found->alias.empty())) {
             result.push_back(binding.target);
         }
     }
@@ -916,8 +911,7 @@ auto program_layout::names_late(const ir_declaration& declaration,
                                       const ir_declaration* before) const -> bool {
     const auto line = (before == nullptr ? declaration : *before).span.begin.line;
     const auto cpp1_before = [&](std::string_view text) {
-        const auto separator = text.rfind("::");
-        const auto part = std::string{separator == std::string_view::npos ? text : text.substr(separator + 2)};
+        const auto part = std::string{detail::simple_name(text)};
         const auto word = neighbors_.words().find(part);
         return !neighbors_.cpp2_names().contains(part) && word != neighbors_.words().end() &&
             word->second.back() < line &&
@@ -941,8 +935,8 @@ auto program_layout::names_late(const ir_declaration& declaration,
         if (type.alias.empty()) return false;
         const auto step = chain<symbol_id>::step{followed, type.symbol};
         return step.entered() && std::ranges::any_of(alias_held(type), [&](const scope_model::entry* held) {
-            const auto found = declaration_of_.find(held->symbol);
-            return found != declaration_of_.end() && self(self, *found->second);
+            const auto* found = declaration_of(held->symbol);
+            return found != nullptr && self(self, *found);
         });
     };
     const auto named_late = [&](std::string_view name, const scope_model::entry* target) {
@@ -981,9 +975,9 @@ auto program_layout::names_late(const ir_declaration& declaration,
                                (via->kind == kind::namespace_node && !via->target.empty()))) {
             return named_late(name, nullptr);
         }
-        const auto found = declaration_of_.find(target.symbol);
-        if (found == declaration_of_.end()) return false;
-        const auto& other = *found->second;
+        const auto* found = declaration_of(target.symbol);
+        if (found == nullptr) return false;
+        const auto& other = *found;
         if (target.kind == kind::type || target.kind == kind::concept_declaration) {
             return late_type(late_type, other);
         }

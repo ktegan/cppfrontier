@@ -24,6 +24,18 @@ inline auto simple_name(std::string_view qualified) -> std::string_view {
     return at == std::string_view::npos ? qualified : qualified.substr(at + 2);
 }
 
+// The first part of a qualified name, `std` of `::std::string`.
+inline auto first_name(std::string_view qualified) -> std::string_view {
+    if (qualified.starts_with("::")) qualified.remove_prefix(2);
+    return qualified.substr(0, qualified.find("::"));
+}
+
+// What qualifies a qualified name, `a::b` of `a::b::c`; empty for a name alone.
+inline auto qualifier_name(std::string_view qualified) -> std::string_view {
+    const auto at = qualified.rfind("::");
+    return at == std::string_view::npos ? std::string_view{} : qualified.substr(0, at);
+}
+
 // Whether a `not` followed by `rest` is the operator `!`: whitespace or a
 // comment follows it.
 inline auto is_not_operator(std::string_view rest) -> bool {

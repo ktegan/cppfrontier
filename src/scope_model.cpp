@@ -323,8 +323,7 @@ scope_model::scope_model(const ir_program& program) {
                     break;
                 }
                 if (outer.empty()) break;
-                const auto last = outer.rfind("::");
-                outer = last == std::string::npos ? std::string{} : outer.substr(0, last);
+                outer = std::string{detail::qualifier_name(outer)};
             }
         }
         for (const auto& value : cpp1_entries_) {
@@ -623,9 +622,7 @@ auto scope_model::add_declaration(const ir_declaration& declaration, std::size_t
                                                          : declaration.alias.source());
     if (declaration.kind == declaration_kind::type) value.alias = declaration.alias.source();
     if (declaration.kind == declaration_kind::using_declaration) {
-        const auto separator = declaration.using_name.rfind("::");
-        value.name = separator == std::string::npos ? declaration.using_name
-                                                    : declaration.using_name.substr(separator + 2);
+        value.name = detail::simple_name(declaration.using_name);
         value.target = declaration.using_name;
     }
     if (declaration.kind == declaration_kind::namespace_node && !declaration.alias.empty()) {
@@ -798,9 +795,7 @@ auto scope_model::add_statement(const statement& value, std::size_t scope, bool 
                 return;
             }
             auto local = entry{};
-            const auto separator = form.name.rfind("::");
-            local.name = separator == std::string::npos ? form.name
-                                                        : form.name.substr(separator + 2);
+            local.name = detail::simple_name(form.name);
             local.kind = entry_kind::using_name;
             local.span = value.span;
             local.scope = scope;
@@ -1092,7 +1087,7 @@ auto scope_model::base_type(const type_id& base, scope_point point, scope_point 
                 return value.kind == expression_token_kind::identifier &&
                     !value.text.starts_with("::") &&
                     (at == 0 || (tokens[at - 1].text != "." && tokens[at - 1].text != "..")) &&
-                    dependent_name(std::string_view{value.text}.substr(0, value.text.find("::")));
+                    dependent_name(detail::first_name(value.text));
             });
         }
         if (argument.kind != type_kind::name) {

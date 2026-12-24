@@ -1,4 +1,5 @@
 #include "member_placement.hpp"
+#include "cpp1_text.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -689,7 +690,7 @@ auto class_member_needs(const ir_declaration& type, const ir_declaration& member
             const ir_declaration*, const ir_declaration* named) {
             const auto& name = binding.name->name;
             if (&owner == &member && is_constant(member) &&
-                std::string_view{name}.substr(0, name.find("::")) == type.name) {
+                detail::first_name(name) == type.name) {
                 for (const auto& function : type.members) {
                     if (function.kind == declaration_kind::function && function.name == type.name) {
                         needs.push_back(&function);
