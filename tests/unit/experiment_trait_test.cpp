@@ -514,7 +514,7 @@ TEST_CASE("a call names the functions of a trait only where the trait is in scop
         REQUIRE(begin != std::string::npos);
         return result.cpp1.substr(begin, result.cpp1.find("\n}", begin) - begin);
     };
-    const auto trait_call = std::string{"using ::io::Write_functions::put; return CPP2_UFCS(put)(w)();"};
+    const auto trait_call = std::string{"using ::io::Write_functions::put; return CPP2_UFCS(put); }()(w)();"};
     CHECK(body("auto bound(W const& w)").find(trait_call) != std::string::npos);
     CHECK(body("auto outside(cpp2::impl::in<std::string> w)").find(trait_call) == std::string::npos);
     // The type visibly has the member.

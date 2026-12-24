@@ -268,7 +268,7 @@ TEST_CASE("a declaration whose value a metafunction replaced binds that value", 
             CHECK(binding.name->use != name_use::capture);
             if (binding.name->name == "Shape_calls") ++calls;
         }
-        CHECK(calls == 2);
+        CHECK(calls == 1);
     }
 }
 

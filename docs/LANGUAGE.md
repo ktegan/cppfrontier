@@ -773,7 +773,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   use an object named `type` and `type * k` is the type `k*`, also where an
   object named `type` is declared, since the rule reads no declarations; the
   product of such an object and `k` is `(type) * k`. `type::x` names a
-  member of a namespace `type`. `type` alone after `is` or `as`, `x is
+  member of a namespace `type`, and `type ::x`, with a space, marks the global
+  `::x`. `type` alone after `is` or `as`, `x is
   type`, marks nothing and is `bare-type-marker`, unless a declaration, as
   a Cpp1 `struct type`, names a type `type`.
   A marked name that is not qualified, `type T` or `type int`, lowers
