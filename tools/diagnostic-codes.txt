@@ -200,6 +200,7 @@ impl-function-conflict a type that implements two traits with the same function,
 impl-instance-parameter a function of an @impl for another type whose first parameter is not of that type
 impl-member-kind a member of an @impl for another type that is neither a function nor an associated type
 impl-not-trait an @impl of a name that is not a trait declared here
+impl-operator an operator that an @impl for another type cannot have
 impl-recursive implementations of traits that need each other
 impl-repeated a second @impl of a trait for a type
 impl-scope an @impl for another type outside namespace scope, or one for each type outside the namespace of the trait
@@ -457,7 +458,7 @@ trait-deduced-return a trait function with a deduced return type
 trait-default-argument a trait function parameter with a default argument
 trait-function-conflict a trait with two functions of the same name from different traits, or one with `this` and one without
 trait-function-contract a trait function with contracts
-trait-function-form a trait function that is a template or an operator
+trait-function-form a trait function that is a template, a constructor, or an operator that no expression calls
 trait-function-this a trait function with a `this` other than `this` or `inout this`
 trait-generated-code (internal) an @trait that generated code that is not valid Cpp2
 trait-generated-name a declaration with a name a trait generates, or named `Self` in a trait

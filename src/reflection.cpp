@@ -637,7 +637,10 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
     check_reflected_declarations(program, declared_functions, result.diagnostics);
     mark_free_postfix_counterparts(program);
     seal_hierarchies(program, result.diagnostics);
-    if (experiments.enabled("trait")) check_trait_uses(program, state.traits, result.diagnostics);
+    if (experiments.enabled("trait")) {
+        check_trait_uses(program, state.traits, result.diagnostics);
+        declare_trait_operators(program, state.traits, experiments, result.diagnostics);
+    }
     return result;
 }
 

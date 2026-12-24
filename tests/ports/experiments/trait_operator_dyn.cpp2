@@ -1,0 +1,35 @@
+// Experiment trait: 'dyn_' of a trait with operator functions, and operators
+// that change the object or return a reference.
+// flags: -experiment=trait
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+Counter: @trait type = {
+    operator+=: (inout this, n: int);
+    operator++: (inout this) = { this += 1; }
+    operator*: (this) -> int;
+    operator(): (this, scale: int) -> int = this* * scale;
+}
+Plain: @impl<Counter> @struct type = { n: int = 0; operator+=: (inout this, k: int) = { n += k; } operator*: (this) -> int = n; }
+Doubled: @impl<Counter> @struct type = { n: int = 0; operator+=: (inout this, k: int) = { n += 2 * k; } operator*: (this) -> int = n; }
+Table: @trait <K> type = { operator[]: (inout this, k: K) -> forward int; }
+Ages: @impl<Table<std::string>> type = {
+    ages: std::map<std::string, int> = ();
+    operator=: (out this) = { }
+    operator[]: (inout this, k: std::string) -> forward int = ages[k];
+}
+bump: <T: Counter> (inout c: T) = { c += 5; c++; }
+birthday: <T: Table<std::string>> (inout t: T, name: std::string) = { t[name] += 1; }
+main: () = {
+    counters: std::vector<dyn_Counter> = ();
+    counters.push_back(Plain());
+    counters.push_back(Doubled(10));
+    for counters do (inout c) { bump(c); c++; }
+    for counters do (c) { std::cout << c* << " " << c(3) << "\n"; }
+    ages: Ages = ();
+    birthday(ages, "Ada");
+    birthday(ages, "Ada");
+    std::cout << ages["Ada"] << "\n";
+    _ = ages;
+}

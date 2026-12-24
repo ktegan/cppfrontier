@@ -1,0 +1,58 @@
+// Experiment trait: traits with operator functions, as Rust's 'Add', 'Neg',
+// 'AddAssign', 'PartialEq' and 'Index', implemented by a type's own operators
+// and from outside, and called as 'a + b' on any type and on a bounded one.
+// flags: -experiment=trait
+#include <iostream>
+#include <string>
+#include <vector>
+Add: @trait <Rhs> type = { Output: type; operator+: (this, rhs: Rhs) -> Output; }
+Neg: @trait type = { operator-: (this) -> Self; }
+Add_assign: @trait <Rhs> type = { operator+=: (inout this, rhs: Rhs); }
+Eq: @trait type = { operator==: (this, other: Self) -> bool; }
+Index: @trait <I> type = { Item: type; operator[]: (this, i: I) -> Item; }
+Meters: @impl<Add<Meters>> @impl<Neg> @impl<Add_assign<Meters>> @impl<Eq> @impl<Index<int>> @struct type = {
+    Output: type == Meters;
+    Item: type == int;
+    n: int = 0;
+    operator+: (this, other: Meters) -> Meters = Meters(n + other.n);
+    operator-: (this) -> Meters = Meters(-n);
+    operator+=: (inout this, other: Meters) = { n += other.n; }
+    operator==: (this, that) -> bool = n == that.n;
+    operator[]: (this, i: int) -> int = n + i;
+}
+// The operators of a fundamental type are its own.
+Add_int: @impl<Add<int>, int> type = { Output: type == int; }
+Neg_int: @impl<Neg, int> type = { }
+Eq_number: @impl<Eq, T> <T: std::integral> type = { }
+Add_meters_to_int: @impl<Add<Meters>, int> type = {
+    Output: type == Meters;
+    operator+: (n: int, m: Meters) -> Meters = Meters(n + m.n);
+}
+Add_vector: @impl<Add<int>, std::vector<int>> type = {
+    Output: type == std::vector<int>;
+    operator+: (v: std::vector<int>, n: int) -> std::vector<int> = { result := v; result.push_back(n); return result; }
+}
+Append: @impl<Add_assign<T>, std::vector<T>> <T> type = {
+    operator+=: (inout v: std::vector<T>, x: T) = { v.push_back(x); }
+}
+Neg_string: @impl<Neg, std::string> type = { operator-: (s: std::string) -> std::string = "-" + s; }
+
+same: <T: Add<T>> (a: T, b: T) -> T::Output = a + b;
+mixed: <T: Add<U>, U> (a: T, b: U) -> T::Output = a + b;
+negated: <T: Neg> (a: T) -> T = -a;
+append: <T: Add_assign<U>, U> (inout a: T, b: U) = { a += b; }
+differ: <T: Eq> (a: T, b: T) -> bool = a != b && !(a == b);
+second: <T: Index<int>> (a: T) -> T::Item = a[1];
+main: () = {
+    a := Meters(4);
+    b := Meters(3);
+    std::cout << same(a, b).n << " " << same(3, 4) << " " << mixed(1, a).n << " " << (1 + a).n << "\n";
+    v: std::vector<int> = (1, 2);
+    w := v + 3;
+    append(w, 4);
+    w += 5;
+    std::cout << w.ssize() << " " << mixed(v, 1).ssize() << "\n";
+    s: std::string = "s";
+    std::cout << negated(a).n << " " << negated(5) << " " << negated(s) << " " << -s << "\n";
+    std::cout << differ(a, b) << differ(a, a) << differ(1, 2) << " " << second(a) << "\n";
+}

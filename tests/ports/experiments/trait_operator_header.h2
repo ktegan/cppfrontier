@@ -1,0 +1,7 @@
+geometry: namespace = {
+    Scale: @trait <K> type = { operator*: (this, k: K) -> Self; }
+    Scale_point: @impl<Scale<double>, std::pair<double, double>> type = {
+        operator*: (p: std::pair<double, double>, k: double) -> std::pair<double, double> = :std::pair<double, double> = (p.first * k, p.second * k);
+    }
+    halved: <T: Scale<double>> (x: T) -> T = x * 0.5;
+}

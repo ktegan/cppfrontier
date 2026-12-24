@@ -396,19 +396,45 @@ TEST_CASE("an @impl<Trait, Type> cannot be in a template, nor a template checked
     CHECK(result.diagnostics.size() == 2);
 }
 
-TEST_CASE("a trait function cannot be an operator function", "[experiments][trait][hunt]") {
+TEST_CASE("a trait function is an operator that an expression can call",
+          "[experiments][trait][hunt]") {
     const auto result = translate(
         "Num: @trait type = {\n"                         // 1
         "    operator+: (this, o: int) -> int;\n"        // 2
-        "    operator(): (this, k: int) -> int;\n"       // 3
-        "    operator==: (this, o: int) -> bool;\n"      // 4
-        "    operators: (this) -> int;\n"                // 5
+        "    operator-: (this) -> int;\n"                // 3
+        "    operator-: (this, o: int) -> int;\n"        // 4
+        "    operator(): (this, a: int, b: int);\n"      // 5
+        "    operator*: (this, a: int, b: int) -> int;\n"  // 6
+        "    operator~: (this, a: int) -> int;\n"        // 7
+        "    operator->: (this) -> *int;\n"              // 8
+        "    operator/: (a: int, b: int) -> int;\n"      // 9
+        "    operator=: (out this);\n"                   // 10
+        "    operator==: (this, that) -> bool;\n"        // 11
         "}\n"
         "main: () = { }\n");
-    CHECK(has_diagnostic(result, "trait-function-form", 2));
-    CHECK(has_diagnostic(result, "trait-function-form", 3));
-    CHECK(has_diagnostic(result, "trait-function-form", 4));
-    CHECK(result.diagnostics.size() == 3);
+    for (const auto line : {6, 7, 8, 9}) CHECK(has_diagnostic(result, "trait-function-form", line));
+    CHECK(has_diagnostic(result, "trait-generic-parameter", 11));
+    CHECK(std::ranges::all_of(result.diagnostics, [](const auto& value) { return value.span.begin.line >= 6; }));
+}
+
+TEST_CASE("an implementation from outside a type has no operator that only the type has",
+          "[experiments][trait]") {
+    const auto result = translate(
+        "At: @trait type = { operator[]: (this, i: int) -> char; }\n"                        // 1
+        "Add: @trait <R> type = { operator+: (this, r: R) -> Self; }\n"                       // 2
+        "A: @impl<At, std::string> type = {\n"                                                // 3
+        "    operator[]: (s: std::string, i: int) -> char = s[i];\n"                          // 4
+        "}\n"
+        "B: @impl<Add<int>, int> type = {\n"                                                  // 6
+        "    operator+: (a: int, b: int) -> int = a - b;\n"                                   // 7
+        "}\n"
+        "C: @impl<Add<std::string>, int> type = {\n"                                          // 9
+        "    operator+: (a: int, b: std::string) -> int = a + b.ssize();\n"
+        "}\n"
+        "main: () = { }\n");
+    CHECK(has_diagnostic(result, "impl-operator", 4));
+    CHECK(has_diagnostic(result, "impl-operator", 7));
+    CHECK(result.diagnostics.size() == 2);
 }
 
 TEST_CASE("a program with a trait, dyn values and a generic function compiles and runs",

@@ -212,6 +212,7 @@ that caused it.
 | `impl-instance-parameter` | a function of an @impl for another type whose first parameter is not of that type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-member-kind` | a member of an @impl for another type that is neither a function nor an associated type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-not-trait` | an @impl of a name that is not a trait declared here | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `impl-operator` | an operator that an @impl for another type cannot have | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-recursive` | implementations of traits that need each other | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-repeated` | a second @impl of a trait for a type | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `impl-scope` | an @impl for another type outside namespace scope, or one for each type outside the namespace of the trait | [experiments/trait.md, Rules](experiments/trait.md#rules) |
@@ -469,7 +470,7 @@ that caused it.
 | `trait-default-argument` | a trait function parameter with a default argument | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-function-conflict` | a trait with two functions of the same name from different traits, or one with `this` and one without | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-function-contract` | a trait function with contracts | [experiments/trait.md, Rules](experiments/trait.md#rules) |
-| `trait-function-form` | a trait function that is a template or an operator | [experiments/trait.md, Rules](experiments/trait.md#rules) |
+| `trait-function-form` | a trait function that is a template, a constructor, or an operator that no expression calls | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-function-this` | a trait function with a `this` other than `this` or `inout this` | [experiments/trait.md, Rules](experiments/trait.md#rules) |
 | `trait-generated-code` | (internal) an @trait that generated code that is not valid Cpp2 |  |
 | `trait-generated-name` | a declaration with a name a trait generates, or named `Self` in a trait | [experiments/trait.md, Rules](experiments/trait.md#rules) |

@@ -1,0 +1,50 @@
+// Experiment trait: the operators of a trait are found where the trait is in
+// scope, by a using-declaration or as a bound, also where the namespace has
+// operators of its own, and where the types' namespace is that of neither.
+// flags: -experiment=trait
+#include <iostream>
+#include <string>
+#include <vector>
+lib: namespace = {
+    Add: @trait <Rhs> type = { Output: type; operator+: (this, rhs: Rhs) -> Output; }
+    Sub: @trait type = { operator-: (this, other: Self) -> Self; }
+    Joined: @impl<Add<std::vector<int>>, std::vector<int>> type = {
+        Output: type == std::vector<int>;
+        operator+: (a: std::vector<int>, b: std::vector<int>) -> std::vector<int> = {
+            result := a;
+            for b do (x) { result.push_back(x); }
+            return result;
+        }
+    }
+    Popped: @impl<Sub, std::vector<int>> type = {
+        operator-: (a: std::vector<int>, b: std::vector<int>) -> std::vector<int> = {
+            result := a;
+            result.resize(a.size() - b.size());
+            return result;
+        }
+    }
+}
+app: namespace = {
+    P: @impl<lib::Add<P>> @struct type = { Output: type == P; x: int = 0; operator+: (this, that) -> P = P(x + that.x); }
+    operator+: (a: P, n: int) -> P = P(a.x + n);
+    sum: <T: lib::Add<T>> (a: T, b: T) -> T::Output = a + b;
+    difference: <T> (a: T, b: T) -> T requires lib::Sub<T> = a - b;
+    Twice: <T: lib::Add<T>> type = {
+        x: T;
+        operator=: (out this, copy y: T) = { x = y; }
+        get: (this) -> T::Output = x + x;
+    }
+}
+in_namespace: namespace = {
+    using lib::Add;
+    size: (v: std::vector<int>) -> i64 = (v + v).ssize();
+}
+in_function: (v: std::vector<int>) -> i64 = {
+    using lib::Add;
+    return (v + v + v).ssize();
+}
+main: () = {
+    v: std::vector<int> = (1, 2);
+    std::cout << app::sum(v, v).ssize() << app::difference(v, v).ssize() << app::Twice<std::vector<int>>(v).get().ssize()
+              << in_namespace::size(v) << in_function(v) << " " << app::sum(app::P(1), app::P(2)).x << (app::P(1) + 4).x << "\n";
+}

@@ -1,0 +1,18 @@
+// Experiment trait: operator traits of a type template, for each type that a trait
+// bounds, and with the operands the other way round.
+// flags: -experiment=trait
+#include <concepts>
+#include <iostream>
+Add: @trait <R> type = { Output: type; operator+: (this, r: R) -> Output; }
+Mul: @trait <R> type = { Output: type; operator*: (this, r: R) -> Output; }
+Vec: @impl<Add<Vec<T>>> <T: Add<T>> type = {
+  Output: type == Vec<T>;
+  public x: T; public y: T;
+  operator=: (out this, that) = { }
+  operator=: (out this, x_: T, y_: T) = { x = x_; y = y_; }
+  operator+: (this, r: Vec<T>) -> Vec<T> = Vec<T>(x + r.x, y + r.y);
+}
+Add_n: @impl<Add<T>, T> <T: std::integral> type = { Output: type == T; }
+Mul_vec: @impl<Mul<T>, Vec<T>> <T: Add<T>> type = { Output: type == Vec<T>; operator*: (v: Vec<T>, k: T) -> Vec<T> = Vec<T>(v.x + k, v.y + k); }
+Mul_rev: @impl<Mul<Vec<int>>, int> type = { Output: type == Vec<int>; operator*: (k: int, v: Vec<int>) -> Vec<int> = v * k; }
+main: () = { v := Vec<int>(1, 2); w := Vec<Vec<int>>(v, v); std::cout << (v + v * 3).y << (2 * v).x << (w + w).y.x << "\n"; }

@@ -1,11 +1,9 @@
 // Experiment trait: an implementation has each function of its trait as the
-// trait declares it, and an @impl<Trait, Type> has none that a member of Type
-// would hide from calls.
+// trait declares it.
 // flags: -experiment=trait
 // errors-from: clang
 // expect-error: 'int' does not have the function 'size' of the trait 'Show'
 // expect-error: 'Number' does not have the function 'peek' of the trait 'Peek'
-// expect-error: 'Point' has a member 'show', which is called instead of the function 'show' of this implementation
 lib: namespace = {
     Show: @trait type = {
         show: (this) -> std::string;
@@ -17,9 +15,4 @@ lib: namespace = {
 }
 Peek: @trait type = { peek: (this) -> forward int; }
 Number: @impl<Peek> type = { peek: (this) -> int = 4; }
-Point: type = { show: (this) -> std::string = "point"; }
-Show_point: @impl<lib::Show, Point> type = {
-    show: (p: Point) -> std::string = "unused";
-    size: (p: Point) -> int = 1;
-}
 main: () = { }

@@ -111,4 +111,11 @@ struct trait_table final {
 auto check_trait_uses(ir_program& program, const trait_table& traits,
                       std::vector<diagnostic>& diagnostics) -> void;
 
+// Declares, in each namespace where a trait of another namespace is in scope,
+// by a using-declaration or as a bound, the operator functions generated for
+// it, `using ::lib::operator+;`, since `a + b` finds none by the trait.
+auto declare_trait_operators(ir_program& program, const trait_table& traits,
+                             const experiment_set& experiments,
+                             std::vector<diagnostic>& diagnostics) -> void;
+
 }

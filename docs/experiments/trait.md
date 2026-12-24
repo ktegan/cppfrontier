@@ -405,6 +405,7 @@ to use, unless the base implements the trait.
 | `I::Item`, `<Words as Iterator>::Item` | `I::Item`, `Iterator_Item<Words>` |
 | `trait Into<T> { ... }`, `impl Into<i32> for Celsius` | `Into: @trait <T> type`, `@impl<Into<int>, Celsius>` |
 | `<T: Show>`, `where T: Show` on a trait | `Named: @trait <T: Show> type` |
+| `trait Neg { fn neg(self) -> Self; }`, `-x` | `Neg: @trait type = { operator-: (this) -> Self; }`, `-x` |
 | `T: Add<T, Output = T>` | `<T: Add<T>>` with `requires std::same_as<T::Output, T>` |
 | `let s: String = c.into();`, `Into::<String>::into(&c)` | `c.into<std::string>()` |
 | `I: Iterator<Item = i32>` | `<I: Iterator>` with `requires std::same_as<I::Item, int>` |
@@ -423,9 +424,10 @@ Differences:
   `Trait::f(&x)`.
 - A member that a type has is called instead of the function of the same name
   in an `@impl` for it from outside, unless a trait bounds the type of the
-  object, as in Rust. Such a function is an error at the implementation, except
-  for a generic trait, where the member may be that of another instance, and in
-  an implementation for each type `T`.
+  object, as in Rust.
+- An operator that a type has, its own or that of the language, is called
+  instead of one in an `@impl` for it from outside, also where a trait bounds
+  the type of the object.
 - Two implementations that match one type are an error at that type, not at the
   second implementation, unless both are for the same type: nothing compares
   the types that two templates match.
@@ -446,7 +448,7 @@ Differences:
 
 Not covered: associated constants, defaults of associated types and of the
 parameters of a trait, calls of a trait's functions in constant expressions,
-generic functions, and operators.
+and generic functions.
 
 ## Rules and diagnostics
 
@@ -482,8 +484,21 @@ than `forward`, and no default argument. A function without `->` returns
 ### Rules
 
 - A `@trait` type is declared at namespace scope, and has only required traits, associated types, and non-template functions
-  taking `this`, `inout this` or no `this`, other than operator functions, without
+  taking `this`, `inout this` or no `this`, without
   contracts. Functions of the same name all take `this` or none does.
+- A trait function may be an operator, `operator+: (this, r: R) -> Output;`,
+  which an expression calls: it takes `this` and as many operands as the
+  operator has. It is not `operator=`, and has no `that`, for which it writes
+  `other: Self`. The unary and the binary `-`, `+` and `*` are different
+  functions.
+- A type implements an operator by its own `operator+`, or by one in an
+  `@impl<Trait, Type>`, which takes both operands. For fundamental types and
+  pointers the operator is that of the language, and the implementation leaves
+  it out. The operators `[]` and `()` of a type from outside are also its own,
+  since only a member function can be one.
+- `a + b` finds an operator of an `@impl<Trait, Type>` where the trait is in
+  scope, as for `x.f()` below, and in the namespace of the trait or of the
+  operands. An operator that the type has comes first.
 - A type implements a trait when it has `@impl<Trait>`, a base that does, or
   an `@impl<Trait, Type>`. It then has each function of the trait: `x.f(args)`
   is valid and its result converts to the declared return type. For a `void`
@@ -612,8 +627,8 @@ Diagnostics:
   does not.
 - `trait-function-contract`: a trait function has a contract.
 - `trait-function-this`: a function with another `this`, as `move this`.
-- `trait-function-form`: a function template or an operator function,
-  such as `operator=` or `operator+`.
+- `trait-function-form`: a function template, `operator=`, or an operator
+  function without `this` or with a number of operands that no expression has.
 - `trait-deduced-return`: a deduced or named return; return `void`, or
   declare `-> T` or `-> forward T`.
 - `trait-generic-parameter`: a parameter without a declared type, a
@@ -641,6 +656,8 @@ Diagnostics:
   another namespace than the trait's.
 - `impl-repeated`: a second implementation of a trait, with the same arguments,
   for the same type, or one for a type that another one matches.
+- `impl-operator`: an `@impl<Trait, Type>` declares an operator that only the
+  type itself can have, `[]` or `()`, or one of the language.
 - `impl-recursive`: implementations that need each other, as for each `T: Show`
   and, of `Show`, for each `T: Print`.
 - `impl-function-conflict`: a type implements two traits with a function of the
