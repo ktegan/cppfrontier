@@ -19,6 +19,7 @@
 
 #include "declaration_bindings.hpp"
 #include "declaration_order.hpp"
+#include "early_definitions.hpp"
 #include "layout.hpp"
 #include "lowering.hpp"
 #include "operator_calls.hpp"
@@ -197,23 +198,26 @@ private:
     // defined follows, if any. The types and the concepts and aliases emitted
     // with them are declared already.
     [[nodiscard]] auto provider(const ir_declaration& target, binding_need need) const -> std::size_t;
-    // The edges of piece `from` by the bindings of `value`: all of them, or
-    // only those of its declaration, which needs declared only what it names
-    // other than as a qualifier or in a default argument. With
-    // `declarations`, only those on pieces that are not definitions.
-    auto add_bound_edges(std::size_t from, const ir_declaration& declaration, bool all,
-                         bool declarations) -> void;
+    // The text of a declaration whose bindings a piece holds: all of it, or
+    // only its declaration, which needs declared only what it names other than
+    // as a qualifier or in a default argument.
+    enum class bound_text : std::uint8_t { declaration, whole };
+    // The pieces that edges are added to: any, or those that are not definitions.
+    enum class edge_targets : std::uint8_t { any, declarations };
+    // The edges of piece `from` by the bindings of `declaration`.
+    auto add_bound_edges(std::size_t from, const ir_declaration& declaration, bound_text text,
+                         edge_targets targets) -> void;
     // Notes that piece `index` calls the function object of `binding`.
     auto add_object_call(std::size_t index, const declaration_binding& binding) -> void;
     // Those of a type: of its text in its definition (`in_class_parts`).
-    auto add_type_edges(std::size_t from, const ir_declaration& type, bool declarations) -> void;
-    // Calls `visit(declaration, all)` for the parts of `type`'s definition:
+    auto add_type_edges(std::size_t from, const ir_declaration& type, edge_targets targets) -> void;
+    // Calls `visit(declaration, text)` for the parts of `type`'s definition:
     // the type and its members, all of whose bindings it holds, but the
     // functions and aliases defined outside it and the functions without a
     // body, as a pure virtual one, which hold only their declarations, and
     // not its nested types defined after it.
     auto in_class_parts(const ir_declaration& type,
-                        const std::function<void(const ir_declaration&, bool)>& visit) const -> void;
+                        const std::function<void(const ir_declaration&, bound_text)>& visit) const -> void;
     // Whether a chunk defines a function or object, rather than a lazy member.
     [[nodiscard]] auto defines_entity(std::size_t index) const -> bool;
     [[nodiscard]] auto chunk(const scope_model::entry* entry) const -> std::size_t;
@@ -305,7 +309,6 @@ private:
     // in it whose data members hold a type of it whole (piece, holder, held).
     std::unordered_map<const ir_declaration*, const ir_declaration*> type_of_member_;
     std::vector<std::tuple<std::size_t, const ir_declaration*, const ir_declaration*>> held_in_piece_;
-    std::unordered_map<symbol_id, const ir_declaration*> declaration_of_;
     // The pieces of the functions that declare the implementations of a trait.
     std::unordered_map<symbol_id, std::set<std::size_t>> implementations_;
     // Those of the traits that included headers declare.

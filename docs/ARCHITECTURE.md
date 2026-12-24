@@ -480,7 +480,9 @@ The project, its namespace, include paths and targets are named
     text with what the known callees make of each (`move`, `inout` and
     lvalue-reference arguments), the uses through the holders mentioned
     there, and the locals whose destructors join. `holder_types.*` says
-    what a type refers to, owns or observes, from the types alone. A
+    what a type refers to, owns or observes, from the types alone, and
+    `assignment_index.*` which values are assigned to each local, its parts
+    and what its pointers point to; both are built before the sites. A
     holder whose type should decide (`decider`) marks its uses; the finder
     (`src/flow/last_use.cpp`) scans again without each set of them and gives
     a last use that only they keep `last_use::holders`, which the renderer
@@ -595,8 +597,16 @@ The project, its namespace, include paths and targets are named
   is written); `declaration_form` is which form of one declaration to
   render, and does not reach the declarations nested in it.
   `render_lambda` renders a function expression as a lambda where it is used.
+  `type_writer` writes a type's definition, with the access labels, bases and
+  helper bases, and the members each on their source line.
+- `src/line_marks.*`: the marks in rendered text that say where it does not
+  follow the lines of its source (`line_mark_kind`), and `substitute_lambdas`,
+  which replaces them with `#line` directives and the names of function
+  expressions with their lambdas. No other file knows how a mark is spelled.
+- `src/member_placement.*`: where the members of a type are defined and in
+  which order, by the bindings of their names; it renders no text.
   `declaration_index` finds a declaration by symbol and its enclosing
-  declaration, which the decisions below read bindings through.
+  declaration.
   `decide_aliases` decides once from bindings (`alias_decider`) whether
   each type-scope object alias is defined in the class or declared there
   and defined after all type definitions: out of line when its declared
@@ -624,62 +634,62 @@ The project, its namespace, include paths and targets are named
 - `src/function_expression_index.*`: `function_expression_index`, the
   function that encloses each function expression, and which capture `this`
   or nothing.
-- `src/layout.hpp`, `src/layout.cpp`: the analyses that decide where each
-  declaration is emitted and in which forms. `declaration_scan` indexes the
-  source tokens and answers which operator functions a declaration, or a
-  part of it, may call, by `operator_calls`; `cpp1_neighbors` holds the Cpp1 lines and directives after the
-  leading lines and answers what they may declare, include or change for a
-  declaration that moves past them (`cpp1_between`, `crosses_directive`):
-  a Cpp1 line may declare a name bound to no declaration through its first
-  part, and only an `#include` or import one qualified by `std`, and an
-  operator function the declaration's operator tokens may call
-  (`cpp1_model::operators`), and which later `#include` a namespace
-  alias, using-declaration or using-directive of a `std` name follows,
-  the last before its first use (`std_include_before_use`, where a use in
-  a body or value that the piece graph defines with the definitions comes
-  after the Cpp1 lines); `program_layout` decides which
-  using-directives are emitted early, which types each type needs complete,
-  which constexpr functions are defined in place, and which types, members,
-  aliases and constants are defined late, early or at their declarations
-  (the member functions of a type template nested in a type whose
-  `requires` clause names an enclosing type's member are always defined in
-  their class, where the clause sees it). `bound_to` says what a binding names that
-  ordering depends on (a Cpp2 type or concept, a namespace function or
-  object, a declaration through a using-declaration or namespace alias, or
-  what Cpp1 lines declare). No function declaration is placed outside the
-  dependency graph: each is a piece that the graph places after what its
-  template head and signature name, at its source position or before its
-  first user. A Cpp2 using-directive stays in place when a part
-  of its namespace's name finds a namespace alias or is bound to what a
-  Cpp1 line may declare (`cpp1_neighbors::directive_names_cpp1`). Its graph of types needing others complete
-  (`needs_complete`) has an edge for each binding of a type, of its data
-  members or of its nested types' that needs a type complete, each concept
-  a template head names, and each type a type alias so named holds whole
-  or qualifies a name by (`alias_held`, which the piece graph shares);
-  whether a declaration names something late (`names_late`), whether a
-  constant or constexpr function is defined before a point
-  (`defined_before`), and whether a member alias names a namespace
-  function, read the bindings of its text, by symbol. `type_heads` knows
-  from bindings which template heads name what is declared late, telling
-  a use in a template parameter's default type or value from one in the
-  rest of the head by position (the late concepts, by symbol, the
-  constrained types, the types whose template heads call a UFCS function
-  object); `declaration_forms` renders a type's declarations in each stage
-  (early, defaults, late) and a type's definition; `early_definitions` decides from bindings which
-  aliases, constants and concepts are defined with the type declarations,
-  and in which order: one that names no function, object, concept,
-  using-declaration, declaration of a Cpp1 line or type declared late, and
-  no other type unless it is a type alias that needs it only declared, is
-  defined early after the candidates it names, each with the others
-  declared with its name in its scope, as in the other branch of a
-  conditional region.
-  `region_chains` gives the directive regions that enclose each line. Each
-  is built once per program, does not change after its constructor, and
-  takes the analyses before it: `program_analyses` groups those that are
-  known before any declaration is placed. They read the program's
-  declarations through `ir_detail::emitted_declarations`, which skips the
-  declarations that stand for function expressions, rendered where they
-  are used.
+- `src/cpp1_neighbors.*`: what a program's source holds around its
+  declarations. `declaration_scan` indexes the source tokens and answers which
+  operator functions a declaration, or a part of it, may call, by
+  `operator_calls`; `cpp1_neighbors` holds the Cpp1 lines and directives after
+  the leading lines and answers what they may declare, include or change for a
+  declaration that moves past them (`cpp1_between`, `crosses_directive`): a
+  Cpp1 line may declare a name bound to no declaration through its first part,
+  and only an `#include` or import one qualified by `std`, and an operator
+  function the declaration's operator tokens may call
+  (`cpp1_model::operators`), and which later `#include` a namespace alias,
+  using-declaration or using-directive of a `std` name follows, the last before
+  its first use (`std_include_before_use`, where a use in a body or value that
+  the piece graph defines with the definitions comes after the Cpp1 lines).
+  `region_chains` gives the directive regions that enclose each line.
+- `src/layout.*`: `program_layout` decides which using-directives are emitted
+  early, which types each type needs complete, which constexpr functions are
+  defined in place, and which types, members, aliases and constants are defined
+  late, early or at their declarations (the member functions of a type template
+  nested in a type whose `requires` clause names an enclosing type's member are
+  always defined in their class, where the clause sees it). `bound_to` says
+  what a binding names that ordering depends on (a Cpp2 type or concept, a
+  namespace function or object, a declaration through a using-declaration or
+  namespace alias, or what Cpp1 lines declare). No function declaration is
+  placed outside the dependency graph: each is a piece that the graph places
+  after what its template head and signature name, at its source position or
+  before its first user. A Cpp2 using-directive stays in place when a part of
+  its namespace's name finds a namespace alias or is bound to what a Cpp1 line
+  may declare (`cpp1_neighbors::directive_names_cpp1`). Its graph of types
+  needing others complete (`needs_complete`) has an edge for each binding of a
+  type, of its data members or of its nested types' that needs a type complete,
+  each concept a template head names, and each type a type alias so named holds
+  whole or qualifies a name by (`alias_held`, which the piece graph shares);
+  whether a declaration names something late (`names_late`), whether a constant
+  or constexpr function is defined before a point (`defined_before`), and
+  whether a member alias names a namespace function, read the bindings of its
+  text, by symbol. `late_constants` decides which constants are defined late,
+  and with them the members, types and aliases that name them. Each is built
+  once per program, does not change after its constructor, and takes the
+  analyses before it: `program_analyses` groups those that are known before any
+  declaration is placed. They read the program's declarations through
+  `ir_detail::emitted_declarations`, which skips the declarations that stand
+  for function expressions, rendered where they are used.
+- `src/early_definitions.*`: what is emitted with the type declarations, before
+  the other declarations. `type_heads` knows from bindings which template heads
+  name what is declared late, telling a use in a template parameter's default
+  type or value from one in the rest of the head by position (the late
+  concepts, by symbol, the constrained types, the types whose template heads
+  call a UFCS function object); `declaration_forms` renders a type's
+  declarations in each stage (early, defaults, late) and a type's definition;
+  `early_definitions` decides from bindings which aliases, constants and
+  concepts are defined with the type declarations, and in which order: one that
+  names no function, object, concept, using-declaration, declaration of a Cpp1
+  line or type declared late, and no other type unless it is a type alias that
+  needs it only declared, is defined early after the candidates it names, each
+  with the others declared with its name in its scope, as in the other branch
+  of a conditional region.
 - `src/piece_graph.hpp`, `src/piece_graph.cpp`: `piece_graph`, the order of
   the output after the type declarations. It makes the pieces (the runs of
   Cpp1 lines, the declarations at namespace scope, the definitions and the
@@ -1331,8 +1341,8 @@ own goes back to the line before it. A piece that begins a later line drops
 the spaces that end the line before it. A `requires` clause's
 constraint, in each declaration and definition that copies it, each base in
 a type's head and a helper base's copy of its member's default are on their
-own lines: `on_copied_line` marks the copy with `line_copy_prefix` and
-`line_resume_mark`, which `substitute_function_expressions` replaces with a
+own lines: `on_copied_line` puts `copy` and
+`resume` marks around the copy, which `substitute_lambdas` replaces with a
 `#line` to the copy's line and one back to the line the text after it has
 without the copy. A statement or contract a metafunction
 generates is on its function's line, which is the type's, and a member
@@ -1342,13 +1352,12 @@ declaration and in a function expression's lambda. An inspect's subject,
 the argument its lambda takes after the alternatives, gets a `#line` back to
 its own line, and the text after the inspect on its last line, other than
 closing brackets and semicolons, a `#line` to that line: the renderer marks
-them with `line_back_prefix` and `line_ahead_prefix` names, which
-`substitute_function_expressions` replaces. A `#line` in a macro argument is
+them with `back` and `ahead` marks, which `substitute_lambdas` replaces. A `#line` in a macro argument is
 undefined, so the argument of `CPP2_TYPEOF`, `CPP2_ASSERT_IN_BOUNDS` or a
 division check drops its marks, and the macro call is followed by a `#line`
 back over the lines they went back; there, text after an inspect's subject or
 after a copy that spans lines is on later lines. A function expression in such
-an argument follows a `macro_lambda_mark`: its lambda has no `#line`, nor does
+an argument follows a `macro_lambda` mark: its lambda has no `#line`, nor does
 the text after it up to the macro call's end, which is followed by a `#line`
 where the lines differ.
 The copy of the subject in its parameter's type, and each alternative's

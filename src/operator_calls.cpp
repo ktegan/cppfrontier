@@ -7,6 +7,8 @@
 #include <cctype>
 #include <string_view>
 
+#include "cpp1_text.hpp"
+
 namespace cppfrontier {
 
 namespace {
@@ -51,16 +53,13 @@ constexpr auto operand_words = std::array<std::string_view, 13>{
     "const", "virtual", "override", "final"};
 
 auto is_operator_name(std::string_view name) -> bool {
-    if (const auto last = name.rfind("::"); last != std::string_view::npos) {
-        name.remove_prefix(last + 2);
-    }
+    name = detail::simple_name(name);
     return name.starts_with("operator") && name.size() > 8 && name[8] != '_' &&
         std::isalnum(static_cast<unsigned char>(name[8])) == 0;
 }
 
 auto unqualified(std::string_view name) -> std::string {
-    const auto last = name.rfind("::");
-    return std::string{last == std::string_view::npos ? name : name.substr(last + 2)};
+    return std::string{detail::simple_name(name)};
 }
 
 // The fundamental type of the literal `text`, an `int` or `double` without

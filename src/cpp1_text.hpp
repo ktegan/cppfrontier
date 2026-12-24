@@ -18,6 +18,12 @@ inline auto is_identifier_continue(char value) -> bool {
     return std::isalnum(static_cast<unsigned char>(value)) || value == '_';
 }
 
+// The last part of a qualified name, `none` of `Opt<int>::none`.
+inline auto simple_name(std::string_view qualified) -> std::string_view {
+    const auto at = qualified.rfind("::");
+    return at == std::string_view::npos ? qualified : qualified.substr(at + 2);
+}
+
 // Whether a `not` followed by `rest` is the operator `!`: whitespace or a
 // comment follows it.
 inline auto is_not_operator(std::string_view rest) -> bool {

@@ -4,6 +4,7 @@
 #include "expression_queries.hpp"
 #include "interpolation.hpp"
 #include "known_types.hpp"
+#include "line_marks.hpp"
 #include "brackets.hpp"
 #include "cpp1_text.hpp"
 #include "ir_walk.hpp"
@@ -45,40 +46,6 @@ auto dependent_base_declaring(const scope_model& scopes, scope_point point,
 constexpr auto inspect_value_message =
     std::string_view{"inspect alternative value does not initialize the result type"};
 
-// `text` without its line marks and the spaces that separate them; `back`
-// gains the lines they go back, less those they go ahead.
-auto without_line_marks(std::string_view text, std::ptrdiff_t& back) -> std::string {
-    auto result = std::string{};
-    for (auto position = std::size_t{0}; position < text.size();) {
-        const auto found = detail::lexeme_at(text, position);
-        auto end = std::max(found.end, position + 1);
-        const auto rest = text.substr(position);
-        const auto backward = rest.starts_with(line_back_prefix);
-        const auto copy = rest.starts_with(line_copy_prefix) || rest.starts_with(line_resume_mark);
-        if ((backward || copy || rest.starts_with(line_ahead_prefix)) &&
-            (position == 0 || !detail::is_identifier_continue(text[position - 1]))) {
-            while (end < text.size() && detail::is_identifier_continue(text[end])) ++end;
-            auto lines = std::ptrdiff_t{0};
-            if (!copy) {
-                std::from_chars(text.data() + position +
-                                    (backward ? line_back_prefix : line_ahead_prefix).size(),
-                                text.data() + end, lines);
-            }
-            back += backward ? lines : -lines;
-            // The space that separates the mark, or for a copy's mark the
-            // spaces on each side.
-            const auto popped = result.ends_with(' ');
-            if (popped) result.pop_back();
-            if ((copy || !popped) && end < text.size() && text[end] == ' ') ++end;
-        }
-        else {
-            result.append(text, position, end - position);
-        }
-        position = end;
-    }
-    return result;
-}
-
 // What the arguments of a macro call leave to the mark after the call: the
 // lines that their dropped line marks go back, and whether they hold a
 // lambda, which is emitted without `#line` up to that mark.
@@ -90,16 +57,13 @@ struct macro_lines final {
 // `text` as one macro argument: parenthesized when it may hold a comma outside
 // parentheses, as in template arguments, a braced list or a lambda's captures.
 // A `#line` in a macro argument is undefined, so its line marks are dropped,
-// and each function expression's name follows a `macro_lambda_mark`.
+// and each function expression's name follows a `macro_lambda` mark.
 auto macro_argument(std::string text, macro_lines& lines) -> std::string {
-    if (text.find(line_back_prefix) != std::string::npos ||
-        text.find(line_ahead_prefix) != std::string::npos) {
-        text = without_line_marks(text, lines.back);
-    }
+    if (has_line_moves(text)) text = without_line_marks(text, lines.back);
     // A function expression is a placeholder for a lambda, whose captures may hold commas.
     constexpr auto function_expression = std::string_view{"__cpp2_function_expression_"};
     auto comma = false;
-    const auto marked = std::string{macro_lambda_mark} + " ";
+    const auto marked = line_mark_text(line_mark_kind::macro_lambda) + " ";
     for (auto found = text.find(function_expression); found != std::string::npos;
          found = text.find(function_expression, found + function_expression.size())) {
         comma = lines.lambda = true;
@@ -199,63 +163,13 @@ auto without_comments(std::string_view expression) -> std::string {
 
 }  // namespace
 
-// The mark after text that goes back `lines` source lines, or nothing.
-auto lines_back(std::ptrdiff_t lines) -> std::string {
-    return lines <= 0 ? std::string{}
-                      : " " + std::string{line_back_prefix} + std::to_string(lines) + " ";
-}
-
-// `text`, copied from source line `line`, between the marks that place it on
-// that line; unchanged if `line` is 0.
-auto on_copied_line(std::uint32_t line, std::string text) -> std::string {
-    if (line == 0 || text.empty()) return text;
-    return " " + std::string{line_copy_prefix} + std::to_string(line) + " " + text + " " +
-        std::string{line_resume_mark} + " ";
-}
-
-// `marked` on one line, for an unevaluated copy after which the text keeps its
-// lines: each comment, and each line break with the indentation after it, is
-// a space, and line marks are dropped. A raw string keeps its line breaks.
-auto on_one_line(std::string_view marked) -> std::string {
-    auto back = std::ptrdiff_t{0};
-    const auto text = without_line_marks(marked, back);
-    auto result = std::string{};
-    for (auto position = std::size_t{0}; position < text.size();) {
-        const auto found = detail::lexeme_at(text, position);
-        auto end = std::max(found.end, position + 1);
-        if (found.kind == detail::lexeme_kind::line_comment ||
-            found.kind == detail::lexeme_kind::block_comment || text[position] == '\n') {
-            if (text[position] == '\n') end = std::min(text.find_first_not_of(" \t", end), text.size());
-            result += ' ';
-        }
-        else {
-            result.append(text, position, end - position);
-        }
-        position = end;
-    }
-    return result;
-}
-
-// The mark after `copy`, from `on_one_line`, that goes back over the line
-// breaks it keeps in a raw string, or nothing.
-auto lines_back(std::string_view copy) -> std::string {
-    return lines_back(std::ranges::count(copy, '\n'));
-}
-
 namespace {
 
 // The mark after a macro call whose arguments left `lines`, or nothing: one
 // that goes back no lines after a lambda.
 auto after_macro(const macro_lines& lines) -> std::string {
-    return lines.lambda && lines.back <= 0 ? " " + std::string{line_back_prefix} + "0 "
+    return lines.lambda && lines.back <= 0 ? " " + line_mark_text(line_mark_kind::back) + " "
                                            : lines_back(lines.back);
-}
-
-// The mark after text that ends `lines` source lines before the text after
-// it, or nothing.
-auto lines_ahead(std::ptrdiff_t lines) -> std::string {
-    return lines <= 0 ? std::string{}
-                      : " " + std::string{line_ahead_prefix} + std::to_string(lines);
 }
 
 // The argument `,"{:spec}"` of `cpp2::to_string` for the format specification `spec`.
@@ -2065,9 +1979,8 @@ private:
             // The evaluated copy goes back to the value's first line.
             const auto lines = std::ranges::count(checked, '\n');
             result = scope.close("static_assert(requires { " + checked + "; }, \"" +
-                std::string{inspect_value_message} + "\");") + " " +
-                (lines == 0 ? std::string{}
-                            : std::string{line_back_prefix} + std::to_string(lines) + " ");
+                std::string{inspect_value_message} + "\");") +
+                (lines == 0 ? " " : lines_back(lines));
         }
         return result + "return " + alternative_value(value, type) + ";";
     }
@@ -2275,8 +2188,8 @@ private:
         if (argument_text.empty() || in_subject + after == 0) {
             return generic ? result + "); }(" + argument_text + ")" : result + argument_text + ")";
         }
-        const auto subject_text = std::string{line_back_prefix} +
-            std::to_string(in_subject + after) + " " + argument_text;
+        const auto subject_text = line_mark_text(
+            line_mark_kind::back, static_cast<std::uint32_t>(in_subject + after)) + " " + argument_text;
         return (generic ? result + "); }(" + subject_text + ")" : result + subject_text + ")") +
             lines_ahead(static_cast<std::ptrdiff_t>(after));
     }

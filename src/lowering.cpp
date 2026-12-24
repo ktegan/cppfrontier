@@ -275,12 +275,6 @@ auto parameter_unused_prefix(const parameter& value) -> std::string_view {
 
 }
 
-auto using_declared_name(const ir_declaration& declaration) -> std::string {
-    const auto& name = declaration.using_name;
-    const auto separator = name.rfind("::");
-    return separator == std::string::npos ? name : name.substr(separator + 2);
-}
-
 namespace {
 
 // The names in the template parameter defaults of `declaration`.
@@ -4782,7 +4776,7 @@ private:
     const member_mode members_mode_;
     std::string_view access_ = "public";
     std::uint32_t member_line_;
-    lowering_detail::line_counter lines_;
+    line_counter lines_;
     line_text fields_;
     std::string bases_;
     std::string helpers_;

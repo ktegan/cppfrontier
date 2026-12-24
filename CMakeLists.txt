@@ -108,10 +108,13 @@ add_library(cppfrontier
   src/flow/definite_init.cpp
   src/flow/last_use.cpp
   src/capture_changes.cpp
+  src/line_marks.cpp
   src/lowering.cpp
   src/member_placement.cpp
   src/emitter.cpp
+  src/cpp1_neighbors.cpp
   src/layout.cpp
+  src/early_definitions.cpp
   src/declaration_checks.cpp
   src/function_expression_index.cpp
   src/operator_needs.cpp
@@ -133,6 +136,7 @@ add_library(cppfrontier
   src/inspect_patterns.cpp
   src/expression_parser.cpp
   src/check/holder_types.cpp
+  src/check/assignment_index.cpp
   src/check/loan.cpp
   src/check/runner.cpp
   src/check/unit.cpp

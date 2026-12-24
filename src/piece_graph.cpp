@@ -194,13 +194,6 @@ auto piece_graph::collect_pieces() -> void {
 }
 
 auto piece_graph::add_binding_edges() -> void {
-    declaration_of_ = [&] {
-        auto result = std::unordered_map<symbol_id, const ir_declaration*>{};
-        ir_detail::visit_declarations(declarations_, [&](const ir_declaration& value) {
-            if (value.symbol != invalid_symbol) result.emplace(value.symbol, &value);
-        });
-        return result;
-    }();
     index_implementations();
     // The type that holds each member, and the function objects each type's
     // template head calls.
@@ -218,17 +211,18 @@ auto piece_graph::add_binding_edges() -> void {
             add_edge(index, outer != dependency_graph::none
                                 ? outer : find_piece(defining_piece_, value.enclosing),
                      binding_need::complete);
-            add_type_edges(index, declaration, false);
+            add_type_edges(index, declaration, edge_targets::any);
             continue;
         }
         if (!value.is_definition()) {
-            if (is_type(declaration)) add_type_edges(index, declaration, false);
+            if (is_type(declaration)) add_type_edges(index, declaration, edge_targets::any);
             else {
+                const auto declared = is_deferred_object(declaration) ||
+                    (declaration.kind == declaration_kind::function &&
+                     !layout_.is_defined_in_place(declaration));
                 add_bound_edges(index, declaration,
-                                !(declaration.kind == declaration_kind::function &&
-                                  !layout_.is_defined_in_place(declaration)) &&
-                                    !is_deferred_object(declaration),
-                                false);
+                                declared ? bound_text::declaration : bound_text::whole,
+                                edge_targets::any);
             }
             continue;
         }
@@ -254,11 +248,11 @@ auto piece_graph::add_binding_edges() -> void {
         }
         if (is_type(declaration)) {
             if (find_piece(defining_piece_, &declaration) == index) {
-                add_type_edges(index, declaration, true);
+                add_type_edges(index, declaration, edge_targets::declarations);
             }
         }
         else {
-            add_bound_edges(index, declaration, true, true);
+            add_bound_edges(index, declaration, bound_text::whole, edge_targets::declarations);
         }
         // A member's definition repeats the template heads of its types.
         for (auto type = type_of_member_.find(&declaration); type != type_of_member_.end();
@@ -316,18 +310,18 @@ auto piece_graph::index_implementations() -> void {
         const auto function = provider(*declaration, binding_need::declared);
         if (function == dependency_graph::none) continue;
         implementations_[declaration->trait].insert(function);
-        if (!declaration_of_.contains(declaration->trait)) header_implementations_.insert(function);
+        if (layout_.declaration_of(declaration->trait) == nullptr) header_implementations_.insert(function);
     }
 }
 
 auto piece_graph::add_trait_edges() -> void {
     // The function that declares an implementation needs its type complete.
     for (const auto& [declaration, _] : leaf_of_) {
-        const auto type = declaration_of_.find(declaration->implementation);
-        if (declaration->implementation == invalid_symbol || type == declaration_of_.end()) continue;
+        const auto* type = layout_.declaration_of(declaration->implementation);
+        if (type == nullptr) continue;
         const auto function = provider(*declaration, binding_need::declared);
         if (function == dependency_graph::none) continue;
-        add_edge(function, provider(*type->second, binding_need::complete), binding_need::complete);
+        add_edge(function, provider(*type, binding_need::complete), binding_need::complete);
     }
     // The functions that a trait adds to a type have types that may name the
     // associated types of the type's own ones, `Iterator_Item<Item>`, which
@@ -338,10 +332,10 @@ auto piece_graph::add_trait_edges() -> void {
         for (const auto& member : type->members) {
             if (member.kind != declaration_kind::type || member.alias.empty() || member.is_generated) continue;
             for (const auto& binding : bindings_.of(member.symbol)) {
-                const auto target = binding.target == nullptr ? declaration_of_.end()
-                                                              : declaration_of_.find(binding.target->symbol);
-                if (target == declaration_of_.end() || !is_type(*target->second)) continue;
-                add_edge(index, provider(*target->second, binding_need::complete), binding_need::complete, true);
+                const auto* target = binding.target == nullptr
+                    ? nullptr : layout_.declaration_of(binding.target->symbol);
+                if (target == nullptr || !is_type(*target)) continue;
+                add_edge(index, provider(*target, binding_need::complete), binding_need::complete, true);
             }
         }
     }
@@ -395,8 +389,8 @@ auto piece_graph::add_operator_edges() -> void {
                     used.target->kind != scope_model::entry_kind::type) {
                     continue;
                 }
-                if (const auto found = declaration_of_.find(used.target->symbol); found != declaration_of_.end()) {
-                    add_edge(index, provider(*found->second, binding_need::complete), binding_need::complete,
+                if (const auto* found = layout_.declaration_of(used.target->symbol)) {
+                    add_edge(index, provider(*found, binding_need::complete), binding_need::complete,
                              needs.measured.size() > 1);
                 }
             }
@@ -438,9 +432,9 @@ auto piece_graph::add_macro_edges() -> void {
                 if (binding.name->origin != name_origin::macro || binding.kind != binding_kind::declaration) {
                     continue;
                 }
-                const auto found = declaration_of_.find(binding.target->symbol);
-                if (found == declaration_of_.end()) continue;
-                const auto& target = *found->second;
+                const auto* found = layout_.declaration_of(binding.target->symbol);
+                if (found == nullptr) continue;
+                const auto& target = *found;
                 if (const auto leaf = leaf_of_.find(&target); leaf == leaf_of_.end() || leaf->second != &target) {
                     continue;
                 }
@@ -573,9 +567,9 @@ auto piece_graph::add_run_edges() -> void {
                 }
                 return;
             }
-            in_class_parts(declaration, [&](const ir_declaration& part, bool all) {
+            in_class_parts(declaration, [&](const ir_declaration& part, bound_text text) {
                 for (const auto& binding : bindings_.of(part.symbol)) {
-                    if (all || binding.piece == binding_piece::template_head ||
+                    if (text == bound_text::whole || binding.piece == binding_piece::template_head ||
                         binding.piece == binding_piece::signature || binding.piece == binding_piece::type) {
                         follow(binding);
                     }
@@ -687,9 +681,9 @@ auto piece_graph::add_run_use_edges() -> void {
                 if (binding.piece != binding_piece::signature) continue;
                 auto name = std::string_view{};
                 if (binding.kind == binding_kind::declaration) {
-                    const auto type = declaration_of_.find(binding.target->symbol);
-                    if (type == declaration_of_.end() || !is_type(*type->second)) continue;
-                    name = type->second->name;
+                    const auto* type = layout_.declaration_of(binding.target->symbol);
+                    if (type == nullptr || !is_type(*type)) continue;
+                    name = type->name;
                 }
                 else if (binding.kind == binding_kind::cpp1 &&
                          (binding.target->cpp1->kind == cpp1_model::declaration_kind::type ||
@@ -753,8 +747,8 @@ auto piece_graph::add_run_use_edges() -> void {
                       (binding.piece == binding_piece::value && object->type.is_wildcard()))) {
                     continue;
                 }
-                const auto type = declaration_of_.find(binding.target->symbol);
-                const auto leaf = type == declaration_of_.end() ? leaf_of_.end() : leaf_of_.find(type->second);
+                const auto* type = layout_.declaration_of(binding.target->symbol);
+                const auto leaf = type == nullptr ? leaf_of_.end() : leaf_of_.find(type);
                 if (leaf != leaf_of_.end() && is_type(*leaf->second)) {
                     objects_of[leaf->second->name].push_back(object->name);
                 }
@@ -871,9 +865,9 @@ auto piece_graph::add_run_use_edges() -> void {
                 if (binding.piece != binding_piece::signature || binding.kind != binding_kind::declaration) {
                     continue;
                 }
-                const auto found = declaration_of_.find(binding.target->symbol);
-                if (found != declaration_of_.end() && is_type(*found->second)) {
-                    add_edge(run, provider(*found->second, binding_need::complete), binding_need::complete,
+                const auto* found = layout_.declaration_of(binding.target->symbol);
+                if (found != nullptr && is_type(*found)) {
+                    add_edge(run, provider(*found, binding_need::complete), binding_need::complete,
                              true);
                 }
             }
@@ -1480,10 +1474,10 @@ auto piece_graph::called_overloads(const scope_model::entry& target, const name_
         set.entries = scopes_.overloads(target);
         auto functions = std::vector<const ir_declaration*>{};
         for (std::size_t index = 0; index < set.entries.size(); ++index) {
-            const auto found = declaration_of_.find(set.entries[index]->symbol);
-            if (found != declaration_of_.end() && found->second->kind == declaration_kind::function) {
-                functions.push_back(found->second);
-                set.position.emplace(found->second, index);
+            const auto* found = layout_.declaration_of(set.entries[index]->symbol);
+            if (found != nullptr && found->kind == declaration_kind::function) {
+                functions.push_back(found);
+                set.position.emplace(found, index);
             }
             else set.others.push_back(index);
         }
@@ -1545,8 +1539,10 @@ static auto in_implemented_trait(const ir_declaration& type, source_position at)
 // other than as a qualifier or in a default argument. With
 // `declarations`, only those on pieces that are not definitions_. The calls
 // of function objects among them are the piece's (`object_calls_`).
-auto piece_graph::add_bound_edges(std::size_t from, const ir_declaration& value, bool all,
-                         bool declarations) -> void {
+auto piece_graph::add_bound_edges(std::size_t from, const ir_declaration& value, bound_text text,
+                                  edge_targets targets) -> void {
+    const auto all = text == bound_text::whole;
+    const auto declarations = targets == edge_targets::declarations;
     // A type alias needed complete needs complete the types it holds, and
     // a concept needs what it names.
     // Whether the binding being added is of a name a data member's type holds whole.
@@ -1558,9 +1554,9 @@ auto piece_graph::add_bound_edges(std::size_t from, const ir_declaration& value,
     auto followed = chain<symbol_id>{};
     const auto add = [&](const auto& self, const scope_model::entry& entry, binding_need need,
                          bool possible = false) -> void {
-        const auto found = declaration_of_.find(entry.symbol);
-        if (found == declaration_of_.end()) return;
-        const auto& target = *found->second;
+        const auto* named = layout_.declaration_of(entry.symbol);
+        if (named == nullptr) return;
+        const auto& target = *named;
         auto to = provider(target, need);
         if (to == from && holding && !possible && need == binding_need::complete && is_type(target)) {
             if (const auto holder = type_of_member_.find(&value); holder != type_of_member_.end()) {
@@ -1754,15 +1750,16 @@ auto piece_graph::add_bound_edges(std::size_t from, const ir_declaration& value,
     }
 }
 
-auto piece_graph::add_type_edges(std::size_t from, const ir_declaration& type, bool declarations) -> void {
-    in_class_parts(type, [&](const ir_declaration& part, bool all) {
-        add_bound_edges(from, part, all, declarations);
+auto piece_graph::add_type_edges(std::size_t from, const ir_declaration& type,
+                                 edge_targets targets) -> void {
+    in_class_parts(type, [&](const ir_declaration& part, bound_text text) {
+        add_bound_edges(from, part, text, targets);
     });
 }
 
 auto piece_graph::in_class_parts(const ir_declaration& type,
-                                 const std::function<void(const ir_declaration&, bool)>& visit) const -> void {
-    visit(type, true);
+                                 const std::function<void(const ir_declaration&, bound_text)>& visit) const -> void {
+    visit(type, bound_text::whole);
     for (const auto& member : type.members) {
         if (layout_.placement.nested_types_defined_late.contains(&member)) continue;
         if (is_type(member)) {
@@ -1774,7 +1771,7 @@ auto piece_graph::in_class_parts(const ir_declaration& type,
                                !layout_.placement.aliases_defined_early.contains(&member));
         const auto bodiless = member.kind == declaration_kind::function && member.body.empty() &&
             !member.function_statements && member.cpp1_text.empty();
-        visit(member, !out_of_line && !bodiless);
+        visit(member, out_of_line || bodiless ? bound_text::declaration : bound_text::whole);
     }
 }
 
@@ -1800,9 +1797,9 @@ auto piece_graph::chunk(const scope_model::entry* entry) const -> std::size_t {
 auto piece_graph::late_result_chunks(const scope_model::entry& entry) const
         -> const std::vector<std::size_t>& {
     const auto [found, added] = late_result_chunks_.try_emplace(entry.symbol);
-    const auto declaration = declaration_of_.find(entry.symbol);
-    if (!added || declaration == declaration_of_.end()) return found->second;
-    const auto& value = *declaration->second;
+    const auto* declaration = layout_.declaration_of(entry.symbol);
+    if (!added || declaration == nullptr) return found->second;
+    const auto& value = *declaration;
     auto spans = std::vector<source_span>{value.type.span};
     for (const auto& named : value.named_returns) spans.push_back(named.value.type.span);
     for (const auto& binding : bindings_.of(value.symbol)) {

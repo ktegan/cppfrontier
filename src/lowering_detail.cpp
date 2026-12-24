@@ -640,27 +640,6 @@ auto line_text::ends_with_newline() const -> bool {
     return pieces_.back().text.empty() ? pieces_.size() > 1 : pieces_.back().text.ends_with('\n');
 }
 
-auto line_counter::at_end(const line_text& text) -> std::uint32_t {
-    const auto& pieces = text.pieces();
-    if (pieces.size() - 1 != piece) {
-        piece = pieces.size() - 1;
-        line = pieces.back().line;
-        counted = 0;
-    }
-    // A copy on its own source line, between a `line_copy_prefix` mark and
-    // a `line_resume_mark`, adds no lines to the text around it.
-    const auto last = std::string_view{pieces.back().text};
-    while (counted < last.size()) {
-        const auto copy = std::min(last.find(line_copy_prefix, counted), last.size());
-        line += static_cast<std::uint32_t>(std::count(
-            last.begin() + static_cast<std::ptrdiff_t>(counted),
-            last.begin() + static_cast<std::ptrdiff_t>(copy), '\n'));
-        const auto resume = last.find(line_resume_mark, copy);
-        counted = resume == std::string_view::npos ? last.size() : resume;
-    }
-    return line;
-}
-
 output_builder::output_builder(std::string source_path)
     : source_path_{std::move(source_path)}, collector_{open_scopes.size()} {
     open_scopes.emplace_back();

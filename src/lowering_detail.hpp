@@ -195,15 +195,6 @@ private:
     std::optional<std::size_t> depth_;
 };
 
-// The source line at the end of a growing `line_text` that begins on `line`.
-struct line_counter final {
-    std::uint32_t line = 0;
-    std::size_t piece = 0;
-    std::size_t counted = 0;
-
-    auto at_end(const line_text& text) -> std::uint32_t;
-};
-
 // Collects the tags that close outside any scope over output text; a
 // line_text appended to the output is tagged with those found in it whole.
 class output_builder final {

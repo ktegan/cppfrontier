@@ -152,12 +152,6 @@ private:
     std::map<cpp2_ref, sum_type> types_;
 };
 
-// The last component of a qualified name, `none` of `Opt<int>::none`.
-auto simple_name(std::string_view qualified) -> std::string_view {
-    const auto at = qualified.rfind("::");
-    return at == std::string_view::npos ? qualified : qualified.substr(at + 2);
-}
-
 // The diagnostic `code` at the `inspect` keyword.
 auto inspect_error(source_position at, std::string code, std::string message) -> diagnostic {
     return {std::move(code), diagnostic_severity::error, {at, {at.line, at.column + 7}}, std::move(message)};
@@ -302,7 +296,7 @@ private:
             const auto own = declaration != nullptr ? declaration_node(*declaration) : std::nullopt;
             const auto is_named = std::ranges::any_of(named, [&](decl_ref value) {
                 const auto& known = facts_.decl(value);
-                if (type.nested) return known.parent == subject && simple_name(known.qualified_name) == name;
+                if (type.nested) return known.parent == subject && detail::simple_name(known.qualified_name) == name;
                 const auto case_declaration = own ? unit_declaration_of(input_, value) : std::nullopt;
                 return case_declaration && &case_declaration->program == &declared->program &&
                     case_declaration->node == *own;

@@ -321,17 +321,6 @@ auto qualify_dependent_types(type_id& type, const scope_model& scopes, scope_poi
                                                     const scope_model* scopes, scope_point point)
     -> bool;
 
-// `text`, copied from source line `line`, between the marks that place it on
-// that line; unchanged if `line` is 0.
-[[nodiscard]] auto on_copied_line(std::uint32_t line, std::string text) -> std::string;
-// `marked` on one line, for an unevaluated copy after which the text keeps its
-// lines; a raw string keeps its line breaks.
-[[nodiscard]] auto on_one_line(std::string_view marked) -> std::string;
-// The mark after text that goes back `lines` source lines, or nothing.
-[[nodiscard]] auto lines_back(std::ptrdiff_t lines) -> std::string;
-// The mark after `copy`, from `on_one_line`, that goes back over the line
-// breaks it keeps in a raw string, or nothing.
-[[nodiscard]] auto lines_back(std::string_view copy) -> std::string;
 
 
 }

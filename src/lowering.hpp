@@ -15,6 +15,7 @@
 
 #include "cpp1_expression_renderer.hpp"
 #include "function_expression_index.hpp"
+#include "line_marks.hpp"
 #include "lowering_context.hpp"
 #include "lowering_detail.hpp"
 #include "member_placement.hpp"
@@ -32,7 +33,7 @@ using lowering_detail::line_text;
 // its generated statements are on its line.
 struct line_anchor final {
     const line_text* output = nullptr;
-    lowering_detail::line_counter lines;
+    line_counter lines;
     source_position function;
     bool generated = false;
 };
@@ -158,8 +159,6 @@ struct line_chunk final {
 // The head of a namespace definition; `_` is the unnamed namespace.
 [[nodiscard]] auto namespace_head(std::string_view name) -> std::string;
 
-// The name that a using-declaration `using a::b;` declares, `b`.
-[[nodiscard]] auto using_declared_name(const ir_declaration& declaration) -> std::string;
 
 // Options for text at `point`, where it is known.
 [[nodiscard]] auto options_at(lowering_options options, scope_point point) -> lowering_options;
@@ -280,13 +279,6 @@ auto render_out_of_line_members(
                                 const function_expression& expression,
                                 lowering_options expression_options,
                                 bool capture_this = false) -> line_text;
-
-
-// A function expression's lambda, and the number of line breaks in its source.
-struct rendered_lambda final {
-    line_text text;
-    std::uint32_t lines = 0;
-};
 
 // The lambda of the function expression `name` of `expressions`, if it is one.
 [[nodiscard]] auto render_lambda(const function_expression_index& expressions,
