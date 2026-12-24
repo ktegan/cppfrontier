@@ -592,8 +592,9 @@ private:
         const auto* use = node && value.kind == expression_token_kind::identifier &&
                 !passes_out(index) && !(index > 0 && token(index - 1) == ".")
             ? last_use_at(index) : nullptr;
-        auto outer = lowering_detail::tag_scope{use != nullptr
-            ? std::optional{cpp2_ref{node->file, node->span, node_kind::last_use}} : std::nullopt};
+        auto outer = use != nullptr
+            ? lowering_detail::tag_scope{cpp2_ref{node->file, node->span, node_kind::last_use}, note_of(*use)}
+            : lowering_detail::tag_scope{std::nullopt};
         auto scope = lowering_detail::tag_scope{node};
         auto text = use != nullptr ? identifier_text(index) : render_token(index);
         if (use != nullptr) {
@@ -623,6 +624,16 @@ private:
             return last_use_text(*use, std::move(text));
         }
         return text;
+    }
+
+    [[nodiscard]] static auto note_of(const last_use& use) -> last_use_note {
+        auto note = last_use_note{.name = use.name, .through_this = use.kind == last_use_kind::this_member};
+        for (const auto& through : use.holders) {
+            for (const auto& holder : through) {
+                if (std::ranges::find(note.holders, holder.name) == note.holders.end()) note.holders.push_back(holder.name);
+            }
+        }
+        return note;
     }
 
     // A last use that holders may refer to calls the runtime's
@@ -2354,10 +2365,12 @@ private:
         if (parts.destructuring != nullptr) {
             // Tagged as the destructuring, where Clang reports a type it cannot take apart.
             const auto& list = *parts.destructuring;
-            auto scope = lowering_detail::tag_scope{node_of(list.first, list.last, node_kind_of(list))};
+            auto note = destructuring_note{.whole_subject = matched == subject};
+            for (const auto& item : list.children) note.names.emplace_back(token(item.first));
+            auto scope = lowering_detail::tag_scope{node_of(list.first, list.last, node_kind_of(list)), std::move(note)};
             auto names = std::string{};
             auto unused = 0;
-            for (const auto& item : parts.destructuring->children) {
+            for (const auto& item : list.children) {
                 const auto name = token(item.first);
                 names += (names.empty() ? "" : ", ") +
                     (name == "_" ? "__cpp2_unused_" + std::to_string(unused++)
@@ -2786,11 +2799,11 @@ private:
                 const auto nonlocal = options_.nonlocal || requirements_ > 0 ? "_NONLOCAL" : "";
                 return (has_template_arguments(member, *separator) &&
                                 !name.substr(end + 2).starts_with("template ")
-                            ? ufcs_macro(callee, "CPP2_UFCS_QUALIFIED_TEMPLATE" +
-                                  std::string{nonlocal}) + "((" + qualifier + "::), " +
+                            ? ufcs_macro(callee, "CPP2_UFCS_QUALIFIED_TEMPLATE" + std::string{nonlocal},
+                                  ufcs_note{name.substr(end + 2)}) + "((" + qualifier + "::), " +
                                   name.substr(end + 2) + ")"
-                            : ufcs_macro(callee, "CPP2_UFCS" + std::string{nonlocal}) + "(" +
-                                  name + ")") +
+                            : ufcs_macro(callee, "CPP2_UFCS" + std::string{nonlocal}, ufcs_note{name}) +
+                                  "(" + name + ")") +
                     "(" + object + ")(" + call_arguments(node, true) + ")";
             }
             if (support || token(member.first) == "::" || separator ||
@@ -2823,7 +2836,7 @@ private:
                 macro += use->kind == last_use_kind::forward ? "_FORWARD" : "_MOVE";
             }
         }
-        auto function = ufcs_macro(callee, std::move(macro)) + "(" + name + ")";
+        auto function = ufcs_macro(callee, std::move(macro), ufcs_note{name}) + "(" + name + ")";
         // The fallback finds a namespace's function that a member hides, or a
         // trait's, through a using-declaration in a lambda that returns the
         // function; the operands are outside it, so that their temporaries
@@ -2839,11 +2852,13 @@ private:
         return function + "(" + object + ")(" + call_arguments(node, true) + ")";
     }
 
-    // A UFCS macro, tagged with the `.` of the member access `callee` it calls.
-    auto ufcs_macro(const expression& callee, std::string macro) -> std::string {
+    // A UFCS macro, or a function called without one, tagged with the `.` of
+    // the member access `callee` it calls.
+    auto ufcs_macro(const expression& callee, std::string macro, std::optional<ufcs_note> note = std::nullopt)
+        -> std::string {
         const auto dot = token(callee.op) == "." ? node_of(callee.op, callee.op + 1, node_kind::member)
                                                  : std::nullopt;
-        return lowering_detail::tag_scope{dot}.close(std::move(macro));
+        return lowering_detail::tag_scope{dot, std::move(note)}.close(std::move(macro));
     }
 
     // The rendered arguments of call `node`, with the line breaks before the

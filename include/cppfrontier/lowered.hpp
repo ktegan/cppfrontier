@@ -10,7 +10,9 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 // Lowering output tagged with the Cpp2 nodes it came from, so that what Clang
@@ -56,12 +58,46 @@ enum class piece_role : std::uint8_t {
     directive     // #line, #include, runtime boilerplate
 };
 
+// A last use, lowered as a move or a call of the runtime that decides one.
+struct last_use_note final {
+    std::string name;
+    // The locals and parameters used later that may refer to it.
+    std::vector<std::string> holders;
+    // `cpp2::move(*this).x`, a member moved through its object.
+    bool through_this = false;
+};
+
+// The structured binding `[a, b]` of an inspect alternative.
+struct destructuring_note final {
+    // As written, `_` for a value not named.
+    std::vector<std::string> names;
+    // It takes apart the subject itself, not `subject as T`.
+    bool whole_subject = false;
+};
+
+// What the name of a namespace's function object for UFCS calls of `f` begins with.
+inline constexpr auto ufcs_object_prefix = std::string_view{"__cpp2_ufcs_"};
+
+// The UFCS macro or function object of a call `x.f(args)`.
+struct ufcs_note final {
+    // `f`, as rendered.
+    std::string name;
+};
+
+// What lowering knew of the text it made for a node.
+using lowered_note = std::variant<last_use_note, destructuring_note, ufcs_note>;
+
 // Output bytes [begin, end) made for `node`.
 struct lowered_range final {
     std::uint32_t begin = 0;
     std::uint32_t end = 0;
     cpp2_ref node;
     piece_role role{};
+    std::shared_ptr<const lowered_note> note = nullptr;
+
+    // Its note of type `T`, or null.
+    template <typename T>
+    [[nodiscard]] auto note_as() const -> const T* { return std::get_if<T>(note.get()); }
 };
 
 // Where a piece of the output begins: lowering renders text in pieces, each of
@@ -99,30 +135,28 @@ struct lowered_file final {
     // Where each `C` of a `requires C else "message"` is written, and the message.
     std::vector<std::pair<source_span, std::string>> constraint_messages;
 
-    // The innermost range that contains `offset`, or null.
-    [[nodiscard]] auto innermost(std::uint32_t offset) const -> const lowered_range* {
+    // The innermost range that contains `offset` and that `accept` accepts, or null.
+    template <typename Accept>
+    [[nodiscard]] auto innermost(std::uint32_t offset, const Accept& accept) const -> const lowered_range* {
         auto at = std::upper_bound(map.begin(), map.end(), offset,
                                    [](std::uint32_t value, const lowered_range& range) {
                                        return value < range.begin;
                                    });
         while (at != map.begin()) {
             --at;
-            if (offset < at->end) return &*at;
+            if (offset < at->end && accept(*at)) return &*at;
         }
         return nullptr;
     }
 
+    // The innermost range that contains `offset`, or null.
+    [[nodiscard]] auto innermost(std::uint32_t offset) const -> const lowered_range* {
+        return innermost(offset, [](const lowered_range&) { return true; });
+    }
+
     // The innermost range of a declaration that contains `offset`, or null.
     [[nodiscard]] auto declaration_at(std::uint32_t offset) const -> const lowered_range* {
-        auto at = std::upper_bound(map.begin(), map.end(), offset,
-                                   [](std::uint32_t value, const lowered_range& range) {
-                                       return value < range.begin;
-                                   });
-        while (at != map.begin()) {
-            --at;
-            if (offset < at->end && at->node.kind == node_kind::declaration) return &*at;
-        }
-        return nullptr;
+        return innermost(offset, [](const lowered_range& range) { return range.node.kind == node_kind::declaration; });
     }
 
     // Whether the innermost function around `offset` is declared `noexcept`.

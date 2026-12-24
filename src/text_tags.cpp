@@ -256,19 +256,19 @@ private:
     std::size_t cursor_ = 0;
 };
 
-// The tags of `text`: `node`'s, if any, over all of it, and those of `made`
+// The tags of `text`: `own`, if any, over all of it, and those of `made`
 // found in it. With `unplaced`, a record is found whole, after the one
 // before it, or else added to `unplaced`.
-auto tags_of(std::string_view text, const cpp2_ref* node, piece_role role,
+auto tags_of(std::string_view text, const text_tag* own,
              const std::vector<tag_record>& made, std::vector<tag_record>* unplaced = nullptr,
              const std::vector<std::pair<std::uint32_t, std::uint32_t>>& tagged = {})
     -> std::vector<text_tag> {
     auto result = std::vector<text_tag>{};
-    if (node != nullptr) {
-        if (role == piece_role::verbatim && !written_at(node->span, text)) {
-            role = piece_role::synthesized;
-        }
-        result.push_back({0, static_cast<std::uint32_t>(text.size()), *node, role, ++closed_scopes});
+    if (own != nullptr) {
+        auto& tag = result.emplace_back(*own);
+        tag.end = static_cast<std::uint32_t>(text.size());
+        tag.order = ++closed_scopes;
+        if (tag.role == piece_role::verbatim && !written_at(tag.node.span, text)) tag.role = piece_role::synthesized;
     }
     const auto searched = searched_text{text};
     if (unplaced != nullptr) {
@@ -325,8 +325,8 @@ auto tags_of(std::string_view text, const cpp2_ref* node, piece_role role,
     return result;
 }
 
-// Tags the text of `text` from `begin` with `node`, if any, and `made`.
-auto add_tags(line_text& text, line_text::position begin, const cpp2_ref* node, piece_role role,
+// Tags the text of `text` from `begin` with `own`, if any, and `made`.
+auto add_tags(line_text& text, line_text::position begin, const text_tag* own,
               const std::vector<tag_record>& made, std::vector<tag_record>* unplaced = nullptr)
     -> void {
     // The text from `begin`, and where each piece from `begin` begins in it.
@@ -374,13 +374,13 @@ auto add_tags(line_text& text, line_text::position begin, const cpp2_ref* node, 
         first -= std::min(first, mark.inside + 1);
     }
     const auto inner = marks.size() - first;
-    const auto tags = tags_of(joined, node, role, made, unplaced, tagged);
-    // The node's tag, first, is added last, with the others inside it.
-    for (std::size_t index = node != nullptr ? 1 : 0; index < tags.size(); ++index) {
+    const auto tags = tags_of(joined, own, made, unplaced, tagged);
+    // `own`, first, is added last, with the others inside it.
+    for (std::size_t index = own != nullptr ? 1 : 0; index < tags.size(); ++index) {
         text.add_mark(position_of(tags[index].begin, false), position_of(tags[index].end, true),
                       tags[index]);
     }
-    if (node != nullptr && !tags.empty()) {
+    if (own != nullptr && !tags.empty()) {
         text.add_mark(position_of(tags.front().begin, false), position_of(tags.front().end, true),
                       tags.front(), inner + tags.size() - 1);
     }
@@ -458,8 +458,9 @@ auto retagged(const std::string& made, std::string text, std::size_t offset) -> 
     return text;
 }
 
-tag_scope::tag_scope(std::optional<cpp2_ref> node) : node_{node} {
+tag_scope::tag_scope(std::optional<cpp2_ref> node, std::optional<lowered_note> note) : node_{node} {
     if (!node_) return;
+    if (note) note_ = std::make_shared<const lowered_note>(std::move(*note));
     depth_ = open_scopes.size();
     open_scopes.emplace_back();
 }
@@ -480,7 +481,8 @@ auto tag_scope::close(std::string text, piece_role role) -> std::string {
     open_scopes.pop_back();
     depth_.reset();
     if (text.empty() || open_scopes.empty()) return text;
-    auto tags = tags_of(text, &*node_, role, made);
+    const auto own = text_tag{.node = *node_, .role = role, .note = std::move(note_)};
+    auto tags = tags_of(text, &own, made);
     open_scopes.back().push_back({text, std::move(tags)});
     return text;
 }
@@ -499,7 +501,8 @@ auto tag_scope::tag(line_text& text, line_text::position begin, piece_role role)
     const auto made = std::move(open_scopes.back());
     open_scopes.pop_back();
     depth_.reset();
-    add_tags(text, begin, &*node_, role, made);
+    const auto own = text_tag{.node = *node_, .role = role, .note = std::move(note_)};
+    add_tags(text, begin, &own, made);
 }
 
 tag_collector::tag_collector() : depth_{open_scopes.size()} { open_scopes.emplace_back(); }
@@ -526,7 +529,7 @@ auto tag_collector::claim(line_text& text) -> void {
         open_scopes.back() = std::move(made);
         return;
     }
-    add_tags(text, {}, nullptr, piece_role::synthesized, made, &open_scopes.back());
+    add_tags(text, {}, nullptr, made, &open_scopes.back());
 }
 
 }

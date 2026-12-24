@@ -6,6 +6,8 @@
 #include "type_printer.hpp"
 #include "unknown_holder.hpp"
 
+#include <cppfrontier/token.hpp>
+
 #include <clang/AST/ASTDiagnostic.h>
 #include <clang/AST/DeclTemplate.h>
 #include <clang/AST/Expr.h>
@@ -385,20 +387,17 @@ public:
         const auto* range = main_.innermost(offset);
         if (range == nullptr || range->role == piece_role::directive) return std::nullopt;
         const auto text = std::string_view{main_.text};
-        const auto from = text.substr(range->begin);
-        if (from.starts_with("CPP2_UFCS")) {
-            if (const auto* name = ufcs_name(range->begin)) {
-                range = name;
-                offset = name->begin;
+        // The call's macro or function object begins its text.
+        if (const auto* member = main_.innermost(range->begin); const auto* call = member->note_as<ufcs_note>()) {
+            if (text.substr(member->begin).starts_with(ufcs_object_prefix)) {
+                return located{member->node.span.end, member, call->name};
             }
-        }
-        else if (constexpr auto prefix = std::string_view{"__cpp2_ufcs_"}; from.starts_with(prefix)) {
-            const auto* member = main_.innermost(range->begin);
-            if (member->node.kind == node_kind::member) {
-                const auto end = from.find_first_not_of(
-                    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789", prefix.size());
-                return located{member->node.span.end, member,
-                               std::string{from.substr(prefix.size(), end - prefix.size())}};
+            // The macro's argument, when the output copies it.
+            const auto name = static_cast<std::uint32_t>(std::min(text.find(call->name, member->end), text.size()));
+            if (const auto* copied = main_.innermost(name); copied != nullptr && copied->begin == name &&
+                    copied->role == piece_role::verbatim) {
+                range = copied;
+                offset = name;
             }
         }
         auto result = located{range->node.span.begin, range};
@@ -434,26 +433,6 @@ public:
     }
 
 private:
-    // The verbatim range of the function name of the CPP2_UFCS macro at
-    // `macro`: its first argument, or its second after a qualifier,
-    // CPP2_UFCS_QUALIFIED_TEMPLATE((ns::),f).
-    [[nodiscard]] auto ufcs_name(std::uint32_t macro) const -> const lowered_range* {
-        const auto text = std::string_view{main_.text};
-        auto name = text.find('(', macro);
-        if (name == std::string_view::npos || ++name >= text.size()) return nullptr;
-        if (text[name] == '(') {
-            auto depth = 0;
-            for (; name < text.size(); ++name) {
-                if (text[name] == '(') ++depth;
-                else if (text[name] == ')' && --depth == 0) break;
-            }
-            name = text.find_first_not_of(", ", name + 1);
-            if (name == std::string_view::npos) return nullptr;
-        }
-        const auto* range = main_.innermost(static_cast<std::uint32_t>(name));
-        return range != nullptr && range->begin == name && range->role == piece_role::verbatim ? range : nullptr;
-    }
-
     const lowered_file& main_;
 };
 
@@ -461,56 +440,32 @@ private:
 
 namespace {
 
-// The argument and the holders of the trait call that begins before
-// `offset` of `text`: `w` and `p` of `cpp2::impl::last_use_argument<decltype(p)>(w)`,
-// and the offset after the call.
-struct trait_call final {
-    std::string name;
-    std::vector<std::string> holders;
-    std::size_t end = 0;
-};
-
-auto trait_holders(std::string_view text, std::uint32_t offset, std::string_view trait) -> trait_call {
-    auto result = std::vector<std::string>{};
-    const auto begin = text.rfind(trait, offset);
-    if (begin == std::string_view::npos || offset - begin > 4096) return {};
-    auto end = begin + trait.size() - 1;
-    for (auto depth = 0; end < text.size(); ++end) {
-        if (text[end] == '<') ++depth;
-        else if (text[end] == '>' && --depth == 0) break;
+// The first use of one of the variables `names` in the main file after `offset`.
+class use_finder final : public RecursiveASTVisitor<use_finder> {
+public:
+    use_finder(const SourceManager& sources, std::uint32_t offset, const std::vector<std::string>& names)
+        : sources_{sources}, offset_{offset} {
+        for (const auto& name : names) names_.insert(cpp1_identifier(name));
     }
-    static const auto named = std::regex{R"(decltype\(([A-Za-z_][A-Za-z_0-9]*)\))"};
-    const auto arguments = std::string{text.substr(begin, end - begin)};
-    for (auto it = std::sregex_iterator{arguments.begin(), arguments.end(), named}; it != std::sregex_iterator{}; ++it) {
-        if (std::ranges::find(result, (*it)[1].str()) == result.end()) result.push_back((*it)[1].str());
-    }
-    const auto open = end + 1;
-    const auto close = open < text.size() && text[open] == '(' ? text.find(')', open) : std::string_view::npos;
-    if (close == std::string_view::npos) return {};
-    return {std::string{text.substr(open + 1, close - open - 1)}, std::move(result), close + 1};
-}
 
-// The offset of the first use of one of `names` in `text` from `begin` to
-// `end`, other than in a `decltype(...)` of a trait's holder.
-auto first_use(std::string_view text, std::size_t begin, std::size_t end, const std::vector<std::string>& names)
-    -> std::optional<std::uint32_t> {
-    const auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
-    auto result = std::optional<std::uint32_t>{};
-    for (const auto& name : names) {
-        for (auto at = text.find(name, begin); at != std::string_view::npos && at + name.size() <= end;
-             at = text.find(name, at + 1)) {
-            const auto before = at > 0 ? text[at - 1] : ' ';
-            if (word(before) || before == '.' || (at + name.size() < text.size() && word(text[at + name.size()])) ||
-                text.substr(0, at).ends_with("decltype(") || text.substr(0, at).ends_with("->") ||
-                text.substr(0, at).ends_with("::")) {
-                continue;
-            }
-            if (!result || at < *result) result = static_cast<std::uint32_t>(at);
-            break;
+    bool TraverseDecltypeTypeLoc(DecltypeTypeLoc) { return true; }
+    bool VisitDeclRefExpr(DeclRefExpr* use) {
+        const auto* variable = dyn_cast<ValueDecl>(use->getDecl());
+        const auto at = main_offset(sources_, use->getLocation());
+        if (variable != nullptr && at && *at >= offset_ && names_.contains(variable->getNameAsString())) {
+            found_ = std::min(found_.value_or(*at), *at);
         }
+        return true;
     }
-    return result;
-}
+
+    [[nodiscard]] auto found() const -> std::optional<std::uint32_t> { return found_; }
+
+private:
+    const SourceManager& sources_;
+    std::uint32_t offset_;
+    std::set<std::string> names_;
+    std::optional<std::uint32_t> found_;
+};
 
 // The calls in the body of a CPP2_UFCS lambda's template: each form's.
 class call_collector final : public RecursiveASTVisitor<call_collector> {
@@ -556,20 +511,6 @@ auto undecomposed_type(const clang_report& report) -> std::string {
     const auto found = index.find(report.id);
     return found != index.end() && found->second < report.arguments.size() ? report.arguments[found->second]
                                                                              : std::string{};
-}
-
-// The names of an inspect alternative's structured binding that begins at
-// `offset` of `text`, `[[maybe_unused]] auto&& [x, __cpp2_unused_0] = v;`,
-// as Cpp2 spells them, `x, _`, and whether it takes apart the subject itself
-// (a tuple pattern) rather than `v as T`; empty for another declaration.
-auto inspect_destructuring(std::string_view text, std::uint32_t offset) -> std::pair<std::string, bool> {
-    if (!text.substr(0, offset).ends_with("[[maybe_unused]] auto&& ") || text.substr(offset, 1) != "[") return {};
-    const auto close = text.find("] = ", offset);
-    const auto end = close == std::string_view::npos ? close : text.find(';', close);
-    if (end == std::string_view::npos) return {};
-    static const auto unused = std::regex{"__cpp2_unused_[0-9]+"};
-    const auto names = std::regex_replace(std::string{text.substr(offset + 1, close - offset - 1)}, unused, "_");
-    return {names, !text.substr(close + 4, end - close - 4).starts_with("cpp2::impl::bound_value<")};
 }
 
 }
@@ -711,71 +652,64 @@ auto diag_translator::translate_at
         const auto name = of_type.first.empty() ? primary.arguments.front() : of_type.second;
         if (context != nullptr) phrasing.message += trait_phrasing::member_suggestion(*context, name);
     }
-    // `, on line N`: the first use of one of `holders` after `end`, the end
-    // of the trait call at `offset`, in its function's body.
-    const auto later_line = [&](std::size_t end, const std::vector<std::string>& holders) -> std::string {
+    // The last use that the error is about.
+    const auto* use_range = offset && !header ? main_.innermost(*offset, [](const lowered_range& range) {
+        return range.note_as<last_use_note>() != nullptr;
+    }) : nullptr;
+    const auto* use = use_range != nullptr ? use_range->note_as<last_use_note>() : nullptr;
+    // `, on line N`: the first use of one of `holders` after it in its function's body.
+    const auto later_line = [&](const std::vector<std::string>& holders) -> std::string {
         if (context == nullptr) return {};
         auto finder = function_finder{context->getSourceManager(), *offset};
         finder.TraverseDecl(context->getTranslationUnitDecl());
-        const auto body = finder.found() != nullptr
-            ? main_offset(context->getSourceManager(), finder.found()->getBody()->getEndLoc())
-            : std::nullopt;
-        const auto used = body ? first_use(main_.text, end, *body, holders) : std::nullopt;
-        const auto at = used ? places.at(*used) : std::nullopt;
+        if (finder.found() == nullptr) return {};
+        auto uses = use_finder{context->getSourceManager(), use_range->end, holders};
+        uses.TraverseStmt(finder.found()->getBody());
+        const auto at = uses.found() ? places.at(*uses.found()) : std::nullopt;
         return at ? ", on line " + std::to_string(at->position.line) : std::string{};
     };
     // A held last use, which the runtime's assertion reports, named as the
     // translator does (flow/last_use.cpp `report_pinned`), by the holders
     // the call names.
-    if ((phrasing.code == "move-argument-held" || phrasing.code == "move-only-held") && offset && !header) {
-        const auto argument = phrasing.code == "move-argument-held";
-        const auto [name, holders, end] = trait_holders(main_.text, *offset,
-                                                        argument ? "last_use_argument<" : "last_use_move_only<");
-        if (!holders.empty()) {
-            const auto line = later_line(end, holders);
-            const auto names = quoted_names(holders);
-            const auto before = "use " + names + " before this call";
-            phrasing.message = argument
-                ? "'" + name + "' is passed 'move' while " + names + ", which may refer to it, is used later" + line +
-                  ", so it is not moved - " + before + ", or pass a copy"
-                : "'" + name + "' is not moved at its last use, since " + names + ", which may refer to it, is used "
-                  "later" + line + ", and its type cannot be copied - " + before + ", or write 'move " + name + "'";
-        }
+    if ((phrasing.code == "move-argument-held" || phrasing.code == "move-only-held") && use && !use->holders.empty()) {
+        const auto line = later_line(use->holders);
+        const auto names = quoted_names(use->holders);
+        const auto before = "use " + names + " before this call";
+        phrasing.message = phrasing.code == "move-argument-held"
+            ? "'" + use->name + "' is passed 'move' while " + names + ", which may refer to it, is used later" + line +
+              ", so it is not moved - " + before + ", or pass a copy"
+            : "'" + use->name + "' is not moved at its last use, since " + names + ", which may refer to it, is used "
+              "later" + line + ", and its type cannot be copied - " + before + ", or write 'move " + use->name + "'";
     }
     // A last use moved from under a holder that may refer
     // (`report_unknown_holders`), with the line of the holder's later use.
     if (phrasing.code == unknown_holder_code) {
-        auto line = std::string{};
-        if (offset && !header && primary.arguments.size() > 1) {
-            if (const auto end = trait_holders(main_.text, *offset, "last_use").end; end != 0) {
-                line = later_line(end, {primary.arguments[1]});
-            }
-        }
+        const auto line = use != nullptr && primary.arguments.size() > 1 ? later_line({primary.arguments[1]})
+                                                                         : std::string{};
         if (const auto at = phrasing.message.find("$LATER"); at != std::string::npos) phrasing.message.replace(at, 6, line);
     }
     // A tuple pattern, or a destructuring `is T(a, b)`, whose value a
     // structured binding cannot take apart; outside a template the binding
     // that `destructurable` leaves out is still checked.
     if (primary.level >= DiagnosticsEngine::Error && offset && !header) {
-        if (const auto [names, tuple] = inspect_destructuring(main_.text, *offset); !names.empty()) {
-            const auto count = std::ranges::count(names, ',') + 1;
+        const auto* range = main_.innermost(*offset);
+        if (const auto* parts = range != nullptr && range->begin == *offset ? range->note_as<destructuring_note>() : nullptr) {
+            const auto names = joined(parts->names);
             auto type = undecomposed_type(primary);
             if (type.starts_with("const ")) type.erase(0, 6);
             phrasing = {.code = "invalid-inspect",
-                        .message = (tuple ? "the tuple pattern '(" + names + ")' cannot take apart the subject"
-                                          : "the destructuring '(" + names + ")' cannot take apart its value") +
+                        .message = (parts->whole_subject ? "the tuple pattern '(" + names + ")' cannot take apart the subject"
+                                                        : "the destructuring '(" + names + ")' cannot take apart its value") +
                             (type.empty() ? std::string{} : ", of type '" + type + "',") +
-                            " which is not a tuple-like type, an array or an aggregate of " + std::to_string(count) +
+                            " which is not a tuple-like type, an array or an aggregate of " + std::to_string(parts->names.size()) +
                             " elements"};
         }
     }
     // A destructured name passed `inout` at its last use, as the translator
     // words it (flow/last_use.cpp `report_inout`).
-    if (phrasing.code == "inout-last-use" && offset && !header) {
-        if (const auto name = trait_holders(main_.text, *offset, "inout_element<").name; !name.empty()) {
-            phrasing.message = "'" + name + "' is passed 'inout' at its last use, so the value the call leaves in "
-                "it is never used - to discard it, add '_ = " + name + ";' after the call";
-        }
+    if (phrasing.code == "inout-last-use" && use) {
+        phrasing.message = "'" + use->name + "' is passed 'inout' at its last use, so the value the call leaves in "
+            "it is never used - to discard it, add '_ = " + use->name + ";' after the call";
     }
     // On a Cpp2 line of the main file or a lowered header, where the warning
     // itself is, Clang's warnings of undefined behavior are

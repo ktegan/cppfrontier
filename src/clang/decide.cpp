@@ -49,11 +49,10 @@ struct file_sites final {
         for (std::uint32_t at = 0; at < file.text.size(); ++at) {
             if (file.text[at] == '\n') line_starts.push_back(at + 1);
         }
-        const auto text = std::string_view{file.text};
         for (const auto& range : file.map) {
             if (range.node.kind != node_kind::last_use) continue;
-            // `cpp2::move(*this).x` moves a member through its object, which no name holds.
-            if (text.substr(range.begin, range.end - range.begin).starts_with("cpp2::move(*this)")) continue;
+            // No name holds a member moved through its object.
+            if (const auto* use = range.note_as<last_use_note>(); use != nullptr && use->through_this) continue;
             sites.push_back({range.node, range.begin, range.end, line(range.begin), {}});
         }
         std::ranges::sort(sites, {}, &site::begin);

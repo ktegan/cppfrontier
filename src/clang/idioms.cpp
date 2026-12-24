@@ -65,7 +65,7 @@ namespace {
 auto nonlocal_ufcs(const Expr* value) -> const DeclRefExpr* {
     const auto* reference = dyn_cast_or_null<DeclRefExpr>(strip(value));
     return reference && reference->getDecl()->getDeclName().isIdentifier() &&
-                   reference->getDecl()->getName().starts_with("__cpp2_ufcs_")
+                   reference->getDecl()->getName().starts_with(ufcs_object_prefix)
         ? reference : nullptr;
 }
 

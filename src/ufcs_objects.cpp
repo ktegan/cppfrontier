@@ -49,7 +49,7 @@ auto ufcs_objects::called(const piece_place& place, std::string_view callee) con
 }
 
 auto ufcs_objects::name_of(const id& object) const -> std::string {
-    auto name = "__cpp2_ufcs_" + object.callee;
+    auto name = std::string{ufcs_object_prefix} + object.callee;
     // An anonymous namespace's names are found in the namespace enclosing it,
     // so its object's name is suffixed by its count of anonymous namespaces.
     auto anonymous = 0;

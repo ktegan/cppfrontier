@@ -7,6 +7,7 @@
 
 #include <cppfrontier/source.hpp>
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -68,10 +69,10 @@ auto retagged(const std::string& made, std::string text, std::size_t offset) -> 
 // at a token boundary, outside the text tagged already, and in the order
 // the strings were made. Of a string not found, the strings inside it are
 // looked for; tags not found are dropped. A scope without a node passes the
-// tags inside it on to the scope around it.
+// tags inside it on to the scope around it. The node's tag has `note`, if any.
 class tag_scope final {
 public:
-    explicit tag_scope(std::optional<cpp2_ref> node);
+    explicit tag_scope(std::optional<cpp2_ref> node, std::optional<lowered_note> note = std::nullopt);
     // A scope for the text appended to `output` until it closes.
     tag_scope(line_text& output, std::optional<cpp2_ref> node);
     tag_scope(const tag_scope&) = delete;
@@ -89,6 +90,7 @@ private:
     auto tag(line_text& text, line_text::position begin, piece_role role) -> void;
 
     std::optional<cpp2_ref> node_;
+    std::shared_ptr<const lowered_note> note_;
     line_text* output_ = nullptr;
     line_text::position begin_;
     // The scope's depth among the open ones, or none when closed or without a node.

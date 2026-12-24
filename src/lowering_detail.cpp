@@ -193,7 +193,7 @@ auto output_builder::finish(const line_text& written, bool line_directives) cons
             }
         }
         open.push_back(&tag);
-        result.map.push_back({tag.begin, tag.end, tag.node, tag.role});
+        result.map.push_back({tag.begin, tag.end, tag.node, tag.role, tag.note});
     }
     return result;
 }

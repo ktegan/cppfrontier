@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -19,6 +20,7 @@ struct text_tag final {
     piece_role role{};
     // Of two tags with the same extent, the one closed later encloses the other.
     std::uint64_t order = 0;
+    std::shared_ptr<const lowered_note> note = nullptr;
 };
 
 // Rendered Cpp1 in pieces. Each piece after the first begins with a `#line`
