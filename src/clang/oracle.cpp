@@ -306,6 +306,12 @@ auto call_oracle::construct(QualType type, llvm::ArrayRef<const Expr*> arguments
     auto result = parameter(construction->getConstructor(), index);
     result.ill_formed = true;
     result.reason = "query: " + result.reason;
+    if (result.binding == argument_binding::other) {
+        unmoved_arguments[index] = const_cast<Expr*>(arguments[index]);
+        if (sema_.BuildCXXTypeConstructExpr(written, location, unmoved_arguments, location, false).isInvalid()) {
+            return fate(argument_binding::lvalue_reference, "query: fails with only it moved", true);
+        }
+    }
     return result;
 }
 
@@ -348,6 +354,12 @@ auto call_oracle::requery(llvm::ArrayRef<const Expr*> parts, int index, const Fu
     auto result = parameter(function, position);
     result.ill_formed = true;
     result.reason = "query: " + result.reason;
+    if (result.binding == argument_binding::other) {
+        arguments[position] = const_cast<Expr*>(parts[position + 1]);
+        if (sema_.BuildCallExpr(nullptr, unmoved(parts[0]), location, arguments, location).isInvalid()) {
+            return fate(argument_binding::lvalue_reference, "query: fails with only it moved", true);
+        }
+    }
     return result;
 }
 

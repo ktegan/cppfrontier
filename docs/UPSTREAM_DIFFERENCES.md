@@ -1963,6 +1963,10 @@ these differences.
   (`immovable_local_last_use` port), so `lock: std::unique_lock<std::mutex>
   = (m);` at the last use of `m` compiles; upstream moves it, which the
   Cpp1 compiler rejects (`lock_last_use` port).
+- The last use of `v` in `r := std::span(v);`, or in `w: box = (v);` for a
+  member `items: std::span<int>`, is not moved, since a span of elements that
+  may be written takes no rvalue container; upstream moves it, which does
+  not compile (`span_argument_last_use` and `span_member_last_use` ports).
 - Generated `@struct`-style constructors are not rewritten for last use;
   upstream forwards `a_` there.
 - In a `move this` member function, a nested type, a type alias, an `==`

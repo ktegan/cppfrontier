@@ -24,7 +24,8 @@ namespace cppfrontier {
 
 // How a call takes an argument.
 enum class argument_binding : std::uint8_t {
-    // An lvalue reference that is not a forwarding reference.
+    // An lvalue reference that is not a forwarding reference, or a parameter
+    // that the argument initializes only unmoved, as `std::span`'s.
     lvalue_reference,
     // A parameter of another kind, or the object of a member call.
     other,

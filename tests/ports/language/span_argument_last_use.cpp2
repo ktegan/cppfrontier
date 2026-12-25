@@ -1,0 +1,21 @@
+// Source: LANGUAGE.md "Moves and last use": a `std::span` of elements that may
+// be written does not take an rvalue container, so the last use of one that a
+// span is made from is not moved.
+// Upstream moves it, which does not compile.
+main: () = {
+    a: std::vector<int> = (1, 2);
+    r := std::span(a);
+    r[0]++;
+    std::cout << r[0] << "\n";
+
+    b: std::array<int, 2> = (3, 4);
+    q := std::span(b).first(1);
+    std::cout << q[0] << "\n";
+
+    c: std::vector<int> = (5, 6);
+    v := std::span<int>(c);
+    std::cout << v[1] << "\n";
+
+    d: std::vector<int> = (7, 8);
+    std::ranges::reverse(std::span(d));
+}

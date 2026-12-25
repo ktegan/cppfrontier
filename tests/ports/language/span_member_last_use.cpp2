@@ -1,0 +1,13 @@
+// Source: LANGUAGE.md "Moves and last use": a last use that initializes a
+// member or an element which takes it only unmoved, as a `std::span` of
+// elements that may be written, is not moved; the others of the list may be.
+// Upstream moves it, which does not compile.
+// decided-by: clang
+box: @struct type = { items: std::span<int>; name: std::string; }
+main: () = {
+    f: std::vector<int> = (1, 2);
+    s: std::string = "box";
+    w: box = (f, s);
+    w.items[0]++;
+    std::cout << w.name << " " << w.items[0] << "\n";
+}

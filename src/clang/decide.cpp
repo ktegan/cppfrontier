@@ -231,6 +231,15 @@ private:
         }
     }
 
+    static auto copyable(QualType type) -> bool {
+        const auto* record = type.getNonReferenceType()->getAsCXXRecordDecl();
+        if (record == nullptr || !record->hasDefinition()) return true;
+        if (record->needsImplicitCopyConstructor()) return !record->defaultedCopyConstructorIsDeleted();
+        return std::ranges::any_of(record->ctors(), [](const CXXConstructorDecl* each) {
+            return each->isCopyConstructor() && !each->isDeleted();
+        });
+    }
+
     // What the use `reference` of a last use's name tells, or none when it is
     // not evaluated (`decltype(x)` in `CPP2_FORWARD(x)`).
     auto classify(const DeclRefExpr* reference) -> std::optional<argument_fate> {
@@ -322,6 +331,13 @@ private:
                 if (auto constructed = oracle_.construct(recovery->getType(), parts, static_cast<unsigned>(at),
                                                          enclosing_function(recovery))) {
                     return *constructed;
+                }
+                // A construction whose type is lost, `std::span(x)`, which
+                // begins before its first argument, or `box{x}`, is tried unmoved.
+                if (recovery->getType()->isDependentType() && copyable(reference->getType()) &&
+                    (isa<InitListExpr>(current) || recovery->getBeginLoc() != parts.front()->getBeginLoc())) {
+                    return argument_fate{.ill_formed = true, .binding = argument_binding::lvalue_reference,
+                                         .reason = "in a failed construction"};
                 }
                 return oracle_.requery(parts, at - 1, enclosing_function(recovery));
             }

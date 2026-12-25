@@ -454,7 +454,8 @@ private:
     // string of `std::getline`, that of `std::ref`, `std::cref` or
     // `std::as_const`, whose rvalue overloads are deleted, or of a
     // `std::atomic_ref` constructor, also a typed value
-    // `:std::atomic_ref<int> = n`; the argument of a member `swap`, the
+    // `:std::atomic_ref<int> = n`; the range of `std::span(v)`, which a span
+    // of elements that may be written does not take as an rvalue; the argument of a member `swap`, the
     // expected value of a member
     // `compare_exchange_strong` or `compare_exchange_weak`, and the
     // generator of `std::generate_canonical` or of a call `d(gen)` of a
@@ -497,7 +498,7 @@ private:
             (name == "getline" && value.argument == 2) ||
             (value.argument == 1 &&
              (name == "exchange" || name == "ref" || name == "cref" || name == "as_const" || name == "atomic_ref" ||
-              name == "generate_canonical"));
+              name == "span" || name == "generate_canonical"));
     }
 
     // Whether a mention is a whole argument of a call of a function of

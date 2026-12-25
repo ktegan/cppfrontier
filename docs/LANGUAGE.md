@@ -3165,7 +3165,11 @@ leaves open.
   are the program's (`capture_mutable_bound` port). A last use whose binding Clang cannot tell, or that has
   no resolved call and is on a line with an error that no such call
   explains, as in a template whose instantiation failed, is kept unmoved
-  too. A call that also fails with its last uses unmoved keeps them moved,
+  too. So is one that initializes a parameter, a member or an element which
+  takes it only unmoved, as the constructor of a `std::span` of elements
+  that may be written takes a container: `r := std::span(v);` or
+  `w: box = (v);` for `box: @struct type = { items: std::span<int>; }`
+  (`span_argument_last_use` and `span_member_last_use` ports). A call that also fails with its last uses unmoved keeps them moved,
   and its errors are the program's. A last use that the call takes either
   way, as `sink(t)` with overloads for `std::string&` and `std::string&&`,
   is moved. `-translate-only`, without Clang, instead keeps
@@ -3186,7 +3190,7 @@ leaves open.
   `std::getline`; that of `std::ref`, `std::cref` or `std::as_const`,
   whose rvalue overloads are deleted, or of a `std::atomic_ref` constructor,
   `std::atomic_ref<int>(n)`, `:std::atomic_ref<int> = n` or
-  `r: std::atomic_ref<int> = (n);`; the argument of a member `swap`; and the
+  `r: std::atomic_ref<int> = (n);`; the range of `std::span(v)`; the argument of a member `swap`; and the
   expected value of a member `compare_exchange_strong` or
   `compare_exchange_weak` (`lvalue_reference_parameter_last_use` port).
   So with `-translate-only` a last use passed to a non-const lvalue
