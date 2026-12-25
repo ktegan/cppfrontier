@@ -3939,6 +3939,32 @@ leaves open.
   and before `{`, and is otherwise a name, as in `unsafe := 1;`
   ([language/unsafe.md](language/unsafe.md)).
 
+### What a failure does
+
+A failed run-time check calls the handler of its contract group. The default
+one writes the file, line, function, group and message to `std::cerr` and calls
+`std::exit(EXIT_FAILURE)`, so static objects are destroyed, locals are not, and
+no `catch` sees it. `cpp2::bounds_safety.set_handler(h&)` replaces it, with an
+`h: (copy msg: *const char, copy where: std::source_location)`, which may throw.
+A conversion that may fail throws instead.
+
+| Failure | What happens |
+|---|---|
+| `v[9]`, out of range | `cpp2::bounds_safety` |
+| `p*` of a null pointer, `o*` of an empty optional or a `std::expected` with an error | `cpp2::null_safety` |
+| `a / n` or `a % n`, integers, `n` 0 | `cpp2::type_safety` |
+| `k as u32`, where the types differ in sign and `k` does not fit | `cpp2::type_safety` |
+| `assert`, `pre` and `post` without a group | `cpp2::cpp2_default` |
+| `o as T` of an empty optional, `v as T` of another alternative, `a as T` of another type | throws `std::bad_optional_access`, `std::bad_variant_access`, `std::bad_any_cast` |
+| `b as D`, a reference to an object that is not a `D` | throws `std::bad_cast` |
+| `p as *D`, likewise | is null |
+| `a ..= b`, `b` the largest value of the widest integer type, as `0u ..= v.size() - 1` for an empty `v` | throws `std::runtime_error` |
+
+So `k as u32` is a check and `u32(k)` is not: for a `k` of -1 the first ends the
+program and the second is 4294967295. The check stays on in `unsafe` and has no
+option; `unchecked_narrow<u32>(k)` converts without it. Iterate a container
+that may be empty with `0u ..< v.size()`.
+
 ## Metafunctions
 
 - **Placement.** Metafunctions follow a declaration's `:` and are
