@@ -3249,8 +3249,8 @@ leaves open.
   virtual function, which has no ref-qualifier, as `grow(x)` for
   `grow: (inout s: std::string)`, or one of the parameters from its
   position on for a pack expansion `xs...`, and none returns a reference
-  (`-> forward`), through which the value may still be read
-  (`reference_result_last_use` port), also for a member path `grow(a.v)`
+  (`-> forward`), through which the value may still be read unless the call is
+  the whole statement, `a << 5;` (`reference_result_last_use` port), also for a member path `grow(a.v)`
   of the name whose members have known types that are not references, the
   call is `inout-last-use`, which
   names the fix, `_ = x;` after the call, or in a returned value

@@ -135,8 +135,10 @@ public:
         const auto* whole = owner.kind == statement_kind::discard_statement
             ? whole_expression(text.tree()) : nullptr;
         discarding_ = whole != nullptr && is_single_name(*whole);
+        discarded_ = owner.kind == statement_kind::expression ? whole_expression(text.tree()) : nullptr;
         live = scan_text(key, text, point, live, false, constructed);
         discarding_ = false;
+        discarded_ = nullptr;
         return live;
     }
 
@@ -378,6 +380,8 @@ private:
     };
     std::vector<found_last> found_;
     bool discarding_ = false;
+    // The expression whose value the statement being scanned discards.
+    const expression* discarded_ = nullptr;
     // The range `for` loops whose body is being scanned, and the mentions
     // found other than the uses through their parameters, also when each
     // loop was entered.
@@ -533,6 +537,8 @@ private:
             const auto pack = use->target->declared_parameter != nullptr &&
                 use->target->declared_parameter->is_variadic;
             if (!alone || (use->expanded && !pack) || use->unmoved_argument) continue;
+            // The value that the call leaves in its argument may be read through its result.
+            if (use->referring_call != nullptr && use->referring_call != discarded_) continue;
             // The object itself, or a call of a member function, overlaps every
             // member, so it does not move beside another use of the object.
             const auto whole = [&](const use_site& site) {

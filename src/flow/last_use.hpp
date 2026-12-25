@@ -50,6 +50,9 @@ struct use_site final {
     std::vector<std::pair<const expression*, const expression*>> alternatives;
     // A whole argument every candidate callee takes `inout`: where.
     std::optional<source_span> inout_argument;
+    // The call that holds that argument, when its result may refer to it: the
+    // mention is a last use only where the result is discarded.
+    const expression* referring_call = nullptr;
     // A whole argument, or a member path from the name passed as one, that
     // every candidate callee takes `move`: where.
     std::optional<source_span> move_argument;

@@ -211,7 +211,9 @@ lcopy.cpp2:4:5: error: a @linear type cannot be copied: operator= must take 'mov
   ([`condition-bindings`](../language/condition-bindings.md)) is a
   read-only view, which is not followed: take the value out with
   [`let-else`](../language/let-else.md), `h := v as T else { ... }`, whose
-  name is.
+  name is. A value inside another object, a `std::variant`, `std::optional`
+  or container, is not followed until it is taken out, so one destroyed with
+  that object is not reported.
 - Consumption is a whole argument for a parameter taken by value or by
   rvalue reference of the function Clang chose for the call (including
   `this` of a UFCS call to a `move this` member, and the first parameter

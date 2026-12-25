@@ -2,14 +2,16 @@
 // a last use that its every candidate takes `inout`, the object of `a(x)` or
 // `a[i]`, or an operand of `a << x`, `-a`, `a*` or `a~`, member or not, is
 // `inout-last-use`, as for a named function, unless the call returns a
-// reference (`reference_result_last_use` port).
-// expect-error: operator_inout_last_use_error.cpp2(30,5): error: 'a' is passed 'inout' at its last use
-// expect-error: operator_inout_last_use_error.cpp2(34,10): error: 'a' is passed 'inout' at its last use
-// expect-error: operator_inout_last_use_error.cpp2(39,5): error: 'a' is passed 'inout' at its last use
-// expect-error: operator_inout_last_use_error.cpp2(43,10): error: 'a' is passed 'inout' at its last use
-// expect-error: operator_inout_last_use_error.cpp2(47,10): error: 'a' is passed 'inout' at its last use
-// expect-error: operator_inout_last_use_error.cpp2(51,9): error: 'p' is passed 'inout' at its last use
-// expect-error: operator_inout_last_use_error.cpp2(55,9): error: 'a' is passed 'inout' at its last use
+// reference (`reference_result_last_use` port) that is not discarded.
+// expect-error: operator_inout_last_use_error.cpp2(32,5): error: 'a' is passed 'inout' at its last use
+// expect-error: operator_inout_last_use_error.cpp2(36,10): error: 'a' is passed 'inout' at its last use
+// expect-error: operator_inout_last_use_error.cpp2(41,5): error: 'a' is passed 'inout' at its last use
+// expect-error: operator_inout_last_use_error.cpp2(45,10): error: 'a' is passed 'inout' at its last use
+// expect-error: operator_inout_last_use_error.cpp2(49,10): error: 'a' is passed 'inout' at its last use
+// expect-error: operator_inout_last_use_error.cpp2(53,9): error: 'p' is passed 'inout' at its last use
+// expect-error: operator_inout_last_use_error.cpp2(57,9): error: 'a' is passed 'inout' at its last use
+// expect-error: operator_inout_last_use_error.cpp2(67,5): error: 'a' is passed 'inout' at its last use
+// expect-error: operator_inout_last_use_error.cpp2(71,10): error: 's' is passed 'inout' at its last use
 Acc: type = {
     public total: int = 0;
     operator=: (out this) = { }
@@ -53,5 +55,19 @@ deref: () = {
 complement: () = {
     a: Acc = ();
     _ = a~;
+}
+Log: type = {
+    public total: int = 0;
+    operator=: (out this) = { }
+    operator<<: (inout this, x: int) -> forward Log = { total += x; return this; }
+}
+grow: (inout s: std::string) -> forward std::string = { s += "!"; return s; }
+discarded_shift: () = {
+    a: Log = ();
+    a << 5;
+}
+discarded_call: () = {
+    s: std::string = "s";
+    grow(s);
 }
 main: () = { }

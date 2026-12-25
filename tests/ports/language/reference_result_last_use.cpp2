@@ -1,6 +1,7 @@
 // A last use passed `inout` to a function that returns a reference is no
 // `inout-last-use` (LANGUAGE.md "Reference parameters"): the value that the
-// call leaves in it may be read through the result.
+// call leaves in it may be read through the result, which `_ =` discards on
+// purpose (operator_inout_last_use_error.cpp2 has the results left unused).
 #include <iostream>
 #include <string>
 
@@ -22,4 +23,6 @@ main: () = {
     std::cout << c.at(0) << "\n";
     s: std::string = "s";
     std::cout << grow(s) << "\n";
+    t: std::string = "t";
+    _ = grow(t);
 }

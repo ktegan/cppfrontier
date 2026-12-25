@@ -352,14 +352,11 @@ private:
                 const auto& tokens = value.text->tokens;
                 const auto indexed = value.token + 2 < tokens.size() &&
                     tokens[value.token + 1].text == "..." && tokens[value.token + 2].text == "[";
-                const auto changed = passes_inout(value, target);
-                const auto read_through = changed && known_callees::returns_reference(
-                    candidates(value.member_call != nullptr ? part_argument(value) : value));
-                const auto inout = changed && !read_through;
+                const auto inout = passes_inout(value, target);
                 output.push_back({key, value.path, value.name(), target, value.expanded,
                                   value.function_name, false,
                                   value.subject || indexed || value.operand || value.role == mention_role::copied ||
-                                      ranges_argument(value) || read_through ||
+                                      ranges_argument(value) ||
                                       (!inout && known_callees::may_take_inout_this(
                                                      value, candidates(value))) ||
                                       binds_holder(value, target, candidates(value)) ||
@@ -379,6 +376,13 @@ private:
                 if (inout && at) {
                     output.back().inout_argument = interpolated_span(text, value.path)
                         .value_or(token_span(text, value.path.front(), {*at, *at}));
+                }
+                if (output.back().inout_argument) {
+                    const auto passed = value.member_call != nullptr ? part_argument(value) : value;
+                    if (known_callees::returns_reference(candidates(passed))) {
+                        output.back().referring_call =
+                            passed.callee_of != nullptr ? passed.callee_of : passed.call;
+                    }
                 }
                 if (at && value.role != mention_role::moved && passes_move(value)) {
                     output.back().move_argument = interpolated_span(text, value.path)
