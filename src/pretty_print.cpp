@@ -722,7 +722,9 @@ private:
             return result;
         }
         if (kind() == expression_token_kind::number || kind() == expression_token_kind::character) {
-            return take();
+            const auto written = tokens_[position_].spelling;
+            const auto text = take();
+            return written.empty() ? text : written;
         }
         if (at("sizeof") && text(1) == "...") {
             position_ += 2;

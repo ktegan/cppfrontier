@@ -211,6 +211,12 @@ inline auto pp_number_end(std::string_view text, std::size_t position) -> std::s
     return position;
 }
 
+// The Cpp1 spelling of the Cpp2 number `text`: `010` for the octal `0o10`.
+inline auto cpp1_number(std::string_view text) -> std::string {
+    if (text.starts_with("0o") || text.starts_with("0O")) return "0" + std::string{text.substr(2)};
+    return std::string{text};
+}
+
 // The suffix of the integer literal `text`, in any base: empty, or `u` with an
 // optional `l`, `ll` or `z`, in either order. Nullopt for any other number,
 // such as a floating or a user-defined literal.

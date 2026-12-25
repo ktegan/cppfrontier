@@ -546,9 +546,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A hexadecimal floating literal whose fraction follows `0x` directly, such as
   `0x.8p0`, is accepted; upstream reports the literal empty
   (`hexadecimal_fraction_without_digit` port).
-- A number beginning `0o`, as `0o7`, is an error, since `0o` is no prefix;
-  upstream passes it to the Cpp1 code, which reads the suffix `o7`
-  (`octal_prefix_error` port).
+- An octal literal is written `0o7`, which upstream passes to the Cpp1
+  code, which reads the suffix `o7` (`octal_prefix` port). An integer literal
+  that begins with a 0, as `010`, is an error; upstream passes it on, and
+  Cpp1 reads it as 8 (`leading_zero_error` port).
 - A floating literal whose `.` is followed by its exponent, `1.e5` or
   `0x1.p3`, or in a hexadecimal literal by a fraction beginning with a letter,
   `0x1.ap3`, is one literal, also before `(`; upstream reads one before `(`
@@ -2402,9 +2403,9 @@ these differences.
   (`metafunction_underscore_member` port).
 - An `@enum` value may be written in decimal, hexadecimal, binary or octal,
   with digit separators and an integer suffix such as `u` or `ull`; upstream
-  computes values only from plain decimal literals, takes any other as a
-  non-numeric value, which must follow every default and decimal one, and
-  reads `010` as 10 for the next value (`enum_hexadecimal_value` and
+  computes values only from plain decimal literals and takes any other as a
+  non-numeric value, which must follow every default and decimal one
+  (`enum_hexadecimal_value` and
   `enum_octal_value` ports).
 - Each `@enum` value, written or implied, must fit the underlying type (or
   `i64` without one, `u64` for `@flag_enum`), so `@enum<u64>` holds the whole

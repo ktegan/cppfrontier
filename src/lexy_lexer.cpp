@@ -125,7 +125,7 @@ auto make_token(std::string_view text, std::size_t offset,
                 const std::vector<std::size_t>& line_starts) -> token {
     token result;
     result.kind = classify(text);
-    result.text.assign(text.begin(), text.end());
+    result.text = result.kind == token_kind::integer_literal ? detail::cpp1_number(text) : std::string{text};
     if (text.starts_with("__identifier__") && text.size() > 14) {
         result.text.erase(0, 14);
         result.escaped_identifier = true;
@@ -315,15 +315,34 @@ auto split_type_closes(token_list& tokens) -> void {
     tokens = std::move(output);
 }
 
-// What is wrong with the number `text`, or empty: a `0x` or `0b` prefix must
-// be followed by a digit of its base, or for `0x` by `.` and one, `0x.8p0`,
-// and `0o` is no prefix.
+// What is wrong with the number `text`, or empty: a `0x`, `0b` or `0o` prefix
+// must be followed by a digit of its base, or for `0x` by `.` and one,
+// `0x.8p0`; `0o` begins an integer; and no other integer but 0 begins with 0,
+// as octal does in Cpp1.
 auto number_problem(std::string_view text) -> std::string {
     if (text.size() < 2 || text[0] != '0') return {};
     const auto base = static_cast<char>(std::tolower(static_cast<unsigned char>(text[1])));
+    const auto quoted = [](std::string_view value) { return "'" + std::string{value} + "'"; };
     if (base == 'o') {
-        return "'" + std::string{text.substr(0, 2)} + "' is not a C++ prefix - write 0" +
-            std::string{text.substr(2)} + " for octal";
+        const auto end = std::min(text.find_first_not_of("01234567'", 2), text.size());
+        const auto next = end < text.size() ? text[end] : '\0';
+        if (end > 2 && text[2] != '\'' && std::isdigit(static_cast<unsigned char>(next)) == 0 &&
+            next != '.' && next != 'e' && next != 'E') {
+            return {};
+        }
+        return "octal literal " + quoted(text) + " has " +
+            (end == text.size() || std::isdigit(static_cast<unsigned char>(next)) == 0
+                 ? "no value - " + quoted(text.substr(0, 2)) + " must be followed by octal digits, 0 to 7, and an integer suffix at most"
+                 : "the digit " + quoted({&next, 1}) + " - an octal digit is 0 to 7");
+    }
+    if ((std::isdigit(static_cast<unsigned char>(base)) != 0 || base == '\'') && !detail::is_floating_literal(text)) {
+        const auto start = text.find_first_not_of("0'");
+        const auto decimal = start == std::string_view::npos ? std::string_view{"0"}
+            : std::isdigit(static_cast<unsigned char>(text[start])) != 0 ? text.substr(start) : text.substr(start - 1);
+        const auto digits = text.substr(1, text.find_first_not_of("0123456789'", 1) - 1);
+        const auto octal = decimal.front() != '0' && digits.find_first_of("89") == std::string_view::npos
+            ? ", or " + quoted("0o" + std::string{decimal}) + " for octal" : std::string{};
+        return quoted(text) + " begins with a 0, which makes a number octal in Cpp1 - write " + quoted(decimal) + octal;
     }
     if (base != 'x' && base != 'b') return {};
     const auto first = base == 'x' && text.size() > 2 && text[2] == '.' ? std::size_t{3} : 2;
@@ -946,7 +965,7 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
             return;
         }
         if (tokens.back().kind == token_kind::integer_literal) {
-            if (auto problem = number_problem(tokens.back().text); !problem.empty()) {
+            if (auto problem = number_problem(text.substr(position, end - position)); !problem.empty()) {
                 diagnostics->push_back({"lexer", diagnostic_severity::error, tokens.back().span,
                                         std::move(problem)});
             }

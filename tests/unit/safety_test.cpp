@@ -978,14 +978,14 @@ TEST_CASE("a literal's signedness is its Cpp1 type's, from its suffix and value"
         "    _ = u < 1'0;\n"
         "    _ = u < 0xFFFF'FFFF;\n"
         "    _ = i < 0xFFFF'FFFF;\n"
-        "    _ = i < 037777777777;\n"
+        "    _ = i < 0o37777777777;\n"
         "    _ = i < 0b1000'0000'0000'0000'0000'0000'0000'0000;\n"
         "    _ = u < 0x1'0000'0000;\n"
         "    _ = i < 0xFFFF'FFFFl;\n"
         "    _ = i < 0xFFFF'FFFFll;\n"
         "    _ = i < 0x8000'0000z;\n"
         "    _ = i < 0x8000'0000'0000'0000;\n"
-        "    return u < 07;\n"
+        "    return u < 0o7;\n"
         "}\n");
     auto lines = std::vector<std::uint32_t>{};
     for (const auto& diagnostic : result.diagnostics) {

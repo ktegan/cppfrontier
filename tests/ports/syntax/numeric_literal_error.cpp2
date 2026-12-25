@@ -1,14 +1,26 @@
-// Source: common.md "Literals": a `0x` or `0b` prefix is followed by a digit
-// of its base, as upstream reports; Cpp1 would read the rest as a literal
-// operator's suffix. An interpolation's format, as `(x:0x)$`, is not a literal.
-// `0o` is no prefix, as in Python; Cpp1 reads `0o7` as `0` with the suffix `o7`.
-// expect-error: (10,6): error: hexadecimal literal '0x' has no digits - '0x' must be followed by a hexadecimal digit
-// expect-error: (11,6): error: binary literal '0b2' has no digits - '0b' must be followed by a binary digit, 0 or 1
-// expect-error: (12,29): error: hexadecimal literal '0Xg' has no digits - '0X' must be followed by a hexadecimal digit
-// expect-error: (13,34): error: hexadecimal literal '0x' has no digits - '0x' must be followed by a hexadecimal digit
-// expect-error: (14,6): error: '0o' is not a C++ prefix - write 07 for octal
+// Source: LANGUAGE.md "Numbers": a `0x`, `0b` or `0o` prefix is followed by a
+// digit of its base; Cpp1 would read the rest as a literal operator's suffix.
+// An interpolation's format, as `(x:0x)$` or `(x:02)$`, is not a literal. An
+// integer other than 0 does not begin with 0, as octal does in Cpp1.
+// expect-error: (16,6): error: hexadecimal literal '0x' has no digits - '0x' must be followed by a hexadecimal digit
+// expect-error: (17,6): error: binary literal '0b2' has no digits - '0b' must be followed by a binary digit, 0 or 1
+// expect-error: (18,29): error: hexadecimal literal '0Xg' has no digits - '0X' must be followed by a hexadecimal digit
+// expect-error: (19,34): error: hexadecimal literal '0x' has no digits - '0x' must be followed by a hexadecimal digit
+// expect-error: (20,6): error: octal literal '0o' has no value - '0o' must be followed by octal digits, 0 to 7, and an integer suffix at most
+// expect-error: (21,6): error: octal literal '0o18' has the digit '8' - an octal digit is 0 to 7
+// expect-error: (22,6): error: octal literal '0o1.5' has no value
+// expect-error: (23,6): error: '010' begins with a 0, which makes a number octal in Cpp1 - write '10', or '0o10' for octal
+// expect-error: (24,6): error: '0'09u' begins with a 0, which makes a number octal in Cpp1 - write '9u'
+// expect-error: (25,6): error: '00' begins with a 0, which makes a number octal in Cpp1 - write '0'
+// expect-error: (26,40): error: '07' begins with a 0
 a := 0x;
 b := 0b2;
 main: () = { std::cout << "(0Xg)$"; }
 c: (x: int) -> std::string = "(x*0x)$ (x:0x)$";
-d := 0o7;
+d := 0o;
+e := 0o18;
+f := 0o1.5;
+g := 010;
+h := 0'09u;
+i := 00;
+j: (x: int) -> std::string = "(x:02)$ (07 + x)$";

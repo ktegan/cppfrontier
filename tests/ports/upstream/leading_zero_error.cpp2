@@ -1,0 +1,7 @@
+// cppfrontier: rejects a decimal number with a leading zero. Octal is `0o10`.
+// upstream: prints 8, since Cpp1 reads 010 as octal.
+// expect-error: '010' begins with a 0, which makes a number octal in Cpp1 - write '10', or '0o10' for octal
+// upstream-output: 8
+#include <iostream>
+
+main: () = { std::cout << 010 << "\n"; }

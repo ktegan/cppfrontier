@@ -197,7 +197,7 @@ TEST_CASE("@newtype, @quantity and @unit reject what clashes with what they gene
              rejected{"H: type = { protected L: @quantity<float> type = { } }\n", "quantity-scope",
                       "the 'k * q' operator of a @quantity type is declared at namespace scope, "
                       "which cannot name 'L': 'L' is a protected member of 'H'"},
-             rejected{"Metres: @unit<float, 1> type = { }\nFeet: @unit<float, 01, 0> type = { }\n",
+             rejected{"Metres: @unit<float, 1> type = { }\nFeet: @unit<float, 0o1, 0> type = { }\n",
                       "unit-duplicate",
                       "'Feet' has the underlying type and exponents of 'Metres', so both would "
                       "name one type; a @unit type is distinguished by its dimensions only"}}) {
@@ -264,7 +264,7 @@ TEST_CASE("@unit reads its exponents as integer literals in any base",
           "[experiments][newtype][hunt]") {
     const auto result = translate(
         "Volume: @unit<double, 0x3> type = { }\n"
-        "Odd: @unit<double, 010, -0b1, 1'0> type = { }\n");
+        "Odd: @unit<double, 0o10, -0b1, 1'0> type = { }\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
     CHECK(has(result.cpp1, "using Volume = cpp2::quantity<double, cpp2::dims<3, 0, 0, 0, 0, 0, 0>>;"));

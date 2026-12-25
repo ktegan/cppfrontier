@@ -177,7 +177,7 @@ exponent-list:
   `_`, a `const` type and an expression are not.
 - `@unit` exponents are in the order length, mass, time, current,
   temperature, amount of substance, luminous intensity. Each is an integer
-  literal in any base, without a suffix, as an `@enum` value is, so `010`
+  literal in any base, without a suffix, as an `@enum` value is, so `0o10`
   is 8. Missing ones are zero. A `@unit` with no exponents is dimensionless and converts
   implicitly to `U`.
 - `x as U` converts to the underlying type by the explicit conversion

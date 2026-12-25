@@ -101,6 +101,11 @@ auto tokenize(std::string_view text, expression_text& result) -> void {
             token.spelling = token.text;
             token.text.erase(0, 14);
         }
+        if (token.kind == expression_token_kind::number) {
+            if (auto number = detail::cpp1_number(token.text); number != token.text) {
+                token.spelling = std::exchange(token.text, std::move(number));
+            }
+        }
         if (token.text == "not" && token.spelling.empty() &&
             detail::is_not_operator(text.substr(end))) {
             token.spelling = std::exchange(token.text, "!");

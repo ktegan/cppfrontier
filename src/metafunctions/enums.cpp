@@ -1,5 +1,6 @@
 #include "enums.hpp"
 
+#include "../cpp1_text.hpp"
 #include "../cpp1_type_renderer.hpp"
 #include "../expression_queries.hpp"
 #include "generated_text.hpp"
@@ -233,6 +234,8 @@ auto integer_literal(std::string_view text) -> std::optional<std::pair<std::stri
     strip({"u", "U"});
     strip({"ll", "LL", "l", "L", "z", "Z"});
     if (!unsigned_first) strip({"u", "U"});
+    const auto cpp1 = detail::cpp1_number(text);
+    text = cpp1;
     auto base = 10;
     if (text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) base = 16;
     else if (text.size() > 2 && text[0] == '0' && (text[1] == 'b' || text[1] == 'B')) base = 2;

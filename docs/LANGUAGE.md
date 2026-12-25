@@ -1971,10 +1971,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   so `1.e5()` calls the literal `1.e5`, which the Cpp1 compiler rejects,
   and `1 .e5()` is the UFCS call. A sign continues a number only after its exponent, `e`
   in a decimal literal and `p` in a hexadecimal one, so `0x1e+2` is
-  `0x1e + 2`, as upstream reads it. A `0x` or `0b` prefix must be followed
-  by a digit of its base, or `0x` by a `.` and one, as in `0x.8p0`: `0x;`,
-  `0x.p0` and `0b2` are errors, and so is `0o7`, since `0o` is no prefix
-  (octal is `07`).
+  `0x1e + 2`, as upstream reads it. A `0x`, `0b` or `0o` prefix must be
+  followed by a digit of its base, or `0x` by a `.` and one, as in `0x.8p0`:
+  `0x;`, `0x.p0` and `0b2` are errors. An octal literal is written `0o17`,
+  the Cpp1 literal `017`, and holds no `8` or `9`. No other integer literal
+  but `0` begins with a 0, so `010`, which Cpp1 reads as 8, is an error that
+  names `10` and `0o10`; a floating literal may, as `09.5`.
 - **Character literals** hold exactly one character or escape sequence, so
   `'ab'`, `'\\n'` and `''` are errors; Cpp1 gives a multi-character literal
   an implementation-defined `int` value. An unprefixed or `u8` literal holds
