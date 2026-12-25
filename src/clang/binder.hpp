@@ -36,6 +36,7 @@ enum class binding_source : std::uint8_t {
     construct,    // a type's construction, `T(args)`
     is_as,        // a call of cpp2::impl::is, as_, is_value or type_is
     inspect,      // an inspect's immediately called lambda
+    closure,      // a function expression's lambda
     expression,   // any other expression whose text is exactly a Cpp2 expression's or call's
     conversion    // an implicit arithmetic conversion of such an expression's value that can lose it
 };

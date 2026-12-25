@@ -502,7 +502,7 @@ public:
     auto TraverseConstructorInitializer(CXXCtorInitializer* init) -> bool {
         if (const auto* value = initial(*init)) {
             auto part = std::optional{this_reach()};
-            if (const auto* member = init->getMember()) {
+            if (const auto* member = init->getAnyMember()) {
                 part = field_of(part, *member);
                 const auto type = member->getType();
                 if (type->isReferenceType()) keep(part, operand_of(value), *value);
@@ -512,8 +512,28 @@ public:
                 part->sealed = part->sealed || owner_class(QualType{base, 0});
             }
             if (const auto* construct = dyn_cast<CXXConstructExpr>(designated(value))) constructed_[construct] = part;
+            else if (const auto* call = holder_of(value)) keep_referred(part, *call);
         }
         return RecursiveASTVisitor::TraverseConstructorInitializer(init);
+    }
+
+    // An inherited constructor passes its parameters to its base's.
+    auto VisitCXXInheritedCtorInitExpr(CXXInheritedCtorInitExpr* node) -> bool {
+        const auto& effect = summaries_.of(node->getConstructor());
+        auto object = this_reach();
+        object.sealed = object.sealed || owner_class(node->getType());
+        const auto here = [&](const place& value) -> std::optional<reach> {
+            if (value.operand == object_operand) return within(object, value);
+            return reach{value.operand, value.depth, value.path, value.known};
+        };
+        for (const auto& changed : effect.changes) {
+            if (changed.operand >= 0) {
+                change(here(changed), changed.owns, changed.assumed, changed.ends, changed.positions);
+            }
+        }
+        for (const auto& [into, from] : effect.stores) store(here(into), here(from), from.assumed);
+        given(object, effect);
+        return true;
     }
 
     auto VisitBinaryOperator(BinaryOperator* node) -> bool {
@@ -611,6 +631,19 @@ public:
         return true;
     }
 
+    // A defaulted copy of a union, which has no initializers, holds what the union it copies does.
+    auto copy_union() -> void {
+        const auto* method = dyn_cast<CXXMethodDecl>(&function_);
+        if (!method || !method->isDefaulted() || !method->getParent()->isUnion()) return;
+        const auto* constructor = dyn_cast<CXXConstructorDecl>(method);
+        if (constructor ? !constructor->isCopyOrMoveConstructor()
+                        : !method->isCopyAssignmentOperator() && !method->isMoveAssignmentOperator()) {
+            return;
+        }
+        if (!summaries_.shapes().refers(QualType{method->getParent()->getTypeForDecl(), 0}, true)) return;
+        store(this_reach(), reach{0, 1, "", false});
+    }
+
     // What the result refers into, once the body is read: what each
     // returned value's reference binds, pointer points to or borrows refer
     // to among the operands' places. A value these rules do not follow
@@ -618,7 +651,11 @@ public:
     // a call that runs no body known here made it.
     auto finish() -> void {
         const auto type = function_.getReturnType();
-        if (!refers_to_object(summaries_.shapes(), type)) return;
+        // A class that erases the type of what it holds, as `std::any`, refers as the value it holds does.
+        if (!refers_to_object(summaries_.shapes(), type) &&
+            !(type->isRecordType() && summaries_.shapes().refers(type, true))) {
+            return;
+        }
         auto lost = lost_value{};
         auto* outer = std::exchange(lost_, &lost);
         for (const auto* value : returned_values_) {
@@ -690,11 +727,21 @@ private:
         const auto* argument = operands.arguments[index];
         if (type->isReferenceType()) {
             if (auto found = operand_of(argument)) return within(found, value, owner);
+            // A parameter of this function that is a class taken by value refers to what its argument does.
+            if (const auto* parameter = value.depth > 0 ? by_value(argument) : nullptr) {
+                auto inner = value;
+                --inner.depth;
+                return within(original(*parameter), inner, owner);
+            }
             // A reference to a pointer that is no operand's place, as a
             // pointer parameter: past it is what it points to.
             if (value.depth == 0 || !argument->getType()->isPointerType()) return std::nullopt;
         }
-        else if (!type->isPointerType()) return std::nullopt;
+        else if (!type->isPointerType()) {
+            // A class taken by value refers to what its argument, which makes it, does.
+            const auto* made = value.depth > 0 ? holder_of(argument) : nullptr;
+            return within(holder_reach(made), value, owner);
+        }
         // A pointer parameter's object is at depth 1; at 0, only a change by
         // ending its object's lifetime is recorded.
         const auto pointee = pointee_operand(argument);
@@ -702,6 +749,17 @@ private:
         auto inner = value;
         --inner.depth;
         return within(pointee, inner, owner);
+    }
+
+    // The parameter of this function that `node` names, a class that refers
+    // taken by value, which this body does not make refer elsewhere, or null.
+    [[nodiscard]] auto by_value(const Expr* node) const -> const ParmVarDecl* {
+        while (const auto* operand = idioms::last_use_operand(node)) node = operand;
+        const auto* name = dyn_cast<DeclRefExpr>(designated(node));
+        const auto* parameter = name ? dyn_cast<ParmVarDecl>(name->getDecl()) : nullptr;
+        return parameter && parameter->getDeclContext() == &function_ && parameter->getType()->isRecordType() &&
+                !reassigned_.contains(parameter) && summaries_.shapes().refers(parameter->getType())
+            ? parameter : nullptr;
     }
 
     // The structure of the object at `found` may change; `owns`: whether
@@ -767,6 +825,13 @@ private:
     }
 
     auto store(const std::optional<reach>& into, const std::optional<reach>& from, bool assumed = false) -> void {
+        // A pointer to an object made here, as by `new T(x)`: that object holds what it does one pointer further.
+        if (from && from->holder && from->depth < 0) {
+            const auto step = chain<const Expr*>::step{holders_followed_, from->holder};
+            if (!step.entered()) return;
+            for (const auto& [depth, held] : held(*from->holder, assumed)) store(deeper(into, depth + 1), held, assumed);
+            return;
+        }
         const auto sources = operands(from);
         for (const auto& target : operands(into)) {
             for (const auto& source : sources) {
@@ -786,6 +851,15 @@ private:
     auto keep(const std::optional<reach>& into, const std::optional<reach>& from, const Expr& value) -> void {
         if (from) store(into, from);
         else if (!(value.getType()->isPointerType() ? points_to_nothing(&value) : is_nothing(&value))) unknown_store(into);
+    }
+
+    // What the class value that `call` returns refers to, stored into `into`.
+    auto keep_referred(const std::optional<reach>& into, const Expr& call) -> void {
+        auto lost = lost_value{};
+        auto* outer = std::exchange(lost_, &lost);
+        for (const auto& each : referred(&call)) store(into, each);
+        lost_ = outer;
+        if (lost.any) unknown_store(into);
     }
 
     // What the object's own pointer and reference members hold, outside an
@@ -928,6 +1002,10 @@ private:
             }
             return result;
         }
+        if (isa<InitListExpr, CXXParenListInitExpr>(made)) {
+            for (auto& each : referred(&made)) result.emplace_back(0, std::move(each));
+            return result;
+        }
         if (const auto* name = dyn_cast<DeclRefExpr>(&made)) {
             const auto* variable = cast<VarDecl>(name->getDecl());
             const auto step = chain<const VarDecl*>::step{variables_followed_, variable};
@@ -982,6 +1060,31 @@ private:
                 each.sealed = found->sealed;
                 each.assumed = each.assumed || assumed;
                 result.push_back(std::move(each));
+            }
+        }
+        return result;
+    }
+
+    // The operands' places that the object `made` makes holds pointers to,
+    // however deep in what it owns.
+    auto kept(const Expr& made) -> std::vector<reach> {
+        const auto step = chain<const Expr*>::step{holders_followed_, &made};
+        if (!step.entered()) return {};
+        auto result = std::vector<reach>{};
+        auto assumed = false;
+        for (const auto& [depth, from] : held(made, assumed)) {
+            for (auto each : from && from->holder && from->depth < 0 ? kept(*from->holder) : operands(from)) {
+                each.assumed = each.assumed || assumed;
+                result.push_back(std::move(each));
+            }
+        }
+        // A class that erases the type of what it holds, as `std::function`, holds a copy of it.
+        const auto* construct = dyn_cast<CXXConstructExpr>(&made);
+        if (const auto* record = record_of(made.getType()); construct && record && summaries_.shapes().marks(record).erases) {
+            for (const auto* argument : construct->arguments()) {
+                if (summaries_.shapes().refers(argument->getType(), true) && argument->getType()->isRecordType()) {
+                    std::ranges::move(referred(argument), std::back_inserter(result));
+                }
             }
         }
         return result;
@@ -1126,9 +1229,14 @@ private:
             if (construct->getConstructor()->isCopyOrMoveConstructor() && construct->getNumArgs() > 0) {
                 return referred(construct->getArg(0));
             }
-            return operands(reach{object_operand, 0, "", true, false, construct});
+            return kept(*construct);
         }
-        if (const auto* list = dyn_cast<InitListExpr>(value)) return listed(*list);
+        if (const auto* list = dyn_cast<InitListExpr>(value)) {
+            return listed(list->getType(), list->inits(), list->getInitializedFieldInUnion());
+        }
+        if (const auto* list = dyn_cast<CXXParenListInitExpr>(value)) {
+            return listed(list->getType(), list->getInitExprs(), list->getInitializedFieldInUnion());
+        }
         if (const auto* call = dyn_cast<CallExpr>(value)) return returned_all(*call);
         if (const auto* name = dyn_cast<DeclRefExpr>(value)) {
             const auto* variable = dyn_cast<VarDecl>(name->getDecl());
@@ -1148,6 +1256,7 @@ private:
                 return variable->getInit() != nullptr ? referred(variable->getInit()) : std::vector<reach>{};
             }
         }
+        if (const auto* parameter = by_value(value)) return {original(*parameter)};
         // Another object's borrows refer one pointer past it.
         if (value->isGLValue()) {
             if (const auto found = operand_of(value)) return operands(deeper(found, 1));
@@ -1157,23 +1266,24 @@ private:
         return {};
     }
 
-    // `referred` of an aggregate initialized by `list`: what each pointer
-    // member points to, what each reference member binds and what each
-    // member or base that refers refers to.
-    auto listed(const InitListExpr& list) -> std::vector<reach> {
+    // `referred` of an aggregate of type `made` initialized by the list
+    // `inits`, a union's as its member `active`: what each pointer member
+    // points to, what each reference member binds and what each member or
+    // base that refers refers to.
+    auto listed(QualType made, llvm::ArrayRef<Expr*> inits, const FieldDecl* active) -> std::vector<reach> {
         auto result = std::vector<reach>{};
-        const auto* record = record_of(list.getType());
+        const auto* record = record_of(made);
         if (record == nullptr) return result;
         // `C{c}` of a class with constructors is the value of its one element.
-        if (list.getNumInits() == 1 && !record->isAggregate()) return referred(list.getInit(0));
+        if (inits.size() == 1 && !record->isAggregate()) return referred(inits.front());
         const auto bases = record->getNumBases();
         auto field = record->field_begin();
-        for (unsigned index = 0; index < list.getNumInits(); ++index) {
-            const auto* init = list.getInit(index);
+        for (std::size_t index = 0; index < inits.size(); ++index) {
+            const auto* init = inits[index];
             auto found = std::vector<reach>{};
             if (index < bases) found = referred(init);
             else {
-                const FieldDecl* member = record->isUnion() ? list.getInitializedFieldInUnion() : nullptr;
+                const FieldDecl* member = record->isUnion() ? active : nullptr;
                 while (!member && field != record->field_end() && field->isUnnamedBitField()) ++field;
                 if (!member && field != record->field_end()) member = *field++;
                 const auto type = member ? member->getType() : init->getType();
@@ -1332,6 +1442,12 @@ private:
             if (cast->getCastKind() == CK_LValueToRValue) node = designated(cast->getSubExpr());
         }
         if (isa<CXXThisExpr>(node)) return this_reach();
+        if (const auto* made = dyn_cast<CXXNewExpr>(node)) {
+            const auto* value = made->isArray() ? nullptr : made->getInitializer();
+            if (value) value = designated(value);
+            if (!value || !summaries_.shapes().refers(made->getAllocatedType(), true)) return std::nullopt;
+            return holder_reach(isa<InitListExpr, CXXParenListInitExpr>(value) ? value : holder_of(value));
+        }
         // A temporary pointer, as `&x` bound to a reference parameter, points where its value does.
         if (const auto* temporary = dyn_cast<MaterializeTemporaryExpr>(node)) return pointee_operand(temporary->getSubExpr());
         if (const auto* unary = dyn_cast<UnaryOperator>(node); unary && unary->getOpcode() == UO_AddrOf) {
@@ -1489,6 +1605,7 @@ auto body_summaries::of(const FunctionDecl* function) -> const body_effect& {
     result.returns_parameters.resize(definition->getNumParams());
     auto reader = body_reader{*this, *definition, result};
     reader.TraverseDecl(const_cast<FunctionDecl*>(definition));
+    reader.copy_union();
     reader.finish();
     apply_marks(shapes_, *definition, result);
     refer_to_element(shapes_, *definition, result);

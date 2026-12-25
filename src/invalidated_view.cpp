@@ -1418,6 +1418,20 @@ private:
         for (const auto& value : values) {
             auto from = std::vector<const referents*>{};
             const auto capture = std::ranges::find(callee.captures, value.root);
+            if (callee.expression != nullptr && value.root == &this_object) {
+                // The object a captured `this` points to.
+                if (made != closures_.end() && made->second.size() > callee.captures.size()) {
+                    for (const auto& base : values_of(facts, made->second.back(), value.referent)) {
+                        add(result, {within_loan(base, value)});
+                    }
+                }
+                else if (object != nullptr) {
+                    for (const auto& base : values_of(facts, object->to, value.referent)) {
+                        add(result, {within_loan(base, value)});
+                    }
+                }
+                continue;
+            }
             if (capture != callee.captures.end()) {
                 const auto index = static_cast<std::size_t>(capture - callee.captures.begin());
                 if (value.referent > 0 && made != closures_.end() && index < made->second.size()) {
@@ -1622,7 +1636,8 @@ private:
             // another's objects, or with no body known here may store
             // (`loan::stored`). What an owner passed `move` or `forward`
             // owns moves with it, as `v.push_back(move s)` does, which keeps
-            // no borrow. A function expression's closure owns nothing.
+            // only its borrows. A function expression's closure owns nothing.
+            const auto object_type = object != nullptr ? code_.type_of(text, *object) : std::nullopt;
             const auto at = [&](body_effect::place place, bool from) -> loans {
                 if (place.operand == body_effect::global_operand) {
                     auto global = loans{};
@@ -1645,7 +1660,12 @@ private:
                 if (from && place.depth > 0 && code_.info(*type).erases) {
                     return values_of(reader.state.facts, value->to, static_cast<std::uint8_t>(place.depth - 1));
                 }
-                if (from && place.depth > 0 && owner(*type) && (how == passing::move || how == passing::forward)) return {};
+                // So does what an owner copied from another, as a `std::shared_ptr`, owns or shares.
+                if (from && place.depth > 0 && owner(*type) &&
+                    (how == passing::move || how == passing::forward ||
+                     (object_type && code_.known().same(*object_type, *type)))) {
+                    return value->to;
+                }
                 return objects_at(reader.state.facts, *type, *value, place.depth);
             };
             for (const auto& [into, from] : code_.known().effect(callee.function, callee.dispatched).stores) {
@@ -1704,8 +1724,8 @@ private:
             return result;
         }
         // A Cpp1 callee's result that only erases a type that may refer, as
-        // a `std::function` or `std::any`, holds no borrow of its operands.
-        if (!glvalue && type && !code_.info(*type).refers && !borrow(*type)) return result;
+        // a `std::function` or `std::any`, holds the borrows its body says.
+        const auto erased = !glvalue && type && !code_.info(*type).refers && !borrow(*type);
         const auto address = callee.result == result_borrow::addresses ||
             (callee.result == result_borrow::derived && (glvalue || (type && code_.info(*type).pointer)));
         const auto origin = origin_of(code_.known(), callee);
@@ -1724,6 +1744,10 @@ private:
             if (same) {
                 from = glvalue ? value.in : value.to;
                 if (glvalue) also = value.to;
+            }
+            // What an operand only holds copies of, its types erased, refers into what its borrows do.
+            else if (erased && operand_type && code_.info(*operand_type).may_refer && !code_.info(*operand_type).refers) {
+                from = value.to;
             }
             else {
                 const auto pointee = operand_type ? code_.info(*operand_type).pointee : std::nullopt;
@@ -1751,11 +1775,11 @@ private:
             add(glvalue ? result.in : result.to, from);
             add(result.to, also);
         };
-        if ((object != nullptr || implicit) && origin.object) {
+        if ((object != nullptr || implicit) && origin.object && !(erased && origin.object->assumed)) {
             borrowed(object, object_value, false, *origin.object, element_index(text, node, &callee));
         }
         for (std::size_t index = 0; index < arguments.size() && index < origin.parameters.size(); ++index) {
-            if (!origin.parameters[index]) continue;
+            if (!origin.parameters[index] || (erased && origin.parameters[index]->assumed)) continue;
             const auto* parameter = callee.parameter(index);
             const auto bound = parameter != nullptr && parameter->lifetimebound;
             const auto operand_type = code_.type_of(text, *arguments[index]);
@@ -2382,7 +2406,7 @@ private:
         if (node.last != node.first + 1) return result;
         const auto& token = text.tokens[node.first].text;
         if (token == "this") return this_value();
-        if (is_function_expression_name(token)) return read_closure(token, reader);
+        if (is_function_expression_name(token)) return read_closure(text, node, token, reader);
         const auto* entry = name_at(text, node.first, reader.point);
         if (entry == nullptr) return result;
         if (const auto* local = reader.state.facts.locals.find(entry)) {
@@ -2439,8 +2463,10 @@ private:
     }
 
     // A function expression: its closure's borrows refer into what the
-    // values of its captures do, which `closures_` keeps for each capture.
-    auto read_closure(const std::string& name, reading& reader) -> referents {
+    // values of its captures do, which `closures_` keeps for each capture,
+    // then for `this` when its body names it.
+    auto read_closure(const expression_text& text, const expression& node, const std::string& name, reading& reader)
+        -> referents {
         auto result = referents{};
         const auto* expression = find_function_expression(in_.input.program.function_expressions, name);
         if (expression == nullptr) return result;
@@ -2459,6 +2485,10 @@ private:
             }
             add(captures[index], value);
             add(result.to, value);
+        }
+        if (const auto type = code_.type_of(text, node); type && code_.info(*type).captures_this) {
+            captures.push_back(this_value().in);
+            add(result.to, captures.back());
         }
         return result;
     }

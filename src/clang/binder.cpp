@@ -4,6 +4,7 @@
 #include "fact_interner.hpp"
 #include "idioms.hpp"
 #include "../borrow_rules.hpp"
+#include "../source_nodes.hpp"
 #include "type_printer.hpp"
 
 #include <clang/AST/ASTContext.h>
@@ -314,6 +315,17 @@ public:
         return ok;
     }
 
+    auto VisitLambdaExpr(LambdaExpr* lambda) -> bool {
+        auto entry = record{};
+        entry.fact.source = binding_source::closure;
+        entry.fact.type = interner_.type_ref_of(lambda->getType());
+        entry.fact.category = value_category::prvalue;
+        entry.fact.signature = "function expression";
+        entry.fact.text = "function expression";
+        add(std::move(entry), lambda->getBeginLoc(), {});
+        return true;
+    }
+
     auto TraverseCXXFoldExpr(CXXFoldExpr* value, DataRecursionQueue* = nullptr) -> bool {
         ++pack_depth_;
         const auto ok = RecursiveASTVisitor::TraverseCXXFoldExpr(value, nullptr);
@@ -348,6 +360,7 @@ public:
         return true;
     }
     auto VisitMemberExpr(MemberExpr* value) -> bool {
+        if (!value->getMemberDecl()->getDeclName()) return true;  // the anonymous union a member is in
         add_name(value, value->getMemberLoc(), value->getMemberDecl());
         return true;
     }
@@ -1257,6 +1270,17 @@ private:
             case binding_source::conversion: {
                 for (const auto index : expression_ranges(value.begin, value.end, value.keyword)) {
                     put(tree_.at(index).node, value.fact);
+                }
+                break;
+            }
+            case binding_source::closure: {
+                // Its lambda begins the text of its declaration.
+                const auto declared = tree_.up(inner, [](const lowered_range& range) {
+                    return range.node.kind == node_kind::declaration;
+                });
+                if (declared >= 0 && tree_.at(declared).begin == value.at) {
+                    const auto& node = tree_.at(declared).node;
+                    put(function_expression_node(node.file, node.span.begin), value.fact);
                 }
                 break;
             }

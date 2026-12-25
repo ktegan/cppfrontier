@@ -41,6 +41,11 @@ namespace cppfrontier::typed_detail {
     auto result = std::vector<cpp2_ref>{};
     for (auto level = levels.rbegin(); level != levels.rend(); ++level) {
         const auto& node = **level;
+        if (node.kind == expression_kind::name && node.last == node.first + 1 &&
+            is_function_expression_name(text.tokens[node.first].text)) {
+            if (const auto begin = text.position_of(node.first)) result.push_back(function_expression_node(0, *begin));
+            continue;
+        }
         if (const auto found = primary(text, node)) result.push_back(*found);
         for (const auto kind : {node_kind_of(node), node_kind::expression, node_kind::call}) {
             if (const auto found = expression_node(text, node.first, node.last, kind)) result.push_back(*found);

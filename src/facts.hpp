@@ -122,6 +122,9 @@ struct type_info final {
     // smart pointer does and `std::optional` does not: moving it transfers
     // that object rather than moving it.
     bool handle = false;
+    // A function expression's closure that holds a pointer to the object of
+    // the member function it is in, which its body names as `this`.
+    bool captures_this = false;
     // The type a reference refers to, or a pointer to an object points to.
     std::optional<type_ref> pointee;
     // A class template specialization's type arguments, a pack's expanded.
@@ -318,7 +321,7 @@ constexpr auto assumed_origin = std::string_view{
     "'cpp2::result(\"none\")' or what it returns into 'clang::lifetimebound', or give it a borrow rule"};
 
 // What an object a constructor whose body has `effect` constructs holds:
-// its stores into the object, or into what the object's members own, from
+// its stores into the object, or into what its members own or point to, from
 // its arguments. Unknown when the body may store what its stores do not say.
 auto held_arguments(const body_effect& effect) -> std::optional<std::vector<body_effect::store>>;
 

@@ -62,6 +62,11 @@ private:
 [[nodiscard]] auto parameter_node(const parameter& value) -> std::optional<cpp2_ref>;
 // The node of the expression `text`, when it knows where it is written and its last token is on one line.
 [[nodiscard]] auto expression_node(const parsed_expression& text) -> std::optional<cpp2_ref>;
+// The value of the function expression that begins at `begin`, a node of no
+// extent, since its text is its declaration's.
+[[nodiscard]] inline auto function_expression_node(std::uint32_t file, source_position begin) -> cpp2_ref {
+    return {file, {begin, begin}, node_kind::expression};
+}
 // The node of the capture `x$` whose expression is `captured`.
 [[nodiscard]] auto capture_node(const parsed_expression& captured) -> std::optional<cpp2_ref>;
 

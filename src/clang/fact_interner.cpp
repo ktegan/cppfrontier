@@ -172,6 +172,8 @@ auto fact_interner::type_ref_of(QualType value) -> std::optional<type_ref> {
     entry.info.may_refer = shapes_.refers(canonical, true);
     entry.info.holds = holds_of(object);
     if (const auto* record = object->getAsCXXRecordDecl()) {
+        entry.info.captures_this = record->isLambda() && !record->isDependentContext() &&
+            std::ranges::any_of(record->captures(), &LambdaCapture::capturesThis);
         entry.info.attribute = shapes_.attribute(record);
         entry.info.erases = shapes_.marks(record).erases;
         entry.info.owner = entry.info.attribute == gsl_category::owner;

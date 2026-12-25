@@ -10,7 +10,7 @@ auto held_arguments(const body_effect& effect) -> std::optional<std::vector<body
     auto result = std::vector<body_effect::store>{};
     for (const auto& value : effect.stores) {
         if (value.into.operand != body_effect::object_operand) continue;
-        if ((value.into.depth != 0 && !value.into.known) || value.from.operand < 0) return std::nullopt;
+        if (value.from.operand < 0) return std::nullopt;
         result.push_back(value);
     }
     return result;
