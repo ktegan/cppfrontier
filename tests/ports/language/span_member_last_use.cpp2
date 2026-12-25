@@ -1,6 +1,6 @@
 // Source: LANGUAGE.md "Moves and last use": a last use that initializes a
 // member or an element which takes it only unmoved, as a `std::span` of
-// elements that may be written, is not moved; the others of the list may be.
+// elements that may be written, is not moved, nor are the others of its list.
 // Upstream moves it, which does not compile.
 // decided-by: clang
 box: @struct type = { items: std::span<int>; name: std::string; }
