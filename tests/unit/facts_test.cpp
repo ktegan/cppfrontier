@@ -99,12 +99,9 @@ TEST_CASE("the options enable a registered check", "[facts]") {
     auto options = translation_options{};
     CHECK(enabled("pointer-safety", options));
     CHECK(enabled("use-after-move", options));
-    CHECK(enabled("invalidated-view", options));
     CHECK_FALSE(enabled("exclusivity", options));
     options.check_use_after_move = false;
-    options.check_invalidated_view = false;
     CHECK_FALSE(enabled("use-after-move", options));
-    CHECK_FALSE(enabled("invalidated-view", options));
     REQUIRE(options.experiments.enable("linear"));
     CHECK(enabled("use-after-move", options));
 }
@@ -113,16 +110,15 @@ TEST_CASE("the registry runs its checks in order, the typed ones after Clang", "
     auto names = std::vector<std::string_view>{};
     for (const auto& entry : registered_checks()) {
         const auto typed = entry.name == "pointer-safety" || entry.name == "operand-types" ||
-            entry.name == "dangling-views" || entry.name == "returned-views" ||
-            entry.name == "inspect-exhaustiveness" || entry.name == "try-return-type" ||
+            entry.name == "returned-views" || entry.name == "inspect-exhaustiveness" || entry.name == "try-return-type" ||
             entry.name == "typed-throws" || entry.name == "exclusivity" || entry.name == "use-after-move" || entry.name == "invalidated-view";
         CHECK(entry.phase == (typed ? check_phase::typed : check_phase::pre_clang));
         CHECK(entry.run != nullptr);
         names.push_back(entry.name);
     }
     CHECK(names == std::vector<std::string_view>{"constraints", "object-names", "upstream-meaning", "pointer-safety",
-                                                 "operand-types", "dangling-views", "returned-views",
-                                                 "inspect-patterns", "try-operator",
+                                                 "operand-types", "inspect-patterns", "try-operator",
                                                  "inspect-exhaustiveness", "try-return-type", "typed-throws",
-                                                 "exclusivity", "use-after-move", "invalidated-view"});
+                                                 "exclusivity", "use-after-move", "invalidated-view",
+                                                 "returned-views"});
 }

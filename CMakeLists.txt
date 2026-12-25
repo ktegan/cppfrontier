@@ -108,7 +108,6 @@ add_library(cppfrontier
   src/check/language_rules.cpp
   src/check/upstream_meaning.cpp
   src/check/pointer_checks.cpp
-  src/check/dangling_views.cpp
   src/flow/cfg.cpp
   src/flow/definite_init.cpp
   src/flow/last_use.cpp

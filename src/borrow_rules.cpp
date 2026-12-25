@@ -110,10 +110,13 @@ auto add_borrow_marking(std::string_view attribute, borrow_marks& marks) -> std:
     else if (name == "gsl::Pointer") marks.kind = borrow_kind::pointer;
     else if (name == "cpp2::value" || name == "gsl::lifetime_const" || name == "cpp2::invalidates" ||
              name == "cpp2::aliasing_index" || name == "clang::lifetimebound" || name == "cpp2::takes_ownership" ||
-             name == "cpp2::erases" || name == "clang::reinitializes" || name == "cpp2::reinitializes") {
+             name == "cpp2::erases" || name == "cpp2::runs" || name == "cpp2::finishes" ||
+             name == "clang::reinitializes" || name == "cpp2::reinitializes") {
         if (open != std::string_view::npos) return "'" + std::string{name} + "' takes no argument";
         if (name == "cpp2::value") marks.kind = borrow_kind::value;
         else if (name == "cpp2::erases") marks.erases = true;
+        else if (name == "cpp2::runs") marks.erases = marks.runs = true;
+        else if (name == "cpp2::finishes") marks.finishes = true;
         else if (name == "cpp2::aliasing_index") marks.aliasing_index = true;
         else if (name == "cpp2::takes_ownership") marks.takes_ownership = true;
         else if (name == "clang::reinitializes") marks.reinitializes_this = true;
@@ -132,8 +135,9 @@ auto add_borrow_marking(std::string_view attribute, borrow_marks& marks) -> std:
         else return "'cpp2::lifetime_const' takes \"addresses\" or \"handles\"";
     }
     else if (name == "cpp2::stores") {
-        if (argument != "none") return "'cpp2::stores' takes \"none\"";
-        marks.stores_nothing = true;
+        if (argument == "none") marks.stores_nothing = true;
+        else if (argument == "global") marks.stores_global = true;
+        else return "'cpp2::stores' takes \"none\" or \"global\"";
     }
     else if (name == "cpp2::result") {
         if (argument == "positions") marks.result = borrow_result::positions;

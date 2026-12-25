@@ -44,6 +44,9 @@ struct loan final {
     bool kept = false;
     bool returned = false;
     bool stored = false;
+    // Held by a class marked `cpp2::runs`, as a `std::jthread`, which uses it
+    // until a member marked `cpp2::finishes`, or until it ends.
+    bool running = false;
     // The object a coroutine's frame keeps by reference and reads when it
     // runs: any change to it or within it ends the loan.
     bool frame = false;
@@ -51,7 +54,7 @@ struct loan final {
     bool operator==(const loan& other) const {
         return root == other.root && path == other.path && level == other.level && position == other.position &&
             referent == other.referent && placed == other.placed && handled == other.handled &&
-            captured == other.captured && frame == other.frame;
+            captured == other.captured && running == other.running && frame == other.frame;
     }
 };
 using loans = std::vector<loan>;

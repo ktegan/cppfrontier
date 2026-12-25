@@ -44,6 +44,9 @@ public:
     [[nodiscard]] static auto in_library(const clang::CXXRecordDecl* record) -> bool;
     // A range: a class with member functions `begin()` and `end()`, its own or a public base's.
     [[nodiscard]] static auto range(const clang::CXXRecordDecl* record) -> bool;
+    // Whether `record` is a range or has a unary `*`, is no iterator, and
+    // `manages` what it holds: it owns its elements.
+    auto owns_elements(const clang::CXXRecordDecl* record) -> bool;
     // `type_info::inferred`.
     auto inferred(const clang::CXXRecordDecl* record) -> gsl_category;
     // `type_info::handle`: a class with a unary `*`, or else a one-argument

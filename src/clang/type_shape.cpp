@@ -149,7 +149,10 @@ auto type_shape::marks(const NamedDecl* declaration, const CXXRecordDecl* object
             if (marks.result != borrow_result::unset) result.result = marks.result;
             result.aliasing_index = result.aliasing_index || marks.aliasing_index;
             result.stores_nothing = result.stores_nothing || marks.stores_nothing;
+            result.stores_global = result.stores_global || marks.stores_global;
             result.erases = result.erases || marks.erases;
+            result.runs = result.runs || marks.runs;
+            result.finishes = result.finishes || marks.finishes;
             result.this_bound = result.this_bound || marks.this_bound;
             result.captures = result.captures || marks.captures;
             result.bound.insert(result.bound.end(), marks.bound.begin(), marks.bound.end());
@@ -422,6 +425,12 @@ auto type_shape::releases(const CXXRecordDecl* record) -> bool {
         });
 }
 
+auto type_shape::owns_elements(const CXXRecordDecl* record) -> bool {
+    if (!manages(record) || iterator(record)) return false;
+    auto& names = context_.DeclarationNames;
+    return range(record) || has_method(record, names.getCXXOperatorName(OO_Star), 0);
+}
+
 // `type_info::inferred`.
 auto type_shape::inferred(const CXXRecordDecl* record) -> gsl_category {
     if (!record || !record->hasDefinition()) return gsl_category::none;
@@ -451,8 +460,7 @@ auto type_shape::inferred(const CXXRecordDecl* record) -> gsl_category {
     auto result = gsl_category::none;
     const auto is_iterator = iterator(record);
     const auto managing = manages(record);
-    if (((range || dereferences) && !is_iterator && managing) ||
-        parts(gsl_category::owner)) {
+    if (owns_elements(record) || parts(gsl_category::owner)) {
         result = gsl_category::owner;
     }
     else {

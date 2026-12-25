@@ -191,6 +191,28 @@ std::clamp([[clang::lifetimebound]] _, [[clang::lifetimebound]] _, [[clang::life
 std::function                         cpp2::erases
 std::move_only_function               cpp2::erases
 std::copyable_function                cpp2::erases
+std::packaged_task                    cpp2::erases
+
+# [thread.thread.class], [thread.jthread.class], [futures]: these hold a copy
+# of a function and its arguments and run it until the thread is joined, or
+# until the result std::async gives is ready.
+std::thread                           cpp2::runs
+std::thread::join                     cpp2::finishes
+std::thread::detach                   cpp2::stores("global") cpp2::finishes
+std::jthread                          cpp2::runs
+std::jthread::join                    cpp2::finishes
+std::jthread::detach                  cpp2::stores("global") cpp2::finishes
+std::future                           cpp2::runs
+std::future::get                      cpp2::finishes
+std::future::wait                     cpp2::finishes
+std::future::share                    clang::lifetimebound
+std::shared_future                    cpp2::runs
+std::shared_future::get               cpp2::finishes
+std::shared_future::wait              cpp2::finishes
+std::async([[clang::lifetimebound]] _)
+std::async([[clang::lifetimebound]] _, [[clang::lifetimebound]] _)
+std::async([[clang::lifetimebound]] _, [[clang::lifetimebound]] _, [[clang::lifetimebound]] _)
+std::async([[clang::lifetimebound]] _, [[clang::lifetimebound]] _, [[clang::lifetimebound]] _, [[clang::lifetimebound]] _)
 
 # The markings Clang 21 infers for the standard library (Sema::
 # inferGslOwnerPointerAttribute, inferGslPointerAttribute,

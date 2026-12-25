@@ -4,6 +4,7 @@
 
 #include <cppfrontier/lowered.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -96,6 +97,8 @@ struct type_info final {
     // A class marked `cpp2::erases` itself, which holds a copy of the value
     // it is made from.
     bool erases = false;
+    // A class marked `cpp2::runs` itself, which uses what it holds until it ends.
+    bool runs = false;
     // A class with data of its own that a view of it refers into: an owner,
     // marked `gsl::Owner` (a standard string or container) or `inferred`, a
     // standard class other than an iterator or a range, or another class
@@ -129,6 +132,8 @@ struct type_info final {
     std::optional<type_ref> pointee;
     // A class template specialization's type arguments, a pack's expanded.
     std::vector<type_ref> arguments;
+    // The classes a class derives from, directly or not.
+    std::vector<decl_ref> bases;
     // What a list `(a, b)` initializes in order: an aggregate's bases and
     // members, a `std::pair`'s or `std::tuple`'s elements.
     std::vector<type_ref> elements;
@@ -191,6 +196,9 @@ struct callee_info final {
     // `[[clang::reinitializes]]` on the member function: the callee gives the
     // object a new value whatever the old one was.
     bool reinitializes_object = false;
+    // `[[cpp2::finishes]]` on the member function: its object, of a class
+    // that `runs`, no longer uses what it held.
+    bool finishes_object = false;
     bool constructor = false;
     // A function whose body Clang has is a coroutine: its result keeps the
     // objects its reference parameters bind, and what its pointer and borrow
@@ -281,6 +289,10 @@ struct body_effect final {
         // A change that keeps the addresses of what the place owns
         // (`cpp2::lifetime_const("addresses")`), and invalidates only iterators.
         bool positions = false;
+        // Of a store's `from` or a result: past a borrow that the operand
+        // holds, as a member that is a pointer or a view, rather than only in
+        // what it owns.
+        bool borrows = false;
 
         auto operator==(const place&) const -> bool = default;
     };
@@ -296,6 +308,13 @@ struct body_effect final {
     bool stores_known = true;
     std::optional<place> returns_object;
     std::vector<std::optional<place>> returns_parameters;
+    // Where the body reads past a borrow that an operand, a class or a
+    // reference to one, holds: the operand and the depth.
+    std::vector<std::pair<std::int32_t, std::uint8_t>> reads;
+
+    [[nodiscard]] auto reads_past(std::int32_t operand) const -> bool {
+        return std::ranges::any_of(reads, [&](const auto& each) { return each.first == operand; });
+    }
 };
 
 // What a call's result refers into (`origin_of`): its object and the

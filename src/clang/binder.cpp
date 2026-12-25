@@ -33,30 +33,26 @@ namespace {
 
 // The borrow attributes that Clang does not define (`borrow_marks`), and
 // whether each takes a string argument. Each is kept as an annotation
-// spelled as written, which `[[clang::annotate("...")]]` also makes.
-constexpr auto borrow_attributes = std::array<std::pair<const char*, bool>, 10>{{
+// spelled as written, which `[[clang::annotate("...")]]` also makes. Clang
+// skips the argument of a plugin's attribute, so it is read from the source.
+constexpr auto borrow_attributes = std::array<std::pair<const char*, bool>, 12>{{
     {"gsl::lifetime_const", false}, {"cpp2::lifetime_const", true}, {"cpp2::invalidates", false},
     {"cpp2::result", true}, {"cpp2::value", false}, {"cpp2::aliasing_index", false},
     {"cpp2::takes_ownership", false}, {"cpp2::stores", true}, {"cpp2::erases", false},
-    {"cpp2::reinitializes", false}}};
+    {"cpp2::reinitializes", false}, {"cpp2::runs", false}, {"cpp2::finishes", false}}};
 
 template<std::size_t Index>
 struct borrow_attribute final : ParsedAttrInfo {
     static constexpr Spelling spellings[] = {{AttributeCommonInfo::AS_CXX11, borrow_attributes[Index].first}};
 
     borrow_attribute() {
-        NumArgs = borrow_attributes[Index].second ? 1 : 0;
         Spellings = spellings;
     }
 
     auto handleDeclAttribute(Sema& sema, Decl* declaration, const ParsedAttr& attribute) const
         -> AttrHandling override {
         auto text = std::string{borrow_attributes[Index].first};
-        if (attribute.getNumArgs() > 0) {
-            const auto* literal = attribute.isArgExpr(0)
-                ? dyn_cast<StringLiteral>(attribute.getArgAsExpr(0)->IgnoreParenImpCasts()) : nullptr;
-            text += "(\"" + (literal ? literal->getString().str() : std::string{}) + "\")";
-        }
+        if (borrow_attributes[Index].second) text += argument(sema, attribute.getLoc());
         auto marks = borrow_marks{};
         if (const auto failed = add_borrow_marking(text, marks)) {
             auto& diagnostics = sema.getDiagnostics();
@@ -66,6 +62,24 @@ struct borrow_attribute final : ParsedAttrInfo {
         }
         declaration->addAttr(AnnotateAttr::Create(sema.Context, text, nullptr, 0, attribute.getRange()));
         return AttributeApplied;
+    }
+
+private:
+    // The text `("...")` after the attribute's name at `at`, or empty.
+    static auto argument(const Sema& sema, SourceLocation at) -> std::string {
+        const auto& sources = sema.getSourceManager();
+        const auto next = [&] {
+            auto token = Lexer::findNextToken(at, sources, sema.getLangOpts());
+            if (token) at = token->getLocation();
+            return token;
+        };
+        auto token = next();
+        // From the attribute's namespace, its name follows.
+        while (token && token->isOneOf(tok::coloncolon, tok::raw_identifier)) token = next();
+        if (!token || token->isNot(tok::l_paren)) return {};
+        token = next();
+        if (!token || token->isNot(tok::string_literal)) return {};
+        return "(" + Lexer::getSpelling(*token, sources, sema.getLangOpts()) + ")";
     }
 };
 
@@ -79,6 +93,8 @@ const ParsedAttrInfoRegistry::Add<borrow_attribute<6>> cpp2_takes_ownership{"cpp
 const ParsedAttrInfoRegistry::Add<borrow_attribute<7>> cpp2_stores{"cpp2::stores", ""};
 const ParsedAttrInfoRegistry::Add<borrow_attribute<8>> cpp2_erases{"cpp2::erases", ""};
 const ParsedAttrInfoRegistry::Add<borrow_attribute<9>> cpp2_reinitializes{"cpp2::reinitializes", ""};
+const ParsedAttrInfoRegistry::Add<borrow_attribute<10>> cpp2_runs{"cpp2::runs", ""};
+const ParsedAttrInfoRegistry::Add<borrow_attribute<11>> cpp2_finishes{"cpp2::finishes", ""};
 
 // The lowered files one after another, the main file first, each range at
 // its file's offset in the whole. An empty `headers` is `main` alone.
@@ -633,6 +649,15 @@ public:
         }
         const auto head = idioms::head_location(callee);
         if (head.isInvalid()) return true;
+        // `cpp2::impl::braced<T>(x)` constructs a `T`.
+        const auto* named = dyn_cast<DeclRefExpr>(callee->IgnoreParenImpCasts());
+        if (const auto* construct = idioms::braced_construction(call); construct && named && named->getNumTemplateArgs() > 0) {
+            const auto& written = named->template_arguments().front();
+            if (const auto* type = written.getArgument().getKind() == TemplateArgument::Type ? written.getTypeSourceInfo() : nullptr) {
+                add_construct(call, construct->getConstructor(), type->getTypeLoc());
+                return true;
+            }
+        }
         auto entry = record{};
         const auto* function = call->getDirectCallee();
         entry.fact.source = idioms::is_as_function(function) ? binding_source::is_as : binding_source::call;
@@ -1215,12 +1240,17 @@ private:
                 // A nonlocal UFCS function, `__cpp2_ufcs_f`, stands for the `.` of `x.f()`;
                 // the name of a UFCS call whose function a member hides is
                 // tagged in the using-declaration before it, so it is in the call.
+                // A call `x.f(y)` lowered as the call `::t_functions::f(x, y)` of a
+                // trait's function names it in the member `x.f`.
                 // A construction may be a typed value `:T = (a, b)`, an
                 // expression, whose type may have no node of its own.
                 const auto construct = value.fact.source == binding_source::construct;
+                const auto lowered = value.fact.source == binding_source::call && inner_kind == node_kind::member &&
+                    tree_.at(inner).begin == value.begin &&
+                    std::string_view{lowered_.text}.substr(value.begin).starts_with("::");
                 if (is_kind(inner_kind, {node_kind::name, node_kind::capture, node_kind::type}) ||
                     (value.fact.source == binding_source::ufcs && is_kind(inner_kind, {node_kind::member, node_kind::call})) ||
-                    (construct && inner_kind == node_kind::expression)) {
+                    lowered || (construct && inner_kind == node_kind::expression)) {
                     const auto call = tree_.up(inner, [&](const lowered_range& range) {
                         return range.node.kind == node_kind::call ||
                             (construct && range.node.kind == node_kind::expression);

@@ -74,18 +74,13 @@ auto check_exclusivity(const check_input& input, std::vector<diagnostic>& diagno
 // chose takes it `copy`, `move` or `forward`. (use_after_move.cpp)
 auto check_use_after_move(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
 
-// Unless `-no-invalidated-view`: a use of a borrow after a non-const
-// use or the end of the object whose data it refers into, on every path
-// (`invalidated-view`) or some (`maybe-invalidated-view`), and a change to
-// the range of an enclosing for loop (`range-invalidated`).
+// A temporary that a borrow stored past its full-expression refers into
+// (`dangling-view`), and unless `-no-invalidated-view`, a use of a borrow
+// after a non-const use or the end of the object whose data it refers into,
+// on every path (`invalidated-view`) or some (`maybe-invalidated-view`),
+// and a change to the range of an enclosing for loop (`range-invalidated`).
 // (invalidated_view.cpp)
 auto check_invalidated_view(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
-
-// A temporary that a view, pointer or reference stored past its
-// full-expression refers into: through a `[[clang::lifetimebound]]`
-// parameter or a standard function that returns a reference or a view, or
-// a view made of it. (check/dangling_views.cpp)
-auto check_dangling_views(const check_input& input, std::vector<diagnostic>& diagnostics) -> void;
 
 // A returned view of an object the function owns, `v[0]` of a local
 // `std::vector<std::string>` returned as a `std::string_view`, where the
@@ -108,9 +103,6 @@ constexpr auto checks = std::array{
     check{.name = "upstream-meaning", .phase = check_phase::pre_clang, .run = check_upstream_meaning},
     check{.name = "pointer-safety", .phase = check_phase::typed, .run = check_pointer_safety},
     check{.name = "operand-types", .phase = check_phase::typed, .run = check_operand_types},
-    check{.name = "dangling-views", .phase = check_phase::typed, .run = check_dangling_views},
-    // Leaves to `dangling-views` the temporaries it reported.
-    check{.name = "returned-views", .phase = check_phase::typed, .run = check_returned_views},
     check{.name = "inspect-patterns", .phase = check_phase::pre_clang, .run = check_inspect_patterns},
     check{.name = "try-operator", .phase = check_phase::pre_clang,
           .enabled = [](const options& value) { return value.experiments.enabled("try-operator"); },
@@ -131,9 +123,10 @@ constexpr auto checks = std::array{
               return value.check_use_after_move || value.experiments.enabled("linear");
           },
           .run = check_use_after_move},
-    check{.name = "invalidated-view", .phase = check_phase::typed,
-          .enabled = [](const options& value) { return value.check_invalidated_view; },
-          .run = check_invalidated_view},
+    // Also the temporaries that views outlive (`dangling-view`).
+    check{.name = "invalidated-view", .phase = check_phase::typed, .run = check_invalidated_view},
+    // Leaves to `invalidated-view` the temporaries it reported.
+    check{.name = "returned-views", .phase = check_phase::typed, .run = check_returned_views},
 };
 
 }

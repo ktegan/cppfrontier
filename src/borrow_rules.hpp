@@ -37,9 +37,17 @@ struct borrow_marks final {
     bool aliasing_index = false;
     // `cpp2::stores("none")`: the function stores no borrow of an argument.
     bool stores_nothing = false;
+    // `cpp2::stores("global")`: it stores what its object refers to where that
+    // outlives the caller, as `std::thread::detach` does.
+    bool stores_global = false;
     // `cpp2::erases` on a class: it holds a copy of a value of a type it does
     // not name, as `std::function` does.
     bool erases = false;
+    // `cpp2::runs` on a class, which `erases` too: it uses what that value
+    // refers to until a member marked `cpp2::finishes`, or until it ends, as
+    // `std::jthread` does.
+    bool runs = false;
+    bool finishes = false;
     // `clang::lifetimebound` on the function, for its object.
     bool this_bound = false;
     // The parameters, counted from 0, marked `clang::lifetimebound`.

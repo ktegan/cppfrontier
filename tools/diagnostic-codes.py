@@ -34,7 +34,7 @@ no-subscript-checks translate-only no-default-borrow-rules no-invalidated-view
 no-escaping-store no-use-after-move upstream-warnings library-hardening
 content-length cppfrontier-watch-headers utf-16
 consumed-capture linear-overwritten moved-use same-statement
-dangling-views returned-views inspect-exhaustiveness inspect-patterns object-names operand-types pointer-safety try-return-type
+returned-views inspect-exhaustiveness inspect-patterns object-names operand-types pointer-safety try-return-type
 bound-dependent-only callee-unresolved member-callable
 '''.split())
 # Codes that are one word, or composed from the parameter name.

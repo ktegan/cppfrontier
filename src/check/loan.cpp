@@ -73,6 +73,7 @@ auto within_loan(loan base, const loan& value) -> loan {
     base.returned = base.returned || value.returned;
     base.stored = base.stored || value.stored;
     base.frame = base.frame || value.frame;
+    base.running = base.running || value.running;
     return base;
 }
 

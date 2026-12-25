@@ -176,6 +176,13 @@ auto fact_interner::type_ref_of(QualType value) -> std::optional<type_ref> {
             std::ranges::any_of(record->captures(), &LambdaCapture::capturesThis);
         entry.info.attribute = shapes_.attribute(record);
         entry.info.erases = shapes_.marks(record).erases;
+        entry.info.runs = shapes_.marks(record).runs;
+        if (const auto* definition = record->getDefinition(); definition && !definition->isDependentContext()) {
+            definition->forallBases([&](const CXXRecordDecl* base) {
+                if (const auto declared = decl_ref_of(base)) entry.info.bases.push_back(*declared);
+                return true;
+            });
+        }
         entry.info.owner = entry.info.attribute == gsl_category::owner;
         entry.info.inferred = shapes_.inferred(record);
         entry.info.handle = (entry.info.owner || entry.info.inferred == gsl_category::owner) && shapes_.handle(record);
@@ -336,6 +343,7 @@ auto fact_interner::callee_of(const FunctionDecl* function, bool member, std::op
     mark(marks.reinitialized, &parameter_info::reinitializes);
     value.object_lifetimebound = marks.this_bound;
     value.reinitializes_object = marks.reinitializes_this;
+    value.finishes_object = marks.finishes;
     const auto* method = dyn_cast<CXXMethodDecl>(function);
     const auto implicit_object = method && method->isImplicitObjectMemberFunction();
     for (unsigned index = 0; index < value.parameters.size(); ++index) {
