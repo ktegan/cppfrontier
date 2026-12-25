@@ -525,6 +525,24 @@ public:
         return result;
     }
 
+    // What a branch, loop body or handler does may not follow the stores made
+    // before it, and nothing follows those made before a `return`.
+    auto TraverseStmt(Stmt* node) -> bool {
+        const auto outer = branch_;
+        if (branches_.contains(node)) branch_ = result_.stores.size();
+        const auto result = RecursiveASTVisitor::TraverseStmt(node);
+        branch_ = outer;
+        if (isa_and_nonnull<ReturnStmt>(node)) returned_ = result_.stores.size();
+        return result;
+    }
+    auto VisitIfStmt(IfStmt* node) -> bool { return branches({node->getThen(), node->getElse()}); }
+    auto VisitConditionalOperator(ConditionalOperator* node) -> bool { return branches({node->getLHS(), node->getRHS()}); }
+    auto VisitSwitchCase(SwitchCase* node) -> bool { return branches({node->getSubStmt()}); }
+    auto VisitWhileStmt(WhileStmt* node) -> bool { return branches({node->getBody()}); }
+    auto VisitForStmt(ForStmt* node) -> bool { return branches({node->getBody(), node->getInc()}); }
+    auto VisitCXXForRangeStmt(CXXForRangeStmt* node) -> bool { return branches({node->getBody()}); }
+    auto VisitCXXCatchStmt(CXXCatchStmt* node) -> bool { return branches({node->getHandlerBlock()}); }
+
     // A member's or base's initializer: a borrow it stores, and the part a constructor call constructs.
     auto TraverseConstructorInitializer(CXXCtorInitializer* init) -> bool {
         if (const auto* value = initial(*init)) {
@@ -565,6 +583,7 @@ public:
     }
 
     auto VisitBinaryOperator(BinaryOperator* node) -> bool {
+        if (node->isLogicalOp()) branches({node->getRHS()});
         if (!node->isAssignmentOp()) return true;
         // Pointer arithmetic, `p += n`, stays in what `p` points into.
         if (!node->getLHS()->getType()->isPointerType() || node->getOpcode() == BO_Assign) {
@@ -926,7 +945,12 @@ private:
         });
     }
 
-    // The stores made so far into what a change at `at` may take away: an
+    auto branches(std::initializer_list<const Stmt*> nodes) -> bool {
+        branches_.insert(nodes);
+        return true;
+    }
+
+    // Removes the stores that a change at `at` follows and may take away: an
     // assignment of the place stored into, `whole`, or a change that may end
     // the lifetime of what it owns, as `pop_back()` does. A store made later
     // in the body stays.
@@ -934,12 +958,13 @@ private:
         const auto within = [](const std::string& inner, const std::string& outer) {
             return outer.empty() || inner == outer || inner.starts_with(outer + ".");
         };
-        std::erase_if(result_.stores, [&](const body_effect::store& value) {
+        const auto first = result_.stores.begin() + static_cast<std::ptrdiff_t>(std::max(branch_, returned_));
+        result_.stores.erase(std::remove_if(first, result_.stores.end(), [&](const body_effect::store& value) {
             const auto& into = value.into;
             return into.operand == at.operand &&
                 (!at.known || !into.known || within(into.path, at.path) || within(at.path, into.path)) &&
                 (whole ? into.depth == at.depth : into.depth > at.depth);
-        });
+        }), result_.stores.end());
     }
 
     auto store(const std::optional<reach>& into, const std::optional<reach>& from, bool assumed = false) -> void {
@@ -1715,6 +1740,11 @@ private:
     // parameters the body may point elsewhere, read by `finish`.
     std::vector<const Expr*> returned_values_;
     std::set<const ValueDecl*> reassigned_;
+    // The statements and operands that may not run, and the number of stores
+    // made before the innermost one being read and before a `return`.
+    std::set<const Stmt*> branches_;
+    std::size_t branch_ = 0;
+    std::size_t returned_ = 0;
     // The values plain assignments give a local, and the locals given others.
     std::map<const ValueDecl*, std::vector<const Expr*>> assigned_;
     std::set<const ValueDecl*> unknown_;
@@ -1759,6 +1789,14 @@ auto body_summaries::without_body(const FunctionDecl* function) -> const body_ef
                 result.changes.push_back({static_cast<std::int32_t>(index), 0, "", true, true, true});
             }
         }
+    }
+    // A copy refers to what the object it copies does.
+    if (const auto* constructor = dyn_cast<CXXConstructorDecl>(function);
+        constructor && constructor->isCopyOrMoveConstructor() &&
+        shapes_.refers(QualType{constructor->getParent()->getTypeForDecl(), 0}, true)) {
+        result.stores.push_back({place{object_operand, 0, "", true},
+                                 place{.operand = 0, .depth = 1, .known = true, .borrows = true}});
+        result.stores_known = true;
     }
     // Its result refers into what P1179's default says.
     default_returns(shapes_, *function, true, result);

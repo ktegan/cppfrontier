@@ -46,7 +46,7 @@ source bytes
   -> run_checks(typed): the registered typed checks, with the facts, on the
      file's program and each header's (`file_facts`), in each
      instantiation: check_pointer_safety (null, arithmetic and bitwise
-     operations on pointers), check_operand_types, check_dangling_views,
+     operations on pointers), check_operand_types,
      check_returned_views, check_inspect_exhaustiveness, the experiments'
      check_try_return_type, check_typed_throws and check_exclusivity,
      check_use_after_move and check_invalidated_view
@@ -515,13 +515,6 @@ The project, its namespace, include paths and targets are named
     compared with string literals and calls of a pure virtual function.
   - `pointer_checks.cpp`: `check_pointer_safety` (`pointer_checker`), a
     registered typed check: null pointers, pointer arithmetic and `~`.
-  - `dangling_views.cpp`: `check_dangling_views` (`dangling_checker`), a
-    registered typed check: a temporary that a stored view, pointer or
-    reference refers into (`dangling-view`), through the resolved callee's
-    `[[clang::lifetimebound]]` parameters, a standard function's result, a
-    Cpp2 callee's returned values in its own instantiation (`lent`, which
-    summarizes what they refer into among its object and arguments), and a
-    construction of a referring type.
   - `language_rules.cpp`: argument markers, initialization order,
     own-name initializers, captures, namespace names, deduced lists, deferred
     references, `out` arguments for the plan, and `check_object_names`, a
@@ -905,7 +898,7 @@ The project, its namespace, include paths and targets are named
   set what a translation is checked as or against: `-import-std`,
   `-include-std`, `-pure-cpp2`, `-std=`, `-fno-exceptions`, `-fno-rtti`,
   `-experiment=name`, the `-no-*-checks`, `-checked-arithmetic`,
-  `-upstream-warnings`, the borrow
+  `-upstream-warnings`, `-view-capture-warnings`, the borrow
   checks' flags and `-I`. A flag that the command-line driver alone uses
   (printing, outputs, the Cpp1 file's content, `-c`, `-exe`, `-g`, `-O`,
   `-library-hardening`, `-translate-only`, `-experiment=list`), an unknown
@@ -1248,7 +1241,7 @@ the example to copy.
 - The check runs on the main file's program and on each included `.h2`
   header's, each with its own facts (`file_facts`), in which the file's
   nodes are in file 0 and a declaration of another file has no Cpp2 node.
-  A check that reads code of another file, as `check_dangling_views` reads
+  A check that reads code of another file, as `check_invalidated_view` reads
   the body of a header's function that the file calls, finds the file
   through `input.unit`: the declaration's node in `unit->all` names the
   file, whose program and facts `unit->files` holds. `unit_declaration_of`
@@ -1296,7 +1289,9 @@ the example to copy.
 - `check_comparisons` (default `true`, CLI `-no-comparison-checks`) lowers
   `<`, `<=`, `>` and `>=`, alone or chained, through `cpp2::impl::cmp_*`.
 - `check_invalidated_view` (default `true`, CLI `-no-invalidated-view`)
-  runs the typed check `invalidated-view`; with it `check_escaping_store`
+  reports the uses of invalidated borrows that the typed check
+  `invalidated-view` finds, which finds the temporaries that borrows
+  outlive (`dangling-view`) in either case; with it `check_escaping_store`
   (default `true`, CLI `-no-escaping-store`) reports a borrow of a local
   stored where it outlives the function.
 - `check_use_after_move` (default `true`, CLI `-no-use-after-move`) runs
@@ -1304,6 +1299,9 @@ the example to copy.
 - `upstream_warnings` (default `false`, CLI `-upstream-warnings`) runs the
   check `upstream-meaning`, which warns of code that upstream accepts too and
   gives another meaning ([UPSTREAM_DIFFERENCES.md](UPSTREAM_DIFFERENCES.md)).
+- `view_capture_warnings` (default `false`, CLI `-view-capture-warnings`)
+  has `check_invalidated_view` warn of an escaping function expression that
+  captures a caller's view by value (`view-capture`).
 - `default_borrow_rules` (default
   `true`, CLI `-no-default-borrow-rules`) loads `runtime/borrow-rules.txt`,
   the standard library's markings, and `borrow_rules` (CLI

@@ -620,7 +620,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   as `first_word(mk())`, `mk().c_str()`, `opt().value()` or
   `vs().front()`, a member of it, also inserted into a standard container
   of views, `views.push_back(line.substr(0, 3))`, or stored in a view
-  element of a list, `p: std::pair<std::string_view, int> = (mk(), 1)`
+  element of a list, `p: std::pair<std::string_view, int> = (mk(), 1)`,
+  or a function expression or thread that captured any of these
   (the `dangling_view_*_error` ports). Upstream emits each, and the view
   dangles; Clang's own `-Wdangling` sees only some of them
   (`view_of_temporary_error` and `pointer_into_temporary_error` ports).

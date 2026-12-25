@@ -1,0 +1,25 @@
+#include <functional>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+greeter: (name: std::string_view) -> _ =
+    :() = { std::cout << "hello " << name$ << "\n"; };
+
+main: () = {
+    hello := greeter(std::string("Ada"));   // the string ends here
+    hello();
+
+    threads: std::vector<std::jthread> = ();
+    {
+        text: std::string = "working";
+        _ = threads.emplace_back(:() = { std::cout << text&$*; });
+    }                                       // text ends, the thread may not have
+}
+
+// The second example of docs/highlights/memory-safety.md, whose line numbers the messages have.
+// errors-from: clang
+// expect-error: (12,22): error: this expression makes a temporary std::string, which this view or pointer would outlive - store it in a local first
+// expect-error: (17,9): error: threads, which runs until it is joined or ends, refers into text, declared on line 17, whose scope has ended - join it before that, or declare text before threads

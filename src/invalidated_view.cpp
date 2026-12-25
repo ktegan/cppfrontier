@@ -243,6 +243,14 @@ struct summary final {
     std::vector<const scope_model::entry*> captures;
     // Whether the last parameter is a pack, which takes the remaining arguments.
     bool pack = false;
+    // `active`: being made, for a function called by itself: what the rounds
+    // before found. `stale`: made from that of an active one, for the next round.
+    enum class stage : std::uint8_t { made, active, stale };
+    stage state = stage::stale;
+    // The number of active summaries when it became active, or that of the
+    // first of the active ones it is made from.
+    static constexpr auto none = std::numeric_limits<std::size_t>::max();
+    std::size_t order = none;
 };
 
 class view_analysis;
@@ -253,7 +261,34 @@ struct view_inputs final {
     const name_table& names;
     std::map<std::pair<const ir_declaration*, context_id>, summary> summaries;
     std::map<cpp2_ref, const ir_declaration*> functions;
+    // Recursive functions are summarized together, in rounds that start from
+    // summaries that say nothing, until one adds nothing: the active
+    // summaries, the lowest `summary::order` of one called since the
+    // innermost started, the summaries made from an active one, and whether
+    // one has more than in the round before.
+    std::size_t active = 0;
+    std::size_t lowest = summary::none;
+    std::vector<summary*> provisional;
+    bool grew = false;
 };
+
+// Whether `next` has a loan that `before` has not, or only assumes.
+auto grows(const loans& before, const loans& next) -> bool {
+    return std::ranges::any_of(next, [&](const loan& value) {
+        const auto found = std::ranges::find(before, value);
+        return found == before.end() || (found->kept && !value.kept);
+    });
+}
+
+auto grows(const summary& before, const summary& next) -> bool {
+    return grows(before.invalidated, next.invalidated) || grows(before.certain, next.certain) ||
+        grows(before.lifetimes, next.lifetimes) || grows(before.addresses, next.addresses) ||
+        grows(before.result.in, next.result.in) || grows(before.result.to, next.result.to) ||
+        std::ranges::any_of(next.stored, [&](const auto& each) {
+            const auto found = std::ranges::find(before.stored, each.first, &std::pair<loan, loans>::first);
+            return found == before.stored.end() || grows(found->second, each.second);
+        });
+}
 
 // Whether a call passes an argument to a parameter that may change it.
 auto changes(passing value) -> bool { return value == passing::inout || value == passing::out || value == passing::move; }
@@ -267,7 +302,8 @@ public:
 
     view_analysis(view_inputs& inputs, context_id context, summary* summarizing)
         : in_{inputs}, scopes_{inputs.input.scopes}, code_{*inputs.input.types, context}, summary_{summarizing},
-          escaping_store_{inputs.input.options.check_escaping_store} {}
+          escaping_store_{inputs.input.options.check_escaping_store},
+          view_captures_{inputs.input.options.view_capture_warnings} {}
 
     auto join(const facts& before, const std::vector<const path*>& paths) const -> facts {
         auto locals = std::vector<flow::path_locals<view_local>>{};
@@ -543,6 +579,10 @@ public:
             close_scope({}, ended, true, context);
         }
         for (const auto& each : facts.escapes) {
+            if (each.value.view != nullptr && !ends_with_function(each.value, facts)) {
+                report_view_captures({each.value}, facts, each.at, context);
+                continue;
+            }
             const auto& name = each.value.root->name;
             if (!first_report(each.value.root, each.at, "escaping-borrow", context)) continue;
             context.diagnostics->push_back({"escaping-borrow", severity_of(each.value), each.at,
@@ -592,6 +632,9 @@ private:
     typed_detail::code_facts code_;
     summary* summary_;
     bool escaping_store_ = false;
+    bool view_captures_ = false;
+    // Rounds after which recursive functions are left unknown.
+    static constexpr auto rounds_limit = 8;
     // The function analyzed, for its result's form in a summary.
     const ir_declaration* function_ = nullptr;
     std::set<std::tuple<const scope_model::entry*, std::uint32_t, std::uint32_t, std::string_view>> reported_;
@@ -653,12 +696,12 @@ private:
         std::string_view op;
     };
 
-    // The state of reading one text.
     // How an operand is read: wholly, or only for a part of it that is not
     // a borrow, `h.count`, or for a call whose result borrows nothing and
     // that reads nothing past a borrow the holder holds, `views.size()`.
     enum class use : std::uint8_t { whole, field, call };
 
+    // The state of reading one text.
     struct reading final {
         path& state;
         const view_context& context;
@@ -1508,33 +1551,79 @@ private:
 
     // The summary of `function` in `context`, called as `callee`.
     auto summary_of(const ir_declaration& function, context_id context, const callee_info& callee) -> const summary& {
-        const auto key = std::pair{&function, context};
-        if (const auto made = in_.summaries.find(key); made != in_.summaries.end()) return made->second;
-        // Unknown while it is made, for a recursive call.
-        in_.summaries.emplace(key, summary{});
-        auto result = summary{};
+        auto& entry = in_.summaries[std::pair{&function, context}];
+        if (entry.state != summary::stage::stale) {
+            in_.lowest = std::min(in_.lowest, entry.order);
+            return entry;
+        }
+        entry.state = summary::stage::made;
+        auto empty = summary{};
         const auto& parameters = function.parameters;
         const auto closure = is_function_expression_name(function.name);
         const auto member = closure || (!parameters.empty() && is_this_parameter(parameters.front()));
         if (!has_body(function) || function.is_generated || member != callee.object.has_value() ||
             std::ranges::any_of(parameters.begin(), parameters.end() - (parameters.empty() ? 0 : 1),
                                 [](const parameter& value) { return value.is_variadic; })) {
-            return in_.summaries[key];
+            return entry;
         }
         for (const auto& value : parameters) {
             if (is_this_parameter(value)) continue;
-            result.parameters.push_back(scopes_.declared_as(value));
+            empty.parameters.push_back(scopes_.declared_as(value));
         }
-        result.pack = !parameters.empty() && parameters.back().is_variadic;
-        if (result.pack ? callee.parameters.size() + 1 < result.parameters.size()
-                        : result.parameters.size() != callee.parameters.size()) {
-            return in_.summaries[key];
+        empty.pack = !parameters.empty() && parameters.back().is_variadic;
+        if (empty.pack ? callee.parameters.size() + 1 < empty.parameters.size()
+                       : empty.parameters.size() != callee.parameters.size()) {
+            return entry;
         }
-        result.expression = find_function_expression(in_.input.program.function_expressions, function.name);
-        if (result.expression != nullptr) {
-            for (const auto& capture : result.expression->captures) result.captures.push_back(scopes_.declared_as(capture));
+        empty.expression = find_function_expression(in_.input.program.function_expressions, function.name);
+        if (empty.expression != nullptr) {
+            for (const auto& capture : empty.expression->captures) empty.captures.push_back(scopes_.declared_as(capture));
         }
-        result.known = true;
+        empty.known = true;
+        empty.state = summary::stage::active;
+        empty.order = in_.active++;
+        // A stale one starts from what the round before found.
+        if (!entry.known) entry = empty;
+        entry.state = summary::stage::active;
+        entry.order = empty.order;
+        const auto lowest = in_.lowest;
+        const auto grew = in_.grew;
+        const auto first = in_.provisional.size();
+        for (auto round = 0;; ++round) {
+            in_.lowest = summary::none;
+            in_.grew = false;
+            auto next = summarized(function, context, empty);
+            in_.grew = in_.grew || grows(entry, next);
+            entry = std::move(next);
+            // Made again with the active one it calls, or complete.
+            if (in_.lowest < entry.order || in_.lowest == summary::none || !in_.grew) break;
+            const auto together = std::span{in_.provisional}.subspan(first);
+            if (round == rounds_limit) {
+                for (auto* each : together) each->known = false;
+                entry.known = false;
+                break;
+            }
+            for (auto* each : together) each->state = summary::stage::stale;
+            in_.provisional.resize(first);
+        }
+        --in_.active;
+        const auto recursive = in_.lowest < entry.order;
+        entry.order = recursive ? in_.lowest : summary::none;
+        if (recursive) {
+            in_.provisional.push_back(&entry);
+        }
+        else {
+            for (auto* each : std::span{in_.provisional}.subspan(first)) each->order = summary::none;
+            in_.provisional.resize(first);
+        }
+        in_.lowest = recursive ? std::min(lowest, in_.lowest) : lowest;
+        in_.grew = grew || (recursive && in_.grew);
+        entry.state = summary::stage::made;
+        return entry;
+    }
+
+    // What the body of `function` says, added to `result`, which has its parameters.
+    [[nodiscard]] auto summarized(const ir_declaration& function, context_id context, summary result) const -> summary {
         auto analysis = view_analysis{in_, context, &result};
         analysis.set_function(function);
         auto walk = view_analysis::walk{analysis, scopes_};
@@ -1548,8 +1637,7 @@ private:
         else {
             walk.analyze_body(function.function_statements->statements, state, run, function.span);
         }
-        in_.summaries[key] = std::move(result);
-        return in_.summaries[key];
+        return result;
     }
 
     // `value`, a loan of a summarized function, as the caller's loans:
@@ -1615,7 +1703,7 @@ private:
         return !(type && code_.info(*type).declaration);
     }
 
-    // Whether `node` is a function expression, whose type the facts do not give.
+    // Whether `node` is a function expression, for which the facts have no type.
     [[nodiscard]] static auto closure(const expression_text& text, const expression& node) -> bool {
         const auto& written = ungrouped(text.tokens, node);
         return written.kind == expression_kind::name && written.last == written.first + 1 &&
@@ -2049,10 +2137,16 @@ private:
         if (summary_ != nullptr || !escaping_store_) return;
         auto& facts = reader.state.facts;
         const auto part = std::ranges::find_if(parts, [&](const loan& value) { return outlives_function(value, facts); });
-        const auto value = first_shown(values, [&](const loan& found) { return ends_with_function(found, facts); });
-        if (part == parts.end() || value == values.end()) return;
-        auto stored = escape{*part, *value, reader.statement};
-        if (std::ranges::find(facts.escapes, stored) == facts.escapes.end()) facts.escapes.push_back(std::move(stored));
+        if (part == parts.end()) return;
+        const auto keep = [&](const loan& value) {
+            auto stored = escape{*part, value, reader.statement};
+            if (std::ranges::find(facts.escapes, stored) == facts.escapes.end()) facts.escapes.push_back(std::move(stored));
+        };
+        const auto ending = first_shown(values, [&](const loan& found) { return ends_with_function(found, facts); });
+        if (ending != values.end()) keep(*ending);
+        for (const auto& value : values) {
+            if (value.view != nullptr && !ends_with_function(value, facts)) keep(value);
+        }
     }
 
     // A store into `parts` that outlive the function, or into what they
@@ -2090,6 +2184,9 @@ private:
         const auto& held = list ? made : returned.to;
         if (declared || (type && code_.info(*type).may_refer)) outliving(made, reader.statement, reader.context);
         if (!list && (type ? !code_.info(*type).may_refer && !frame_of(text, node, returned) : !closure(text, node))) return;
+        // What a call of the function expression returns is not one that holds the view.
+        const auto pointer = copies_view(text, node) || (type && code_.info(*type).pointee);
+        if (!within && !pointer) report_view_captures(held, facts, reader.statement, reader.context);
         const auto value = first_shown(held, [&](const loan& found) {
             return ends_with_function(found, facts) &&
                 (!within || (within->begin <= found.root->span.begin && found.root->span.end <= within->end));
@@ -2732,6 +2829,34 @@ private:
         }
     }
 
+    // Whether `node` is a `std::string_view` or `std::span`, a copy of which
+    // `to_owned` makes of what it refers to.
+    [[nodiscard]] auto copies_view(const expression_text& text, const expression& node) const -> bool {
+        const auto type = code_.type_of(text, node);
+        const auto declaration = type ? code_.info(*type).declaration : std::nullopt;
+        if (!declaration) return false;
+        const auto name = name_of(*declaration);
+        return name == "std::basic_string_view" || name == "std::span";
+    }
+
+    // Reports the captures of a caller's view (`view-capture`) in `values`,
+    // which a function expression that outlives the function holds.
+    auto report_view_captures(const loans& values, const facts& facts, source_span statement, const view_context& context)
+        -> void {
+        for (const auto& value : values) {
+            if (value.view == nullptr || ends_with_function(value, facts)) continue;
+            const auto& text = *value.view;
+            const auto& node = *typed_detail::whole(text);
+            const auto at = source_span{token_at(text, node.first, statement).begin,
+                                        token_at(text, node.last - 1, statement).end};
+            if (!first_report(nullptr, at, "view-capture", context)) continue;
+            const auto written = typed_detail::written(text, node);
+            context.diagnostics->push_back({"view-capture", diagnostic_severity::warning, at,
+                "this capture copies the view '" + written + "' but not what it refers to, which the caller must keep as "
+                "long as the function expression - write 'to_owned(" + written + ")$' to capture a copy of that"});
+        }
+    }
+
     // A function expression: its closure's borrows refer into what the
     // values of its captures do, which `closures_` keeps for each capture,
     // then for `this` when its body names it.
@@ -2752,6 +2877,11 @@ private:
             if (const auto& written = ungrouped(tree.tokens, *whole);
                 written.kind == expression_kind::postfix && tree.tokens[written.op].text == "&") {
                 for (auto& each : value) each.captured = true;
+            }
+            else if (view_captures_ && summary_ == nullptr && copies_view(tree, *whole)) {
+                for (auto& each : value) {
+                    if (each.root->declared_parameter != nullptr && !each.kept && !each.returned) each.view = &tree;
+                }
             }
             add(captures[index], lasting(value));
             add(result.to, value);

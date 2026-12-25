@@ -311,9 +311,9 @@ std::basic_string_view::basic_string_view([[clang::lifetimebound]] _*)
 std::basic_string_view::basic_string_view([[clang::lifetimebound]] _*, _)
 std::span::span([[clang::lifetimebound]] _(&)[_])
 
-# A container keeps a pointer or a view it is given to insert: each reference
-# parameter to a pointer or a gsl::Pointer class of these members, and of
-# the insertions above that carry the same marking, is
+# A container keeps what it is given to insert refers into: each reference
+# parameter of these members, and of the insertions above that carry the same
+# marking, to a pointer, a view or another type that may refer is
 # clang::lifetime_capture_by(this), and a forwarding parameter, as each of
 # an emplace's arguments, is one its element is made from. Clang infers the
 # marking for insert, insert_or_assign, push, push_front, push_back and

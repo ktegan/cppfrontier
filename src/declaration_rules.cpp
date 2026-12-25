@@ -145,7 +145,10 @@ auto check_declared_names(const ir_program& program, bool checked_arithmetic,
         }
     };
     for (const auto& declared : program.symbols) {
-        reserve(declared.name, declared.span);
+        // `to_owned(x)` calls a member function `to_owned` of `x`.
+        const auto customizes = declared.name == "to_owned" && declared.kind == declaration_kind::function &&
+            declared.parent != invalid_symbol && program.symbols[declared.parent - 1].kind == declaration_kind::type;
+        if (!customizes) reserve(declared.name, declared.span);
         if (declared.kind == declaration_kind::type ||
             (declared.kind == declaration_kind::namespace_node &&
              declared.parent != invalid_symbol)) {

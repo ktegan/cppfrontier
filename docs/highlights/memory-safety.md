@@ -52,6 +52,45 @@ view into its argument, so it follows `word` back to `title`. It knows that
 valid across that line. It also follows calls into Cpp1 functions whose bodies
 it can see, and knows the standard library's rules.
 
+## Function expressions and threads
+
+A function expression borrows what it captures, so it is followed like any
+other borrow, through functions that return one, templates, `std::function`
+and threads:
+
+```cpp
+#include <functional>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+greeter: (name: std::string_view) -> _ =
+    :() = { std::cout << "hello " << name$ << "\n"; };
+
+main: () = {
+    hello := greeter(std::string("Ada"));   // the string ends here
+    hello();
+
+    threads: std::vector<std::jthread> = ();
+    {
+        text: std::string = "working";
+        _ = threads.emplace_back(:() = { std::cout << text&$*; });
+    }                                       // text ends, the thread may not have
+}
+```
+
+```
+12:22: error: this expression makes a temporary std::string, which this view or pointer would outlive - store it in a local first
+17:9: error: threads, which runs until it is joined or ends, refers into text, declared on line 17, whose scope has ended - join it before that, or declare text before threads
+```
+
+Changing a parameter from `std::string` to `std::string_view` is a common way
+to get the first mistake. Writing `to_owned(name)$` captures a copy of the
+text whichever of the two `name` is, and `-view-capture-warnings` points out
+the captures that need it.
+
 ## Moves
 
 Cpp2 moves a name by itself at its last use. When you write `move x`

@@ -56,8 +56,8 @@ struct borrow_marks final {
     // the object keeps a borrow of the argument.
     std::vector<std::size_t> captured;
     // `clang::lifetime_capture_by(this)` on the function, which only a rule
-    // writes: each reference parameter to a pointer or a `gsl::Pointer`
-    // class is so marked, unless the source marks a parameter.
+    // writes: each reference parameter to a type that may refer into another
+    // object is so marked, unless the source marks a parameter.
     bool captures = false;
     // `cpp2::takes_ownership` on a parameter: the function ends the lifetime
     // of what its pointer argument points to, now or through the owner it

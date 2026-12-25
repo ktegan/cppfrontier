@@ -221,7 +221,7 @@ with `==`.
 ## Safety checks
 
 The checks below are typed checks (`src/check/operand_types.cpp`,
-`src/check/pointer_checks.cpp`, `src/check/dangling_views.cpp`,
+`src/check/pointer_checks.cpp`, `src/invalidated_view.cpp`,
 `check_returned_views` in `src/check/dangling.cpp`): they read the type Clang gives each operand,
 in each instantiation of a template, so they are exact where Clang binds the
 operand and silent where it does not, as in a dependent expression that no
@@ -252,7 +252,7 @@ of the translator's own.
   other than in an initialization, and an integer to a narrower one with
   `-experiment=integer-narrowing`.
 - **Temporaries held by views.** `dangling-view` (LANGUAGE.md) is a typed
-  check (`src/check/dangling_views.cpp`) that reads, in each
+  check (`src/invalidated_view.cpp`) that reads, in each
   instantiation, the type and value category Clang gives each expression,
   the function each call resolves to with its `[[clang::lifetimebound]]`
   parameters and object (`callee_info`), and what the binder finds of each

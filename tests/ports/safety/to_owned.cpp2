@@ -1,0 +1,33 @@
+// `to_owned(x)` copies what a view refers to; anything else is copied as it is.
+note: type = {
+    text: std::string;
+    operator=: (out this, t: std::string) = { text = t; }
+    to_owned: (this) -> std::string = "note " + text;
+}
+
+later: (name: std::string_view) -> _ = :() -> std::string = to_owned(name)$;
+later_string: (name: std::string) -> _ = :() -> std::string = to_owned(name)$;
+later_any: <T> (name: T) -> _ = :() -> size_t = to_owned(name)$.size();
+
+main: () = {
+    f := later(std::string("a view of a temporary string"));
+    std::cout << f() << "\n";
+    g := later_string("a string");
+    std::cout << g() << "\n";
+
+    v: std::vector = (1, 2, 3);
+    all: std::span<int> = v;
+    copy := all.to_owned();
+    v[0] = 9;
+    std::cout << copy[0] << copy.size() << "\n";
+
+    std::cout << later_any(all)() << later_any(v)() << later_any(std::string_view("four"))() << "\n";
+
+    literal := to_owned("text");
+    literal += "!";
+    std::cout << literal << "\n";
+
+    n: note = ("one");
+    std::cout << to_owned(n) << "\n";
+    std::cout << to_owned(42) << "\n";
+}

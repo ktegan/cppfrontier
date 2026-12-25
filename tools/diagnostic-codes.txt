@@ -94,7 +94,7 @@ cpp1-typename the Cpp1 `typename` disambiguator
 cpp2-after-cpp1 a Cpp2 declaration after Cpp1 code on its line
 dangling-capture a function expression, returned or stored where it outlives the function, that captures the address of, an iterator into, or a view into, an object the function owns
 dangling-reference (Clang) a reference initialized from a temporary
-dangling-view a view or pointer that outlives the temporary it refers to
+dangling-view a view, pointer or holder of one, as a function expression, that outlives the temporary it refers to
 data-member-template a data member with template parameters
 decision-round-bound (Clang) a translation whose decision round reached its bound of parses, lowered with every last use unmoved and every function expression `mutable` that may change a capture
 deduced-base a deduced base type
@@ -553,6 +553,7 @@ value-deleted-copy a @value or @copyable type that deletes its copy functions
 value-non-public-special-member a @value type with a non-public destructor or default constructor
 value-partially-copyable a type with a copy constructor and move `operator=` but no copy assignment
 value-protected-or-virtual a @value type with a protected or virtual function
+view-capture (-view-capture-warnings) an escaping function expression that captures a caller's view by value, which copies the view and not what it refers to
 virtual-constructor a constructor declared `virtual`, `override` or `final`
 virtual-deduced-return a virtual function with a deduced return type
 virtual-named-returns a virtual function with named return values

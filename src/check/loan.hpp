@@ -37,6 +37,9 @@ struct loan final {
     std::uint8_t handled = 0;
     // A borrow that a function expression's capture of an address, `x&$`, holds.
     bool captured = false;
+    // The by-value capture, `x$`, of a parameter's view that holds it, with
+    // `-view-capture-warnings`.
+    const expression_text* view = nullptr;
     // A borrow only assumed kept, by a constructor whose body says nothing of
     // what it stores (`kept`), or, `returned`, by a call's result, or,
     // `stored`, by what a call may store into, of a call that runs no body
@@ -54,7 +57,7 @@ struct loan final {
     bool operator==(const loan& other) const {
         return root == other.root && path == other.path && level == other.level && position == other.position &&
             referent == other.referent && placed == other.placed && handled == other.handled &&
-            captured == other.captured && running == other.running && frame == other.frame;
+            captured == other.captured && view == other.view && running == other.running && frame == other.frame;
     }
 };
 using loans = std::vector<loan>;

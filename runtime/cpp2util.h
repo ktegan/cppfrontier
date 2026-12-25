@@ -523,6 +523,56 @@ constexpr auto unchecked_cast( X&& x ) noexcept
 
 //-----------------------------------------------------------------------
 //
+//  to_owned(x): a copy of x that owns what x refers to: the std::string of
+//  a std::string_view or character array, the std::vector of a std::span,
+//  what x.to_owned() returns where x has one, and otherwise a copy of x
+//
+//-----------------------------------------------------------------------
+//
+namespace impl {
+
+template <typename C, typename Traits>
+constexpr auto owned( std::basic_string_view<C, Traits> const& x ) {
+    return std::basic_string<C, Traits>(x);
+}
+
+template <typename T, std::size_t N>
+constexpr auto owned( std::span<T, N> const& x ) {
+    return std::vector<std::remove_cv_t<T>>(x.begin(), x.end());
+}
+
+template <typename T, std::size_t N>
+constexpr auto owned( T const (&x)[N] ) {
+    if constexpr (
+        std::is_same_v<T, char> || std::is_same_v<T, wchar_t> || std::is_same_v<T, char8_t>
+        || std::is_same_v<T, char16_t> || std::is_same_v<T, char32_t>
+        )
+    {
+        return std::basic_string<T>(x);
+    }
+    else {
+        return std::to_array(x);
+    }
+}
+
+}
+
+template <typename X>
+[[nodiscard]] constexpr auto to_owned( X&& x ) {
+    if constexpr (requires { CPP2_FORWARD(x).to_owned(); }) {
+        return CPP2_FORWARD(x).to_owned();
+    }
+    else if constexpr (requires { impl::owned(x); }) {
+        return impl::owned(x);
+    }
+    else {
+        return std::remove_cvref_t<X>(CPP2_FORWARD(x));
+    }
+}
+
+
+//-----------------------------------------------------------------------
+//
 //  contract_group
 //
 //-----------------------------------------------------------------------

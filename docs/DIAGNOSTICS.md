@@ -106,7 +106,7 @@ that caused it.
 | `cpp2-after-cpp1` | a Cpp2 declaration after Cpp1 code on its line | [LANGUAGE.md, Mixed files](LANGUAGE.md#mixed-files): Declaration ends |
 | `dangling-capture` | a function expression, returned or stored where it outlives the function, that captures the address of, an iterator into, or a view into, an object the function owns | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Escaping captures |
 | `dangling-reference` | (Clang) a reference initialized from a temporary |  |
-| `dangling-view` | a view or pointer that outlives the temporary it refers to | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Returned addresses |
+| `dangling-view` | a view, pointer or holder of one, as a function expression, that outlives the temporary it refers to | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Returned addresses |
 | `data-member-template` | a data member with template parameters | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Templates |
 | `decision-round-bound` | (Clang) a translation whose decision round reached its bound of parses, lowered with every last use unmoved and every function expression `mutable` that may change a capture | [LANGUAGE.md, Moves and last use](LANGUAGE.md#moves-and-last-use): Reference parameters |
 | `deduced-base` | a deduced base type |  |
@@ -565,6 +565,7 @@ that caused it.
 | `value-non-public-special-member` | a @value type with a non-public destructor or default constructor | [LANGUAGE.md, Metafunctions](LANGUAGE.md#metafunctions): `@basic_value` and `@value` |
 | `value-partially-copyable` | a type with a copy constructor and move `operator=` but no copy assignment | [LANGUAGE.md, Types](LANGUAGE.md#types): Generated assignments |
 | `value-protected-or-virtual` | a @value type with a protected or virtual function |  |
+| `view-capture` | (-view-capture-warnings) an escaping function expression that captures a caller's view by value, which copies the view and not what it refers to | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Escaping captures |
 | `virtual-constructor` | a constructor declared `virtual`, `override` or `final` |  |
 | `virtual-deduced-return` | a virtual function with a deduced return type | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Virtual functions |
 | `virtual-named-returns` | a virtual function with named return values | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Virtual functions |

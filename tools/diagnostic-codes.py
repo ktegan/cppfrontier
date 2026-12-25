@@ -31,7 +31,7 @@ type-operators
 clean-cpp1 emit-cppfront-info fno-exceptions fno-rtti format-colon-errors import-std
 include-std line-paths no-comparison-checks no-div-zero-checks no-null-checks
 no-subscript-checks translate-only no-default-borrow-rules no-invalidated-view
-no-escaping-store no-use-after-move upstream-warnings library-hardening
+no-escaping-store no-use-after-move upstream-warnings view-capture-warnings library-hardening
 content-length cppfrontier-watch-headers utf-16
 consumed-capture linear-overwritten moved-use same-statement
 returned-views inspect-exhaustiveness inspect-patterns object-names operand-types pointer-safety try-return-type

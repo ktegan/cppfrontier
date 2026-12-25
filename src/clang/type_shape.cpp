@@ -164,8 +164,8 @@ auto type_shape::marks(const NamedDecl* declaration, const CXXRecordDecl* object
         }
     }
     // `clang::lifetime_capture_by(this)` on the function: on each reference
-    // parameter to a pointer or a `gsl::Pointer` class, unless the source
-    // marks a parameter.
+    // parameter to a type that may refer into another object, unless the
+    // source marks a parameter.
     if (function && result.captures &&
         std::ranges::none_of(function->parameters(), [](const ParmVarDecl* parameter) {
             return written_attribute<LifetimeCaptureByAttr>(parameter) != nullptr;
@@ -173,11 +173,7 @@ auto type_shape::marks(const NamedDecl* declaration, const CXXRecordDecl* object
         for (unsigned index = 0; index < function->getNumParams(); ++index) {
             const auto type = function->getParamDecl(index)->getType();
             if (!type->isReferenceType()) continue;
-            const auto referred = type.getNonReferenceType();
-            const auto* class_type = referred->getAsCXXRecordDecl();
-            if (referred->isPointerType() || (class_type && attribute(class_type) == gsl_category::pointer)) {
-                result.captured.push_back(index);
-            }
+            if (refers(type.getNonReferenceType(), true)) result.captured.push_back(index);
         }
     }
     marks_.emplace(std::pair{declaration, object}, result);

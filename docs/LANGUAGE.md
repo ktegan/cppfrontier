@@ -49,7 +49,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   everywhere, in the experiments' declarations as well.
 - **Reserved names.** Names beginning with `__cpp2_` belong to the translator
   (`reserved-name`), and so does declaring `cpp2_<name>` for a name of the
-  escape set, such as `cpp2_class`, the Cpp1 spelling of `__identifier__class`. The runtime support names (`unchecked_narrow` and the like, `finally`,
+  escape set, such as `cpp2_class`, the Cpp1 spelling of `__identifier__class`. The runtime support names (`unchecked_narrow` and the like, `to_owned`, `finally`,
   `cpp1_ref`, `cpp1_rvalue_ref`) cannot be declared
   (`reserved-support-name`): the translator qualifies them unconditionally,
   so a user declaration would give one spelling two meanings. For the same
@@ -1646,7 +1646,20 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`dangling_capture_error` port). The typed check follows what a function
   expression holds through others and through holders, as a returned
   closure that calls another, `return :() -> int = g$();`, which is
-  `escaping-borrow` (Safety checks, Invalidated borrows).
+  `escaping-borrow` (Safety checks, Invalidated borrows). A capture of a
+  view parameter, `name$` for `name: std::string_view`, copies the view and
+  not what it refers to, which the caller must keep as long as the function
+  expression; `to_owned(name)$` captures a copy of that. With
+  `-view-capture-warnings` such a capture in a function expression that is
+  returned, or stored where it outlives the function, is the warning
+  `view-capture` (`view_capture_warning` port).
+- **`to_owned(x)`**, or `x.to_owned()`, is a copy of `x` that refers to
+  nothing of `x`'s: a `std::string` of a `std::string_view` or a string
+  literal, a `std::vector` of a `std::span`, a `std::array` of another
+  array, what a member function `to_owned` of `x`'s type returns, and
+  otherwise a copy of `x`. So `to_owned(name)$` stays right when the type
+  of `name` changes between `std::string` and `std::string_view`, or is a
+  template's (`to_owned` port).
 
 ## Expressions
 
@@ -2236,99 +2249,36 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   Any other temporary is checked with the types and functions that Clang
   resolves, in each instantiation of a template (`dangling-view`), after
   Clang's check of the translation, also when it reports other errors; `-translate-only`
-  does not check it. A value stored past its full-expression cannot refer
-  into a temporary that it outlives: a local's or object's initializer, a
-  `copy` statement parameter (another holds the temporary it binds into),
-  an assignment `x = v`, a returned value of a
-  declared result type or of `-> _` or a deduced expression body, and the
-  element, key or mapped value that a standard container's `push_back`,
-  `push_front`, `push`, `insert`, `emplace`, `emplace_back`,
-  `emplace_front`, `emplace_hint`, `try_emplace`, `insert_or_assign` or a
-  map's `m[k]` stores (a map's `emplace` of a key and a mapped value; one
-  of other arguments, as `std::piecewise_construct` and two tuples, is not
-  checked). A type refers when it is a reference, a pointer to
-  an object or a `gsl::Pointer` class, by attribute or borrow rule, as
-  `std::string_view`, `std::span` and the iterators of the standard
-  containers; an owner, a `gsl::Owner` class or one P1179 infers to be
-  one ([invalidated-view](language/invalidated-view.md#inference)),
-  as a smart pointer, when a type argument refers or, for a handle, what
-  its `*` refers to does, and one inferred also when a data member or base
-  refers other than a pointer its user-provided destructor manages; a
-  standard class other than an iterator (a class with a member
-  `iterator_category`, or with a unary `*` and a `++`) or a range (with
-  `begin()` and `end()`) when a type argument refers; or another class
-  with such a data member or base, as `span_ref: @struct type = { s:
-  std::string_view; }`, a standard range view or a Cpp1 class with a
-  pointer member. A class marked `cpp2::erases`, as `std::function` and
-  `std::any` are by the default rules, holds a copy of a value of a type
-  it does not name: it does not refer, but what it is made from may. A
-  type holds what a view refers into when it is an owner, marked or
-  inferred, as a standard string or container, another standard class but
-  an iterator or a range, an array of objects, or a class with such a data
-  member or base. A value of a referring type refers into a temporary that holds
-  when it is:
-  - a construction or initialization of the type from the temporary, as
-    `x: std::string_view = mk()`, `std::string_view(mk())` or `c: cview =
-    mk()` for a Cpp1 class `cview` with a `const char*` member, unless the
-    type is declared in Cpp2, in the file or in an included `.h2` header,
-    and its constructor's parameter is not
-    `[[clang::lifetimebound]]`, or the temporary's type is the type or one
-    of its template arguments, as `w: std::variant<std::string,
-    std::string_view> = mk()`, which takes the string, or the type is a
-    standard class other than a view, which views only what a standard
-    string or container holds, also in a standard class of one, and copies
-    a value of a type among its own template arguments, so
-    `o: std::optional<std::string_view> = opt()` for an `opt: () ->
-    std::optional<std::string>` is checked but `std::tie(a, b) =
-    std::pair(v, 1)` and `return std::unexpected(e)` of an error type `E`
-    from a function `-> std::expected<std::vector<token>, E>` are not;
-  - a call's result that refers into an operand, by the rule of
-    [What a call's result refers into](language/invalidated-view.md#what-a-calls-result-refers-into):
-    an argument of a parameter, or the object of a member function, that
-    Clang's `[[clang::lifetimebound]]` marks, as `first_word(mk())` and
-    `mk().first_word()` for a Cpp1 `first_word(const std::string& s
-    [[clang::lifetimebound]])`; else what a Cpp1 callee's body returns, as
-    `.data()`, `.c_str()`, `.begin()`, `.value()`, `t[i]`, `t*`,
-    `std::min(a, b)` and `x as std::string_view` do but
-    `m.find(std::string(k))` does not; with no body known here, its object
-    and each argument it takes by reference or pointer or of a referring
-    type whose type can reach what the result refers to, so not the index
-    `0` of `unchecked_subscript(pp, 0)&` for a `pp: **char`, as a warning;
-    except the object of a
-    `std::shared_ptr` other than one that `std::make_shared`,
-    `std::allocate_shared` or `shared.new` makes, whose pointee others may
-    share; and, for a function declared in
-    Cpp2 in the file or in an included `.h2` header, into what its
-    returned values refer into among its object and its parameters'
-    arguments, in the callee's instantiation,
-    whatever its name: a `-> forward` result into the argument of a
-    reference parameter (`inout`, `move`, `forward`, or `in` where it
-    passes by reference) or into the object, through `this` or a data
-    member, that the returned object lives in, and a view or pointer result into what the
-    argument or object that it is made from holds or refers into, also
-    through a local view, another such call and each return, so
-    `first(mkv())&` for a `first: (v: std::vector<int>) -> forward const
-    int = v[0];`, `word(mk())` for a `word: (s: std::string) ->
-    std::string_view = s;` and `mkr().label()` for a member `label:
-    (this) -> std::string_view = name;` refer into the temporary, but
-    `mkr().at(s)` for a member `at: (this, s: std::string_view) ->
-    std::string_view = s;` does not (the `dangling_view_cpp2_*` ports);
-  - a data member `t.m` of the temporary, the address `x&` of what lives
-    in it, or `p*` of a pointer into it.
+  does not check it. A borrow stored past its full-expression cannot refer
+  into a temporary that it outlives. The borrow is any that the
+  invalidated borrows check follows (Safety checks): a view, a pointer, a
+  reference, a function expression that captures one, or a holder of any of
+  these. It is stored by an initializer of a local or object, a `copy`
+  statement parameter (another holds the temporary it binds into), an
+  assignment, a `return`, and a call that keeps it, as `v.push_back(x)` or
+  `m[k] = x`. What it refers into is what
+  [invalidated-view](language/invalidated-view.md) says: what a constructor
+  or a call keeps, and
+  [what a call's result refers into](language/invalidated-view.md#what-a-calls-result-refers-into),
+  from the markings, else the body, else, as a warning, the default for a
+  function with no body known here. The temporary may be written, `mk()`,
+  or made to convert an argument, as the `std::string` that a `"abc"` given
+  to a `const std::string&` parameter becomes.
 
   A reference refers into the temporary that an lvalue or xvalue lives in;
-  a prvalue that it binds lives as long as it does. A `std::any` holds a
-  copy of a view, which still refers. A list `(a, b)` stores each value in
-  an element of an aggregate, a `std::pair` or a `std::tuple`, in order, or
-  passes the values to a constructor. So `x: std::string_view = mk()`,
-  `p: * const char = mk().c_str()`, `d := first(mkv())&` for a Cpp1 `first(const std::vector<int>& v
-  [[clang::lifetimebound]]) -> const int&`,
+  a prvalue that it binds lives as long as it does. The object of a
+  `std::shared_ptr` may be shared by others, so a borrow of it is not
+  taken to end with the pointer, other than of one that `std::make_shared`,
+  `std::allocate_shared` or `shared.new` makes. So `x: std::string_view =
+  mk()`, `p: * const char = mk().c_str()`, `d := first(mkv())&` for a
+  `first: (v: std::vector<int>) -> forward const int = v[0];`,
   `views.push_back(line.substr(0, 3))` for a
   `std::vector<std::string_view>`, `p: std::pair<std::string_view, int> =
-  (mk(), 1)` and `r := mixed().c_str()` for a type `mixed` with a
-  `std::string` member are errors, but `p := mkview().data()` for a
-  `mkview: () -> span_ref`, `h := vs().front()` and `v := first(mkv())`
-  are not (the `dangling_view_*_error` ports).
+  (mk(), 1)` and `f := counter(mk())` for a `counter: (s: std::string) ->
+  _ = :() -> size_t = s&$*.size();` are errors, but `p := mkview().data()`
+  for a `mkview: () -> std::string_view`, `h := vs().front()` for a `vs: ()
+  -> std::vector<std::string>` and `v := first(mkv())`, which copy, are not
+  (the `dangling_view_*` ports).
   A string literal in an interpolation interpolates and is checked as one
   outside it, except that it may hold a `)$` with no `(`, as text:
   `(std::string(\")$\"))$` is `)$`.

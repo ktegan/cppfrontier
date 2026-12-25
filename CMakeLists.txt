@@ -325,6 +325,7 @@ add_executable(cppfrontier-tests
   tests/unit/emitter_test.cpp
   tests/unit/checked_arithmetic_test.cpp
   tests/unit/operand_types_test.cpp
+  tests/unit/closure_borrow_test.cpp
   tests/unit/dangling_view_test.cpp
   tests/unit/experiment_defer_test.cpp
   tests/unit/escaping_store_test.cpp

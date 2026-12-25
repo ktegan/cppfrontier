@@ -79,6 +79,10 @@ struct translation_options final {
     // `-upstream-warnings`: warns of code that upstream cppfront accepts too
     // and gives another meaning.
     bool upstream_warnings = false;
+    // `-view-capture-warnings`: with `check_invalidated_view`, warns of a
+    // function expression that outlives the function and captures a view that
+    // the caller passed by value, which copies the view alone.
+    bool view_capture_warnings = false;
     // Reads the standard library's borrow rules (runtime/borrow-rules.txt),
     // which every typed check reads; off with `-no-default-borrow-rules`.
     bool default_borrow_rules = true;

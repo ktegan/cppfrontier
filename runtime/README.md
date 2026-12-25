@@ -24,6 +24,8 @@ collected in `upstream.patch` for submission upstream, the rest in
   such as `std::flat_map`, whose random-access iterators upstream's check
   takes for a sequence's, so `m[5] = 1` on an empty map reports a bounds
   violation.
+- `to_owned(x)` copies `x` and what a `std::string_view` or `std::span`
+  refers to: a `std::string`, a `std::vector`, or a copy of `x`.
 - `unchecked_cast<T>(x)` falls back to `reinterpret_cast` when `static_cast`
   does not apply (between unrelated pointer types, or a pointer and an
   integer), so it is the one spelling for every type-unsafe cast

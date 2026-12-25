@@ -58,9 +58,10 @@ What does not:
   override is summarized as the union of its own body and its overriders'
   when the program defines all of them, as when its class is declared in
   the translated file rather than in a header that other code may
-  include. Otherwise, and for a function without a body here or a
-  recursive one, a call is taken to invalidate all its non-const
-  arguments;
+  include. Functions that call each other are summarized together, until
+  another reading of their bodies adds nothing. Otherwise, and for a
+  function without a body here, a call is taken to invalidate all its
+  non-const arguments;
 - what an attribute or a borrow rule (below) says a member keeps valid.
 
 A call of a virtual function runs only that function's body, in Cpp2 code
@@ -149,7 +150,8 @@ The check follows what each local holder's borrows refer into:
   default borrow rules write for the insertions of the standard containers;
 - a Cpp2 function that stores a borrow of its parameter into its object or
   another parameter, as `set: (inout this, p: *T) = { target = p; }`, from
-  its summary. An argument converted to a borrow parameter's type, as a
+  its summary, and a function expression that it returns or stores holds
+  what its captures do, `this` included. An argument converted to a borrow parameter's type, as a
   `std::string` given to `sv: std::string_view`, is a borrow of the
   argument made by that conversion, so what the function keeps or returns
   of `sv` refers into the string;
@@ -182,7 +184,14 @@ The check follows what each local holder's borrows refer into:
   Cpp1 call returns holds nothing of its operands. A copy of one that a
   callee stores, as `fs.push_back(f)` for an `in std::function` parameter
   `f`, holds what `f`'s value does, so `reg(fs, :() = x&$*;)` stores a
-  borrow of `x`.
+  borrow of `x`;
+- an object of a class marked `cpp2::runs`, as a `std::jthread`, a
+  `std::thread` or the `std::future` of a `std::async`: it uses what it
+  holds until it ends or a member marked `cpp2::finishes`, as `join` or
+  `get`, is called. So a change of `x`, or the end of its scope, between
+  `t: std::jthread = (:() = { use(x&$*); });` and the end of `t` is
+  reported with no later use of `t`. `t.detach()` stores what `t` holds
+  where it outlives the function (`cpp2::stores("global")`).
 
 A use of a holder after what its borrows refer into is invalidated is
 reported as a use of a borrow is, except where it uses none of them: a
@@ -428,7 +437,10 @@ borrow rules file (below) to a declaration whose header cannot change.
 | `cpp2::result("addresses")` | the result borrows an element's address, as a reference does | function | `CPP2_RESULT_ADDRESSES` |
 | `cpp2::result("none")` | the result borrows nothing | function | `CPP2_RESULT_NONE` |
 | `cpp2::stores("none")` | the function stores no borrow of an argument into another or its object | function | `CPP2_STORES_NONE` |
+| `cpp2::stores("global")` | the member hands what its object refers to to something that may use it for the rest of the program, as `std::thread::detach` does | member function | `CPP2_STORES_GLOBAL` |
 | `cpp2::erases` | the class holds a copy of a value of a type it does not name, as `std::function` does: it does not refer itself, but what it is made from may | class | `CPP2_ERASES` |
+| `cpp2::runs` | as `cpp2::erases`, and the object uses what that value refers to until it ends or a member marked `cpp2::finishes` is called, as a `std::jthread` does | class | `CPP2_RUNS` |
+| `cpp2::finishes` | after the call, an object of a class marked `cpp2::runs` uses nothing | member function | `CPP2_FINISHES` |
 | `cpp2::aliasing_index` | different indexes may name the same element, as in a ring buffer that indexes modulo its size | `operator[]` | `CPP2_ALIASING_INDEX` |
 | `clang::reinitializes` | the member gives its object a new value whatever the old one was; read by [`use-after-move`](use-after-move.md) | member function | |
 | `cpp2::reinitializes` | the function gives this argument a new value whatever the old one was; read by `use-after-move` | parameter | `CPP2_REINITIALIZES` |
@@ -492,8 +504,8 @@ class of the object a call is on, also where that class inherits the
 member: for `m.insert(x)` on a `std::flat_map` `m`, whose `insert`
 libstdc++ declares in a base, the rule `std::flat_map::insert` applies,
 before a rule naming the base's member. `clang::lifetime_capture_by(this)` on a
-member function marks each of its reference parameters to a pointer or a
-`gsl::Pointer` class, unless the source marks one of its parameters; a
+member function marks each of its reference parameters to a pointer, a view
+or another type that may refer into an object, as a function expression, unless the source marks one of its parameters; a
 forwarding parameter, `T&&` of the function template's own `T` or each
 parameter of a pack `Args&&...`, is one
 from whose argument the member makes an element of its object, so the
@@ -825,12 +837,11 @@ The check trusts that:
 - A Cpp1 body is followed through its pointers and references only: a
   view it makes, as `std::string_view(s)` stored into a namespace-scope
   container, and what a parameter taken by value refers into are not
-  followed, nor is a store by a Cpp1 function that forwards a pack to an
-  insertion, `put(v, s)` with `v.emplace_back(std::forward<A>(a)...)`.
-  A library constructor that stores through internal helpers, as
-  `std::tuple<int, std::string_view>(1, s)`, a
-  `std::variant<std::string_view, int>` made from `s`, `std::make_shared` or
-  `std::bind` with `std::ref`, keeps nothing the check sees.
+  followed.
+- Views copied from one container into another through iterators are not
+  followed: `k.insert(k.end(), w.begin(), w.end())`,
+  `std::vector(w.begin(), w.end())`, `k.assign(b, e)`, or `std::copy` into a
+  `std::back_inserter(k)`. A copy of the container, `k = w`, is.
 - A thrown value is checked against the innermost `try` block only: a
   borrow of a local of an outer `try` block thrown from an inner one that
   does not catch it, a rethrow `throw;`, a throw from a function
@@ -861,6 +872,14 @@ The check trusts that:
   `'s.push_back(c)' changes s, which the coroutine of the enclosing for
   loop over chars(s) reads - take that parameter of the coroutine by value,
   or change s after the loop`.
+- `dangling-view`: a borrow stored past its full-expression that refers
+  into a temporary of it (LANGUAGE.md, Lifetimes).
+- `view-capture`, a warning with `-view-capture-warnings` only: `this
+  capture copies the view 'name' but not what it refers to, which the caller
+  must keep as long as the function expression - write 'to_owned(name)$' to
+  capture a copy of that`, for a by-value capture of a parameter's
+  `std::string_view` or `std::span` by a function expression that the
+  function returns or stores where it outlives the function.
 
 The change is spelled as written. Each message ends with what to do:
 `- take p again after the change, or copy what it refers to before it`,

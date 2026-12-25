@@ -406,6 +406,16 @@ lib::release        cpp2::result("none") cpp2::invalidates
     CHECK(rules.find("lib::callback")->marks.erases);
     CHECK(rules.find("lib::callback")->marks.kind == cppfrontier::borrow_kind::owner);
     CHECK(cppfrontier::parse_borrow_rules("lib::callback cpp2::erases(\"all\")\n", "v.rules", rules));
+    CHECK_FALSE(cppfrontier::parse_borrow_rules(R"(lib::job cpp2::runs
+lib::job::wait cpp2::finishes
+lib::job::release cpp2::stores("global") cpp2::finishes
+)", "w.rules", rules));
+    CHECK(rules.find("lib::job")->marks.runs);
+    CHECK(rules.find("lib::job")->marks.erases);
+    CHECK(rules.find("lib::job::wait")->marks.finishes);
+    CHECK(rules.find("lib::job::release")->marks.finishes);
+    CHECK_FALSE(rules.find("lib::job::release")->marks.stores_nothing);
+    CHECK(cppfrontier::parse_borrow_rules("lib::job cpp2::runs(\"all\")\n", "x.rules", rules));
     CHECK(cppfrontier::rule_name("std::__cxx11::list<int, std::allocator<int>>::insert") == "std::list::insert");
     CHECK_FALSE(cppfrontier::parse_borrow_rules(R"(std::vector::push_back clang::lifetime_capture_by(this)
 lib::keep(_, [[clang::lifetime_capture_by(this)]] _)
@@ -2619,4 +2629,45 @@ main: () -> int = {
     CHECK(has(result, "invalidated-view", 27));
     CHECK(views(result).size() == 1);
     CHECK(has(result, "escaping-borrow", 19));
+}
+
+TEST_CASE("functions that call each other are summarized together", "[invalidated-view]") {
+    const auto result = translate(R"(expr: type = { public name: std::string_view = (); operator=: (out this) = { } }
+parser: type = {
+    i: int = 0;
+    operator=: (out this) = { }
+    a: (inout this) -> std::unique_ptr<expr> = {
+        i++;
+        if i > 3 { return b(); }
+        return std::make_unique<expr>();
+    }
+    b: (inout this) -> std::unique_ptr<expr> = {
+        l := a();
+        r := a();
+        _ = r;
+        return l;
+    }
+}
+wipe: (inout v: std::vector<int>, n: int) = { if n > 0 { wipe(v, n - 1); } else { v.clear(); } }
+quiet: (inout v: std::vector<int>, n: int) = { if n > 0 { quiet(v, n - 1); } v[0] = 1; }
+pick: (v: std::vector<int>, n: int) -> forward const int = { if n > 0 { return pick(v, n - 1); } return v[0]; }
+none: (v: std::vector<int>, n: int) -> *const int = { _ = v; if n > 0 { return none(v, n - 1); } return nullptr; }
+fill: (inout o: std::vector<std::string_view>, s: std::string, n: int) = { if n == 0 { o.push_back(s); return; } fill(o, s, n - 1); }
+// z is made from y before y, which x calls, is complete.
+x: (inout v: std::vector<int>, n: int) = { if n > 5 { y(v, n); } if n > 4 { z(v, n); } if n == 0 { v.clear(); } }
+y: (inout v: std::vector<int>, n: int) = { if n > 0 { x(v, n - 1); } }
+z: (inout v: std::vector<int>, n: int) = { y(v, n); }
+t_wipe: () = { v: std::vector = (1, 2); p := v[0]&; wipe(v, 1); std::cout << p*; }
+t_quiet: () = { v: std::vector = (1, 2); p := v[0]&; quiet(v, 1); std::cout << p*; }
+t_pick: () = { v: std::vector = (1, 2); p := pick(v, 1)&; v.push_back(1); std::cout << p*; }
+t_none: () = { v: std::vector = (1, 2); p := none(v, 1); v.push_back(1); std::cout << (p == nullptr); }
+t_fill: () = { o: std::vector<std::string_view> = (); s: std::string = "a"; fill(o, s, 2); s = s + s; std::cout << o[0]; }
+t_x: () = { v: std::vector = (1, 2); x(v, 1); std::cout << v.size(); }
+t_y: () = { v: std::vector = (1, 2); p := v[0]&; y(v, 1); std::cout << p*; }
+t_z: () = { v: std::vector = (1, 2); p := v[0]&; z(v, 1); std::cout << p*; }
+)");
+    INFO(Catch::rangeToString(views(result)));
+    CHECK(warned(result).empty());
+    for (const auto line : {26U, 28U, 30U, 32U, 33U}) CHECK(has(result, "invalidated-view", line));
+    CHECK(views(result).size() == 5);
 }

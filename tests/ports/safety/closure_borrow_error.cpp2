@@ -1,0 +1,35 @@
+// A function expression refers into what its captures do, wherever it goes:
+// through a deduced result, a template, a member that captures `this`, a
+// wrapper and a thread.
+// errors-from: clang
+// expect-error: (22,18): error: this expression makes a temporary std::string, which this view or pointer would outlive - store it in a local first
+// expect-error: (23,10): error: this expression makes a temporary widget, which this view or pointer would outlive - store it in a local first
+// expect-error: (34,32): error: c refers into s, which 's = "a longer string, which moves the characters"' on line 27 may invalidate
+// expect-error: (31,9): error: ts, which runs until it is joined or ends, refers into local, declared on line 31, whose scope has ended - join it before that, or declare local before ts
+#include <thread>
+
+counter: (s: std::string) -> _ = :() -> size_t = s&$*.size();
+viewer: (s: std::string_view) -> _ = :() -> size_t = s$.size();
+wrap: <F> (f: F) -> _ = :() -> size_t = f$() + 1;
+
+widget: type = {
+    name: std::string;
+    operator=: (out this, n: std::string) = { name = n; }
+    size: (this) -> _ = :() -> size_t = name&$*.size();
+}
+
+main: () = {
+    a := counter(std::string("temporary"));
+    b := widget("temporary").size();
+
+    s: std::string = "abc";
+    c := std::function<() -> size_t>(wrap(viewer(s)));
+    s = "a longer string, which moves the characters";
+
+    ts: std::vector<std::jthread> = ();
+    {
+        local: std::string = "x";
+        _ = ts.emplace_back(:() = { std::cout << local&$*; });
+    }
+    std::cout << a() << b() << c();
+}

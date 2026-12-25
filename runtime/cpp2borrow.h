@@ -42,7 +42,10 @@
 #define CPP2_ALIASING_INDEX [[cpp2::aliasing_index]]
 #define CPP2_TAKES_OWNERSHIP [[cpp2::takes_ownership]]
 #define CPP2_STORES_NONE [[cpp2::stores("none")]]
+#define CPP2_STORES_GLOBAL [[cpp2::stores("global")]]
 #define CPP2_ERASES [[cpp2::erases]]
+#define CPP2_RUNS [[cpp2::runs]]
+#define CPP2_FINISHES [[cpp2::finishes]]
 #define CPP2_REINITIALIZES [[cpp2::reinitializes]]
 #elif CPP2_BORROW_HAS(clang::annotate)
 #define CPP2_LIFETIME_CONST [[clang::annotate("gsl::lifetime_const")]]
@@ -56,7 +59,10 @@
 #define CPP2_ALIASING_INDEX [[clang::annotate("cpp2::aliasing_index")]]
 #define CPP2_TAKES_OWNERSHIP [[clang::annotate("cpp2::takes_ownership")]]
 #define CPP2_STORES_NONE [[clang::annotate("cpp2::stores(\"none\")")]]
+#define CPP2_STORES_GLOBAL [[clang::annotate("cpp2::stores(\"global\")")]]
 #define CPP2_ERASES [[clang::annotate("cpp2::erases")]]
+#define CPP2_RUNS [[clang::annotate("cpp2::runs")]]
+#define CPP2_FINISHES [[clang::annotate("cpp2::finishes")]]
 #define CPP2_REINITIALIZES [[clang::annotate("cpp2::reinitializes")]]
 #else
 #define CPP2_LIFETIME_CONST
@@ -70,7 +76,10 @@
 #define CPP2_ALIASING_INDEX
 #define CPP2_TAKES_OWNERSHIP
 #define CPP2_STORES_NONE
+#define CPP2_STORES_GLOBAL
 #define CPP2_ERASES
+#define CPP2_RUNS
+#define CPP2_FINISHES
 #define CPP2_REINITIALIZES
 #endif
 

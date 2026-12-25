@@ -17,7 +17,7 @@ constexpr std::array support_names{
     std::string_view{"unchecked_dereference"}, std::string_view{"unchecked_subscript"},
     std::string_view{"unchecked_offset"}, std::string_view{"unchecked_difference"},
     std::string_view{"finally"}, std::string_view{"cpp1_ref"},
-    std::string_view{"cpp1_rvalue_ref"},
+    std::string_view{"cpp1_rvalue_ref"}, std::string_view{"to_owned"},
 };
 
 // Support names of `-checked-arithmetic`.
