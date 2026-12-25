@@ -987,6 +987,11 @@ the Cpp1 compiler reports remains.
   `base-initialization-order`. Upstream emits it as a statement, which does
   not compile (`late_base_initialization_error` and
   `member_default_after_statement_error` ports).
+- A mention of a member in a written assignment, `operator=: (inout this,
+  that)`, after the member was set implicitly, from `that` or its default,
+  because the body does not begin with `m = v;`, is `member-already-set`;
+  upstream runs the statement, which finds the new value where the code
+  reads as if it found the old one (`member_already_set_error` port).
 - In a constructor's preconditions, their groups and flags included, and
   leading `member = value;` and
   `Base = value;` statements, and in a default member or base initializer, a

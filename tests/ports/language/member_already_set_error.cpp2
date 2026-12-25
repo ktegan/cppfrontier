@@ -1,0 +1,54 @@
+// A written assignment sets each member that the statements that begin its
+// body do not, from `that` or its default, before the next statement, so a
+// later mention of the member, which would no longer find the old value, is
+// an error, once for each member: in an interpolation, a nested block, a
+// function expression, through `this`, as a target, or in a leading statement.
+// A member kept by `m = _;` or set by a leading statement is not reported,
+// nor is a local of its name, a constructor or `this` whole.
+// expect-error: (24,30): error: 'id' was already set to 'that.id' before this statement, since the body does not begin with 'id = ...' - begin it with that, in declaration order, or with 'id = _;' to keep the old value
+// expect-error: (26,12): error: 'v' was already set to 'that.v' before this statement
+// expect-error: (26,20): error: 'name' was already set to 'that.name' before this statement
+// expect-error: (29,13): error: 'id' was already set to its default '0' before this statement
+// expect-error: (30,35): error: 'name' was already set to its default '"none"' before this statement
+// expect-error: (46,9): error: 'id' was already set to its default '0' before this statement
+#include <iostream>
+#include <string>
+
+handle: type = {
+    id: int = 0;
+    name: std::string = "none";
+    v: int = 3;
+    operator=: (out this, i: int) = { id = i; }
+    operator=: (out this, that) = { std::cout << "ctor (id)$\n"; id = 4; }
+    operator=: (inout this, that) = {
+        std::cout << "close (id)$\n";
+        id = that.id;
+        if v > 2 { this.name = "x"; }
+    }
+    operator=: (inout this, k: std::string) = {
+        v = id + 1;
+        f := :() = { std::cout << name; };
+        f();
+        id = 3;
+    }
+    operator=: (inout this, k: double) = {
+        id = _;
+        name = "n";
+        v = _;
+        std::cout << id << name << v;
+        name = "x";
+        this.show();
+    }
+    operator=: (inout this, k: float) = {
+        name: std::string = "local";
+        std::cout << name << "\n";
+        show();
+        this.id = 2;
+    }
+    show: (this) = std::cout << id << "\n";
+}
+main: () = {
+    a: handle = 1;
+    b: handle = 2;
+    a = b;
+}

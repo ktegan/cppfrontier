@@ -3553,7 +3553,15 @@ leaves open.
   A skipped `member = _;` or `Base = _;` takes the default initializer, also
   in the assignment generated from the constructor; one
   without a default initializer is `member-not-initialized`, since only a
-  written assignment (`inout this`) may leave a member as it is. An assignment, the
+  written assignment (`inout this`) may leave a member as it is. A written
+  assignment also sets each member that no leading statement sets, from
+  `that` or its default, before the next statement, so a later mention of
+  that member, to read or to set it, as `m`, `this.m` or in an
+  interpolation, is `member-already-set`: begin the body with `m = v;`, in
+  declaration order, or with `m = _;`, which keeps the old value for the
+  statements that follow, as one that closes a handle before replacing it.
+  `this` whole, a call of a member function and a base's member, which may
+  read such a member too, are not reported. An assignment, the
   one generated from `(out this, ...)` included, evaluates a default
   initializer in its body, as does a constructor for a base, for a member a
   helper holds or after its preconditions, so a parameter or template

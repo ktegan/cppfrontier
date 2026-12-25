@@ -461,6 +461,95 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
     });
 }
 
+// A written assignment, `operator=: (inout this, ...)`, sets each member that
+// no leading statement sets from `that` or its default initializer, before the
+// next leading statement or the rest of the body. A later mention of one, as
+// `m` or `this.m`, which would find the old value gone, is
+// `member-already-set`, once for each member. A whole `this`, a call of a
+// member function and a base's member, which may read one too, are not.
+auto check_implicitly_set_members(const ir_program& program, const scope_model& scopes,
+                                  std::vector<diagnostic>& diagnostics) -> void {
+    struct set_member final {
+        const ir_declaration::member_initializer* initializer;
+        const ir_declaration* member;
+        // Where the first statement after it is set begins.
+        source_position from;
+    };
+    auto lambdas = std::unordered_map<std::string_view, const ir_declaration*>{};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        if (is_function_expression_name(declaration.name)) lambdas.emplace(declaration.name, &declaration);
+    });
+    const auto before = [](source_position left, source_position right) {
+        return std::pair{left.line, left.column} < std::pair{right.line, right.column};
+    };
+    const auto check_function = [&](const ir_declaration& type, const ir_declaration& function) {
+        const auto& statements = function.function_statements->statements;
+        auto from = function.initializer_statements < statements.size()
+            ? std::optional{statements[function.initializer_statements]->span.begin} : std::nullopt;
+        const auto sources = initializer_sources{function};
+        auto set = std::vector<set_member>{};
+        for (const auto& initializer : function.that_assignments | std::views::reverse) {
+            if (const auto* source = sources.find(initializer)) from = source->span.begin;
+            else if (from && !initializer.is_base && !initializer.member.empty()) {
+                const auto member = std::ranges::find_if(type.members, [&](const ir_declaration& value) {
+                    return value.kind == declaration_kind::object && value.name == initializer.member;
+                });
+                if (member != type.members.end() && !member->is_generated && member->generated_by.empty()) {
+                    set.push_back({&initializer, &*member, *from});
+                }
+            }
+        }
+        if (set.empty()) return;
+        // `at` is the statement of the function that `text` is in.
+        auto check = std::function<void(const parsed_expression&, source_span, scope_point, source_position)>{};
+        check = [&](const parsed_expression& text, source_span span, scope_point point, source_position at) {
+            for (const auto& token : text.tree().tokens) {
+                const auto found = lambdas.find(token.text);
+                if (found == lambdas.end()) continue;
+                auto bodies = std::set<const function_body*>{};
+                visit_declaration_texts(*found->second, scopes,
+                    [&](const parsed_expression& inner, source_span inner_span, scope_point where) {
+                        check(inner, inner_span, where, at);
+                    }, bodies);
+            }
+            for_each_mention(text.tree(), scopes, [&](const mention& value) {
+                if (value.compile_time || value.function_name) return;
+                const auto* access = value.name() == "this" ? this_member(*value.text, value.token) : nullptr;
+                const auto* named = access == nullptr ? named_at(scopes, value.name(), point) : nullptr;
+                const auto found = std::ranges::find_if(set, [&](const set_member& earlier) {
+                    return !before(at, earlier.from) &&
+                        (access != nullptr
+                             ? value.text->tokens[access->children.back().first].text == earlier.member->name
+                             : named != nullptr && named->symbol == earlier.member->symbol);
+                });
+                if (found == set.end()) return;
+                const auto& name = found->member->name;
+                const auto from_that = that_parameter(function) != nullptr;
+                diagnostics.push_back({"member-already-set", diagnostic_severity::error,
+                    mention_span(text, value, span),
+                    "'" + name + "' was already set to " + (from_that ? "" : "its default ") + "'" +
+                        found->initializer->value + "' before this statement, since the body does not begin with '" +
+                        name + " = ...' - begin it with that, in declaration order, or with '" + name +
+                        " = _;' to keep the old value"});
+                set.erase(found);
+            }, &program.function_expressions);
+        };
+        auto bodies = std::set<const function_body*>{};
+        visit_declaration_texts(function, scopes,
+            [&](const parsed_expression& text, source_span span, scope_point point) {
+                check(text, span, point, span.begin);
+            }, bodies);
+    };
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& type) {
+        if (type.kind != declaration_kind::type) return;
+        for (const auto& function : type.members) {
+            if (is_assignment(function) && !function.is_generated && function.function_statements) {
+                check_function(type, function);
+            }
+        }
+    });
+}
+
 // Namespace-scope objects are initialized in the order they are declared, so
 // an initializer that reads one declared later, other than its address
 // `x&` or in a function expression's body, is `use-before-initialization`.

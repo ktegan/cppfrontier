@@ -1,0 +1,21 @@
+// cppfrontier: rejects a mention of a member that the assignment has already
+//   set from `that`, since the body does not begin by setting it.
+// upstream: prints `close 2`, not the old `close 1`: `id = that.id` runs
+//   before the first statement.
+// expect-error: 'id' was already set to 'that.id' before this statement
+// upstream-output: close 2
+#include <iostream>
+handle: type = {
+    id: int;
+    operator=: (out this, i: int) = { id = i; }
+    operator=: (out this, that) = { id = that.id; }
+    operator=: (inout this, that) = {
+        std::cout << "close (id)$\n";
+        id = that.id;
+    }
+}
+main: () = {
+    a: handle = 1;
+    b: handle = 2;
+    a = b;
+}

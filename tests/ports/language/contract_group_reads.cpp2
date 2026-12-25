@@ -14,7 +14,7 @@ box: type = {
     operator=: (out this, n: std::string) = { name = n; }
     operator=: (out this, move that) post<pick(that.name)*>(name.empty(), "move constructor") = { }
     operator=: (inout this, move that) = {
-        assert<pick(that.name)*>(name.empty(), "move assignment");
+        assert<pick(that.name)*>(false, "move assignment");
     }
 }
 

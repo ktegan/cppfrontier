@@ -979,6 +979,7 @@ constexpr rule independent_rules[] = {
     [](const rule_input& in, auto& out) { check_deferred_references(in.program, in.scopes, out); },
     [](const rule_input& in, auto& out) { check_deduced_lists(in.program, out); },
     [](const rule_input& in, auto& out) { check_member_reads(in.program, in.scopes, out); },
+    [](const rule_input& in, auto& out) { check_implicitly_set_members(in.program, in.scopes, out); },
     [](const rule_input& in, auto& out) { check_namespace_object_reads(in.program, in.scopes, out); },
     [](const rule_input& in, auto& out) { check_namespace_names(in.program, in.scopes, out); },
     [](const rule_input& in, auto& out) { check_comparisons(in.program, in.scopes, out); },

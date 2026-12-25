@@ -23,6 +23,8 @@ counter: type = {
         label = that.label;
     }
     operator=: (inout this, that) = {
+        value = _;
+        label = _;
         if this& == that& { return; }
         value = that.value;
         label = that.label + " copy";

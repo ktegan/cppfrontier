@@ -14,6 +14,8 @@ auto check_marked_arguments(const ir_program& program, const known_types& types,
                              std::vector<diagnostic>& diagnostics) -> void;
 auto check_member_reads(const ir_program& program, const scope_model& scopes,
                         std::vector<diagnostic>& diagnostics) -> void;
+auto check_implicitly_set_members(const ir_program& program, const scope_model& scopes,
+                                  std::vector<diagnostic>& diagnostics) -> void;
 auto check_namespace_object_reads(const ir_program& program, const scope_model& scopes,
                                   std::vector<diagnostic>& diagnostics) -> void;
 auto check_namespace_names(const ir_program& program, const scope_model& scopes,

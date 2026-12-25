@@ -31,7 +31,7 @@ F: type = {
     public fp: *(x: int) -> int = sq&;
     sq: (x: int) -> int = x * x;
     operator=: (out this, f: *(x: int) -> int) = { fp = f; }
-    operator=: (inout this, f: *(y: int) -> int) = { fp = f; n = 1; }
+    operator=: (inout this, f: *(y: int) -> int) = { n = 1; fp = f; }
 }
 cube: (x: int) -> int = x * x * x;
 main: () = {

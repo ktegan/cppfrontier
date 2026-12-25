@@ -17,6 +17,7 @@ widget: type = {
     }
     operator=: (inout this, that) = {
         name = that.name;
+        log = _;
         copied := :() -> std::string = "(that$.name)$ assigned";
         log = copied();
     }
