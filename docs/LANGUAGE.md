@@ -2436,6 +2436,16 @@ leaves open.
   `last_use_copied_error` port). A last use that refers to `x` and copies
   nothing, as an argument to a `T&` parameter, stays unmoved ("Reference
   parameters"), and the move of a type without a move constructor is its copy.
+- **An owner may end at its last mention.** A last use hands the object to a
+  parameter that takes one, so a lease or other guard may be released before
+  its scope ends; no name keeps it (`guard_name` upstream port). To keep it,
+  declare one that never changes `const`, `lease: const _ = make();`; make
+  one that does a `cpp2::guard`, `lease: cpp2::guard = (make());`, whose
+  value `lease*` is always an lvalue, so `f(lease*)` copies it, and which is
+  neither copied nor moved; or write `f(copy lease)` for one call. A
+  `cpp2::guard<T>` is also made from the arguments of a constructor of a `T`
+  that cannot be moved, `cpp2::guard<std::scoped_lock<std::mutex>> = (m)`
+  (`guard_object` and `guard_object_error` ports).
 - **Markers.** An argument marker `move`, `copy`,
   `out` or `forward` is followed by a name or a postfix chain from one,
   `f(move x.m)`; one followed by a value that names no object,
@@ -2465,9 +2475,8 @@ leaves open.
   whether `g(x)` moves does not depend on contract checking; a mention in
   the arguments of a call of a macro that a Cpp1 line of the file
   defines, `TWICE(s)` for `#define TWICE(x) (show(x), show(x))`, which may
-  evaluate it more than once (`macro_argument_last_use` port); a name
-  beginning with `guard`, which is neither moved nor forwarded, `forward`
-  parameters included; and a local or statement parameter of a standard
+  evaluate it more than once (`macro_argument_last_use` port);
+  and a local or statement parameter of a standard
   lock type (`std::unique_lock`, `std::shared_lock`, `std::lock_guard`,
   `std::scoped_lock`), written, constructed as `std::scoped_lock(m)` or
   named through a type alias, whose scope is its purpose, so `cv.wait(lock, pred)` passes the lock,
@@ -3239,7 +3248,9 @@ leaves open.
   takes the argument in an `inout` parameter, other than the `this` of a
   virtual function, which has no ref-qualifier, as `grow(x)` for
   `grow: (inout s: std::string)`, or one of the parameters from its
-  position on for a pack expansion `xs...`, also for a member path `grow(a.v)`
+  position on for a pack expansion `xs...`, and none returns a reference
+  (`-> forward`), through which the value may still be read
+  (`reference_result_last_use` port), also for a member path `grow(a.v)`
   of the name whose members have known types that are not references, the
   call is `inout-last-use`, which
   names the fix, `_ = x;` after the call, or in a returned value

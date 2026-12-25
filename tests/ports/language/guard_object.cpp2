@@ -1,0 +1,58 @@
+// `cpp2::guard<T>` (LANGUAGE.md "Moves and last use"): an object that stays
+// until the end of its scope, whose last use `g*` is an lvalue, copied by a
+// `copy` parameter. It is made from a `T`, which it deduces, or from the
+// arguments of a constructor of a `T` that cannot be moved, and `const` keeps
+// its value too. A name that begins with `guard` is moved as any other is.
+#include <iostream>
+#include <memory>
+#include <mutex>
+#include <string>
+lease: type = {
+    public n: int;
+    operator=: (out this, n_: int) = { n = n_; }
+    operator=: (move this) = { std::cout << "release (n)$\n"; }
+    hello: (this) = { std::cout << "hello (n)$\n"; }
+}
+note: (copy p: std::shared_ptr<lease>) = { _ = p; }
+read: (p: std::shared_ptr<lease>) = { std::cout << "read (p*.n)$\n"; }
+replace: (inout p: std::shared_ptr<lease>) = { p = std::make_shared<lease>(9); }
+deduced: () = {
+    held: cpp2::guard = (std::make_shared<lease>(1));
+    held* = std::make_shared<lease>(2);
+    held**.hello();
+    note(held*);
+    std::cout << "work\n";
+}
+changed: () = {
+    held: cpp2::guard<std::shared_ptr<lease>> = (std::make_shared<lease>(3));
+    replace(held*);
+    std::cout << "work\n";
+}
+immutable: () = {
+    held: const cpp2::guard = (std::make_shared<lease>(4));
+    read(held*);
+    std::cout << "work\n";
+}
+locked: () = {
+    m: std::mutex = ();
+    lock: cpp2::guard<std::scoped_lock<std::mutex>> = (m);
+    std::cout << "locked\n";
+}
+text: () = {
+    s: cpp2::guard<std::string> = "abc";
+    s* += "d";
+    std::cout << s* << "\n";
+}
+named: () = {
+    guard_held := std::make_shared<lease>(5);
+    note(guard_held);
+    std::cout << "work\n";
+}
+main: () = {
+    deduced();
+    changed();
+    immutable();
+    locked();
+    text();
+    named();
+}

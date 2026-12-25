@@ -36,6 +36,16 @@ public:
                           : candidates.all_bind(argument, inout));
     }
 
+    // Whether one of `candidates` returns a reference, through which the
+    // value that the call leaves in an argument may be read.
+    [[nodiscard]] static auto returns_reference(const call_candidates& candidates) -> bool {
+        return std::ranges::any_of(candidates.functions, [](const ir_declaration* function) {
+            const auto form = return_form_of(*function);
+            return form == return_form::declared_forwarding || form == return_form::deduced_forwarding ||
+                form == return_form::deduced_forwarding_ref;
+        });
+    }
+
     // Whether every candidate of the call that `value` is a whole argument
     // of, and at least one, takes it `move`, which binds only an rvalue, and
     // no unseen function may be called. The callee `f` of `f()` passes the

@@ -1,0 +1,25 @@
+// A last use passed `inout` to a function that returns a reference is no
+// `inout-last-use` (LANGUAGE.md "Reference parameters"): the value that the
+// call leaves in it may be read through the result.
+#include <iostream>
+#include <string>
+
+box: <T> type = {
+    value: T;
+    operator=: (out this, v: T) = { value = v; }
+    operator*: (inout this) -> forward T = value;
+    operator[]: (inout this, i: int) -> forward T = { _ = i; return value; }
+    at: (inout this, i: int) -> forward T = { _ = i; return value; }
+}
+grow: (inout s: std::string) -> forward std::string = { s += "!"; return s; }
+
+main: () = {
+    a: box<std::string> = ("a");
+    std::cout << a* << "\n";
+    b: box<int> = (2);
+    b[0] += 1;
+    c: box<int> = (3);
+    std::cout << c.at(0) << "\n";
+    s: std::string = "s";
+    std::cout << grow(s) << "\n";
+}

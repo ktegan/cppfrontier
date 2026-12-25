@@ -452,6 +452,9 @@ collected in `upstream.patch` for submission upstream, the rest in
   `last_use_move_only<H...>`, for a move-only argument a callee may copy,
   move, with a static assertion, `move-argument-held` or `move-only-held`,
   unless each owns. Upstream has none of these.
+- `guard<T>` holds a `T` until the end of its scope: neither copyable nor
+  movable, with an `operator*` that returns an lvalue also of an rvalue
+  guard, so no last use moves the `T` out of it.
 - With `CPP2_POISON_LAST_USE_MOVES`, a test-only mode of
   `tools/poison-last-use.sh`, `cpp2::impl::poison_move(x)` and
   `CPP2_POISON_FORWARD(x)`, which the script puts in place of the last-use

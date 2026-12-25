@@ -250,20 +250,6 @@ TEST_CASE("deduced function parameters pass by const reference", "[corpus][upstr
     CHECK(result.cpp1.find("auto print(auto const& x) -> void") != std::string::npos);
 }
 
-TEST_CASE("guard-prefixed locals remain ordinary objects without last-use moves", "[corpus][upstream][last-use]") {
-    const auto source = std::string{
-        "f: () = {\n"
-        "    guard_lock := 1;\n"
-        "    guard_scope := 2;\n"
-        "    use(guard_lock, guard_scope);\n"
-        "}\n"};
-    const auto result = cppfrontier::translator{}.translate_source(source);
-    INFO(result.cpp1);
-    CHECK(result.cpp1.find("auto guard_lock = 1;") != std::string::npos);
-    CHECK(result.cpp1.find("auto guard_scope = 2;") != std::string::npos);
-    CHECK(result.cpp1.find("cpp2::move") == std::string::npos);
-}
-
 TEST_CASE("guard-prefixed declarations and parameters are ordinary names", "[corpus][upstream][names][guard]") {
     const auto source = std::string{
         "guard_type: type = {\n"

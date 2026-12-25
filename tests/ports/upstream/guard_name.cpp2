@@ -1,0 +1,22 @@
+// cppfrontier: prints "released work". A name has no meaning of its own, so the
+//   last use of `guard_lease` moves it into `note`, which releases it;
+//   `cpp2::guard` keeps an object until its scope ends (`guard_object` port).
+// upstream: prints "work released". It never moves a local whose name begins
+//   with `guard`.
+// upstream-output: work released 
+#include <iostream>
+#include <memory>
+lease: type = {
+    operator=: (out this) = { }
+    operator=: (move this) = { std::cout << "released "; }
+}
+note: (copy held: std::shared_ptr<lease>) = { _ = held; }
+work: () = {
+    guard_lease := std::make_shared<lease>();
+    note(guard_lease);
+    std::cout << "work ";
+}
+main: () = {
+    work();
+    std::cout << "\n";
+}

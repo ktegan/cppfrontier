@@ -766,13 +766,12 @@ auto movable_kind(const parameter& value, const scope_model& scopes,
         ? last_use_kind::forward : last_use_kind::move;
 }
 
-// `guard`-prefixed names are never moved or forwarded; their destruction is their last use.
 auto movable_name(std::string_view name) -> bool {
-    return !name.empty() && name != "_" && name != "this" && !name.starts_with("guard");
+    return !name.empty() && name != "_" && name != "this";
 }
 
-// A local of a standard lock type is never moved or forwarded either: its
-// scope is its purpose.
+// A local of a standard lock type is never moved or forwarded: its scope is
+// its purpose.
 auto movable_local(const last_use_sources& sources, const scope_entry& entry,
                    std::string_view name) -> bool {
     return movable_name(name) && !sources.standard_lock(entry);

@@ -3214,7 +3214,6 @@ TEST_CASE("definite last uses of locals and parameters move or forward", "[last-
         "f: (copy a: int, move b: int, forward c: _, in d: int, inout e: int) = {\n"
         "    g(a); g(a); g(b); g(c); g(d); g(e);\n"
         "    x := 1; g(x);\n"
-        "    guard_y := 2; g(guard_y);\n"
         "    s: std::string = \"s\"; std::cout << \"(s)$\";\n"
         "}\n"
         "r: (copy p: int) -> int = { y := p; return y; }\n"
@@ -3226,10 +3225,9 @@ TEST_CASE("definite last uses of locals and parameters move or forward", "[last-
     CHECK(cpp1.find("g(d);") != std::string::npos);
     CHECK(cpp1.find("g(e);") != std::string::npos);
     CHECK(cpp1.find("g(cpp2::move(x));") != std::string::npos);
-    CHECK(cpp1.find("g(guard_y);") != std::string::npos);
     CHECK(cpp1.find("cpp2::to_string(CPP2_FORWARD(s))") != std::string::npos);
     // A returned local or parameter is left to Cpp1's implicit move.
-    CHECK(cpp1.find("auto y = cpp2::move(p);\n#line 8\n    return y;") != std::string::npos);
+    CHECK(cpp1.find("auto y = cpp2::move(p);\n#line 7\n    return y;") != std::string::npos);
     CHECK(cpp1.find("{ return p; }") != std::string::npos);
 }
 
@@ -4615,7 +4613,7 @@ TEST_CASE("last uses in loop conditions, next clauses and loop parameters", "[la
     CHECK(cpp1.find("cpp2::move(x)") == cpp1.rfind("cpp2::move(x)"));
 }
 
-TEST_CASE("last uses through pointers, lambdas and the guard prefix", "[last-use]") {
+TEST_CASE("last uses through pointers and lambdas", "[last-use]") {
     const auto cpp1 = last_use_output(
         "g: (x: _) = { }\n"
         "p1: (copy x: int) = { p := x&; g(p*); }\n"
@@ -4623,10 +4621,7 @@ TEST_CASE("last uses through pointers, lambdas and the guard prefix", "[last-use
         "l1: (copy x: std::string) = { l := :(y: std::string) = g(y); l(x); }\n"
         "l2: () = { l := :(copy y: std::string) = { g(y); g(y); }; l(\"a\"); }\n"
         "l3: () = { l := :(forward y) = g(y); l(1); }\n"
-        "gd: () = { guard := 1; g(guard); guard_lock := 2; g(guard_lock); guardian := 3; g(guardian); }\n"
-        "gc: (copy guard_x: std::string, move guard_y: std::string) = { g(guard_x); g(guard_y); }\n"
-        "gf: (forward guard_x: std::string) = { g(guard_x); }\n"
-        "u: () = { unguarded := 4; g(unguarded); }\n");
+        "gd: () = { guard := 1; g(guard); }\n");
     INFO(cpp1);
     CHECK(cpp1.find("auto p = &(x);\n#line 2\n"
                     "    g(*cpp2::impl::assert_not_null(cpp2::move(p)));") !=
@@ -4635,13 +4630,7 @@ TEST_CASE("last uses through pointers, lambdas and the guard prefix", "[last-use
     CHECK(cpp1.find("return g(y); };\n#line 4\n    cpp2::move(l)(CPP2_FORWARD(x));") != std::string::npos);
     CHECK(cpp1.find("g(y);\n#line 5\n    g(CPP2_FORWARD(y));") != std::string::npos);
     CHECK(cpp1.find("return g(CPP2_FORWARD(y)); }") != std::string::npos);
-    CHECK(cpp1.find("g(guard);") != std::string::npos);
-    CHECK(cpp1.find("g(guard_lock);") != std::string::npos);
-    CHECK(cpp1.find("g(guardian);") != std::string::npos);
-    CHECK(cpp1.find("g(guard_x);\n#line 8\n    g(guard_y);") != std::string::npos);
-    CHECK(cpp1.find("g(CPP2_FORWARD(guard_x));") == std::string::npos);
-    CHECK(cpp1.find("{\n#line 9\n    g(guard_x);\n#line 9\n}") != std::string::npos);
-    CHECK(cpp1.find("g(cpp2::move(unguarded));") != std::string::npos);
+    CHECK(cpp1.find("g(cpp2::move(guard));") != std::string::npos);
 }
 
 TEST_CASE("an enumerator inserted into a holder is a number, moved at its last use",
@@ -4664,21 +4653,6 @@ TEST_CASE("an enumerator inserted into a holder is a number, moved at its last u
     INFO(cpp1);
     CHECK(cpp1.find("cpp2::move(g)(cpp2::move(k), cpp2::move(m), cpp2::move(q), r);") !=
           std::string::npos);
-}
-
-TEST_CASE("a guard-prefixed local is not moved into a parameter or another object",
-          "[last-use]") {
-    const auto cpp1 = last_use_output(
-        "use: (copy l: std::string) = { }\n"
-        "passed: () = { l: std::string = \"l\"; use(l); }\n"
-        "guard_passed: () = { guard_l: std::string = \"l\"; use(guard_l); }\n"
-        "initializes: () = { l: std::string = \"l\"; { other := l; } }\n"
-        "guard_initializes: () = { guard_l: std::string = \"l\"; { other := guard_l; } }\n");
-    INFO(cpp1);
-    CHECK(cpp1.find("use(CPP2_FORWARD(l));") != std::string::npos);
-    CHECK(cpp1.find("use(guard_l);") != std::string::npos);
-    CHECK(cpp1.find("auto other = CPP2_FORWARD(l);") != std::string::npos);
-    CHECK(cpp1.find("auto other = guard_l;") != std::string::npos);
 }
 
 TEST_CASE("last uses in contracts, inspect and statement parameters", "[last-use]") {

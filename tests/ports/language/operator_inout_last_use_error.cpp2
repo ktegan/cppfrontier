@@ -1,20 +1,21 @@
 // Source: functions.md (definite last use). An operator function is a call:
 // a last use that its every candidate takes `inout`, the object of `a(x)` or
 // `a[i]`, or an operand of `a << x`, `-a`, `a*` or `a~`, member or not, is
-// `inout-last-use`, as for a named function.
-// expect-error: operator_inout_last_use_error.cpp2(29,5): error: 'a' is passed 'inout' at its last use
-// expect-error: operator_inout_last_use_error.cpp2(33,10): error: 'a' is passed 'inout' at its last use
-// expect-error: operator_inout_last_use_error.cpp2(38,5): error: 'a' is passed 'inout' at its last use
-// expect-error: operator_inout_last_use_error.cpp2(42,10): error: 'a' is passed 'inout' at its last use
-// expect-error: operator_inout_last_use_error.cpp2(46,10): error: 'a' is passed 'inout' at its last use
-// expect-error: operator_inout_last_use_error.cpp2(50,9): error: 'p' is passed 'inout' at its last use
-// expect-error: operator_inout_last_use_error.cpp2(54,9): error: 'a' is passed 'inout' at its last use
+// `inout-last-use`, as for a named function, unless the call returns a
+// reference (`reference_result_last_use` port).
+// expect-error: operator_inout_last_use_error.cpp2(30,5): error: 'a' is passed 'inout' at its last use
+// expect-error: operator_inout_last_use_error.cpp2(34,10): error: 'a' is passed 'inout' at its last use
+// expect-error: operator_inout_last_use_error.cpp2(39,5): error: 'a' is passed 'inout' at its last use
+// expect-error: operator_inout_last_use_error.cpp2(43,10): error: 'a' is passed 'inout' at its last use
+// expect-error: operator_inout_last_use_error.cpp2(47,10): error: 'a' is passed 'inout' at its last use
+// expect-error: operator_inout_last_use_error.cpp2(51,9): error: 'p' is passed 'inout' at its last use
+// expect-error: operator_inout_last_use_error.cpp2(55,9): error: 'a' is passed 'inout' at its last use
 Acc: type = {
     public total: int = 0;
     operator=: (out this) = { }
     operator(): (inout this, x: int) = { total += x; }
-    operator[]: (inout this, i: int) -> forward int = total;
-    operator<<: (inout this, x: int) -> forward Acc = { total += x; return this; }
+    operator[]: (inout this, i: int) -> int = { total += i; return total; }
+    operator<<: (inout this, x: int) -> int = { total += x; return total; }
 }
 operator-: (inout a: Acc) -> int = { a.total = -a.total; return a.total; }
 operator>>: (inout a: Acc, x: int) -> int = { a.total -= x; return a.total; }
@@ -22,7 +23,7 @@ operator~: (inout a: Acc) -> int = { a.total = a.total~; return a.total; }
 Ptr: type = {
     v: int = 1;
     operator=: (out this) = { }
-    operator*: (inout this) -> forward int = v;
+    operator*: (inout this) -> int = v++;
 }
 call: () = {
     a: Acc = ();

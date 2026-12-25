@@ -1998,8 +1998,7 @@ lists the rules shaped by lowering's types, which it reads before Clang.
   function expression appears, and two mentions separated by a binary
   operator are both left unchanged. Assignment targets, `out`, `inout` and
   `forward` arguments, the operand of a postfix `&`, `++` or `--`, and
-  `return x;` of an initialized local are not rewritten. Names beginning with
-  `guard` are never moved from. Unlike upstream, a mention in a `catch`
+  `return x;` of an initialized local are not rewritten. Unlike upstream, a mention in a `catch`
   handler keeps the `try` block's mentions from being last uses. A last-use
   receiver gives `CPP2_UFCS(f)(cpp2::move(x))`, and the name of `x.f()` at the
   last use of a local `f` gives `CPP2_UFCS_MOVE(f)(x)`. Mentions are matched

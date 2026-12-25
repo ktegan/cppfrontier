@@ -1757,7 +1757,8 @@ these differences.
   candidate takes it in an `inout` parameter other than a virtual
   function's `this` is `inout-last-use`, as is one passed to a constructor
   of a type of this file (`T(x)`, `v: T = x`, `v = x`), or to an operator
-  function of this file (`a(x)`, `a[i]`, `a << x`, `-a`, `a*`), and a `move this`
+  function of this file (`a(x)`, `a[i]`, `a << x`, `-a`, `a*`), unless one
+  returns a reference, through which the value may be read, and a `move this`
   receiver passed to its `inout this` member `f()`, since the moved argument does not bind
   and the value the call leaves would be discarded. Upstream
   reports this only for a UFCS call, as a static assertion in the Cpp1
@@ -1968,9 +1969,11 @@ these differences.
   no other mention is moved beside a capture of `x`, since their evaluation
   order is unspecified. Upstream moves the capture in
   `both(x, :() = x$;)` (`capture_beside_argument_last_use` port).
-- A `forward` parameter whose name starts with `guard` is never forwarded,
-  as no `guard` name is moved; upstream forwards it at its last use
-  (`guard_forward_parameter` port).
+- A name has no meaning of its own: a local whose name begins with `guard`
+  is moved at its last use as any other is, and an object that must stay
+  until its scope ends is a `cpp2::guard` or `const` (`guard_object` port).
+  Upstream never moves a local with such a name, and has no `cpp2::guard`
+  (`guard_name` port).
 - A local or statement parameter of a standard lock type
   (`std::unique_lock`, `std::shared_lock`, `std::lock_guard`,
   `std::scoped_lock`) is never moved at its last use

@@ -523,6 +523,38 @@ constexpr auto unchecked_cast( X&& x ) noexcept
 
 //-----------------------------------------------------------------------
 //
+//  guard<T>: holds a T until the end of its scope, as a lease whose
+//  destructor's time matters. It is neither copied nor moved, and *g is
+//  always an lvalue, so a last use of g does not move the T out of it. It
+//  is made from a T, as g: cpp2::guard = (make()), or from the arguments
+//  of a constructor of T, which need not be movable
+//
+//-----------------------------------------------------------------------
+//
+template <typename T>
+class guard {
+    T value;
+
+public:
+    constexpr guard( T v ) : value( std::move(v) ) { }
+
+    template <typename... Args>
+        requires (
+            std::constructible_from<T, Args...>
+            && !(sizeof...(Args) == 1 && (std::convertible_to<Args, T> && ...))
+        )
+    constexpr explicit guard( Args&&... args ) : value( CPP2_FORWARD(args)... ) { }
+
+    guard( guard const& ) = delete;
+    auto operator=( guard const& ) -> guard& = delete;
+
+    [[nodiscard]] constexpr auto operator*()       noexcept -> T&       { return value; }
+    [[nodiscard]] constexpr auto operator*() const noexcept -> T const& { return value; }
+};
+
+
+//-----------------------------------------------------------------------
+//
 //  to_owned(x): a copy of x that owns what x refers to: the std::string of
 //  a std::string_view or character array, the std::vector of a std::span,
 //  what x.to_owned() returns where x has one, and otherwise a copy of x
