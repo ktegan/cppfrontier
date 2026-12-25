@@ -205,7 +205,10 @@ element, `views[0]`, iterating it, copying it, passing it and calling a
 closure, also through a `std::function`, `g()`, are uses. An element read from it, `sv := views[0]`, refers into
 what the holder's borrows do. A holder's part is stored into without
 forgetting what its other parts hold, so `h.target = v&; h.target = w&;`
-still holds `v`.
+still holds `v`. Giving the whole object a new value forgets what it held:
+an assignment, `views = ();`, or a call of a function marked
+`clang::reinitializes` or `cpp2::reinitializes` for it, `views.clear()`
+or `views.assign(b, e)`, which then holds only what that call stores.
 
 ### Cpp1 calls: body summaries
 
@@ -444,8 +447,8 @@ borrow rules file (below) to a declaration whose header cannot change.
 | `cpp2::runs` | as `cpp2::erases`, and the object uses what that value refers to until it ends or a member marked `cpp2::finishes` is called, as a `std::jthread` does | class | `CPP2_RUNS` |
 | `cpp2::finishes` | after the call, an object of a class marked `cpp2::runs` uses nothing | member function | `CPP2_FINISHES` |
 | `cpp2::aliasing_index` | different indexes may name the same element, as in a ring buffer that indexes modulo its size | `operator[]` | `CPP2_ALIASING_INDEX` |
-| `clang::reinitializes` | the member gives its object a new value whatever the old one was; read by [`use-after-move`](use-after-move.md) | member function | |
-| `cpp2::reinitializes` | the function gives this argument a new value whatever the old one was; read by `use-after-move` | parameter | `CPP2_REINITIALIZES` |
+| `clang::reinitializes` | the member gives its object a new value whatever the old one was; read by [`use-after-move`](use-after-move.md) and this check | member function | |
+| `cpp2::reinitializes` | the function gives this argument a new value whatever the old one was; read by `use-after-move` and this check | parameter | `CPP2_REINITIALIZES` |
 | `cpp2::takes_ownership` | the function ends the lifetime of what this pointer parameter points to, now or through the owner it makes or changes | parameter | `CPP2_TAKES_OWNERSHIP` |
 
 `gsl::Owner`, `gsl::Pointer`, `clang::lifetimebound`,
@@ -515,6 +518,12 @@ object keeps what the `value_type` of its class (or of a base) made from the
 argument refers into: `insert(K&&)` of a `std::flat_set<std::string_view>`
 given a `std::string` keeps a view of the string's data, and
 `insert_or_assign(1, sv)` of a `std::map<int, std::string>` keeps nothing.
+An iterator that a member function template takes by value, or a range that
+one takes as a forwarding parameter, gives the object copies of its
+elements: `v.insert(v.end(), b, e)` and `v.append_range(t)` keep what those
+elements refer into or, when `v` holds views made from owners, as
+`std::string_view`s from strings, a borrow of the owners. On a constructor
+the marking says the same of the object it makes.
 
 ```
 # my_lib's arena keeps its elements in place
@@ -602,7 +611,10 @@ in a standard header or the program's, is read:
   `v.emplace_back(s)` into a `std::vector<std::string_view>` keeps a view
   of `s`'s data as `v.push_back(s)` does. They also mark `std::any`,
   `function`, `move_only_function` and `copyable_function`
-  `cpp2::erases`.
+  `cpp2::erases`, and mark `clang::lifetime_capture_by(this)` the
+  constructors of the standard containers and the members that copy a
+  range, `assign`, `assign_range`, `append_range`, `prepend_range`,
+  `insert_range` and `insert_range_after`.
 
 ## Inference
 
@@ -840,10 +852,10 @@ The check trusts that:
   view it makes, as `std::string_view(s)` stored into a namespace-scope
   container, and what a parameter taken by value refers into are not
   followed.
-- Views copied from one container into another through iterators are not
-  followed: `k.insert(k.end(), w.begin(), w.end())`,
-  `std::vector(w.begin(), w.end())`, `k.assign(b, e)`, or `std::copy` into a
-  `std::back_inserter(k)`. A copy of the container, `k = w`, is.
+- Views that an algorithm copies from one container into another are not
+  followed: `std::copy` or `std::ranges::transform` into a
+  `std::back_inserter(k)`, or into `k.begin()`. A copy that the container
+  makes, `k = w`, `k.assign(b, e)` or `std::vector(b, e)`, is.
 - A thrown value is checked against the innermost `try` block only: a
   borrow of a local of an outer `try` block thrown from an inner one that
   does not catch it, a rethrow `throw;`, a throw from a function

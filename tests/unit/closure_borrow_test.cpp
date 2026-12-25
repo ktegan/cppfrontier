@@ -30,7 +30,7 @@ auto reported(const std::string& source, bool traits = false) -> std::vector<boo
     }
     for (const auto& issue : found) {
         INFO(source << issue.span.begin.line << ": " << issue.code << ": " << issue.message);
-        CHECK((issue.code == "invalidated-view" || issue.code == "dangling-view" || issue.code == "escaping-borrow"));
+        CHECK((issue.code == "invalidated-view" || issue.code == "maybe-invalidated-view" || issue.code == "dangling-view" || issue.code == "escaping-borrow"));
     }
     return result;
 }
@@ -283,6 +283,110 @@ main_made: () = { (t := std::string_view(mk())) { std::cout << t; } }
 main_declared: () = { (t: std::string_view = mk()) { std::cout << t; } }
 main_change: () = { s := mk(); (t: std::string_view = s) { s = "b"; std::cout << t; } }
 )") == std::vector{false, false, false, false, true, true, true, true, true});
+}
+
+TEST_CASE("a list's items keep their borrows in the elements they initialize", "[closure-borrows]") {
+    const auto item = std::string{"entry: @struct type = { name: std::string_view; n: int; }\n"};
+    auto source = item;
+    auto expected = std::vector<bool>{};
+    const auto add = [&](const std::string& type, const std::string& list, const std::string& use, bool borrows) {
+        CAPTURE(type);
+        source += "main_change: () = { s: std::string = \"a\"; t: " + type + " = " + list + "; s = \"b\"; std::cout << " + use + "; }\n";
+        expected.push_back(borrows);
+    };
+    add("std::vector<std::string_view>", "(s, s)", "t[0]", true);
+    add("std::vector<std::string>", "(s, s)", "t[0]", false);
+    add("std::array<std::string_view, 2>", "(s, s)", "t[0]", true);
+    add("std::set<std::string_view>", "(s, \"b\")", "t.begin()*", true);
+    add("std::initializer_list<std::string_view>", "(s, s)", "t.begin()*", true);
+    add("std::vector<entry>", "((s, 1), (s, 2))", "t[0].name", true);
+    add("std::vector<std::vector<std::string_view>>", "((s, s), (s, s))", "t[0][0]", true);
+    add("std::map<int, std::string_view>", "((1, s), (2, s))", "t.begin()*.second", true);
+    add("std::map<std::string_view, int>", "((s, 1), (s, 2))", "t.begin()*.first", true);
+    add("std::map<int, std::vector<std::string>>", "((1, (s, s)), (2, (s, s)))", "t.begin()*.second[0]", false);
+    source += "main_assigned: () = { t: std::vector<std::string_view> = (); { s: std::string = \"a\"; t = (s, s); } std::cout << t[0]; }\n"
+        "main_loop: () = { s: std::string = \"a\"; t: std::vector<std::string_view> = (s, s); for t do (x) { s = \"b\"; std::cout << x; } }\n";
+    expected.insert(expected.end(), {true, true});
+    CHECK(reported(source) == expected);
+}
+
+TEST_CASE("a container that copies a range keeps what its elements refer into", "[closure-borrows]") {
+    const auto calls = std::vector<std::pair<std::string, std::string>>{
+        {"std::vector<X>", "_ = o.insert(o.end(), t.begin(), t.end())"},
+        {"std::deque<X>", "_ = o.insert_range(o.end(), t)"},
+        {"std::list<X>", "o.append_range(t)"},
+        {"std::set<X>", "o.insert(t.begin(), t.end())"},
+        {"std::unordered_set<X>", "o.insert_range(t)"},
+        {"std::vector<X>", "o.assign(t.begin(), t.end())"},
+        {"std::vector<X>", "o = std::vector<X>(t.begin(), t.end())"},
+        {"std::set<X>", "o = std::set<X>(std::from_range, t)"},
+    };
+    const auto of = [](std::string text, const std::string& element) {
+        for (auto at = text.find('X'); at != std::string::npos; at = text.find('X')) text.replace(at, 1, element);
+        return text;
+    };
+    auto source = std::string{};
+    auto expected = std::vector<bool>{};
+    const auto view = std::string{"std::string_view"};
+    for (const auto& [type, call] : calls) {
+        const auto views = "t: std::vector<std::string_view> = (s, s); " + of(call, view) + "; } std::cout << o.begin()*; }\n";
+        const auto strings = "{ t: std::vector<std::string> = (\"a\", \"b\"); ";
+        // Views of a string that ends, and of one that outlives the copy.
+        source += "main_ends: () = { o: " + of(type, view) + " = (); { s: std::string = \"a\"; " + views;
+        source += "main_outlives: () = { s: std::string = \"a\"; o: " + of(type, view) + " = (); { " + views;
+        // Views made from the strings of the range, and copies of those.
+        source += "main_made: () = { o: " + of(type, view) + " = (); " + strings + of(call, view) + "; } std::cout << o.begin()*; }\n";
+        source += "main_copies: () = { o: " + of(type, "std::string") + " = (); " + strings + of(call, "std::string") +
+            "; } std::cout << o.begin()*; }\n";
+        expected.insert(expected.end(), {true, false, true, false});
+    }
+    CHECK(reported(source) == expected);
+}
+
+TEST_CASE("a container given a new value keeps none of its borrows", "[closure-borrows]") {
+    CHECK(reported(R"(main_clear: () = { s: std::string = "a"; o: std::vector<std::string_view> = (s, s); o.clear(); o.push_back("x"); s = "b"; std::cout << o[0]; }
+main_assign: () = { s: std::string = "a"; o: std::vector<std::string_view> = (s, s); o.assign(2u, "x"); s = "b"; std::cout << o[0]; }
+main_loop: () = { o: std::vector<std::string_view> = (); n := 0; while n < 2 next n++ { o.clear(); s: std::string = "a"; o.push_back(s); std::cout << o[0]; } }
+main_again: () = { s: std::string = "a"; o: std::vector<std::string_view> = (s, s); o.clear(); o.push_back(s); s = "b"; std::cout << o[0]; }
+main_branch: () = { s: std::string = "a"; o: std::vector<std::string_view> = (s, s); if s.size() > 3 { o.clear(); } s = "b"; std::cout << o[0]; }
+main_part: () = { s: std::string = "a"; o: std::vector<std::vector<std::string_view>> = ((s, s), (s, s)); o[0].clear(); s = "b"; std::cout << o[1][0]; }
+)") == std::vector{false, false, false, true, true, true});
+}
+
+TEST_CASE("the locals of a loop's body end with each iteration", "[closure-borrows]") {
+    const auto source = [](const std::string& loop) {
+        return "main_loop: () = { o: std::string_view = \"\"; n := 0; " + loop + " }\n";
+    };
+    const auto string = std::string{"s: std::string = \"a\"; "};
+    CHECK(reported(source("while n < 2 next n++ { " + string + "o = s; } std::cout << o;") +
+                   source("while n < 2 next n++ { std::cout << o; " + string + "o = s; }") +
+                   source("while true { " + string + "o = s; n++; if n > 2 { break; } } std::cout << o;") +
+                   source("while n < 2 next n++ { " + string + "o = s; if n == 1 { continue; } o = \"\"; } std::cout << o;") +
+                   source("do { " + string + "o = s; n++; } while o.size() < 2;") +
+                   source("for (1, 2) do (_) { for (1, 2) do (_) { " + string + "o = s; } } std::cout << o;") +
+                   source("while n < 2 next n++ { " + string + "o = s; std::cout << o; }") +
+                   source("while n < 2 next n++ { " + string + "o = s; std::cout << o; o = \"\"; } std::cout << o;")) ==
+          std::vector{true, true, true, true, true, true, false, false});
+}
+
+TEST_CASE("the locals of a try block end before its handlers run", "[closure-borrows]") {
+    CHECK(reported(R"(bad: (n: int) = { if n > 1 { throw(std::runtime_error("x")); } }
+main_after: () = { o: std::string_view = ""; try { s: std::string = "a"; o = s; bad(2); o = ""; } catch (e: std::exception) { } std::cout << o; }
+main_handler: () = { o: std::string_view = ""; try { s: std::string = "a"; o = s; bad(2); o = ""; } catch (e: std::exception) { std::cout << o; } }
+main_inside: () = { o: std::string_view = ""; try { s: std::string = "a"; o = s; bad(2); std::cout << o; } catch (e: std::exception) { std::cout << "x"; } }
+main_outside: () = { s: std::string = "a"; o: std::string_view = ""; try { o = s; bad(2); } catch (e: std::exception) { std::cout << o; } }
+)") == std::vector{true, true, false, false});
+}
+
+TEST_CASE("a statement parameter bound to a new borrow is that borrow", "[closure-borrows]") {
+    CHECK(reported(R"(view: (s: std::string) -> std::string_view = s;
+main_view: () = { s: std::string = "a"; (v := view(s)) { s = "b"; std::cout << v; } }
+main_iterator: () = { v: std::vector<int> = (1, 2); (i := v.begin()) { v.push_back(3); std::cout << i*; } }
+main_holder: () = { s: std::string = "a"; (o := std::optional<std::string_view>(s)) { s = "b"; std::cout << o*; } }
+main_closure: () = { s: std::string = "a"; w: std::string_view = s; (f := :() -> std::size_t = w$.size()) { s = "b"; std::cout << f(); } }
+main_after: () = { s: std::string = "a"; (v := view(s)) { std::cout << v; } s = "b"; }
+main_copy: () = { s: std::string = "a"; (o := std::optional<std::string>(s)) { s = "b"; std::cout << o*; } }
+)") == std::vector{true, true, true, true, false, false});
 }
 
 TEST_CASE("each capture of a Cpp1 lambda is followed on its own", "[closure-borrows]") {

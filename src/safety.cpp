@@ -130,6 +130,8 @@ public:
         flow::definite_init::close_scope(outer.init, inner.init, leaves, *context.diagnostics);
     }
 
+    static auto end_locals(const facts&, facts&, const flow_context&) -> void {}
+
     static auto end_path(facts& facts) -> void { flow::definite_init::end_path(facts.init); }
 
     static auto restore(facts& thrown, const facts& before) -> void {

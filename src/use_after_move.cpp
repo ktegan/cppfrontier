@@ -538,6 +538,8 @@ public:
         }
     }
 
+    static auto end_locals(const facts&, facts&, const move_context&) -> void {}
+
     static auto end_path(facts&) -> void {}
 
     // The moves made since `before` are possibly made.

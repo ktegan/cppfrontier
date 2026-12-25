@@ -435,6 +435,8 @@ enum class function_exit : std::uint8_t { end, value, error };
 //   an `if` reach its end;
 // - `close_scope(outer, inner, leaves, context)`: the locals of `inner` not
 //   in `outer` leave their scope;
+// - `end_locals(outer, inner, context)`: the same on a path whose locals
+//   were checked where it left them, or are where the loop's body is closed;
 // - `end_path(facts)`: a path ends, by a throw, a call that does not return
 //   or an endless loop;
 // - `restore(thrown, before)`: a statement that began with `before` throws,
@@ -604,12 +606,17 @@ private:
             }
         }
         declare_bindings(body, loop.bindings, loop_depth + 1);
+        const auto entered = body;
         analyze_statements(loop.body, body, context, loop_depth + 1);
         auto frame = std::move(loops_.back());
         loops_.pop_back();
-        auto next = std::vector<const path*>{&body};
+        auto iterated = body;
+        client_.end_locals(entered.facts, iterated.facts, context);
+        for (auto& path : frame.continues) client_.end_locals(entered.facts, path.facts, context);
+        for (auto& path : frame.breaks) client_.end_locals(entry.facts, path.facts, context);
+        auto next = std::vector<const path*>{&iterated};
         for (const auto& path : frame.continues) next.push_back(&path);
-        auto result = loop_paths{join(body, next), std::move(frame.breaks)};
+        auto result = loop_paths{join(iterated, next), std::move(frame.breaks)};
         // A next clause may be an assignment, as an expression statement may.
         evaluate(statement, loop.next, result.next, context, loop_depth + 1, text_kind::statement,
                  point);
@@ -617,6 +624,7 @@ private:
             evaluate(statement, loop.condition, result.next, context, loop_depth + 1,
                      text_kind::other, point);
         }
+        client_.end_locals(entry.facts, result.next.facts, context);
         close_scope(entry, body, context);
         // A while loop's condition may end it before its body, and a for loop
         // may have no iteration; a do loop runs its body at least once.
@@ -704,6 +712,7 @@ private:
         if (context.throws != nullptr && !block.handlers.empty()) {
             context.throws->insert(context.throws->end(), throws.begin(), throws.end());
         }
+        for (auto& path : throws) client_.end_locals(state.facts, path.facts, context);
         auto thrown = std::vector<const path*>{};
         for (const auto& path : throws) thrown.push_back(&path);
         if (thrown.empty()) thrown.push_back(&state);

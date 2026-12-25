@@ -307,6 +307,19 @@ auto fact_interner::value_type_of(const CXXRecordDecl* record) -> std::optional<
     return std::nullopt;
 }
 
+auto fact_interner::item_type_of(const CXXRecordDecl* range) -> std::optional<type_ref> {
+    if (auto found = value_type_of(range)) return found;
+    if (range == nullptr || !range->hasDefinition()) return std::nullopt;
+    for (const auto* found : range->getDefinition()->lookup(&context_.Idents.get("begin"))) {
+        const auto* begin = dyn_cast<CXXMethodDecl>(found);
+        if (begin == nullptr || begin->getNumParams() != 0 || begin->getReturnType()->isUndeducedType()) continue;
+        const auto iterator = begin->getReturnType();
+        if (iterator->isPointerType()) return type_ref_of(iterator->getPointeeType());
+        if (auto item = value_type_of(iterator->getAsCXXRecordDecl())) return item;
+    }
+    return std::nullopt;
+}
+
 auto fact_interner::callee_of(const FunctionDecl* function, bool member, std::optional<idioms::ufcs_decoder::form> how,
                const Expr* object) -> std::uint32_t {
     auto value = callee_info{};
@@ -369,11 +382,23 @@ auto fact_interner::callee_of(const FunctionDecl* function, bool member, std::op
         const auto* capture = parameter->getAttr<LifetimeCaptureByAttr>();
         return capture != nullptr && !capture->isImplicit();
     });
-    const auto element = implicit_object && marks.captures && !written ? value_type_of(object_class) : std::nullopt;
-    for (auto& parameter : value.parameters) {
-        if (!element || parameter.how != passing::forward) continue;
+    const auto* keeps = object_class == nullptr && isa<CXXConstructorDecl>(function) ? method->getParent() : object_class;
+    const auto element = implicit_object && marks.captures && !written ? value_type_of(keeps) : std::nullopt;
+    for (unsigned index = 0; element && index < value.parameters.size(); ++index) {
+        auto& parameter = value.parameters[index];
+        const auto type = function->getParamDecl(index)->getType();
+        const auto* given = type.getNonReferenceType()->getAsCXXRecordDecl();
+        const auto forwards = parameter.how == passing::forward;
+        // An iterator that a member template takes, or a range that one forwards.
+        const auto items = type->isPointerType() ? type_ref_of(type->getPointeeType())
+            : forwards && !(given && type_shape::range(given)) ? std::nullopt
+            : forwards                                                      ? item_type_of(given) : value_type_of(given);
+        const auto iterates = !type->isReferenceType() && function->getPrimaryTemplate() != nullptr && items.has_value();
+        if (!forwards && !iterates) continue;
         if (parameter.captured_by.empty()) parameter.captured_by.push_back(parameter_info::captured_by_object);
         parameter.captured_as = element;
+        parameter.captured_elements = items && result_.types_[*items].info.may_refer &&
+            (iterates || type_ref_of(type.getNonReferenceType().getUnqualifiedType()) != element);
     }
     value.invalidates = marks.effect == borrow_effect::lifetime_const ? invalidation::none
         : marks.effect == borrow_effect::keeps_addresses              ? invalidation::positions

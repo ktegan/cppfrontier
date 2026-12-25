@@ -387,12 +387,16 @@ public:
         if (initialized && (local.borrow || local.reference || local.holder)) {
             local.held = local.reference ? initialized->value.in : holds(facts, *type, *initialized, callee);
             if (bound_refers) local.to = initialized->value.to;
-            // A reference to a view made from an owner is that view.
-            if (bound_refers && borrow(*code_.info(*type).pointee) && initialized->text != nullptr &&
-                initialized->node != nullptr) {
-                if (const auto from = type_of_value(*initialized); from && owner(*from)) {
+            // A reference to a borrow or holder that its initializer makes is that object.
+            if (bound_refers && initialized->text != nullptr && initialized->node != nullptr) {
+                const auto from = type_of_value(*initialized);
+                const auto view = borrow(*code_.info(*type).pointee);
+                if ((view && from && owner(*from)) || closure(*initialized->text, *initialized->node) ||
+                    code_.category_of(*initialized->text, ungrouped(initialized->text->tokens, *initialized->node)) ==
+                        value_category::prvalue) {
                     local.reference = false;
-                    local.borrow = true;
+                    local.borrow = view;
+                    local.holder = !view;
                     local.held = holds(facts, *code_.info(*type).pointee, *initialized, callee);
                     local.to.clear();
                 }
@@ -525,6 +529,10 @@ public:
                 std::make_shared<const ending>(ending{local.declaration, "", local.name, false, true}));
             inner.locals.erase(entry);
         }
+    }
+
+    auto end_locals(const facts& outer, facts& inner, const view_context& context) -> void {
+        close_scope(outer, inner, false, context);
     }
 
     [[nodiscard]] static auto runs(const view_local& local) -> bool {
@@ -1352,12 +1360,33 @@ private:
     [[nodiscard]] auto held_by(const facts& facts, type_ref target, const initialized& value,
                                const std::optional<callee_info>& callee) -> loans {
         // A prvalue of its type is the object.
-        if (value.text != nullptr && value.node != nullptr) {
+        const auto list = value.text != nullptr && value.node != nullptr && is_list(*value.text, *value.node);
+        if (value.text != nullptr && value.node != nullptr && !list) {
             const auto type = code_.type_of(*value.text, *value.node);
             if (type && code_.known().same(target, *type) &&
                 code_.category_of(*value.text, *value.node) == value_category::prvalue) {
                 return value.value.to;
             }
+        }
+        if (const auto elements = list ? listed(target, callee) : std::vector<type_ref>{}; !elements.empty()) {
+            const auto nodes = items_of(*value.text, *value.node);
+            auto result = loans{};
+            for (std::size_t index = 0; index < nodes.size() && index < value.items.size(); ++index) {
+                const auto& given = value.items[index];
+                // A map's item is a list of a key and a value, or a pair.
+                if (elements.size() == 2) {
+                    const auto item = initializer_of(*value.text, *nodes[index], given);
+                    const auto parts = items_of(*value.text, *nodes[index]);
+                    if (parts.size() != 2 || item.items.size() != 2) add(result, given.to);
+                    else {
+                        for (std::size_t at = 0; at < 2; ++at) {
+                            add(result, item_of(facts, elements[at], *value.text, *parts[at], item.items[at]));
+                        }
+                    }
+                }
+                else add(result, item_of(facts, elements.front(), *value.text, *nodes[index], given));
+            }
+            return result;
         }
         if (callee && value.text != nullptr && value.node != nullptr) {
             // The items of a list `(a, b)`, or the single value.
@@ -1368,6 +1397,7 @@ private:
                                                                                                         : list;
                 items[index] = as_parameter(facts, *callee, index, std::move(items[index]), *value.text, item);
             }
+            if (auto marked = captured(facts, *callee, *value.text, items_of(*value.text, *value.node), items)) return *marked;
             if (auto exact = constructed(facts, target, *callee, items)) return *exact;
         }
         else if (callee) {
@@ -1387,6 +1417,32 @@ private:
         return result;
     }
 
+    // The type of the elements that the items of a list `(a, b)` initialize,
+    // or a map's key and value: those of the `std::initializer_list` that the
+    // constructor `callee` takes, or of `target`, one, a `std::array` or, with
+    // no `callee` known, a standard container. None for another type.
+    [[nodiscard]] auto listed(type_ref target, const std::optional<callee_info>& callee) const -> std::vector<type_ref> {
+        const auto* first = callee ? callee->parameter(0) : nullptr;
+        if (callee && first == nullptr) return {};
+        const auto made = first == nullptr ? target : code_.info(first->type).pointee.value_or(first->type);
+        const auto& kind = code_.info(made);
+        if (!kind.declaration || kind.arguments.empty()) return {};
+        const auto name = name_of(*kind.declaration);
+        const auto takes = name == "std::initializer_list" ||
+            (!callee && (name == "std::array" || (kind.owner && library(name))));
+        if (!takes) return {};
+        if (name.ends_with("map") && kind.arguments.size() > 1) return {kind.arguments[0], kind.arguments[1]};
+        return {kind.arguments.front()};
+    }
+
+    // What an object of type `target` that the item `node` of a list
+    // initializes, whose value is `value`, refers into.
+    [[nodiscard]] auto item_of(const facts& facts, type_ref target, const expression_text& text, const expression& node,
+                               const referents& value) -> loans {
+        return is_list(text, node) ? holds(facts, target, initializer_of(text, node, value), std::nullopt)
+                                   : stored(target, initialized{value, &text, &node});
+    }
+
     // What an aggregate `target` initialized from `items`, the values of
     // `nodes`, refers into: what each item does as the element it
     // initializes, in order (`type_info::elements`). None for a single item
@@ -1401,9 +1457,7 @@ private:
         }
         auto result = loans{};
         for (std::size_t index = 0; index < items.size(); ++index) {
-            add(result, is_list(text, *nodes[index])
-                ? holds(facts, elements[index], initializer_of(text, *nodes[index], items[index]), std::nullopt)
-                : stored(elements[index], initialized{items[index], &text, nodes[index]}));
+            add(result, item_of(facts, elements[index], text, *nodes[index], items[index]));
         }
         return result;
     }
@@ -1425,6 +1479,43 @@ private:
         const auto* first = callee->parameter(0);
         if (first != nullptr && !first->may_keep && code_.info(first->type).reference) return {};
         for (auto& each : result) each.kept = true;
+        return result;
+    }
+
+    // What an object that keeps `value`, the argument of `parameter`
+    // (`parameter_info::captured_by`), refers into.
+    [[nodiscard]] auto captured(const facts& facts, const parameter_info& parameter, const initialized& value) const -> loans {
+        if (parameter.captured_elements) {
+            // A container holds what its elements do. An iterator or a view
+            // refers into the object it walks, whose borrows its elements
+            // are, or into which they are made to refer, as a
+            // `std::views::transform` makes views of strings.
+            const auto type = code_.info(parameter.type).pointee.value_or(parameter.type);
+            if (code_.info(parameter.type).reference && category(type) == gsl_category::owner) return value.value.to;
+            auto result = loans{};
+            for (const auto& walked : value.value.to) {
+                const auto* local = walked.referent == 0 ? facts.locals.find(walked.root) : nullptr;
+                const auto plain = local != nullptr && !local->borrow && !local->holder;
+                add(result, plain ? loans{walked} : values_of(facts, {walked}));
+            }
+            return result;
+        }
+        return stored(parameter.captured_as.value_or(code_.info(parameter.type).pointee.value_or(parameter.type)), value);
+    }
+
+    // What an object that the constructor `callee`, marked to keep some of its
+    // arguments `items`, the values of `nodes`, makes refers into.
+    [[nodiscard]] auto captured(const facts& facts, const callee_info& callee, const expression_text& text,
+                                const std::vector<const expression*>& nodes, const std::vector<referents>& items) const
+        -> std::optional<loans> {
+        if (!callee.constructor || nodes.size() != items.size()) return std::nullopt;
+        auto result = std::optional<loans>{};
+        for (std::size_t index = 0; index < items.size() && index < callee.parameters.size(); ++index) {
+            const auto& parameter = callee.parameters[index];
+            if (parameter.captured_by.empty()) continue;
+            if (!result) result.emplace();
+            add(*result, captured(facts, parameter, {items[index], &text, nodes[index]}));
+        }
         return result;
     }
 
@@ -1894,6 +1985,13 @@ private:
             const auto* taken = callee.parameter(index);
             if (taken != nullptr && changes(taken->how)) finish(reader.state.facts, values[index].in);
         }
+        // An operand it gives a new value keeps none of its borrows.
+        if (!reader.conditional) {
+            if (callee.reinitializes_object) renew(reader.state.facts, object_value.in);
+            for (std::size_t index = 0; index < arguments.size() && index < callee.parameters.size(); ++index) {
+                if (callee.parameters[index].reinitializes) renew(reader.state.facts, values[index].in);
+            }
+        }
         // The borrows it stores.
         for (const auto* summarized : summaries) {
             for (const auto& [part, stored_values] : summarized->stored) {
@@ -1944,9 +2042,7 @@ private:
                         : by >= 0 && static_cast<std::size_t>(by) < values.size() ? &values[static_cast<std::size_t>(by)]
                                                                                   : nullptr;
                     if (into == nullptr) continue;
-                    const auto kept = parameter.captured_as.value_or(
-                        code_.info(parameter.type).pointee.value_or(parameter.type));
-                    store(into->in, stored(kept, initialized{values[index], &text, arguments[index]}), reader);
+                    store(into->in, captured(reader.state.facts, parameter, {values[index], &text, arguments[index]}), reader);
                 }
             }
         }
@@ -2542,6 +2638,10 @@ private:
                            reader.point, reader.statement, reader.conditional);
             const auto made = code_.type_of(text, node);
             if (!made) return result;
+            if (auto marked = captured(reader.state.facts, *callee, text, arguments, values)) {
+                result.to = std::move(*marked);
+                return result;
+            }
             if (auto exact = constructed(reader.state.facts, *made, *callee, values)) {
                 result.to = std::move(*exact);
                 return result;
@@ -2790,10 +2890,25 @@ private:
             add(changed.held, loans);
             return;
         }
-        changed.held = std::move(loans);
-        changed.state = validity::valid;
-        changed.ended.reset();
-        changed.carried.reset();
+        renew(changed, std::move(loans));
+    }
+
+    // `local` has a new value, which refers into `loans`.
+    static auto renew(view_local& local, loans loans) -> void {
+        local.held = std::move(loans);
+        local.state = validity::valid;
+        local.ended.reset();
+        local.carried.reset();
+    }
+
+    // The object that `parts` names, when it is one local, has a new value,
+    // which refers into nothing.
+    auto renew(facts& facts, const loans& parts) -> void {
+        if (parts.size() != 1 || parts.front() != loan{parts.front().root, "", 0}) return;
+        const auto* local = facts.locals.find(parts.front().root);
+        if (local == nullptr || !(local->borrow || local->holder)) return;
+        renew(facts.locals.edit(parts.front().root), {});
+        take_escapes(facts, parts, 0, true);
     }
 
     [[nodiscard]] auto local_entry(const expression_text& text, const expression& node, const reading& reader) const

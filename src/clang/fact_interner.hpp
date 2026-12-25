@@ -61,6 +61,8 @@ private:
     auto holds_of(clang::QualType value) -> bool;
     // The type of the `value_type` that `record` or a base of it declares.
     auto value_type_of(const clang::CXXRecordDecl* record) -> std::optional<type_ref>;
+    // The type of the elements of the class `range`, its `value_type` or that of the iterator its `begin()` returns.
+    auto item_type_of(const clang::CXXRecordDecl* range) -> std::optional<type_ref>;
 
     clang::ASTContext& context_;
     const clang::SourceManager& sources_;

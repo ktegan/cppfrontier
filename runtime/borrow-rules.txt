@@ -27,9 +27,9 @@ std::list::push_back                  gsl::lifetime_const clang::lifetime_captur
 std::list::push_front                 gsl::lifetime_const clang::lifetime_capture_by(this)
 std::list::emplace_back               gsl::lifetime_const clang::lifetime_capture_by(this)
 std::list::emplace_front              gsl::lifetime_const clang::lifetime_capture_by(this)
-std::list::append_range               gsl::lifetime_const
-std::list::prepend_range              gsl::lifetime_const
-std::list::insert_range               gsl::lifetime_const
+std::list::append_range               gsl::lifetime_const clang::lifetime_capture_by(this)
+std::list::prepend_range              gsl::lifetime_const clang::lifetime_capture_by(this)
+std::list::insert_range               gsl::lifetime_const clang::lifetime_capture_by(this)
 std::list::splice                     gsl::lifetime_const
 std::list::merge                      gsl::lifetime_const
 std::list::sort                       gsl::lifetime_const
@@ -40,8 +40,8 @@ std::forward_list::insert_after       gsl::lifetime_const
 std::forward_list::emplace_after      gsl::lifetime_const clang::lifetime_capture_by(this)
 std::forward_list::push_front         gsl::lifetime_const clang::lifetime_capture_by(this)
 std::forward_list::emplace_front      gsl::lifetime_const clang::lifetime_capture_by(this)
-std::forward_list::prepend_range      gsl::lifetime_const
-std::forward_list::insert_range_after gsl::lifetime_const
+std::forward_list::prepend_range      gsl::lifetime_const clang::lifetime_capture_by(this)
+std::forward_list::insert_range_after gsl::lifetime_const clang::lifetime_capture_by(this)
 std::forward_list::splice_after       gsl::lifetime_const
 std::forward_list::merge              gsl::lifetime_const
 std::forward_list::sort               gsl::lifetime_const
@@ -54,17 +54,17 @@ std::forward_list::reverse            gsl::lifetime_const
 std::set::insert                      gsl::lifetime_const clang::lifetime_capture_by(this)
 std::set::emplace                     gsl::lifetime_const clang::lifetime_capture_by(this)
 std::set::emplace_hint                gsl::lifetime_const clang::lifetime_capture_by(this)
-std::set::insert_range                gsl::lifetime_const
+std::set::insert_range                gsl::lifetime_const clang::lifetime_capture_by(this)
 std::set::merge                       gsl::lifetime_const
 std::multiset::insert                 gsl::lifetime_const clang::lifetime_capture_by(this)
 std::multiset::emplace                gsl::lifetime_const clang::lifetime_capture_by(this)
 std::multiset::emplace_hint           gsl::lifetime_const clang::lifetime_capture_by(this)
-std::multiset::insert_range           gsl::lifetime_const
+std::multiset::insert_range           gsl::lifetime_const clang::lifetime_capture_by(this)
 std::multiset::merge                  gsl::lifetime_const
 std::map::insert                      gsl::lifetime_const clang::lifetime_capture_by(this)
 std::map::emplace                     gsl::lifetime_const clang::lifetime_capture_by(this)
 std::map::emplace_hint                gsl::lifetime_const clang::lifetime_capture_by(this)
-std::map::insert_range                gsl::lifetime_const
+std::map::insert_range                gsl::lifetime_const clang::lifetime_capture_by(this)
 std::map::try_emplace                 gsl::lifetime_const clang::lifetime_capture_by(this)
 std::map::insert_or_assign            gsl::lifetime_const clang::lifetime_capture_by(this)
 std::map::operator[]                  gsl::lifetime_const clang::lifetime_capture_by(this)
@@ -72,7 +72,7 @@ std::map::merge                       gsl::lifetime_const
 std::multimap::insert                 gsl::lifetime_const clang::lifetime_capture_by(this)
 std::multimap::emplace                gsl::lifetime_const clang::lifetime_capture_by(this)
 std::multimap::emplace_hint           gsl::lifetime_const clang::lifetime_capture_by(this)
-std::multimap::insert_range           gsl::lifetime_const
+std::multimap::insert_range           gsl::lifetime_const clang::lifetime_capture_by(this)
 std::multimap::merge                  gsl::lifetime_const
 
 # [unord.req.general] p9-p10: insertion, rehash and reserve keep references
@@ -80,21 +80,21 @@ std::multimap::merge                  gsl::lifetime_const
 std::unordered_set::insert            cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
 std::unordered_set::emplace           cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
 std::unordered_set::emplace_hint      cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
-std::unordered_set::insert_range      cpp2::lifetime_const("addresses")
+std::unordered_set::insert_range      cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
 std::unordered_set::merge             cpp2::lifetime_const("addresses")
 std::unordered_set::rehash            cpp2::lifetime_const("addresses")
 std::unordered_set::reserve           cpp2::lifetime_const("addresses")
 std::unordered_multiset::insert       cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
 std::unordered_multiset::emplace      cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
 std::unordered_multiset::emplace_hint cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
-std::unordered_multiset::insert_range cpp2::lifetime_const("addresses")
+std::unordered_multiset::insert_range cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
 std::unordered_multiset::merge        cpp2::lifetime_const("addresses")
 std::unordered_multiset::rehash       cpp2::lifetime_const("addresses")
 std::unordered_multiset::reserve      cpp2::lifetime_const("addresses")
 std::unordered_map::insert            cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
 std::unordered_map::emplace           cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
 std::unordered_map::emplace_hint      cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
-std::unordered_map::insert_range      cpp2::lifetime_const("addresses")
+std::unordered_map::insert_range      cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
 std::unordered_map::try_emplace       cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
 std::unordered_map::insert_or_assign  cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
 std::unordered_map::merge             cpp2::lifetime_const("addresses")
@@ -103,7 +103,7 @@ std::unordered_map::reserve           cpp2::lifetime_const("addresses")
 std::unordered_multimap::insert       cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
 std::unordered_multimap::emplace      cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
 std::unordered_multimap::emplace_hint cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
-std::unordered_multimap::insert_range cpp2::lifetime_const("addresses")
+std::unordered_multimap::insert_range cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
 std::unordered_multimap::merge        cpp2::lifetime_const("addresses")
 std::unordered_multimap::rehash       cpp2::lifetime_const("addresses")
 std::unordered_multimap::reserve      cpp2::lifetime_const("addresses")
@@ -115,21 +115,21 @@ std::deque::push_back                 cpp2::lifetime_const("addresses") clang::l
 std::deque::push_front                cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
 std::deque::emplace_back              cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
 std::deque::emplace_front             cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
-std::deque::append_range              cpp2::lifetime_const("addresses")
-std::deque::prepend_range             cpp2::lifetime_const("addresses")
+std::deque::append_range              cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
+std::deque::prepend_range             cpp2::lifetime_const("addresses") clang::lifetime_capture_by(this)
 
 # [sequence.reqmts], [vector.modifiers]: insertions add elements and remove
 # none, so an element they move keeps its value, and what a handle among the
 # elements owns, as a unique_ptr's object, stays where it is.
 std::vector::insert                   cpp2::lifetime_const("handles") clang::lifetime_capture_by(this)
 std::vector::emplace                  cpp2::lifetime_const("handles") clang::lifetime_capture_by(this)
-std::vector::insert_range             cpp2::lifetime_const("handles")
+std::vector::insert_range             cpp2::lifetime_const("handles") clang::lifetime_capture_by(this)
 std::vector::push_back                cpp2::lifetime_const("handles") clang::lifetime_capture_by(this)
 std::vector::emplace_back             cpp2::lifetime_const("handles") clang::lifetime_capture_by(this)
-std::vector::append_range             cpp2::lifetime_const("handles")
+std::vector::append_range             cpp2::lifetime_const("handles") clang::lifetime_capture_by(this)
 std::deque::insert                    cpp2::lifetime_const("handles") clang::lifetime_capture_by(this)
 std::deque::emplace                   cpp2::lifetime_const("handles") clang::lifetime_capture_by(this)
-std::deque::insert_range              cpp2::lifetime_const("handles")
+std::deque::insert_range              cpp2::lifetime_const("handles") clang::lifetime_capture_by(this)
 
 # [unord.req.general] p9, [deque.modifiers] p1: what a result borrows
 # decides which of the insertions above keep it. An iterator borrows a
@@ -342,22 +342,46 @@ std::flat_map::try_emplace            clang::lifetime_capture_by(this)
 std::flat_multimap::insert            clang::lifetime_capture_by(this)
 std::flat_multimap::emplace           clang::lifetime_capture_by(this)
 std::flat_multimap::emplace_hint      clang::lifetime_capture_by(this)
+std::flat_set::insert_range           clang::lifetime_capture_by(this)
+std::flat_multiset::insert_range      clang::lifetime_capture_by(this)
+std::flat_map::insert_range           clang::lifetime_capture_by(this)
+std::flat_multimap::insert_range      clang::lifetime_capture_by(this)
+
+# [container.reqmts], [sequence.reqmts], [associative.reqmts]: a container made
+# from iterators or a range keeps copies of the elements, and one made from
+# values keeps copies of those.
+std::vector::vector                   clang::lifetime_capture_by(this)
+std::deque::deque                     clang::lifetime_capture_by(this)
+std::list::list                       clang::lifetime_capture_by(this)
+std::forward_list::forward_list       clang::lifetime_capture_by(this)
+std::set::set                         clang::lifetime_capture_by(this)
+std::multiset::multiset               clang::lifetime_capture_by(this)
+std::map::map                         clang::lifetime_capture_by(this)
+std::multimap::multimap               clang::lifetime_capture_by(this)
+std::unordered_set::unordered_set     clang::lifetime_capture_by(this)
+std::unordered_multiset::unordered_multiset clang::lifetime_capture_by(this)
+std::unordered_map::unordered_map     clang::lifetime_capture_by(this)
+std::unordered_multimap::unordered_multimap clang::lifetime_capture_by(this)
+std::flat_set::flat_set               clang::lifetime_capture_by(this)
+std::flat_multiset::flat_multiset     clang::lifetime_capture_by(this)
+std::flat_map::flat_map               clang::lifetime_capture_by(this)
+std::flat_multimap::flat_multimap     clang::lifetime_capture_by(this)
 
 # These members give their object a new value whatever it held, and so does
 # std::getline and std::operator>> its string ([string.io]): an object that
 # was moved from may be used again after them (docs/language/use-after-move.md).
 std::vector::clear                    clang::reinitializes
-std::vector::assign                   clang::reinitializes
-std::vector::assign_range             clang::reinitializes
+std::vector::assign                   clang::reinitializes clang::lifetime_capture_by(this)
+std::vector::assign_range             clang::reinitializes clang::lifetime_capture_by(this)
 std::deque::clear                     clang::reinitializes
-std::deque::assign                    clang::reinitializes
-std::deque::assign_range              clang::reinitializes
+std::deque::assign                    clang::reinitializes clang::lifetime_capture_by(this)
+std::deque::assign_range              clang::reinitializes clang::lifetime_capture_by(this)
 std::list::clear                      clang::reinitializes
-std::list::assign                     clang::reinitializes
-std::list::assign_range               clang::reinitializes
+std::list::assign                     clang::reinitializes clang::lifetime_capture_by(this)
+std::list::assign_range               clang::reinitializes clang::lifetime_capture_by(this)
 std::forward_list::clear              clang::reinitializes
-std::forward_list::assign             clang::reinitializes
-std::forward_list::assign_range       clang::reinitializes
+std::forward_list::assign             clang::reinitializes clang::lifetime_capture_by(this)
+std::forward_list::assign_range       clang::reinitializes clang::lifetime_capture_by(this)
 std::basic_string::clear              clang::reinitializes
 std::basic_string::assign             clang::reinitializes
 std::basic_string::assign_range       clang::reinitializes

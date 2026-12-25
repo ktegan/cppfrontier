@@ -177,8 +177,11 @@ struct parameter_info final {
     // `clang::lifetime_capture_by(this)` as a whole, the `value_type` of the
     // object's class: the object keeps an element made from the argument,
     // as `insert(K&&)` of a `std::flat_set<std::string_view>` given a
-    // `std::string` does.
+    // `std::string` does. Also for an iterator that a member template takes.
     std::optional<type_ref> captured_as;
+    // The argument is an iterator or a range of elements that may refer,
+    // copies of which the object keeps, as `insert(first, last)` does.
+    bool captured_elements = false;
 };
 
 // The function a call resolves to.
