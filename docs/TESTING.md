@@ -1,10 +1,11 @@
 # Testing
 
-The tests compare against upstream cppfront, so check it out next to this
-repository, at `../cppfront` (the audit used commit `66eb614`), and build
-everything:
+The tests compare against upstream cppfront, which `tools/fetch-upstream.sh`
+checks out next to this repository, at `../cppfront`. On Ubuntu 26.04,
+`tools/install-packages.sh` installs what they need. Then build everything:
 
 ```sh
+tools/fetch-upstream.sh
 cmake --build build
 (cd build && ctest -j6)             # everything; needs g++
 (cd build && ctest -j6 -LE corpus)  # all but the corpus checks
@@ -88,3 +89,9 @@ Without a build type, CMake builds with `-O2 -g` and keeps assertions;
 `-DCMAKE_BUILD_TYPE=Debug` builds unoptimized for a debugger. To build with
 Clang, configure with `-DCMAKE_CXX_COMPILER=clang++`. For a sanitizer build,
 configure with `-DCPPFRONTIER_SANITIZE=ON`.
+
+GitHub runs these tests, except the timing ones (`scaling-cases` and the
+labels `scaling` and `perf`), when a release is published or the CI workflow is
+started by hand (`.github/workflows/ci.yml`), not for each push or pull
+request. When they pass, it publishes the image that the dev container
+(`.devcontainer/`) starts from.

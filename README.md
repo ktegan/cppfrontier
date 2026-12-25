@@ -30,7 +30,12 @@ stages, and how Clang tells us what the Cpp2 source cannot.
 
 ## Quick start
 
-On Debian or Ubuntu, with Clang and LLVM 21 from
+To try it in your browser,
+[open the repository in GitHub Codespaces](https://codespaces.new/ktegan/cppfrontier):
+the compiler is installed as `cppfrontier`, and the editor shows its errors as
+you type. In VS Code with Docker, "Reopen in Container" gives the same.
+
+To build it on Debian or Ubuntu, with Clang and LLVM 21 from
 [apt.llvm.org](https://apt.llvm.org) where the distribution lacks them:
 
 ```sh

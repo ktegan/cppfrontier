@@ -71,6 +71,9 @@ vim.lsp.enable('cppfrontier')
 Flags such as experiments go in `init_options`:
 `{ flags = { '-experiment=trait' } }`.
 
+In VS Code, any generic LSP client extension can start it;
+`.devcontainer/devcontainer.json` names one and its settings.
+
 ## Read more
 
 - [How it works](../HOW_IT_WORKS.md): how Clang's results get back to your
