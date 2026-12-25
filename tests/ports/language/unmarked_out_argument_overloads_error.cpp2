@@ -1,6 +1,7 @@
 // An argument written without `out` when overloads differ in taking it `out`:
 // the call finds no overload, and says to write `out`.
-// expect-error: (13,9): error: argument 1 of 'set' is passed to an 'out' parameter, which sets it - write 'out' before it
+// errors-from: clang
+// expect-error: (14,9): error: argument 1 of 'set' is passed to an 'out' parameter, which sets it - write 'out' before it
 #include <iostream>
 #include <string>
 set: (out x: int) = { x = 1; }

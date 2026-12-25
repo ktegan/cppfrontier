@@ -2,9 +2,10 @@
 // is an error that names `this.f(x, args)` where a member function with
 // `this` of the enclosing type takes the operands, also in a function
 // expression.
-// expect-error: (21,10): error: 'int' is not a class, so it has no members; a member function of the enclosing type is called with 'this' - write 'this.add(k)'
-// expect-error: (22,11): error: 'std::basic_string<char>' has no member 'add'; a member function of the enclosing type is called with 'this' - write 'this.add(s, 2)'
-// expect-error: (23,27): error: 'int' is not a class, so it has no members; a member function of the enclosing type is called with 'this' - write 'this.add(x)'
+// errors-from: clang
+// expect-error: (22,10): error: 'int' is not a class, so it has no members; a member function of the enclosing type is called with 'this' - write 'this.add(k)'
+// expect-error: (23,11): error: 'std::basic_string<char>' has no member 'add'; a member function of the enclosing type is called with 'this' - write 'this.add(s, 2)'
+// expect-error: (24,27): error: 'int' is not a class, so it has no members; a member function of the enclosing type is called with 'this' - write 'this.add(x)'
 #include <string>
 
 counter: type = {

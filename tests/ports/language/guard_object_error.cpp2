@@ -1,8 +1,9 @@
 // A `cpp2::guard` (`guard_object` port) is neither copied nor moved, and its
 // last use `g*` is an lvalue, so a move-only value in it is not passed by copy.
-// expect-error: guard_object_error.cpp2(11,11): error: 'std::unique_ptr<int>' cannot be copied
-// expect-error: guard_object_error.cpp2(15,10): error: 'cpp2::guard<std::unique_ptr<int>>' cannot be copied: its copy constructor is deleted
-// expect-error: guard_object_error.cpp2(18,40): error: initializing 'int' from 'double' narrows
+// errors-from: clang
+// expect-error: guard_object_error.cpp2(12,11): error: 'std::unique_ptr<int>' cannot be copied
+// expect-error: guard_object_error.cpp2(16,10): error: 'cpp2::guard<std::unique_ptr<int>>' cannot be copied: its copy constructor is deleted
+// expect-error: guard_object_error.cpp2(19,40): error: initializing 'int' from 'double' narrows
 #include <memory>
 take: (copy p: std::unique_ptr<int>) = { _ = p; }
 
