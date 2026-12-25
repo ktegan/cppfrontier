@@ -2254,8 +2254,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   invalidated borrows check follows (Safety checks): a view, a pointer, a
   reference, a function expression that captures one, or a holder of any of
   these. It is stored by an initializer of a local or object, a `copy`
-  statement parameter (another holds the temporary it binds into), an
-  assignment, a `return`, and a call that keeps it, as `v.push_back(x)` or
+  statement parameter, another one except for a temporary that its value's
+  access chain begins with, which it holds (Statement parameter lists: `mk()`
+  in `(s := mk()[1])`, but not in `(s := view(mk()))`), an assignment, a `return`, and a call that keeps it, as `v.push_back(x)` or
   `m[k] = x`. What it refers into is what
   [invalidated-view](language/invalidated-view.md) says: what a constructor
   or a call keeps, and

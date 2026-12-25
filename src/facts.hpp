@@ -293,6 +293,8 @@ struct body_effect final {
         // holds, as a member that is a pointer or a view, rather than only in
         // what it owns.
         bool borrows = false;
+        // The index of the capture through which the operand, a Cpp1 lambda, reaches it, or -1.
+        int capture = -1;
 
         auto operator==(const place&) const -> bool = default;
     };
@@ -306,6 +308,8 @@ struct body_effect final {
     std::vector<place> changes;
     std::vector<store> stores;
     bool stores_known = true;
+    // The namespace-scope and static objects it assigns, by name.
+    std::vector<std::string> assigns;
     std::optional<place> returns_object;
     std::vector<std::optional<place>> returns_parameters;
     // Where the body reads past a borrow that an operand, a class or a

@@ -41,6 +41,8 @@ struct reach final {
     // A constructor call, a call whose result holds pointers to operands'
     // places, or a local that assignments give such values (`held`).
     const Expr* holder = nullptr;
+    // `place::capture`, or of the `holder`, a lambda.
+    int capture = -1;
     // Reached through a holder only assumed to keep the argument (`held_by`).
     bool assumed = false;
     // `place::borrows`.
@@ -74,7 +76,7 @@ auto common(std::string_view left, std::string_view right) -> std::string {
 
 auto place_of(const reach& value) -> place {
     return {.operand = value.operand, .depth = static_cast<std::uint8_t>(value.depth),
-            .path = value.known ? value.path : std::string{}, .known = value.known, .borrows = value.borrows};
+            .path = value.known ? value.path : std::string{}, .known = value.known, .borrows = value.borrows, .capture = value.capture};
 }
 
 auto record_of(QualType type) -> const CXXRecordDecl* {
@@ -138,6 +140,7 @@ auto deeper(std::optional<reach> value, int by, bool owner = false) -> std::opti
 // pointer from a place in an owner is one the owner holds, wherever in it.
 auto within(std::optional<reach> outer, const place& inner, bool owner = false) -> std::optional<reach> {
     if (!outer) return outer;
+    if (outer->capture < 0 && outer->depth <= 0 && outer->path.empty()) outer->capture = inner.capture;
     if (outer->depth >= 0 || outer->depth + inner.depth > 0) {
         if (outer->depth == 0 && !outer->sealed) outer->path = join(outer->path, inner.path);
         outer->known = outer->known && (inner.known || (outer->sealed && outer->depth >= 0 && inner.depth == 1));
@@ -165,6 +168,7 @@ auto merge(std::optional<place>& into, const place& value) -> void {
     into->known = into->known && value.known;
     into->path = into->known ? common(into->path, value.path) : std::string{};
     into->assumed = into->assumed && value.assumed;
+    if (into->capture != value.capture) into->capture = -1;
     into->borrows = into->borrows && value.borrows;
 }
 
@@ -525,9 +529,15 @@ public:
         return result;
     }
 
+    // Types, as a function's with its `noexcept`, and unevaluated operands run nothing.
+    template<class... Rest>
+    auto TraverseTypeLoc(TypeLoc, Rest...) -> bool { return true; }
+
     // What a branch, loop body or handler does may not follow the stores made
     // before it, and nothing follows those made before a `return`.
     auto TraverseStmt(Stmt* node) -> bool {
+        if (isa_and_nonnull<UnaryExprOrTypeTraitExpr, CXXNoexceptExpr, RequiresExpr>(node)) return true;
+        if (const auto* type = dyn_cast_or_null<CXXTypeidExpr>(node); type && !type->isPotentiallyEvaluated()) return true;
         const auto outer = branch_;
         if (branches_.contains(node)) branch_ = result_.stores.size();
         const auto result = RecursiveASTVisitor::TraverseStmt(node);
@@ -570,7 +580,7 @@ public:
         const auto here = [&](const place& value) -> std::optional<reach> {
             if (value.operand == object_operand) return within(object, value);
             return reach{.operand = value.operand, .depth = value.depth, .path = value.path, .known = value.known,
-                         .borrows = value.borrows};
+                         .capture = value.capture, .borrows = value.borrows};
         };
         for (const auto& changed : effect.changes) {
             if (changed.operand >= 0) {
@@ -778,9 +788,11 @@ private:
     // `field` of the object at `object`.
     auto field_of(std::optional<reach> object, const FieldDecl& field) -> std::optional<reach> {
         if (!object) return object;
+        const auto* parent = dyn_cast<CXXRecordDecl>(field.getParent());
+        if (parent && parent->isLambda() && object->depth == 0) object->capture = static_cast<int>(field.getFieldIndex());
         if (object->depth == 0 && !object->sealed) object->path = join(object->path, field.getName());
         object->member = true;
-        object->managed = object->managed || manages(dyn_cast<CXXRecordDecl>(field.getParent()));
+        object->managed = object->managed || manages(parent);
         object->sealed = object->sealed || (!field.getType()->isReferenceType() && owner_class(field.getType()));
         return object;
     }
@@ -1038,6 +1050,7 @@ private:
     // Each argument passed to a parameter that may change it, and the borrows the callee stores.
     auto pass(const FunctionDecl* callee, const call_operands& operands) -> void {
         const auto& effect = summaries_.of(callee);
+        for (const auto& name : effect.assigns) assigns(name);
         // A deallocation function frees storage; it runs no destructor.
         const auto deallocates = callee->isReplaceableGlobalAllocationFunction() &&
             (callee->getOverloadedOperator() == OO_Delete || callee->getOverloadedOperator() == OO_Array_Delete);
@@ -1136,8 +1149,9 @@ private:
     // places of its arguments that its body stores pointers to (`held_by`),
     // each with the depth in the object of the pointer that holds it; for a
     // call whose result is a class that refers, the places it refers to
-    // (`returned_all`), at depth 0.
-    auto held(const Expr& made, bool& assumed) -> std::vector<std::pair<int, std::optional<reach>>> {
+    // (`returned_all`), at depth 0; for a lambda, only in the capture `capture`
+    // unless that is -1.
+    auto held(const Expr& made, bool& assumed, int capture = -1) -> std::vector<std::pair<int, std::optional<reach>>> {
         auto result = std::vector<std::pair<int, std::optional<reach>>>{};
         if (const auto* construct = dyn_cast<CXXConstructExpr>(&made)) {
             const auto arguments = call_operands{std::nullopt, {construct->arg_begin(), construct->arg_end()}, false};
@@ -1146,7 +1160,11 @@ private:
             }
             return result;
         }
-        if (isa<InitListExpr, CXXParenListInitExpr, LambdaExpr>(made)) {
+        if (const auto* lambda = dyn_cast<LambdaExpr>(&made)) {
+            for (auto& each : captures_of(*lambda, capture)) result.emplace_back(0, std::move(each));
+            return result;
+        }
+        if (isa<InitListExpr, CXXParenListInitExpr>(made)) {
             for (auto& each : referred(&made)) result.emplace_back(0, std::move(each));
             return result;
         }
@@ -1196,7 +1214,7 @@ private:
         if (!step.entered()) return {};
         auto result = std::vector<reach>{};
         auto assumed = found->assumed;
-        for (const auto& [depth, from] : held(*found->holder, assumed)) {
+        for (const auto& [depth, from] : held(*found->holder, assumed, found->capture)) {
             const auto past = found->depth - depth;
             if (past < 0) continue;
             const auto inner = place{.operand = 0, .depth = static_cast<std::uint8_t>(past),
@@ -1245,6 +1263,11 @@ private:
         lost_->assumed = lost_->assumed || assumed;
     }
 
+    // The body assigns the namespace-scope or static object `name`.
+    auto assigns(const std::string& name) -> void {
+        if (std::ranges::find(result_.assigns, name) == result_.assigns.end()) result_.assigns.push_back(name);
+    }
+
     // A local or by-value parameter that `node` names, which an assignment or
     // a non-const reference argument may point elsewhere than its initializer
     // does: to what `value` refers to, when it is a plain assignment's.
@@ -1256,6 +1279,7 @@ private:
             if (value) assigned_[variable].push_back(value);
             else unknown_.insert(variable);
         }
+        else if (variable && variable->hasGlobalStorage()) assigns(variable->getName().str());
     }
 
     // Whether `name` names a parameter of this function or a local with an
@@ -1390,16 +1414,7 @@ private:
         if (const auto* list = dyn_cast<CXXParenListInitExpr>(value)) {
             return listed(list->getType(), list->getInitExprs(), list->getInitializedFieldInUnion());
         }
-        // A lambda refers to what its captures do.
-        if (const auto* lambda = dyn_cast<LambdaExpr>(value)) {
-            auto result = std::vector<reach>{};
-            auto field = lambda->getLambdaClass()->field_begin();
-            for (const auto* init : lambda->capture_inits()) {
-                if (init != nullptr) std::ranges::move(initialized(field->getType(), *init), std::back_inserter(result));
-                ++field;
-            }
-            return result;
-        }
+        if (const auto* lambda = dyn_cast<LambdaExpr>(value)) return captures_of(*lambda, -1);
         const auto* call = dyn_cast<CallExpr>(value);
         if (call && !value->isGLValue()) return returned_all(*call);
         if (const auto* name = dyn_cast<DeclRefExpr>(value); name && !captured(*name)) {
@@ -1463,6 +1478,19 @@ private:
                 found = initialized(member ? member->getType() : init->getType(), *init);
             }
             std::ranges::move(found, std::back_inserter(result));
+        }
+        return result;
+    }
+
+    // What the captures of `lambda`, or only the capture `index` unless that
+    // is -1, refer to.
+    auto captures_of(const LambdaExpr& lambda, int index) -> std::vector<reach> {
+        auto result = std::vector<reach>{};
+        auto field = lambda.getLambdaClass()->field_begin();
+        for (const auto* init : lambda.capture_inits()) {
+            const auto wanted = index < 0 || static_cast<int>(field->getFieldIndex()) == index;
+            if (init != nullptr && wanted) std::ranges::move(initialized(field->getType(), *init), std::back_inserter(result));
+            ++field;
         }
         return result;
     }
@@ -1834,6 +1862,18 @@ auto body_summaries::of(const FunctionDecl* function) -> const body_effect& {
     reader.copy_union();
     reader.copy_owner();
     reader.finish();
+    // What a constructor stores in a global that the class's destructor
+    // assigns, as a scope guard's does, lasts as long as the object.
+    if (const auto* constructor = dyn_cast<CXXConstructorDecl>(definition)) {
+        const auto* destructor = constructor->getParent()->getDestructor();
+        if (destructor != nullptr && destructor->isUserProvided()) {
+            const auto& ending = of(destructor);
+            std::erase_if(result.stores, [&](const body_effect::store& value) {
+                return value.into.operand == global_operand &&
+                    std::ranges::find(ending.assigns, value.into.path) != ending.assigns.end();
+            });
+        }
+    }
     apply_marks(shapes_, *definition, result);
     refer_to_element(shapes_, *definition, result);
     active_.erase(definition);

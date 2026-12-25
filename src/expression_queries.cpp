@@ -143,4 +143,35 @@ auto comparison_kind(std::string_view op) noexcept -> char {
         : op == "==" ? 'e' : op == "!=" ? 'n' : '\0';
 }
 
+auto roots_of(const std::vector<expression_token>& tokens, const expression& operand)
+    -> std::vector<const expression*> {
+    auto roots = std::vector<const expression*>{};
+    const auto* node = &operand;
+    while (true) {
+        if (node != &operand &&
+            (node->kind == expression_kind::call || node->kind == expression_kind::is_as)) {
+            roots.push_back(node);
+        }
+        const auto* next = node->kind == expression_kind::member ||
+                node->kind == expression_kind::subscript ||
+                (node->kind == expression_kind::is_as && tokens[node->op].text == "as") ||
+                (node->kind == expression_kind::group && node->children.size() == 1) ||
+                (node->kind == expression_kind::argument && tokens[node->op].text != "out") ||
+                (node->kind == expression_kind::postfix && tokens[node->op].text != "?")
+            ? &node->children.front()
+            : node->kind == expression_kind::call &&
+                node->children.front().kind == expression_kind::member
+            ? &node->children.front().children.front() : nullptr;
+        if (next == nullptr) break;
+        node = next;
+    }
+    if (node != &operand && (roots.empty() || roots.back() != node) &&
+        node->kind != expression_kind::name &&
+        !(node->kind == expression_kind::postfix && tokens[node->op].text == "?")) {
+        roots.push_back(node);
+    }
+    std::ranges::reverse(roots);
+    return roots;
+}
+
 }

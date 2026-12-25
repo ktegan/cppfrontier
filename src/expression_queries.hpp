@@ -42,6 +42,16 @@ namespace cppfrontier {
 // `>` and `>=`, 'e' for `==`, 'n' for `!=`, or '\0' for another operator.
 [[nodiscard]] auto comparison_kind(std::string_view op) noexcept -> char;
 
+// The values that `operand` refers into through member accesses,
+// subscripts, member calls, postfix operators, `as` casts and `move` and
+// `forward`, innermost first: each call and cast on that path, and the
+// value it begins with unless that is a name or a `?`, as `mk()` and
+// `mk().vals()` in `mk().vals()[0]`. `operand` itself is not one.
+// Those of the operand of `?`, of a tested value or of a statement parameter
+// that binds a reference are held as long as it.
+[[nodiscard]] auto roots_of(const std::vector<expression_token>& tokens, const expression& operand)
+    -> std::vector<const expression*>;
+
 // The elements of a list `(a, b)`, or the arguments of a call `f(a, b)`,
 // which what the call returns may hold.
 [[nodiscard]] inline auto element_parts(const expression& whole) -> std::span<const expression> {

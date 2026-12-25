@@ -268,7 +268,69 @@ main_waited: () = { k: std::vector<job> = (); s: std::string = "a"; j: job = (:(
 )") == std::vector{true, true, false});
 }
 
-TEST_CASE("-view-capture-warnings reports an escaping copy of a caller's view", "[closure-borrows]") {
+TEST_CASE("a statement parameter holds the temporary that its value's access chain begins with", "[closure-borrows]") {
+    CHECK(reported(R"(mk: () -> std::string = "abc";
+all: () -> std::vector<std::string> = { v: std::vector<std::string> = (); v.push_back(mk()); return v; }
+view: (s: std::string) -> std::string_view = s;
+closure: (s: std::string) -> _ = :() -> std::size_t = s&$*.size();
+main_element: () = { (t := all()[0]) { std::cout << t; } }
+main_address: () = { (t := all()[0]&) { std::cout << t*; } }
+main_changed: () = { (inout t := all()[0]) { t = "b"; std::cout << t; } }
+main_local: () = { s := mk(); (t: std::string_view = s) { std::cout << t; } }
+main_view: () = { (t := view(mk())) { std::cout << t; } }
+main_closure: () = { (t := closure(mk())) { std::cout << t(); } }
+main_made: () = { (t := std::string_view(mk())) { std::cout << t; } }
+main_declared: () = { (t: std::string_view = mk()) { std::cout << t; } }
+main_change: () = { s := mk(); (t: std::string_view = s) { s = "b"; std::cout << t; } }
+)") == std::vector{false, false, false, false, true, true, true, true, true});
+}
+
+TEST_CASE("each capture of a Cpp1 lambda is followed on its own", "[closure-borrows]") {
+    CHECK(reported(R"(template<class F, class S> auto run(F&& f, S&& s) { return [&] { return f(s); }(); }
+template<class F, class S> auto nested(F&& f, S&& s) { auto g = [&] { return f(s); }; return run(g, 0); }
+main_run: () = { s: std::string = "a"; v := run(:(s: std::string) -> std::string_view = s, s); std::cout << v; }
+main_transform: () = { e: std::expected<std::string, int> = "a"; v := e.transform(:(s: std::string) -> std::string_view = s); std::cout << v*; }
+main_error: () = { e: std::expected<int, std::string> = 1; v := e.transform_error(:(s: std::string) -> std::string_view = s); std::cout << v.error(); }
+main_and_then: () = { e: std::optional<std::string> = "a"; v := e.and_then(:(s: std::string) -> std::optional<std::string_view> = std::string_view(s)); std::cout << v*; }
+main_change: () = { s: std::string = "a"; v := run(:(s: std::string) -> std::string_view = s, s); s = "b"; std::cout << v; }
+main_temporary: () = { v := run(:(s: std::string) -> std::string_view = s, std::string("a")); std::cout << v; }
+)") == std::vector{false, false, false, false, true, true});
+}
+
+TEST_CASE("a function expression that calls itself keeps its captures apart", "[closure-borrows]") {
+    CHECK(reported(R"(graph: type = {
+    public targets: std::map<std::string, int> = ();
+    operator=: (out this) = { }
+main_order: (this) -> int = { sorted: std::vector<std::string> = (); visit := :(inout self, n: std::string) -> bool = { if (this&)$*.targets.contains(n) { return self(self, n); } sorted&$*.push_back(n); return true; }; for targets do (entry) { if !visit(visit, entry.first) { return 0; } } return 1; }
+main_changed: () = { a: std::vector<int> = (1, 2); b: std::vector<int> = (); f := :(inout self, n: int) = { if n > 0 { self(self, n - 1); } a&$*.push_back(n); std::cout << b&$*.size(); }; p := a[0]&; f(f, 1); std::cout << p*; }
+main_other: () = { a: std::vector<int> = (); b: std::vector<int> = (1, 2); f := :(inout self, n: int) = { if n > 0 { self(self, n - 1); } a&$*.push_back(n); std::cout << b&$*.size(); }; p := b[0]&; f(f, 1); std::cout << p*; }
+main_any: (inout this) -> int = { t := targets.at("a")&; deps: std::vector<std::string> = (); b := std::ranges::any_of(deps, :(d: std::string) -> bool = (this&)$*.targets.at(d) == 1); std::cout << t*; return b as int; }
+}
+)") == std::vector{false, true, false, false});
+}
+
+TEST_CASE("a guard's borrow in a global ends with the guard", "[closure-borrows]") {
+    CHECK(reported(R"(#include <mutex>
+inline int* current = nullptr;
+struct guard { int* old; explicit guard(int& x) : old(current) { current = &x; } ~guard() { current = old; } };
+struct keeps { explicit keeps(int& x) { current = &x; } ~keeps() {} };
+template<class T> int with(int& x) { T here(x); return *current; }
+main_once: () = { n := 0; o: std::once_flag = (); std::call_once(o, :() = { n&$* = 1; }); std::cout << n; }
+main_guard: () = { n := 0; std::cout << with<guard>(n); }
+main_keeps: () = { n := 0; std::cout << with<keeps>(n); }
+)") == std::vector{false, false, true});
+}
+
+TEST_CASE("a smart pointer made from another takes over what it owned", "[closure-borrows]") {
+    CHECK(reported(R"(cell: @struct type = { formula: std::shared_ptr<int> = (); }
+seen: @struct type = { at: *int; }
+make: () -> std::unique_ptr<int> = { n := std::make_unique<int>(1); return n; }
+main_member: () = { c: cell = (); c.formula = std::shared_ptr<int>(make()); std::cout << c.formula*; }
+main_pointer: () = { n := 0; c: seen = (n&); c.at = make().get(); std::cout << c.at*; }
+)") == std::vector{false, true});
+}
+
+TEST_CASE("the option view-capture-warnings reports an escaping copy of a caller's view", "[closure-borrows]") {
     const auto source = std::string{R"(kept: std::vector<std::function<() -> std::size_t>> = ();
 returned: (name: std::string_view) -> _ = :() -> std::size_t = name$.size();
 stored: (name: std::string_view) = { kept.push_back(:() -> std::size_t = name$.size()); }

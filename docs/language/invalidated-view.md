@@ -181,10 +181,12 @@ The check follows what each local holder's borrows refer into:
   `items&$*` changes `out`, not `items`. A `std::function`,
   `std::move_only_function`, `std::copyable_function` or `std::any` made
   from a value holds a copy of it, and so what it refers into; one that a
-  Cpp1 call returns holds nothing of its operands. A copy of one that a
+  Cpp1 call returns holds what the call's body puts in it, and nothing of
+  its operands when no body is known. A copy of one that a
   callee stores, as `fs.push_back(f)` for an `in std::function` parameter
   `f`, holds what `f`'s value does, so `reg(fs, :() = x&$*;)` stores a
-  borrow of `x`;
+  borrow of `x`. A function expression that its body calls through its
+  parameter `self` has the same captures as the one that calls it;
 - an object of a class marked `cpp2::runs`, as a `std::jthread`, a
   `std::thread` or the `std::future` of a `std::async`: it uses what it
   holds until it ends or a member marked `cpp2::finishes`, as `join` or

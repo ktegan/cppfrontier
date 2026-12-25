@@ -1,5 +1,6 @@
 #include "check/dangling.hpp"
 #include "check/loan.hpp"
+#include "expression_queries.hpp"
 #include "flow/definite_init.hpp"
 #include "flow/last_use.hpp"
 #include "check/typed_detail.hpp"
@@ -386,7 +387,23 @@ public:
         if (initialized && (local.borrow || local.reference || local.holder)) {
             local.held = local.reference ? initialized->value.in : holds(facts, *type, *initialized, callee);
             if (bound_refers) local.to = initialized->value.to;
+            // A reference to a view made from an owner is that view.
+            if (bound_refers && borrow(*code_.info(*type).pointee) && initialized->text != nullptr &&
+                initialized->node != nullptr) {
+                if (const auto from = type_of_value(*initialized); from && owner(*from)) {
+                    local.reference = false;
+                    local.borrow = true;
+                    local.held = holds(facts, *code_.info(*type).pointee, *initialized, callee);
+                    local.to.clear();
+                }
+            }
             const auto extends = local.reference && initialized->node != nullptr && extended(*initialized->text, *initialized->node);
+            if (entry.declared_parameter != nullptr && entry.declared_parameter->passing != passing_style::copy &&
+                initialized->node != nullptr && !is_list(*initialized->text, *initialized->node)) {
+                const auto roots = roots_of(initialized->text->tokens, *initialized->node);
+                local.held = without(local.held, roots);
+                local.to = without(local.to, roots);
+            }
             local.held = extends ? lasting(local.held) : outliving(local.held, initialized->statement, *initialized->context);
             local.to = outliving(local.to, initialized->statement, *initialized->context);
         }
@@ -1427,6 +1444,8 @@ private:
             const auto parameter = callee.parameters[index].type;
             const auto bound = code_.info(parameter).reference ? code_.info(parameter).pointee : std::optional{parameter};
             if (!bound) return std::nullopt;
+            // A smart pointer made from another takes over or shares what that one owns.
+            if (from.depth > 0 && !from.borrows && code_.info(made).handle && code_.info(*bound).handle) continue;
             add(result, objects_at(facts, *bound, items[index], from.depth, from.borrows));
         }
         return result;
@@ -1648,7 +1667,14 @@ private:
                 const std::vector<referents>& arguments) const -> loans {
         auto result = loans{};
         const auto made = callee.expression != nullptr ? closures_.find(callee.expression->name) : closures_.end();
+        // A function expression that its own body calls has the captures it has.
+        const auto itself = callee.expression != nullptr && summary_ != nullptr && summary_->expression == callee.expression;
         for (const auto& value : values) {
+            if (itself && (value.root == &this_object ||
+                           std::ranges::find(callee.captures, value.root) != callee.captures.end())) {
+                add(result, {value});
+                continue;
+            }
             auto from = std::vector<const referents*>{};
             const auto capture = std::ranges::find(callee.captures, value.root);
             if (callee.expression != nullptr && value.root == &this_object) {
@@ -2273,6 +2299,16 @@ private:
     }
 
     [[nodiscard]] auto of_temporary(const loan& value) const -> bool { return temporaries_.contains(value.root); }
+
+    // `values` without those in the temporaries that `nodes` make.
+    [[nodiscard]] auto without(loans values, const std::vector<const expression*>& nodes) const -> loans {
+        std::erase_if(values, [&](const loan& value) {
+            const auto found = temporaries_.find(value.root);
+            return found != temporaries_.end() && !found->second.made &&
+                std::ranges::find(nodes, found->second.node) != nodes.end();
+        });
+        return values;
+    }
 
     // `values` without those in temporaries.
     [[nodiscard]] auto lasting(loans values) const -> loans {
