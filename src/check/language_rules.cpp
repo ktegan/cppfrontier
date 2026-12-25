@@ -152,6 +152,43 @@ auto check_marked_arguments(const ir_program& program, const known_types& types,
     });
 }
 
+// A name that a pattern binds is a const reference: it is not assigned,
+// incremented, moved from or passed `out`. Clang reports a write of a part of
+// its value, `n.x = 1`, or by a call.
+auto check_pattern_name_writes(const ir_program& program, const scope_model& scopes,
+                               std::vector<diagnostic>& diagnostics) -> void {
+    visit_texts(program, scopes, [&](const parsed_expression& text, source_span span, scope_point point) {
+        const auto& tree = text.tree();
+        const auto walk = [&](const auto& self, const expression& node) -> void {
+            const auto& op = tree.tokens[node.op].text;
+            const auto writes = node.kind == expression_kind::assignment ||
+                (node.kind == expression_kind::postfix && (op == "++" || op == "--")) ||
+                (node.kind == expression_kind::argument && (op == "move" || op == "out"));
+            if (writes) {
+                const auto* target = &node.children.front();
+                while (target->kind == expression_kind::group && target->children.size() == 1) {
+                    target = &target->children.front();
+                }
+                const auto name = is_single_name(*target) ? std::string_view{tree.tokens[target->first].text}
+                                                          : std::string_view{};
+                const auto* entry = name.empty() ? nullptr : text_binding(tree, target->first, name, scopes);
+                if (entry == nullptr && !name.empty()) entry = scopes.lookup(name, point);
+                if (entry != nullptr && is_pattern_name(*entry)) {
+                    const auto quoted = "'" + std::string{name} + "'";
+                    diagnostics.push_back({"pattern-name-write", diagnostic_severity::error,
+                        token_span(text, target->first, span),
+                        quoted + " is read-only: it names a part of the value it was bound to - " +
+                            (op == "move" ? "move that value itself, as 'move x as T', or write 'copy " +
+                                                std::string{name} + "'"
+                                          : "change that value itself, or a copy of " + quoted)});
+                }
+            }
+            for (const auto& child : node.children) self(self, child);
+        };
+        walk(walk, tree.root);
+    });
+}
+
 namespace {
 
 // Whether the operand of `text` in tokens [first, after), possibly in

@@ -1,7 +1,7 @@
 // Condition bindings (docs/language/condition-bindings.md) and let-else, with
-// LANGUAGE.md "Forwarding returns": a condition binding or let-else name of
-// a local refers into the local, so a `-> forward` return or the address of
-// one is rejected.
+// LANGUAGE.md "Forwarding returns": a condition binding of a local refers into
+// the local, and a let-else name is a local, so a `-> forward` return or the
+// address of one is rejected.
 // expect-error: forward_return_bindings_error.cpp2(13,32): error: a 'forward' return cannot return a reference into a local variable
 // expect-error: forward_return_bindings_error.cpp2(19,5): error: a 'forward' return cannot return a reference into a local variable
 // expect-error: forward_return_bindings_error.cpp2(23,24): error: a return cannot return the address of a local variable

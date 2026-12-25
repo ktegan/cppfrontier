@@ -1,6 +1,6 @@
-// Experiment linear (docs/EXPERIMENTS.md) with let-else: `move h` consumes
-// a @linear let-else name, also a destructured one, which refers into its
-// value (linear_let_else_error.cpp2).
+// Experiment linear (docs/EXPERIMENTS.md) with let-else: a @linear let-else
+// name is an object that takes its value, so its last use, or `move h`,
+// consumes it, also a destructured one (linear_let_else_error.cpp2).
 // flags: -experiment=linear
 #include <iostream>
 
@@ -29,7 +29,7 @@ pair: (move v: std::variant<int, std::pair<Handle, int>>) = {
 main: () = {
     for (0, 1, 2) do (i) {
         h := make(i) as Handle else { continue; }
-        close(move h);
+        close(h);
     }
     pair(std::pair(Handle(5), 6));
 }

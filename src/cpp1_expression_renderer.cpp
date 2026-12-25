@@ -8,6 +8,7 @@
 #include "brackets.hpp"
 #include "cpp1_text.hpp"
 #include "ir_walk.hpp"
+#include "mentions.hpp"
 #include "generated_members.hpp"
 #include "lowering_detail.hpp"
 #include "source_nodes.hpp"
@@ -233,9 +234,9 @@ public:
         auto roots = hold_roots(cast.children[0], name);
         auto result = cpp1_condition_operand{std::move(roots), render(cast.children[0]),
             render_is(std::string{name}, cast.children[1]),
-            "cpp2::impl::as<" +
-                render_cpp1_expression_type(type_of(cast.children[1]), options_.context) + ">(" +
-                std::string{name} + ")"};
+            "cpp2::impl::as_<" +
+                render_cpp1_expression_type(type_of(cast.children[1]), options_.context) + ">(CPP2_FORWARD(" +
+                std::string{name} + "))"};
         use_tokens(saved);
         return result;
     }
@@ -1269,6 +1270,16 @@ private:
             cppfrontier::names_trait_member(parse_type(raw(node)), *options_.scopes, options_.point);
     }
 
+    // Whether token `index` is a name that a pattern binds.
+    [[nodiscard]] auto names_pattern_value(std::size_t index) const -> bool {
+        if (options_.scopes == nullptr || !options_.point.valid()) return false;
+        const auto name = token(index);
+        const auto* found = options_.scopes->lookup(name, options_.point);
+        if (found != nullptr && is_pattern_name(*found)) return true;
+        return source_ != nullptr && tokens_ == &source_->tree().tokens &&
+            text_binding(source_->tree(), index, name, *options_.scopes) != nullptr;
+    }
+
     auto render_name(const expression& node) -> std::string {
         // A name marked `type` is a type: `type T::y<int>` is `typename T::template y<int>`,
         // as is one that names a type of a dependent scope.
@@ -1415,7 +1426,9 @@ private:
              last_use_at(node.first) != nullptr)) {
             tagged.reset();
         }
-        auto scope = lowering_detail::tag_scope{tagged};
+        auto note = std::optional<lowered_note>{};
+        if (is_single_name(node) && names_pattern_value(node.first)) note = pattern_name_note{};
+        auto scope = lowering_detail::tag_scope{tagged, std::move(note)};
         auto text = render_node(node);
         if (!tagged) return text;
         const auto role = copies_source(node.first, node.last, text) ? piece_role::verbatim
@@ -2345,10 +2358,10 @@ private:
                     (name == "_" ? "__cpp2_unused_" + std::to_string(unused++)
                                  : tagged_name(item.first, cpp1_identifier(name)));
             }
-            bindings += "[[maybe_unused]] auto&& " + scope.close("[" + names + "]") + " = " + matched + "; ";
+            bindings += "[[maybe_unused]] auto const& " + scope.close("[" + names + "]") + " = " + matched + "; ";
         }
         if (parts.binding != nullptr) {
-            bindings += "[[maybe_unused]] auto&& " +
+            bindings += "[[maybe_unused]] auto const& " +
                 tagged_name(parts.binding->first, cpp1_identifier(token(parts.binding->first))) + " = " +
                 matched + "; ";
         }

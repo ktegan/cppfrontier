@@ -383,9 +383,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   (`inspect_exhaustive_enum` port). Upstream always requires `is _`.
 - A pattern test in an `if` or `while` condition may bind names,
   `if v is int as n { ... }`
-  ([language/condition-bindings.md](language/condition-bindings.md)).
+  ([language/condition-bindings.md](language/condition-bindings.md)). They
+  are read-only, as an alternative's are (`pattern-name-write`).
   Upstream rejects a mixed `is` and `as` (`condition_binding` port).
-- `name := value as T else { ... }` declares `name` when `value is T` and
+- `name := value as T else { ... }` declares the object `name`, as
+  `name := value as T;` does, when `value is T` and
   otherwise runs a block that must leave
   ([language/let-else.md](language/let-else.md)). Upstream has no such
   declaration (`let_else_declaration` port).

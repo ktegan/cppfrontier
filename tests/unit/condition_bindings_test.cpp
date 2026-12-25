@@ -67,10 +67,10 @@ TEST_CASE("an if condition's pattern tests lower to nested ifs",
         "if constexpr (requires{cpp2::impl::bound_value<int>(__cpp2_subject_2_5_1);}) "
         "if constexpr (!std::is_same_v<CPP2_TYPEOF((cpp2::impl::bound_value<int>(__cpp2_subject_2_5_1))), "
         "cpp2::nonesuch_>) { "
-        "[[maybe_unused]] auto&& n = cpp2::impl::bound_value<int>(__cpp2_subject_2_5_1); "
+        "[[maybe_unused]] auto const& n = cpp2::impl::bound_value<int>(__cpp2_subject_2_5_1); "
         "if (cpp2::impl::cmp_greater_literal(n,cpp2::impl::zero)) {\n"
         "#line 2\n"
-        "                    return CPP2_FORWARD(n);\n"));
+        "                    return n;\n"));
     // A body that returns needs no flag: the else, or an else-if chain, follows it.
     CHECK(contains(result,
         "    {\n"
@@ -80,7 +80,7 @@ TEST_CASE("an if condition's pattern tests lower to nested ifs",
         "if constexpr (requires{cpp2::impl::bound_value<std::string>(__cpp2_subject_3_5_0);}) "
         "if constexpr (!std::is_same_v<CPP2_TYPEOF((cpp2::impl::bound_value<std::string>("
         "__cpp2_subject_3_5_0))), cpp2::nonesuch_>) { "
-        "[[maybe_unused]] auto&& s = cpp2::impl::bound_value<std::string>("
+        "[[maybe_unused]] auto const& s = cpp2::impl::bound_value<std::string>("
         "__cpp2_subject_3_5_0);\n"
         "#line 3\n"
         "                return 1;\n"
@@ -128,7 +128,7 @@ TEST_CASE("an else runs when the body's flag is unset, and needs none after a ju
     CHECK(contains(result,
         "                __cpp2_matched_9_5 = true;\n"
         "#line 9\n"
-        "                r = CPP2_FORWARD(n);\n"
+        "                r = n;\n"
         "            }\n"
         "        }\n"
         "        if (!__cpp2_matched_9_5) {\n"));
@@ -165,9 +165,9 @@ TEST_CASE("a while condition's pattern tests leave the loop when one fails",
         "if constexpr (!(requires{cpp2::impl::bound_value<int>(__cpp2_subject_3_5_1);})) break; "
         "else if constexpr (!(!std::is_same_v<CPP2_TYPEOF((cpp2::impl::bound_value<int>("
         "__cpp2_subject_3_5_1))), cpp2::nonesuch_>)) break; else { "
-        "[[maybe_unused]] auto&& x = cpp2::impl::bound_value<int>(__cpp2_subject_3_5_1);\n"
+        "[[maybe_unused]] auto const& x = cpp2::impl::bound_value<int>(__cpp2_subject_3_5_1);\n"
         "#line 3\n"
-        "            sum += CPP2_FORWARD(x);\n"
+        "            sum += x;\n"
         "        }\n"
         "    }\n"));
 }
@@ -181,10 +181,10 @@ TEST_CASE("destructuring and tuple patterns bind in a condition",
         "}\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(contains(result, "[[maybe_unused]] auto&& [a, __cpp2_unused_0] = "
+    CHECK(contains(result, "[[maybe_unused]] auto const& [a, __cpp2_unused_0] = "
                            "cpp2::impl::bound_value<std::pair<int, int>>(__cpp2_subject_2_5_0);"));
     CHECK(contains(result, "if (auto&& __cpp2_subject_2_5_1 = p; true) {"));
-    CHECK(contains(result, "[[maybe_unused]] auto&& [c, d] = __cpp2_subject_2_5_1;"));
+    CHECK(contains(result, "[[maybe_unused]] auto const& [c, d] = __cpp2_subject_2_5_1;"));
 }
 
 TEST_CASE("a pattern test binds only as an operand of an if or while condition's && chain",
@@ -273,7 +273,7 @@ TEST_CASE("a pattern test's subject is not moved while a binding refers to it",
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
     CHECK(contains(result, "use(CPP2_UFCS(value)(v)());"));
-    CHECK(contains(result, "use(CPP2_FORWARD(s));"));
+    CHECK(contains(result, "use(s);"));
     CHECK(contains(result, "auto&& __cpp2_subject_9_5_0 = w;"));
 }
 

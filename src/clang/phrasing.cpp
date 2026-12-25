@@ -295,6 +295,13 @@ auto no_viable_call(const clang_report_group& all, node_kind) -> phrased {
                     "' must be an lvalue: its parameter is 'inout' or 'out'",
                 .at = phrased::place::argument, .argument = index};
     }
+    if (const auto* note = note_with(group, {diag::note_ovl_candidate_bad_cvr})) {
+        const auto index = static_cast<unsigned>(std::stoul(argument(*note, 5)) - 1);
+        return {.code = "argument-const",
+                .message = "argument " + std::to_string(index + 1) + " of '" + name +
+                    "' is const, and its parameter is 'inout' or 'out'",
+                .at = phrased::place::argument, .argument = index};
+    }
     if (note_with(group, {diag::note_ovl_candidate_constraints_not_satisfied,
                           diag::note_ovl_candidate_unsatisfied_constraints,
                           diag::note_ovl_surrogate_constraints_not_satisfied})) {
@@ -440,8 +447,11 @@ auto table() -> const std::map<unsigned, phrase_function>& {
                                "parameters, which experiment 'checked-noexcept' adds"};
         }},
         {diag::err_typecheck_assign_const, [](const clang_report_group& group, node_kind) -> phrased {
+            // The runtime returns the element that a subscript names.
+            const auto name = quoted(group.primary.message);
             return {.code = "assign-to-const",
-                    .message = "cannot assign to '" + quoted(group.primary.message) + "': it is const",
+                    .message = "cannot assign to " + (name.starts_with("assert_in_bounds") ? "this element" : "'" + name + "'") +
+                        ": it is const",
                     .at = phrased::place::range};
         }},
         {diag::ext_init_list_type_narrowing, narrowing},
@@ -545,6 +555,14 @@ auto context_note(unsigned id) -> bool {
         return true;
     default: return false;
     }
+}
+
+auto changes_const_object(const clang_report_group& group) -> bool {
+    if (group.primary.id == diag::err_member_function_call_bad_cvr) return true;
+    return note_with(group, {diag::note_ovl_candidate_bad_cvr_this}) != nullptr &&
+        std::ranges::none_of(group.notes, [](const clang_report& note) {
+            return candidate_note(note.id) && note.id != diag::note_ovl_candidate_bad_cvr_this;
+        });
 }
 
 auto declaration_note(unsigned id) -> bool {

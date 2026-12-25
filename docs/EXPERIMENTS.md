@@ -324,9 +324,8 @@ entry here is the reference for its exact rules and implementation.
   also with `-no-use-after-move`, and reports it as an error: a local, binding or
   non-`in` parameter whose type Clang gives as that type, in each
   instantiation as for `use-after-move`, including a range
-  `for` parameter over a `std::vector<T>`, and a let-else name whose value
-  is a temporary or is led by a local or a `copy`, `move` or `forward`
-  parameter. A `move`, `copy` or `forward`
+  `for` parameter over a `std::vector<T>`. A name that a pattern binds is
+  a read-only view, which is not followed. A `move`, `copy` or `forward`
   parameter must be consumed exactly once. A value is consumed only by being a whole
   argument for a `copy`, `move` or `forward` parameter of the function Clang
   chose for the call, Cpp1 functions included (a parameter taken by value or
@@ -338,9 +337,7 @@ entry here is the reference for its exact rules and implementation.
   ending a value's life passes it on, such as to a `move this` member. A
   path leaving the value's scope without consuming it, assigning over it
   (`x = ...`, `out x`) before it is consumed, or passing it on without
-  `move` in a defer body or a loop that does not declare it, or as a
-  let-else name or condition binding, which refers into its value, which does not move it,
-  is `linear-not-consumed`; an
+  `move` in a defer body or a loop that does not declare it, is `linear-not-consumed`; an
   `inout` or `out` parameter instead must not be left moved from. A second
   consumption is `linear-consumed-twice`, and so is consuming a capture
   `c$` in a function expression's body, which each call sees; a path
@@ -355,7 +352,7 @@ entry here is the reference for its exact rules and implementation.
   Objects are locals, parameters, namespace-scope objects, members,
   inherited or not, as `m`, `this.m` or `T::m`, `this`, also named
   qualified, and a function expression's captures in its body; distinct parts `x.a` and `x.b` of an object are disjoint. A
-  statement or range parameter, a let-else name, a pattern test's binding or
+  statement or range parameter, a pattern test's binding or
   a local that refers to an object is that object, or an element of it that
   overlaps all of it; one that a for-comprehension initializes, with a type
   that does not own its values, is an element of its range; a call whose

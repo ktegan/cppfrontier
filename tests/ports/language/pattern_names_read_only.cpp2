@@ -1,0 +1,47 @@
+// A name that a condition or an inspect alternative binds is a read-only
+// reference to a part of its subject (docs/language/condition-bindings.md):
+// a change of the subject itself shows through it, a copy is an object of its
+// own, and `as` or let-else takes the value out (the writes that are errors
+// are in `pattern_name_write_error`).
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+
+point: @struct type = { public x: int = 0; public y: int = 0; }
+value: type == std::variant<int, point, std::unique_ptr<int>>;
+
+through: (copy v: value) = {
+    if v is point as p {
+        (v as point).x = 5;
+        std::cout << p.x << p.y << "\n";
+        q := p;
+        q.y = 7;
+        std::cout << p.y << q.y << "\n";
+    }
+}
+
+elements: (copy p: std::pair<int, std::string>) = {
+    if p is (a, b) {
+        p.first++;
+        std::cout << a << b << "\n";
+    }
+}
+
+take: (move p: std::unique_ptr<int>) = { std::cout << p* << "\n"; }
+
+out_of: (move v: value) = {
+    if v is std::unique_ptr<int> as p {
+        std::cout << p* << " ";
+        take(move v as std::unique_ptr<int>);
+    }
+}
+
+main: () = {
+    through(point(1, 2));
+    elements(std::pair(1, "b"));
+    out_of(unique.new<int>(3));
+    out_of(4);
+}

@@ -458,16 +458,6 @@ public:
             report_unsequenced(reader);
             return;
         }
-        if (let_else_initializer(statement) == &text && whole->kind == expression_kind::is_as) {
-            const auto& subject = whole->children.front();
-            reader.naming = true;
-            const auto value = read(tree, subject, reader);
-            report_unsequenced(reader);
-            for (const auto* entry : declared_names(statement)) {
-                bound_.insert_or_assign(entry, bound_local(*entry, tree, subject, lasting(value)));
-            }
-            return;
-        }
         auto items = std::vector<referents>{};
         auto value = read_list(tree, *whole, reader, items);
         report_unsequenced(reader);
@@ -710,7 +700,7 @@ private:
     std::optional<initialized> initializer_;
     // The bindings of the condition being evaluated.
     std::span<const statement::binding> tested_;
-    // The locals that a condition, a let-else or a destructuring binds, as evaluating it leaves them.
+    // The locals that a condition or a destructuring binds, as evaluating it leaves them.
     std::map<const scope_model::entry*, view_local> bound_;
 
     // An operand that accesses the objects `in`, a glvalue, which `++` or

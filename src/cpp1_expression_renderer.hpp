@@ -235,8 +235,8 @@ struct cpp1_condition_operand final {
 [[nodiscard]] auto render_cpp1_condition(const parsed_expression& condition,
                                          cpp1_expression_options options, std::string_view name)
     -> std::vector<cpp1_condition_operand>;
-// A let-else initializer `value as T` whose value is
-// held in `name`: the value, the test `name is T`, and in `bindings`, `name as T`.
+// A let-else initializer `value as T` whose value is held in `name`: the
+// value, the test `name is T`, and in `bindings`, `name as T` with `name` forwarded.
 [[nodiscard]] auto render_cpp1_let_else(const parsed_expression& initializer,
                                         cpp1_expression_options options, std::string_view name)
     -> cpp1_condition_operand;

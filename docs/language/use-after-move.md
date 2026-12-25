@@ -182,16 +182,14 @@ parameter reads its argument, so passing a moved name to one is a use.
 - A translation with errors before Clang (the translator's own) runs no
   typed check, so it reports no move diagnostics.
 - A mention of a name that refers into a local reads that local: a
-  let-else name ([`let-else`](let-else.md)), a condition binding
+  condition binding
   ([`condition-bindings`](condition-bindings.md)), a name that an `inspect`
-  alternative binds or a local whose type is visibly a reference. So after `n := v as T else { ... }` and
-  `take(move v);`, a use of `n` is `use-after-move` of `v`.
+  alternative binds or a local whose type is visibly a reference. So in `if v is T as n { take(move v); use(n); }`,
+  the use of `n` is `use-after-move` of `v`.
 - The later operands of a condition and its body run after the test and
-  the operands before them, so in `if v is T as n && take(move n) { use(n); }`
-  `n` is `use-after-move` in the body.
-- A name that an `inspect` alternative binds, by `as s` or a destructuring
-  `is (a, b)`, is followed in the alternative's guard and value, unless the
-  subject is const, which a move copies.
+  the operands before them, so in `if v is T as n && take(move v) { use(n); }`
+  the use of `n` in the body is `use-after-move` of `v`.
+- A name that a pattern binds is read-only, so it is not itself moved.
 - A move is an explicit `move x` argument, or `move xs...`, which moves
   each element of the pack `xs`. Cpp2's implicit moves at a
   definite last use need no check.
@@ -231,9 +229,10 @@ parameter reads its argument, so passing a moved name to one is a use.
 - A name moved and mentioned again in the same statement, `take(move y, y)`,
   is `use-after-move`, unless C++ reads the other mention before the move:
   an earlier operand of `&&` or `||`, as in `y.empty() && take(move y)`, an
-  `inspect` subject before the value of an alternative that binds no name
-  to it, and an earlier alternative's pattern or guard, or an alternative's
-  pattern before its guard and value. The subject refers to the name, and
+  `inspect` subject before the value of an alternative (`take(move v as T)`
+  there moves `v`, and a use of the name bound to it after that is
+  reported), and an earlier alternative's pattern or guard, or an
+  alternative's pattern before its guard and value. The subject refers to the name, and
   is read again by the patterns tested after a move in a pattern or guard. The operands of other operators and the
   arguments of a call are unsequenced, and a mention in an earlier operand
   of `<<` or in a list may be bound to a reference that is read after the

@@ -667,63 +667,57 @@ TEST_CASE("a moved name is reported at its mention in a capture or an interpolat
     CHECK(interpolated->span.begin.column == 20);
 }
 
-TEST_CASE("a let-else name or a condition binding reads the local it refers into",
+TEST_CASE("a condition binding reads the local it refers into, a let-else name does not",
           "[use-after-move][let-else][condition-bindings][hunt]") {
     const auto result = translate(
         "V: type == std::variant<int, std::string>;\n"                            // 1
         "take: (move v: V) -> int = 0;\n"                                         // 2
         "f: (copy v: V) = {\n"                                                    // 3
-        "    n := v as std::string else { return; }\n"                            // 4
-        "    _ = take(move v);\n"                                                 // 5
-        "    std::cout << n;\n"                                                   // 6
-        "}\n"
-        "g: (copy v: V, b: bool) = {\n"                                           // 8
-        "    if v is std::string as n {\n"                                        // 9
-        "        if b { _ = take(move v); }\n"                                    // 10
-        "        std::cout << n;\n"                                               // 11
+        "    if v is std::string as n {\n"                                        // 4
+        "        _ = take(move v);\n"                                             // 5
+        "        std::cout << n;\n"                                               // 6
         "    }\n"
         "}\n"
-        "h: (copy v: V) = {\n"                                                    // 14
-        "    n := v as std::string else { return; }\n"                            // 15
-        "    std::cout << n;\n"                                                   // 16
-        "    _ = take(move v);\n"                                                 // 17
-        "    m := (move n);\n"                                                    // 18
+        "g: (copy v: V, b: bool) = {\n"                                           // 9
+        "    if v is std::string as n {\n"                                        // 10
+        "        if b { _ = take(move v); }\n"                                    // 11
+        "        std::cout << n;\n"                                               // 12
+        "    }\n"
+        "}\n"
+        "h: (copy v: V) = {\n"
+        "    n := v as std::string else { return; }\n"
+        "    _ = take(move v);\n"
+        "    std::cout << n;\n"
         "}\n", true);
     const auto* moved = diagnostic_at(result, "use-after-move", 6);
     REQUIRE(moved != nullptr);
     CHECK(moved->message == "v was moved on line 5 and is used here");
-    CHECK(moved->span.begin.column == 18);
-    CHECK(has_diagnostic(result, "use-after-maybe-move", 11));
-    CHECK(has_diagnostic(result, "use-after-move", 18));
-    CHECK(count_of(result, "use-after") == 3);
+    CHECK(moved->span.begin.column == 22);
+    CHECK(has_diagnostic(result, "use-after-maybe-move", 12));
+    CHECK(count_of(result, "use-after") == 2);
 }
 
-TEST_CASE("a move out of a condition binding is followed",
+TEST_CASE("a move of what a condition binding names is followed",
           "[use-after-move][condition-bindings]") {
     const auto result = translate(
-        "V: type == std::variant<int, std::string, std::pair<std::string, int>>;\n"  // 1
+        "V: type == std::variant<int, std::string>;\n"                           // 1
         "take: (move s: std::string) = { std::cout << s; }\n"                    // 2
         "f: (copy v: V, b: bool) = {\n"                                          // 3
         "    if v is std::string as s {\n"                                       // 4
-        "        if b { take(move s); }\n"                                       // 5
+        "        if b { take(move v as std::string); }\n"                        // 5
         "        std::cout << s;\n"                                              // 6
         "    }\n"
-        "    if v is std::pair<std::string, int>(a, n) {\n"                      // 8
-        "        take(move a);\n"                                                // 9
-        "        std::cout << a << n;\n"                                         // 10
-        "    }\n"
         "}\n"
-        "g: <T> (copy v: T) = {\n"                                               // 13
-        "    if v is std::string as s {\n"                                       // 14
-        "        take(move s);\n"                                                // 15
-        "        std::cout << s;\n"                                              // 16
+        "g: <T> (copy v: T) = {\n"                                               // 9
+        "    if v is std::string as s {\n"                                       // 10
+        "        take(move v as std::string);\n"                                 // 11
+        "        std::cout << s;\n"                                              // 12
         "    }\n"
         "}\n"
         "main: () = { g(V(\"a\")); }\n", true);
     CHECK(has_diagnostic(result, "use-after-maybe-move", 6));
-    CHECK(has_diagnostic(result, "use-after-move", 10));
-    CHECK(has_diagnostic(result, "use-after-move", 16));
-    CHECK(count_of(result, "use-after") == 3);
+    CHECK(has_diagnostic(result, "use-after-move", 12));
+    CHECK(count_of(result, "use-after") == 2);
 }
 
 TEST_CASE("a standard class made by a constructor call is followed",

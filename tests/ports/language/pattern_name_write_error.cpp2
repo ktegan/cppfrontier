@@ -1,0 +1,43 @@
+// A name that a condition or an inspect alternative binds is a read-only
+// reference (docs/language/condition-bindings.md, "Rules and diagnostics"):
+// it is not assigned, incremented, moved from or passed `out`
+// (`pattern_names_read_only` writes to the original instead).
+// expect-error: pattern_name_write_error.cpp2(25,32): error: 's' is read-only: it names a part of the value it was bound to - change that value itself, or a copy of 's'
+// expect-error: pattern_name_write_error.cpp2(26,24): error: 'n' is read-only
+// expect-error: pattern_name_write_error.cpp2(27,33): error: 't' is read-only
+// expect-error: pattern_name_write_error.cpp2(28,46): error: 'u' is read-only: it names a part of the value it was bound to - move that value itself, as 'move x as T', or write 'copy u'
+// expect-error: pattern_name_write_error.cpp2(29,40): error: 'w' is read-only
+// expect-error: pattern_name_write_error.cpp2(30,22): error: 'a' is read-only
+// expect-error: pattern_name_write_error.cpp2(32,46): error: 'x' is read-only
+// expect-error: pattern_name_write_error.cpp2(36,60): error: 'k' is read-only
+#include <iostream>
+#include <string>
+#include <utility>
+#include <variant>
+
+value: type == std::variant<int, std::string>;
+
+take: (move s: std::string) -> bool = s.empty();
+set: (out s: std::string) = { s = "set"; }
+
+conditions: (copy v: value, copy p: std::pair<int, int>) = {
+    // Each kind of write.
+    if v is std::string as s { s = "x"; }
+    if v is int as n { n++; }
+    if v is std::string as t { (t) += "x"; }
+    if v is std::string as u { _ = take(move u); }
+    if v is std::string as w { set(out w); }
+    if p is (a, _) { a = 1; }
+    // In a later operand.
+    while v is std::string as x && take(move x) { }
+}
+
+alternatives: (copy v: value) -> int = inspect v -> int {
+    is std::string as j if take(copy j) = 1; is int as k = k++;
+    is _ = 0;
+};
+
+main: () = {
+    conditions(1, std::pair(1, 2));
+    std::cout << alternatives(1);
+}

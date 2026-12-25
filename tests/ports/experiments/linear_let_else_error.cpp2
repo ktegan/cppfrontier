@@ -1,11 +1,10 @@
-// Experiment linear (docs/EXPERIMENTS.md) with let-else: a let-else name,
-// also a destructured one, refers into its value, so its last use leaves it
-// a reference, and passing a @linear one on there does not move or consume
-// it; `move h` does (linear_let_else.cpp2).
+// Experiment linear (docs/EXPERIMENTS.md) with let-else: a @linear let-else
+// name, also a destructured one, is an object that must be consumed
+// (linear_let_else.cpp2).
 // flags: -experiment=linear
 // errors-from: clang
-// expect-error: linear_let_else_error.cpp2(20,11): error: h refers into the value it was bound to, so passing it on does not consume it - write 'move h'
-// expect-error: linear_let_else_error.cpp2(24,11): error: a refers into the value it was bound to, so passing it on does not consume it - write 'move a'
+// expect-error: linear_let_else_error.cpp2(18,5): error: Handle h is not consumed on every path
+// expect-error: linear_let_else_error.cpp2(22,6): error: Handle a is not consumed on every path
 
 Handle: @linear type = {
     public id: int;
@@ -15,12 +14,11 @@ Handle: @linear type = {
 
 close: (move h: Handle) = h.release();
 
-single: (move o: std::optional<Handle>) = {
+single: (move o: std::optional<Handle>, b: bool) = {
     h := o as Handle else { return; }
-    close(h);
+    if b { close(h); }
 }
 pair: (move v: std::variant<int, std::pair<Handle, int>>) = {
     (a, b) := v as std::pair<Handle, int> else { return; }
-    close(a);
-    _ = b;
+    _ = a.id + b;
 }

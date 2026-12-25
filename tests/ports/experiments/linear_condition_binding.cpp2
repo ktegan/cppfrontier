@@ -1,6 +1,6 @@
-// Experiment linear with a condition binding: a binding refers into its
-// subject, so one into a value the function owns is consumed with `move h`,
-// and one into an `in` parameter views a value that the caller consumes.
+// Experiment linear with a condition binding: a binding is a read-only view of
+// a value, which need not be consumed; let-else or `move v as T` takes the
+// value out (linear_let_else.cpp2).
 // flags: -experiment=linear
 #include <iostream>
 #include <variant>
@@ -23,7 +23,7 @@ view: (v: V) = {
 }
 
 owned: (move v: V) = {
-    if v is Handle as h { close(move h); }
+    if v is Handle as h && h.id > 0 { close(move v as Handle); }
 }
 
 main: () = {

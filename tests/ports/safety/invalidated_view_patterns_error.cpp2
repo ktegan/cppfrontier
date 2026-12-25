@@ -1,7 +1,7 @@
 // The invalidated-view check (docs/language/invalidated-view.md, "Names
-// bound by patterns"): a name bound by a condition, an inspect alternative or
-// a let-else refers into its subject, and a destructured borrow into what the
-// borrow does.
+// bound by patterns"): a name bound by a condition or an inspect
+// alternative refers into its subject, a destructured borrow into what the
+// borrow does, and a let-else name is an object.
 // errors-from: clang
 // expect-error: s refers into v, which 'v = 1' on line 47 may invalidate
 // expect-error: written refers into v, which 'v = 1' on line 51 may invalidate
@@ -9,13 +9,13 @@
 // expect-error: in_loop refers into v, which 'change(v)' on line 56 may invalidate
 // expect-error: guarded refers into v, which 'change(v)' on line 63 may invalidate
 // expect-error: view refers into v, which 'v = 2' on line 70 may invalidate
-// expect-error: text refers into v, which 'v.emplace<int>(3)' on line 76 may invalidate
-// expect-error: view refers into n, which 'a = "other"' on line 83 may invalidate
-// expect-error: held refers into o, which 'o.reset()' on line 90 may invalidate
-// expect-error: boxed refers into any, which 'any = 1' on line 94 may invalidate
-// expect-error: down refers into p, which 'p.reset()' on line 99 may invalidate
-// expect-error: seen refers into s, which 's = "x"' on line 108 may invalidate
-// expect-error: it refers into m, which 'm.clear()' on line 113 may invalidate
+// expect-error: owner refers into text, which 'text = ""' on line 78 may invalidate
+// expect-error: view refers into n.first, which 'n.first = "other"' on line 85 may invalidate
+// expect-error: held refers into o, which 'o.reset()' on line 92 may invalidate
+// expect-error: boxed refers into any, which 'any = 1' on line 96 may invalidate
+// expect-error: down refers into p, which 'p.reset()' on line 101 may invalidate
+// expect-error: seen refers into s, which 's = "x"' on line 110 may invalidate
+// expect-error: it refers into m, which 'm.clear()' on line 115 may invalidate
 #include <any>
 #include <iostream>
 #include <map>
@@ -49,7 +49,7 @@ in_condition: (copy v: value) = {
     }
     if v is std::string as written {
         v = 1;
-        written = "x";
+        _ = written.size();
     }
     if v is std::string as in_and && change(v) && !in_and.empty() { std::cout << "changed"; }
     while v is std::string as in_loop {
@@ -73,14 +73,16 @@ in_inspect: (copy v: value) = {
 
 in_let_else: (copy v: value) = {
     text := v as std::string else { return; }
+    owner: std::string_view = text;
     _ = v.emplace<int>(3);
-    std::cout << text;
+    text = "";
+    std::cout << owner;
 }
 
 elements: (copy n: names) = {
     if n is (a, b) {
         view: std::string_view = a;
-        a = "other";
+        n.first = "other";
         std::cout << view << b;
     }
 }

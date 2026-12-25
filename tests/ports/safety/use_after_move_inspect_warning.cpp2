@@ -1,10 +1,10 @@
-// Check use-after-move (docs/language/use-after-move.md): a move of a name
-// that an inspect alternative binds is followed in the alternative's guard and
-// value, and a use of the name reads the subject. Each alternative is a path
-// of its own. Upstream cppfront reports nothing.
-// expect-warning: (25,61): warning: s is moved and used again in the same statement
-// expect-warning: (27,62): warning: s is moved and used again in the same statement
-// expect-warning: (29,51): warning: a is moved and used again in the same statement
+// Check use-after-move (docs/language/use-after-move.md): a move of
+// what a name that an inspect alternative binds refers into is followed in the
+// alternative's guard and value, and a use of the name reads the subject. Each
+// alternative is a path of its own. Upstream cppfront reports nothing.
+// expect-warning: (29,18): warning: v is moved and used again in the same statement
+// expect-warning: (31,18): warning: v is moved and used again in the same statement
+// expect-warning: (33,18): warning: p is moved and used again in the same statement
 #include <iostream>
 #include <string>
 #include <utility>
@@ -16,18 +16,22 @@ take: (move s: std::string) -> i64 = {
     t := s;
     return t.ssize();
 }
+second: (move p: std::pair<std::string, std::string>) -> i64 = {
+    t := p;
+    return t.second.ssize();
+}
 size: (s: std::string) -> i64 = s.ssize();
 
 main: () = {
     v: V = "abc";
-    x := inspect v -> i64 { is std::string as s if s.empty() = take(move s); is std::string as s = take(move s); is _ = 0; };
+    x := inspect v -> i64 { is std::string as s if s.empty() = take(move v as std::string); is std::string as s = take(move v as std::string); is _ = 0; };
     v = "abc";
-    y := inspect v -> i64 { is std::string as s = take(move s) * 0 + size(s) * 0; is _ = 1; };
+    y := inspect v -> i64 { is std::string as s = take(move v as std::string) * 0 + size(s) * 0; is _ = 1; };
     v = "abc";
-    z := inspect v -> i64 { is std::string as s if take(move s) > 0 = size(s); is _ = 1; };
+    z := inspect v -> i64 { is std::string as s if take(move v as std::string) > 0 = size(s); is _ = 1; };
     p: std::pair<std::string, std::string> = ("a", "bc");
-    w := inspect p -> i64 { is (a, b) = take(move a) * 0 + size(a) * 0 + size(b); };
+    w := inspect p -> i64 { is (a, b) = second(move p) * 0 + size(a) * 0 + size(b); };
     q: std::pair<std::string, std::string> = ("a", "bc");
-    r := inspect q -> i64 { is (a, b) = take(move a) + take(move b); };
+    r := inspect q -> i64 { is (a, b) if a < b = second(move q); is _ = 0; };
     std::cout << x << y << z << w << r << "\n";
 }

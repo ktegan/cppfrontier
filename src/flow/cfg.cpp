@@ -155,10 +155,7 @@ auto read_before(const expression_text& text, std::size_t first, std::size_t sec
         return false;
     }
     if (split.node->kind == expression_kind::inspect && split.first == 0) {
-        const auto& alternative = split.node->children[split.second];
-        const auto parts = inspect_alternative_of(text.tokens, alternative);
-        return second >= alternative.children.back().first &&
-            parts.destructuring == nullptr && parts.binding == nullptr;
+        return second >= split.node->children[split.second].children.back().first;
     }
     return is_short_circuit(text, *split.node) ||
         split.node->kind == expression_kind::inspect ||

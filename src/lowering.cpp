@@ -1681,7 +1681,8 @@ auto render_bound_while(const statement& statement,
 
 // A let-else declaration: the value held in a
 // reference and tested on its line, the `else` block run unless it is a `T`,
-// then `declared`, the names, as references to `value as T`, on the
+// then `declared`, the names, initialized as by `declared := value as T` with
+// the held value, which moves from a temporary or a moved object, on the
 // statement's line.
 auto render_let_else(const statement& statement, const parsed_expression& initializer,
                      const statement_list& else_body, const std::string& declared,
@@ -1746,7 +1747,7 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             }
             if (form.is_let_else) {
                 render_let_else(statement, data.initializer, form.else_body,
-                                "auto&& " + lowering_detail::tag_name(statement.span.begin, data.name,
+                                "auto " + lowering_detail::tag_name(statement.span.begin, data.name,
                                                                       render_name(data.name)),
                                 text_options_for(text_key::part::initializer), output, depth,
                                 expression_options, loop);
@@ -1830,7 +1831,7 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         }
         if (form.is_let_else) {
             render_let_else(statement, form.initializer, form.else_body,
-                            (unused ? "[[maybe_unused]] " : "") + std::string{"auto&& ["} +
+                            (unused ? "[[maybe_unused]] " : "") + std::string{"auto ["} +
                                 names + "]",
                             text_options_for(text_key::part::initializer), output, depth,
                             expression_options, loop);

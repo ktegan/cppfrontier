@@ -1,7 +1,7 @@
-// Experiment linear (docs/EXPERIMENTS.md) with let-else: a let-else name
+// Experiment linear (docs/EXPERIMENTS.md) with a condition binding: a name
 // into a value the function does not own, an `in`, `inout` or range `for`
 // parameter, a member or a pointer's target, or into one through a local that
-// refers into it, need not be consumed (linear_let_else.cpp2).
+// refers into it, need not be consumed (linear_condition_binding.cpp2).
 // flags: -experiment=linear
 #include <iostream>
 
@@ -14,44 +14,44 @@ Conn: @linear type = {
 total: (vs: std::vector<std::variant<Conn, int>>) -> int = {
     sum := 0;
     for vs do (v) {
-        c := v as Conn else { continue; }
-        sum += c.id;
+        if v is Conn as c { sum += c.id; }
     }
     return sum;
 }
 
 peek: (inout v: std::variant<Conn, int>) -> int = {
-    c := v as Conn else { return 0; }
-    return c.id;
+    if v is Conn as c { return c.id; }
+    return 0;
 }
 
 pair: (p: std::variant<int, std::pair<Conn, int>>) -> int = {
-    (a, b) := p as std::pair<Conn, int> else { return 0; }
-    return a.id + b;
+    if p is std::pair<Conn, int>(a, b) { return a.id + b; }
+    return 0;
 }
 
 through: (vs: std::vector<std::variant<Conn, int>>) -> int = {
     r: cpp1_ref<const std::variant<Conn, int>> = vs[0];
-    c := r as Conn else { return 0; }
-    return c.id;
+    if r is Conn as c { return c.id; }
+    return 0;
 }
 
 nested: (o: std::optional<std::variant<Conn, int>>) -> int = {
-    v := o as std::variant<Conn, int> else { return 0; }
-    c := v as Conn else { return 0; }
-    return c.id;
+    if o is std::variant<Conn, int> as v {
+        if v is Conn as c { return c.id; }
+    }
+    return 0;
 }
 
 pointee: (p: *std::variant<Conn, int>) -> int = {
-    c := p* as Conn else { return 0; }
-    return c.id;
+    if p* is Conn as c { return c.id; }
+    return 0;
 }
 
 Holder: type = {
     public v: std::variant<Conn, int> = 0;
     id: (this) -> int = {
-        c := v as Conn else { return 0; }
-        return c.id;
+        if v is Conn as c { return c.id; }
+        return 0;
     }
 }
 
@@ -69,7 +69,6 @@ main: () = {
     h.v = Conn(5);
     std::cout << h.id() << "\n";
     for vs do (inout v) {
-        c := v as Conn else { continue; }
-        (move c).close();
+        if v is Conn { (move v as Conn).close(); }
     }
 }

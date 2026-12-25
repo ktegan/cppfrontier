@@ -87,7 +87,7 @@ is an object of its own, and `(move w := (move v))` moves from `v`.
 
 ### Names bound by patterns
 
-A name that a condition, an `inspect` alternative or a let-else binds is a
+A name that a condition or an `inspect` alternative binds is a
 reference into the subject: to the value a `std::variant`, `std::optional`,
 `std::any` or `@adt` type holds, to the object itself for a downcast, a
 value pattern or a tuple pattern's elements. A change that ends that value
@@ -101,12 +101,10 @@ if v is std::string as s {
 }
 ```
 
-A change of the value through the name, `s = "x"`, keeps the name valid and
-ends the borrows of what the value owns. Destructured names are apart from
-each other: a change of `b` keeps the borrows of `a`. A copy, `c := s;`, is
-an object of its own, as is the value that a pattern converts the subject to
-and the result of an `inspect`, which is a borrow only when its type is, as
-in `r := inspect v -> std::string_view { is std::string as s = s; ... };`.
+The name itself is read-only. A copy, `c := s;`, is
+an object of its own, as are a let-else name, the value that a pattern
+converts the subject to and the result of an `inspect`, which is a borrow
+only when its type is, as in `r := inspect v -> std::string_view { is std::string as s = s; ... };`.
 
 A destructuring `(a, b) := x;` copies `x`, so its names refer into nothing
 but what borrows among the values do: after `(it, ok) := m.insert(e);`,
@@ -115,8 +113,7 @@ but what borrows among the values do: after `(it, ok) := m.insert(e);`,
 A use of a reference to a borrow is a use of the borrow: with a
 `std::string_view` member that refers into `s`, a change of `s` invalidates
 `text` in `if entry is (text, count)`, as it does `x` in
-`for views do (x)`. Assigning `text` another view is not such a use, but a
-write to a name whose object has ended is.
+`for views do (x)`.
 
 ### Borrows held by other objects
 

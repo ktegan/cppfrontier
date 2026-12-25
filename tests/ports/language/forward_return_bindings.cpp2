@@ -1,8 +1,7 @@
-// Condition bindings (docs/language/condition-bindings.md) and let-else, with
-// LANGUAGE.md "What a return refers into": a condition binding and a
-// let-else name are references into their subject, so a `-> forward`
-// return of one, or its address, refers into what the subject names, here
-// an `inout` parameter.
+// Condition bindings (docs/language/condition-bindings.md), with LANGUAGE.md
+// "What a return refers into": a condition binding is a reference into its
+// subject, so a `-> forward` return of one, or its address, refers into what
+// the subject names, here an `inout` parameter.
 #include <iostream>
 #include <string>
 #include <utility>
@@ -10,33 +9,31 @@
 
 V: type == std::variant<int, std::string>;
 
-text: (inout v: V) -> forward std::string = {
+text: (inout v: V) -> forward const std::string = {
     if v is std::string as s { return s; }
     throw(std::runtime_error("not a string"));
 }
-text_else: (inout v: V) -> forward_ref _ = {
-    s := v as std::string else { throw(std::runtime_error("not a string")); }
-    return s;
+first: (inout p: std::pair<int, std::string>) -> forward const int = {
+    if p is (a, _) { return a; }
+    throw(std::runtime_error("no"));
 }
-first: (inout p: std::pair<int, std::string>) -> forward int = {
-    (a, _) := p as std::pair<int, std::string> else { throw(std::runtime_error("no")); }
-    return a;
-}
-number: (inout v: V) -> *int = {
+number: (inout v: V) -> *const int = {
     while v is int as i { return i&; }
     return nullptr;
 }
 
 main: () = {
     v: V = std::string("a");
-    text(v) += "b";
-    text_else(v) += "c";
-    std::cout << std::get<std::string>(v) << "\n";
+    t: *const std::string = text(v)&;
+    (v as std::string) += "b";
+    std::cout << t* << "\n";
     p: std::pair<int, std::string> = (1, "x");
-    first(p) = 2;
-    std::cout << p.first << "\n";
+    f: *const int = first(p)&;
+    p.first = 2;
+    std::cout << f* << "\n";
     w: V = 3;
-    number(w)* = 4;
-    std::cout << std::get<int>(w) << (number(v) == nullptr) << "\n";
+    i := number(w);
+    (w as int) = 4;
+    std::cout << i* << (number(v) == nullptr) << "\n";
     _ = v;
 }

@@ -1,10 +1,10 @@
-// Check use-after-move (docs/language/use-after-move.md): a move of a
-// condition's binding inside the same condition is followed into its later
-// operands and into the body. Upstream cppfront reports nothing.
-// expect-warning: (22,44): warning: s is moved and used again in the same statement
-// expect-warning: (25,15): warning: s was moved on line 24 and is used here
-// expect-warning: (29,15): warning: s may have been moved on line 28 and is used here
-// expect-warning: (33,15): warning: s was moved on line 32 and is used here
+// Check use-after-move (docs/language/use-after-move.md): a move of
+// what a condition's binding names, inside the same condition, is followed
+// into its later operands and into the body. Upstream cppfront reports nothing.
+// expect-warning: (22,8): warning: v is moved and used again in the same statement
+// expect-warning: (25,15): warning: v may have been moved on line 24 and is used here
+// expect-warning: (29,15): warning: v may have been moved on line 28 and is used here
+// expect-warning: (33,15): warning: v may have been moved on line 32 and is used here
 #include <iostream>
 #include <string>
 #include <variant>
@@ -19,23 +19,23 @@ shows: (s: std::string) = { std::cout << "[(s)$]\n"; }
 
 main: () = {
     v: V = "a";
-    if v is std::string as s && takes(move s) && s.empty() { std::cout << "empty\n"; }
+    if v is std::string as s && takes(move v as std::string) && s.empty() { std::cout << "empty\n"; }
     v = "b";
-    if v is std::string as s && takes(move s) {
+    if v is std::string as s && takes(move v as std::string) {
         shows(s);
     }
     v = "c";
-    if v is std::string as s && (s == "c" || takes(move s)) {
+    if v is std::string as s && (s == "c" || takes(move v as std::string)) {
         shows(s);
     }
     v = "d";
-    while v is std::string as s && takes(move s) {
+    while v is std::string as s && takes(move v as std::string) {
         shows(s);
         v = 1;
     }
     v = "e";
-    if v is std::string as s && takes(move s) {
-        s = "f";
-        shows(s);
+    if v is std::string as s && takes(move v as std::string) {
+        v = std::string("f");
+        shows(v as std::string);
     }
 }

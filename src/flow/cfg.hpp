@@ -91,8 +91,8 @@ auto locate_use(const expression_text& text, std::size_t token, local_use& use) 
 // Whether the mention at token `first` of `text` has been read by the time the
 // one at `second` is evaluated: they part at operands that C++17 sequences
 // (`sequenced`) whose earlier one yields a value, those of `&&` and `||`, an
-// `inspect` subject before the value of an alternative that binds no name to
-// it, and the alternatives and their parts in order. An operand of other
+// `inspect` subject before the value of an alternative (a name bound to it is
+// a use of its own), and the alternatives and their parts in order. An operand of other
 // operators, such as the left operand of `<<` or an element of a list, may be
 // bound to a reference that is read after the later operands; the subject is
 // such a reference, read again by a pattern and by the later alternatives.

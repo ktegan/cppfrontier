@@ -795,31 +795,27 @@ auto find_local_last_uses(last_use_finder& finder, const last_use_sources& sourc
             if (form->declaration) {
                 const auto& data = *form->declaration;
                 const auto* entry = scopes.declared_by(statement);
-                // A let-else name refers into its value, and a reference refers
-                // to another object, which only forwarding leaves alone. A
-                // deferred local is held by value, never as a reference.
-                const auto kind = form->is_let_else ||
-                        (entry != nullptr && !data.initializer.empty() &&
-                         sources.may_be_reference(data.type, scopes.at(statement)))
+                // A reference refers to another object, which only forwarding
+                // leaves alone. A deferred local is held by value, never as a
+                // reference.
+                const auto kind = entry != nullptr && !data.initializer.empty() &&
+                        sources.may_be_reference(data.type, scopes.at(statement))
                     ? last_use_kind::forward : last_use_kind::move;
                 // A `static` local outlives the call, so no use of it is a last use.
                 if (entry != nullptr && data.kind == declaration_kind::object && !data.is_alias &&
                     !data.is_static && !data.is_named_return &&
                     movable_local(sources, *entry, data.name)) {
-                    finder.find(local_candidate(sources, *entry, kind,
-                                                !data.initializer.empty() && !form->is_let_else),
+                    finder.find(local_candidate(sources, *entry, kind, !data.initializer.empty()),
                                 statements, index + 1);
                 }
             }
         }
         else if (const auto* form = std::get_if<statement::destructuring_form>(&statement.form)) {
             // A binding may name an element of a reference, which only forwarding
-            // leaves alone, and is not moved implicitly by `return`. A let-else
-            // binding names an element of its value, and is never moved.
+            // leaves alone, and is not moved implicitly by `return`.
             for (const auto& binding : form->bindings) {
                 const auto* entry = scopes.declared_by(binding);
-                if (entry != nullptr && !form->is_let_else &&
-                    movable_name(binding.name)) {
+                if (entry != nullptr && movable_name(binding.name)) {
                     finder.find({entry, last_use_kind::forward, false, nullptr}, statements,
                                 index + 1);
                 }
@@ -839,24 +835,6 @@ auto find_local_last_uses(last_use_finder& finder, const last_use_sources& sourc
                 const auto* entry = scopes.declared_as(handler.caught);
                 if (entry != nullptr && kind && movable_name(handler.caught.name)) {
                     finder.find({entry, *kind, true, nullptr}, handler.body, 0);
-                }
-            }
-        }
-        if (const auto* condition = condition_of(statement)) {
-            // An `as` binding may bind a temporary, which only forwarding moves;
-            // a destructured name is an element of the subject.
-            const auto& body = statement.is<statement::if_form>()
-                ? statement.as<statement::if_form>().body
-                : statement.as<statement::loop_form>().body;
-            const auto& bindings = statement.is<statement::if_form>()
-                ? statement.as<statement::if_form>().bindings
-                : statement.as<statement::loop_form>().bindings;
-            for (const auto& binding : bindings) {
-                const auto* entry = scopes.declared_by(binding);
-                const auto& tree = condition->tree();
-                if (entry != nullptr && bound_subject(tree, tree.root, binding.name).second &&
-                    movable_name(binding.name)) {
-                    finder.find({entry, last_use_kind::forward, false, nullptr}, body, 0);
                 }
             }
         }

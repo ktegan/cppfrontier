@@ -6,10 +6,10 @@ with no flag to turn it off.
 ## What it enables
 
 A local declaration `name := value as T else { statements }` tests
-`value is T`. When the test holds, it declares `name` as `value as T` for
-the rest of the scope; otherwise it runs the block, which must not complete
+`value is T`. When the test holds, it declares `name` for the rest of the
+scope, as `name := value as T;` does; otherwise it runs the block, which must not complete
 normally. With [`destructuring`](destructuring.md),
-`(a, b) := value as T else { ... }` binds the elements of `value as T`.
+`(a, b) := value as T else { ... }` declares the elements of `value as T`.
 
 ## Why it is useful
 
@@ -86,14 +86,15 @@ Output:
 The value is held in a reference, which keeps a temporary alive for the
 rest of the scope, as does `auto&& __cpp2_let_L_C_root_n` for each temporary
 it refers into, as `make()` in `make().get()`; the block runs unless it is a `T`, and the names are
-references to `value as T`:
+objects initialized from `value as T`, forwarded, so moved from a temporary
+or from a value at its last use:
 
 ```cpp
 auto&& __cpp2_let_14_5 = s;
 if (!cpp2::impl::is<Shape::Rect>(__cpp2_let_14_5)) {
     return 0.0;
 }
-[[maybe_unused]] auto&& [w, __cpp2_unused_14_9] = cpp2::impl::as<Shape::Rect>(__cpp2_let_14_5);
+[[maybe_unused]] auto [w, __cpp2_unused_14_9] = cpp2::impl::as_<Shape::Rect>(CPP2_FORWARD(__cpp2_let_14_5));
 ```
 
 ```cpp
@@ -102,8 +103,8 @@ for (auto const& o : values) {
     if (!cpp2::impl::is<int>(__cpp2_let_26_9)) {
         continue;
     }
-    auto&& n = cpp2::impl::as<int>(__cpp2_let_26_9);
-    sum += CPP2_FORWARD(n);
+    auto n = cpp2::impl::as_<int>(CPP2_FORWARD(__cpp2_let_26_9));
+    sum += cpp2::move(n);
 }
 ```
 
@@ -141,12 +142,13 @@ declaration it spells, and parses the block as a nested body.
   as in any block, so a `return` from a let-else inside a `defer` is
   `defer-control-flow`, and `?` may be used where the function can return
   early, including in the initializer.
-- The names are references into the value, as condition and `inspect`
-  bindings are: the value is not moved while a name is used, a definite
-  last use of `name` forwards it (`CPP2_FORWARD(n)`), and destructured
-  names are never moved. A change that ends the value is reported at the
-  next use of a name
-  ([`invalidated-view`](invalidated-view.md#names-bound-by-patterns)).
+- The names are objects, as `:=` always declares, initialized as by the
+  same declaration without `else`: `T` is copied from a value that is used
+  later, also in the block, and moved from a temporary, a value's definite
+  last use or `move value`. So `p := make() as std::unique_ptr<int> else {
+  ... }` takes the pointer, a change of `value` leaves `name` as it is, and a
+  change of `name` leaves `value`. Condition and `inspect` bindings, which
+  name a part of their subject, copy nothing.
 - The flow analyses see the block as a path that leaves the scope: a local
   initialized only in the block is uninitialized after the statement, a
   move in the block does not reach the code after it, and a definite last

@@ -8,6 +8,7 @@ adt-duplicate-case an @adt case declared twice
 adt-empty an @adt with no case
 ambiguous-call (Clang) a call that more than one overload matches equally well
 anonymous-object an object with both an anonymous name and an anonymous type
+argument-const (Clang) a const argument to an `inout` or `out` parameter
 argument-conversion (Clang) an argument that does not convert to its parameter's type
 argument-count (Clang) a call with more or fewer arguments than the function takes
 argument-not-lvalue (Clang) an argument to an `inout` or `out` parameter that is not an lvalue
@@ -384,6 +385,7 @@ parameter-hides-member a constructor statement after the leading ones that chang
 parameter-initializer-not-expression a parameter default that is not an expression
 parameter-pack-position a parameter pack that is not last
 parameter-pack-type a malformed parameter pack type
+pattern-name-write an assignment to, or `move` or `out` of, a name that a pattern binds, which is read-only
 pointer-arithmetic arithmetic on an address `x&`, and (Clang) on any other pointer, outside an `unsafe` block
 pointer-bitwise (Clang) a bitwise operation on a pointer
 pointer-null-assignment (Clang) a pointer assigned null or an integer

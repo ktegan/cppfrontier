@@ -43,8 +43,8 @@ TEST_CASE("let-else lowers to a test of a held value", "[let-else]") {
         "        return 0;\n"
         "    }\n"
         "#line 2\n"
-        "    auto&& n = cpp2::impl::as<int>(__cpp2_let_2_5);\n"));
-    CHECK(contains(result, "    return CPP2_FORWARD(n);\n"));
+        "    auto n = cpp2::impl::as_<int>(CPP2_FORWARD(__cpp2_let_2_5));\n"));
+    CHECK(contains(result, "    return n;\n"));
 }
 
 TEST_CASE("let-else destructures",
@@ -56,9 +56,9 @@ TEST_CASE("let-else destructures",
         "}\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(contains(result, "    [[maybe_unused]] auto&& [a, __cpp2_unused_2_9] = "
-                           "cpp2::impl::as<std::pair<int, int>>(__cpp2_let_2_5);\n"));
-    CHECK(contains(result, "    return a;\n"));
+    CHECK(contains(result, "    [[maybe_unused]] auto [a, __cpp2_unused_2_9] = "
+                           "cpp2::impl::as_<std::pair<int, int>>(CPP2_FORWARD(__cpp2_let_2_5));\n"));
+    CHECK(contains(result, "    return CPP2_FORWARD(a);\n"));
 }
 
 TEST_CASE("a let-else initializer is a cast and its else block leaves",
@@ -161,10 +161,10 @@ TEST_CASE("a let-else else block is a path that leaves", "[let-else]") {
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
     CHECK(contains(result, "        return s;\n"));
-    CHECK(contains(result, "return CPP2_FORWARD(s) + std::to_string(CPP2_FORWARD(n));"));
+    CHECK(contains(result, "return CPP2_FORWARD(s) + std::to_string(cpp2::move(n));"));
 }
 
-TEST_CASE("a let-else value is not moved while its name is used", "[let-else]") {
+TEST_CASE("a let-else name is an object moved from its value at the last use of that", "[let-else]") {
     const auto result = translate(
         "use: (s: std::string) = { std::cout << s; }\n"
         "f: () = {\n"
@@ -174,8 +174,8 @@ TEST_CASE("a let-else value is not moved while its name is used", "[let-else]") 
         "}\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(contains(result, "auto&& __cpp2_let_4_5 = v;"));
-    CHECK(contains(result, "use(CPP2_FORWARD(s));"));
+    CHECK(contains(result, "auto&& __cpp2_let_4_5 = CPP2_FORWARD(v);"));
+    CHECK(contains(result, "use(cpp2::move(s));"));
 }
 
 TEST_CASE("defer and try-operator rules apply in a let-else block", "[let-else]") {

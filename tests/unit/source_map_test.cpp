@@ -684,7 +684,7 @@ TEST_CASE("the copies in a list assignment and an inspect's tests and bindings a
           std::string::npos);
     CHECK(result.cpp1.find("if (cpp2::impl::is<std::pair<int, decltype(1 + 1)>>(") !=
           std::string::npos);
-    CHECK(result.cpp1.find("auto&& [a, b] = cpp2::impl::bound_value<std::pair<int, decltype(1 + 1)>>(") !=
+    CHECK(result.cpp1.find("auto const& [a, b] = cpp2::impl::bound_value<std::pair<int, decltype(1 + 1)>>(") !=
           std::string::npos);
     CHECK(lines_of("v(7)") == std::vector<std::uint32_t>{7});
     CHECK(lines_of("v(10)") == std::vector<std::uint32_t>{10});

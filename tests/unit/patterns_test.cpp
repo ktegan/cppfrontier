@@ -81,7 +81,7 @@ TEST_CASE("patterns lower bindings, guards and alternatives into the inspect cha
               "if (cpp2::impl::is<Shape::Circle>(__cpp2_expr)) { if constexpr( requires{"
               "cpp2::impl::bound_value<Shape::Circle>(__cpp2_expr);} ) if constexpr( !std::is_same_v<"
               "CPP2_TYPEOF((cpp2::impl::bound_value<Shape::Circle>(__cpp2_expr))), cpp2::nonesuch_> ) { "
-              "[[maybe_unused]] auto&& [r] = "
+              "[[maybe_unused]] auto const& [r] = "
               "cpp2::impl::bound_value<Shape::Circle>(__cpp2_expr); if (cpp2::impl::cmp_greater(r,1.0)) { "
               "static_assert(requires { std::string{\"big circle \" + std::to_string(r)}; }, "
               "\"inspect alternative value does not initialize the result type\"); "
@@ -91,11 +91,11 @@ TEST_CASE("patterns lower bindings, guards and alternatives into the inspect cha
               "if (cpp2::impl::is<Shape::Circle>(__cpp2_expr)) { if constexpr( requires{"
               "cpp2::impl::bound_value<Shape::Circle>(__cpp2_expr);} ) if constexpr( !std::is_same_v<"
               "CPP2_TYPEOF((cpp2::impl::bound_value<Shape::Circle>(__cpp2_expr))), cpp2::nonesuch_> ) { "
-              "[[maybe_unused]] auto&& [r] = "
+              "[[maybe_unused]] auto const& [r] = "
               "cpp2::impl::bound_value<Shape::Circle>(__cpp2_expr); static_assert("));
     // A wildcard field and a binding of the matched case.
-    CHECK(has("[[maybe_unused]] auto&& [w, __cpp2_unused_0] = cpp2::impl::bound_value<Shape::Rect>"
-              "(__cpp2_expr); [[maybe_unused]] auto&& rect = cpp2::impl::bound_value<Shape::Rect>"
+    CHECK(has("[[maybe_unused]] auto const& [w, __cpp2_unused_0] = cpp2::impl::bound_value<Shape::Rect>"
+              "(__cpp2_expr); [[maybe_unused]] auto const& rect = cpp2::impl::bound_value<Shape::Rect>"
               "(__cpp2_expr); "));
     // Exhaustive over the cases: no `is _`, so the chain ends in `std::terminate()`.
     CHECK(has("return std::string{\"empty\"}; } } std::terminate();"));
@@ -104,10 +104,10 @@ TEST_CASE("patterns lower bindings, guards and alternatives into the inspect cha
               "decltype(cpp2::impl::is<Shape::Circle>(__cpp2_expr)), std::false_type> || "
               "!std::is_same_v<decltype(cpp2::impl::is<Shape::Rect>(__cpp2_expr)), "
               "std::false_type> ) { if (cpp2::impl::is<Shape::Circle>(__cpp2_expr) || "
-              "cpp2::impl::is<Shape::Rect>(__cpp2_expr)) { [[maybe_unused]] auto&& x = __cpp2_expr; "));
+              "cpp2::impl::is<Shape::Rect>(__cpp2_expr)) { [[maybe_unused]] auto const& x = __cpp2_expr; "));
     // A tuple pattern destructures the subject and matches unconditionally.
-    CHECK(has("{ [[maybe_unused]] auto&& [a, b] = __cpp2_expr; if (cpp2::impl::cmp_greater(a,b))"));
-    CHECK(has("{ [[maybe_unused]] auto&& [a, b] = __cpp2_expr; static_assert(requires { int{a + b}; }, "
+    CHECK(has("{ [[maybe_unused]] auto const& [a, b] = __cpp2_expr; if (cpp2::impl::cmp_greater(a,b))"));
+    CHECK(has("{ [[maybe_unused]] auto const& [a, b] = __cpp2_expr; static_assert(requires { int{a + b}; }, "
               "\"inspect alternative value does not initialize the result type\"); return int{a + b}; }"));
     CHECK_FALSE(has("else if (cpp2::impl::is"));
 }

@@ -1,0 +1,10 @@
+// expect-error: 7:33 [argument-const]
+#include <optional>
+grow: (inout s: std::string) = { s += "x"; }
+main: () = {
+    v: std::optional<std::string> = "a";
+    if v is std::string as s {
+        n: * const _ = s&; grow(s);
+        _ = n;
+    }
+}

@@ -87,6 +87,15 @@ inline auto compile_time_child(const expression_text& text, const expression& no
                                           name == "noexcept"));
 }
 
+// Whether `entry` is a name that a pattern test, an inspect alternative or a
+// for-comprehension binds, a read-only reference to its value.
+inline auto is_pattern_name(const scope_model::entry& entry) -> bool {
+    const auto* declaring = entry.declaring_statement;
+    return entry.is_expression_binding ||
+        (declaring != nullptr && entry.declared_parameter == nullptr &&
+         (declaring->is<statement::if_form>() || declaring->is<statement::loop_form>()));
+}
+
 // The local that the name `name`, written at token `index` of `text`, names
 // there when `text` itself declares it: a name that an inspect alternative or
 // a for-comprehension binds, or a pattern test of a condition; null when it
@@ -102,13 +111,10 @@ inline auto text_binding(const expression_text& text, std::size_t index, std::st
     if (!at || !first || !last) return nullptr;
     const auto* found = scopes.lookup(name, scopes.at(*at));
     if (found == nullptr) return nullptr;
-    const auto* declaring = found->declaring_statement;
-    const auto tested = declaring != nullptr && found->declared_parameter == nullptr &&
-        (declaring->is<statement::if_form>() || declaring->is<statement::loop_form>());
     const auto before = [](source_position left, source_position right) {
         return left.line < right.line || (left.line == right.line && left.column < right.column);
     };
-    return (found->is_expression_binding || tested) && !before(found->span.begin, *first) &&
+    return is_pattern_name(*found) && !before(found->span.begin, *first) &&
             !before(*last, found->span.begin)
         ? found : nullptr;
 }
@@ -401,6 +407,14 @@ auto for_each_mention(const expression_text& text, const scope_model& scopes, co
                     : op == "out" ? mention_role::out : mention_role::read});
             return;
         }
+        case expression_kind::is_as:
+            // `move x as T` moves the value of `x` that is a `T`.
+            self(self, node.children[0], context{where.compile_time, where.expanded,
+                where.role == mention_role::moved ? mention_role::moved : mention_role::read});
+            for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
+                self(self, node.children[index], child(index));
+            }
+            return;
         case expression_kind::assignment: {
             // `v = x` passes `x` to a constructor or assignment of `v`'s type.
             const auto assigns = tokens[node.op].text == "=";
@@ -518,19 +532,6 @@ inline auto alternative_bindings(const expression_text& text, const inspect_alte
         for (const auto& name : parts.destructuring->children) add(name);
     }
     return result;
-}
-
-// The initializer `value as T` of the let-else declaration `value`, or null.
-inline auto let_else_initializer(const statement& value) -> const parsed_expression* {
-    if (const auto* form = std::get_if<statement::declaration_form>(&value.form);
-        form && form->is_let_else && form->declaration) {
-        return &form->declaration->initializer;
-    }
-    if (const auto* form = std::get_if<statement::destructuring_form>(&value.form);
-        form && form->is_let_else) {
-        return &form->initializer;
-    }
-    return nullptr;
 }
 
 // Whether a precondition of `function` names `this`, a data member of a

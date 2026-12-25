@@ -654,5 +654,3 @@ unit:
   `try-operator` reads the function's return type from Clang and leaves the
   failure conversion to Cpp1.
 - `trait` checks implementations and the archetype with Cpp1 `static_assert`s.
-- A condition binding is `auto&&`, whose type `use-after-move` and `linear`
-  take from Clang to follow a move out of it.

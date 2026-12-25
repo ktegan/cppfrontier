@@ -94,8 +94,8 @@ The subject of each pattern test is evaluated once, into
 member accesses, subscripts, member calls and `as` casts, as `make()` in
 `make().get()`, is held in `auto&& __cpp2_subject_L_C_k_root_n`, in a block
 around the `if`, so that it lives as long as the bindings; and each binding is a reference declared in
-the branch where the test held: `auto&& n = cpp2::impl::bound_value<int>(subject);`
-or `auto&& [w, h] = cpp2::impl::bound_value<Shape::Rect>(subject);`. As in a
+the branch where the test held: `auto const& n = cpp2::impl::bound_value<int>(subject);`
+or `auto const& [w, h] = cpp2::impl::bound_value<Shape::Rect>(subject);`. As in a
 `patterns` alternative, the bindings are compiled only where they are valid,
 which a template's subject may not be: where `subject as T` converts to a
 value, or for `(a, b)`, where the subject is `cpp2::impl::destructurable`.
@@ -105,7 +105,7 @@ operands joined by `&&`:
 ```cpp
 if (auto&& __cpp2_subject_15_5_0 = s; cpp2::impl::is<Shape::Rect>(__cpp2_subject_15_5_0)) {
     if constexpr (requires{cpp2::impl::bound_value<Shape::Rect>(__cpp2_subject_15_5_0);}) if constexpr (!std::is_same_v<CPP2_TYPEOF((cpp2::impl::bound_value<Shape::Rect>(__cpp2_subject_15_5_0))), cpp2::nonesuch_>) {
-        [[maybe_unused]] auto&& [w, h] = cpp2::impl::bound_value<Shape::Rect>(__cpp2_subject_15_5_0);
+        [[maybe_unused]] auto const& [w, h] = cpp2::impl::bound_value<Shape::Rect>(__cpp2_subject_15_5_0);
         if (cpp2::impl::cmp_greater(w,0.0)) {
             return w * h;
         }
@@ -121,7 +121,7 @@ result, and the `else` runs when it is unset:
     bool __cpp2_matched_14_5 = false;
     if (auto&& __cpp2_subject_14_5_0 = s; cpp2::impl::is<Shape::Circle>(__cpp2_subject_14_5_0)) {
         if constexpr (/* as above */) {
-            [[maybe_unused]] auto&& [r] = cpp2::impl::bound_value<Shape::Circle>(__cpp2_subject_14_5_0);
+            [[maybe_unused]] auto const& [r] = cpp2::impl::bound_value<Shape::Circle>(__cpp2_subject_14_5_0);
             __cpp2_matched_14_5 = true;
             area = 3.0 * r * r;
         }
@@ -147,8 +147,8 @@ for (;; CPP2_UFCS(pop)(queue)()) {
     auto&& __cpp2_subject_33_5_1 = CPP2_UFCS(front)(queue)();
     if (!(cpp2::impl::is<int>(__cpp2_subject_33_5_1))) break;
     if constexpr (!(requires{cpp2::impl::bound_value<int>(__cpp2_subject_33_5_1);})) break; else if constexpr (!(!std::is_same_v<CPP2_TYPEOF((cpp2::impl::bound_value<int>(__cpp2_subject_33_5_1))), cpp2::nonesuch_>)) break; else {
-        [[maybe_unused]] auto&& x = cpp2::impl::bound_value<int>(__cpp2_subject_33_5_1);
-        sum += CPP2_FORWARD(x);
+        [[maybe_unused]] auto const& x = cpp2::impl::bound_value<int>(__cpp2_subject_33_5_1);
+        sum += x;
     }
 }
 ```
@@ -191,18 +191,19 @@ arguments and names no fundamental type, such as `bool` or `i32`, so
   spelling, and a capture `n$` of it, in a function expression whose body
   holds the test, is `capture-own-name` unless the name is also declared
   where the function expression is written.
-- Bindings are `auto&&` references into the subject, as in `patterns`. The
-  subject is bound by reference, so its last use is not moved into the
+- A binding names a part of the subject and is read-only, a `const`
+  reference: it is copied when passed on, and never moved. An assignment to
+  it, `n++`, `out n` or `move n` is `pattern-name-write`, and Clang reports
+  another write, as `n.x = 1` or a call that takes it `inout`. To change the
+  value, write to the subject, `v = 1` or `(v as T).x = 1`; to take it, use
+  `move v as T` or [`let-else`](let-else.md), whose names are objects; for a
+  value to change apart, declare a copy, `c := n;`.
+- The subject is bound by reference, so its last use is not moved into the
   binding; a use of a binding counts as a use of the names the subject
-  mentions, so the subject is not moved while a binding is still used. The
-  definite last use of an `as` binding forwards it (`CPP2_FORWARD(n)`);
-  destructured names are never moved. A binding refers into the subject, so
-  one passed to a `move` parameter needs an explicit `move`, which
-  [`use-after-move`](use-after-move.md) follows, and a change of the subject
-  that ends the bound value is reported at the binding's next use
+  mentions, so the subject is not moved while a binding is still used. A
+  change of the subject that ends the bound value is reported at the
+  binding's next use
   ([`invalidated-view`](invalidated-view.md#names-bound-by-patterns)).
-- A move of a binding in the condition, `if v is T as n && take(move n)`,
-  is followed into the condition's later operands and into the body.
 - The flow analyses see a binding as initialized where it is declared and
   the guarded body as a branch, so a move in the body is a maybe-move after
   the statement.
@@ -216,9 +217,12 @@ Diagnostics:
 - `invalid-condition-binding`: a destructuring lists something other than
   names and `_`, or no names; a binding is not a name, is `_`, or is bound
   twice.
+- `pattern-name-write`: a binding is assigned, incremented, moved from or
+  passed `out`.
 
 Tests: [`condition_bindings.cpp2`](../../tests/ports/language/condition_bindings.cpp2),
 [`condition_bindings_error.cpp2`](../../tests/ports/language/condition_bindings_error.cpp2),
 [`condition_bindings_returns.cpp2`](../../tests/ports/language/condition_bindings_returns.cpp2),
-[`condition_bindings_templates.cpp2`](../../tests/ports/language/condition_bindings_templates.cpp2);
+[`condition_bindings_templates.cpp2`](../../tests/ports/language/condition_bindings_templates.cpp2),
+[`pattern_name_write_error.cpp2`](../../tests/ports/language/pattern_name_write_error.cpp2);
 [`condition_bindings_test.cpp`](../../tests/unit/condition_bindings_test.cpp).

@@ -305,7 +305,7 @@ private:
             flow::locate_use(text.tree(), value.path.front(), use);
             if (value.capture == nullptr && value.path.size() >= 3) use.interpolated = &text;
             use.span = captured;
-            // A name that refers into a local, a let-else name, a condition
+            // A name that refers into a local, a condition
             // binding or a reference, reads that local where it is used.
             for (const auto* from = entry; from->declaring_statement != nullptr;) {
                 const auto name = bound_name(*from, scopes_);
@@ -985,6 +985,7 @@ constexpr rule independent_rules[] = {
     [](const rule_input& in, auto& out) { check_comparisons(in.program, in.scopes, out); },
     [](const rule_input& in, auto& out) { check_marked_arguments(in.program, in.types, out); },
     [](const rule_input& in, auto& out) { check_unmarked_out_arguments(in.program, in.types, out); },
+    [](const rule_input& in, auto& out) { check_pattern_name_writes(in.program, in.scopes, out); },
     [](const rule_input& in, auto& out) { check_temporary_lifetimes(in.program, in.types, out); },
 };
 

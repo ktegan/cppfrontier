@@ -297,7 +297,7 @@ private:
     // `value`, the operand of a move, when it names a last use's variable.
     auto last_use_name(const Expr* value) -> site* {
         value = idioms::strip(value);
-        // A let-else name's `x.value()`, whose site's text is the whole call.
+        // A deferred local's `x.value()`, whose site's text is the whole call.
         if (const auto* call = dyn_cast_or_null<CXXMemberCallExpr>(value); call && call->getNumArgs() == 0) {
             const auto* member = dyn_cast<MemberExpr>(call->getCallee()->IgnoreParens());
             const auto* reference = member ? dyn_cast<DeclRefExpr>(idioms::strip(member->getBase())) : nullptr;
@@ -411,7 +411,7 @@ private:
                 return oracle_.parameter(construct->getConstructor(), index);
             }
             if (const auto* member = dyn_cast<MemberExpr>(above)) {
-                // A let-else name's `x.value()`: the last use is the whole call.
+                // A deferred local's `x.value()`: the last use is the whole call.
                 const auto* call = dyn_cast_or_null<CXXMemberCallExpr>(parent(member));
                 if (call && call->getNumArgs() == 0 && within_site(call)) {
                     current = call;

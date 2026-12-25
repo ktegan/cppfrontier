@@ -1396,7 +1396,8 @@ assignment from a list, the returned value's copy in the `static_assert` of a
 binding guards, each a copy of its patterns, are on one line
 (`on_one_line`); a raw string's line breaks in the first three are followed
 by a `#line` back.
-A let-else declaration's names are declared on its line after the `else`
+A let-else declaration holds its value in a reference, from which its
+names, objects of their own, are initialized on its line after the `else`
 block, and an operator constraint's `static_assert` on a deduced object is on
 the object's line. A value on a later line than its statement
 or declaration begins, such as an initializer after `x :=` or `x: T ==`,

@@ -20,6 +20,7 @@ that caused it.
 | `adt-empty` | an @adt with no case | [language/adt.md, Rules](language/adt.md#rules) |
 | `ambiguous-call` | (Clang) a call that more than one overload matches equally well |  |
 | `anonymous-object` | an object with both an anonymous name and an anonymous type | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Anonymous objects |
+| `argument-const` | (Clang) a const argument to an `inout` or `out` parameter |  |
 | `argument-conversion` | (Clang) an argument that does not convert to its parameter's type |  |
 | `argument-count` | (Clang) a call with more or fewer arguments than the function takes |  |
 | `argument-not-lvalue` | (Clang) an argument to an `inout` or `out` parameter that is not an lvalue | [UPSTREAM_DIFFERENCES.md, Initialization](UPSTREAM_DIFFERENCES.md#initialization) |
@@ -396,6 +397,7 @@ that caused it.
 | `parameter-initializer-not-expression` | a parameter default that is not an expression |  |
 | `parameter-pack-position` | a parameter pack that is not last | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Parameter packs |
 | `parameter-pack-type` | a malformed parameter pack type | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Templates |
+| `pattern-name-write` | an assignment to, or `move` or `out` of, a name that a pattern binds, which is read-only | [LANGUAGE.md, Statements](LANGUAGE.md#statements): Condition bindings |
 | `pointer-arithmetic` | arithmetic on an address `x&`, and (Clang) on any other pointer, outside an `unsafe` block | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Arithmetic on an address |
 | `pointer-bitwise` | (Clang) a bitwise operation on a pointer | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Arithmetic on an address |
 | `pointer-null-assignment` | (Clang) a pointer assigned null or an integer | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Null pointers |

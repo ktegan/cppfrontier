@@ -104,7 +104,7 @@ auto referents_of(const ir_declaration& function, const scope_model& scopes, con
 namespace {
 
 // The value that the local `entry` is bound to when it is a reference: a
-// condition binding's subject, a let-else name's initializer, or the
+// condition binding's subject, or the
 // initializer of a local whose type is visibly a reference; else null.
 auto bound_value(const scope_model::entry& entry, const scope_model& scopes)
     -> std::pair<const expression_text*, const expression*> {
@@ -112,9 +112,6 @@ auto bound_value(const scope_model::entry& entry, const scope_model& scopes)
     if (const auto* condition = condition_of(declaring)) {
         const auto& tree = condition->tree();
         return {&tree, bound_subject(tree, tree.root, entry.name).first};
-    }
-    if (const auto* initializer = let_else_initializer(declaring)) {
-        return {&initializer->tree(), whole_expression(initializer->tree())};
     }
     const auto* form = std::get_if<statement::declaration_form>(&declaring.form);
     if (form != nullptr && form->declaration && !form->declaration->initializer.empty() &&
@@ -641,8 +638,7 @@ auto returned_call_binding(const parsed_expression& text, const scope_model& sco
     }
     const auto& declaring = *found->declaring_statement;
     const auto* form = std::get_if<statement::declaration_form>(&declaring.form);
-    if (form == nullptr || !form->declaration || form->is_let_else ||
-        form->declaration->initializer.empty() ||
+    if (form == nullptr || !form->declaration || form->declaration->initializer.empty() ||
         !is_reference_type(form->declaration->type, scopes, scopes.at(declaring))) {
         return nullptr;
     }

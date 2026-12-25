@@ -92,7 +92,7 @@ subject of its type (each `is` test is statically `std::false_type`) is left
 out, with its bindings, guard and value, inside an `if constexpr`; an
 alternative whose patterns can match has its guard and value checked, and a
 value that does not initialize the result type is an error (LANGUAGE.md,
-"`inspect` result type"). Bindings are references to `__cpp2_expr as T`
+"`inspect` result type"). Bindings are `const` references to `__cpp2_expr as T`
 (`cpp2::impl::bound_value<T>`, which is the subject itself for a template
 `T` and `nonesuch` for a subject that is not a specialization of it), or to
 the subject itself for a concept or a list `A | B`, or to the elements of a
@@ -107,10 +107,10 @@ elements as the pattern has names (`cpp2::impl::destructurable`, in
 subject:
 
 ```cpp
-    if constexpr( !std::is_same_v<decltype(cpp2::impl::is<int>(__cpp2_expr)), std::false_type> ) { if (cpp2::impl::is<int>(__cpp2_expr)) { if constexpr( requires{cpp2::impl::bound_value<int>(__cpp2_expr);} ) if constexpr( !std::is_same_v<CPP2_TYPEOF((cpp2::impl::bound_value<int>(__cpp2_expr))), cpp2::nonesuch_> ) { [[maybe_unused]] auto&& n = cpp2::impl::bound_value<int>(__cpp2_expr); if (cpp2::impl::cmp_less_literal(n,cpp2::impl::zero)) { // ...
+    if constexpr( !std::is_same_v<decltype(cpp2::impl::is<int>(__cpp2_expr)), std::false_type> ) { if (cpp2::impl::is<int>(__cpp2_expr)) { if constexpr( requires{cpp2::impl::bound_value<int>(__cpp2_expr);} ) if constexpr( !std::is_same_v<CPP2_TYPEOF((cpp2::impl::bound_value<int>(__cpp2_expr))), cpp2::nonesuch_> ) { [[maybe_unused]] auto const& n = cpp2::impl::bound_value<int>(__cpp2_expr); if (cpp2::impl::cmp_less_literal(n,cpp2::impl::zero)) { // ...
     if constexpr( !std::is_same_v<decltype(cpp2::impl::is<int>(__cpp2_expr)), std::false_type> || !std::is_same_v<decltype(cpp2::impl::is<double>(__cpp2_expr)), std::false_type> ) { if (cpp2::impl::is<int>(__cpp2_expr) || cpp2::impl::is<double>(__cpp2_expr)) { // ...
     // ...
-    { if constexpr( cpp2::impl::destructurable<CPP2_TYPEOF(__cpp2_expr), 2> ) { [[maybe_unused]] auto&& [x, y] = __cpp2_expr; if (x == y) { // ...
+    { if constexpr( cpp2::impl::destructurable<CPP2_TYPEOF(__cpp2_expr), 2> ) { [[maybe_unused]] auto const& [x, y] = __cpp2_expr; if (x == y) { // ...
 ```
 
 `next` has no `is _`, so its chain ends in `std::terminate()`, which the
@@ -208,8 +208,9 @@ read as the binding only after a pattern.
   pattern, or a destructuring `is T(a, b)` of a `T` that is none of these,
   is `invalid-inspect` (reported by Clang, which checks the structured
   binding even where it is left out).
-- `use-after-move` and `linear` do not follow a move out of an
-  alternative's binding, whose scope is one guard and value.
+- A binding names a part of the subject and is read-only: a change of it,
+  `move` and `out` included, is `pattern-name-write` (as in
+  [`condition-bindings`](condition-bindings.md#rules-and-diagnostics)).
 - `is A | B` matches if either test does. Each part is a type or a value,
   read by the same rule as the first pattern, so `is (1) | (2) | 3` lists
   values. With `as c` it binds the subject itself, since there is no single

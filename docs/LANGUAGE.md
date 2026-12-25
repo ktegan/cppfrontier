@@ -1515,9 +1515,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   return, as an `in` parameter is. A local, or a statement or range
   parameter of any passing style, whose type is visibly a reference refers
   into what its initializer or range refers into, and a function parameter
-  of such a type is the caller's object; so do a let-else
-  name and a condition binding, into their
-  subject. One of these bound to what names nothing, as
+  of such a type is the caller's object; so does a condition binding, into
+  its subject. One of these bound to what names nothing, as
   `r: cpp1_ref<const int> = 1;` or `(e := x + 1)`, which binds a temporary,
   is a local; one bound to a dereference `p*` refers into the pointee, which
   is a local only where `p` is the address `x&` of one (so `x&*` is `x`),
@@ -2351,12 +2350,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Let-else.** `name := value as T else { ... }` declares `name` as
   `value as T` when `value is T`, and otherwise runs the block, which must
   not complete normally (`let-else-falls-through`); `(a, b) := value as T
-  else { ... }` binds the elements. `name` refers into `value` and is in
-  scope after the statement only, not in the block. No `;` follows the block
+  else { ... }` declares the elements. The names are objects, initialized as
+  by `name := value as T;` and `(a, b) := value as T;`, so moved from a
+  temporary or at the last use of `value`, and in scope after the statement
+  only, not in the block. No `;` follows the block
   ([language/let-else.md](language/let-else.md)).
 - **Condition bindings.** An operand of the top-level `&&` chain of an `if`,
   `else if` or `while` condition may bind names as an `inspect` alternative
-  does: `v is T as n`, `v is T(a, _)` or `v is (a, b)`. They refer into `v`
+  does: `v is T as n`, `v is T(a, _)` or `v is (a, b)`. They refer into `v`, are read-only
+  (`pattern-name-write`), as the names an `inspect` alternative binds are,
   and are in scope in the later operands and the guarded body only. Anywhere
   else, as under `||`, `!` or parentheses, such a test is
   `condition-binding-position`

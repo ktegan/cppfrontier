@@ -57,8 +57,6 @@ struct move_local final {
     // An `inout` or `out` parameter, whose value is the caller's: a linear
     // one must not be left moved from.
     bool borrowed = false;
-    // A let-else name or a condition binding, a reference into its value, which only `move` moves.
-    bool refers = false;
     // A capture `x$` of the function expression being analyzed, which its
     // closure holds for every call: a linear one is not consumed in the body.
     bool captured = false;
@@ -182,29 +180,6 @@ auto same_position(const source_span& left, const source_span& right) -> bool {
     return left.begin.line == right.begin.line && left.begin.column == right.begin.column;
 }
 
-// The value that `entry` refers into when it is a let-else name or a
-// condition binding, or null.
-auto referred_value(const scope_model::entry& entry)
-    -> std::pair<const expression_text*, const expression*> {
-    if (entry.declaring_statement == nullptr || entry.declared_parameter != nullptr) return {};
-    if (const auto* initializer = let_else_initializer(*entry.declaring_statement)) {
-        const auto& tree = initializer->tree();
-        return {&tree, &tree.root.children.front().children[0]};
-    }
-    const auto* condition = condition_of(*entry.declaring_statement);
-    if (condition == nullptr || condition->empty()) return {};
-    const auto& tree = condition->tree();
-    return {&tree, bound_subject(tree, tree.root, entry.name).first};
-}
-
-// What `entry`, a let-else name or a condition binding, refers into, by the
-// name its value leads with: an object the function owns (a temporary, a
-// local, or a `copy`, `move` or `forward` parameter), a const one (an `in` parameter, `this`
-// included), or another the function does not own, such as a dereferenced
-// pointer's. A local that refers into another object, a let-else name, a
-// condition binding or a reference, refers into what that object is.
-enum class binding_referent : std::uint8_t { owned, constant, borrowed };
-
 // The name or other operand that `value` leads with, as `x` of `(x.m)[i]`.
 auto leading_operand(const expression_text& tree, const expression& value) -> const expression& {
     const auto* lead = &value;
@@ -214,42 +189,6 @@ auto leading_operand(const expression_text& tree, const expression& value) -> co
         lead = &lead->children.front();
     }
     return *lead;
-}
-
-// What `entry` refers into, which is bound to `value` of `tree`, written at `at`.
-auto referent_of(const scope_model::entry& entry, const expression_text& tree, const expression& bound,
-                 scope_point at, const scope_model& scopes) -> binding_referent {
-    const auto& value = leading_operand(tree, bound);
-    if (value.kind == expression_kind::postfix) return binding_referent::borrowed;
-    if (value.kind != expression_kind::name) return binding_referent::owned;
-    auto name = tree.tokens[value.first].text;
-    const auto* found = scopes.lookup(name, at);
-    for (const auto* from = &entry; found != nullptr && found != from &&
-             found->kind == scope_model::entry_kind::object &&
-             found->declared_parameter == nullptr && found->declaring_statement != nullptr &&
-             !found->is_static_or_alias && !(name = bound_name(*found, scopes)).empty();) {
-        from = found;
-        found = scopes.lookup(name, scopes.at(*found->declaring_statement));
-    }
-    if (found == nullptr) {
-        return name == "this" ? binding_referent::borrowed : binding_referent::owned;
-    }
-    if (const auto* parameter = found->declared_parameter) {
-        if (is_this_parameter(*parameter) || parameter->passing == passing_style::in) {
-            return binding_referent::constant;
-        }
-        return parameter->passing == passing_style::inout ||
-                parameter->passing == passing_style::out
-            ? binding_referent::borrowed : binding_referent::owned;
-    }
-    return found->kind == scope_model::entry_kind::object &&
-            found->declaring_statement != nullptr && !found->is_static_or_alias
-        ? binding_referent::owned : binding_referent::borrowed;
-}
-
-auto binding_referent_of(const scope_model::entry& entry, const scope_model& scopes) -> binding_referent {
-    const auto referred = referred_value(entry);
-    return referent_of(entry, *referred.first, *referred.second, scopes.at(*entry.declaring_statement), scopes);
 }
 
 // Whether `passing` hands the argument's value to the callee.
@@ -373,13 +312,11 @@ public:
             !takes_value(callee->parameters.front().how);
     }
 
-    // Whether `entry`, which refers into a `referent`, is followed as linear:
-    // it owns its value, or is an `inout` or `out` parameter. `that` is not: a
-    // move function hands its obligation to `this`.
-    [[nodiscard]] auto may_be_linear(const scope_model::entry& entry, const move_local& local,
-                                     binding_referent referent) const -> bool {
-        return !local.named_return && referent == binding_referent::owned &&
-            entry.name != "that" && !entry.is_expression_binding &&
+    // Whether `entry` is followed as linear: it owns its value, or is an
+    // `inout` or `out` parameter. `that` is not: a move function hands its
+    // obligation to `this`.
+    [[nodiscard]] auto may_be_linear(const scope_model::entry& entry, const move_local& local) const -> bool {
+        return !local.named_return && entry.name != "that" &&
             (entry.declaring_statement == nullptr || !declares_reference(*entry.declaring_statement));
     }
 
@@ -401,7 +338,6 @@ public:
         local.captured = entry.declared_capture != nullptr;
         local.name = flow::local_name(entry);
         local.loop_depth = loop_depth;
-        local.refers = referred_value(entry).second != nullptr;
         local.named_return = flow::is_named_return(entry);
         const auto passing = parameter != nullptr ? parameter->passing : passing_style::move;
         // A statement parameter has an initializer.
@@ -409,15 +345,8 @@ public:
                        entry.kind != scope_model::entry_kind::statement_parameter) ||
                 (form != nullptr && form->declaration && form->declaration->initializer.empty())
             ? value_state::empty : value_state::assigned;
-        // An `in` parameter is a const reference, which a move copies; so is a
-        // let-else name or a condition binding into a const value. Only one into
-        // an owned value must be consumed.
-        const auto referent = local.refers ? binding_referent_of(entry, scopes_)
-                                           : binding_referent::owned;
-        if (entry.is_static_or_alias || passing == passing_style::in ||
-            referent == binding_referent::constant) {
-            return;
-        }
+        // An `in` parameter and a name that a pattern binds are read-only.
+        if (entry.is_static_or_alias || passing == passing_style::in || is_pattern_name(entry)) return;
         local.borrowed = passing == passing_style::inout || passing == passing_style::out;
         // A local declared without a value is a `deferred_init<T>` in the Cpp1,
         // so its type is the one written for it.
@@ -431,7 +360,7 @@ public:
             local.undecided = true;
             return;
         }
-        decide(local, *type, may_be_linear(entry, local, referent));
+        decide(local, *type, may_be_linear(entry, local));
     }
 
     // Analyzes `text`, which `statement` evaluates at `point`, in the order of
@@ -482,8 +411,7 @@ public:
     }
 
     // Declares the names that the inspect alternatives in `node` of `text`
-    // bind to a value that is not const, whose moves are followed in their
-    // guard and value; those of a `@linear` type are followed as others are.
+    // bind, a use of which reads the local that leads the subject.
     auto declare_inspected(facts& facts, const expression_text& text, const expression& node, int loop_depth)
         -> void {
         if (node.kind == expression_kind::inspect) {
@@ -498,10 +426,6 @@ public:
                 const auto* into = lead.kind == expression_kind::name
                     ? scopes_.lookup(text.tokens[lead.first].text, point) : nullptr;
                 for (const auto* entry : alternative_bindings(text, parts, scopes_)) {
-                    if (referent_of(*entry, text, subject, point, scopes_) == binding_referent::constant ||
-                        (into != nullptr && into->is_expression_binding && !facts.moves.contains(into))) {
-                        continue;
-                    }
                     declare(facts, *entry, loop_depth);
                     inspected_.emplace(entry, into);
                 }
@@ -884,8 +808,7 @@ private:
     // a capture `x$` initializes the capture, and so does the right operand of a
     // constructor's leading member statement `m = x;` with `member_initialization`,
     // or of the first assignment `d = x;` of a deferred local. At `loop_depth`, a
-    // local declared outside the loop has no definite last use, and a let-else
-    // name's last use leaves it a reference.
+    // local declared outside the loop has no definite last use.
     auto uses_of_locals(const parsed_expression& text, const facts& facts,
                         const move_context& context, scope_point point, bool initializer,
                         int loop_depth = 0, bool member_initialization = false) const
@@ -951,7 +874,7 @@ private:
             use.path = value.path;
             use.unmoved = passes && value.role != mention_role::moved && !local.captured &&
                 ((context.defer_entry != nullptr && context.defer_entry->moves.contains(entry)) ||
-                 loop_depth > local.loop_depth || local.refers);
+                 loop_depth > local.loop_depth);
             flow::locate_use(text.tree(), value.path.front(), use);
             // An inspect in a comprehension binds its names anew for each element.
             if (entry->is_expression_binding) use.repeated = false;
@@ -973,7 +896,7 @@ private:
                     result[target].push_back(std::move(read));
                 });
             }
-            // A name that refers into a local, a let-else name, a condition or
+            // A name that refers into a local, a condition or
             // inspect binding or a reference, reads that local where it is used.
             const auto referred_local = [&](const scope_model::entry& from) -> const scope_model::entry* {
                 if (const auto found = inspected_.find(&from); found != inspected_.end()) return found->second;
@@ -1004,9 +927,7 @@ private:
         if (!type) return;
         // The facts of a path are shared until edited; the decision holds on every path.
         auto& local = const_cast<move_facts&>(facts).moves.edit(&entry);
-        const auto referent = local.refers ? binding_referent_of(entry, scopes_)
-                                           : binding_referent::owned;
-        decide(local, *type, may_be_linear(entry, local, referent));
+        decide(local, *type, may_be_linear(entry, local));
     }
 
     // A value moved from is valid to use, though unspecified; a consumed
@@ -1091,12 +1012,9 @@ private:
                 first_report(*entry, "linear-not-consumed", at, context)) {
                 const auto deferred = context.defer_entry != nullptr &&
                     context.defer_entry->moves.contains(entry);
-                const auto reason = !deferred && local.refers
-                    ? local.name + " refers into the value it was bound to"
-                    : std::string{deferred ? "a defer body" : "a loop"} + " does not move " +
-                        local.name + ", which is declared outside it";
                 context.diagnostics->push_back({"linear-not-consumed", diagnostic_severity::error,
-                    at, reason + ", so passing it on does not consume it - write 'move " +
+                    at, std::string{deferred ? "a defer body" : "a loop"} + " does not move " + local.name +
+                        ", which is declared outside it, so passing it on does not consume it - write 'move " +
                         local.name + "'"});
             }
             auto pointers = std::vector<const flow::local_use*>{};

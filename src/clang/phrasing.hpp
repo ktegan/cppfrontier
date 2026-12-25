@@ -105,6 +105,10 @@ struct phrased final {
 // Whether `id` is a note on an overload candidate.
 [[nodiscard]] auto candidate_note(unsigned id) -> bool;
 
+// Whether a call fails since each member function it could call changes its
+// object, which is const.
+[[nodiscard]] auto changes_const_object(const clang_report_group& group) -> bool;
+
 // Whether `id` is a note that says where something is declared.
 [[nodiscard]] auto declaration_note(unsigned id) -> bool;
 

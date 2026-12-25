@@ -529,6 +529,20 @@ auto member_of_type(const std::string& text, std::size_t offset) -> std::pair<st
     return {match.str(1), match.str(2)};
 }
 
+// The name bound by a pattern that leads the expression at `offset`, as `s` of
+// `s.x` or an element access of `s`, or empty.
+auto pattern_name_at(const lowered_file& file, std::uint32_t offset) -> std::string {
+    const auto name = std::ranges::find_if(file.map, [&](const lowered_range& range) {
+        return range.begin >= offset && range.node.kind == node_kind::name;
+    });
+    const auto* around = file.innermost(offset);
+    if (name == file.map.end() || name->note_as<pattern_name_note>() == nullptr || around == nullptr ||
+        name->end > around->end) {
+        return {};
+    }
+    return file.text.substr(name->begin, name->end - name->begin);
+}
+
 // The type that a structured binding could not take apart, as Clang's
 // error names it, or empty.
 auto undecomposed_type(const clang_report& report) -> std::string {
@@ -693,8 +707,10 @@ auto diag_translator::translate_at
     auto& output = header ? result_.headers[*header] : result_.diagnostics;
     auto place = offset ? places.at(*offset) : std::nullopt;
     auto phrasing = phrase(group, place ? place->range->node.kind : node_kind::generated);
-    // Of a UFCS call, the notes on the candidates of the form that has some.
+    // Of a UFCS call, the notes on the candidates of the form that has some,
+    // and whether it is of a member function that a const object does not have.
     auto candidates = std::vector<clang_report>{};
+    auto changes_constant = false;
     // The message of a constraint that fails says why better than its text.
     if (primary.level >= DiagnosticsEngine::Error) {
         auto messages = constraint_messages(group);
@@ -715,11 +731,16 @@ auto diag_translator::translate_at
         else if (phrasing.code == "ufcs-no-viable" && context != nullptr) {
             // The message begins `no 'f'`.
             const auto written = std::string{phrasing.message, 4, phrasing.message.find('\'', 4) - 4};
+            changes_constant = std::ranges::any_of(forms[0], changes_const_object);
             const auto suggestion = trait_phrasing::call_suggestion(*context, written);
             const auto [form, failed] = failed_form(forms);
             const auto reason = failed != nullptr ? call_failure(*failed) : std::string{};
             // Of a member that the object has, why it does not fit says more.
-            if (reason.empty() || (form != 0 && !suggestion.empty())) {
+            if (changes_constant) {
+                phrasing.message = "no '" + written + "' can be called as 'obj." + written +
+                    "(...)': it changes the object, which is const here";
+            }
+            else if (reason.empty() || (form != 0 && !suggestion.empty())) {
                 phrasing.message += suggestion;
             }
             else {
@@ -867,8 +888,17 @@ auto diag_translator::translate_at
                                              "so the caller owns it"};
         }
     }
+    // Where the const object that the code changes is written.
+    auto constant_at = std::optional<std::uint32_t>{};
+    if (changes_constant && !header && offset) {
+        // The object of `CPP2_UFCS(f)(x)(args)`, whose error is at the arguments.
+        const auto* call = main_.innermost(*offset);
+        const auto object = call != nullptr ? main_.text.find(")(", call->begin) : std::string::npos;
+        if (object < *offset) constant_at = static_cast<std::uint32_t>(object + 2);
+    }
     if (phrasing.at == phrased::place::range && primary.range && !header) {
         if (auto better = places.at(*primary.range)) place = better;
+        if (phrasing.code == "assign-to-const") constant_at = primary.range;
     }
     if (phrasing.at == phrased::place::argument && context != nullptr && primary.offset && !header) {
         auto finder = call_finder{context->getSourceManager(), *primary.offset};
@@ -876,8 +906,13 @@ auto diag_translator::translate_at
         if (const auto* value = finder.argument(phrasing.argument)) {
             if (const auto at = main_offset(context->getSourceManager(), value->getBeginLoc())) {
                 if (auto better = places.at(*at)) place = better;
+                if (phrasing.code == "argument-const") constant_at = at;
             }
         }
+    }
+    if (const auto name = constant_at ? pattern_name_at(main_, *constant_at) : std::string{}; !name.empty()) {
+        phrasing.message += " - '" + name + "' names a part of the value it was bound to; change that value itself, or a "
+            "copy of '" + name + "'";
     }
     const auto error = primary.level >= DiagnosticsEngine::Error || phrasing.error;
     if (!place) {

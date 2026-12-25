@@ -250,8 +250,6 @@ auto holder_reach::referents(const scope_entry& binding) -> const std::vector<re
     }
     const auto* declaring = binding.declaring_statement;
     const auto* condition = declaring != nullptr ? condition_of(*declaring) : nullptr;
-    const auto* initializer = declaring != nullptr ? let_else_initializer(*declaring)
-                                                   : nullptr;
     const auto* parameter = declaring != nullptr
         ? referring_parameter(*declaring, binding) : nullptr;
     if (const auto* loop = referring_loop(binding)) {
@@ -264,27 +262,21 @@ auto holder_reach::referents(const scope_entry& binding) -> const std::vector<re
         }, &program_.function_expressions);
         return output;
     }
-    const auto* reference = declaring != nullptr && initializer == nullptr
+    const auto* reference = declaring != nullptr
         ? reference_initializer(*declaring, binding) : nullptr;
     const auto [address, address_point] =
-        declaring != nullptr && condition == nullptr && initializer == nullptr &&
-                parameter == nullptr && reference == nullptr
+        declaring != nullptr && condition == nullptr && parameter == nullptr && reference == nullptr
             ? address_initializer(*declaring, binding)
             : std::pair<const parsed_expression*, scope_point>{};
-    if (condition == nullptr && initializer == nullptr && parameter == nullptr &&
-        reference == nullptr && address == nullptr) {
+    if (condition == nullptr && parameter == nullptr && reference == nullptr && address == nullptr) {
         return output;
     }
     const auto& tree = (condition != nullptr ? condition
-                        : initializer != nullptr ? initializer
                         : reference != nullptr ? reference
                         : address != nullptr ? address
                                              : &parameter->initializer)->tree();
-    // A let-else name refers into the value its initializer casts.
     const auto* subject = condition != nullptr
-        ? bound_subject(tree, tree.root, binding.name).first
-        : initializer != nullptr ? &tree.root.children.front().children[0]
-                                 : &tree.root;
+        ? bound_subject(tree, tree.root, binding.name).first : &tree.root;
     if (subject == nullptr) return output;
     const auto point = parameter != nullptr ? scopes_.at(*parameter)
         : address != nullptr ? address_point : scopes_.at(*declaring);

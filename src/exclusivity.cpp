@@ -665,7 +665,7 @@ private:
     // What `value` refers to when it is an `in`, `inout` or `forward`
     // statement or range parameter, which refers to its initializer's object
     // or an element of its range, a statement parameter or local whose type
-    // is a reference, or a let-else name or a pattern test's binding, which
+    // is a reference, or a pattern test's binding, which
     // refers into the value it tests. A statement parameter or local that a
     // for-comprehension initializes, and whose type does not own its values,
     // is an element of its range.
@@ -706,11 +706,6 @@ private:
         }
         if (value.declaring_statement == nullptr) return std::nullopt;
         const auto& declaring = *value.declaring_statement;
-        if (const auto* initializer = let_else_initializer(declaring)) {
-            const auto* whole = whole_expression(initializer->tree());
-            if (whole == nullptr || whole->kind != expression_kind::is_as) return std::nullopt;
-            return referred_text{initializer, scopes_.at(declaring), false, &whole->children[0]};
-        }
         if (const auto* condition = condition_of(declaring)) {
             const auto& tree = condition->tree();
             const auto* subject = bound_subject(tree, tree.root, value.name).first;

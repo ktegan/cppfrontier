@@ -27,10 +27,8 @@ change: (inout v: value) -> int = { v = 1; return 1; }
 
 main: () -> int = {
     v: value = std::string("one");
-    // A change through the name, and one after its last use.
+    // A change after the name's last use.
     if v is std::string as s {
-        s = "two";
-        s += "!";
         std::cout << s << "\n";
         v = std::string("three");
     }
@@ -58,7 +56,6 @@ main: () -> int = {
     n: names = ("a", "b");
     if n is (a, b) {
         view: std::string_view = a;
-        b = "c";
         n.last += "d";
         std::cout << view << b << "\n";
     }

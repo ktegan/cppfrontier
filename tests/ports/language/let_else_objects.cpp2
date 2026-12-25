@@ -1,0 +1,53 @@
+// Let-else (docs/language/let-else.md): the names are objects, initialized as
+// by the same declaration without `else`: moved from a temporary, from a
+// value at its last use or from `move v`, also of a move-only type, and
+// otherwise copied, so that a change of a name or of the value leaves the
+// other as it is.
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+
+holder: type == std::variant<int, std::unique_ptr<std::string>>;
+
+make: (s: std::string) -> holder = {
+    if s.empty() { return 0; }
+    return unique.new<std::string>(s);
+}
+
+from_temporary: (s: std::string) -> std::unique_ptr<std::string> = {
+    p := make(s) as std::unique_ptr<std::string> else { return unique.new<std::string>("none"); }
+    return p;
+}
+
+from_last_use: (move h: holder) -> std::string = {
+    p := h as std::unique_ptr<std::string> else { return "none"; }
+    return p*;
+}
+
+elements: (move o: std::optional<std::pair<std::unique_ptr<int>, int>>) -> int = {
+    (p, n) := (move o) as std::pair<std::unique_ptr<int>, int> else { return 0; }
+    q := p;
+    return q* + n;
+}
+
+apart: (copy v: std::variant<int, std::string>) = {
+    s := v as std::string else {
+        std::cout << "int " << (v as int) << "\n";
+        return;
+    }
+    s += "!";
+    std::cout << s << " " << (v as std::string);
+    v = 1;
+    std::cout << " " << s << "\n";
+}
+
+main: () = {
+    std::cout << from_temporary("a")* << " " << from_temporary("")* << "\n";
+    std::cout << from_last_use(make("b")) << " " << from_last_use(0) << "\n";
+    std::cout << elements(std::pair(unique.new<int>(3), 4)) << elements(std::nullopt) << "\n";
+    apart(std::string("text"));
+    apart(5);
+}
