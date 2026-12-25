@@ -22,8 +22,8 @@ auto check_own_initializers(const ir_program& program, const scope_model& scopes
                             std::vector<diagnostic>& diagnostics) -> void;
 auto check_template_signature_lambdas(const ir_program& program, const scope_model& scopes,
                                       std::vector<diagnostic>& diagnostics) -> void;
-auto find_out_arguments(const ir_program& program, const known_callees& callees,
-                        initialization_plan& plan) -> void;
+auto check_unmarked_out_arguments(const ir_program& program, const known_types& types,
+                                  std::vector<diagnostic>& diagnostics) -> void;
 auto check_uncaptured_names(const ir_program& program, const scope_model& scopes,
                             const name_table& names, std::vector<diagnostic>& diagnostics)
     -> void;

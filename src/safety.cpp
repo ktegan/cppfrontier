@@ -983,6 +983,7 @@ constexpr rule independent_rules[] = {
     [](const rule_input& in, auto& out) { check_namespace_names(in.program, in.scopes, out); },
     [](const rule_input& in, auto& out) { check_comparisons(in.program, in.scopes, out); },
     [](const rule_input& in, auto& out) { check_marked_arguments(in.program, in.types, out); },
+    [](const rule_input& in, auto& out) { check_unmarked_out_arguments(in.program, in.types, out); },
     [](const rule_input& in, auto& out) { check_temporary_lifetimes(in.program, in.types, out); },
 };
 
@@ -1144,7 +1145,6 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes, const 
     auto lambdas = unchanged_capture_lambdas(program, types, decided);
     output.plan.unchanged_captures = std::move(lambdas.unchanged);
     output.plan.assumed_const = std::move(lambdas.assumed_const);
-    find_out_arguments(program, callees, output.plan);
     const auto input = rule_input{program, scopes, types, callees, names};
     // A generated member may share its source member's body, which is analyzed once.
     auto analyzed = std::set<const function_body*>{};
@@ -1175,6 +1175,14 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes, const 
         analyze_flow(declaration, input, experiments.enabled("try-operator"), output.plan, diagnostics);
     });
     for (const auto check : independent_rules) check(input, diagnostics);
+    // An uninitialized object that an unmarked `out` argument names is
+    // reported as that, not also as read before its initialization.
+    std::erase_if(diagnostics, [&](const diagnostic& read) {
+        return read.code == "use-before-initialization" &&
+            std::ranges::any_of(diagnostics, [&](const diagnostic& other) {
+                return other.code == "unmarked-out-argument" && other.span.begin == read.span.begin;
+            });
+    });
     check_recursive_construction(program, scopes, callees, output.plan, diagnostics);
     auto copies = member_copy_checker{scopes, output.plan, diagnostics};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {

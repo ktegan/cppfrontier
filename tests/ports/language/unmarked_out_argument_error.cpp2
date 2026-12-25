@@ -1,0 +1,47 @@
+// An argument for an `out` parameter is written `out x`: when every function
+// that the call may call takes it `out`, in a call through a pointer of a known
+// function type or a local that `g&` or `g<T>&` initializes, and for the
+// receiver of a UFCS call, which cannot be marked. An uninitialized one is
+// reported as this only. Clang's overload resolution says it for a set of
+// overloads that differ.
+// expect-error: (26,56): error: 'a' is passed to the 'out' parameter, which sets it - write 'out a'
+// expect-error: (31,9): error: 'a' is passed to the 'out' parameter 'x', which sets it - write 'out a'
+// expect-error: (32,5): error: 'a' is passed to the 'out' parameter 'x', which sets it - write the call as 'set(out a)'
+// expect-error: (33,5): error: 'a' is passed to the 'out' parameter 'x', which sets it - write the call as 'put(out a, ...)'
+// expect-error: (34,9): error: 'v[0]' is passed to the 'out' parameter 'x', which sets it - write 'out v[0]'
+// expect-error: (35,9): error: 'a' is passed to the 'out' parameter 'x', which sets it - write 'out a'
+// expect-error: (36,9): error: '5' is not an object, which the 'out' parameter 'x' sets - pass one, as 'out x'
+// expect-error: (37,11): error: 'a' is passed to the 'out' parameter 'x', which sets it - write 'out a'
+// expect-error: (39,11): error: 'a' is passed to the 'out' parameter 'x', which sets it - write 'out a'
+// expect-error: (41,7): error: 'a' is passed to the 'out' parameter, which sets it - write 'out a'
+// expect-error: (42,22): error: 'a$' is passed to the 'out' parameter 'x', which sets it - write 'out a$'
+// expect-error: (43,24): error: 'a' is passed to the 'out' parameter 'x', which sets it - write 'out a'
+// expect-error: (45,9): error: 'b' is passed to the 'out' parameter 'x', which sets it - write 'out b'
+#include <iostream>
+#include <vector>
+set: (out x: int) = { x = 7; }
+put: (out x: int, v: int) = { x = v; }
+reset: <T> (out x: T) = { x = T(); }
+T: type = { public m: int = 0; get: (this, out x: int) = { x = m; } }
+call: (fp: *(out x: int) -> void, inout a: int) = { fp(a); }
+
+main: () = {
+    a: int = 0;
+    v: std::vector<int> = (1, 2);
+    set(a);
+    a.set();
+    a.put(1);
+    set(v[0]);
+    set((a));
+    set(5);
+    reset(a);
+    t: T = ();
+    t.get(a);
+    z := reset<int>&;
+    z(a);
+    f := :() = { set(a$); };
+    std::cout << "(set(a))$" << call(set&, a);
+    b: int;
+    set(b);
+    f();
+}

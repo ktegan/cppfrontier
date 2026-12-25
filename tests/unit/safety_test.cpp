@@ -2173,13 +2173,20 @@ TEST_CASE("a destructor's inout calls on this and its members are not inout-last
     CHECK(finish.diagnostics.front().code == "inout-last-use");
 }
 
-TEST_CASE("a capture named without out is not passed as out", "[safety][initializers][hunt]") {
-    const auto result = cppfrontier::translator{}.translate_source(
-        "init: (out x: int) = { x = 5; }\n"
-        "f: () -> int = { x := 1; y := :() = { init(x$); }; y(); init(x); return x; }\n");
-    CHECK(result.cpp1.find("_0 = x]") != std::string::npos);
-    CHECK(result.cpp1.find("out(&_0)") == std::string::npos);
-    CHECK(result.cpp1.find("init(cpp2::impl::out(&x));") != std::string::npos);
+TEST_CASE("an out argument passes the closure's copy or the object, and is marked", "[safety][initializers][hunt]") {
+    const auto translate = [](const std::string& captured, const std::string& local) {
+        return cppfrontier::translator{}.translate_source(
+            "init: (out x: int) = { x = 5; }\n"
+            "f: () -> int = { x := 1; y := :() = { init(" + captured + "); }; y(); init(" + local + "); return x; }\n");
+    };
+    const auto marked = translate("out x$", "out x");
+    CHECK(marked.diagnostics.empty());
+    CHECK(marked.cpp1.find("_0 = x]") != std::string::npos);
+    CHECK(marked.cpp1.find("init(cpp2::impl::out(&_0));") != std::string::npos);
+    CHECK(marked.cpp1.find("init(cpp2::impl::out(&x));") != std::string::npos);
+    const auto unmarked = translate("x$", "x");
+    REQUIRE(unmarked.diagnostics.size() == 2);
+    for (const auto& found : unmarked.diagnostics) CHECK(found.code == "unmarked-out-argument");
 }
 
 TEST_CASE("a typed pack is checked as of the types it is called with", "[safety][hunt]") {

@@ -188,9 +188,6 @@ struct cpp1_expression_options {
     // The function expressions whose lambdas capture nothing; any other may
     // capture.
     const std::set<std::string, std::less<>>* capture_free_lambdas = nullptr;
-    // The source positions of the whole arguments that a call passes `out`
-    // without `out` written (`initialization_plan::out_arguments`).
-    const std::set<std::pair<std::uint32_t, std::uint32_t>>* out_arguments = nullptr;
 
     // `context`, or without one the default context.
     [[nodiscard]] auto lowering() const -> const lowering_context& {

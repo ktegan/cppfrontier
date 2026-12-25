@@ -220,10 +220,6 @@ struct initialization_plan final {
     // may change one by a use that only a compile can tell (`assumed_const`).
     std::set<symbol_id> unchanged_captures;
     std::set<symbol_id> assumed_const;
-    // The source positions, as line and column, of the whole arguments that
-    // name an initialized object without `out`, which every function the
-    // call may call takes `out`: the call passes `cpp2::impl::out(&x)`.
-    std::set<std::pair<std::uint32_t, std::uint32_t>> out_arguments;
 
     [[nodiscard]] auto constructions_in(statement_id value) const
         -> const std::vector<construction>*;

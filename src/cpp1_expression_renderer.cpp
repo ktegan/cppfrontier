@@ -493,17 +493,6 @@ private:
                 });
     }
 
-    // Whether token `index` is a whole argument that its call passes `out`
-    // without `out` written.
-    [[nodiscard]] auto passes_out(std::size_t index) const -> bool {
-        if (options_.out_arguments == nullptr || source_ == nullptr ||
-            tokens_ != &source_->tree().tokens) {
-            return false;
-        }
-        const auto at = source_->position_of(index);
-        return at && options_.out_arguments->contains({at->line, at->column});
-    }
-
     // The definite last use at token `index`, unless the decision round keeps
     // it unmoved, or, with `unmoved`, if it does.
     [[nodiscard]] auto last_use_at(std::size_t index, bool unmoved = false) const -> const last_use* {
@@ -591,7 +580,7 @@ private:
         }
         // A last use is tagged around the name it moves or forwards.
         const auto may_move = node && value.kind == expression_token_kind::identifier &&
-            !passes_out(index) && !(index > 0 && token(index - 1) == ".");
+            !(index > 0 && token(index - 1) == ".");
         const auto* use = may_move ? last_use_at(index) : nullptr;
         const auto* unmoved = may_move && use == nullptr ? last_use_at(index, true) : nullptr;
         const auto tag = [&](lowered_note note) {
@@ -630,7 +619,6 @@ private:
         if (value.kind == expression_token_kind::string) return string_text(index);
         if (value.kind != expression_token_kind::identifier) return value.text;
         auto text = identifier_text(index);
-        if (passes_out(index)) return "cpp2::impl::out(&" + text + ")";
         // A member name's last use applies only to a UFCS call; see `render_ufcs`.
         if (const auto* use = index > 0 && token(index - 1) == "." ? nullptr : last_use_at(index)) {
             return last_use_text(*use, std::move(text));

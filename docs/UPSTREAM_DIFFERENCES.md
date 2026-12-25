@@ -2106,13 +2106,10 @@ these differences.
 - An assignment to a name in grouping parentheses, `(x) = v`, initializes
   or assigns it as `x = v` does (`deferred_grouped_target` port); upstream
   rejects the statement (`grouped_assignment_target` port).
-- An initialized object passed without `out` to a parameter that every
-  function the call may call takes `out`, `init(a)`, is passed as `out`
-  (`cpp2::impl::out(&a)`), which assigns it; upstream emits a conversion to
-  `out<T>` that does not compile. So does a call through a pointer of a
-  known function type whose parameter there is `out`, `fp(a)` for
-  `fp: *(out x: int) -> void`, or through a local `fp := set&;` of such a
-  function's address (`out_argument_without_out` port).
+- An argument for an `out` parameter without `out`, `init(a)`, is
+  `unmarked-out-argument`, which says to write `init(out a)`, as is the
+  receiver of `a.init()`; upstream accepts it and emits a conversion to
+  `out<T>` that does not compile (`unmarked_out_argument_error` port).
 - An `out` argument that applies an operator other than a postfix one,
   `f(out y + 1)`, is `out-argument`; upstream emits `cpp2::impl::out(&y + 1)`,
   which passes the address one past `y` (`out_argument_operator_error` port).

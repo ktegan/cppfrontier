@@ -303,6 +303,12 @@ auto no_viable_call(const clang_report_group& all, node_kind) -> phrased {
     }
     if (const auto* note = note_with(group, {diag::note_ovl_candidate_bad_conv})) {
         const auto index = argument_index(*note, 5, 6);
+        if (std::ranges::find(note->out_types, 4u) != note->out_types.end()) {
+            return {.code = "unmarked-out-argument",
+                    .message = "argument " + std::to_string(index + 1) + " of '" + name +
+                        "' is passed to an 'out' parameter, which sets it - write 'out' before it",
+                    .at = phrased::place::argument, .argument = index};
+        }
         return {.code = "argument-conversion",
                 .message = "argument " + std::to_string(index + 1) + " of '" + name + "' has type " +
                     shown(*note, 3) + ", which does not convert to " + shown(*note, 4),

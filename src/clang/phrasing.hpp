@@ -34,6 +34,8 @@ struct clang_report final {
     // type in quotes, a declaration context as `namespace 'N'` or `the
     // global namespace`, a text as given.
     std::vector<std::string> spelled;
+    // The arguments that are the type of an `out` parameter, by index.
+    std::vector<std::size_t> out_types;
     // The offsets in the translated file of the location and of the first
     // range's beginning; a macro argument's is where it is spelled.
     std::optional<std::uint32_t> offset;

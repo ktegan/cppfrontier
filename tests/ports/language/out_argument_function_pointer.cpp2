@@ -1,9 +1,6 @@
-// A call through a pointer of a known function type passes arguments as the
-// pointer's type says, as a call of a named function does: an initialized
-// object passed without `out` to an `out` parameter is passed as `out`, which
-// assigns it. So does a call through a local that `g&` or `g<T>&` of one
-// function initializes. Upstream emits a conversion to `out<T>` that does not
-// compile.
+// A call through a pointer of a known function type, or through a local that
+// `g&` or `g<T>&` of one function initializes, sets the object passed `out` as
+// a call of the named function does, initialized or not.
 #include <iostream>
 
 set: (out x: int) = { x = 7; }
@@ -16,23 +13,23 @@ holder: type = {
 call: (fp: *(out x: int) -> void) -> int = {
     a: int;
     fp(out a);
-    fp(a);
+    fp(out a);
     return a;
 }
 main: () = {
     q: FP = put&;
     b: int = 0;
-    q(1, b);
+    q(1, out b);
     std::cout << b << " ";
     q(2, out b);
     std::cout << b << " ";
     h: holder = ();
-    h.p(b);
+    h.p(out b);
     std::cout << b << " " << call(set&) << "\n";
     r := put&;
-    r(3, b);
+    r(3, out b);
     std::cout << b << " ";
     z := reset<int>&;
-    z(b);
+    z(out b);
     std::cout << b << "\n";
 }

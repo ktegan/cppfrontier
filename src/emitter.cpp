@@ -1001,7 +1001,6 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
         result.context = &context;
         result.scopes = &scopes;
         result.plan = &plan;
-        result.out_arguments = &plan.out_arguments;
         result.placement = &layout.placement();
         result.capture_free_lambdas = &expressions.capture_free();
         result.inline_definitions = !file.header_guard.empty();

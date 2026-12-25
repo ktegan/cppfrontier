@@ -3471,20 +3471,13 @@ leaves open.
 - **`out` arguments** are written `f(out a)`. `out` applies to the whole
   argument and passes its address, so the argument names an object, a name
   or a postfix chain from one (`out v[i]`, `out p*`, `out r(v)`); one that
-  applies another operator, `f(out y + 1)`, is `out-argument`. A UFCS receiver is never an
-  `out` argument, so `a.init()` for `init: (out x: int)` reads `a`, which
-  before its initialization is a use before initialization, and is written
-  `init(out a)`. An initialized object named as a whole argument without
-  `out`, `init(a)`, is passed as `out`, which assigns it, when every
-  function the call may call takes `out` there and no Cpp1 code may declare
-  another; otherwise it is a value. A call through a pointer of a known
-  function type, `fp(a)` for `fp: *(out x: int) -> void`, passes an
-  initialized `a` as `out` too, since the pointer's type takes `out` there,
-  and so does a call through a local of deduced type that the address of one
-  function initializes, `fp := init&;` or `fp := set<int>&;`, as a call of
-  that function.
-  A capture `a$` is the closure's copy,
-  which is passed as `out` only as `init(out a$)`. They initialize only where they are evaluated on every
+  applies another operator, `f(out y + 1)`, is `out-argument`. The word is
+  required, so that the call shows what it sets: `init(a)` for
+  `init: (out x: int)` is `unmarked-out-argument`, initialized or not, also
+  in a call through a pointer of a function type or a local that `init&`
+  initializes, and for a capture, `init(out a$)`. A UFCS receiver cannot be
+  marked, so `a.init()` is that error too and is written `init(out a)`.
+  `out` arguments initialize only where they are evaluated on every
   path, as an assignment does, in every expression, a returned value
   included; a `throw` ends a path, as do the other path ends of
   "Every path returns a value", a `while true` loop that no `break` leaves

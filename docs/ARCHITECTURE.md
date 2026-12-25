@@ -1976,9 +1976,9 @@ lists the rules shaped by lowering's types, which it reads before Clang.
   expressions with the body's options (`with_body_expressions`).
 - Typed `out` parameters use `cpp2::impl::out<T>`. Assignment to an out
   parameter lowers to `.construct(...)`; other uses read through `.value()`,
-  and explicit `out x` call arguments lower to `cpp2::impl::out(&x)`, as
-  does a name passed without `out` that every callee takes `out`
-  (`initialization_plan::out_arguments`, which safety finds).
+  and `out x` call arguments lower to `cpp2::impl::out(&x)`; one written
+  without `out` is an error (`check_unmarked_out_arguments`, or Clang's
+  overload resolution where the overloads differ, which phrasing.cpp words).
   Out parameters and named return values must be initialized before every
   `return` and at the end of the body.
 - The `cpp2::impl::in<T>` support type supplies upstream's parameter wrapper;

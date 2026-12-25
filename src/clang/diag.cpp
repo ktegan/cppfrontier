@@ -4,6 +4,7 @@
 #include "delete_through_base.hpp"
 #include "trait_phrasing.hpp"
 #include "type_printer.hpp"
+#include "type_shape.hpp"
 #include "unknown_holder.hpp"
 
 #include <cppfrontier/token.hpp>
@@ -292,6 +293,10 @@ void diag_translator::HandleDiagnostic(DiagnosticsEngine::Level level, const Dia
         }
         default: {
             if (context_ == nullptr) break;
+            if (kind == DiagnosticsEngine::ak_qualtype) {
+                const auto type = QualType::getFromOpaquePtr(reinterpret_cast<void*>(info.getRawArg(index)));
+                if (!type.isNull() && type_shape::held_type(type) != type) report.out_types.push_back(index);
+            }
             auto output = SmallString<64>{};
             engine->ConvertArgToString(kind, info.getRawArg(index), {}, {}, {}, output, {});
             text = output.str().str();

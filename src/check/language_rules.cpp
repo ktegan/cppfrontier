@@ -4,11 +4,25 @@
 #include "../interpolation.hpp"
 #include "../cpp1_text.hpp"
 #include "../parser_context.hpp"
+#include "../passing_words.hpp"
 #include "language_rules.hpp"
 #include "dangling.hpp"
 #include "program_texts.hpp"
+#include "typed_detail.hpp"
 
 namespace cppfrontier::safety_detail {
+
+namespace {
+
+// Whether `node` is a name or a postfix chain from one, which an `out`
+// argument is.
+auto may_name_object(const expression& node) -> bool {
+    using enum expression_kind;
+    return node.kind == name || node.kind == call || node.kind == subscript ||
+        node.kind == member || node.kind == postfix;
+}
+
+}  // namespace
 
 // A `forward` argument forwards a `forward` parameter, so it begins with the
 // name of one, as in `forward x` or `forward x.member` (functions.md). An
@@ -90,9 +104,7 @@ auto check_marked_arguments(const ir_program& program, const known_types& types,
             if (!postfix_chain) chain_last = node.last;
             if (node.kind == call && is_single_name(node.children.front())) {
                 const auto& word = tree.tokens[node.children.front().first].text;
-                constexpr auto markers = std::array<std::string_view, 5>{
-                    "move", "out", "copy", "inout", "forward"};
-                if (std::ranges::find(markers, word) != markers.end() &&
+                if ((is_one_of(word, argument_passing_words) || word == passing_word(passing_style::inout)) &&
                     !program.cpp1.holds(word) && scopes.lookup(word, point) == nullptr) {
                     auto written = word + " ";
                     for (auto token = node.op + 1; token < chain_last; ++token) {
@@ -123,9 +135,7 @@ auto check_marked_arguments(const ir_program& program, const known_types& types,
             }
             if (node.kind == expression_kind::argument && tree.tokens[node.op].text == "out") {
                 const auto& operand = node.children.front();
-                using enum expression_kind;
-                if (operand.kind != name && operand.kind != call && operand.kind != subscript &&
-                    operand.kind != member && operand.kind != postfix) {
+                if (!may_name_object(operand)) {
                     diagnostics.push_back({"out-argument", diagnostic_severity::error,
                         {token_span(text, node.op, span).begin,
                          token_span(text, operand.last - 1, span).end},
@@ -942,14 +952,16 @@ auto check_template_signature_lambdas(const ir_program& program, const scope_mod
     });
 }
 
-// The whole arguments of calls that are a name not marked `out`, which every
-// candidate of the call, and at least one, takes `out`, while no unseen
-// function may be called, or which a call through a pointer of a known
-// function type takes `out`.
-auto find_out_arguments(const ir_program& program, const known_callees& callees,
-                        initialization_plan& plan) -> void {
-    const auto out = [](const parameter& found) { return found.passing == passing_style::out; };
-    const auto& scopes = callees.types().scopes();
+// An argument that every candidate of its call, and at least one, takes
+// `out`, while no unseen function may be called, or that a call through a
+// pointer of a known function type takes `out`, is written `out x`, and the
+// receiver of a UFCS call `x.f()` cannot be one.
+auto check_unmarked_out_arguments(const ir_program& program, const known_types& types,
+                                  std::vector<diagnostic>& diagnostics) -> void {
+    const auto out = [](const parameter& found) {
+        return found.passing == passing_style::out && found.name != "this";
+    };
+    const auto& scopes = types.scopes();
     // The one function `g` whose address `g&`, or `g<T>&` of a template,
     // initializes the local of deduced type that `callee` names, or null.
     const auto addressed_function = [&](const expression_text& tree, const expression& callee,
@@ -981,7 +993,7 @@ auto find_out_arguments(const ir_program& program, const known_callees& callees,
             named->has_this) {
             return nullptr;
         }
-        const auto functions = callees.types().overloads(named);
+        const auto functions = types.overloads(named);
         return functions.size() == 1 &&
                 functions.front()->template_parameters.empty() != specialized
             ? functions.front() : nullptr;
@@ -1000,7 +1012,7 @@ auto find_out_arguments(const ir_program& program, const known_callees& callees,
             }
             return parameters[argument - 1].passing == passing_style::out;
         }
-        const auto callee = callees.types().type_of(tree, call.children.front(), point);
+        const auto callee = types.type_of(tree, call.children.front(), point);
         if (!callee) return false;
         const auto function = unaliased(callee->type, scopes, callee->point);
         const auto& signature = function.core();
@@ -1010,33 +1022,57 @@ auto find_out_arguments(const ir_program& program, const known_callees& callees,
         }
         return signature.parameters[argument - 1].passing == passing_style::out;
     };
-    visit_texts(program, callees.types().scopes(),
-        [&](const parsed_expression& text, source_span, scope_point point) {
-            for_each_mention(text.tree(), callees.types().scopes(), [&](const mention& value) {
-                // A capture `x$`, which the body names by a rewritten token,
-                // is the closure's copy, which its initializer shares a
-                // position with.
-                if (value.role != mention_role::read || value.compile_time || value.spread ||
-                    text.rewritten(value.token) != nullptr ||
-                    value.text != &text.tree() || value.call == nullptr ||
-                    value.call->kind != expression_kind::call || value.argument == 0) {
-                    return;
-                }
-                const auto& argument = value.call->children[value.argument];
-                if (argument.kind != expression_kind::name || argument.first != value.token ||
-                    argument.last != argument.first + 1) {
-                    return;
-                }
-                const auto candidates = callees.candidates(value, point);
-                const auto takes_out = candidates.functions.empty()
-                    ? pointer_takes_out(text.tree(), *value.call, value.argument, point)
-                    : !candidates.unseen_function && candidates.all_bind(value.argument, out);
-                if (!takes_out) return;
-                if (const auto at = text.position_of(value.token)) {
-                    plan.out_arguments.emplace(at->line, at->column);
-                }
-            });
+    // The name of the `out` parameter that argument `argument` of `call`
+    // binds, which a pointer's may lack, or nothing.
+    const auto out_parameter = [&](const expression_text& tree, const expression& call,
+                                   std::size_t argument, scope_point point) -> std::optional<std::string> {
+        const auto candidates = types.callees(tree, call, point);
+        if (candidates.functions.empty()) {
+            return argument > 0 && pointer_takes_out(tree, call, argument, point)
+                ? std::optional{std::string{}} : std::nullopt;
+        }
+        if (candidates.unseen_function || !candidates.all_bind(argument, out)) return std::nullopt;
+        return candidates.parameter_for(*candidates.functions.front(), argument)->name;
+    };
+    visit_texts(program, scopes, [&](const parsed_expression& parsed, source_span span, scope_point point) {
+        typed_detail::visit_nodes(parsed.tree(), parsed.tree().root,
+                                  [&](const expression_text& text, const expression& node) {
+            if (node.kind != expression_kind::call || text.tokens[node.op].text != "(") return;
+            const auto report = [&](const expression& argument, std::size_t index) {
+                const auto& operand = ungrouped(text.tokens, argument);
+                // `f(out (x))`, a marker followed by no name, is `argument-passing`.
+                const auto marked = operand.kind == expression_kind::call &&
+                    is_single_name(operand.children.front()) &&
+                    is_passing_word(text.tokens[operand.children.front().first].text);
+                const auto parameter = marked ? std::nullopt : out_parameter(text, node, index, point);
+                if (!parameter) return;
+                const auto passed = typed_detail::written(text, operand);
+                const auto takes = "the 'out' parameter" +
+                    (parameter->empty() ? std::string{} : " '" + *parameter + "'");
+                const auto fix = [&] {
+                    if (index > 0) return "'out " + passed + "'";
+                    return "the call as '" +
+                        typed_detail::written(text, node.children.front().children.back()) + "(out " +
+                        passed + (node.children.size() > 1 ? ", ...)'" : ")'");
+                };
+                diagnostics.push_back({"unmarked-out-argument", diagnostic_severity::error,
+                    {typed_detail::token_at(text, argument.first, span).begin,
+                     typed_detail::token_at(text, argument.last - 1, span).end},
+                    may_name_object(operand)
+                        ? "'" + passed + "' is passed to " + takes + ", which sets it - write " + fix()
+                        : "'" + passed + "' is not an object, which " + takes +
+                              " sets - pass one, as 'out x'"});
+            };
+            const auto& callee = node.children.front();
+            if (callee.kind == expression_kind::member && callee.children.size() == 2 &&
+                text.tokens[callee.op].text == ".") {
+                report(callee.children.front(), 0);
+            }
+            for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
+                if (node.children[index].kind != expression_kind::argument) report(node.children[index], index);
+            }
         });
+    });
 }
 
 // A name in a function expression, outside an unevaluated operand, that
