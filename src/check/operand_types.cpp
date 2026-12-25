@@ -226,7 +226,7 @@ private:
             : op == "!=" ? "std::cmp_not_equal to compare the values"
             : "std::cmp_equal to compare the values";
         report("mixed-sign-comparison", token_at(text, left.first, span),
-               "'" + spelled(text, left) + " " + op + " " + spelled(text, right) +
+               "'" + typed_detail::written(text, left) + " " + op + " " + typed_detail::written(text, right) +
                    "' is a mixed signed/unsigned comparison, which is unsafe - "
                    "use 'as' to change the signedness of one operand, or " + opt_out);
     }
