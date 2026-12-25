@@ -92,8 +92,16 @@ struct ufcs_note final {
     std::string name;
 };
 
+// The name `f` of a call `x.f(args)` that calls only a member of `x`, where a
+// member function `f` of the enclosing type takes `x, args`.
+struct member_only_note final {
+    // `this.f(x, args)`, as written.
+    std::string this_call;
+};
+
 // What lowering knew of the text it made for a node.
-using lowered_note = std::variant<last_use_note, unmoved_note, move_note, destructuring_note, ufcs_note>;
+using lowered_note = std::variant<last_use_note, unmoved_note, move_note, destructuring_note, ufcs_note,
+                                  member_only_note>;
 
 // Output bytes [begin, end) made for `node`.
 struct lowered_range final {

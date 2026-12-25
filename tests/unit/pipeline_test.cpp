@@ -4396,8 +4396,7 @@ TEST_CASE("an inspect value that holds a capture in a template has no static ass
 
 TEST_CASE("a UFCS call of a name that finds only member functions with this is a member call",
           "[pipeline][hunt]") {
-    // The fallback `f(x)` could only call the enclosing type's `f`, which Clang
-    // rejects before its deduced return type is deduced, unless an `f` takes `x`.
+    // The fallback `f(x)` never calls the enclosing type's `f`, whether it takes `x` or not.
     const auto result = cppfrontier::translator{}.translate_source(
         "owner: type = { get: (this, h: int) -> int = h; }\n"
         "handle: type = {\n"
@@ -4419,13 +4418,12 @@ TEST_CASE("a UFCS call of a name that finds only member functions with this is a
     CHECK(result.cpp1.find("{ return items.size(); }") != std::string::npos);
     // An overload without `this` keeps the fallback.
     CHECK(result.cpp1.find("CPP2_UFCS(make)((1))()") != std::string::npos);
-    // The function expression calls `v.size()` and needs no `this`.
+    // The function expressions call members of their parameters and need no `this`.
     CHECK(result.cpp1.find("[](cpp2::impl::in<std::vector<int>> v) -> auto { return v.size(); }") !=
           std::string::npos);
-    // `scale(m)`, `scale(m, 2)` and `sum(m, 1, 2)` call the members.
-    CHECK(result.cpp1.find("CPP2_UFCS(scale)(m)() + CPP2_UFCS(scale)(m)(2) + [this](cpp2::impl::in<int> n) "
-                           "-> auto { return CPP2_UFCS(scale)(n)(); }(m)") != std::string::npos);
-    CHECK(result.cpp1.find("return CPP2_UFCS(sum)(m)(1, 2);") != std::string::npos);
+    CHECK(result.cpp1.find("m.scale() + m.scale(2) + [](cpp2::impl::in<int> n) "
+                           "-> auto { return n.scale(); }(m)") != std::string::npos);
+    CHECK(result.cpp1.find("return m.sum(1, 2);") != std::string::npos);
 }
 
 TEST_CASE("a UFCS function name is not a member of a move this receiver", "[review][last-use]") {

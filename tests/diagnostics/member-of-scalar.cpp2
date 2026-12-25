@@ -1,4 +1,4 @@
-// expect-error: 4:6 [compiler-error]
+// expect-error: 4:6 [no-member]
 main: () = {
     x: int = 1;
     x.count = 2;

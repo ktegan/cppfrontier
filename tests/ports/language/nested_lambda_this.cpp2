@@ -2,8 +2,7 @@
 // function expressions in functions.md.
 // Exercises: a function expression nested in another one in a member
 // function with `this`, which calls the type's member functions by name and
-// by UFCS (`m.scale()` is `this.scale(m)`, as `scale` means `this.scale`) and
-// reads a data member. Each lambda captures `this`; upstream captures `[&]`
+// through `this`, and reads a data member. Each lambda captures `this`; upstream captures `[&]`
 // only in the outermost one.
 #include <iostream>
 #include <vector>
@@ -14,7 +13,7 @@ meter: type = {
     scale: (this, x: int) -> int = x * factor;
     twice: (this) -> int = {
         outer := :(n: int) -> int = {
-            inner := :(m: int) -> int = m.scale() + scale(1) + factor;
+            inner := :(m: int) -> int = this.scale(m) + scale(1) + factor;
             return inner(n) + 1;
         };
         return outer(2);
@@ -24,7 +23,7 @@ meter: type = {
         total := 0;
         for xs do (x) {
             add := :(v: int) -> int = {
-                deeper := :() -> int = v$.scale();
+                deeper := :() -> int = this.scale(v$);
                 return deeper();
             };
             total += add(x);

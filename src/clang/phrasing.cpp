@@ -375,6 +375,9 @@ auto table() -> const std::map<unsigned, phrase_function>& {
             return {.code = "no-member",
                     .message = shown(group.primary, 1) + " has no member " + shown(group.primary, 0)};
         }},
+        {diag::err_typecheck_member_reference_struct_union, [](const clang_report_group& group, node_kind) -> phrased {
+            return {.code = "no-member", .message = shown(group.primary, 0) + " is not a class, so it has no members"};
+        }},
         {diag::err_no_member_suggest, [](const clang_report_group& group, node_kind) -> phrased {
             return {.code = "no-member",
                     .message = shown(group.primary, 1) + " has no member " + shown(group.primary, 0) +

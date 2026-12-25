@@ -1,0 +1,7 @@
+free int 5, member int 8, member int 8
+free string s
+free log s
+member log s
+200 5
+10
+free int 6

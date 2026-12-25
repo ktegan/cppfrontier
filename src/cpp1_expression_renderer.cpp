@@ -2534,14 +2534,7 @@ private:
         auto site = member_call_site{token(member.first),
                                      has_template_arguments(member) && !last_separator(member),
                                      call_receiver_of(node.children.front().children[0])};
-        site.operands = [&] {
-            const auto expansions = std::count_if(node.children.begin() + 1, node.children.end(),
-                [&](const expression& argument) {
-                    return argument.kind == expression_kind::postfix &&
-                        token(argument.op) == "...";
-                });
-            return std::pair{node.children.size(), static_cast<std::size_t>(expansions)};
-        };
+        site.operands = [&] { return ufcs_operands(*tokens_, node); };
         return decide_member_call(site, *options_.scopes, options_.point);
     }
 
@@ -2821,6 +2814,19 @@ private:
         return function + "(" + object + ")(" + call_arguments(node, true) + ")";
     }
 
+    // The callee `x.f` of the call `node`, which calls only a member of `x`
+    // although a member function of the enclosing type takes `x, args`.
+    auto member_only_access(const expression& node) -> std::string {
+        const auto& callee = node.children.front();
+        const auto& member = callee.children[1];
+        auto call = "this." + raw(member) + "(" + raw(callee.children[0]);
+        for (const auto& argument : std::span{node.children}.subspan(1)) call += ", " + raw(argument);
+        auto object = member_object(callee.children[0]);
+        auto scope = lowering_detail::tag_scope{node_of(member.first, member.last, node_kind::name),
+                                                member_only_note{call + ")"}};
+        return verbatim(callee, {std::move(object), scope.close(render(member))});
+    }
+
     // A UFCS macro, or a function called without one, tagged with the `.` of
     // the member access `callee` it calls.
     auto ufcs_macro(const expression& callee, std::string macro, std::optional<ufcs_note> note = std::nullopt)
@@ -2895,6 +2901,9 @@ private:
                 if (is_allocation(callee.children[1])) return render(callee);
                 return member_object(callee.children[0]) + ".template " +
                     render(callee.children[1]);
+            }
+            if (const auto call = kind == call_kind::member ? call_of(node) : std::nullopt; call && call->fits_this) {
+                return member_only_access(node);
             }
             return receiver(callee);
         }());

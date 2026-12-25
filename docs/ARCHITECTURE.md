@@ -1962,8 +1962,10 @@ lists the rules shaped by lowering's types, which it reads before Clang.
   being initialized, as in `f := y.f()` (upstream's #550 lookup rule, extended
   to typed locals for #863 and #864), and a call in a function expression
   named after a local of an enclosing function, stay member accesses, as
-  does a call whose `f` finds only member functions of an enclosing type
-  or a base that is not dependent that cannot take `x, args`. A call inside `decltype` in a type,
+  does a call whose `f` finds only member functions with `this` of an
+  enclosing type or a base that is not dependent
+  (`finds_only_this_members`), where `member_only_note` holds the call
+  `this.f(x, args)` that an error suggests. A call inside `decltype` in a type,
   in a value template argument in a template's signature, or in a
   template's `requires` clause, outside function bodies, that calls no
   UFCS function object (`member_calls`) is emitted as a member call,

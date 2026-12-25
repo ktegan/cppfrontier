@@ -65,32 +65,17 @@ auto declared_receiver_type(const member_call_site& site, const scope_model& sco
                           site.receiver.point.valid() ? site.receiver.point : point);
 }
 
-// The function the members of an enclosing type hide from the fallback of the
-// call `site` of `found`; see `member_call::hidden`.
-auto hidden_function(const member_call_site& site, const scope_model::entry& found,
-                     std::pair<std::size_t, std::size_t> operands, const scope_model& scopes,
-                     scope_point point) -> const scope_model::entry* {
-    if (!scopes.no_member_takes(found, operands.first, operands.second) ||
-        scopes.in_dependent_base(site.name, point) ||
-        site.receiver.kind == call_receiver::form::this_object) {
-        return nullptr;
-    }
+// The function the member functions of an enclosing type hide from the
+// fallback of the call `site`; see `member_call::hidden`.
+auto hidden_function(const member_call_site& site, const scope_model& scopes, scope_point point)
+    -> const scope_model::entry* {
+    if (site.receiver.kind == call_receiver::form::this_object) return nullptr;
     const auto* type = site.receiver.kind == call_receiver::form::object ? site.receiver.type
                                                                          : nullptr;
     const auto* declared = declared_receiver_type(site, scopes, point);
-    if (declared != nullptr) {
-        const auto* own = scopes.member(*declared, site.name);
-        if (own != nullptr && own->kind == kind::function) return nullptr;
-    }
-    const auto* outermost = scopes.enclosing_type(point);
-    for (const auto* outer = outermost; outer != nullptr;
-         outer = scopes.enclosing_type(outer->point())) {
-        outermost = outer;
-    }
-    if (outermost == nullptr) return nullptr;
     // What lookup finds, unresolved, so that the fallback names a
     // using-declaration's namespace, whose `f` also holds its own overloads.
-    const auto outside = outermost->point();
+    const auto outside = scopes.outside_types(point);
     const auto* hidden = scopes.lookup(site.name, outside);
     if (hidden != nullptr && scopes.resolve(*hidden) == nullptr) hidden = nullptr;
     if (hidden == nullptr) {
@@ -151,6 +136,25 @@ auto lacks_member(const call_receiver& receiver, std::string_view name,
 
 }
 
+auto ufcs_operands(const std::vector<expression_token>& tokens, const expression& call) -> operand_count {
+    const auto expansions = std::count_if(call.children.begin() + 1, call.children.end(),
+        [&](const expression& argument) {
+            const auto& value = argument.kind == expression_kind::argument ? argument.children.front() : argument;
+            return value.kind == expression_kind::postfix && tokens[value.op].text == "...";
+        });
+    return {call.children.size(), static_cast<std::size_t>(expansions)};
+}
+
+auto finds_only_this_members(const scope_model::entry& found, operand_count operands,
+                             const scope_model& scopes, scope_point point) -> bool {
+    return found.kind == kind::function && scopes.overload_has_this(found) &&
+        !scopes.in_dependent_base(found.name, point) &&
+        std::ranges::all_of(scopes.overloads(found), [&](const scope_model::entry* overload) {
+            return overload->kind == kind::function &&
+                (overload->has_this || !scopes.takes(*overload, operands.count, operands.expansions));
+        });
+}
+
 auto decide_member_call(const member_call_site& site, const scope_model& scopes,
                         scope_point point) -> member_call {
     const auto* found = scopes.lookup(site.name, point);
@@ -161,6 +165,9 @@ auto decide_member_call(const member_call_site& site, const scope_model& scopes,
                            hidden, function, {}, {}};
     };
     const auto member = member_call{call_kind::member, nullptr, function, {}, {}};
+    const auto skips_members = [&](const scope_model::entry& value) {
+        return value.kind == kind::function && finds_only_this_members(value, site.operands(), scopes, point);
+    };
     const auto* receiver = site.receiver.kind == call_receiver::form::this_object
         ? scopes.enclosing_type(point) : declared_receiver_type(site, scopes, point);
     const auto has_member = receiver != nullptr && scopes.member(*receiver, site.name) != nullptr;
@@ -169,8 +176,8 @@ auto decide_member_call(const member_call_site& site, const scope_model& scopes,
             return !value.is_static && (!has_member || !value.trait.arguments.empty());
         });
         !trait_functions.empty()) {
-        auto call = ufcs(found != nullptr && function != nullptr && function->kind == kind::function
-            ? hidden_function(site, *function, site.operands(), scopes, point) : nullptr);
+        auto call = ufcs(function != nullptr && skips_members(*function)
+            ? hidden_function(site, scopes, point) : nullptr);
         call.trait_functions = std::move(trait_functions);
         const auto bound = site.receiver.type == nullptr ? std::nullopt
             : trait_lookup{scopes}.bounding_function(*site.receiver.type, site.name,
@@ -180,7 +187,7 @@ auto decide_member_call(const member_call_site& site, const scope_model& scopes,
             // A trait that bounds the type of `x` chooses the implementation,
             // not a member that `x` may have too.
             if (call.trait_functions.size() == 1 && call.hidden == nullptr && !bound->is_static &&
-                site.operands() == std::pair{bound->parameters.size() + 1, std::size_t{0}}) {
+                site.operands() == operand_count{bound->parameters.size() + 1}) {
                 call.kind = call_kind::free;
                 call.is_bounded = true;
             }
@@ -203,16 +210,17 @@ auto decide_member_call(const member_call_site& site, const scope_model& scopes,
          found->kind == kind::statement_parameter)) {
         return member;
     }
-    // Only a member function's overloads may take too few or too many operands.
-    if (found->kind != kind::function) return ufcs(nullptr);
-    const auto operands = site.operands();
-    const auto* hidden = hidden_function(site, *found, operands, scopes, point);
-    // Cpp1 lookup of `f(x, args)` skips a dependent base.
-    if (scopes.no_member_takes(*found, operands.first, operands.second) &&
-        !scopes.in_dependent_base(site.name, point) && hidden == nullptr) {
-        return member;
-    }
-    return ufcs(hidden);
+    if (!skips_members(*found)) return ufcs(nullptr);
+    if (const auto* hidden = hidden_function(site, scopes, point)) return ufcs(hidden);
+    auto call = member;
+    const auto* enclosing = scopes.enclosing_type(point);
+    call.fits_this = site.receiver.kind != call_receiver::form::this_object && enclosing != nullptr &&
+        scopes.member(*enclosing, site.name) != nullptr && scopes.has_this(point) &&
+        std::ranges::any_of(scopes.overloads(*found), [&](const scope_model::entry* overload) {
+            const auto [count, expansions] = site.operands();
+            return overload->has_this && scopes.takes(*overload, count, expansions);
+        });
+    return call;
 }
 
 auto namespace_function(const scope_model::entry& declared, std::string_view name,

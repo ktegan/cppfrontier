@@ -338,9 +338,11 @@ private:
     // declared here, which may name functions of Cpp1 code.
     [[nodiscard]] auto unseen_overloads(const std::vector<const scope_model::entry*>& set) const
         -> bool;
-    // The functions an unqualified call `call` of `name` at `point` may call.
+    // The functions an unqualified call `call` of `name` at `point` may call,
+    // or with `ufcs`, those the fallback `f(x, args)` of `x.f(args)` may.
     [[nodiscard]] auto unqualified_functions(const expression_text& text, const expression& call,
-                                             const std::string& name, scope_point point) const -> call_candidates;
+                                             const std::string& name, scope_point point, bool ufcs = false) const
+        -> call_candidates;
     // The functions an operator of `node` may call, viable for its operands:
     // the members of its operand's type, `operator()` of an object `f(x)`
     // and `operator[]` of `a[i]`, and the non-member operators that lookup

@@ -535,13 +535,8 @@ auto resolve_all(const ir_program& program, const scope_model& scopes,
                 if (call->kind == expression_kind::sequence && !call->children.empty()) {
                     call = &call->children.front();
                 }
-                if (call->kind != expression_kind::call) return std::pair{std::size_t{1}, std::size_t{0}};
-                const auto expansions = std::count_if(call->children.begin() + 1, call->children.end(),
-                    [&](const expression& argument) {
-                        return argument.kind == expression_kind::postfix &&
-                            parsed.tokens[argument.op].text == "...";
-                    });
-                return std::pair{call->children.size(), static_cast<std::size_t>(expansions)};
+                return call->kind == expression_kind::call ? ufcs_operands(parsed.tokens, *call)
+                                                           : operand_count{.count = 1};
             };
             return decide_member_call(site, scopes, point);
         };
@@ -689,6 +684,13 @@ auto resolve_all(const ir_program& program, const scope_model& scopes,
                 if (found != nullptr) use = lacks ? name_use::ufcs : name_use::maybe_ufcs;
             }
             const auto call = dots == 1 && !dereference ? call_at(position, point) : member_call{};
+            // The fallback of a UFCS call names no member function with `this`.
+            if (found != nullptr && found->kind == scope_model::entry_kind::function &&
+                     (use == name_use::ufcs || use == name_use::maybe_ufcs) &&
+                     (call.kind == call_kind::member || call.hidden != nullptr)) {
+                found = call.hidden != nullptr && call.hidden->cpp1 == nullptr ? call.hidden : nullptr;
+                if (found == nullptr) use = name_use::member;
+            }
             if (!call.trait_functions.empty() && (found == nullptr || use == name_use::ufcs || use == name_use::maybe_ufcs)) {
                 found = call.trait_functions.front();
                 use = name_use::maybe_ufcs;

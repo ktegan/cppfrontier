@@ -741,6 +741,19 @@ auto diag_translator::translate_at
         const auto name = of_type.first.empty() ? primary.arguments.front() : of_type.second;
         if (context != nullptr) phrasing.message += trait_phrasing::member_suggestion(*context, name);
     }
+    if (phrasing.code == "no-member" && offset && !header) {
+        // The error is at the `.` or at the name after it.
+        const auto text = std::string_view{main_.text};
+        const auto name = text.find_first_not_of(" \n", *offset + (text[*offset] == '.' ? 1 : 0));
+        const auto* range = name == std::string_view::npos ? nullptr
+            : main_.innermost(static_cast<std::uint32_t>(name), [](const lowered_range& value) {
+                  return value.note_as<member_only_note>() != nullptr;
+              });
+        if (range != nullptr) {
+            phrasing.message += "; a member function of the enclosing type is called with 'this' - write '" +
+                range->note_as<member_only_note>()->this_call + "'";
+        }
+    }
     // What a value that cannot be copied is: already moved, or of a Cpp2 type, which declares its copy.
     if (phrasing.code == "deleted-copy" && primary.range && !header) {
         const auto type = phrasing.message.substr(0, phrasing.message.find(" cannot be copied"));

@@ -308,11 +308,12 @@ public:
     // of a namespace not declared here, whose functions of Cpp1 code may
     // join the overload set, before it finds `name` outside a namespace.
     [[nodiscard]] auto nominates_unseen(std::string_view name, scope_point point) const -> bool;
-    // Whether `value` is a member function of a type whose overloads all have
-    // `this` and none takes `count` arguments after it, of which `expansions`
-    // are pack expansions, each of any number of arguments.
-    [[nodiscard]] auto no_member_takes(const entry& value, std::size_t count,
-                                       std::size_t expansions = 0) const -> bool;
+    // The point outside the outermost type that `point` is in, or `point`.
+    [[nodiscard]] auto outside_types(scope_point point) const -> scope_point;
+    // Whether the function `function` takes `count` arguments besides `this`, of
+    // which `expansions` are pack expansions, each of any number of arguments.
+    [[nodiscard]] auto takes(const entry& function, std::size_t count,
+                             std::size_t expansions = 0) const -> bool;
     // The local a declaration statement declares.
     [[nodiscard]] auto declared_by(const statement& value) const -> const entry*;
     // The local a binding declares; none for `_`.

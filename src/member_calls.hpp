@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cppfrontier/expression.hpp>
 #include <cppfrontier/type.hpp>
 
 #include <cstddef>
@@ -44,23 +45,34 @@ struct call_receiver final {
     scope_point point;
 };
 
+// The number of operands of the fallback `f(x, args)` of a call `x.f(args)`,
+// and how many of them are pack expansions `xs...`.
+struct operand_count final {
+    std::size_t count = 0;
+    std::size_t expansions = 0;
+    auto operator==(const operand_count&) const -> bool = default;
+};
+
+// The operands of the call `call`, `x.f(args)`, of `tokens`.
+[[nodiscard]] auto ufcs_operands(const std::vector<expression_token>& tokens, const expression& call)
+    -> operand_count;
+
 // A call `x.f(args)` or `x.f<T>(args)`.
 struct member_call_site final {
     std::string_view name;
     bool templated = false;
     call_receiver receiver;
-    // The number of operands of `f(x, args)`, and how many arguments are
-    // pack expansions `xs...`, found only when the decision needs them.
-    std::function<std::pair<std::size_t, std::size_t>()> operands;
+    // Found only when the decision needs them.
+    std::function<operand_count()> operands;
 };
 
 struct member_call final {
     call_kind kind = call_kind::none;
     // For `ufcs` and `free`, the function of an enclosing namespace, or of the
     // namespace of `x`'s type, that the member functions of an enclosing
-    // type hide from the fallback `f(x, args)` when none of them takes
-    // `x, args`, which the fallback names through a using-declaration: what
-    // lookup finds, a using-declaration not resolved.
+    // type hide from the fallback `f(x, args)`, which calls none that has
+    // `this` and names this one through a using-declaration: what lookup
+    // finds, a using-declaration not resolved.
     const scope_model::entry* hidden = nullptr;
     // What unqualified lookup of `f` finds at the call, through a
     // using-declaration: what the fallback `f(x, args)` names.
@@ -74,6 +86,9 @@ struct member_call final {
     // Whether the call is of the only one of `trait_functions`, whose trait
     // bounds the type of `x`, even where `x` has a member `f`.
     bool is_bounded = false;
+    // For `member`, whether a member function with `this` of the enclosing
+    // type takes `x, args`, which `this.f(x, args)` calls.
+    bool fits_this = false;
 };
 
 // Whether `value` is an object or parameter that no call can name: one of
@@ -81,15 +96,23 @@ struct member_call final {
 // initializes, `f := 3`.
 [[nodiscard]] auto visibly_not_callable(const scope_model::entry& value) -> bool;
 
+// Whether the fallback `f(x, args)` of a UFCS call at `point`, of
+// `operands`, may call none of the
+// functions `found` that lookup of `f` finds: they are member functions of an
+// enclosing type, and those without `this` do not take the operands. One with
+// `this` is called only as `this.f(x, args)`. Cpp1 lookup skips a dependent
+// base, so its members hide nothing.
+[[nodiscard]] auto finds_only_this_members(const scope_model::entry& found, operand_count operands,
+                                           const scope_model& scopes, scope_point point) -> bool;
+
 // What the call `site` at `point` calls. `x.f(args)` calls a member `f` if
 // there is one, else `f(x, args)`. Only the member can be meant when `f`
 // finds an object whose initializer this is (#550, #863, #864), or a local
 // of a function outside the enclosing function expression, which cannot
 // name it, or an object or parameter no call can name, or when `f<T>` names
-// an object, which is not a template (#889), or when `f` finds member
-// functions with `this` of an enclosing type or a base that is not
-// dependent, none of which takes `x, args`: `f(x, args)` could only call
-// one of them; unless a trait in scope has a function `f`. Only `f(x, args)` can be meant when `x` visibly has no
+// an object, which is not a template (#889), or when `f` finds only member
+// functions with `this` (`finds_only_this_members`) that hide no function;
+// unless a trait in scope has a function `f`. Only `f(x, args)` can be meant when `x` visibly has no
 // member `f`: a literal, an object of fundamental type, or one of a type
 // declared here without bases and without such a member, or `this` or
 // `that` in one.

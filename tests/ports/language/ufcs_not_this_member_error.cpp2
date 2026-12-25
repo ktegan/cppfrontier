@@ -1,0 +1,28 @@
+// A UFCS call `x.f(args)` that no member of `x` and no other function takes
+// is an error that names `this.f(x, args)` where a member function with
+// `this` of the enclosing type takes the operands, also in a function
+// expression.
+// expect-error: (21,10): error: 'int' is not a class, so it has no members; a member function of the enclosing type is called with 'this' - write 'this.add(k)'
+// expect-error: (22,11): error: 'std::basic_string<char>' has no member 'add'; a member function of the enclosing type is called with 'this' - write 'this.add(s, 2)'
+// expect-error: (23,27): error: 'int' is not a class, so it has no members; a member function of the enclosing type is called with 'this' - write 'this.add(x)'
+#include <string>
+
+counter: type = {
+    total: int = 0;
+    operator=: (out this) = { }
+    add: (inout this, n: int) = { total += n; }
+    add: (inout this, s: std::string, n: int) = { total += n; }
+
+    run: (inout this, s: std::string) = {
+        k := 5;
+        this.add(k);
+        add(s, 2);
+        // The three errors.
+        k.add();
+        s.add(2);
+        g := :(x: int) = x.add();
+        g(1);
+    }
+}
+
+main: () = { }

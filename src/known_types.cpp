@@ -12,6 +12,7 @@
 #include "declaration_bindings.hpp"
 #include "interpolation.hpp"
 #include "ir_walk.hpp"
+#include "member_calls.hpp"
 #include "mentions.hpp"
 #include "operators.hpp"
 
@@ -978,14 +979,22 @@ auto known_types::associated_namespaces(const expression_text& text, const expre
 }
 
 auto known_types::unqualified_functions(const expression_text& text, const expression& call,
-                                        const std::string& name, scope_point point) const -> call_candidates {
-    const auto set = scopes_.lookup_overloads(name, point);
+                                        const std::string& name, scope_point point, bool ufcs) const
+    -> call_candidates {
+    auto from = point;
+    if (const auto* found = ufcs ? scopes_.lookup(name, point) : nullptr; found != nullptr) {
+        found = scopes_.resolve(*found);
+        if (found != nullptr && finds_only_this_members(*found, ufcs_operands(text.tokens, call), scopes_, point)) {
+            from = scopes_.outside_types(point);
+        }
+    }
+    const auto set = scopes_.lookup_overloads(name, from);
     auto candidates = call_candidates{functions_of(set)};
     // A using-declaration or using-directive of Cpp1 code's names, or a
     // member of a base of Cpp1 code, may add functions of Cpp1 code.
     candidates.unseen_function = unseen_overloads(set) ||
         (name.find("::") == std::string::npos &&
-         (scopes_.nominates_unseen(name, point) || scopes_.in_unseen_base(name, point)));
+         (scopes_.nominates_unseen(name, from) || scopes_.in_unseen_base(name, from)));
     auto& result = candidates.functions;
     // Argument-dependent lookup adds the functions of the namespaces of the
     // argument types, unless ordinary lookup finds a member, a local or an object.
@@ -1138,7 +1147,7 @@ auto known_types::callee_functions(const expression_text& text, const expression
             else if (std::ranges::find(types, found) == types.end()) types.push_back(found);
         }
     }
-    auto result = unqualified_functions(text, call, name, point);
+    auto result = unqualified_functions(text, call, name, point, true);
     result.receiver = true;
     result.unseen_function = result.unseen_function || unseen;
     return result;

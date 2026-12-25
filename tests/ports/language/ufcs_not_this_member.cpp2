@@ -1,0 +1,49 @@
+// Source: LANGUAGE.md "UFCS member-only calls".
+// Exercises: in a member function, `x.f(args)` calls a member of `x` or else
+// a function of a namespace or a member function without `this`, never a
+// member function with `this` of the enclosing type, also in a function
+// expression, for a base's member and for a receiver of unknown type.
+#include <iostream>
+#include <string>
+
+describe: (n: int) -> std::string = "free int (n)$";
+describe: (s: std::string) -> std::string = "free string " + s;
+log: (s: std::string) = { std::cout << "free log " << s << "\n"; }
+
+geometry: namespace = {
+    point: @struct type = { x: int; }
+    area: (p: point) -> int = p.x * 100;
+}
+
+logger: type = {
+    log: (this, s: std::string) = { std::cout << "member log " << s << "\n"; }
+    operator=: (out this) = { }
+}
+
+box: type = {
+    this: logger = ();
+    side: int = 3;
+    operator=: (out this) = { }
+    describe: (this, n: int) -> std::string = "member int " + std::to_string(n + side);
+    area: (this, p: geometry::point) -> int = p.x + side;
+    doubled: (n: int) -> int = n * 2;
+
+    run: (this) = {
+        n := 5;
+        s: std::string = "s";
+        std::cout << n.describe() << ", " << this.describe(n) << ", " << describe(n) << "\n";
+        std::cout << s.describe() << "\n";
+        s.log();
+        this.log(s);
+        p: geometry::point = (2);
+        std::cout << p.area() << " " << this.area(p) << "\n";
+        std::cout << n.doubled() << "\n";
+        each := :(x) -> std::string = x.describe();
+        std::cout << each(6) << "\n";
+    }
+}
+
+main: () = {
+    b: box = ();
+    b.run();
+}

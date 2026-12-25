@@ -719,18 +719,20 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `CPP2_UFCS_TEMPLATE(f<T>)` does not compile (#889)
   (`member_template_call_named_as_local` and
   `function_expression_call_named_as_local` ports).
-- `x.f(args)` is the member call `x.f(args)` when `f` finds member functions
-  of an enclosing type, or of a base that is not dependent, that all have
-  `this` and none of which takes `x, args`
-  by count (a pack expansion `xs...` stands for any number of arguments), so
-  that the fallback `f(x, args)` could not call them. Upstream
-  emits `CPP2_UFCS(f)(x, args)`, which Clang rejects when that `f` has a
-  deduced return type not yet deduced, as in `size: (this) -> _ = items.size();`.
+- In a member function, the fallback `f(x, args)` of a UFCS call `x.f(args)`
+  never calls a member function that has `this`, which is written
+  `this.f(x, args)`; it calls a function of a namespace, also one that such
+  a member hides, or a member function without `this`. Upstream's
+  `CPP2_UFCS(f)(x, args)` names what Cpp1 lookup finds, so in a type with a
+  member `describe: (this, n: int)`, `n.describe()` is
+  `this->describe(n)`, although it calls the free `describe: (n: int)`
+  everywhere else (`ufcs_not_this_member` port); and Clang rejects it when
+  that `f` has a deduced return type not yet deduced, as in
+  `size: (this) -> _ = items.size();`.
   When those members hide a namespace's function `f`, also one of the
-  namespace of `x`'s type that argument-dependent lookup would find, and
-  `x` (also `o$`, `p*`, a construction `T()`, also in parentheses, a
-  deduced local or an element `a[i]`) may lack a member `f`, the fallback calls
-  that function through a using-declaration in a lambda around the call;
+  namespace of `x`'s type that argument-dependent lookup would find, the
+  fallback calls that function through a using-declaration in a lambda
+  around the call;
   upstream's fallback finds the member, so the call does not compile
   (`ufcs_hidden_free_function` port) (`member_hides_free_function` port).
 - A body-less virtual destructor, `operator=: (virtual move this);`, is pure

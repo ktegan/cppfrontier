@@ -2014,18 +2014,18 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   an object or parameter of fundamental type or of a pointer to an object, or one a literal
   initializes, as `f := 3;`, or, in a function expression, an automatic
   local or parameter of an enclosing function, which the function
-  expression cannot name. It is also
-  the member call when `f` finds member functions of an enclosing type, or
-  of a base that is not dependent, that
-  all have `this` and none of which takes `x, args` by count, a pack
-  expansion `xs...` standing for any number of arguments: there the
-  fallback `f(x, args)` could only call one of them, since Cpp1 lookup that
-  finds a member skips argument-dependent lookup. So
-  `size: (this) -> _ = items.size();` is `items.size()`, which Clang also
-  compiles, where the fallback would name the `size` being deduced, and
-  `m.scale()` stays a UFCS call where `scale: (this, x: int)` is a member.
-  When those members hide a namespace's function `f`, and `x` is not `this`
-  or of a type declared here with a member `f`, the call stays a UFCS
+  expression cannot name.   In a member function, the fallback `f(x, args)` never calls a member
+  function that has `this`: `helper: (this, n: int)` is called for `n` as
+  `this.helper(n)` or `helper(n)`, and `n.helper()` is an error that says so.
+  A member function without `this`, and a function of a namespace, are
+  called as `n.f()`. So where `f` finds only member functions with `this` of
+  an enclosing type, or of a base that is not dependent, `x.f(args)` is the
+  member call, as `items.size()` in `size: (this) -> _ = items.size();`; so
+  it is where those of its overloads without `this` do not take `x, args` by
+  count, a pack expansion `xs...` standing for any number of arguments
+  (`ufcs_not_this_member` port).
+  When those members hide a namespace's function `f`, and `x` is not `this`,
+  the call stays a UFCS
   call whose fallback calls that function, `v.size2()` with a member
   `size2: (this)` and a free `size2: (v: std::vector<int>)`, or the
   functions that Cpp1 lines declare there, or else the function `f` of
