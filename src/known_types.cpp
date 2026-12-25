@@ -13,6 +13,7 @@
 #include "interpolation.hpp"
 #include "ir_walk.hpp"
 #include "mentions.hpp"
+#include "operators.hpp"
 
 namespace cppfrontier {
 namespace {
@@ -442,11 +443,9 @@ auto known_types::compute_type_of(const expression_text& text, const expression&
             const auto type = type_of(text, operand, point);
             if (!type || !arithmetic(*type, scopes_)) return std::nullopt;
         }
-        static const auto boolean = std::set<std::string_view>{
-            "==", "!=", "<", ">", "<=", ">=", "&&", "||"};
         const auto& op = tokens[node.children.front().last].text;
         if (op == "<=>") return std::nullopt;
-        return boolean.contains(op) ? known_type{parse_type("bool"), point}
+        return is_comparison_operator(op) || is_logical_operator(op) ? known_type{parse_type("bool"), point}
                                     : unnamed_fundamental(point);
     }
     case expression_kind::inspect: {

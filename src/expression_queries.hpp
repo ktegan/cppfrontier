@@ -28,11 +28,9 @@ namespace cppfrontier {
                                      const expression& value, const scope_model* scopes,
                                      scope_point point) -> bool;
 
-// Whether `name` is a Cpp2 support name such as `finally`, which Cpp1 spells `cpp2::finally`.
+// Whether `name` is a Cpp2 support name such as `finally`, which Cpp1 spells
+// `cpp2::finally`. Declaring one is an error.
 [[nodiscard]] auto is_cpp2_support_name(std::string_view name) -> bool;
-// Whether `name` renders as `cpp2::name` in an expression: a support name, and
-// with `checked-arithmetic` a `wrapping_*` helper. Declaring one is an error.
-[[nodiscard]] auto is_cpp2_support_name(std::string_view name, bool checked_arithmetic) -> bool;
 
 // The operator between operands `index - 1` and `index` of the binary `node`,
 // as one string: `>=` may be lexed as `>` `=`.

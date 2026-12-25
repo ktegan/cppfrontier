@@ -13,6 +13,7 @@
 #include "declaration_bindings.hpp"
 #include "known_types.hpp"
 #include "parser_context.hpp"
+#include "passing_words.hpp"
 #include "scope_model.hpp"
 
 namespace cppfrontier {
@@ -624,11 +625,9 @@ auto resolve_all(const ir_program& program, const scope_model& scopes,
             if (position > 0 && tokens[position - 1].text == "@") continue;
             // A passing word before a parameter or argument, as `copy` in
             // `copy __identifier__copy: int`, names nothing.
-            static constexpr auto passing_words = std::array<std::string_view, 8>{
-                "in", "copy", "inout", "out", "move", "forward", "in_ref", "forward_ref"};
             if (!value.escaped_identifier && position + 1 < tokens.size() &&
                 tokens[position + 1].kind == token_kind::identifier &&
-                std::ranges::find(passing_words, value.text) != passing_words.end()) {
+                is_passing_word(value.text)) {
                 continue;
             }
             const auto name = std::string_view{value.text}.substr(0, value.text.size() - dereference);

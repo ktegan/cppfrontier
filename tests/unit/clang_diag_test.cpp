@@ -46,7 +46,7 @@ main: () = {
     CHECK(diagnostics.front().span.begin.line == 5);
     CHECK(diagnostics.front().message ==
           "'w' is passed 'move' while 'p', which may refer to it, is used later, on line 7, so it is not moved - "
-          "use 'p' before this call, or pass a copy");
+          "use 'p' before this call, or write 'copy w'");
 }
 
 TEST_CASE("a rephrased message quotes each name once, and a namespace as Clang names it", "[clang-diag]") {
@@ -146,7 +146,7 @@ TEST_CASE("a last use moved past a holder whose unknown Cpp1 class may point int
           "Cpp1 class that may point into 's' and that 'cpp2::owns_data' does not describe, so moving 's' would "
           "leave 'h' pointing into a moved-from object - specialize 'cpp2::owns_data<holder>' as "
           "'std::false_type', which copies 's' at such last uses, or as 'std::true_type' if the class owns "
-          "what it points to, or copy 's' at this use, as 'std::as_const(s)'");
+          "what it points to, or write 'copy s' to copy it at this use");
 }
 
 TEST_CASE("an unknown Cpp1 class that may point is found as a part of a holder's type", "[clang-diag][last-use]") {
@@ -287,6 +287,23 @@ main: () = {
     const auto translated = cppfrontier::translator{}.translate_source(source, {});
     CHECK(translated.diagnostics.empty());
     CHECK(translated.cpp1.find("take(std::as_const(s));") != std::string::npos);
+    CHECK(cppfrontier::test::compile_phrased(source, {}).diagnostics.empty());
+}
+
+TEST_CASE("copy x is a new object, which leaves a last use and a holder alone", "[clang-diag][last-use]") {
+    const auto source = std::string{R"(struct holder { const char* p; };
+take: (copy s: std::string) = std::cout << s.size() << "\n";
+main: () = {
+    s: std::string = "a string long enough to live on the heap";
+    h: holder = (s.c_str());
+    take(copy s);
+    t := (copy s);
+    std::cout << h.p << t << "\n";
+}
+)"};
+    const auto translated = cppfrontier::translator{}.translate_source(source, {});
+    CHECK(translated.diagnostics.empty());
+    CHECK(translated.cpp1.find("take(CPP2_COPY(s));") != std::string::npos);
     CHECK(cppfrontier::test::compile_phrased(source, {}).diagnostics.empty());
 }
 

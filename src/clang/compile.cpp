@@ -35,6 +35,7 @@ auto finish_parse(ASTContext& context, Sema& sema, const lowered_unit& lowered, 
         auto next = decide(context, sema, lowered, translator.error_places(), *decided, sites);
         if (next != *decided) return next;
     }
+    if (auto next = report_copies(context, sema, lowered, decided)) return next;
     report_unknown_holders(context, lowered);
     report_declared_noexcept(sema, lowered);
     report_delete_through_base(context, lowered);

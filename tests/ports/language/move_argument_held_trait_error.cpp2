@@ -5,7 +5,7 @@
 // the holders the translator knows). Upstream moves `w` and leaves `p`
 // dangling.
 // errors-from: clang
-// expect-error: move_argument_held_trait_error.cpp2(14,10): error: 'w' is passed 'move' while 'p', which may refer to it, is used later, on line 15, so it is not moved - use 'p' before this call, or pass a copy
+// expect-error: move_argument_held_trait_error.cpp2(14,10): error: 'w' is passed 'move' while 'p', which may refer to it, is used later, on line 15, so it is not moved - use 'p' before this call, or write 'copy w'
 take: (move w: std::vector<int>) = { _ = w.size(); }
 main: () = {
     w: std::vector<int> = (1, 2, 3);

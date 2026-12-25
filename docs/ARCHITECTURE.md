@@ -238,6 +238,11 @@ The project, its namespace, include paths and targets are named
 - `src/printed_source.*`: what `@print` prints of a declaration, its source with
   the members generated for it; `src/pretty_print.cpp`:
   `pretty_print_declaration`, which lays that text out.
+- `src/operators.hpp`: the operators and their precedence, and the named groups
+  that rules are about (`logical_operators`, `comparison_operators`,
+  `range_operators`). A rule for a group of operators uses its name, not a list.
+- `src/passing_words.hpp`: the words `in`, `copy`, `inout` and so on, those
+  that may mark an argument, and the `passing_style` of each.
 - `src/expression_queries.*`: what an expression, its operators and names are
   (`binary_operator`, `is_constant_value`, `is_integer_type`,
   `is_cpp2_support_name`), which checks and lowering ask alike.
@@ -1132,7 +1137,11 @@ translator and Clang, and none of them includes Clang's:
   overload asserts `cpp2:inout-last-use`, is kept unmoved; so is,
   speculatively, one whose binding is not known, or one with no resolved
   use on a line with an error that no decided last use explains, as in a
-  pattern whose instantiation failed.
+  pattern whose instantiation failed. After a parse without errors,
+  `report_copies` finds the last uses kept unmoved that copy
+  (`lowered_note`'s `unmoved_note` marks them) and moves each once more
+  in another round (`decisions::retry`); one kept unmoved again is
+  `last-use-copied`. A written move (`move_note`) that copies is `move-copies`.
   `src/clang/phrasing.*` gives each Clang diagnostic ID its code and
   message, and a runtime static assertion (`cpp2:<code>: `) the code it
   names, with the function, object, argument and `as` types read from its

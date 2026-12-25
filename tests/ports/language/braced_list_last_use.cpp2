@@ -1,0 +1,27 @@
+// Source: LANGUAGE.md "Reference parameters": the last uses of one list are
+// decided one by one, so that the one a member takes only unmoved, as a
+// `std::span` of elements that may be written, leaves the others moved.
+// Upstream moves both, which does not compile.
+// decided-by: clang
+#include <iostream>
+#include <span>
+#include <string>
+#include <vector>
+struct item {
+    std::string name;
+    item(std::string n) : name{std::move(n)} { }
+    item(const item& that) : name{that.name} { std::cout << "copy " << name << "\n"; }
+    item(item&& that) noexcept : name{std::move(that.name)} { std::cout << "move " << name << "\n"; }
+};
+struct cpp1_box { std::span<int> items; item label; };
+cpp2_box: @struct type = { items: std::span<int>; label: item; }
+main: () = {
+    v: std::vector<int> = (1, 2);
+    a: item = ("a");
+    x: cpp1_box = (v, a);
+    std::cout << x.label.name << " " << x.items.size() << "\n";
+    w: std::vector<int> = (1, 2, 3);
+    b: item = ("b");
+    y: cpp2_box = (w, b);
+    std::cout << y.label.name << " " << y.items.size() << "\n";
+}

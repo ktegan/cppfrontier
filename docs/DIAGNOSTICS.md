@@ -23,7 +23,7 @@ that caused it.
 | `argument-conversion` | (Clang) an argument that does not convert to its parameter's type |  |
 | `argument-count` | (Clang) a call with more or fewer arguments than the function takes |  |
 | `argument-not-lvalue` | (Clang) an argument to an `inout` or `out` parameter that is not an lvalue | [UPSTREAM_DIFFERENCES.md, Initialization](UPSTREAM_DIFFERENCES.md#initialization) |
-| `argument-passing` | a passing marker (`out`, `move`, `forward`) not followed by an argument it can mark | [LANGUAGE.md, Moves and last use](LANGUAGE.md#moves-and-last-use): Explicit moves are `move x` |
+| `argument-passing` | a passing marker (`out`, `move`, `copy`, `forward`) not followed by an argument it can mark | [LANGUAGE.md, Moves and last use](LANGUAGE.md#moves-and-last-use): Markers |
 | `as-bool-integer` | (Clang) `as bool` of an integer |  |
 | `as-bool-pointer` | (Clang) `as bool` of a pointer |  |
 | `as-expected-value` | (Clang) `as` a type that the `std::expected` cannot hold |  |
@@ -277,11 +277,13 @@ that caused it.
 | `invalid-throw` | a `throw` with no value or more than one | [LANGUAGE.md, Statements](LANGUAGE.md#statements): `throw;` |
 | `invalid-using-declaration` | a using-declaration that cannot name its target | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Using and namespace aliases |
 | `invalidated-view` | a use of a pointer, reference, view or iterator after its object's data may have changed | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Invalidated borrows |
+| `is-operand` | an `is` test without parentheses as the operand of an operator other than `&&` and `\|\|`, or of a `!x` for what no `bool` matches | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Values after `is` |
 | `is-value-incomparable` | (Clang) `is` of a value that cannot be compared with the subject |  |
 | `juxtaposed-operands` | two operands with no operator between them | [LANGUAGE.md, Types](LANGUAGE.md#types): Dependent names |
 | `keyword-type` | a keyword where a type is expected | [LANGUAGE.md, Types](LANGUAGE.md#types): A statement keyword names no type |
 | `labeled-if` | a name on an `if` or other statement that is not a loop | [LANGUAGE.md, Statements](LANGUAGE.md#statements): Loop names |
 | `labeled-statement-parameters` | statement parameters after a loop's name | [LANGUAGE.md, Statements](LANGUAGE.md#statements): Loop names |
+| `last-use-copied` | (Clang) a last use, which moves, of a value that can only be copied there | [LANGUAGE.md, Moves and last use](LANGUAGE.md#moves-and-last-use): A last use that would be copied is an error |
 | `lazy-initializer` | a lazy object without an initializer | [experiments/lazy.md, Rules and diagnostics](experiments/lazy.md#rules-and-diagnostics) |
 | `lazy-scope` | a lazy object outside namespace or type scope | [experiments/lazy.md, Grammar](experiments/lazy.md#grammar) |
 | `lazy-type` | a lazy object without a declared type | [experiments/lazy.md, Rules and diagnostics](experiments/lazy.md#rules-and-diagnostics) |
@@ -335,6 +337,7 @@ that caused it.
 | `mixed-is-as` | `is` and `as` mixed without parentheses | [language/condition-bindings.md, Grammar](language/condition-bindings.md#grammar) |
 | `mixed-sign-comparison` | (Clang) a comparison of a signed and an unsigned integer | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Comparisons |
 | `move-argument-held` | a local passed `move` at its last mention while a holder of it is used later or in the same statement; where the holder's type decides, the runtime's `last_use_argument` asserts it when that type does not own its data | [LANGUAGE.md, Moves and last use](LANGUAGE.md#moves-and-last-use): Statement parameters |
+| `move-copies` | (Clang, a warning) a written `move x` that copies `x` | [LANGUAGE.md, Moves and last use](LANGUAGE.md#moves-and-last-use): Explicit moves are `move x` |
 | `move-in-loop` | a local moved in a loop and used moved-from on the next iteration | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Use after a move |
 | `move-only-held` | a local of a move-only type that a callee may copy, at its last mention while a holder of it is used later; where the holder's type decides, the runtime's `last_use_move_only` asserts it when that type does not own its data | [LANGUAGE.md, Moves and last use](LANGUAGE.md#moves-and-last-use): Statement parameters |
 | `named-return-body` | a function with named return values and no braced body |  |
@@ -388,6 +391,7 @@ that caused it.
 | `pack-not-last` | a template parameter pack that is not last |  |
 | `parameter-default-semicolon` | a `;` after a default argument |  |
 | `parameter-hides-default` | a default initializer that names something a parameter of its `operator=` hides | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): Members in a constructor |
+| `parameter-hides-member` | a constructor statement after the leading ones that changes a `copy` or `move` parameter named as a data member | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): Members in a constructor |
 | `parameter-initializer-not-expression` | a parameter default that is not an expression |  |
 | `parameter-pack-position` | a parameter pack that is not last | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Parameter packs |
 | `parameter-pack-type` | a malformed parameter pack type | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Templates |
@@ -454,6 +458,7 @@ that caused it.
 | `struct-member-access` | a non-public @struct member |  |
 | `struct-operator-assign` | a @struct with a user-defined `operator=` |  |
 | `struct-virtual-function` | a @struct with a virtual function |  |
+| `template-argument-not-type` | (Clang) a template argument that names a member of a template parameter without `type` |  |
 | `template-signature-function-expression` | a function expression in a template's signature | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Templates |
 | `template-template-parameter` | a template template parameter | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Templates |
 | `that-parameter-position` | a `that` parameter that is not second, or not last | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): `operator=` and `that` |

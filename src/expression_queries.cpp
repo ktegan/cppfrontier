@@ -18,10 +18,6 @@ constexpr std::array support_names{
     std::string_view{"unchecked_offset"}, std::string_view{"unchecked_difference"},
     std::string_view{"finally"}, std::string_view{"cpp1_ref"},
     std::string_view{"cpp1_rvalue_ref"}, std::string_view{"to_owned"},
-};
-
-// Support names of `-checked-arithmetic`.
-constexpr std::array wrapping_names{
     std::string_view{"wrapping_add"}, std::string_view{"wrapping_sub"},
     std::string_view{"wrapping_mul"},
 };
@@ -123,12 +119,6 @@ auto is_cpp2_support_name(std::string_view name) -> bool {
     return std::find(support_names.begin(), support_names.end(), name) != support_names.end();
 }
 
-auto is_cpp2_support_name(std::string_view name, bool checked_arithmetic) -> bool {
-    return is_cpp2_support_name(name) ||
-        (checked_arithmetic &&
-         std::find(wrapping_names.begin(), wrapping_names.end(), name) != wrapping_names.end());
-}
-
 auto binary_operator(const std::vector<expression_token>& tokens, const expression& node,
                      std::size_t index) -> std::string {
     auto result = std::string{};
@@ -156,7 +146,7 @@ auto roots_of(const std::vector<expression_token>& tokens, const expression& ope
                 node->kind == expression_kind::subscript ||
                 (node->kind == expression_kind::is_as && tokens[node->op].text == "as") ||
                 (node->kind == expression_kind::group && node->children.size() == 1) ||
-                (node->kind == expression_kind::argument && tokens[node->op].text != "out") ||
+                (node->kind == expression_kind::argument && tokens[node->op].text != "out" && tokens[node->op].text != "copy") ||
                 (node->kind == expression_kind::postfix && tokens[node->op].text != "?")
             ? &node->children.front()
             : node->kind == expression_kind::call &&

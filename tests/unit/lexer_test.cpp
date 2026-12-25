@@ -691,7 +691,7 @@ TEST_CASE("every type's template close before '=' or '==' is split", "[lexer][le
         "b", ":=", "a", "<", "c", ">=", "d", ";"});
 }
 
-TEST_CASE("not followed by whitespace is the operator !", "[lexer][lexy]") {
+TEST_CASE("not followed by whitespace or a parenthesis is the operator !", "[lexer][lexy]") {
     const auto source = cppfrontier::source_text::from_bytes("x := not b && not(c) && not\n d;\n");
     const auto tokens = cppfrontier::tokenize(source, 1, 3);
 
@@ -700,8 +700,8 @@ TEST_CASE("not followed by whitespace is the operator !", "[lexer][lexy]") {
     CHECK(tokens[2].kind == kind::punctuation);
     CHECK(tokens[2].text == "!");
     CHECK(tokens[2].span.end.column == 9);
-    CHECK(tokens[5].kind == kind::identifier);
-    CHECK(tokens[5].text == "not");
+    CHECK(tokens[5].kind == kind::punctuation);
+    CHECK(tokens[5].text == "!");
     CHECK(tokens[10].text == "!");
 }
 

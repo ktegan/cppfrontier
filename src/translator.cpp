@@ -233,7 +233,7 @@ auto translate_file(const translation_input& input, translation_options options,
     keep_first_errors(result.tokens, result.diagnostics, source_checks);
     const auto parsed_without_errors = std::none_of(result.diagnostics.begin(),
         result.diagnostics.end(), is_parse_error);
-    check_declared_names(program, result.options.checked_arithmetic, result.diagnostics);
+    check_declared_names(program, result.diagnostics);
     const auto recovery = parse_recovery{program, result.tokens, result.diagnostics, source_checks, swallowed};
     // The headers' declarations are known to the metafunctions, as a header's
     // trait to an `@impl` of it; a header's own are not those it includes.

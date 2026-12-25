@@ -34,7 +34,8 @@ auto returned_value(const expression_text& tree, const expression* value) -> con
             value->kind == expression_kind::member ||
             (value->kind == expression_kind::is_as && tree.tokens[value->op].text == "as") ||
             (value->kind == expression_kind::postfix && tree.tokens[value->op].text != "*") ||
-            (value->kind == expression_kind::argument && tree.tokens[value->op].text != "out") ||
+            (value->kind == expression_kind::argument && tree.tokens[value->op].text != "out" &&
+             tree.tokens[value->op].text != "copy") ||
             (value->kind == expression_kind::group && value->children.size() == 1))) {
         value = &value->children.front();
     }

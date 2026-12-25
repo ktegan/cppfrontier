@@ -60,8 +60,8 @@ TEST_CASE("postfix * and & do not depend on spacing", "[emitter][expressions][po
     CHECK(cppfrontier::render_cpp1_expression("p * -1").starts_with("*cpp2::impl::assert_not_null(p)"));
 }
 
-TEST_CASE("not followed by whitespace is !", "[emitter][expressions][names]") {
-    CHECK(cppfrontier::render_cpp1_expression("not b && not(c)") == "! b && cpp2_not(c)");
+TEST_CASE("not followed by whitespace or a parenthesis is !", "[emitter][expressions][names]") {
+    CHECK(cppfrontier::render_cpp1_expression("not b && not(c)") == "! b && !(c)");
 }
 
 TEST_CASE("postfix address-of lowers to prefix Cpp1 address-of",

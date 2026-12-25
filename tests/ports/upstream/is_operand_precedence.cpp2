@@ -1,9 +1,10 @@
-// cppfrontier: prints 2. The value after `is` is one prefix expression, so this is
-//   `(x is 1) + 1`.
-// upstream: prints 0. It takes the rest of the expression, `x is (1 + 1)`.
-// upstream-output: 0
+// cppfrontier: prints 0. The value after `is` is one prefix expression, so this is
+//   `(x is 1) && (y is 2)`.
+// upstream: prints 1. It takes the rest of the expression, `x is (1 && (y is 2))`.
+// upstream-output: 1
 #include <iostream>
 main: () = {
-    x: int = 1;
-    std::cout << (x is 1 + 1) << "\n";
+    x: int = 0;
+    y: int = 1;
+    std::cout << (x is 1 && y is 2) << "\n";
 }

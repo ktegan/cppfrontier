@@ -504,8 +504,9 @@ private:
         return at && options_.out_arguments->contains({at->line, at->column});
     }
 
-    // The definite last use at token `index`, unless the decision round keeps it unmoved.
-    [[nodiscard]] auto last_use_at(std::size_t index) const -> const last_use* {
+    // The definite last use at token `index`, unless the decision round keeps
+    // it unmoved, or, with `unmoved`, if it does.
+    [[nodiscard]] auto last_use_at(std::size_t index, bool unmoved = false) const -> const last_use* {
         if (options_.last_uses == nullptr || lvalue_operands_ > 0) return nullptr;
         for (const auto& use : *options_.last_uses) {
             if (use.path.size() == path_.size() + 1 && use.path.back() == index &&
@@ -514,7 +515,7 @@ private:
                 const auto* decided = options_.lowering().decided;
                 const auto node = decided != nullptr && !decided->empty()
                     ? node_of(index, index + 1, node_kind::last_use) : std::nullopt;
-                return node && decided->keep_unmoved(*node) && !use.inout_element ? nullptr : &use;
+                return (node && decided->keep_unmoved(*node) && !use.inout_element) == unmoved ? &use : nullptr;
             }
         }
         return nullptr;
@@ -589,19 +590,30 @@ private:
             }
         }
         // A last use is tagged around the name it moves or forwards.
-        const auto* use = node && value.kind == expression_token_kind::identifier &&
-                !passes_out(index) && !(index > 0 && token(index - 1) == ".")
-            ? last_use_at(index) : nullptr;
-        auto outer = use != nullptr
-            ? lowering_detail::tag_scope{cpp2_ref{node->file, node->span, node_kind::last_use}, note_of(*use)}
-            : lowering_detail::tag_scope{std::nullopt};
-        auto scope = lowering_detail::tag_scope{node};
-        auto text = use != nullptr ? identifier_text(index) : render_token(index);
-        if (use != nullptr) {
-            text = copies_source(index, index + 1, text)
-                ? scope.close(std::move(text), piece_role::verbatim) : scope.close(std::move(text));
-            return outer.close(last_use_text(*use, std::move(text)));
+        const auto may_move = node && value.kind == expression_token_kind::identifier &&
+            !passes_out(index) && !(index > 0 && token(index - 1) == ".");
+        const auto* use = may_move ? last_use_at(index) : nullptr;
+        const auto* unmoved = may_move && use == nullptr ? last_use_at(index, true) : nullptr;
+        const auto tag = [&](lowered_note note) {
+            return lowering_detail::tag_scope{cpp2_ref{node->file, node->span, node_kind::last_use}, std::move(note)};
+        };
+        if (unmoved != nullptr) {
+            auto kept = tag(unmoved_note{unmoved->name});
+            return kept.close(plain_token_text(index, node));
         }
+        auto outer = use != nullptr ? tag(note_of(*use)) : lowering_detail::tag_scope{std::nullopt};
+        if (use == nullptr) return plain_token_text(index, node);
+        auto scope = lowering_detail::tag_scope{node};
+        auto text = identifier_text(index);
+        text = copies_source(index, index + 1, text)
+            ? scope.close(std::move(text), piece_role::verbatim) : scope.close(std::move(text));
+        return outer.close(last_use_text(*use, std::move(text)));
+    }
+
+    // Token `index`, tagged with `node`.
+    auto plain_token_text(std::size_t index, const std::optional<cpp2_ref>& node) -> std::string {
+        auto scope = lowering_detail::tag_scope{node};
+        auto text = render_token(index);
         if (!node) return text;
         if (copies_source(index, index + 1, text)) {
             return scope.close(std::move(text), piece_role::verbatim);
@@ -1486,15 +1498,18 @@ private:
             }
             return postfix_chain(node);
         case expression_kind::argument: {
-            // `move xs...` expands `std::move(xs)`. A `move` or `forward` operand
-            // is not also moved at its last use.
+            // `move xs...` expands `std::move(xs)`. A marked operand is not also
+            // moved at its last use.
             const auto* operand = &node.children.front();
             const auto expansion = operand->kind == expression_kind::postfix &&
                 token(operand->op) == "...";
             if (expansion) operand = &operand->children.front();
             const auto suffix = std::string{expansion ? "..." : ""};
             if (token(node.op) == "move") {
-                return tagged_token(node.op, "std::move") + "(" + render_lvalue(*operand) + ")" + suffix;
+                return tagged_token(node.op, "std::move", move_note{}) + "(" + render_lvalue(*operand) + ")" + suffix;
+            }
+            if (token(node.op) == "copy") {
+                return tagged_token(node.op, "CPP2_COPY") + "(" + render_lvalue(*operand) + ")" + suffix;
             }
             if (token(node.op) == "forward") {
                 // As upstream, `forward x.member` forwards its first identifier.
@@ -1679,8 +1694,9 @@ private:
     }
 
     // `text`, made for the keyword or operator token `index`, tagged with it.
-    auto tagged_token(std::size_t index, std::string_view text) -> std::string {
-        return lowering_detail::tag_scope{node_of(index, index + 1, node_kind::operator_)}.close(
+    auto tagged_token(std::size_t index, std::string_view text, std::optional<lowered_note> note = std::nullopt)
+        -> std::string {
+        return lowering_detail::tag_scope{node_of(index, index + 1, node_kind::operator_), std::move(note)}.close(
             std::string{text}, spelled(index) == text ? piece_role::verbatim : piece_role::synthesized);
     }
 
@@ -3064,7 +3080,7 @@ private:
     }
 
     auto is_support_name(std::string_view name) const -> bool {
-        return is_cpp2_support_name(name, options_.lowering().checks.arithmetic);
+        return is_cpp2_support_name(name);
     }
 
     [[nodiscard]] auto is_integer_literal_node(const expression& node) const -> bool {

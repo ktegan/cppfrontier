@@ -3,6 +3,7 @@
 #include "cpp1_text.hpp"
 #include "interpolation.hpp"
 #include "parser_context.hpp"
+#include "passing_words.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -88,11 +89,6 @@ auto is_argument_list(const Tokens& tokens, std::size_t open, std::size_t end) -
         });
     return close < end && tokens[close].text == ")" &&
         (close + 1 == end || tokens[close + 1].text != ":=");
-}
-
-auto is_passing_word(std::string_view text) -> bool {
-    return text == "in" || text == "copy" || text == "inout" || text == "out" ||
-        text == "move" || text == "forward" || text == "in_ref" || text == "forward_ref";
 }
 
 // A `:` begins an unnamed function where an expression can begin: after an

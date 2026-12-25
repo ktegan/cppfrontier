@@ -1,8 +1,11 @@
 #include "expression_problems.hpp"
 
 #include "cpp1_text.hpp"
+#include "expression_queries.hpp"
 #include "interpolation.hpp"
+#include "operators.hpp"
 #include "parser_context.hpp"
+#include "passing_words.hpp"
 
 #include <algorithm>
 #include <array>
@@ -63,7 +66,7 @@ public:
 
     [[nodiscard]] auto find() -> fault {
         using check = auto (problem_finder::*)() const -> fault;
-        static constexpr auto syntax = std::array<check, 15>{
+        static constexpr auto syntax = std::array<check, 16>{
             &problem_finder::open_requires, &problem_finder::bracket_operand,
             &problem_finder::comprehension_head, &problem_finder::statement_keyword,
             &problem_finder::leading_inspect, &problem_finder::block_after_expression,
@@ -71,7 +74,7 @@ public:
             &problem_finder::pointer_arithmetic, &problem_finder::chained_range,
             &problem_finder::requirement, &problem_finder::expansion_value,
             &problem_finder::range_dots, &problem_finder::expansion_operand,
-            &problem_finder::type_operand};
+            &problem_finder::type_operand, &problem_finder::is_operand};
         for (const auto one : syntax) {
             if (auto found = (this->*one)()) return found;
         }
@@ -555,6 +558,57 @@ private:
         return found;
     }
 
+    // Whether a bool may match what an `is` tests for: not a type, nor a
+    // literal other than `true` and `false`.
+    [[nodiscard]] auto may_match_bool(const expression& tested) const -> bool {
+        const auto* value = &tested;
+        while (value->kind == expression_kind::group && value->children.size() == 1) value = &value->children.front();
+        if (value->kind == expression_kind::literal) return text(value->first) == "true" || text(value->first) == "false";
+        return value->kind != expression_kind::sequence;
+    }
+
+    // `x is 5 + 1` and `!x is T`: an `is` test gives a bool, so without
+    // parentheses it is an operand only of the operators that take bools; and
+    // `!x` is a bool, so `T` must be something that a bool may match.
+    [[nodiscard]] auto is_operand() const -> fault {
+        if (!context_.evaluated) return {};
+        const auto is_test = [&](const expression& node) {
+            return node.kind == expression_kind::pattern_test ||
+                (node.kind == expression_kind::is_as && text(node.op) == "is");
+        };
+        const expression* test = nullptr;
+        auto by = std::string{};
+        const auto at = first_in(tree_.root, [&](const expression& node) -> std::optional<std::size_t> {
+            if (is_test(node)) {
+                const auto& subject = node.children.front();
+                const auto& tested = node.kind == expression_kind::pattern_test ? node.children[1].children.front()
+                                                                                : node.children[1];
+                if (subject.kind != expression_kind::prefix || text(subject.op) != "!" || may_match_bool(tested)) {
+                    return std::nullopt;
+                }
+                test = &node;
+                return subject.op;
+            }
+            if (node.kind != expression_kind::binary) return std::nullopt;
+            for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
+                if (!is_test(node.children[index])) continue;
+                by = binary_operator(tokens_, node, std::max(index, std::size_t{1}));
+                if (is_logical_operator(by)) return std::nullopt;
+                test = &node.children[index];
+                return node.children[index].op;
+            }
+            return std::nullopt;
+        });
+        if (!at) return {};
+        const auto whole = written(test->first, test->last);
+        auto message = by.empty()
+            ? "this is '(" + written(test->first, test->op) + ") is ...', which tests a bool - write '!(" +
+                  written(test->first + 1, test->last) + ")'"
+            : "'is' binds more tightly than '" + by + "', so this is '(" + whole + ")' with '" + by +
+                  "' - write the parentheses that you mean";
+        return problem("is-operand", *at, [message = std::move(message)](const problem_words&) { return message; });
+    }
+
     // A word before an operand that marks how an argument is passed.
     [[nodiscard]] auto argument_marker() const -> fault {
         if (!operand_ || braced_ || *operand_ == 0) return {};
@@ -564,25 +618,25 @@ private:
         const auto in_list = at >= 1 && (text(at - 1) == "(" || text(at - 1) == ",");
         if (word == "typename") return problem("cpp1-typename", at, cpp1_typename_message);
         // A parameter passing style other than these marks no argument, as `f(inout x)`.
-        if (in_list && (word == "in" || word == "in_ref" || word == "copy" || word == "inout")) {
-            // `(copy x := v)` inside an expression is a misplaced statement parameter.
+        if (in_list && passing_style_of(word) && !is_one_of(word, argument_passing_words)) {
+            // `(inout x := v)` inside an expression is a misplaced statement parameter.
             // Expression text lexes `:=` as `:` and `=`.
             if (text(at + 2) == ":" && text(at + 3) == "=" && tokens_[at + 3].leading.empty()) {
                 return misplaced_parameter(at, tokens_[at + 1].text);
             }
             return problem(code, at, [](const problem_words& words) {
-                return "'" + words.word + "' cannot mark an argument - an argument is marked only 'out', 'move' or "
-                    "'forward'";
+                return "'" + words.word + "' cannot mark an argument - an argument is marked only 'out', 'move', "
+                    "'copy' or 'forward'";
             });
         }
         // `f(move 3)`: a marker followed by an operand other than a name.
-        if (in_list && !is_identifier(*operand_) && (word == "move" || word == "out" || word == "forward")) {
+        if (in_list && !is_identifier(*operand_) && (word == "move" || word == "copy" || word == "out" || word == "forward")) {
             return problem(code, at, [](const problem_words& words) {
                 return "'" + words.word + "' must be followed by a name or expression that names an object";
             });
         }
-        // `y = move x;`: a `move` or `forward` outside an argument list.
-        if (!in_list && is_identifier(*operand_) && (word == "move" || word == "forward")) {
+        // `y = move x;`: a marker outside an argument list.
+        if (!in_list && is_identifier(*operand_) && (word == "move" || word == "copy" || word == "forward")) {
             return problem(code, at, [name = tokens_[*operand_].text](const problem_words& words) {
                 const auto marked = words.word + " " + words.as_written(name);
                 return "'" + words.word + "' marks a call argument, as 'f(" + marked + ")' - elsewhere, write '(" +
@@ -592,12 +646,12 @@ private:
         return {};
     }
 
-    // `g(move xs + s ...)`: `move` and `forward` mark the whole argument, so
-    // a pack expanded inside it would be expanded inside the cast.
+    // `g(move xs + s ...)`: `move`, `copy` and `forward` mark the whole argument, so
+    // a pack expanded inside it would be expanded inside the marker.
     [[nodiscard]] auto marked_expansion() const -> fault {
         const auto found = first_in(tree_.root, [&](const expression& node) -> std::optional<std::size_t> {
             if (node.kind != expression_kind::argument || node.children.empty() ||
-                (text(node.op) != "move" && text(node.op) != "forward")) {
+                text(node.op) == "out") {
                 return std::nullopt;
             }
             const auto& operand = node.children.front();
@@ -617,9 +671,9 @@ private:
     // `(x := v)` inside an expression is a misplaced statement parameter too.
     [[nodiscard]] auto statement_parameter() const -> fault {
         for (auto at = std::size_t{1}; at + 2 < tokens_.size(); ++at) {
-            if (is_identifier(at) && (text(at - 1) == "(" || text(at - 1) == ",") && text(at + 1) == ":" &&
-                text(at + 2) == "=" && tokens_[at + 2].leading.empty()) {
-                return misplaced_parameter(at, tokens_[at].text);
+            if (is_identifier(at) && text(at + 1) == ":" && text(at + 2) == "=" && tokens_[at + 2].leading.empty()) {
+                const auto passing = at > 1 && (text(at - 1) == "copy" || text(at - 1) == "move") ? at - 1 : at;
+                if (text(passing - 1) == "(" || text(passing - 1) == ",") return misplaced_parameter(passing, tokens_[at].text);
             }
         }
         return {};
@@ -677,12 +731,10 @@ private:
     // operand does not parse: an assignment, or one before a parenthesized,
     // inspect or typed operand. The operand's first token is the error.
     [[nodiscard]] auto before_operand(std::size_t at) const -> bool {
-        constexpr auto assignments = std::array<std::string_view, 9>{
-            "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^="};
         constexpr auto brackets = std::string_view{"()[]{};"};
         const auto word = text(at);
         const auto next = keyword_text(tokens_[at + 1]);
-        return std::ranges::find(assignments, word) != assignments.end() ||
+        return is_assignment_operator(word) ||
             (is_punctuation(at) && !(word.size() == 1 && brackets.find(word[0]) != std::string_view::npos) &&
              (next == "(" || next == "inspect" || next == ":"));
     }
@@ -830,7 +882,7 @@ private:
         while (open > 0 && text(open - 1) != "<" && !detail::is_close_bracket(text(open - 1)) && text(open - 1) != ",") {
             --open;
             const auto word = text(open);
-            logical = logical || word == "&&" || word == "||" || word == ">" || word == ">>";
+            logical = logical || is_logical_operator(word) || word == ">" || word == ">>";
         }
         if (!logical || open < 2 || !is_identifier(open - 2)) return {};
         auto call = tokens_[open - 2].text + "<(";

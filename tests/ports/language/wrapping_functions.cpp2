@@ -1,0 +1,8 @@
+// Source: docs/language/checked-arithmetic.md: `wrapping_add`, `wrapping_sub`
+// and `wrapping_mul` exist without `-checked-arithmetic` too
+// (safety/checked_arithmetic_wrapping.cpp2 is with it).
+#include <iostream>
+main: () = {
+    h: u32 = 2166136261;
+    std::cout << h.wrapping_mul(16777619u) << " " << wrapping_add(h, h) << " " << wrapping_sub(1u, 2u) << "\n";
+}

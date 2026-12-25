@@ -485,9 +485,11 @@ public:
     // and a `list` value may itself be a list `(a, b)`. With `bindings`,
     // `value` is an `if` or `while` condition, and receives the names that the
     // pattern tests among its top-level `&&` operands bind; every other pattern test is reported.
+    // A value that is not `evaluated` need only be grammatical.
     auto diagnose_juxtaposition(const parsed_expression& value, std::size_t begin,
                                 std::size_t end, bool statement = false, bool list = false,
-                                std::vector<statement::binding>* bindings = nullptr) -> bool;
+                                std::vector<statement::binding>* bindings = nullptr,
+                                bool evaluated = true) -> bool;
     // The `as` of each `as name` binding parsed, whose `mixed-is-as` does not apply.
     [[nodiscard]] auto binding_operators() const noexcept -> const std::vector<source_span>& {
         return binding_operators_;

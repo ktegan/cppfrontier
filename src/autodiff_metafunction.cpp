@@ -14,6 +14,8 @@
 #include "cpp1_text.hpp"
 #include "generated_members.hpp"
 #include "ir_walk.hpp"
+#include "operators.hpp"
+#include "passing_words.hpp"
 
 // A port of upstream's `@autodiff` (reflect.h2). Function bodies are walked
 // through their statement and expression trees; the derivatives are generated
@@ -68,19 +70,6 @@ auto floating_types() -> const std::unordered_map<std::string, std::string>& {
     static const auto types = std::unordered_map<std::string, std::string>{
         {"double", {}}, {"float", {}}, {"longdouble", {}}};
     return types;
-}
-
-auto passing_name(passing_style value) -> std::string {
-    switch (value) {
-    case passing_style::in: return "in";
-    case passing_style::in_ref: return "in_ref";
-    case passing_style::copy: return "copy";
-    case passing_style::inout: return "inout";
-    case passing_style::out: return "out";
-    case passing_style::move: return "move";
-    case passing_style::forward: return "forward";
-    }
-    return "in";
 }
 
 // Upstream spells a deduced type `_`.
@@ -791,10 +780,7 @@ public:
         // A comparison or a logical operation gives a `bool`, which has no derivative.
         case expression_kind::binary: {
             const auto& op = value.op_before(1);
-            if (op == "<" || op == ">" || op == "<=" || op == ">=" || op == "==" || op == "!=" ||
-                op == "<=>" || op == "&&" || op == "||") {
-                return false;
-            }
+            if (is_comparison_operator(op) || op == "<=>" || is_logical_operator(op)) return false;
             break;
         }
         case expression_kind::prefix:
@@ -2268,7 +2254,7 @@ private:
         for (const auto& parameter : parameters) {
             const auto& name = parameter.value.name;
             const auto type = type_or_wildcard(parameter.value.type);
-            const auto style = passing_name(parameter.value.passing);
+            const auto style = std::string{passing_word(parameter.value.passing)};
             const auto active = ctx.is_object_active(type, parameter.initializer.source());
             auto init = std::string{};
             auto init_d = std::string{};
@@ -2556,7 +2542,7 @@ private:
         }
         const auto& range = form.condition.source();
         const auto& parameter = *form.range_parameter;
-        const auto style = passing_name(parameter.passing);
+        const auto style = std::string{passing_word(parameter.passing)};
         const auto& name = parameter.name;
         const auto type = type_or_wildcard(parameter.type);
         // A passive range, such as a `std::vector<int>`, has no derivative to iterate.
@@ -2595,7 +2581,7 @@ private:
                                         current.initializer.source() + ";\n");
                 rws_restore += "cpp2::ad_stack::push<" + current_type + ">(" +
                     current.value.name + ");\n";
-                rws += passing_name(current.value.passing) + " " + current.value.name + ": " +
+                rws += std::string{passing_word(current.value.passing)} + " " + current.value.name + ": " +
                     current_type + " = cpp2::ad_stack::pop<" + current_type + ">(), ";
             }
             diff.add_forward(diff_params.fwd);
@@ -2723,7 +2709,7 @@ private:
 
         for (const auto& parameter : f.parameters) {
             const auto& name = parameter.name;
-            const auto fwd_style = passing_name(parameter.passing);
+            const auto fwd_style = std::string{passing_word(parameter.passing)};
             const auto rws_style = std::string{"inout"};
             if (name == "this") {
                 const auto fwd_ad_type = ctx.get_fwd_ad_type(self_type(*decl_));
@@ -2921,8 +2907,8 @@ private:
         for (const auto& member : t.members) {
             if (member.name == "operator=" && member.parameters.size() == 2 &&
                 member.parameters[1].name == "that") {
-                result += "operator=: (" + passing_name(member.parameters[0].passing) +
-                    " this, " + passing_name(member.parameters[1].passing) + " that) = {}\n";
+                result += "operator=: (" + std::string{passing_word(member.parameters[0].passing)} +
+                    " this, " + std::string{passing_word(member.parameters[1].passing)} + " that) = {}\n";
             }
         }
         static const auto copyable = std::vector<std::string_view>{

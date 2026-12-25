@@ -1,8 +1,6 @@
-// Source: upstream's lexer: `not` followed by whitespace or a comment is the
-// operator `!`, and otherwise an ordinary name, as `not(b)`. Upstream's
-// documentation does not give this rule, and upstream reads `not/**/b` as a
-// name before `b`.
-not: (b: bool) -> bool = b;
+// Source: upstream's lexer: `not` followed by whitespace is the operator `!`,
+// which its documentation does not mention. Here a comment or `(` after it
+// makes it one too; upstream reads `not/**/b` and `not(b)` as a name.
 main: () = {
     b := true;
     c := not b;

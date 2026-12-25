@@ -8,6 +8,7 @@
 #include <clang/AST/ParentMapContext.h>
 #include <clang/AST/RecursiveASTVisitor.h>
 #include <clang/Basic/SourceManager.h>
+#include <clang/Lex/Lexer.h>
 #include <clang/Sema/Sema.h>
 
 #include <algorithm>
@@ -29,6 +30,10 @@ struct site final {
     std::uint32_t end = 0;
     std::uint32_t line = 0;
     std::vector<argument_fate> uses;
+    // The first use that is copied.
+    const DeclRefExpr* copied = nullptr;
+    // That use is the receiver of a UFCS call.
+    bool receiver = false;
 };
 
 // The last uses of one lowered file, by offset, and its lines.
@@ -39,7 +44,8 @@ struct file_sites final {
     // capture may need to be, with where their lambdas end, by where they begin.
     std::map<std::uint32_t, std::pair<cpp2_ref, std::uint32_t>> assumed_const;
 
-    explicit file_sites(const lowered_file& file) {
+    // Those that `file` moves, or, with `unmoved`, keeps unmoved.
+    file_sites(const lowered_file& file, bool unmoved) {
         for (const auto& lambda : file.assumed_const) {
             for (const auto* range : file.ranges_of(lambda)) {
                 assumed_const.try_emplace(range->begin, lambda, range->end);
@@ -50,10 +56,10 @@ struct file_sites final {
             if (file.text[at] == '\n') line_starts.push_back(at + 1);
         }
         for (const auto& range : file.map) {
-            if (range.node.kind != node_kind::last_use) continue;
+            if (range.node.kind != node_kind::last_use || (range.note_as<unmoved_note>() != nullptr) != unmoved) continue;
             // No name holds a member moved through its object.
             if (const auto* use = range.note_as<last_use_note>(); use != nullptr && use->through_this) continue;
-            sites.push_back({range.node, range.begin, range.end, line(range.begin), {}});
+            sites.push_back({range.node, range.begin, range.end, line(range.begin), {}, nullptr, false});
         }
         std::ranges::sort(sites, {}, &site::begin);
     }
@@ -74,11 +80,12 @@ struct file_sites final {
 
 class analysis final {
 public:
-    analysis(ASTContext& context, Sema& sema, const lowered_unit& lowered)
-        : context_{context}, sources_{context.getSourceManager()}, unit_{sources_, lowered},
+    // Of the last uses that the unit moves, or, with `unmoved`, keeps unmoved.
+    analysis(ASTContext& context, Sema& sema, const lowered_unit& lowered, bool unmoved = false)
+        : context_{context}, lowered_{lowered}, sources_{context.getSourceManager()}, unit_{sources_, lowered},
           oracle_{context, sema, [this](const Expr* value) { return last_use_name(value) != nullptr; }} {
-        files_.emplace_back(lowered.main);
-        for (const auto& header : lowered.headers) files_.emplace_back(header);
+        files_.emplace_back(lowered.main, unmoved);
+        for (const auto& header : lowered.headers) files_.emplace_back(header, unmoved);
     }
 
     auto run(const std::vector<std::pair<std::uint32_t, std::uint32_t>>& errors, const decisions& current,
@@ -86,16 +93,7 @@ public:
         auto next = current;
         decide_mutable(errors, next);
         if (std::ranges::none_of(files_, [](const file_sites& file) { return !file.sites.empty(); })) return next;
-        // The traversal, and the parent map with it, covers the declarations of the unit's files.
-        auto* unit = context_.getTranslationUnitDecl();
-        auto scope = std::vector<Decl*>{};
-        for (auto* declaration : unit->decls()) {
-            if (file_of(sources_.getExpansionLoc(declaration->getLocation()))) scope.push_back(declaration);
-        }
-        const auto saved = context_.getTraversalScope().vec();
-        context_.setTraversalScope(scope);
-        auto finder = use_finder{*this};
-        for (auto* declaration : scope) finder.TraverseDecl(declaration);
+        find_uses();
         auto error_lines = std::set<std::pair<std::uint32_t, std::uint32_t>>{};
         for (const auto& [file, offset] : errors) {
             if (file < files_.size()) error_lines.emplace(file, files_[file].line(offset));
@@ -125,11 +123,85 @@ public:
                 }
             }
         }
-        context_.setTraversalScope(saved);
         return next;
     }
 
+    // The last uses kept unmoved that are copied: those to move again in
+    // another round, or none, when those that failed so again are reported.
+    // Then the parse is final, and reports each `move x` that copies.
+    auto copies(const decisions* current) -> std::optional<decisions> {
+        find_uses();
+        auto next = current != nullptr ? *current : decisions{};
+        auto failed = std::vector<const site*>{};
+        for (const auto& file : files_) {
+            for (const auto& value : file.sites) {
+                if (value.copied == nullptr) continue;
+                if (next.retried(value.node)) failed.push_back(&value);
+                else next.retry(value.node);
+            }
+        }
+        if (current != nullptr && next != *current) return next;
+        for (const auto* value : failed) report_last_use(*value->copied, value->receiver);
+        for (const auto* moved : copying_moves_) report_move(*moved);
+        return std::nullopt;
+    }
+
 private:
+    // Classifies the uses in the unit's files, whose declarations the
+    // traversal covers, and the parent map with it.
+    auto find_uses() -> void {
+        auto scope = std::vector<Decl*>{};
+        for (auto* declaration : context_.getTranslationUnitDecl()->decls()) {
+            if (file_of(sources_.getExpansionLoc(declaration->getLocation()))) scope.push_back(declaration);
+        }
+        const auto saved = context_.getTraversalScope().vec();
+        context_.setTraversalScope(scope);
+        auto finder = use_finder{*this};
+        for (auto* declaration : scope) finder.TraverseDecl(declaration);
+        context_.setTraversalScope(saved);
+    }
+
+    auto report_last_use(const DeclRefExpr& use, bool receiver) -> void {
+        static constexpr char message[] =
+            "cpp2:%3: this is the last use of '%0', which moves it, but %1 can only be copied here - write "
+            "%select{'copy %0'|the call as 'f(copy %0)'}2 to copy it";
+        auto& diagnostics = context_.getDiagnostics();
+        diagnostics.Report(use.getLocation(), diagnostics.getCustomDiagID(DiagnosticsEngine::Error, message))
+            << use.getDecl()->getName() << use.getType().getNonReferenceType().getUnqualifiedType()
+            << (receiver ? 1 : 0) << llvm::StringRef{last_use_copied_code};
+    }
+
+    auto report_move(const CallExpr& move) -> void {
+        static constexpr char message[] =
+            "cpp2:%3: 'move %0' copies '%0', %select{since %1 has no move constructor|which is const here}2 - "
+            "write 'copy %0' if a copy is meant";
+        const auto* moved = move.getArg(0);
+        const auto type = moved->getType().getNonReferenceType();
+        const auto name = Lexer::getSourceText(CharSourceRange::getTokenRange(moved->getSourceRange()), sources_,
+                                               context_.getLangOpts());
+        auto& diagnostics = context_.getDiagnostics();
+        diagnostics.Report(move.getBeginLoc(), diagnostics.getCustomDiagID(DiagnosticsEngine::Warning, message))
+            << name << type.getUnqualifiedType() << (type.isConstQualified() ? 1 : 0) << llvm::StringRef{move_copies_code};
+    }
+
+    // Whether `call`, outside template instantiations, is a `move x` as written.
+    auto is_written_move(const CallExpr* call) -> bool {
+        const auto* function = call->getDirectCallee();
+        if (!function || !function->getIdentifier() || function->getName() != "move" || call->getNumArgs() != 1) return false;
+        const auto at = sources_.getSpellingLoc(call->getBeginLoc());
+        const auto file = file_of(at);
+        if (!file) return false;
+        const auto& text = *file == 0 ? lowered_.main : lowered_.headers[*file - 1];
+        const auto offset = sources_.getFileOffset(at);
+        const auto* range = text.innermost(offset, [](const lowered_range& each) { return each.note_as<move_note>() != nullptr; });
+        if (range == nullptr || range->begin != offset) return false;
+        for (const DeclContext* scope = enclosing_function(call); scope; scope = scope->getParent()) {
+            const auto* holder = dyn_cast<FunctionDecl>(scope);
+            if ((holder && holder->isTemplateInstantiation()) || isa<ClassTemplateSpecializationDecl>(scope)) return false;
+        }
+        return true;
+    }
+
     // A function expression lowered without `mutable` (`lowered_file::assumed_const`)
     // that holds an error, the innermost such around it, is `mutable` next
     // round: as a call of a member that is not `const` on a capture, a
@@ -172,14 +244,41 @@ private:
             if (!seen_.insert(reference).second) return true;
             if (auto* found = owner_.site_of(reference)) {
                 owner_.site_ = found;
-                if (auto use = owner_.classify(reference)) found->uses.push_back(std::move(*use));
+                if (auto use = owner_.classify(reference)) {
+                    if (use->copies && found->copied == nullptr) {
+                        found->copied = reference;
+                        found->receiver = use->receiver;
+                    }
+                    found->uses.push_back(std::move(*use));
+                }
             }
+            return true;
+        }
+
+        auto VisitCallExpr(CallExpr* call) -> bool {
+            if (!owner_.is_written_move(call) || !seen_.insert(call).second) return true;
+            owner_.site_ = nullptr;
+            const auto use = owner_.classify(call);
+            if (use && use->copies) owner_.copying_moves_.insert(call);
+            return true;
+        }
+
+        // An item of a list, whose parent is the list as written, is found here.
+        auto VisitCXXConstructExpr(CXXConstructExpr* construct) -> bool {
+            if (!copies_object(construct->getConstructor())) return true;
+            const auto* value = construct->getArg(0)->IgnoreParenImpCasts();
+            if (const auto* reference = dyn_cast<DeclRefExpr>(value)) {
+                auto* found = owner_.site_of(reference);
+                if (found && found->copied == nullptr) found->copied = reference;
+            }
+            const auto* call = dyn_cast<CallExpr>(value);
+            if (call && owner_.is_written_move(call)) owner_.copying_moves_.insert(call);
             return true;
         }
 
     private:
         analysis& owner_;
-        std::set<const DeclRefExpr*> seen_;
+        std::set<const Expr*> seen_;
     };
 
     // The unit's file that `location` is in.
@@ -240,10 +339,10 @@ private:
         });
     }
 
-    // What the use `reference` of a last use's name tells, or none when it is
-    // not evaluated (`decltype(x)` in `CPP2_FORWARD(x)`).
-    auto classify(const DeclRefExpr* reference) -> std::optional<argument_fate> {
-        const Expr* current = reference;
+    // What the use `value` of a last use's name, or a `move x`, tells, or none
+    // when it is not evaluated (`decltype(x)` in `CPP2_FORWARD(x)`).
+    auto classify(const Expr* value) -> std::optional<argument_fate> {
+        const Expr* current = value;
         const auto other = [](std::string reason) {
             return argument_fate{.binding = argument_binding::other, .reason = std::move(reason)};
         };
@@ -334,7 +433,7 @@ private:
                 }
                 // A construction whose type is lost, `std::span(x)`, which
                 // begins before its first argument, or `box{x}`, is tried unmoved.
-                if (recovery->getType()->isDependentType() && copyable(reference->getType()) &&
+                if (recovery->getType()->isDependentType() && copyable(value->getType()) &&
                     (isa<InitListExpr>(current) || recovery->getBeginLoc() != parts.front()->getBeginLoc())) {
                     return argument_fate{.ill_formed = true, .binding = argument_binding::lvalue_reference,
                                          .reason = "in a failed construction"};
@@ -366,7 +465,9 @@ private:
             if (!above) break;
             if (const auto* outer = dyn_cast<CallExpr>(above);
                 outer && is_ufcs_member(outer->getDirectCallee(), "ufcs_receiver")) {
-                return oracle_.ufcs(outer, -1, enclosing_function(outer));
+                auto fate = oracle_.ufcs(outer, -1, enclosing_function(outer));
+                fate.receiver = true;
+                return fate;
             }
             if (const auto* recovery = dyn_cast<RecoveryExpr>(above)) {
                 return oracle_.requery(recovery->subExpressions(), -1, enclosing_function(recovery));
@@ -393,12 +494,14 @@ private:
     }
 
     ASTContext& context_;
+    const lowered_unit& lowered_;
     const SourceManager& sources_;
     unit_sources unit_;
     std::vector<file_sites> files_;
     call_oracle oracle_;
     // The site of the use being classified.
     const site* site_ = nullptr;
+    std::set<const CallExpr*> copying_moves_;
 };
 
 }
@@ -407,6 +510,20 @@ auto decide(ASTContext& context, Sema& sema, const lowered_unit& lowered,
             const std::vector<std::pair<std::uint32_t, std::uint32_t>>& errors, const decisions& current,
             std::vector<decided_site>& sites) -> decisions {
     return analysis{context, sema, lowered}.run(errors, current, sites);
+}
+
+auto report_copies(ASTContext& context, Sema& sema, const lowered_unit& lowered, const decisions* current)
+    -> std::optional<decisions> {
+    const auto noted = [](const lowered_file& file) {
+        return std::ranges::any_of(file.map, [](const lowered_range& range) {
+            return range.note_as<unmoved_note>() != nullptr || range.note_as<move_note>() != nullptr;
+        });
+    };
+    if (context.getDiagnostics().hasErrorOccurred() || (current != nullptr && current->at_bound()) ||
+        (!noted(lowered.main) && std::ranges::none_of(lowered.headers, noted))) {
+        return std::nullopt;
+    }
+    return analysis{context, sema, lowered, true}.copies(current);
 }
 
 }

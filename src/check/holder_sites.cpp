@@ -355,7 +355,7 @@ private:
                 const auto inout = passes_inout(value, target);
                 output.push_back({key, value.path, value.name(), target, value.expanded,
                                   value.function_name, false,
-                                  value.subject || indexed || value.operand ||
+                                  value.subject || indexed || value.operand || value.role == mention_role::copied ||
                                       ranges_argument(value) ||
                                       (!inout && known_callees::may_take_inout_this(
                                                      value, candidates(value))) ||

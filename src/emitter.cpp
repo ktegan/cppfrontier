@@ -902,8 +902,8 @@ auto add_runtime_headers(line_text& text, const translation_options& options, bo
             return piece.text.find(name) != std::string::npos;
         });
     };
-    if (options.checked_arithmetic &&
-        (uses("cpp2::checked_") || uses("cpp2::wrapping_") || uses("arithmetic_safety"))) {
+    if (uses("cpp2::wrapping_") ||
+        (options.checked_arithmetic && (uses("cpp2::checked_") || uses("arithmetic_safety")))) {
         add_runtime_header("cpp2checked.h");
     }
     if (options.experiments.enabled("comprehension") && uses("cpp2::comprehend")) {
@@ -951,7 +951,7 @@ auto emit_program(const ir_program& input, const cpp1_model& cpp1, const scope_m
 
     // What is known of the program before its declarations are placed.
     const auto declarations = declaration_index{input};
-    const auto bindings = declaration_bindings{names, input, scopes, options.checked_arithmetic};
+    const auto bindings = declaration_bindings{names, input, scopes};
     const auto scan = declaration_scan{input, scopes, tokens};
     const auto prologue = find_module_prologue(source);
     const auto code_begin = code_begin_index(source);

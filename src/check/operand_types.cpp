@@ -144,6 +144,7 @@ private:
                 if (index == 1) check_shift_count(text, op, node.children[0], node.children[1], span);
             }
         }
+        if (node.kind == expression_kind::range && node.children.size() == 2) check_bounds(text, node, span);
         if (node.kind == expression_kind::assignment && node.children.size() == 2) {
             const auto& op = text.tokens[node.op].text;
             if (op == "=") check_literal_assignment(text, node, span);
@@ -228,6 +229,19 @@ private:
                "'" + spelled(text, left) + " " + op + " " + spelled(text, right) +
                    "' is a mixed signed/unsigned comparison, which is unsafe - "
                    "use 'as' to change the signedness of one operand, or " + opt_out);
+    }
+
+    // `i ..< v.size()`: the bounds convert to one type, so a negative one of
+    // a signed type becomes the largest values of an unsigned one.
+    auto check_bounds(const expression_text& text, const expression& range, source_span span) -> void {
+        if (unchecked_) return;
+        const auto first = signedness(text, range.children[0]);
+        const auto last = signedness(text, range.children[1]);
+        if (!first || !last || *first == *last) return;
+        const auto& written = range.children[*first ? 0 : 1];
+        report("mixed-sign-comparison", token_at(text, range.children[0].first, span),
+               "the bounds of '" + spelled(text, range) + "' are signed and unsigned, and a negative '" +
+                   spelled(text, written) + "' would become a large value - use 'as' to change the signedness of one bound");
     }
 
     // `opt is std::nullopt_t` for a `std::optional`, which holds a value of

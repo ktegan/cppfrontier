@@ -736,6 +736,24 @@ auto diag_translator::translate_at
         const auto name = of_type.first.empty() ? primary.arguments.front() : of_type.second;
         if (context != nullptr) phrasing.message += trait_phrasing::member_suggestion(*context, name);
     }
+    // What a value that cannot be copied is: already moved, or of a Cpp2 type, which declares its copy.
+    if (phrasing.code == "deleted-copy" && primary.range && !header) {
+        const auto type = phrasing.message.substr(0, phrasing.message.find(" cannot be copied"));
+        const auto value = std::string_view{main_.text}.substr(*primary.range);
+        const auto declared = std::ranges::any_of(group.notes, [&](const clang_report& note) {
+            return note.offset && main_.innermost(*note.offset) != nullptr;
+        });
+        if (value.starts_with("cpp2::move(") || value.starts_with("std::move(")) {
+            phrasing.message = type + (declared ? " can be neither copied nor moved here: it declares no copy, as "
+                                                  "'operator=: (out this, that) = { }' or '@value' does"
+                                                : " cannot be moved here: it has no move constructor to call, or the "
+                                                  "value is const, and its copy constructor is deleted");
+        }
+        else if (declared) {
+            phrasing.message = type + " cannot be copied: it declares no copy, as 'operator=: (out this, that) = { }' or "
+                "'@value' does; to move it instead, write 'move'";
+        }
+    }
     // The last use that the error is about.
     const auto* use_range = offset && !header ? main_.innermost(*offset, [](const lowered_range& range) {
         return range.note_as<last_use_note>() != nullptr;
@@ -761,7 +779,7 @@ auto diag_translator::translate_at
         const auto before = "use " + names + " before this call";
         phrasing.message = phrasing.code == "move-argument-held"
             ? "'" + use->name + "' is passed 'move' while " + names + ", which may refer to it, is used later" + line +
-              ", so it is not moved - " + before + ", or pass a copy"
+              ", so it is not moved - " + before + ", or write 'copy " + use->name + "'"
             : "'" + use->name + "' is not moved at its last use, since " + names + ", which may refer to it, is used "
               "later" + line + ", and its type cannot be copied - " + before + ", or write 'move " + use->name + "'";
     }

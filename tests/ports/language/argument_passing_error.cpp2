@@ -1,15 +1,14 @@
-// An argument is marked only `out`, `move` or `forward` (expressions.md:
+// An argument is marked only `out`, `move`, `copy` or `forward` (expressions.md:
 // "write that keyword before the variable name"; upstream also accepts
-// `forward`); `inout` and `copy` mark parameters. A statement parameter
+// `forward`, and not `copy`); `inout` marks parameters. A statement parameter
 // `(copy t := v)` or `(t := v)` goes before its statement, not in its
 // condition or an argument list. Outside
 // an argument list, `move x` is written `(move x)`.
-// expect-error: 'inout' cannot mark an argument - an argument is marked only 'out', 'move' or 'forward'
-// expect-error: 'copy' cannot mark an argument
+// expect-error: 'inout' cannot mark an argument - an argument is marked only 'out', 'move', 'copy' or 'forward'
 // expect-error: 'move' marks a call argument, as 'f(move a)' - elsewhere, write '(move a)'
 // expect-error: 'copy t := ...' is a statement parameter, which goes before the statement it belongs to, as '(copy t := value) if t { ... }'
-// expect-error: (21,12): error: 'n := ...' is a statement parameter, which goes before the statement it belongs to, as '(n := value) if n { ... }'
-// expect-error: (22,14): error: 'k := ...' is a statement parameter, which goes before the statement it belongs to, as '(k := value) if k { ... }'
+// expect-error: (20,12): error: 'n := ...' is a statement parameter, which goes before the statement it belongs to, as '(n := value) if n { ... }'
+// expect-error: (21,14): error: 'k := ...' is a statement parameter, which goes before the statement it belongs to, as '(k := value) if k { ... }'
 f: (inout x: int, y: int) -> int = { x++; return x + y; }
 
 main: () = {

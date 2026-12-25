@@ -5,6 +5,7 @@
 #include <cppfrontier/token.hpp>
 
 #include "../parser_context.hpp"
+#include "../passing_words.hpp"
 #include "../scope_model.hpp"
 #include "definitions.hpp"
 #include "source_words.hpp"
@@ -80,8 +81,7 @@ auto plain_type_name(std::string_view type) -> std::string {
 }
 
 auto passing_text(const parameter& value) -> std::string {
-    constexpr std::string_view passings[] = {"in", "in_ref", "copy", "inout", "out", "move", "forward"};
-    return std::string{passings[static_cast<std::size_t>(value.passing)]} + " ";
+    return std::string{passing_word(value.passing)} + " ";
 }
 
 auto result_text(const ir_declaration& function) -> std::string {

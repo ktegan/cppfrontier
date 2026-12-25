@@ -1,5 +1,7 @@
 #pragma once
 
+#include "operators.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -155,6 +157,14 @@ auto is_inspect_keyword(Text text, std::size_t index) -> bool {
                         text(index - 1) != "::"));
 }
 
+// Whether `op` shows that a `<` before it compares: it is an operator that a
+// template argument contains only in brackets. `&&` and the `=` of a typed
+// value are read from what is around them.
+inline auto ends_template_arguments(std::string_view op) -> bool {
+    static constexpr auto operators = std::array<std::string_view, 5>{"||", "?", "<=", "<=>", ">="};
+    return is_one_of(op, operators) || is_assignment_operator(op);
+}
+
 // The `>` closing the template argument list that the `<` at `open` begins,
 // when the tokens read as one: none outside an inspect's body is `;`, `{` or
 // `}`; outside brackets none is an operator that a template argument cannot
@@ -166,9 +176,6 @@ auto is_inspect_keyword(Text text, std::size_t index) -> bool {
 template<class Text, class Operand>
 auto template_argument_close(Text text, Operand operand, std::size_t open, std::size_t end)
     -> std::optional<std::size_t> {
-    static constexpr auto rejected = std::array<std::string_view, 16>{
-        "||", "?", "<=", "<=>", ">=", "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
-        "^=", "<<=", ">>="};
     auto angles = std::size_t{0};
     auto groups = std::size_t{0};
     auto typed_value = false;
@@ -213,7 +220,7 @@ auto template_argument_close(Text text, Operand operand, std::size_t open, std::
             if (next != "," && angle_closes(next) == 0) return std::nullopt;
         }
         else if ((value != "=" || !typed_value) &&
-                 std::find(rejected.begin(), rejected.end(), value) != rejected.end()) {
+                 ends_template_arguments(value)) {
             return std::nullopt;
         }
     }
@@ -228,9 +235,6 @@ auto template_argument_close(Text text, Operand operand, std::size_t open, std::
 template<class Text, class Operand>
 auto template_argument_closes(Text text, Operand operand, std::size_t end)
     -> std::vector<std::optional<std::size_t>> {
-    static constexpr auto rejected = std::array<std::string_view, 15>{
-        "||", "?", "<=", "<=>", ">=", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
-        "^=", "<<=", ">>="};
     struct scan final {
         std::size_t open;
         // The group's `angles` before this scan's `<`.
@@ -310,7 +314,7 @@ auto template_argument_closes(Text text, Operand operand, std::size_t end)
                 current.scans.pop_back();
             }
         }
-        else if (std::find(rejected.begin(), rejected.end(), value) != rejected.end()) {
+        else if (ends_template_arguments(value)) {
             current.scans.clear();
         }
     }

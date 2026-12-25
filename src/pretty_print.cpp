@@ -3,6 +3,8 @@
 #include "brackets.hpp"
 #include "cpp1_text.hpp"
 #include "interpolation.hpp"
+#include "operators.hpp"
+#include "passing_words.hpp"
 
 #include <algorithm>
 #include <array>
@@ -11,24 +13,6 @@ namespace cppfrontier {
 namespace {
 
 struct print_failure final {};
-
-constexpr std::array<std::string_view, 8> passing_words{{
-    "in", "copy", "inout", "out", "move", "forward", "in_ref", "forward_ref",
-}};
-
-constexpr std::array<std::array<std::string_view, 5>, 12> binary_levels{{
-    {"..<", "..="}, {"||"}, {"&&"}, {"|"}, {"^"}, {"&"}, {"==", "!="}, {"<", ">", "<=", ">="},
-    {"<=>"}, {"<<", ">>"}, {"+", "-"}, {"*", "/", "%"},
-}};
-
-constexpr std::array<std::string_view, 11> assignment_operators{{
-    "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=",
-}};
-
-template<std::size_t N>
-auto contains(const std::array<std::string_view, N>& values, std::string_view value) -> bool {
-    return !value.empty() && std::find(values.begin(), values.end(), value) != values.end();
-}
 
 auto pre(int indent) -> std::string { return std::string(static_cast<std::size_t>(indent) * 4, ' '); }
 
@@ -410,7 +394,7 @@ private:
             result += take() + " ";
         }
         auto passing = std::string{list == list_kind::returns ? "out" : "in"};
-        if (contains(passing_words, text()) && (is_identifier(1) || text(1) == "...")) {
+        if (is_passing_word(text()) && (is_identifier(1) || text(1) == "...")) {
             passing = take();
         }
         return result + passing + " " + declaration(indent, parent_kind::parameter, 0);
@@ -619,11 +603,22 @@ private:
     // ---- expressions
 
     auto expression(int indent, bool in_template = false) -> std::string {
-        auto lhs = binary(indent, 0, false, in_template);
+        auto lhs = range(indent, in_template);
         const auto [op, length] = operator_at();
-        if (!contains(assignment_operators, op) || in_template) return lhs;
+        if (!is_assignment_operator(op) || in_template) return lhs;
         position_ += length;
         return lhs + " " + op + " " + expression(indent);
+    }
+
+    // As upstream, a range has no spaces: `1..<3`.
+    auto range(int indent, bool in_template) -> std::string {
+        auto result = binary(indent, 0, false, in_template);
+        for (;;) {
+            const auto [op, length] = operator_at();
+            if (!is_one_of(op, range_operators)) return result;
+            position_ += length;
+            result += op + binary(indent, 0, false, in_template);
+        }
     }
 
     // `constraint` stops before `==`, which begins an alias value, and
@@ -634,14 +629,12 @@ private:
         auto result = binary(indent, level + 1, constraint, in_template);
         for (;;) {
             const auto [op, length] = operator_at();
-            if (!contains(binary_levels[level], op) || (constraint && op == "==") ||
+            if (!is_one_of(op, binary_levels[level]) || (constraint && op == "==") ||
                 (in_template && op.starts_with('>'))) {
                 break;
             }
             position_ += length;
-            // As upstream, a range has no spaces: `1..<3`.
-            const auto space = op.starts_with("..") ? "" : " ";
-            result += space + op + space + binary(indent, level + 1, constraint, in_template);
+            result += " " + op + " " + binary(indent, level + 1, constraint, in_template);
         }
         return result;
     }
@@ -703,9 +696,9 @@ private:
         while (!at(close)) {
             if (!first) result += ", ";
             first = false;
-            if (contains(passing_words, text()) && text() != "in" && is_identifier(1)) {
+            if (is_passing_word(text()) && text() != "in" && is_identifier(1)) {
                 const auto passing = take();
-                if (passing == "out" || passing == "move" || passing == "forward") {
+                if (passing == "out" || passing == "move" || passing == "copy" || passing == "forward") {
                     result += passing + " ";
                 }
             }

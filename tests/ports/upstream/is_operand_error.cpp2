@@ -1,0 +1,10 @@
+// cppfrontier: an `is` test next to an operator other than `&&` and `||` needs
+//   parentheses.
+// upstream: `x is 5 + 1` is `x is (5 + 1)`.
+// expect-error: 'is' binds more tightly than '+', so this is '(x is 5)' with '+'
+// upstream-output: 1
+#include <iostream>
+main: () = {
+    x: int = 6;
+    std::cout << (x is 5 + 1) << "\n";
+}

@@ -36,10 +36,10 @@ inline auto qualifier_name(std::string_view qualified) -> std::string_view {
     return at == std::string_view::npos ? std::string_view{} : qualified.substr(0, at);
 }
 
-// Whether a `not` followed by `rest` is the operator `!`: whitespace or a
-// comment follows it.
+// Whether a `not` followed by `rest` is the operator `!`: whitespace, a
+// comment or `(` follows it.
 inline auto is_not_operator(std::string_view rest) -> bool {
-    return !rest.empty() && (std::isspace(static_cast<unsigned char>(rest[0])) != 0 ||
+    return !rest.empty() && (std::isspace(static_cast<unsigned char>(rest[0])) != 0 || rest[0] == '(' ||
                              rest.starts_with("//") || rest.starts_with("/*"));
 }
 

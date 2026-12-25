@@ -192,7 +192,8 @@ p2.cpp2(8) unsigned int fnv1a(cpp2::impl::in<std::basic_string_view<char> >): Ar
   operator's result modulo 2^N in that same type, so for `n: u8 = 200`,
   `wrapping_mul(n, n)` is `40000` (an `int`). They are support names, like
   `unchecked_div`, and lower to `cpp2::wrapping_*`, also when called with
-  UFCS. They exist only with `-checked-arithmetic`.
+  UFCS, with or without `-checked-arithmetic`, so code that wraps on purpose
+  compiles either way (`wrapping_functions` port).
 - Code in an `unsafe` block ([`unsafe`](unsafe.md)) uses the
   plain operators. The block turns off the checks that the `-no-*-checks`
   flags turn off, and checked arithmetic as well. No command-line flag

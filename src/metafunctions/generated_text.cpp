@@ -1,6 +1,7 @@
 #include "generated_text.hpp"
 
 #include "../brackets.hpp"
+#include "../passing_words.hpp"
 
 #include <algorithm>
 #include <array>
@@ -9,10 +10,8 @@
 namespace cppfrontier::reflection_detail {
 
 auto code_name(std::string_view name) -> std::string {
-    static constexpr auto words = std::array<std::string_view, 12>{
-        "not", "in", "copy", "inout", "out", "move", "forward", "in_ref", "forward_ref", "next",
-        "final", "override"};
-    const auto escaped = std::find(words.begin(), words.end(), name) != words.end() ||
+    static constexpr auto words = std::array<std::string_view, 4>{"not", "next", "final", "override"};
+    const auto escaped = is_passing_word(name) || std::find(words.begin(), words.end(), name) != words.end() ||
         detail::is_statement_word(name) || is_cpp1_reserved_name(name);
     return (escaped ? "__identifier__" : "") + std::string{name};
 }

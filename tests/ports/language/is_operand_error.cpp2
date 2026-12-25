@@ -1,0 +1,23 @@
+// Source: LANGUAGE.md "Values after `is`": an `is` test is an operand of
+// `&&` and `||` only, unless parenthesized, on either side of the operator,
+// and `!x`, a bool, is not tested for a type or for a literal that no bool
+// equals.
+// expect-error: is_operand_error.cpp2(16,10): error: 'is' binds more tightly than '+', so this is '(x is 5)' with '+' - write the parentheses that you mean
+// expect-error: is_operand_error.cpp2(17,14): error: 'is' binds more tightly than '+', so this is '(x is 5)' with '+'
+// expect-error: is_operand_error.cpp2(18,10): error: 'is' binds more tightly than '|', so this is '(x is (1))' with '|'
+// expect-error: is_operand_error.cpp2(19,10): error: 'is' binds more tightly than '==', so this is '(x is int)' with '=='
+// expect-error: is_operand_error.cpp2(20,8): error: this is '(!o) is ...', which tests a bool - write '!(o is void)'
+// expect-error: is_operand_error.cpp2(21,8): error: this is '(!x) is ...', which tests a bool - write '!(x is (5))'
+#include <iostream>
+#include <optional>
+main: () = {
+    x: int = 5;
+    o: std::optional<int> = 5;
+    if x is 5 + 1 { std::cout << "6\n"; }
+    if x + x is 5 { std::cout << "10\n"; }
+    if x is (1) | (2) { std::cout << "1 or 2\n"; }
+    if x is int == true { std::cout << "int\n"; }
+    if !o is void { std::cout << "a value\n"; }
+    if !x is (5) { std::cout << "not 5\n"; }
+    if !(x == 5) is (true) { std::cout << "not 5\n"; }
+}

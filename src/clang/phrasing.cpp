@@ -321,6 +321,11 @@ using phrase_function = std::function<phrased(const clang_report_group&, node_ki
 auto table() -> const std::map<unsigned, phrase_function>& {
     static const auto entries = std::map<unsigned, phrase_function>{
         {diag::err_ovl_no_viable_function_in_call, no_viable_call},
+        {diag::err_template_arg_must_be_type_suggest, [](const clang_report_group&, node_kind) -> phrased {
+            return {.code = "template-argument-not-type",
+                    .message = "this template argument must be a type, and a member of a template parameter is read "
+                               "as a value - write 'type' before it, as in 'std::vector<type T::value_type>'"};
+        }},
         {diag::err_redefinition, [](const clang_report_group& group, node_kind) {
             return trait_phrasing::redefined_implementation(group).value_or(as_reported(group));
         }},
@@ -346,8 +351,7 @@ auto table() -> const std::map<unsigned, phrase_function>& {
         {diag::err_ovl_deleted_init, [](const clang_report_group& group, node_kind) -> phrased {
             return {.code = "deleted-copy",
                     .message = shown(group.primary, 0) +
-                        " cannot be copied: its copy constructor is deleted; is this the last use, or should it "
-                        "be 'move'd?",
+                        " cannot be copied: its copy constructor is deleted; to move it instead, write 'move'",
                     .at = phrased::place::range};
         }},
         {diag::err_ovl_deleted_call, [](const clang_report_group& group, node_kind) -> phrased {
@@ -357,8 +361,8 @@ auto table() -> const std::map<unsigned, phrase_function>& {
             const auto operation = argument(group.primary, 0);
             return {.code = "deleted-function",
                     .message = "operator '" + operation + "' is deleted for these operands" +
-                        (operation == "=" ? std::string{"; the value cannot be copied - is this its last use, or "
-                                                        "should it be 'move'd?"}
+                        (operation == "=" ? std::string{"; there is no assignment from this value, or it can only be "
+                                                        "moved, as 'move x' or a last use is"}
                                           : std::string{})};
         }},
         {diag::err_no_member, [](const clang_report_group& group, node_kind) -> phrased {

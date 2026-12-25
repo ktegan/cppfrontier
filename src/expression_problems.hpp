@@ -28,6 +28,9 @@ struct expression_context final {
     bool list = false;
     // It may not step a pointer: it is outside an `unsafe` block.
     bool checks_pointers = false;
+    // It is evaluated: an `unevaluated` contract's condition is only parsed,
+    // so its operands need not make sense.
+    bool evaluated = true;
     // Whether a name is declared as a pack, `xs...: T`.
     std::function<bool(std::string_view)> is_pack;
 };

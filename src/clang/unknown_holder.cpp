@@ -539,7 +539,7 @@ private:
             "class that may point into '%0' and that 'cpp2::owns_data' does not describe, so moving '%0' would "
             "leave '%1' pointing into a moved-from object - specialize 'cpp2::owns_data<%6>' as "
             "'std::false_type', which copies '%0' at such last uses, or as 'std::true_type' if the class owns "
-            "what it points to, or copy '%0' at this use, as 'std::as_const(%0)'";
+            "what it points to, or write 'copy %0' to copy it at this use";
         const auto& sources = context_.getSourceManager();
         const auto name = Lexer::getSourceText(CharSourceRange::getTokenRange(moved->getSourceRange()), sources,
                                                context_.getLangOpts());

@@ -1,0 +1,10 @@
+// cppfrontier: `!p is void` needs parentheses.
+// upstream: tests the bool `!p`, which is never void.
+// expect-error: this is '(!p) is ...', which tests a bool - write '!(p is void)'
+// upstream-output: 06
+#include <iostream>
+main: () = {
+    x: int = 6;
+    p: *int = x&;
+    std::cout << (!p is void) << x << "\n";
+}

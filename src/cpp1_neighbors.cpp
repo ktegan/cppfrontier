@@ -5,6 +5,7 @@
 #include <limits>
 
 #include "ir_walk.hpp"
+#include "passing_words.hpp"
 #include "source_nodes.hpp"
 
 namespace cppfrontier {
@@ -15,10 +16,9 @@ namespace {
 // does not declare for Cpp2 code.
 auto is_cpp2_word(std::string_view name) -> bool {
     static const auto words = std::set<std::string_view>{
-        "in", "in_ref", "copy", "inout", "out", "move", "forward", "forward_ref",
         "implicit", "virtual", "override", "final", "that", "type", "pre", "post",
         "assert", "is", "as", "inspect", "next", "unique", "shared", "_"};
-    return words.contains(name);
+    return is_passing_word(name) || words.contains(name);
 }
 
 }

@@ -67,6 +67,13 @@ auto is_ufcs_failure(const FunctionDecl* function) -> bool {
 
 }
 
+auto copies_object(const FunctionDecl* function) -> bool {
+    const auto* method = dyn_cast_or_null<CXXMethodDecl>(function);
+    if (!method || method->getParent()->isTriviallyCopyable()) return false;
+    const auto* constructor = dyn_cast<CXXConstructorDecl>(method);
+    return constructor ? constructor->isCopyConstructor() : method->isCopyAssignmentOperator();
+}
+
 auto is_ufcs_member(const FunctionDecl* function, llvm::StringRef name) -> bool {
     const auto* method = dyn_cast_or_null<CXXMethodDecl>(function);
     if (!method) return false;
@@ -140,7 +147,9 @@ auto call_oracle::parameter(const FunctionDecl* function, unsigned index) -> arg
             }
         }
     }
-    return fate(argument_binding::lvalue_reference, described);
+    auto result = fate(argument_binding::lvalue_reference, described);
+    result.copies = index == 0 && copies_object(function);
+    return result;
 }
 
 auto call_oracle::see_through(const FunctionDecl* function, unsigned index) -> argument_fate {
@@ -198,13 +207,18 @@ auto call_oracle::ufcs_target(const CallExpr* outer, int index) -> argument_fate
     const auto method = isa<CXXMethodDecl>(target.function) && !cast<CXXMethodDecl>(target.function)->isStatic();
     const auto object = target.how == form::member || target.how == form::member_callable ||
         (target.how == form::operator_ && method);
-    if (index < 0) {
-        if (object) {
-            return fate(argument_binding::other, "object of " + target.function->getQualifiedNameAsString());
-        }
-        return parameter(target.function, 0);
+    if (index < 0 && object) {
+        return fate(argument_binding::other, "object of " + target.function->getQualifiedNameAsString());
     }
-    return parameter(target.function, static_cast<unsigned>(object ? index : index + 1));
+    const auto position = static_cast<unsigned>(object ? index : index + 1);
+    auto result = parameter(target.function, position);
+    // The receiver passes on what it was given: by value, with a constructor.
+    const auto at = position + (isa<CXXOperatorCallExpr>(target.call) && object ? 1 : 0);
+    if (at < target.call->getNumArgs()) {
+        const auto* passed = dyn_cast<CXXConstructExpr>(target.call->getArg(at)->IgnoreImplicitAsWritten());
+        result.copies = result.copies || (passed && copies_object(passed->getConstructor()));
+    }
+    return result;
 }
 
 auto call_oracle::ufcs(const CallExpr* outer, int index, const FunctionDecl* in) -> argument_fate {

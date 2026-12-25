@@ -9,6 +9,7 @@
 #include "../cpp1_text.hpp"
 #include "../expression_queries.hpp"
 #include "../interpolation.hpp"
+#include "../operators.hpp"
 
 namespace cppfrontier::flow {
 namespace {
@@ -92,8 +93,7 @@ auto question_operands(const expression_text& text, const expression& node,
 auto is_short_circuit(const expression_text& text, const expression& node) -> bool {
     if (node.kind != expression_kind::binary || node.children.size() < 2) return false;
     const auto op = node.children.front().last;
-    return op < text.tokens.size() &&
-        (text.tokens[op].text == "&&" || text.tokens[op].text == "||");
+    return op < text.tokens.size() && is_logical_operator(text.tokens[op].text);
 }
 
 auto child_holding(const expression& node, std::size_t token) -> std::optional<std::size_t> {
@@ -128,7 +128,7 @@ auto sequenced(const expression_text& text, const expression& node, std::size_t 
     switch (node.kind) {
     case expression_kind::binary: {
         const auto op = binary_operator(text.tokens, node, 1);
-        return first < second && (op == "<<" || op == ">>" || op == "&&" || op == "||");
+        return first < second && (op == "<<" || op == ">>" || is_logical_operator(op));
     }
     case expression_kind::assignment:
         return first == 1 && second == 0;

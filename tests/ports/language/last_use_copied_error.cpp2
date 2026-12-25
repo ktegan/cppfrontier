@@ -1,0 +1,37 @@
+// Source: LANGUAGE.md "Moves and last use": a last use that is copied, since
+// the value's type can be copied and not moved, is an error that names
+// `copy x`, also as an initializer, as a UFCS receiver and in a template. A
+// type whose move is a copy, as `counted` without a move constructor, and a
+// mention that is not a last use are not reported.
+// errors-from: clang
+// expect-error: last_use_copied_error.cpp2(24,10): error: this is the last use of 'a', which moves it, but 'pinned' can only be copied here - write 'copy a' to copy it
+// expect-error: last_use_copied_error.cpp2(26,18): error: this is the last use of 'b', which moves it
+// expect-error: last_use_copied_error.cpp2(29,5): error: this is the last use of 'd', which moves it
+// expect-error: last_use_copied_error.cpp2(20,35): error: this is the last use of 'x', which moves it
+#include <iostream>
+struct pinned {
+    int n = 0;
+    pinned() = default;
+    pinned(const pinned& that) : n{that.n} { }
+    pinned(pinned&&) = delete;
+};
+struct counted { counted() = default; counted(const counted&) { } };
+void take(pinned) { }
+generic: <T> (copy x: T) = { take(x); }
+take_counted: (copy x: counted) = { _ = x; }
+main: () = {
+    a: pinned = ();
+    take(a);
+    b: pinned = ();
+    c: pinned = (b);
+    std::cout << c.n << "\n";
+    d: pinned = ();
+    d.take();
+    e: pinned = ();
+    generic(copy e);
+    f: counted = ();
+    take_counted(f);
+    g: pinned = ();
+    take(g);
+    std::cout << g.n << "\n";
+}

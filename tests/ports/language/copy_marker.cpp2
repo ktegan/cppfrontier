@@ -1,0 +1,39 @@
+// Source: LANGUAGE.md "Moves and last use": `copy x` marks an argument, a
+// parenthesized value or a UFCS receiver that is copied, also at its last use,
+// and copies each argument of a pack `copy xs...`.
+// Upstream has no `copy` marker, and moves at each last use.
+#include <iostream>
+#include <memory>
+#include <string>
+struct item {
+    std::string name;
+    item(std::string n) : name{std::move(n)} { }
+    item(const item& that) : name{that.name} { std::cout << "copy " << name << "\n"; }
+    item(item&& that) noexcept : name{std::move(that.name)} { std::cout << "move " << name << "\n"; }
+};
+void take(item) { }
+void take_all(auto... values) { (take(std::move(values)), ...); }
+copied_pack: (copy xs...: _) = take_all(copy xs...);
+box: @struct type = { held: item; }
+copy_of: (copy n: int) -> int = n + 1;
+main: () = {
+    a: item = ("argument");
+    take(copy a);
+    b: item = ("initializer");
+    c := (copy b);
+    std::cout << c.name << "\n";
+    d: item = ("receiver");
+    (copy d).take();
+    e: item = ("last use");
+    take(e);
+    f: box = (item("member"));
+    take(copy f.held);
+    copied_pack(item("pack"));
+    // A lease that outlives the call, where `take(lease)` would end it.
+    lease := std::make_shared<int>(1);
+    count := :(copy p: std::shared_ptr<int>) -> long = p.use_count();
+    std::cout << count(copy lease) << "\n";
+    // `copy` names a function or an object where no name follows it.
+    copy: int = 3;
+    std::cout << copy_of(copy) << "\n";
+}

@@ -1,6 +1,7 @@
 #include <cppfrontier/type.hpp>
 
 #include "brackets.hpp"
+#include "passing_words.hpp"
 
 #include <algorithm>
 #include <array>
@@ -33,20 +34,6 @@ constexpr std::array<std::string_view, 7> multi_word_fundamentals{{
 constexpr std::array<std::string_view, 9> single_word_fundamentals{{
     "void", "bool", "float", "wchar_t", "char8_t", "char16_t", "char32_t", "size_t", "nullptr_t",
 }};
-
-constexpr std::array<std::string_view, 7> passing_words{{
-    "in", "in_ref", "copy", "inout", "out", "move", "forward",
-}};
-
-auto passing_of(std::string_view word) -> passing_style {
-    if (word == "in_ref") return passing_style::in_ref;
-    if (word == "copy") return passing_style::copy;
-    if (word == "inout") return passing_style::inout;
-    if (word == "out") return passing_style::out;
-    if (word == "move") return passing_style::move;
-    if (word == "forward") return passing_style::forward;
-    return passing_style::in;
-}
 
 auto advance(source_position position, std::string_view text) -> source_position {
     for (const auto value : text) {
@@ -436,10 +423,9 @@ private:
                 if (begin == end) continue;
                 auto position = begin;
                 auto parameter = type_parameter{};
-                if (std::find(passing_words.begin(), passing_words.end(), text(position)) !=
-                        passing_words.end() &&
+                if (passing_style_of(text(position)) &&
                     position + 1 < end && text(position + 1) != ":") {
-                    parameter.passing = passing_of(text(position));
+                    parameter.passing = *passing_style_of(text(position));
                     ++position;
                 }
                 // A parameter is `name: type` or a pack `name...: type` with a

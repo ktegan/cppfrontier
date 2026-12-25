@@ -1,0 +1,11 @@
+copy argument
+copy initializer
+initializer
+copy receiver
+move receiver
+move last use
+copy member
+copy pack
+move pack
+2
+4

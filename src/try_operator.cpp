@@ -10,6 +10,7 @@
 
 #include "interpolation.hpp"
 #include "ir_walk.hpp"
+#include "operators.hpp"
 #include "parser_context.hpp"
 
 #include <algorithm>
@@ -117,7 +118,7 @@ auto collect_uses(const expression_text& text, const expression& node, bool cond
         auto nested = conditional;
         if (node.kind == expression_kind::binary && index > 0) {
             const auto op = binary_operator(tokens, node, index);
-            nested = nested || op == "&&" || op == "||";
+            nested = nested || is_logical_operator(op);
         }
         if ((node.kind == expression_kind::inspect || node.kind == expression_kind::comprehension) &&
             index > 0) {

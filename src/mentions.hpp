@@ -116,6 +116,7 @@ inline auto text_binding(const expression_text& text, std::size_t index, std::st
 enum class mention_role : std::uint8_t {
     read,
     moved,     // `move name` as a whole argument
+    copied,    // `copy name` as a whole argument, which is not moved
     assigned,  // `name = value`
     out,       // `out name` as a whole argument
 };
@@ -396,8 +397,8 @@ auto for_each_mention(const expression_text& text, const scope_model& scopes, co
                 tokens[operand->op].text == "..." && operand->children.size() == 1;
             if (spread) operand = &operand->children.front();
             self(self, *operand, context{where.compile_time, where.expanded || spread,
-                op == "move" ? mention_role::moved : op == "out" ? mention_role::out
-                                                                 : mention_role::read});
+                op == "move" ? mention_role::moved : op == "copy" ? mention_role::copied
+                    : op == "out" ? mention_role::out : mention_role::read});
             return;
         }
         case expression_kind::assignment: {

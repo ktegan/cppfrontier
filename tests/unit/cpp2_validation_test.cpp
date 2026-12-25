@@ -1170,6 +1170,20 @@ TEST_CASE("a passing marker before a value names the marker", "[validation][hunt
                        "argument-passing", 2, 14));
     CHECK(rejects_once("h: (a: int, forward x: int) = { }\nmain: () = h(1, forward \"s\");\n",
                        "argument-passing", 2, 17));
+    CHECK(rejects_once("h: (x: int) = { }\nmain: () = h(copy 3);\n", "argument-passing", 2, 14));
+}
+
+TEST_CASE("an is test needs parentheses next to an operator other than && and ||", "[validation]") {
+    CHECK(rejects_once("f: (x: int) -> bool = x is 5 + 1;\n", "is-operand", 1, 25));
+    CHECK(rejects_once("f: (x: int) -> bool = x + x is 5;\n", "is-operand", 1, 29));
+    CHECK(rejects_once("f: (x: int) -> bool = !x is 5;\n", "is-operand", 1, 23));
+    CHECK_FALSE(translates("f: (x: int) -> bool = (x is 5) == !(x is 6) && x is 7 || x is int;\n").has_errors());
+}
+
+TEST_CASE("a range's bounds are whole binary expressions", "[validation]") {
+    const auto lowered = translates("f: (n: int) = { for n - 2 ..< n * 2 do (i) { _ = i; } }\n");
+    CHECK_FALSE(lowered.has_errors());
+    CHECK(lowered.cpp1.find("cpp2::range(n - 2,n * 2)") != std::string::npos);
 }
 
 TEST_CASE("a moved argument that expands a pack inside it is rejected",

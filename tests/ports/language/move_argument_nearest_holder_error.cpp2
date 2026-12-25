@@ -2,7 +2,7 @@
 // holder used later keeps from moving is `move-argument-held`, which names
 // the holder used first after the call, `v`, which `std::generate` fills
 // with views of `x`, not a later one.
-// expect-error: move_argument_nearest_holder_error.cpp2(12,10): error: 'x' is passed 'move' while 'v', which refers to it, is used later, on line 13, so it is not moved - use 'v' before this call, or pass a copy
+// expect-error: move_argument_nearest_holder_error.cpp2(12,10): error: 'x' is passed 'move' while 'v', which refers to it, is used later, on line 13, so it is not moved - use 'v' before this call, or write 'copy x'
 sink: (move s: std::string) = { }
 main: () = {
     x: std::string = "a string long enough to live on the heap";

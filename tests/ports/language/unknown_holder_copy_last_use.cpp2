@@ -1,18 +1,14 @@
 // Source: LANGUAGE.md "Moves and last use": the fix that
-// `unknown-holder-last-use` names, a copy at the last use: `std::as_const(s)`
-// passes `s` to a parameter that only reads it, whose rvalue overload is
-// deleted, so the last use is kept unmoved (by Clang's decision round, and
-// with `-translate-only` by the translator's list of such standard
-// functions), `take` copies it and `h` still points into it.
+// `unknown-holder-last-use` names, `copy s` at the last use: `take` gets a
+// copy and `h` still points into `s`.
 // unknown_holder_last_use_error.cpp2 is the program without the copy.
 #include <iostream>
 #include <string>
-#include <utility>
 struct holder { const char* p; };
 take: (copy s: std::string) = std::cout << s.size() << "\n";
 main: () = {
     s: std::string = "a string long enough to live on the heap";
     h: holder = (s.c_str());
-    take(std::as_const(s));
+    take(copy s);
     std::cout << h.p << "\n";
 }

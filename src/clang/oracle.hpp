@@ -41,6 +41,11 @@ struct argument_fate final {
     bool ill_formed = false;
     // In a template's pattern, where the call is not resolved.
     bool dependent = false;
+    // A copy constructor or copy assignment takes it, of a type that is not
+    // trivially copyable.
+    bool copies = false;
+    // It is the object of a UFCS call.
+    bool receiver = false;
     argument_binding binding = argument_binding::other;
     // Why, for reports.
     std::string reason;
@@ -103,6 +108,10 @@ private:
     // The runtime helpers' parameters whose bodies `see_through` is reading.
     chain<std::pair<const clang::FunctionDecl*, unsigned>> seeing_;
 };
+
+// Whether `function` is a copy constructor or copy assignment of a type that
+// is not trivially copyable, which a move does not do as well.
+[[nodiscard]] auto copies_object(const clang::FunctionDecl* function) -> bool;
 
 // Whether `function` is a member of the runtime's UFCS class `name`
 // (`ufcs_function` or `ufcs_receiver`).

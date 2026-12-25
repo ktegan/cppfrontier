@@ -726,7 +726,7 @@ TEST_CASE("LSP resolves a relative -I directory in the workspace", "[lsp][header
 
 TEST_CASE("LSP initialization flags set the checks and reject other flags", "[lsp]") {
     // The reply to `initialize` with `flags`, and the diagnostics of a file
-    // that declares `wrapping_add`, a name `-checked-arithmetic` takes.
+    // that `-upstream-warnings` warns of.
     const auto initialize = [](json::array flags) {
         auto server = lsp::session{};
         auto replies = server.handle(request(1, "initialize", json::object{
@@ -735,13 +735,13 @@ TEST_CASE("LSP initialization flags set the checks and reject other flags", "[ls
         auto reply = parse(replies.front());
         replies = server.handle(notify("textDocument/didOpen", json::object{{"textDocument",
             json::object{{"uri", "file:///cppfrontier-no-such-directory/w.cpp2"}, {"version", 1},
-                         {"text", "wrapping_add: (a: int, b: int) -> int = a + b;\n"}}}}));
+                         {"text", "f: (a: int, b: int) -> bool = a is 1 && b is 2;\n"}}}}));
         auto diagnostics = std::size_t{0};
         if (!replies.empty()) diagnostics = parse(replies.front()).find("params")->find("diagnostics")->as_array().size();
         return std::pair{reply, diagnostics};
     };
     CHECK(initialize(json::array{}).second == 0);
-    CHECK(initialize(json::array{"-checked-arithmetic"}).second > 0);
+    CHECK(initialize(json::array{"-upstream-warnings"}).second > 0);
     // An unknown flag, a flag that sets no check, or a file is invalid.
     for (const auto& [flags, named] : {std::pair{json::array{"-no-such-flag"}, "-no-such-flag"},
                                        std::pair{json::array{"-std=c++17"}, "c++17"},

@@ -93,8 +93,10 @@ the captures that need it.
 
 ## Moves
 
-Cpp2 moves a name by itself at its last use. When you write `move x`
-yourself, cppfrontier warns if `x` is read afterwards:
+Cpp2 moves a name by itself at its last use, and `copy x` copies it there
+instead. A move never turns into a copy without a word: a last use that can only
+be copied is an error, and `move x` that copies is a warning. cppfrontier also
+warns if `x` is read after `move x`:
 
 ```cpp
 #include <iostream>

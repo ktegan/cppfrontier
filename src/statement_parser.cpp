@@ -1,5 +1,7 @@
+#include "operators.hpp"
 #include "parser_context.hpp"
 #include "cpp1_text.hpp"
+#include "passing_words.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1083,8 +1085,6 @@ auto block_parser::check_condition(std::size_t begin, std::size_t end) -> bool {
                                "expected a condition before '" + context.token_at(end).text + "'");
         return false;
     }
-    constexpr auto assignments = std::array<std::string_view, 11>{
-        "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>="};
     while (end - begin > 2 && tokens[begin].text == "(" &&
            detail::bracket_end(tokens, begin, end) == end - 1) {
         ++begin;
@@ -1099,8 +1099,7 @@ auto block_parser::check_condition(std::size_t begin, std::size_t end) -> bool {
                 typed_value = false;
                 return false;
             }
-            return std::find(assignments.begin(), assignments.end(), tokens[position].text) !=
-                assignments.end();
+            return is_assignment_operator(tokens[position].text);
         });
     if (found < end && !detail::is_close_bracket(tokens[found].text)) {
         context.add_diagnostic("assignment-condition", diagnostic_severity::error,
@@ -1337,10 +1336,7 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
             }
             auto name = open + 1;
             const auto& passing = context.token_at(name).text;
-            if (passing == "in" || passing == "copy" || passing == "inout" || passing == "out" ||
-                passing == "move" || passing == "forward") {
-                ++name;
-            }
+            if (passing_style_of(passing)) ++name;
             if (open > condition_begin && name + 1 < index &&
                 is_declaration_name(context.token_at(name)) &&
                 (context.token_at(name + 1).text == ")" || context.token_at(name + 1).text == ":")) {

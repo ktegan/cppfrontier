@@ -4,6 +4,8 @@
 
 #include "brackets.hpp"
 #include "cpp1_text.hpp"
+#include "operators.hpp"
+#include "passing_words.hpp"
 
 #include <algorithm>
 #include <array>
@@ -133,27 +135,6 @@ auto tokenize(std::string_view text, expression_text& result) -> void {
 constexpr std::array<std::string_view, 6> contextual_names{
     {"type", "pre", "post", "assert", "is", "as"}};
 
-// The passing styles an argument may name, as `f(out x)`.
-constexpr std::array<std::string_view, 3> passing_words{{"move", "forward", "out"}};
-
-constexpr std::array<std::string_view, 7> parameter_passing_words{{
-    "in", "in_ref", "copy", "inout", "out", "move", "forward",
-}};
-
-constexpr std::array<std::string_view, 11> assignment_operators{{
-    "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=",
-}};
-
-constexpr std::array<std::array<std::string_view, 5>, 11> binary_levels{{
-    {"||"}, {"&&"}, {"|"}, {"^"}, {"&"}, {"==", "!="}, {"<", ">", "<=", ">="}, {"<=>"},
-    {"<<", ">>"}, {"+", "-"}, {"*", "/", "%"},
-}};
-
-template<std::size_t N>
-auto contains(const std::array<std::string_view, N>& values, std::string_view value) -> bool {
-    return !value.empty() && std::find(values.begin(), values.end(), value) != values.end();
-}
-
 class parser final {
 public:
     parser(const std::vector<expression_token>& tokens, expression_grammar grammar,
@@ -270,10 +251,10 @@ private:
 
     auto item() -> std::optional<expression> {
         const auto start = position_;
-        if (contains(passing_words, text(start)) &&
+        if (is_one_of(text(start), argument_passing_words) &&
             kind(start + 1) == expression_token_kind::identifier &&
             (!detail::is_statement_word(text(start + 1)) ||
-             contains(contextual_names, text(start + 1)))) {
+             is_one_of(text(start + 1), contextual_names))) {
             ++position_;
             if (auto operand = assignment()) {
                 return node(expression_kind::argument, start, operand->last, start,
@@ -288,7 +269,7 @@ private:
         auto lhs = conditional();
         if (!lhs) return std::nullopt;
         const auto [op, length] = operator_at(position_);
-        if (!contains(assignment_operators, op)) return lhs;
+        if (!is_assignment_operator(op)) return lhs;
         const auto op_index = position_;
         position_ += length;
         auto rhs = assignment();
@@ -303,7 +284,7 @@ private:
     }
 
     auto conditional() -> std::optional<expression> {
-        auto condition = binary(0);
+        auto condition = range();
         if (!condition || !at("?")) return condition;
         const auto question = position_++;
         auto when_true = assignment();
@@ -321,6 +302,21 @@ private:
         return condition;
     }
 
+    // `a + 1 ..< b * 2`: a range's bounds are whole binary expressions.
+    auto range() -> std::optional<expression> {
+        auto first = binary(0);
+        if (!first || !is_one_of(text(position_), range_operators)) return first;
+        const auto op = position_++;
+        auto last = range();
+        if (!last) {
+            position_ = op;
+            return first;
+        }
+        const auto begin = first->first;
+        const auto end = last->last;
+        return node(expression_kind::range, begin, end, op, *std::move(first), *std::move(last));
+    }
+
     auto binary(std::size_t level) -> std::optional<expression> {
         if (level == binary_levels.size()) return is_as();
         auto first = binary(level + 1);
@@ -329,7 +325,7 @@ private:
         chain.children.push_back(*std::move(first));
         for (;;) {
             const auto [op, length] = operator_at(position_);
-            if (!contains(binary_levels[level], op)) break;
+            if (!is_one_of(op, binary_levels[level])) break;
             const auto op_index = position_;
             position_ += length;
             auto term = binary(level + 1);
@@ -641,15 +637,6 @@ private:
             const auto last = operand->last;
             operand = node(expression_kind::prefix, start, last, start, *std::move(operand));
         }
-        if (at("..<") || at("..=")) {
-            const auto op = position_++;
-            if (auto rhs = assignment()) {
-                const auto last = rhs->last;
-                return node(expression_kind::range, start, last, op,
-                            *std::move(operand), *std::move(rhs));
-            }
-            position_ = op;
-        }
         return operand;
     }
 
@@ -766,7 +753,7 @@ private:
             const auto operator_word = text(start) == "is" || text(start) == "as";
             if (detail::is_statement_word(text(start)) &&
                 (operator_word ? is_operand_token(start + 1)
-                               : !contains(contextual_names, text(start)))) {
+                               : !is_one_of(text(start), contextual_names))) {
                 return std::nullopt;
             }
             return name();
@@ -804,9 +791,7 @@ private:
         // The length of the fold operator at `index`, or 0.
         const auto operator_length = [&](std::size_t index) -> std::size_t {
             const auto [op, length] = operator_at(index);
-            const auto binary = std::any_of(binary_levels.begin(), binary_levels.end(),
-                [&](const auto& level) { return contains(level, op); });
-            return binary || op == "," || contains(assignment_operators, op) ? length : 0;
+            return is_binary_operator(op) || op == "," || is_assignment_operator(op) ? length : 0;
         };
         // The start of the fold operator ending at `end`, or `end`. A `*` or
         // `&` before `...` is postfix, as before any token that is not an operand.
@@ -881,7 +866,7 @@ private:
     // `passing? name: type` or the pack `passing? name...: type` in [begin, end),
     // or a sequence for a parameter in Cpp1 syntax, which validation rejects.
     auto parameter(std::size_t begin, std::size_t end) -> expression {
-        const auto name = contains(parameter_passing_words, text(begin)) ? begin + 1 : begin;
+        const auto name = is_one_of(text(begin), parameter_passing_words) ? begin + 1 : begin;
         const auto colon = text(name + 1) == "..." ? name + 2 : name + 1;
         if (kind(name) == expression_token_kind::identifier && text(colon) == ":" &&
             colon + 1 < end) {
@@ -1091,7 +1076,7 @@ auto juxtaposed_operand(const expression_text& text, const expression& node)
              first.text == "::" ||
              child.kind == expression_kind::typed_value || child.kind == expression_kind::prefix) &&
             (!detail::is_statement_word(keyword_text(first)) ||
-             contains(contextual_names, first.text));
+             is_one_of(first.text, contextual_names));
     };
     // A template argument not spelled as a type (with `*`, `const`, the `type`
     // marker, a Cpp1 fundamental type or a function type) is a value.
@@ -1308,7 +1293,7 @@ auto misleading_postfix(const expression_text& text, const expression& node)
                                                             "..."};
     if (node.kind == expression_kind::postfix && node.last < text.tokens.size() &&
         (text.tokens[node.op].text == "*" || text.tokens[node.op].text == "&") &&
-        !text.tokens[node.op].leading.empty() && contains(prefix, text.tokens[node.last].text)) {
+        !text.tokens[node.op].leading.empty() && is_one_of(text.tokens[node.last].text, prefix)) {
         // A run `a * ** -1` reports its first operator, the innermost node.
         for (const auto& child : node.children) {
             if (const auto found = misleading_postfix(text, child)) return found;

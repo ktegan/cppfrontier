@@ -67,6 +67,14 @@ struct last_use_note final {
     bool through_this = false;
 };
 
+// A last use that the decision round keeps unmoved.
+struct unmoved_note final {
+    std::string name;
+};
+
+// An argument written `move x`.
+struct move_note final {};
+
 // The structured binding `[a, b]` of an inspect alternative.
 struct destructuring_note final {
     // As written, `_` for a value not named.
@@ -85,7 +93,7 @@ struct ufcs_note final {
 };
 
 // What lowering knew of the text it made for a node.
-using lowered_note = std::variant<last_use_note, destructuring_note, ufcs_note>;
+using lowered_note = std::variant<last_use_note, unmoved_note, move_note, destructuring_note, ufcs_note>;
 
 // Output bytes [begin, end) made for `node`.
 struct lowered_range final {

@@ -2,7 +2,9 @@
 #include <cppfrontier/type.hpp>
 
 #include "cpp1_text.hpp"
+#include "operators.hpp"
 #include "parser_context.hpp"
+#include "passing_words.hpp"
 #include "regex_metafunction.hpp"
 #include "source_nodes.hpp"
 
@@ -643,16 +645,13 @@ auto validate_template_arguments(const token_list& tokens,
 // parameters.
 auto validate_requires_parameters(const token_list& tokens,
                                   std::vector<diagnostic>& diagnostics) -> void {
-    const auto passing = std::array<std::string_view, 7>{
-        "in", "in_ref", "copy", "inout", "out", "move", "forward"};
     for (auto open = std::size_t{1}; open < tokens.size(); ++open) {
         if (tokens[open].text != "(" || tokens[open - 1].text != "requires") continue;
         const auto close = parser_detail::bracket_close(tokens, open, tokens.size());
         if (!close || *close + 1 >= tokens.size() || tokens[*close + 1].text != "{") continue;
         for (const auto& [begin, end] : parser_detail::top_level_items(
                  tokens, open + 1, *close, parser_detail::angle_rule::type)) {
-            const auto name = std::find(passing.begin(), passing.end(), tokens[begin].text) !=
-                    passing.end() ? begin + 1 : begin;
+            const auto name = passing_style_of(tokens[begin].text) ? begin + 1 : begin;
             const auto colon = name + 1 < end && tokens[name + 1].text == "..." ? name + 2
                                                                                : name + 1;
             if (colon + 1 < end && tokens[name].kind == token_kind::identifier &&
@@ -1567,11 +1566,8 @@ auto validate_declaration_names(const token_list& tokens,
         // parameter's may be omitted, as in `(x:, y:)`.
         const auto omitted = parentheses > 0 && position + 2 < tokens.size() &&
             (tokens[position + 2].text == ")" || tokens[position + 2].text == ",");
-        static constexpr auto styles = std::array<std::string_view, 8>{
-            "in", "inout", "out", "move", "copy", "forward", "in_ref", "forward_ref"};
         const auto is_style = [&](const token& value) {
-            return !value.escaped_identifier &&
-                std::find(styles.begin(), styles.end(), value.text) != styles.end();
+            return !value.escaped_identifier && is_passing_word(value.text);
         };
         // `x: forward _`: a passing style before a type.
         const auto passing_style = [&] {
@@ -1834,14 +1830,6 @@ auto nesting_depth_error(const token_list& tokens, int base) -> std::optional<di
             word == "--" || word == "..." || word == "$" || word == "?" || word == "~" ||
             word == "*" || word == "&" || is_word(tokens[at], "is") || is_word(tokens[at], "as");
     };
-    static constexpr auto binary_operators = std::array<std::string_view, 17>{
-        "+", "-", "/", "%", "<<", ">>", "<", ">", "<=", ">=", "==", "!=", "<=>", "&&", "||",
-        "|", "^"};
-    static constexpr auto assignment_operators = std::array<std::string_view, 12>{
-        "=", ":=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>="};
-    const auto among = [](const auto& words, std::string_view word) {
-        return std::find(words.begin(), words.end(), word) != words.end();
-    };
     // The matching close of each `{`, to tell a braced argument list.
     auto brace_opens = std::vector<std::size_t>{};
     auto brace_close = std::vector<std::size_t>(size, size);
@@ -1877,13 +1865,13 @@ auto nesting_depth_error(const token_list& tokens, int base) -> std::optional<di
                  word == "?" || word == "~" || is_word(value, "is") || is_word(value, "as")) {
             role = nesting_role::postfix;
         }
-        else if (among(assignment_operators, word) || is_word(value, "else") ||
+        else if (is_assignment_operator(word) || word == ":=" || is_word(value, "else") ||
                  is_word(value, "const") ||
                  (word == ":" && !(at != 0 && (tokens[at - 1].kind == token_kind::identifier ||
                                                tokens[at - 1].kind == token_kind::keyword)))) {
             role = nesting_role::wrap;
         }
-        else if (among(binary_operators, word) && !list_closes[at] &&
+        else if (is_binary_operator(word) && !list_closes[at] &&
                  !((word == "-" || word == "+") && !after_operand) &&
                  !(word == "<" && lists[at])) {
             role = nesting_role::binary;

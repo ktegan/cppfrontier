@@ -1,0 +1,30 @@
+// Source: LANGUAGE.md "Moves and last use": a written `move x` that copies is
+// `move-copies`, where the type has no move constructor or `x` is const. A
+// type parameter's instance, a trivially copyable type and a reference
+// parameter, which copies nothing, are not reported.
+// expect-warning: (23,10): warning: 'move a' copies 'a', since 'counted' has no move constructor - write 'copy a' if a copy is meant
+// expect-warning: (18,45): warning: 'move x' copies 'x', which is const here - write 'copy x' if a copy is meant
+#include <iostream>
+#include <string>
+struct counted {
+    counted() = default;
+    counted(const counted&) { std::cout << "copied\n"; }
+};
+void take(counted) { }
+void look(const counted&) { std::cout << "looked\n"; }
+void take_text(std::string s) { std::cout << s << "\n"; }
+struct point { int x = 1; };
+void take_point(point) { }
+from_const: (x: std::string) = { take_text((move x)); }
+generic: <T> (copy x: T) = { take(move x); }
+
+main: () = {
+    a: counted = ();
+    take(move a);
+    b: counted = ();
+    look(move b);
+    c: point = ();
+    take_point(move c);
+    from_const("text");
+    generic(counted());
+}

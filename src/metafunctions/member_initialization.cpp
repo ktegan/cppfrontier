@@ -88,6 +88,19 @@ auto member_initializer(const statement& statement, std::string_view name)
     return std::string{value};
 }
 
+// Whether `statement` is `name = v;`, `name += v;`, `name++;` or `name--;`.
+auto changes_name(const statement& statement, std::string_view name) -> bool {
+    if (statement.kind != statement_kind::expression) return false;
+    const auto& tree = statement.as<statement::expression_form>().text.tree();
+    if (tree.root.children.empty()) return false;
+    const auto& node = tree.root.children.front();
+    const auto step = node.kind == expression_kind::postfix &&
+        (tree.tokens[node.op].text == "++" || tree.tokens[node.op].text == "--");
+    if (node.kind != expression_kind::assignment && !step) return false;
+    const auto& target = node.children.front();
+    return target.kind == expression_kind::name && target.last == target.first + 1 && tree.tokens[target.first].text == name;
+}
+
 // Whether an initializer is `()` or `{}`, which evaluates no value.
 auto is_empty_list(const parsed_expression& value) -> bool {
     const auto& tokens = value.tree().tokens;
@@ -592,12 +605,28 @@ auto apply_member_initialization(const ir_program& program, const alias_names& a
                 }
             }
         };
+        // `x = v;` there sets the parameter `x`, where at the beginning it sets the member.
+        const auto check_later = [&](const statement& statement) {
+            check_late(statement);
+            for (const auto* object : objects) {
+                if (is_base_member(*object)) continue;
+                const auto hides = std::ranges::any_of(function.parameters, [&](const auto& parameter) {
+                    return parameter.name == object->name &&
+                        (parameter.passing == passing_style::copy || parameter.passing == passing_style::move);
+                });
+                if (!hides || !changes_name(statement, object->name)) continue;
+                const auto name = "'" + object->name + "'";
+                diagnostics.push_back({"parameter-hides-member", diagnostic_severity::error, statement.span,
+                    name + " is the parameter here, not the member, which only the statements that begin the "
+                    "body set by that name - write 'this." + object->name + "' for the member, or rename the parameter"});
+            }
+        };
         for (auto index = std::size_t{0}; statements != nullptr && !function.is_generated &&
                  index < statements->size(); ++index) {
             const auto& statement = *(*statements)[index];
-            if (index >= initialized) check_late(statement);
+            if (index >= initialized) check_later(statement);
             for_each_nested_list(statement, [&](const auto& nested) {
-                ir_detail::visit_statements(nested, check_late);
+                ir_detail::visit_statements(nested, check_later);
             });
         }
         function.initializer_statements = initialized;

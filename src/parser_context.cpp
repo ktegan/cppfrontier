@@ -3,6 +3,7 @@
 #include "cpp1_text.hpp"
 #include "expression_problems.hpp"
 #include "interpolation.hpp"
+#include "passing_words.hpp"
 #include "source_nodes.hpp"
 
 #include <algorithm>
@@ -893,16 +894,7 @@ auto token_cursor::check_function_parameter(const type_id& type) -> void {
 
 auto token_cursor::parameter_passing_style(const token& value) const
     -> std::optional<passing_style> {
-    if (value.escaped_identifier) return std::nullopt;
-    const auto& text = value.text;
-    if (text == "copy") return passing_style::copy;
-    if (text == "inout") return passing_style::inout;
-    if (text == "move") return passing_style::move;
-    if (text == "forward") return passing_style::forward;
-    if (text == "out") return passing_style::out;
-    if (text == "in") return passing_style::in;
-    if (text == "in_ref") return passing_style::in_ref;
-    return std::nullopt;
+    return value.escaped_identifier ? std::nullopt : passing_style_of(value.text);
 }
 
 auto token_cursor::diagnose_type_as_parameter(std::size_t begin, std::size_t end) -> bool {
@@ -1739,7 +1731,7 @@ auto token_cursor::in_unsafe_block(source_position at) const -> bool {
 
 auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::size_t begin,
                                           std::size_t end, bool statement, bool list,
-                                          std::vector<statement::binding>* bindings) -> bool {
+                                          std::vector<statement::binding>* bindings, bool evaluated) -> bool {
     if (diagnose_incomplete_function_expression(begin, end)) return true;
     check_pattern_tests(value, begin, end, bindings);
     check_typed_values(value, begin, end);
@@ -1756,7 +1748,8 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
     };
     const auto problem = find_expression_problem(
         tree, {.statement = statement, .list = list,
-               .checks_pointers = !in_unsafe_block(token_at(begin).span.begin), .is_pack = is_pack});
+               .checks_pointers = !in_unsafe_block(token_at(begin).span.begin),
+               .evaluated = evaluated, .is_pack = is_pack});
     // Validation reports each `@`, and each `?` without the `try-operator` experiment.
     if (!problem) return check_template_arguments(value, begin, end);
     if (problem->word == "@" || (problem->word == "?" && !experiment_enabled("try-operator"))) {
@@ -2338,7 +2331,7 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
         const auto text = captured_text(begin, end);
         if (!text) return std::nullopt;
         auto result = expression(*text, token_at(begin).span.begin, own);
-        diagnose_juxtaposition(result, begin, end);
+        diagnose_juxtaposition(result, begin, end, false, false, nullptr, !output.is_unevaluated());
         return result;
     };
     for (const auto& [begin, end] : group_items) {

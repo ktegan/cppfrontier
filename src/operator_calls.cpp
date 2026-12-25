@@ -10,6 +10,8 @@
 #include <string_view>
 
 #include "cpp1_text.hpp"
+#include "operators.hpp"
+#include "passing_words.hpp"
 
 namespace cppfrontier {
 
@@ -38,21 +40,10 @@ struct operand final {
 constexpr auto unknown_operand = operand{};
 constexpr auto fundamental_operand = operand{operand_kind::fundamental};
 
-template <std::size_t size>
-auto is_one_of(std::string_view text, const std::array<std::string_view, size>& list) -> bool {
-    return std::ranges::find(list, text) != list.end();
-}
-
-constexpr auto binary_operators = std::array<std::string_view, 19>{
-    "||", "&&", "|", "^", "&", "==", "!=", "<", ">", "<=", ">=", "<=>", "<<", ">>", "+", "-",
-    "*", "/", "%"};
-constexpr auto assignment_operators = std::array<std::string_view, 11>{
-    "=", "+=", "-=", "*=", "/=", "%=", "<<=", ">>=", "&=", "|=", "^="};
 constexpr auto prefix_operators = std::array<std::string_view, 4>{"-", "+", "!", "~"};
-// Words before an operand or parameter that are no operand.
-constexpr auto operand_words = std::array<std::string_view, 13>{
-    "in", "copy", "inout", "out", "move", "forward", "in_ref", "forward_ref", "implicit",
-    "const", "virtual", "override", "final"};
+// Words besides the passing words that are before an operand or parameter
+// and are no operand.
+constexpr auto operand_words = std::array<std::string_view, 5>{"implicit", "const", "virtual", "override", "final"};
 
 auto unqualified(std::string_view name) -> std::string {
     return std::string{detail::simple_name(name)};
@@ -221,7 +212,7 @@ private:
             if (at_ != before) continue;
             // A token no rule reads, recorded as an operator of unknown operands.
             const auto value = text();
-            if (is_one_of(value, binary_operators) || is_one_of(value, assignment_operators) ||
+            if (is_binary_operator(value) || is_assignment_operator(value) ||
                 is_one_of(value, prefix_operators) || value == "++" || value == "--" ||
                 peek()->kind == token_kind::pointer_suffix) {
                 record("operator" + std::string{value}, {}, false);
@@ -359,7 +350,7 @@ private:
     auto assignment() -> operand {
         const auto left = chain();
         const auto op = text();
-        if (!is_one_of(op, assignment_operators)) return left;
+        if (!is_assignment_operator(op)) return left;
         ++at_;
         const auto right = assignment();
         if (left.kind == operand_kind::object) {
@@ -387,7 +378,7 @@ private:
             }
             else if ((value->kind == token_kind::punctuation ||
                       value->kind == token_kind::pointer_suffix) &&
-                     is_one_of(value->text, binary_operators) && !closes()) {
+                     is_binary_operator(value->text) && !closes()) {
                 operators.push_back(value->text);
                 ++at_;
             }
@@ -426,7 +417,8 @@ private:
             // A pointer or reference type's `*` or `&`.
             else if (value->text == "*" || value->text == "&") {}
             else if ((value->kind == token_kind::identifier || value->kind == token_kind::keyword) &&
-                     !value->escaped_identifier && is_one_of(value->text, operand_words) &&
+                     !value->escaped_identifier &&
+                     (is_passing_word(value->text) || is_one_of(value->text, operand_words)) &&
                      begins_operand(1) && text(1) != ":") {}
             else break;
             ++at_;

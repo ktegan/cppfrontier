@@ -1,0 +1,10 @@
+// cppfrontier: 2. `copy x` copies at the last use, which would move.
+// upstream: has no `copy` marker.
+// upstream-error: error
+#include <iostream>
+#include <memory>
+main: () = {
+    count := :(copy p: std::shared_ptr<int>) -> long = p.use_count();
+    p := std::make_shared<int>(1);
+    std::cout << count(copy p) << "\n";
+}

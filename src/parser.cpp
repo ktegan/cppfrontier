@@ -1606,7 +1606,8 @@ private:
                 ? "return statement must have an expression in a function with a single "
                   "anonymous return value"
                 : "return statement with expression must be in a function with a single "
-                  "anonymous return value");
+                  "anonymous return value - a block body returns nothing unless the function declares a return "
+                  "type, as '-> _' or '-> int'");
         });
     }
 

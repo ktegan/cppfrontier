@@ -20,6 +20,12 @@ public:
         return at_bound_ || unmoved_.contains(last_use);
     }
     auto unmove(const cpp2_ref& last_use) -> void { unmoved_.insert(last_use); }
+    // Moves `last_use` again, once, to see whether another last use of its call is why it failed.
+    auto retry(const cpp2_ref& last_use) -> void {
+        unmoved_.erase(last_use);
+        retried_.insert(last_use);
+    }
+    [[nodiscard]] auto retried(const cpp2_ref& last_use) const -> bool { return retried_.contains(last_use); }
     // Whether the function expression `lambda`, as its declaration's node, is `mutable`.
     [[nodiscard]] auto keep_mutable(const cpp2_ref& lambda) const -> bool {
         return mutable_.contains(lambda);
@@ -44,6 +50,11 @@ public:
             use.file = 0;
             result.unmove(use);
         }
+        for (auto use : retried_) {
+            if (use.file != file) continue;
+            use.file = 0;
+            result.retried_.insert(use);
+        }
         for (auto lambda : mutable_) {
             if (lambda.file != file) continue;
             lambda.file = 0;
@@ -57,6 +68,10 @@ public:
             use.file = file;
             unmove(use);
         }
+        for (auto use : own.retried_) {
+            use.file = file;
+            retried_.insert(use);
+        }
         for (auto lambda : own.mutable_) {
             lambda.file = file;
             make_mutable(lambda);
@@ -66,6 +81,7 @@ public:
 
 private:
     std::set<cpp2_ref> unmoved_;
+    std::set<cpp2_ref> retried_;
     std::set<cpp2_ref> mutable_;
     bool at_bound_ = false;
 };

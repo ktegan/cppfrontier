@@ -11,7 +11,7 @@ anonymous-object an object with both an anonymous name and an anonymous type
 argument-conversion (Clang) an argument that does not convert to its parameter's type
 argument-count (Clang) a call with more or fewer arguments than the function takes
 argument-not-lvalue (Clang) an argument to an `inout` or `out` parameter that is not an lvalue
-argument-passing a passing marker (`out`, `move`, `forward`) not followed by an argument it can mark
+argument-passing a passing marker (`out`, `move`, `copy`, `forward`) not followed by an argument it can mark
 as-bool-integer (Clang) `as bool` of an integer
 as-bool-pointer (Clang) `as bool` of a pointer
 as-expected-value (Clang) `as` a type that the `std::expected` cannot hold
@@ -265,11 +265,13 @@ invalid-this-specifier a `this` parameter with more than one of `virtual`, `over
 invalid-throw a `throw` with no value or more than one
 invalid-using-declaration a using-declaration that cannot name its target
 invalidated-view a use of a pointer, reference, view or iterator after its object's data may have changed
+is-operand an `is` test without parentheses as the operand of an operator other than `&&` and `||`, or of a `!x` for what no `bool` matches
 is-value-incomparable (Clang) `is` of a value that cannot be compared with the subject
 juxtaposed-operands two operands with no operator between them
 keyword-type a keyword where a type is expected
 labeled-if a name on an `if` or other statement that is not a loop
 labeled-statement-parameters statement parameters after a loop's name
+last-use-copied (Clang) a last use, which moves, of a value that can only be copied there
 lazy-initializer a lazy object without an initializer
 lazy-scope a lazy object outside namespace or type scope
 lazy-type a lazy object without a declared type
@@ -323,6 +325,7 @@ missing-semicolon a missing `;`
 mixed-is-as `is` and `as` mixed without parentheses
 mixed-sign-comparison (Clang) a comparison of a signed and an unsigned integer
 move-argument-held a local passed `move` at its last mention while a holder of it is used later or in the same statement; where the holder's type decides, the runtime's `last_use_argument` asserts it when that type does not own its data
+move-copies (Clang, a warning) a written `move x` that copies `x`
 move-in-loop a local moved in a loop and used moved-from on the next iteration
 move-only-held a local of a move-only type that a callee may copy, at its last mention while a holder of it is used later; where the holder's type decides, the runtime's `last_use_move_only` asserts it when that type does not own its data
 named-return-body a function with named return values and no braced body
@@ -376,6 +379,7 @@ pack-expansion-type a pack of types expanded outside a template argument list or
 pack-not-last a template parameter pack that is not last
 parameter-default-semicolon a `;` after a default argument
 parameter-hides-default a default initializer that names something a parameter of its `operator=` hides
+parameter-hides-member a constructor statement after the leading ones that changes a `copy` or `move` parameter named as a data member
 parameter-initializer-not-expression a parameter default that is not an expression
 parameter-pack-position a parameter pack that is not last
 parameter-pack-type a malformed parameter pack type
@@ -442,6 +446,7 @@ static-scope a `static` declaration other than a function-local object
 struct-member-access a non-public @struct member
 struct-operator-assign a @struct with a user-defined `operator=`
 struct-virtual-function a @struct with a virtual function
+template-argument-not-type (Clang) a template argument that names a member of a template parameter without `type`
 template-signature-function-expression a function expression in a template's signature
 template-template-parameter a template template parameter
 that-parameter-position a `that` parameter that is not second, or not last

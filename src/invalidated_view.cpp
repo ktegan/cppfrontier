@@ -8,6 +8,7 @@
 #include "facts.hpp"
 #include "interpolation.hpp"
 #include "no_return.hpp"
+#include "operators.hpp"
 #include "source_nodes.hpp"
 
 #include <cctype>
@@ -2528,6 +2529,12 @@ private:
             if (node.children.empty()) return result;
             const auto& keyword = text.tokens[node.op].text;
             result = read(text, node.children.front(), reader, keyword == "out");
+            // `copy x` is a new value, which holds what `x` does.
+            if (keyword == "copy") {
+                const auto type = code_.type_of(text, node.children.front());
+                return {{}, type ? holds(reader.state.facts, *type, initialized{result, &text, &node.children.front(), {result}},
+                                         std::nullopt) : result.to};
+            }
             // `move x` moves what `x` owns away, ending no lifetime; a smart pointer's object stays.
             const auto type = keyword == "move" ? code_.type_of(text, node.children.front()) : std::nullopt;
             if (keyword == "move" && !(type && code_.info(*type).handle)) {
@@ -2557,7 +2564,7 @@ private:
         }
         case expression_kind::binary: {
             const auto& op = node.children.size() == 2 ? text.tokens[node.children[0].last].text : std::string{};
-            if (op == "&&" || op == "||") {
+            if (is_logical_operator(op)) {
                 children(0, true);
                 return result;
             }

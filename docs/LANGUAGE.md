@@ -1855,10 +1855,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   declared here, also on a Cpp1 line at namespace scope, is `value-after-is`, and a parenthesized type that is
   visibly one, `x is (T)`, is `type-as-operand`, as `x is (int)` is.
   The value is one prefix expression, like the
-  operands of binary operators, so `x is 1 + 1` is `(x is 1) + 1` and
-  `x is 1 && y is 2` is two tests, while `x is int is int` is
-  `repeated-is`. Upstream takes the rest of the expression
-  as the value. An unparenthesized function expression's expression body
+  operands of binary operators, so `x is 1 && y is 2` is two tests, while
+  `x is int is int` is `repeated-is`. A test is a `bool`, so it is an operand only of `&&` and `||`, whose
+  operands are: next to any other operator, `x is 5 + 1`, `n + n is 5` or
+  `n is (1) | (2)`, it is `is-operand`, which says to write the parentheses
+  that are meant, as `x is (5 + 1)`. So is testing `!o`, a `bool`, for a type
+  or a literal other than `true` and `false`, as in `!o is void`, which means
+  `!(o is void)` (`is_operand_error` port). Upstream takes
+  the rest of the expression as the value. An unparenthesized function expression's expression body
   extends to the end of the statement, so `b := x is :(v) = v > 3;` works.
   A value that can never match the subject, which no `op_is` member, call
   as a predicate or `==` takes, is a compile error, a `static_assert` that
@@ -1991,11 +1995,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   character), which GCC accepts with a warning, dropping the backslash, and
   `\x` needs hexadecimal digits and `\N` a name in braces. A user-defined suffix
   is part of the literal, so `'a'_c as long` converts `'a'_c`.
-- **`not`.** `not` followed by whitespace or a comment is the operator `!`,
-  so `not b` and `not/**/b` are `!b`. Otherwise `not` is an ordinary name: `not(b)` calls a function `not`
-  and `not: int = 1` declares one. Upstream lexes it this way before a
-  space or tab, and as a name before a comment or the end of a line; its
-  documentation does not mention it.
+- **`not`.** `not` followed by whitespace, a comment or `(` is the operator
+  `!`, so `not b`, `not/**/b` and `not(b)` are `!b`. Otherwise `not` is an
+  ordinary name: `not: int = 1` declares one. Upstream lexes it this way
+  before a space or tab, and as a name elsewhere, so there `not(b)` calls a
+  function `not`; its documentation does not mention it.
 - **Members of objects.** A name qualified by an object or parameter,
   `s::m`, is `object-scope-member`, as upstream: a member is `s.m`. As in
   Cpp1, a visible namespace of that name, `std` included, is found past
@@ -2040,6 +2044,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   its line (a line break, as before `..f()` in a chain of calls, is not
   one), or after a number, as `a .. b` or `1..f()`, is meant as a range, which is
   `..<` or `..=`, and is `range-dots`.
+  A range's bounds are whole expressions of the binary operators, so
+  `n - 2 ..< n + 1` is `(n - 2) ..< (n + 1)` (`range_bounds` port). Bounds
+  that are signed and unsigned, `lo ..< v.size()` for an `int lo`, are
+  `mixed-sign-comparison`, as `lo < v.size()` is, since a negative `lo`
+  would become a large value; a literal that is not negative,
+  `0 ..< v.size()`, goes with either (`range_mixed_sign_error` port).
   A range does not chain: a range as the last bound of another, as in
   `1 ..< 3 ..< 5`, is `chained-range` unless parenthesized. A range steps
   its first value with `++` until it equals the last, as upstream, so its
@@ -2402,7 +2412,27 @@ leaves open.
   needed in Cpp2 - use 'move' parameters/arguments instead"), so a move is
   written `move x`, or left to a definite last use, which moves; any
   `std::forward` is `cpp1-std-forward`. The algorithm
-  `std::move(first, last, out)` is accepted. An argument marker `move`,
+  `std::move(first, last, out)` is accepted. A `move x` that copies, since
+  the type has no move constructor or `x` is const, is the warning
+  `move-copies` ("'move x' copies 'x', which is const here - write 'copy x'
+  if a copy is meant"), as Clang resolves the call or the initialization. It
+  is not reported in a template's instantiation, where the type decides, for
+  a trivially copyable type, nor where nothing is copied, as for a `const&`
+  parameter (`move_copies_warning` port).
+- **Explicit copies are `copy x`**, in the same places: an argument
+  `f(copy x)`, a parenthesized value `y := (copy x);`, a receiver
+  `(copy x).f()` and a pack `f(copy xs...)`. It lowers to `auto(x)`, a new
+  object, so `x` is neither moved nor forwarded there and a holder of `x`
+  stays valid (`copy_marker` port).
+- **A last use that would be copied is an error.** Where a last use moves
+  `x`, `x` is not copied instead without a word: if only a copy fits, as for
+  a type with a copy constructor and a deleted move constructor, it is
+  `last-use-copied` ("this is the last use of 'x', which moves it, but 'T'
+  can only be copied here - write 'copy x' to copy it";
+  `last_use_copied_error` port). A last use that refers to `x` and copies
+  nothing, as an argument to a `T&` parameter, stays unmoved ("Reference
+  parameters"), and the move of a type without a move constructor is its copy.
+- **Markers.** An argument marker `move`, `copy`,
   `out` or `forward` is followed by a name or a postfix chain from one,
   `f(move x.m)`; one followed by a value that names no object,
   `f(move 3)`, is `argument-passing` ("'move' must be followed by a name or
@@ -2551,9 +2581,7 @@ leaves open.
   The generated code is the same. The fix is a specialization of
   `cpp2::owns_data<C>`: `std::false_type`, which copies at such last uses,
   or `std::true_type` if `C` owns what it points to
-  (`unknown_holder_last_use` port). A copy at that use,
-  `take(std::as_const(s))`, also works: `std::as_const` of an rvalue is
-  deleted, so the use is never moved (see "Reference parameters")
+  (`unknown_holder_last_use` port), or a copy at that use, `take(copy s)`
   (`unknown_holder_copy_last_use` port). With
   `-experiment=owning-last-use` such a last use copies, and no error is
   reported. A holder that the last
@@ -3165,7 +3193,10 @@ leaves open.
   are the program's (`capture_mutable_bound` port). A last use whose binding Clang cannot tell, or that has
   no resolved call and is on a line with an error that no such call
   explains, as in a template whose instantiation failed, is kept unmoved
-  too. So is one that initializes a parameter, a member or an element which
+  too. After a parse without errors, each last use kept unmoved that is
+  copied, as one of a list whose other last use failed, is moved again in one
+  more parse; it is `last-use-copied` if that parse fails for it
+  (`braced_list_last_use` port). So is one that initializes a parameter, a member or an element which
   takes it only unmoved, as the constructor of a `std::span` of elements
   that may be written takes a container: `r := std::span(v);` or
   `w: box = (v);` for `box: @struct type = { items: std::span<int>; }`
@@ -3520,6 +3551,10 @@ leaves open.
   expression there, which captures `this` to name a member, reads what its
   body reads, as in `x = :() -> int = y;();` before `y`, whether or not it
   is called there.
+  A leading `x = value;` sets the member `x` also where a parameter `x`
+  hides it; a later change of a `copy` or `move` parameter of that name,
+  `x = 0;` or `x++;`, is `parameter-hides-member`, which says to write
+  `this.x` or to rename the parameter (`parameter_hides_member_error` port).
   A skipped `member = _;` or `Base = _;` takes the default initializer, also
   in the assignment generated from the constructor; one
   without a default initializer is `member-not-initialized`, since only a

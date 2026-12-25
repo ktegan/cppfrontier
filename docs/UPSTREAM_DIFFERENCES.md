@@ -15,7 +15,7 @@ upstream's output. [UPSTREAM_AUDIT.md](UPSTREAM_AUDIT.md) records the upstream
 source, the evidence and the tests for each item.
 
 Three constructs compile under both and are easy to miss: an
-operator after the value of an `is` test, `x is 1 + 1`; a `for` range in
+operator after the value of an `is` test, `x is 1 && y is 2`; a `for` range in
 parentheses, `for (v) do`; and a `next` clause that names an object the loop
 parameter hides, `for v next i++ do (copy i)`. With `-upstream-warnings`,
 which is off by default, each is an `upstream-meaning` warning that says both
@@ -822,9 +822,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   function expression is binary, so `a * !b`, `a * :int = 4` and
   `a * :() = 5;()` multiply; upstream reads a postfix `*` there and rejects
   what follows (`multiply_by_not` and `multiply_by_typed_value` ports).
-- `not` at the end of a line or before a comment is the operator `!`, as
-  `not` followed by any other whitespace is. Upstream lexes it as a name
-  there (`not_at_line_end` port).
+- `not` at the end of a line, before a comment or before `(` is the operator
+  `!`, as `not` followed by any other whitespace is. Upstream lexes it as a
+  name there, so `not(b)` calls a function `not` (`not_at_line_end` port).
 - `inspect: ...` at the start of a declaration declares `inspect`; upstream
   reports an `inspect` statement there in a function or type body
   (`function_named_inspect` port).
@@ -971,6 +971,10 @@ the Cpp1 compiler reports remains.
   as `this->x`, as the constructor's member initializer sets it. Upstream's
   assigns the parameter, which does not compile or leaves the member as it is
   (`assignment_parameter_hides_member` port).
+- A constructor statement after those that begin its body that changes a
+  `copy` or `move` parameter with the name of a data member, `x = 0;`, is
+  `parameter-hides-member`, since `x = v;` at the beginning sets the member.
+  Upstream changes the parameter (`parameter_hides_member_error` port).
 - `this = that;`, or `this = x;` for the parameter `x`, in a constructor
   from which an assignment is generated is `recursive-assignment`, since that
   assignment would call itself; upstream emits it, which recurses until the
@@ -1773,6 +1777,12 @@ these differences.
   lvalue reference, as that section lists. Upstream moves it, which the
   Cpp1 compiler rejects (`lvalue_reference_parameter_last_use` port)
   (`swap_last_use` port).
+- `copy x` marks an argument, a parenthesized value or a receiver that is
+  copied, also at the last use of `x` (`copy_marker` port); upstream has no
+  spelling for it. A last use that can only be copied is `last-use-copied`,
+  where upstream's move does not compile (`last_use_copied_error` port), and
+  a written `move x` that copies is the warning `move-copies`, where upstream
+  copies without a diagnostic (`move_copies_warning` port).
 - A whole argument that a candidate binds to a parameter of a holder
   type other than its own, `h(v)` for `h: (z: std::span<int>)`, is not moved; upstream moves
   `v`, which does not convert to a `std::span<int>`
@@ -2207,10 +2217,18 @@ these differences.
   a lambda with a capture-default, which Cpp1 rejects there
   (`nested_lambda_member` and `member_lambda_local_error` ports).
 - The value after `is` is one prefix expression, as operands of the binary
-  operators are, so `x is 1 + 1` is `(x is 1) + 1` and
-  `x is 1 && y is 2` is two tests. Upstream takes the rest of the
-  expression, `x is (1 + 1)` and `x is (1 && (y is 2))` (`is_operand_precedence`
-  port).
+  operators are, so `x is 1 && y is 2` is two tests; next to an operator
+  other than `&&` and `||`, `x is 1 + 1`, a test without parentheses is
+  `is-operand`. Upstream takes the rest of the
+  expression, `x is (1 && (y is 2))` and `x is (1 + 1)` (`is_operand_precedence`
+  and `is_operand_error` ports). `!o is void` is `is-operand` too, where
+  upstream tests the `bool` `!o` (`is_negated_subject_error` port).
+- A range's bounds are whole binary expressions, `n - 2 ..< n` being
+  `(n - 2) ..< n`; upstream's first bound is one operand, `n - (2 ..< n)`,
+  which does not compile (`range_first_bound` port). A signed and an unsigned
+  bound, `lo ..< v.size()`, are `mixed-sign-comparison` unless the signed one
+  is a literal that is not negative; upstream converts a negative one to a large
+  value (`range_mixed_sign_error` port).
 - A `forward` parameter with a deduced pointer type, `forward p: * _ is C`,
   is `forward-deduced-pointer`. Upstream emits `auto&& p`, which drops the
   pointer and checks `C` on the pointer type (`forward_pointer_parameter_error`

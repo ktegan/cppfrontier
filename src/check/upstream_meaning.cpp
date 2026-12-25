@@ -20,7 +20,8 @@ auto begins_expression(const expression_token& token) -> bool {
         token.text != "true" && token.text != "false" && token.text != "nullptr" && token.text != "const";
 }
 
-// `x is 1 + 1`: a binary operator after the value of an `is` test.
+// `x is 1 && y is 2`: a binary operator after the value of an `is` test,
+// which cppfront reads as part of the value.
 auto check_is_operands(const parsed_expression& text, source_span span, std::vector<diagnostic>& diagnostics)
     -> void {
     const auto& tree = text.tree();

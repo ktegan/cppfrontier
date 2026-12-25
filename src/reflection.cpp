@@ -5,6 +5,7 @@
 #include "declaration_rules.hpp"
 #include "generated_members.hpp"
 #include "ir_walk.hpp"
+#include "passing_words.hpp"
 #include "regex_metafunction.hpp"
 #include "trait_metafunction.hpp"
 #include "metafunctions/delegate.hpp"
@@ -305,18 +306,6 @@ auto add_printed_members(ir_declaration& type, const std::vector<source_span>& w
     for (const auto& printed : type.printed->generated) {
         parsed.insert(printed.symbols.begin(), printed.symbols.end());
     }
-    const auto passing = [](passing_style value) -> std::string_view {
-        switch (value) {
-        case passing_style::in: return "in";
-        case passing_style::in_ref: return "in_ref";
-        case passing_style::copy: return "copy";
-        case passing_style::inout: return "inout";
-        case passing_style::out: return "out";
-        case passing_style::move: return "move";
-        case passing_style::forward: return "forward";
-        }
-        return "in";
-    };
     for (const auto& member : type.members) {
         if (member.generated_by.empty() || member.kind != declaration_kind::function ||
             parsed.contains(member.symbol) ||
@@ -343,7 +332,7 @@ auto add_printed_members(ir_declaration& type, const std::vector<source_span>& w
             case virtual_specifier::final_function: text += "final "; break;
             case virtual_specifier::none: break;
             }
-            text += std::string{passing(parameter.passing)} + " " + parameter.name;
+            text += std::string{passing_word(parameter.passing)} + " " + parameter.name;
             if (parameter.name != "this" && parameter.name != "that") {
                 text += ": " + parameter.type.text;
             }

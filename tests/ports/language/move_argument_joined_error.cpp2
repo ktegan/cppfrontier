@@ -4,8 +4,8 @@
 // name it refers to is not moved there, and passing that name to a `move`
 // parameter is `move-argument-held`, not the Cpp1 compiler's "cannot bind
 // rvalue reference". Upstream moves it while the thread may still read it.
-// expect-error: move_argument_joined_error.cpp2(16,27): error: 's' is passed 'move' while 't', which refers to it, is used until the end of its scope, so it is not moved - end the scope of 't' before this call, or pass a copy
-// expect-error: move_argument_joined_error.cpp2(22,28): error: 'w' is passed 'move' while 'f', which refers to it, is used until the end of its scope, so it is not moved - end the scope of 'f' before this call, or pass a copy
+// expect-error: move_argument_joined_error.cpp2(16,27): error: 's' is passed 'move' while 't', which refers to it, is used until the end of its scope, so it is not moved - end the scope of 't' before this call, or write 'copy s'
+// expect-error: move_argument_joined_error.cpp2(22,28): error: 'w' is passed 'move' while 'f', which refers to it, is used until the end of its scope, so it is not moved - end the scope of 'f' before this call, or write 'copy w'
 take: (move x: std::string) -> std::size_t = { y := x; return y.size(); }
 takev: (move x: std::vector<int>) -> std::size_t = { y := x; return y.size(); }
 main: () = {

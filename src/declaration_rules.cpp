@@ -121,10 +121,9 @@ auto check_default_arguments(const ir_program& program, const ir_declaration& fu
 
 }
 
-auto check_declared_names(const ir_program& program, bool checked_arithmetic,
-                          std::vector<diagnostic>& diagnostics) -> void {
+auto check_declared_names(const ir_program& program, std::vector<diagnostic>& diagnostics) -> void {
     const auto reserve = [&](const std::string& name, source_span span) {
-        if (is_cpp2_support_name(name, checked_arithmetic)) {
+        if (is_cpp2_support_name(name)) {
             report(diagnostics, "reserved-support-name", span, "'" + name + "' is a Cpp2 support name (cpp2::" + name +
                 ") and cannot be declared");
         }

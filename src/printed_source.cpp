@@ -1,4 +1,5 @@
 #include "printed_source.hpp"
+#include "passing_words.hpp"
 
 #include <cppfrontier/pipeline.hpp>
 
@@ -56,8 +57,7 @@ auto changed_specifiers(const source_text& source, const ir_declaration& member)
     const auto before = source.text_between(member.span.begin,
                                             member.parameters.front().name_span.begin);
     auto [word, offset] = last_word(before);
-    if (word == "in" || word == "inout" || word == "out" || word == "move" || word == "copy" ||
-        word == "forward") {
+    if (passing_style_of(word)) {
         word = last_word(std::string_view{before}.substr(0, offset)).first;
     }
     else {

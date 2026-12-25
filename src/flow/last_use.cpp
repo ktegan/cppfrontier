@@ -638,7 +638,7 @@ private:
         diagnostics_.push_back({"move-argument-held", diagnostic_severity::error, span,
             "'" + use.name + "' is passed 'move' while '" + held.holder +
                 "', which refers to it, " + used + ", so it is not moved - " + before +
-                ", or pass a copy"});
+                ", or write 'copy " + use.name + "'"});
     }
 
     // Whether the last use `use` of a `move this` receiver is a member of a
