@@ -961,7 +961,7 @@ TEST_CASE("many nested function expressions with captures in a member function a
                "        y := 0;\n" +
             repeat("        y += :() -> int = { z := x$; return :() -> int = z$ + 1;(); }();\n",
                    count) +
-            "        return y + :() -> int = get() + m;();\n    }\n}\nmain: () = { }\n";
+            "        return y + :() -> int = this.get() + this.m;();\n    }\n}\nmain: () = { }\n";
     }, 200) < 8);
 }
 

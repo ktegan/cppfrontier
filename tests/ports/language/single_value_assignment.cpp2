@@ -1,12 +1,12 @@
 // Source: objects.md "Guaranteed initialization": an assignment `v = (x)`
-// assigns one value as `v: T = (x)` initializes it, so an `x` that is
+// assigns `x`, so an `x` that is
 // already a `std::vector<std::any>` is copied rather than made the one
 // element of the vector: to a local, a deferred local after its first
 // assignment, an `inout` parameter, a member as `m` and `this.m`, and a
 // type template's member, as a constructor's leading `m = (x);` sets it.
-// A value of another type is still assigned as a braced list, `{x}`: the
-// one element of a vector, or the value of a `std::atomic<int>`, which has
-// no copy assignment. Each size is 3, then 1.
+// So is a value that another `=` of the type takes, as a `std::atomic<int>`
+// has. The list of one element `(x,)` is one element of a vector. Each size
+// is 3, then 1.
 #include <any>
 #include <atomic>
 #include <vector>
@@ -46,9 +46,9 @@ main: () = {
     std::cout << b.m.size() << " ";
     n := 7;
     e: anys = ();
-    e = (n);
+    e = (n,);
     f: std::vector<int> = ();
-    f = (n);
+    f = (n,);
     a: std::atomic<int> = ();
     a = (n);
     std::cout << e.size() << f.size() << " " << a.load() << "\n";

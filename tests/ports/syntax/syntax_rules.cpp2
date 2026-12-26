@@ -2,8 +2,8 @@
 // "default arguments" and "template parameters" examples, written with the
 // common.md, functions.md and declarations.md rules.
 // Exercises: `for (r) do` iterating the range `r` itself (a parenthesized
-// expression is grouping; a list needs two or more elements, and a trailing
-// comma is ignored), `throw;` rethrowing, defaults that end a template or
+// expression is grouping; `(r,)` is a list of the one element `r`, and a trailing
+// comma after more is ignored), `throw;` rethrowing, defaults that end a template or
 // function parameter list (a pack may follow them), the shorthand `<T = int>`,
 // and template arguments in Cpp2 type syntax (`*const char`, `const int`).
 // Differences from upstream: upstream iterates `for (v) do` once, over `{ v }`;
@@ -24,7 +24,7 @@ scaled: <T = int> (x: T, factor: T = 2, rest...: _) -> T = x * factor + (0 + ...
 main: () = {
     v: std::vector<int> = (1, 2, 3);
     std::cout << "sum (v): (sum(v))$\n";
-    for (v,) do (e) { std::cout << e << " "; }
+    for (v,) do (e) { for e do (i) { std::cout << i << " "; } }
     std::cout << "\n";
     for (10, 20,) do (e) { std::cout << e << " "; }
     std::cout << "\n";
